@@ -61,6 +61,18 @@ pub fn count_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> usize {
 /// positions as RichEdit gives them (`anchor == head` is a plain cursor). Lines end at `\r\n`,
 /// `\r` or `\n`.
 pub fn cursor_stats(text: &str, anchor: usize, head: usize) -> CursorStats {
+    cursor_stats_with_length(text, anchor, head, count_chars(text))
+}
+
+/// [`cursor_stats`] with the text's length given: counted already, or the last count while a long
+/// text waits for its recount ([`recount_at_once`]), so a keystroke costs only the text up to the
+/// cursor and the selection, as `cursorReporter` in `src/editor.ts` keeps it.
+pub fn cursor_stats_with_length(
+    text: &str,
+    anchor: usize,
+    head: usize,
+    length: usize,
+) -> CursorStats {
     let before = utf16::slice(text, 0, head);
     let mut line = 1;
     let mut line_start = 0;
@@ -84,7 +96,7 @@ pub fn cursor_stats(text: &str, anchor: usize, head: usize) -> CursorStats {
         line,
         column: count_chars(&before[line_start..]) + 1,
         selected: count_chars(utf16::slice(text, anchor.min(head), anchor.max(head))),
-        length: count_chars(text),
+        length,
     }
 }
 
@@ -220,6 +232,17 @@ mod tests {
         assert_eq!(heard, 2);
         assert!(store.set(Some(stats(2, 1, 0, 2))));
         assert_eq!(store.get(), Some(stats(2, 1, 0, 2)));
+    }
+
+    // From `src/editor.ts`: until the pause, the last count stands; line and column are current.
+    #[test]
+    fn a_given_length_stands_while_the_cursor_is_current() {
+        let text = "eins\nzwei";
+        assert_eq!(cursor_stats_with_length(text, 7, 7, 3), stats(2, 3, 0, 3));
+        assert_eq!(
+            cursor_stats_with_length(text, 0, 9, count_chars(text)),
+            cursor_stats(text, 0, 9)
+        );
     }
 
     // From `src/editor.ts`: long texts are recounted after a pause unless asked for at once.

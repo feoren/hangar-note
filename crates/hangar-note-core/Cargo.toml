@@ -54,6 +54,15 @@ regex-syntax = { version = "0.8", default-features = false, features = ["std", "
 # `Intl.Segmenter` counts them; Windows has no API for it. Already in the tree at this version
 # through tao; MIT/Apache-2.0, unicode-rs, maintained, no dependencies of its own.
 unicode-segmentation = "1"
+# The Markdown parser behind the native editor's live styling (`ui::markdown_style`, ADR 0007):
+# CommonMark with the GFM strikethrough and task lists, the dialect the Tauri editor's lezer
+# parser reads, and source ranges for every element (`into_offset_iter`), so the editor styles the
+# text in place. Without the default features: no HTML renderer, no command line. The native
+# preview (M3b) needs the same parser. MIT, pulldown-cmark project, maintained; adds `unicase`
+# (MIT/Apache-2.0, no dependencies) to the tree, `bitflags` and `memchr` are there already. The
+# alternative, an own CommonMark parser, would have to get emphasis, code spans and links right
+# by hand, which is the larger and riskier code.
+pulldown-cmark = { version = "0.13", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # `endpoint.json` is created with an explicit protected DACL for the user and SYSTEM only

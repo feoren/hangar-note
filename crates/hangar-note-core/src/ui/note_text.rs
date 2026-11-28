@@ -65,7 +65,7 @@ fn task_match(line: &str) -> Option<TaskMatch> {
 }
 
 /// A fence that opens or closes a code block, `^\s*(`{3,}|~{3,})`: its character and length.
-fn fence_marker(line: &str) -> Option<(char, usize)> {
+pub(crate) fn fence_marker(line: &str) -> Option<(char, usize)> {
     let rest = skip_spaces(line);
     let first = rest.chars().next().filter(|c| matches!(c, '`' | '~'))?;
     let count = rest.chars().take_while(|&c| c == first).count();
