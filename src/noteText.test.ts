@@ -63,6 +63,21 @@ describe("noteExcerpt", () => {
     expect(noteExcerpt("Plan", "Plan")).toBe("");
   });
 
+  // An underscore inside a word is part of the word (CommonMark), only emphasis markers go.
+  it("keeps underscores inside words and drops emphasis underscores", () => {
+    expect(noteExcerpt("x\nAdd archived_at to __orders__ and _users_", "x")).toBe(
+      "Add archived_at to orders and users",
+    );
+    expect(noteExcerpt("x\nsnake_case_name, 2_000 and MAX__LEN", "x")).toBe(
+      "snake_case_name, 2_000 and MAX__LEN",
+    );
+    expect(noteExcerpt("x\n_ foo_ _ ___ über_straße имя_файла 名前_値 𝐀_𝐁", "x")).toBe(
+      "foo über_straße имя_файла 名前_値 𝐀_𝐁",
+    );
+    // A letter written with a combining accent (NFD) still ends the word before the underscore.
+    expect(noteExcerpt("x\nfiancé_list", "x")).toBe("fiancé_list");
+  });
+
   // A checklist reads as separate entries, not as one sentence without punctuation.
   it("sets list items and checklist entries apart, prose runs on", () => {
     expect(noteExcerpt("Todo\n- [ ] milk\n- [x] bread\n* eggs\n1. butter", "Todo")).toBe(

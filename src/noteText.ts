@@ -85,6 +85,24 @@ export function isListLine(line: string): boolean {
   return LIST_LINE.test(line);
 }
 
+// An alternation, not a class: V8 misses a letter outside the BMP for /[\p{L}]$/u (Node 26).
+const WORD_END = /(?:\p{L}|\p{N}|\p{M})$/u;
+const WORD_START = /^[\p{L}\p{N}]/u;
+
+/**
+ * Replacer for a run of underscores: kept between two letters or digits, where it belongs to the
+ * word (archived_at), dropped at a word's edge, where it is an emphasis marker (CommonMark). The
+ * neighbours are read as two UTF-16 units, so a letter outside the BMP counts as one code point.
+ * No lookbehind: WebKit before Safari 16.4 (macOS 13.0 to 13.2) rejects it at parse time.
+ */
+function keepIntrawordUnderscores(run: string, offset: number, line: string): string {
+  const end = offset + run.length;
+  const inWord =
+    WORD_END.test(line.slice(Math.max(0, offset - 2), offset)) &&
+    WORD_START.test(line.slice(end, end + 2));
+  return inWord ? run : "";
+}
+
 /** Longest excerpt below the title in the list. */
 export const EXCERPT_LENGTH = 120;
 
@@ -105,7 +123,8 @@ export function noteExcerpt(text: string, title: string): string {
       text: raw
         .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)*/, "")
         .replace(/^(`{3,}|~{3,}).*$/, "")
-        .replace(/[*_`~]+/g, "")
+        .replace(/[*`~]+/g, "")
+        .replace(/_+/g, keepIntrawordUnderscores)
         .replace(/\s+/g, " ")
         .trim(),
     }))

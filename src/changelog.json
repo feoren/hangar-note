@@ -2,7 +2,22 @@
   {
     "version": "0.3.0",
     "date": null,
-    "items": []
+    "items": [
+      {
+        "de": "Die Vorschau in der Liste behält Unterstriche in Wörtern wie archived_at.",
+        "en": "The preview in the list keeps underscores inside words such as archived_at.",
+        "el": "Η προεπισκόπηση στη λίστα κρατά τις κάτω παύλες μέσα σε λέξεις όπως archived_at.",
+        "es": "La vista previa de la lista conserva los guiones bajos dentro de palabras como archived_at.",
+        "fr": "L'aperçu de la liste garde les tirets bas à l'intérieur des mots comme archived_at.",
+        "it": "L'anteprima nell'elenco mantiene i trattini bassi all'interno di parole come archived_at.",
+        "ja": "一覧のプレビューで、archived_at のような単語内のアンダースコアが消えなくなりました。",
+        "pl": "Podgląd na liście zachowuje podkreślniki wewnątrz słów, takich jak archived_at.",
+        "pt": "A pré-visualização na lista mantém os sublinhados dentro de palavras como archived_at.",
+        "ru": "Превью в списке сохраняет подчёркивания внутри слов, например archived_at.",
+        "tr": "Listedeki önizleme, archived_at gibi kelimelerin içindeki alt çizgileri artık korur.",
+        "zh": "列表中的预览会保留单词内的下划线，例如 archived_at。"
+      }
+    ]
   },
   {
     "version": "0.2.0",
