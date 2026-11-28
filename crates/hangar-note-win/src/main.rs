@@ -1,6 +1,6 @@
 //! `hangar-note-win`: Hangar Note's native Windows interface (ADR 0007). For now it opens the
-//! developer window that checks the foundation (`--demo`); the product windows follow from
-//! milestone M1 on.
+//! developer windows: the foundation (`--demo`) and the note editor (`--editor-demo [file]`); the
+//! product windows follow from milestone M1b on.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::process::ExitCode;
@@ -22,8 +22,8 @@ mod platform {
     use std::process::ExitCode;
 
     use hangar_note_win::cli::Options;
-    use hangar_note_win::demo;
     use hangar_note_win::win::{instance, system};
+    use hangar_note_win::{demo, editor_demo};
 
     pub fn run(options: &Options, args: &[String]) -> ExitCode {
         // Before anything can create a window; a no-op when the manifest did it.
@@ -44,11 +44,17 @@ mod platform {
                 return ExitCode::FAILURE;
             }
         };
-        if !options.demo {
-            eprintln!("hangar-note-win: nothing to show yet; start it with --demo");
+        let result = if options.editor_demo {
+            editor_demo::run(options)
+        } else if options.demo {
+            demo::run(options, dpi_setup)
+        } else {
+            eprintln!(
+                "hangar-note-win: nothing to show yet; start it with --demo or --editor-demo"
+            );
             return ExitCode::from(2);
-        }
-        match demo::run(options, dpi_setup) {
+        };
+        match result {
             Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
             Err(e) => {
                 eprintln!("hangar-note-win: {e}");

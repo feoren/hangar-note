@@ -25,8 +25,8 @@ path = "src/main.rs"
 
 [dependencies]
 # The notes store, the local channel, Hangar Drive and the settings, shared with the Tauri app while
-# both exist (ADR 0007). Not called yet: the first window that shows notes (M1) uses it, and until
-# then nothing of it is linked into the binary.
+# both exist (ADR 0007). The editor uses its text logic (`ui::markdown_style`, `ui::list_edit`,
+# `ui::note_text`, `ui::cursor_stats`) and its i18n texts.
 hangar-note-core = { path = "../hangar-note-core" }
 # Error types of the modules (CLAUDE.md, "Code rules"); the core uses the same version, so it adds
 # no crate. MIT/Apache-2.0, dtolnay.
@@ -47,20 +47,33 @@ thiserror = "2"
 # - System_Threading with Security: the single instance mutex (its optional security attributes)
 #   and the process start time for the measurement.
 # - System_DataExchange: `COPYDATASTRUCT`, how a second start hands its arguments to the first.
-# - System_LibraryLoader: the module handle for the window classes.
+# - Globalization: `GetUserPreferredUILanguages`, the system's display language for the texts
+#   while no setting names one.
+# - System_LibraryLoader: the module handle for the window classes, loading `Msftedit.dll`.
+# - UI_Controls and UI_Controls_RichEdit: the editor (RichEdit 4.1 and later, `RICHEDIT50W`) with
+#   its messages and the Text Object Model (`ITextDocument`), which styles ranges without moving
+#   the selection and keeps the styling out of the undo history.
+# - System_Com_StructuredStorage and System_SystemServices: the types of
+#   `IRichEditOleCallback`, through which the editor accepts pasted and dropped data as plain text
+#   only.
 windows = { version = "0.62", features = [
   "Win32_Foundation",
+  "Win32_Globalization",
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
   "Win32_Security",
   "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
   "Win32_System_DataExchange",
   "Win32_System_LibraryLoader",
   "Win32_System_Ole",
   "Win32_System_Registry",
+  "Win32_System_SystemServices",
   "Win32_System_Threading",
   "Win32_System_Variant",
   "Win32_UI_Accessibility",
+  "Win32_UI_Controls",
+  "Win32_UI_Controls_RichEdit",
   "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_WindowsAndMessaging",

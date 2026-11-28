@@ -1,8 +1,10 @@
 //! Everything that talks to Windows: windows and the message loop, drawing, the system's theme
 //! and DPI setup, the single instance and UI Automation.
 
+pub mod editor;
 pub mod instance;
 pub mod paint;
+pub mod richedit;
 pub mod system;
 pub mod uia;
 pub mod window;

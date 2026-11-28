@@ -47,10 +47,10 @@ const SAMPLE: &str =
 const SCHEMES: [Scheme; 2] = [Scheme::Dark, Scheme::Light];
 
 /// Appends measurement and setup lines to the `--log` file.
-struct Log(Option<PathBuf>);
+pub(crate) struct Log(pub(crate) Option<PathBuf>);
 
 impl Log {
-    fn line(&self, text: &str) {
+    pub(crate) fn line(&self, text: &str) {
         if let Some(path) = &self.0 {
             if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
                 let _ = writeln!(f, "{text}");
@@ -608,10 +608,10 @@ impl AccessibleHost for Demo {
 
 /// `OleInitialize` for the UI thread (UI Automation and, from M1 on, RichEdit's drag and drop);
 /// undone when dropped.
-struct Ole;
+pub(crate) struct Ole;
 
 impl Ole {
-    fn init() -> Result<Ole> {
+    pub(crate) fn init() -> Result<Ole> {
         // SAFETY: called once on this thread before any window; undone in `drop`.
         unsafe { OleInitialize(None) }?;
         Ok(Ole)
@@ -708,7 +708,7 @@ pub fn run(options: &Options, dpi_setup: DpiSetup) -> Result<i32> {
     window::run_message_loop()
 }
 
-fn bring_to_front(hwnd: HWND) {
+pub(crate) fn bring_to_front(hwnd: HWND) {
     let window = Window::from_hwnd(hwnd);
     // SAFETY: plain handle.
     let minimized = unsafe { IsIconic(hwnd) }.as_bool();

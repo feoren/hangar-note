@@ -7,10 +7,14 @@
 
 pub mod cli;
 pub mod dpi;
+pub mod editor_view;
 pub mod instance;
+pub mod shortcuts;
 pub mod theme;
 
 #[cfg(windows)]
 pub mod demo;
+#[cfg(windows)]
+pub mod editor_demo;
 #[cfg(windows)]
 pub mod win;

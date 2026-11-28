@@ -9,14 +9,15 @@
 
 use std::marker::PhantomData;
 
-use windows::Win32::Foundation::{COLORREF, RECT};
+use windows::Win32::Foundation::{COLORREF, HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontIndirectW, CreatePen,
-    CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, Ellipse, EndPaint, FillRect,
-    GetStockObject, GetTextFaceW, RoundRect, SelectObject, SetBkMode, SetTextColor,
-    CLEARTYPE_QUALITY, DEFAULT_CHARSET, DRAW_TEXT_FORMAT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT,
-    DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, HBITMAP, HDC, HFONT, HGDIOBJ, LOGFONTW,
-    NULL_BRUSH, NULL_PEN, PAINTSTRUCT, PS_INSIDEFRAME, SRCCOPY, TRANSPARENT,
+    CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, Ellipse, EndPaint, FillRect, GetDC,
+    GetStockObject, GetTextFaceW, GetTextMetricsW, IntersectClipRect, ReleaseDC, RestoreDC,
+    RoundRect, SaveDC, SelectObject, SetBkMode, SetTextColor, CLEARTYPE_QUALITY, DEFAULT_CHARSET,
+    DRAW_TEXT_FORMAT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
+    DT_WORDBREAK, HBITMAP, HDC, HFONT, HGDIOBJ, LOGFONTW, NULL_BRUSH, NULL_PEN, PAINTSTRUCT,
+    PS_INSIDEFRAME, SRCCOPY, TEXTMETRICW, TRANSPARENT,
 };
 
 use super::window::Window;
@@ -76,6 +77,24 @@ impl Font {
     pub fn face(&self) -> &str {
         &self.face
     }
+
+    /// The font's natural line height in device pixels: `tmHeight + tmExternalLeading`.
+    pub fn natural_line_height(&self) -> Option<i32> {
+        // SAFETY: a memory DC compatible with the screen, deleted below; the font is selected
+        // out again before; `metrics` is a local the call fills.
+        unsafe {
+            let dc = CreateCompatibleDC(None);
+            if dc.is_invalid() {
+                return None;
+            }
+            let old = SelectObject(dc, self.handle.into());
+            let mut metrics = TEXTMETRICW::default();
+            let ok = GetTextMetricsW(dc, &mut metrics).as_bool();
+            SelectObject(dc, old);
+            let _ = DeleteDC(dc);
+            ok.then_some(metrics.tmHeight + metrics.tmExternalLeading)
+        }
+    }
 }
 
 impl Drop for Font {
@@ -123,7 +142,7 @@ pub enum TextLayout {
 /// Draws into the target of one paint. Coordinates are client device pixels.
 pub struct Canvas<'a> {
     dc: HDC,
-    _paint: PhantomData<&'a Paint>,
+    _target: PhantomData<&'a ()>,
 }
 
 impl Canvas<'_> {
@@ -274,7 +293,7 @@ impl Paint {
     pub fn canvas(&self) -> Canvas<'_> {
         Canvas {
             dc: self.buffer.as_ref().map_or(self.ps.hdc, |b| b.dc),
-            _paint: PhantomData,
+            _target: PhantomData,
         }
     }
 }
@@ -303,5 +322,53 @@ impl Drop for Paint {
         }
         // SAFETY: ends the paint begun in `begin` with the same structure.
         let _ = unsafe { EndPaint(self.window.hwnd(), &self.ps) };
+    }
+}
+
+/// Drawing straight onto a window outside its `WM_PAINT`, over what a control drew itself (the
+/// editor's task boxes over RichEdit). Unbuffered; the window's DC is released when dropped, and
+/// the clip set by [`WindowDc::clip`] goes with it.
+pub struct WindowDc {
+    hwnd: HWND,
+    dc: HDC,
+    saved: i32,
+}
+
+impl WindowDc {
+    pub fn get(window: Window) -> Option<WindowDc> {
+        let hwnd = window.hwnd();
+        // SAFETY: the window's own DC, released in `drop`; its state is saved first, so the clip
+        // never outlives this value.
+        unsafe {
+            let dc = GetDC(Some(hwnd));
+            if dc.is_invalid() {
+                return None;
+            }
+            let saved = SaveDC(dc);
+            Some(WindowDc { hwnd, dc, saved })
+        }
+    }
+
+    /// Limits the drawing to `rect` in client pixels.
+    pub fn clip(&self, rect: RECT) {
+        // SAFETY: a valid DC of this value.
+        unsafe { IntersectClipRect(self.dc, rect.left, rect.top, rect.right, rect.bottom) };
+    }
+
+    pub fn canvas(&self) -> Canvas<'_> {
+        Canvas {
+            dc: self.dc,
+            _target: PhantomData,
+        }
+    }
+}
+
+impl Drop for WindowDc {
+    fn drop(&mut self) {
+        // SAFETY: restores the state saved in `get` and releases the DC it got, once.
+        unsafe {
+            let _ = RestoreDC(self.dc, self.saved);
+            ReleaseDC(Some(self.hwnd), self.dc);
+        }
     }
 }

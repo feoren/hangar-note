@@ -7,6 +7,15 @@ use std::path::PathBuf;
 pub struct Options {
     /// Open the developer window that shows the drawing base in both schemes.
     pub demo: bool,
+    /// Open the developer window with the note editor; `editor_file` is the text it shows.
+    pub editor_demo: bool,
+    /// A Markdown file for the editor window, else a built-in sample.
+    pub editor_file: Option<PathBuf>,
+    /// Let the editor window check itself first (undo, toggles, list keys, timing) and write the
+    /// results to the `--log` file (developer measurement).
+    pub probe: bool,
+    /// Open the editor window read-only.
+    pub read_only: bool,
     /// Show windows without activating them, so the window in front keeps the keyboard; for
     /// checks that run beside someone's work.
     pub background: bool,
@@ -29,10 +38,18 @@ pub enum CliError {
 /// Parses the arguments after the program name.
 pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Options, CliError> {
     let mut options = Options::default();
-    let mut args = args.into_iter();
+    let mut args = args.into_iter().peekable();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--demo" => options.demo = true,
+            "--editor-demo" => {
+                options.editor_demo = true;
+                if args.peek().is_some_and(|next| !next.starts_with("--")) {
+                    options.editor_file = args.next().map(PathBuf::from);
+                }
+            }
+            "--probe" => options.probe = true,
+            "--read-only" => options.read_only = true,
             "--background" => options.background = true,
             "--log" => {
                 let value = args.next().ok_or(CliError::MissingValue("--log"))?;
@@ -78,6 +95,15 @@ mod tests {
         assert!(o.demo && o.background);
         assert_eq!(o.log, Some(PathBuf::from(r"C:\a b\log.txt")));
         assert_eq!(o.exit_after_ms, Some(5000));
+    }
+
+    #[test]
+    fn editor_demo_takes_an_optional_file() {
+        let o = parse(args(&["--editor-demo", r"tests\.tmp\a b.md", "--probe"])).unwrap();
+        assert!(o.editor_demo && o.probe);
+        assert_eq!(o.editor_file, Some(PathBuf::from(r"tests\.tmp\a b.md")));
+        let o = parse(args(&["--editor-demo", "--background", "--read-only"])).unwrap();
+        assert!(o.editor_demo && o.background && o.read_only && o.editor_file.is_none());
     }
 
     #[test]

@@ -124,3 +124,27 @@ pub fn filetime_now() -> u64 {
         .unwrap_or_default();
     UNIX_EPOCH_AS_FILETIME + (since_unix.as_nanos() / 100) as u64
 }
+
+/// The system's first display language as a BCP 47 tag (`de-DE`), for the texts while no setting
+/// names one, as the Tauri app reads `navigator.language`.
+pub fn ui_language_tag() -> Option<String> {
+    use windows::core::PWSTR;
+    use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
+    let (mut count, mut size) = (0u32, 0u32);
+    // SAFETY: the first call only reports the buffer size into the two locals.
+    unsafe { GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, None, &mut size) }.ok()?;
+    let mut buffer = vec![0u16; size as usize];
+    // SAFETY: `buffer` has the `size` units the first call asked for, and the call is told so.
+    unsafe {
+        GetUserPreferredUILanguages(
+            MUI_LANGUAGE_NAME,
+            &mut count,
+            Some(PWSTR(buffer.as_mut_ptr())),
+            &mut size,
+        )
+    }
+    .ok()?;
+    // A double-NUL-terminated list; the first entry is the preferred language.
+    let end = buffer.iter().position(|&u| u == 0).unwrap_or(buffer.len());
+    (end > 0).then(|| String::from_utf16_lossy(&buffer[..end]))
+}
