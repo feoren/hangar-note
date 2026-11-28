@@ -66,7 +66,8 @@ from the environment or from the git-ignored `.env`. Details: [`docs/wiki/pages/
   module and have tests.
 - **Dependencies:** add one only with a justification covering maintenance status, license
   (MIT, Apache-2.0 or BSD) and size.
-- **UI text:** add every new string to the i18n module in all supported languages.
+- **UI text:** add every new string to `i18n/<language>.json` in all supported languages, under
+  the same key; English defines the keys for the TypeScript types and the Rust core.
 
 ## License
 

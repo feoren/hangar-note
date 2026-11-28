@@ -108,7 +108,7 @@ tauri 2.12.7 and tauri-plugin-single-instance 2.5.5 for Windows and Linux.
 
 ## Storage codes
 The same five codes reach the window (`src/api.ts` `storageError`, one sentence each in
-`src/i18n.ts` under `storage.*`) and the channel. Mapped in `crates/hangar-note-core/src/fsio.rs`
+`i18n/<language>.json` under `storage.*`) and the channel. Mapped in `crates/hangar-note-core/src/fsio.rs`
 (`StorageCode::of`), the OS error number first, then the portable `io::ErrorKind`:
 
 | Code | Windows | Unix | Kind |

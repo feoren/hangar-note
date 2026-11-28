@@ -12,6 +12,7 @@ pub mod desktop;
 pub mod drive;
 pub mod export;
 pub mod fsio;
+pub mod i18n;
 pub mod install;
 pub mod meta;
 pub mod naming;

@@ -3,7 +3,7 @@
 //! notes area never takes its request. Built exactly as the frontend built it before:
 //! `appendCapture` (`src/noteText.ts`) for the block, `captureStamp` (`src/format.ts`, the
 //! `Intl.DateTimeFormat` options `day: numeric, month: short, hour: 2-digit, minute: 2-digit`) for
-//! the time, `notes.capturedFrom` (`src/i18n.ts`) for the heading and `titleFromText`
+//! the time, `notes.capturedFrom` (`i18n/<language>.json`) for the heading and `titleFromText`
 //! (`src/notes.ts`) for the title. The expected strings in the tests are what Node 26 (ICU 78)
 //! gives for the same dates.
 //!
@@ -11,6 +11,8 @@
 //! local time.
 
 use std::path::Path;
+
+use crate::i18n::{Key, Language, Translator};
 
 /// The longest title taken from the first line (`AUTO_TITLE_LENGTH` in `src/notes.ts`).
 const AUTO_TITLE_CHARS: usize = 60;
@@ -35,21 +37,14 @@ pub struct Captured {
     pub content: String,
 }
 
-/// The heading's wording per language: `notes.capturedFrom` of `src/i18n.ts`, `{source}` then
-/// `{time}` filled in.
+/// The heading's wording per language: `notes.capturedFrom` of `i18n/<language>.json`, `{source}`
+/// then `{time}` filled in.
 fn compose(language: &str, source: &str, time: &str) -> String {
-    match language {
-        "de" => format!("Aus {source}, {time}"),
-        "el" => format!("Από {source}, {time}"),
-        "es" | "fr" | "pt" => format!("De {source}, {time}"),
-        "it" => format!("Da {source}, {time}"),
-        "ja" => format!("{source} から（{time}）"),
-        "pl" => format!("Z {source}, {time}"),
-        "ru" => format!("Из {source}, {time}"),
-        "tr" => format!("{source} klasöründen, {time}"),
-        "zh" => format!("来自 {source}，{time}"),
-        _ => format!("From {source}, {time}"),
-    }
+    let language = Language::from_code(language).unwrap_or(Language::En);
+    Translator::new(language).t_with(
+        Key::NotesCapturedFrom,
+        &[("source", &source), ("time", &time)],
+    )
 }
 
 /// Short month names of `Intl.DateTimeFormat` with `month: "short"` next to a day.

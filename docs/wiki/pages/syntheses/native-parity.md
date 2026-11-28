@@ -370,9 +370,9 @@ RichEdit note under the editor.
 
 | Done | Item | Today | Native | Effort |
 | --- | --- | --- | --- | --- |
-| | Languages | 12: de, en, el, es, fr, it, ja, pl, pt (pt-BR), ru, tr, zh (simplified); order de, en, then by code; `src/i18n.ts:11-28`, `crates/hangar-note-core/src/settings.rs:21` | a Rust table | S |
-| | Keys | 238 per language (counted in the de and en blocks), 14 of them in 7 plural pairs | one shared source file (JSON or TOML) that the TypeScript app reads while it exists and Rust embeds with `include_str!`, with a test for equal keys ([[0007-native-windows-ui]]) | M |
-| | Placeholders | `{name}`, the same in every language, tested (`src/i18n.ts:3255-3257`) | port the test | S |
+| x | Languages | 12: de, en, el, es, fr, it, ja, pl, pt (pt-BR), ru, tr, zh (simplified); order de, en, then by code; `src/i18n.ts` (`LANGUAGES`), `crates/hangar-note-core/src/settings.rs:21` | `Language` in `crates/hangar-note-core/src/i18n.rs`, tested against `settings::LANGUAGES` | S |
+| x | Keys | 238 per language, 14 of them in 7 plural pairs; since M0a in `i18n/<language>.json` at the repository root, flat keys, imported by `src/i18n.ts` | the same files embedded with `include_str!`; `build.rs` generates the enums `Key` and `Plural` from `i18n/en.json`, so an unknown key does not compile; tests for equal keys, no empty text and equal placeholders ([[0007-native-windows-ui]]) | M |
+| x | Placeholders | `{name}`, the same in every language, tested (`src/i18n.test.ts`) | `t_with` fills them, an unknown one stays; the test is ported | S |
 | | Form of address | informal (German "du"); ja and zh neutral polite | content unchanged | S |
 | | Detection | primary subtag, every zh variant to zh, unknown to en | `GetUserPreferredUILanguages` | S |
 | | Switching at runtime | every window follows `settings-changed`; tray texts and sticky titles are reset (`src/appSettings.ts:135-142`, `src-tauri/src/commands.rs:565-583`) | relabel every window, rebuild menus | M |
@@ -606,5 +606,5 @@ reuses it.
 - The Ctrl+N finding under keyboard shortcuts.
 - Line numbers of sticky notes need a field in `settings.json` (a core change).
 - The notes area's position is not kept today; parity means not keeping it, unless decided anew.
-- The i18n key count per group is counted by line starts; the total of 238 matches in the de and
-  en blocks.
+- The i18n key count: 238 per language, confirmed by the shared files `i18n/<language>.json`
+  (M0a).

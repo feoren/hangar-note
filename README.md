@@ -349,7 +349,8 @@ commands its window is allowed to use.
 - **Frontend** (`src/`): React 19, TypeScript in strict mode and Vite. One notes area
   (`useNotesArea.tsx`) with a layout per look (`HangarLayout.tsx`, `HangarNarrowLayout.tsx`,
   `PaperLayout.tsx`), the sticky note (`NoteWindow.tsx`), the CodeMirror 6 editor (`editor.ts`),
-  all shortcuts in one module (`shortcuts.ts`) and all texts in one i18n module (`i18n.ts`).
+  all shortcuts in one module (`shortcuts.ts`) and all texts in one i18n module (`i18n.ts`), which
+  reads them from [`i18n/`](i18n) (one JSON file per language, shared with the Rust core).
 - **Decisions** are recorded as ADRs in [`docs/wiki`](docs/wiki/index.md):
   [0001 Foundation](docs/wiki/pages/decisions/0001-foundation.md),
   [0002 Taking over Hangar's notes](docs/wiki/pages/decisions/0002-hangar-notes-takeover.md),
