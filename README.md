@@ -7,6 +7,8 @@
 <p align="center"><strong>Your Hangar notes, in their own app and on your desktop.</strong></p>
 
 <p align="center">
+  <a href="https://hangar.feoren.com">Website</a> ·
+  <a href="https://github.com/feoren/hangar-note/releases/latest">Download</a> ·
   <a href="#features">Features</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#getting-started">Getting started</a> ·
