@@ -16,11 +16,13 @@
 pub mod client;
 pub mod discovery;
 pub mod paths;
+pub mod sign;
 pub mod state;
 pub mod worker;
 
 #[cfg(test)]
 mod tests;
 
+pub use sign::{drive_sign, is_note_synced, DriveSign};
 pub use state::{DriveSyncView, Phase, Reason};
 pub use worker::{Config, DriveSync, NoteSource, ViewSink};

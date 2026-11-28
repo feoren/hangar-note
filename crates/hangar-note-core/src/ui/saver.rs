@@ -131,6 +131,17 @@ impl Saver {
         self.deadline = None;
     }
 
+    /// The note was read anew after a refused save and shows the file as it is: the pending
+    /// text goes ([`Saver::discard`]) and the state is "saved" again, as the Tauri window sets
+    /// its own state after `reloadChanged`. A write still running reports its end as before.
+    pub fn reloaded(&mut self) {
+        self.discard();
+        self.retry_on_failure = false;
+        if !self.writing {
+            self.state = SaveState::Saved;
+        }
+    }
+
     fn start(&mut self) -> Option<String> {
         if self.writing || self.disposed {
             return None;
@@ -232,6 +243,23 @@ mod tests {
         assert_eq!(saver.due(SAVE_DELAY_MS * 2), None);
         assert_eq!(saver.flush(), None);
         assert!(saver.is_saved());
+        saver.change("after reload", SAVE_DELAY_MS * 2);
+        assert_eq!(saver.flush().as_deref(), Some("after reload"));
+    }
+
+    // Beyond the Vitest cases: after "Discard and reload" the note counts as saved, so closing
+    // it closes.
+    #[test]
+    fn a_reload_after_a_refused_save_leaves_the_note_saved() {
+        let mut saver = Saver::default();
+        saver.change("refused", 0);
+        let text = saver.due(SAVE_DELAY_MS).unwrap();
+        assert_eq!(saver.finished(text, false), None);
+        assert_eq!(saver.state(), SaveState::Failed);
+        saver.reloaded();
+        assert_eq!(saver.state(), SaveState::Saved);
+        assert!(saver.is_saved());
+        assert_eq!(saver.flush(), None);
         saver.change("after reload", SAVE_DELAY_MS * 2);
         assert_eq!(saver.flush().as_deref(), Some("after reload"));
     }
