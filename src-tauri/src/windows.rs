@@ -42,9 +42,10 @@ pub const HUB_LABEL: &str = "hub";
 pub const NOTE_PREFIX: &str = "note-";
 /// The one app URL; `src/main.tsx` picks the view by the window's label.
 const APP_URL: &str = "index.html";
-const TITLE: &str = "Hangar Note";
+const TITLE: &str = hangar_note_core::ui::titles::APP_NAME;
 /// The longest note title a sticky window's title carries; the taskbar shows little more.
-const MAX_TITLE_CHARS: usize = 60;
+#[cfg(test)]
+const MAX_TITLE_CHARS: usize = hangar_note_core::ui::titles::WINDOW_TITLE_CHARS;
 const HUB_WIDTH: f64 = 980.0;
 const HUB_HEIGHT: f64 = 660.0;
 const HUB_MIN_WIDTH: f64 = 420.0;
@@ -558,35 +559,10 @@ pub fn sticky_note(service: &NotesService, label: &str) -> Result<OpenedNote, Ap
     Ok(service.open_note(&folder, &key.id)?)
 }
 
-/// The title of a sticky window, for the taskbar and Alt+Tab: "<title> · Hangar Note", or
-/// "`untitled` · Hangar Note" without a title. Only the note's title, never its text, so the
-/// taskbar or a shared screen shows no more than the notes area's list does. Invisible characters
-/// are dropped (`naming::without_invisible`: zero-width and format characters, the direction
-/// marks among them, which could reorder or hide what the taskbar shows; security review B7;
-/// emoji sequences and Persian or Indic spelling keep their joiners, as in the list), control
-/// characters and runs of white space become one space, and a title longer than
-/// [`MAX_TITLE_CHARS`] characters is cut to that length, its last one an ellipsis.
+/// The title of a sticky window, for the taskbar and Alt+Tab: "<title> · Hangar Note"
+/// (`ui::titles::sticky_window_title` of the core, which the native app uses as well).
 pub fn sticky_title(title: &str, untitled: &str) -> String {
-    let clean = |text: &str| -> String {
-        let kept: String = hangar_note_core::naming::without_invisible(text)
-            .chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .collect();
-        kept.split_whitespace().collect::<Vec<_>>().join(" ")
-    };
-    let mut name = clean(title);
-    if name.is_empty() {
-        name = clean(untitled);
-    }
-    if name.chars().count() > MAX_TITLE_CHARS {
-        let cut: String = name.chars().take(MAX_TITLE_CHARS - 1).collect();
-        name = format!("{}…", cut.trim_end());
-    }
-    if name.is_empty() {
-        TITLE.to_owned()
-    } else {
-        format!("{name} · {TITLE}")
-    }
+    hangar_note_core::ui::titles::sticky_window_title(title, untitled)
 }
 
 /// Sets the title of the sticky window of `key`, if it is open, from the note's current title.

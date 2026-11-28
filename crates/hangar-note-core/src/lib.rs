@@ -52,9 +52,15 @@ pub fn data_dir() -> Option<PathBuf> {
 /// The notes root a start would use, without Tauri: what the app's setup resolves, from the same
 /// values (`app.path().local_data_dir()` is `dirs::data_local_dir()`).
 fn start_root() -> Result<NotesRoot, access::RootError> {
+    resolve_start_root(cfg!(debug_assertions))
+}
+
+/// The notes root of a start, honoring [`access::ROOT_ENV`] only when `honor_env` (a debug build,
+/// or the native app built for checks against a test folder).
+pub fn resolve_start_root(honor_env: bool) -> Result<NotesRoot, access::RootError> {
     access::resolve_root(
         std::env::var_os(access::ROOT_ENV),
-        cfg!(debug_assertions),
+        honor_env,
         dirs::data_local_dir(),
     )
 }
