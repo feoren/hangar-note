@@ -2,7 +2,7 @@
 title: Parity list for the native Windows interface
 type: synthesis
 tags: [ui, native, win32, richedit, parity, accessibility, i18n, migration]
-sources: ["[[native-ui-measurement]]", "[[native-demo-measurement]]", "[[native-editor-measurement]]", "[[native-sticky-measurement]]"]
+sources: ["[[native-ui-measurement]]", "[[native-demo-measurement]]", "[[native-editor-measurement]]", "[[native-sticky-measurement]]", "[[native-sticky-finish-measurement]]"]
 created: 2026-11-28
 updated: 2026-11-28
 ---
@@ -69,10 +69,10 @@ types (in the core crate or a UI logic crate), and its tests move with it.
 | x | Note colors | 8 colors in 2 themes, contrast functions; `ui/colors.rs` (the chrome token checks stay in Vitest until the native theme exists) | `src/colors.ts:11-176` | S |
 | | Relative time and date | "5 minutes ago", "yesterday", short date, capture stamp; the step (`RelativeTime` in `ui/relative_time.rs`) is ported, the wording still needs i18n texts and `GetDateFormatEx` | `src/format.ts:14-35` | M |
 | x | Plural rules | 7 `.one`/`.other` pairs; natively `Translator::plural` in `crates/hangar-note-core/src/i18n.rs` | `src/i18n.ts` (`pluralKey`) | S |
-| | Number format | numbers in the status line | `src/cursorStats.ts:139-145` | S |
+| x | Number format | numbers in the status line; natively `ui::number_format`, a table of CLDR 48 measured against `Intl.NumberFormat` ([[native-sticky-finish-measurement]]) | `src/cursorStats.ts:139-145` | S |
 | | Markdown preview | `markdown-it` with `html: false`, no links or images, tasks carry their line | `src/markdownPreview.ts` | M |
 | x | Language detection | only the primary subtag counts, unknown becomes `en`; natively `detect_language` and `resolve_language` in `crates/hangar-note-core/src/i18n.rs` | `src/i18n.ts` (`detectLanguage`), `src/appSettings.ts` (`resolveLanguage`) | S |
-| | Line numbers of sticky notes | stored in `localStorage` (`hangar-note.sticky.lineNumbers`, default off); natively a new field in `settings.json` | `src/stickyLineNumbers.ts:9` | S |
+| x | Line numbers of sticky notes | stored in `localStorage` (`hangar-note.sticky.lineNumbers`, default off); natively `stickyLineNumbers` in `settings.json` (`SettingsStore::set_sticky_line_numbers`, kept by `set`, off when missing), M1c; both apps read the file anew before each write (ADR 0009, "Two apps, one file"), but the Tauri app up to 0.2.0 drops the field with every write, so the native poll switches line numbers off again until a Tauri version with the fresh read ships | `src/stickyLineNumbers.ts:9` | S |
 | | Browser guard | blocks the context menu, F5, Ctrl+R/P/F, F3; dropped natively | `src/browserGuard.ts` | S |
 
 Candidates for the parts Windows has no API for, each needing the dependency justification of the
@@ -154,7 +154,7 @@ and their evidence are in [[0008-native-editor-on-richedit]] and [[native-editor
 | | Spell checking with suggestions in the context menu | `src/editor.ts:416` | none | RE spell checking plus `ISpellChecker` | M |
 | | Context menu: cut, copy, paste, spelling | `src/browserGuard.ts` | none | SC own menu | S |
 | | Paste plain text only; a URL pasted over a selection becomes a Markdown link | `@codemirror/lang-markdown` 6.5.2 | none | RE, accept `CF_UNICODETEXT` only: done in M1a (`IRichEditOleCallback::QueryAcceptData`); the URL as link is open | S |
-| | Line numbers: always on in the notes area, off by default in sticky notes; quiet, no own fill, divider at 12 %, tabular digits, active line stronger, hanging into the margin | `src/editor.ts:146-179`, `src/useNotesArea.tsx:739` | none | SZ gutter synced with the RichEdit scroll, first visual line per paragraph | M |
+| | Line numbers: always on in the notes area, off by default in sticky notes; quiet, no own fill, divider at 12 %, tabular digits, active line stronger, hanging into the margin | `src/editor.ts:146-179`, `src/useNotesArea.tsx:739` | none | SZ gutter synced with the RichEdit scroll, first visual line per paragraph: built in M1c (`Editor::set_line_numbers`, drawn with the overlay); the notes area turns it on in M3 | M |
 | x | Read-only | `src/editor.ts:331-337` | `get_status` | RE: `Editor::set_read_only`, UI Automation reports `IsReadOnly` | S |
 | x | Limits and text form: notes up to 1 MiB, LF only, no auto URL | `src/NoteWindow.tsx:666-775` | none | RE (`EM_EXLIMITTEXT` 4 Mi units, `\r` in and LF out, `EM_AUTOURLDETECT` off, text set through TOM so `{\rtf` stays text) | S |
 
@@ -204,17 +204,17 @@ with its pure parts in `sticky_view.rs`; decisions in [[0009-native-sticky-windo
 | Done | Feature | Source | Core call | Native | Effort |
 | --- | --- | --- | --- | --- | --- |
 | x | Window: frameless, resizable, not maximizable, 320 × 320, minimum 200 × 160, on top per note, native theme, hidden until ready; title "<title> · Hangar Note" (60 characters, invisible characters removed) for the taskbar and Alt+Tab | `src-tauri/src/windows.rs:569-653`, `crates/hangar-note-core/src/bounds.rs:10-13` | `get_sticky`, `window_ready` | SC (`WS_POPUP`, `WS_THICKFRAME`, `WM_NCCALCSIZE`, `WM_NCHITTEST`, DWM shadow and corner preference): `win::sticky`, `sticky_view::hit_test`, cloaked until painted, the title from `ui::titles::sticky_window_title` | M |
-| | Head as drag area (36 px, head tone, grab cursor, tooltip): Hangar look with title, progress, +; Paper look with + and fill; then compact Drive sign, "…", close | `src/NoteWindow.tsx:539-587`, `src/styles.css:501-517` | none | SZ, `HTCAPTION` outside the buttons: done in M1b (`sticky_view::head_layout`, both looks, buttons with hover, press, tooltip, keyboard focus and UIA Invoke) except the Drive sign and "…", whose slots are kept for M1c, the grab cursor and the head's own tooltip "Drag to move" | M |
+| x | Head as drag area (36 px, head tone, grab cursor, tooltip): Hangar look with title, progress, +; Paper look with + and fill; then compact Drive sign, "…", close | `src/NoteWindow.tsx:539-587`, `src/styles.css:501-517` | none | SZ, `HTCAPTION` outside the buttons: done in M1b (`sticky_view::head_layout`, both looks, buttons with hover, press, tooltip, keyboard focus and UIA Invoke); M1c: "…", the compact Drive sign (`win::icons`), the move cursor `IDC_SIZEALL` and "Drag to move" relayed to the tooltip, Paper head 40 px | M |
 | x | New note: + and Ctrl+N open a sticky note in the same scope, offset by 32 px (`App::create_new`, `bounds::cascade`) | `src/NoteWindow.tsx:412-415`, `src-tauri/src/windows.rs:693-722`, `crates/hangar-note-core/src/bounds.rs:15` | `new_sticky` | SZ button | S |
-| | Menu: heading "Color" with 8 swatches (radio), always on top (check), all notes, delete note (writable only); arrows; Escape back to the button; a click outside closes | `src/NoteWindow.tsx:589-663`, `src/menuKeys.ts` | `set_note_color`, `set_note_on_top`, `open_hub`, `delete_note` | SZ popup for swatches, SC for the rest | M |
-| | Close: saves, title from the first line, an empty new note goes to the trash; unsaved keeps the window open with "Copy as Markdown", a second try within 10 s closes; Alt+F4 takes the same path | `src/NoteWindow.tsx:270-306`, `src-tauri/src/windows.rs:973-977` | `close_note`, `delete_note`, `rename_note`, `copy_text` | OS plus logic: done in M1b (`sticky_view::close_step`, `Sticky::request_close`, `WM_CLOSE`) except "Copy as Markdown", which comes with the message area of M1c | M |
+| | Menu: heading "Color" with 8 swatches (radio), always on top (check), all notes, delete note (writable only); arrows; Escape back to the button; a click outside closes | `src/NoteWindow.tsx:589-663`, `src/menuKeys.ts` | `set_note_color`, `set_note_on_top`, `open_hub`, `delete_note` | SZ child window `win::sticky_menu` (layout and keys `sticky_menu`, `ui::menu`), UIA Menu with RadioButton and MenuItem; "All notes" left out until M3b ([[0009-native-sticky-window]]) | M |
+| x | Close: saves, title from the first line, an empty new note goes to the trash; unsaved keeps the window open with "Copy as Markdown", a second try within 10 s closes; Alt+F4 takes the same path | `src/NoteWindow.tsx:270-306`, `src-tauri/src/windows.rs:973-977` | `close_note`, `delete_note`, `rename_note`, `copy_text` | OS plus logic: done in M1b (`sticky_view::close_step`, `Sticky::request_close`, `WM_CLOSE`); "Copy as Markdown" with the message area of M1c (`win::clipboard`) | M |
 | x | Empty note gets the focus on open (`Sticky::show`) | `src/NoteWindow.tsx:220-245` | `write_sticky` | RE | S |
-| | Formatting bar ("Formatting" toolbar): B, I, S, bullet, checklist with shortcut tooltips; a click keeps focus and selection; shown on focus or hover; Hangar look: fixed place at the bottom plus save state ("Saved", "Saving", "Not saved"); Paper look: floating pill | `src/NoteWindow.tsx:777-817`, `src/styles.css:3905`, `:3962` | none | SZ, buttons never take focus | M |
-| | Messages: load failed, loading, read-only, too large (over 1 MiB), save error, deleted outside (with copy), conflict (reload with confirmation, cancel, copy), close unsaved; status and alert roles | `src/NoteWindow.tsx:666-775` | `get_sticky`, `copy_text` | SZ plus SC buttons | M |
+| x | Formatting bar ("Formatting" toolbar): B, I, S, bullet, checklist with shortcut tooltips; a click keeps focus and selection; shown on focus or hover; Hangar look: fixed place at the bottom plus save state ("Saved", "Saving", "Not saved"); Paper look: floating pill | `src/NoteWindow.tsx:777-817`, `src/styles.css:3905`, `:3962` | none | SZ child window `win::sticky_bar`, layout `sticky_bottom`, buttons never take focus, UIA ToolBar | M |
+| x | Messages: load failed, loading, read-only, too large (over 1 MiB), save error, deleted outside (with copy), conflict (reload with confirmation, cancel, copy), close unsaved; status and alert roles | `src/NoteWindow.tsx:666-775` | `get_sticky`, `copy_text` | SZ stack `sticky_messages` with SZ buttons, `UiaRaiseNotificationEvent`; "loading" not rebuilt, the window shows only once read ([[0009-native-sticky-window]]) | M |
 | x | Outside change: takes the new text without a click while nothing is unsaved; `not-found` shows "deleted outside" (`Sticky::on_reload` on the poll of `watch.rs`; the sentence for now in the notice line, its copy action with M1c) | `src/NoteWindow.tsx:342-359` | event `note-changed-outside`, `get_sticky` | in process | S |
-| | Core requests: delete (saves first), flush, color change from the notes area | `src/NoteWindow.tsx:382-410` | events `note-delete-requested`, `note-flush-requested`, `note-look-changed`; `note_flushed` | in process | S |
-| | Status line (23 px): line number switch (applies to all sticky notes), Drive cloud; below 260 px the selection replaces line and column, below 300 px no Drive text, below 170 px no position | `src/NoteWindow.tsx:820-831`, `src/CursorFooter.tsx`, `src/styles.css:705-722` | `drive_sync_status` | SZ | S |
-| | Look follows the settings and keeps editor, caret and pending save | `src/NoteWindow.tsx:516-517` | event `settings-changed` | logic | S |
+| | Core requests: delete (saves first), flush, color change from the notes area | `src/NoteWindow.tsx:382-410` | events `note-delete-requested`, `note-flush-requested`, `note-look-changed`; `note_flushed` | in process: delete from the menu saves first (M1c, `Sticky::delete`); the requests of the notes area come with it (M3) | S |
+| x | Status line (23 px): line number switch (applies to all sticky notes), Drive cloud; below 260 px the selection replaces line and column, below 300 px no Drive text, below 170 px no position | `src/NoteWindow.tsx:820-831`, `src/CursorFooter.tsx`, `src/styles.css:705-722` | `drive_sync_status` | SZ: `sticky_bottom::footer_layout`, `ui::footer`, the switch writes `settings.json` (M1c) | S |
+| x | Look follows the settings and keeps editor, caret and pending save | `src/NoteWindow.tsx:516-517` | event `settings-changed` | logic: the worker watches `settings.json` (`Done::Polled`), `App::apply_settings` (M1c) | S |
 | x | Keep place and size: 500 ms delay, not while minimized or maximized, pushed onto visible monitors at start (`Sticky::flush_place`, `sticky_view::to_logical`, `bounds::place`) | `src-tauri/src/windows.rs:53`, `:379-447`, `crates/hangar-note-core/src/bounds.rs:55-140` | internal | OS (`WM_EXITSIZEMOVE`, `WM_WINDOWPOSCHANGED`) | S |
 
 ## Tray
@@ -266,11 +266,11 @@ with its pure parts in `sticky_view.rs`; decisions in [[0009-native-sticky-windo
 | --- | --- | --- | --- | --- | --- |
 | | Shortcut dialog: modal, up to 420 px, 10 entries, cross, Escape, click on the backdrop; focus back | `src/KeysDialog.tsx:12-97` | none | SZ modal popup | S |
 | | Export save dialog opened by the core; success as info "Saved: <path>" | `src-tauri/src/commands.rs:351-378`, `src/useNotesArea.tsx:2012-2022` | `export_note` | OS (`IFileSaveDialog`, replaces `tauri-plugin-dialog`) | S |
-| | Popup menus: at a button or point, kept inside the window before the first paint, take the focus; Escape, click outside or window blur closes; focus back after a choice; grow from the opening side (150 ms) | `src/PopupMenu.tsx`, `src/menuPlacement.ts`, `src/useNotesArea.tsx:1929-1945` | none | SC with `TPM_*` alignment, SZ for swatch menus | M |
+| | Popup menus: at a button or point, kept inside the window before the first paint, take the focus; Escape, click outside or window blur closes; focus back after a choice; grow from the opening side (150 ms) | `src/PopupMenu.tsx`, `src/menuPlacement.ts`, `src/useNotesArea.tsx:1929-1945` | none | SC with `TPM_*` alignment, SZ for swatch menus; the sticky note's menu is built (M1c, `win::sticky_menu`), the notes area's menus are open | M |
 | | Menu kinds: `project`, `note`, `noteActions`, `noteColor`, `rowColor`, `row`, `navColor` | `src/useNotesArea.tsx:2330-2385` | as list | SC or SZ | in the row above |
 | | Notice slot: one floating toast at the bottom (over the status line; inside the sheet in Paper); info 6 s, paused on hover and focus; errors stay; close button; actions undo, retry, open notes folder, reload list, copy as Markdown, reload; two live regions (polite always, alert for errors); focus handed on when a notice leaves | `src/NoticeSlot.tsx`, `src/notices.ts`, `src/NotesArea.tsx:292` | per action | SZ plus `UiaRaiseNotificationEvent` | M |
 | | Bubbles of the read-only chip and the Drive sign: Escape or blur closes | `src/NoteParts.tsx:191-228`, `src/DriveSign.tsx:180-221` | none | SZ tooltip-like popup | S |
-| | Clipboard for copy note and copy text (at most 1 MiB) | `src-tauri/src/commands.rs:426-437`, `src-tauri/src/windows.rs:302` | `copy_note`, `copy_text` | OS clipboard, replaces `tauri-plugin-clipboard-manager` | S |
+| | Clipboard for copy note and copy text (at most 1 MiB) | `src-tauri/src/commands.rs:426-437`, `src-tauri/src/windows.rs:302` | `copy_note`, `copy_text` | OS clipboard, replaces `tauri-plugin-clipboard-manager`: `win::clipboard` (M1c, copy text; copy note with the notes area) | S |
 
 ## Read-only state
 
@@ -278,7 +278,7 @@ with its pure parts in `sticky_view.rs`; decisions in [[0009-native-sticky-windo
 | --- | --- | --- | --- | --- | --- |
 | | Cause `otherWriter` or `lockFailed`, each with its sentence | `src/api.ts:79-80`, `src/useNotesArea.tsx:2408-2413` | `get_status` | logic | S |
 | | Chip beside the search: lock plus "Read-only", text drops in a narrow list head; tooltip; click or Enter opens a bubble | `src/NoteParts.tsx:191-228` | none | SZ | S |
-| | Effects: editor read-only; new and + disabled; rename disabled; delete missing from menus; card ticks disabled; trash without restore; sticky note shows the read-only message without formatting bar and delete; quick note and capture open no draft | `src/NoteWindow.tsx:646`, `:670-674`, `:777`, `src/PaperLayout.tsx:221`, `src/Trash.tsx:102` | `get_status` | logic | S |
+| | Effects: editor read-only; new and + disabled; rename disabled; delete missing from menus; card ticks disabled; trash without restore; sticky note shows the read-only message without formatting bar and delete; quick note and capture open no draft | `src/NoteWindow.tsx:646`, `:670-674`, `:777`, `src/PaperLayout.tsx:221`, `src/Trash.tsx:102` | `get_status` | logic: the sticky note's part is done (read-only message, no bar, no delete, + disabled; M1c), the notes area's is open | S |
 | | The app's own data stays writable: colors, color names, sticky places ([[0002-hangar-notes-takeover]]) | `crates/hangar-note-core/src/access.rs` | `set_note_color` and others | logic | S |
 
 ## Hangar Drive sign
@@ -286,8 +286,8 @@ Behavior per [[0006-sync-through-hangar-drive]].
 
 | Done | Feature | Source | Core call | Native | Effort |
 | --- | --- | --- | --- | --- | --- |
-| | Sign in the title area: the Hangar Drive logo (`src/assets/hangar-drive/`, MIT, with its NOTICE) as icon button before the look switch; compact (14 px) in the sticky head; absent when Drive is absent | `src/DriveSign.tsx:141-224`, `src/LookSwitch.tsx:39`, `src/NoteWindow.tsx:561` | `drive_sync_status`, event `drive-sync-changed` | SZ, logo converted to GDI path data | M |
-| | States: `problem` orange "!" (`--warn`); `syncing` three running dots, the logo breathes; `quiet` grey clock; `synced` green check (`--drive`) that pops once when coming from syncing | `src/driveSync.ts`, `src/DriveSign.tsx` | as above | SZ plus motion | M |
+| | Sign in the title area: the Hangar Drive logo (`src/assets/hangar-drive/`, MIT, with its NOTICE) as icon button before the look switch; compact (14 px) in the sticky head; absent when Drive is absent | `src/DriveSign.tsx:141-224`, `src/LookSwitch.tsx:39`, `src/NoteWindow.tsx:561` | `drive_sync_status`, event `drive-sync-changed` | SZ, logo converted to GDI path data: the compact sign of the sticky note is built (M1c, `icons::logo`, `win::icons`), the title area's comes with the notes area | M |
+| | States: `problem` orange "!" (`--warn`); `syncing` three running dots, the logo breathes; `quiet` grey clock; `synced` green check (`--drive`) that pops once when coming from syncing | `src/driveSync.ts`, `src/DriveSign.tsx` | as above | SZ plus motion: the states drawn statically (M1c, `drive::sign`), the motion in M6 | M |
 | | Bubble: a sentence per state; while active conflicts, waiting or paused with plural forms; "Last synced" every 30 s | `src/DriveSign.tsx:108-135` | as above | SZ | S |
 | | Mark per row: cloud with check before the time, only when synced | `src/NoteParts.tsx:283-293` | as above (synced ids) | SZ | S |
 
@@ -341,7 +341,7 @@ again live in one module with tests (root project rules).
 | x | Ctrl+B, Ctrl+I | editor (both windows) | bold, italic; `crates/hangar-note-win/src/shortcuts.rs` | `src/shortcuts.ts:82-84` |
 | x | Ctrl+Shift+X | editor | strike | `src/shortcuts.ts:69` |
 | x | Ctrl+Shift+8, Ctrl+Shift+9 | editor | bullet, checklist | `src/shortcuts.ts:71-73` |
-| | Escape | sticky note | close the menu (focus to its button) or leave editor and bar; leaving the editor is done in M1b (the focus goes to the window), the menu comes in M1c | `src/shortcuts.ts:66`, `src/NoteWindow.tsx:423-432` |
+| x | Escape | sticky note | close the menu (focus to its button) or leave editor and bar; leaving the editor is done in M1b (the focus goes to the window), the menu in M1c (Escape gives the focus back to "…") | `src/shortcuts.ts:66`, `src/NoteWindow.tsx:423-432` |
 | | Ctrl+Shift+N | notes area | quick note in the shown level (not in Team) | `src/shortcuts.ts:97` |
 | | F2 | notes area; color row | rename the open note; rename the color | `src/shortcuts.ts:96`, `:228-232` |
 | | Ctrl+1, Ctrl+2, Ctrl+3 | notes area, anywhere | Private, Project, Team | `src/shortcuts.ts:105-109` |
@@ -356,7 +356,7 @@ again live in one module with tests (root project rules).
 | | Left, Right (Shift), Home, End, Enter, double click | column edges | 8 px (32 px), limits, default width | `src/columnWidth.ts`, `src/ColumnResize.tsx` |
 | | Escape, Down | search field | clear; into the list | `src/NoteParts.tsx:44-51` |
 | | Enter, Escape | title field; color name field | save; cancel or keep | `src/NoteParts.tsx:419-428`, `src/Sidebar.tsx:553-562` |
-| | Up, Down, Home, End, Escape | popup menus | WAI-ARIA menu | `src/menuKeys.ts` |
+| | Up, Down, Home, End, Escape | popup menus | WAI-ARIA menu; the sticky note's menu in M1c (`shortcuts::menu_key`, `sticky_menu::menu_step`) | `src/menuKeys.ts` |
 | | Down opens; Up, Down; Right, Enter, Space into a submenu; Left back; Escape one level; Tab closes all; first letter jumps | app menu | WAI-ARIA menu bar | `src/AppMenu.tsx:1-8`, `src/menuNav.ts` |
 | | Escape, Tab, Shift+Tab | Paper sheet | close; focus trap | `src/PaperLayout.tsx:78-98` |
 | | Escape | trash, settings, overlay sidebar, shortcut dialog, bubbles | back or close | `src/Trash.tsx:39-49`, `src/KeysDialog.tsx:72-75` |
@@ -384,7 +384,7 @@ Ctrl key except the editing and moving ones is swallowed.
 | x | Placeholders | `{name}`, the same in every language, tested (`src/i18n.test.ts`) | `t_with` fills them, an unknown one stays; the test is ported | S |
 | | Form of address | informal (German "du"); ja and zh neutral polite | content unchanged | S |
 | | Detection | primary subtag, every zh variant to zh, unknown to en | `GetUserPreferredUILanguages` | S |
-| | Switching at runtime | every window follows `settings-changed`; tray texts and sticky titles are reset (`src/appSettings.ts:135-142`, `src-tauri/src/commands.rs:565-583`) | relabel every window, rebuild menus | M |
+| | Switching at runtime | every window follows `settings-changed`; tray texts and sticky titles are reset (`src/appSettings.ts:135-142`, `src-tauri/src/commands.rs:565-583`) | relabel every window, rebuild menus: the sticky notes follow (M1c, `Sticky::relabel`), the tray and the notes area come with them | M |
 | | RTL | none of the 12 is RTL; some code is RTL aware | not needed | S |
 
 ## Accessibility
@@ -398,10 +398,10 @@ Every self-drawn control gets its UI Automation provider in the same milestone
 | | `radiogroup`, `radio` | look switch, new note color, sheet colors | UIA RadioButton plus SelectionItem | SZ block |
 | | `switch` | theme, line numbers | UIA Button with Toggle | SZ block |
 | | `separator` with values | column edges | UIA Thumb or Slider with RangeValue | SZ block |
-| | `menu` and its items | app menu, popup menus, sticky menu | SC menus bring it; SZ swatch popups need their own | S |
-| | `toolbar` | formatting bar | UIA ToolBar | SZ block |
+| | `menu` and its items | app menu, popup menus, sticky menu | SC menus bring it; SZ swatch popups need their own: the sticky note's menu (M1c) | S |
+| x | `toolbar` | formatting bar | UIA ToolBar (M1c, `win::sticky_bar`) | SZ block |
 | | `dialog` with modal state | overlay sidebar, Paper sheet, shortcut dialog | UIA Window, `IsModal` through WindowPattern | SZ block |
-| | `status`, `alert`, live regions | notices, sticky messages, Drive sentence | `UiaRaiseNotificationEvent` | M |
+| | `status`, `alert`, live regions | notices, sticky messages, Drive sentence | `UiaRaiseNotificationEvent`, LiveSetting: the sticky note's messages (M1c); the notes area's toasts open | M |
 | | `region` | preview | RichEdit with its own UIA name | S |
 | | `group` | status line, swatch groups | UIA Group | SZ block |
 | | `note` with a description | chip and Drive bubbles | HelpText or FullDescription | SZ block |
@@ -621,8 +621,10 @@ means usable in the development build: the Tauri app stays the shipped one until
 > `hangar-note-win` opens the notes on the desktop, `--sticky` and `--new`, one UI thread with a
 > file worker, frame, head with title, progress, + and close, saving, closing, places, outside
 > changes, read-only, a notice line; 19.9 MB working set with one sticky note and 20.5 MB with ten
-> ([[native-sticky-measurement]]). M1c adds the menu, the formatting bar, the status line with
-> line numbers, the message area with its actions and the Drive sign.
+> ([[native-sticky-measurement]]). M1c is built (addendum of [[0009-native-sticky-window]]): the
+> menu, the formatting bar, the status line with line numbers, the message area with its actions,
+> the compact Drive sign, following the settings and becoming writable at runtime; 20.2 MB working
+> set with one sticky note and 20.8 MB with ten ([[native-sticky-finish-measurement]]).
 
 Starting with the sticky note pays off: it uses only 16 commands, needs no list automation, and
 puts the hardest piece (RichEdit with Markdown and checkboxes) on the table early; the notes area
@@ -630,7 +632,10 @@ reuses it.
 
 ## Open points
 - The Ctrl+N finding under keyboard shortcuts.
-- Line numbers of sticky notes need a field in `settings.json` (a core change).
+- Line numbers of sticky notes: done in M1c (`stickyLineNumbers` in `settings.json`); the Tauri
+  app keeps its own choice in the webview's storage until the switch. The Tauri app up to 0.2.0
+  drops the field with every write of `settings.json`; that ends with the first Tauri release
+  that reads the file anew before writing.
 - The notes area's position is not kept today; parity means not keeping it, unless decided anew.
 - The i18n key count: 238 per language, confirmed by the shared files `i18n/<language>.json`
   (M0a).

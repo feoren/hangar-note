@@ -4,7 +4,7 @@ type: decision
 status: accepted
 superseded_by:
 tags: [ui, native, win32, sticky-note, process-model, threading, dpi]
-sources: ["[[native-sticky-measurement]]"]
+sources: ["[[native-sticky-measurement]]", "[[native-sticky-finish-measurement]]"]
 created: 2026-11-28
 updated: 2026-11-28
 ---
@@ -74,6 +74,26 @@ notes folder with its locks.
   keeps writing its places while read only (`WhileReadOnly::KeepPlaces`, `MetaWrites::Deferred`):
   an unreadable file stays until its first change, which sets it aside before it writes. Only a
   writable start (`MetaWrites::Allowed`) sets it aside at once (`meta.rs`, `lib.rs`).
+- **Two apps, one file (amended 2026-11-28).** Both apps keep `settings.json` and `meta.json` in
+  memory, so writing that copy back would undo what the other app changed meanwhile (seen with
+  `stickyLineNumbers`: every settings change of the Tauri app switched it back off). Every change
+  of both stores therefore reads the file anew and applies only its own change to what is on disk
+  (read, modify, write): `meta.json` per note entry, replacing only the fields the change sets
+  (`MetaStore::update`, also `rename`), `settings.json` per field (`SettingsStore::set` takes
+  only language, theme, new note color, color names and look; each own switch only its field).
+  The copy in memory is then what was written. Only a file that cannot be used falls back to the
+  rules before: a missing file or a failed read is written with the copy in memory, an unreadable
+  `meta.json` is set aside first (`Allowed` and `Deferred`), `Refused` writes nothing, and an
+  unreadable `settings.json` is written over with the copy in memory. Each sequence runs under the
+  store's mutex and a short exclusive OS lock on `.settings.json.lock` or `.meta.json.lock` beside
+  the file (`fsio::take_lock`, the loop of the scope lock, waiting at most 2 s): the data file
+  cannot carry the lock itself, since each atomic write replaces it and an open handle on Windows
+  would stop that rename. The OS releases the lock when a process ends, also by a crash. Tests:
+  `each_change_keeps_what_the_other_app_wrote_meanwhile` (both stores),
+  `a_deferred_store_with_a_stale_copy_keeps_a_newer_color`, `a_rename_carries_the_entry_the_file_holds`,
+  `a_file_broken_meanwhile_is_set_aside_before_the_write`, `a_change_waits_for_the_lock_of_the_other_app`.
+  The Tauri app up to and including 0.2.0 has neither the fresh read nor the lock: it still writes
+  its copy from the start, `meta.json` while read only (`Deferred`) included.
 - **Development root.** `HANGAR_NOTE_NOTES_ROOT` is ignored, as for Hangar's own notes folder,
   when it names Hangar Note's own data folder (`<local data>/com.feoren.hangar-note`) or a folder
   inside it, after resolving `.`, `..`, case on Windows and links: a development root keeps its
@@ -109,3 +129,63 @@ notes folder with its locks.
 > the top edge maximizes a window without a maximize box, moving a note between monitors of
 > different scale, 125 % and 150 % scaling, Narrator and NVDA on the head buttons, and the
 > session end path (`WM_QUERYENDSESSION`, `WM_ENDSESSION`) are not measured.
+
+## Addendum 2026-11-28: the finished sticky note (M1c)
+M1c fills the slots M1b kept: the menu, the formatting bar, the status line, the message area,
+the Drive sign, and the runtime changes. Evidence: [[native-sticky-finish-measurement]].
+
+| Question | Options | Chosen |
+| --- | --- | --- |
+| Menu and Paper bar over the editor | drawn in the sticky window; owned pop-up windows; child windows | child windows (`win::sticky_menu`, `win::sticky_bar`): the RichEdit has `WS_CLIPSIBLINGS`, so it never paints over them; a child keeps its sticky note active, so the menu takes the keyboard without a blur that would save and retitle; each has its own UI Automation root (Menu, ToolBar) |
+| Messages | one notice at a time (M1b); the slots of `ui::notices`; a stack as `src/NoteWindow.tsx` shows them | a stack (`sticky_messages`): load failure, read only, save error, deleted outside, conflict, refused close, in that order with the same conditions; `ui::notices` is the notes area's toast slot with time-outs, a sticky note's messages last until resolved and can be true at once; save errors take their sentence from `ui::errors` (`save_error_text`) |
+| "All notes" in the menu | disabled with a tooltip; left out | left out until the notes area of M3b, as the addendum of [[0007-native-windows-ui]] leaves the tray's "All notes" waiting; `MenuSetup::notes_area` brings it back, the layout and keys are tested with it |
+| Color and "Keep on top" while read only | disabled; written; this window only | this window for this run, nothing written: the core refuses `meta.json` then (see Read-only above) and the window does not even send the job; a change of the note's file outside keeps them (`sticky_view::look_after_reload`), while a change of `settings.json` outside resets line numbers switched read only, as the file holds |
+| Line numbers of sticky notes | the webview's storage (Tauri); `settings.json` | `stickyLineNumbers` in `settings.json` through the core (`SettingsStore::set_sticky_line_numbers`), off when missing or not a boolean; `SettingsStore::set` keeps it, so the Tauri app, which sends its settings without it, never changes it (test `sticky_line_numbers_are_off_by_default_and_survive_the_tauri_app`); both apps read the file anew before each write (see "Two apps, one file" above), so no other change of the Tauri app resets it either (test `each_change_keeps_what_the_other_app_wrote_meanwhile`). The Tauri app up to and including 0.2.0 does not know the field and drops it with every write of `settings.json`; until a Tauri version with the fresh read ships, the poll of the native app therefore switches the line numbers off again after any settings change of the Tauri app. The Tauri app keeps its own choice in its storage until M7. Read only, the switch holds for the run and writes nothing |
+| Number format | `GetNumberFormatEx`; a table | a table of CLDR 48 (`ui::number_format`): Windows applies the person's regional overrides and its own locale data, which group four digits in Spanish, Italian and Polish where `Intl.NumberFormat` does not |
+| The drag cursor | arrow; hand; move | `IDC_SIZEALL` over the drag area: Windows has no "grab" cursor; the hand means a link |
+| The drag area's tooltip | none; relayed | relayed: the drag area answers `HTCAPTION`, so its mouse moves come as `WM_NCMOUSEMOVE`, which the tooltip's subclass does not see; the window hands them over (`Tooltips::relay`) |
+| Becoming writable | restart; look again | look again every 5 s while read only and whenever a sticky note is activated (`App::check_access`, on the worker); once the lock is taken, `MetaStore::allow_writes` reads `meta.json` anew (the other writer changed it) and every window becomes writable in place: editor, +, bar, "Delete note", the read-only message goes; the same check puts the notes of the open windows back on the desktop where the other writer took them off (`Job::CheckAccess`), as a sticky note saves only while its note is there (`not-open`) |
+| Following the settings | read once; watch the file | the poll of the worker compares the modification time and length of `settings.json` every second and reads it again on a change (`SettingsStore::reload`); language, look, scheme, color names and line numbers change in every window, which keeps its editor, caret and pending save |
+| "Loading" | a message while the note is read; none | none: the window is created after its note was read and shown cloaked until painted, so a loading state is never seen; a note that cannot be read (not gone) opens a window that says so (`Done::OpenFailed`), and closing it takes the note off the desktop |
+| Drive sign | live from Drive; static | static per state for now (`drive::sign`, `win::icons`): the logo drawn from the bundled SVG (`crates/hangar-note-win/assets/hangar-drive/`, MIT, NOTICE beside it) with the badge of synced, quiet or problem; the dots, the pop and the bubble come in M6. The app starts the Drive client only on Hangar's own folder, as the Tauri app does |
+
+Further details:
+- **Menu.** 232 px wide, 6 px from the right edge, 40 px (Paper 44 px) from the top, never wider
+  than the window less 8 px at each side; the Tauri menu keeps its 232 px and runs out of a
+  narrow window. Arrows, Home, End and the first letter walk the entries (`ui::menu`), Escape
+  closes and gives the focus to "…", Tab closes and moves on, Down and Up on "…" open it at the
+  first or last entry; a click outside, leaving the window and the menu's lost focus close it;
+  a color and "Keep on top" leave it open. "Delete note" saves first and then puts the note in
+  the trash.
+- **Formatting bar.** Shown while the note has the focus or the pointer (a 100 ms look at the
+  pointer while it shows); the buttons never take the focus and are no stop for Tab; Hangar: the
+  fixed 36 px place with the save state, Paper: the round pill 35 px above the bottom, in the flow
+  under the messages when there are some.
+- **Status line.** The container rules apply to its content width (the window less 24 px): at most
+  260 px a selection replaces line and column, at most 300 px the Drive words go, at most 170 px
+  without a selection only the length stays (`sticky_bottom::footer_parts`).
+- **Line numbers.** Drawn over RichEdit's margin after it paints, like the task boxes: the first
+  visual line of each paragraph, at least two digits wide, the caret's line stronger while
+  focused, a rule at 12 %; the text moves right by the column (`win::editor`).
+- **Accessibility.** Messages are Text elements with their live setting (polite for status, assertive
+  for alert) and raise `UiaRaiseNotificationEvent` when they appear; the line numbers switch is a
+  Button with Toggle; the colors are RadioButton elements with SelectionItem, "Keep on top" a
+  MenuItem with Toggle; the status line a Group named in full words.
+- **Clipboard.** "Copy as Markdown" puts the text as `CF_UNICODETEXT` with CRLF line ends, at most
+  1 MiB (`win::clipboard`).
+- **Paper head.** 40 px as in the Tauri app (M1b had 36 px for both looks).
+- **Saving at the end.** The drain that saves everything before the app or the session ends
+  gives up once a round fails the same sticky notes as the round before (`launch::drain_stalled`,
+  `drain_stalled` in the log), instead of sending a write that always fails until the 4 s are spent.
+
+Known differences: GDI draws without anti-aliasing (the icons are the line icons of
+`src/icons.tsx` drawn as GDI strokes); the Paper text has no 60 px of room at its end for the pill;
+there is no motion (fade of the bar, menu growth, Drive animation), which is M6.
+
+> [!question] Unverified
+> Narrator and NVDA on the menu, the bar, the switch and the notification events; the menu, the bar
+> and the message area seen on screen (the probe checks their state, a capture showed only the
+> head and the status line); the Drive sign with Hangar Drive installed (a test folder never has
+> Drive); whether the tooltip control picks the button's tool over the drag area's where both
+> rectangles hold the pointer (the buttons' tools are added first); 125 % and 150 % scaling of
+> the new parts.

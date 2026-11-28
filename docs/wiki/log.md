@@ -419,3 +419,26 @@ U+2029 count as control characters wherever a title is checked or cleaned up
 (`naming::is_title_control`, tests in `naming.rs`, `notes.rs` and `ui/titles.rs`); N6, the device
 names Windows reserves, written down as `naming::is_reserved_on_windows` already implements them.
 Updated index.md.
+
+## [2026-11-28] ingest | Finished native sticky note (M1c)
+Built milestone M1c in `crates/hangar-note-win` with its core parts and filed its measurement as
+raw/2026-11-28-native-sticky-finish-measurement.md with
+pages/sources/native-sticky-finish-measurement.md (one sticky note 20.2 MB working set and 3.4 MB
+private bytes, ten 20.8 MB and 3.6 MB; the probe with 20 checks after two fixes; the number
+formats of `Intl.NumberFormat`; UI Automation). Added the addendum M1c to
+pages/decisions/0009-native-sticky-window.md: menu and formatting bar as child windows, the message
+stack, "All notes" left out until M3b, color and on top only for the window while read only,
+`stickyLineNumbers` in `settings.json`, the number format table, the move cursor and the relayed
+drag tooltip, becoming writable at runtime, following `settings.json`, no loading state, the static
+Drive sign. pages/syntheses/native-parity.md: the M1c rows marked done, partial rows annotated, the
+milestone note and the open point on line numbers. Updated pages/overview.md and index.md.
+
+## [2026-11-28] schema | Two apps, one settings.json and meta.json
+Both stores now read their file anew before each change and apply only their own change to it
+(read, modify, write; `meta.json` per entry and field, `settings.json` per field), under a short
+OS lock on `.settings.json.lock` or `.meta.json.lock` beside the file (`fsio::take_lock`, the
+loop the scope lock uses). Before, the Tauri app wrote its copy from the start back and so reset
+`stickyLineNumbers` with every settings change. Added the read-only amendment "Two apps, one
+file" and the line numbers row to pages/decisions/0009-native-sticky-window.md, including that the
+Tauri app up to 0.2.0 drops `stickyLineNumbers`; adjusted the line numbers row and open point of
+pages/syntheses/native-parity.md.

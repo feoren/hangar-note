@@ -2,7 +2,7 @@
 title: Overview
 type: overview
 tags: [overview]
-sources: ["[[llm-wiki-pattern]]", "[[version-number-wikipedia]]", "[[native-editor-measurement]]", "[[native-sticky-measurement]]"]
+sources: ["[[llm-wiki-pattern]]", "[[version-number-wikipedia]]", "[[native-editor-measurement]]", "[[native-sticky-measurement]]", "[[native-sticky-finish-measurement]]"]
 created: 2026-11-25
 updated: 2026-11-28
 ---
@@ -23,7 +23,9 @@ updated: 2026-11-28
 - [[0007-native-windows-ui]] replaces the WebView2 interface with a native Windows program in Rust,
   milestone by milestone along [[native-parity]]; [[0008-native-editor-on-richedit]] settles its
   note editor, measured in [[native-editor-measurement]], and [[0009-native-sticky-window]] its
-  sticky note window and process model, measured in [[native-sticky-measurement]].
+  sticky note window and process model, measured in [[native-sticky-measurement]]; with M1c the
+  native sticky note reaches the Tauri one (menu, formatting bar, status line, messages, Drive
+  sign), measured in [[native-sticky-finish-measurement]].
 
 ## Open questions
 - Whether the updater and the NSIS bundler treat `X.Y.Z+B` in Hangar Note's own build as in
