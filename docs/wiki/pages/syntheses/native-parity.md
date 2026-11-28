@@ -52,26 +52,26 @@ types (in the core crate or a UI logic crate), and its tests move with it.
 
 | Done | Module | Behavior to keep | Source | Effort |
 | --- | --- | --- | --- | --- |
-| | Debounced saving | 500 ms after the last keystroke, at once on blur and close; one write at a time, the newest text wins | `src/saver.ts:1-5` | M |
-| | Leave anyway | the first try keeps the note with a warning, a second try within 10 s leaves | `src/leaveAnyway.ts:6` | S |
-| | File version and conflict | send `expected`; `changed` blocks further saves until reloaded | `src/NoteWindow.tsx:94-108`, `:313-359` | S |
-| | Automatic title | the title follows the first line while it is provisional (60 characters); an empty new note goes to the trash on close | `src/notes.ts:45`, `src/NoteWindow.tsx:192-205`, `:295-299` | S |
-| | Text logic | checklist progress, excerpt (120 characters), card lines (8), formatting toggles, CRLF to LF | `src/noteText.ts:107`, `:258` | M |
-| | Cursor statistics | line, column, selection, length in grapheme clusters; above 50,000 units recount only after 200 ms | `src/cursorStats.ts`, `src/editor.ts:105-107`, `:344-386` | M |
-| | Notices | one slot per kind; rank "not saved" over error over info; info leaves after 6 s, pauses on hover and focus | `src/notices.ts:1-23` | S |
-| | Error texts | a code becomes a sentence plus at most one action | `src/errors.ts` | S |
-| | Scopes and levels | Private, Project, Team, All; the active project; the folder for new notes | `src/notesScope.ts` | M |
-| | Color section | rows, counts, "show all colors" | `src/sidebarColors.ts` | S |
-| | Paper rule | Paper opens a note only when asked to | `src/paperSheet.ts` | S |
-| | Column widths | sidebar 180 to 400 px, at most 40 % of the window, default 248; list 240 to 640 px, note at least 328 px, natural width 30 % between 280 and 420 px | `src/columnWidth.ts:17-71` | S |
-| | Layout choice | sidebar folded below 760 px; Hangar wide from 608 px beside the sidebar; narrow up to 600 px; Paper one column below 560 px | `src/looks.ts:26-77` | S |
-| | Menu placement and keys | 8 px from the window edge; WAI-ARIA menu keys | `src/menuPlacement.ts:15`, `src/menuNav.ts`, `src/menuKeys.ts` | S |
-| | Note colors | 8 colors in 2 themes, contrast functions | `src/colors.ts:11-176` | S |
-| | Relative time and date | "5 minutes ago", "yesterday", short date, capture stamp | `src/format.ts:14-35` | M |
-| | Plural rules | 7 `.one`/`.other` pairs | `src/i18n.ts:3229-3240` | S |
+| x | Debounced saving | 500 ms after the last keystroke, at once on blur and close; one write at a time, the newest text wins; natively the state machine `Saver` in `crates/hangar-note-core/src/ui/saver.rs`, driven by the window's timer | `src/saver.ts:1-5` | M |
+| x | Leave anyway | the first try keeps the note with a warning, a second try within 10 s leaves; `ui/leave_anyway.rs` | `src/leaveAnyway.ts:6` | S |
+| x | File version and conflict | send `expected`; `changed` blocks further saves until reloaded; `NoteFile` in `ui/note_file.rs` | `src/NoteWindow.tsx:94-108`, `:313-359` | S |
+| x | Automatic title | the title follows the first line while it is provisional (60 characters); an empty new note goes to the trash on close; `ui/titles.rs`, `discard_on_close` in `ui/note_file.rs` | `src/notes.ts:45`, `src/NoteWindow.tsx:192-205`, `:295-299` | S |
+| x | Text logic | checklist progress, excerpt (120 characters), card lines (8), formatting toggles, CRLF to LF; `ui/note_text.rs`, positions in UTF-16 units as RichEdit counts them | `src/noteText.ts:107`, `:258` | M |
+| x | Cursor statistics | line, column, selection, length in grapheme clusters; above 50,000 units recount only after 200 ms; `ui/cursor_stats.rs` with `unicode-segmentation` | `src/cursorStats.ts`, `src/editor.ts:105-107`, `:344-386` | M |
+| x | Notices | one slot per kind; rank "not saved" over error over info; info leaves after 6 s, pauses on hover and focus; `ui/notices.rs` (pausing the timer stays with the window) | `src/notices.ts:1-23` | S |
+| x | Error texts | a code becomes a sentence plus at most one action; `ui/errors.rs`, i18n keys as `Key` | `src/errors.ts` | S |
+| x | Scopes and levels | Private, Project, Team, All; the active project; the folder for new notes; `ui/scope.rs` | `src/notesScope.ts` | M |
+| x | Color section | rows, counts, "show all colors"; `ui/sidebar_colors.rs` | `src/sidebarColors.ts` | S |
+| x | Paper rule | Paper opens a note only when asked to; `look_to_hold` in `ui/looks.rs` | `src/paperSheet.ts` | S |
+| x | Column widths | sidebar 180 to 400 px, at most 40 % of the window, default 248; list 240 to 640 px, note at least 328 px, natural width 30 % between 280 and 420 px; `ui/column_width.rs` | `src/columnWidth.ts:17-71` | S |
+| x | Layout choice | sidebar folded below 760 px; Hangar wide from 608 px beside the sidebar; narrow up to 600 px; Paper one column below 560 px; `ui/looks.rs` | `src/looks.ts:26-77` | S |
+| x | Menu placement and keys | 8 px from the window edge; WAI-ARIA menu keys; `ui/menu.rs` for self-drawn menus | `src/menuPlacement.ts:15`, `src/menuNav.ts`, `src/menuKeys.ts` | S |
+| x | Note colors | 8 colors in 2 themes, contrast functions; `ui/colors.rs` (the chrome token checks stay in Vitest until the native theme exists) | `src/colors.ts:11-176` | S |
+| | Relative time and date | "5 minutes ago", "yesterday", short date, capture stamp; the step (`RelativeTime` in `ui/relative_time.rs`) is ported, the wording still needs i18n texts and `GetDateFormatEx` | `src/format.ts:14-35` | M |
+| x | Plural rules | 7 `.one`/`.other` pairs; natively `Translator::plural` in `crates/hangar-note-core/src/i18n.rs` | `src/i18n.ts` (`pluralKey`) | S |
 | | Number format | numbers in the status line | `src/cursorStats.ts:139-145` | S |
 | | Markdown preview | `markdown-it` with `html: false`, no links or images, tasks carry their line | `src/markdownPreview.ts` | M |
-| | Language detection | only the primary subtag counts, unknown becomes `en` | `src/i18n.ts:3242-3248` | S |
+| x | Language detection | only the primary subtag counts, unknown becomes `en`; natively `detect_language` and `resolve_language` in `crates/hangar-note-core/src/i18n.rs` | `src/i18n.ts` (`detectLanguage`), `src/appSettings.ts` (`resolveLanguage`) | S |
 | | Line numbers of sticky notes | stored in `localStorage` (`hangar-note.sticky.lineNumbers`, default off); natively a new field in `settings.json` | `src/stickyLineNumbers.ts:9` | S |
 | | Browser guard | blocks the context menu, F5, Ctrl+R/P/F, F3; dropped natively | `src/browserGuard.ts` | S |
 

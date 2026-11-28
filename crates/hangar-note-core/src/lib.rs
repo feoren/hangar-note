@@ -21,6 +21,7 @@ pub mod replies;
 pub mod requests;
 pub mod service;
 pub mod settings;
+pub mod ui;
 pub mod watch;
 #[cfg(windows)]
 pub mod winsec;

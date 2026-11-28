@@ -343,3 +343,14 @@ English as fallback). pages/syntheses/native-parity.md: the rows for languages, 
 placeholders, plural rules and language detection marked done; pages/syntheses/local-channel.md
 points to the new files.
 
+## [2026-11-28] update | Frontend logic ported to the core (M0b)
+The pure logic of the windows moved into `crates/hangar-note-core/src/ui/` as Rust modules
+without GUI types: note text, titles and scopes, colors with contrast, notices, leave anyway, the
+saver as a state machine, the file version, column widths, looks and the paper rule, menus, cursor
+statistics, error texts and the step of relative times. Each module's tests repeat the Vitest
+cases of its source with the same inputs and expectations. Text positions are UTF-16 code units,
+as JavaScript and RichEdit count them. New dependencies of the core: `regex-syntax` (only the
+General_Category tables, for `\p{L}` and `\p{M}`) and `unicode-segmentation` (grapheme clusters),
+both already in the app's tree. pages/syntheses/native-parity.md: the ported rows of "Logic that
+moves from the frontend to Rust" marked done (`x`), each with its module.
+
