@@ -300,3 +300,18 @@ back and asks for a new one; it keeps the head thread of its connection and rejo
 slots at once. Before, a waiting new connection could take the freed thread first and the hello's
 answer could wait up to 2 s more, under a flood past the client's 5 s hello time (security review
 N1, N2). The precedence of waiting requests after a hello is gone with it.
+
+## [2026-11-28] update | Hangar Drive sign in the title area
+pages/decisions/0006-sync-through-hangar-drive.md: the view carries `pending`, the active notes of
+every scope Drive has not answered `synced` for (too large notes left out, 0 outside `active`),
+counted in the backend because a window knows only the notes it lists; the new sign
+(`DriveSign.tsx`) beside the look switch and in every sticky note's header maps the view to
+syncing, synced, quiet or problem, with a bubble for its sentence. Contract "drive-local 1"
+unchanged. Updated index.md.
+
+## [2026-11-28] update | Every item state of Drive counted
+pages/decisions/0006-sync-through-hangar-drive.md: Drive's item states map to `ItemAnswer`
+(synced, on its way, paused or offline, conflict, not syncing); the view also carries `paused`
+and `conflicts`. A `notSynced` note, an unknown state or a path Drive left out is no longer read
+as on its way, so it cannot keep the sign running; a conflict shows the orange sign, a pause the
+quiet one. Found in the acceptance review.

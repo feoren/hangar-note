@@ -195,6 +195,27 @@ describe.each(["light", "dark"] as const)("the surfaces of the three looks, %s",
     expect(contrastRatio(token("--ok"), token("--panel"))).toBeGreaterThanOrEqual(3);
   });
 
+  it("keep Hangar Drive's badges and dots apart from every surface and note header", () => {
+    const grounds = [
+      ...SURFACES.map((surface) => [surface, token(surface)] as const),
+      ...NOTE_COLORS.map((color) => [`${color} header`, NOTE_TONES[theme][color].header] as const),
+    ];
+    for (const fill of ["--drive", "--warn", "--muted"]) {
+      for (const [name, ground] of grounds) {
+        expect(
+          contrastRatio(token(fill), ground),
+          `${theme} ${fill} on ${name}`,
+        ).toBeGreaterThanOrEqual(3);
+      }
+    }
+    // The glyphs inside the badges: check, "!" and the quiet clock.
+    expect(contrastRatio(token("--on-drive"), token("--drive"))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(token("--on-warn"), token("--warn"))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(token("--panel"), token("--muted"))).toBeGreaterThanOrEqual(4.5);
+    // The warning stays apart from the accent, so "take a look" never reads as a choice.
+    expect(token("--warn")).not.toBe(token("--accent"));
+  });
+
   // Ticked checkboxes and links inside a note use the app's accent, the logo's orange.
   it("give links and check marks in every note the app's accent", () => {
     for (const color of NOTE_COLORS) {

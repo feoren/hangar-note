@@ -205,6 +205,36 @@ pub fn phase_of(link: &Link) -> Shown {
     }
 }
 
+/// Drive's answer for one note in `items/status` (contract section 8), as far as the windows need
+/// it. Unknown states are a breaking change of the contract (section 9), so they show as not
+/// syncing rather than as on their way: guessing "pending" would keep the sign running forever.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ItemAnswer {
+    /// `synced`: the person's server has this version.
+    Synced,
+    /// `pending`: this version is on its way.
+    OnItsWay,
+    /// `paused` or `offline`: this version waits and cannot move right now.
+    Paused,
+    /// `conflict`: the note is in a conflict group.
+    Conflict,
+    /// `notSynced` (excluded, too large for notes, cannot sync, not a file, unknown) or a state
+    /// this build does not know: not part of the sync.
+    NotSyncing,
+}
+
+impl ItemAnswer {
+    pub fn parse(state: &str) -> Self {
+        match state {
+            "synced" => Self::Synced,
+            "pending" => Self::OnItsWay,
+            "paused" | "offline" => Self::Paused,
+            "conflict" => Self::Conflict,
+            _ => Self::NotSyncing,
+        }
+    }
+}
+
 /// The view of `drive_sync_status` and the payload of `drive-sync-changed`. Fields without a
 /// value are left out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -220,6 +250,13 @@ pub struct DriveSyncView {
     /// Per folder key (as in `FolderInfo` and `NoteInfo`), the IDs of the notes Drive answered
     /// `synced` for, sorted.
     pub synced: BTreeMap<String, Vec<String>>,
+    /// How many active notes are on their way ([`Marks::pending`]); 0 unless the phase is
+    /// [`Phase::Active`]. A window knows only the notes it lists, so the counts come from here.
+    pub pending: usize,
+    /// How many wait because Drive is paused or offline ([`Marks::paused`]); 0 unless active.
+    pub paused: usize,
+    /// How many are in a conflict ([`Marks::conflicts`]); 0 unless active.
+    pub conflicts: usize,
 }
 
 impl DriveSyncView {
@@ -229,7 +266,9 @@ impl DriveSyncView {
 
     /// The view of what is shown plus the marks; marks count only while the notes are active.
     pub fn of(shown: Shown, marks: &Marks) -> Self {
-        let synced = if shown.phase == Phase::Active {
+        let active = shown.phase == Phase::Active;
+        let count = |n: usize| if active { n } else { 0 };
+        let synced = if active {
             marks.by_scope()
         } else {
             BTreeMap::new()
@@ -240,6 +279,9 @@ impl DriveSyncView {
             folder_name: shown.folder_name,
             last_sync_ms: shown.last_sync_ms,
             synced,
+            pending: count(marks.pending()),
+            paused: count(marks.paused()),
+            conflicts: count(marks.conflicts()),
         }
     }
 }
@@ -251,12 +293,14 @@ pub struct NoteRef {
     pub id: String,
 }
 
-/// The per note state: every active note by its contract path, and the paths Drive answered
-/// `synced` for.
+/// The per note state: every active note by its contract path, Drive's last answer per path, and
+/// the paths that are not waited for: no version (too large, linked or gone), or Drive answered
+/// that it does not sync them.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Marks {
     notes: BTreeMap<String, NoteRef>,
-    synced: BTreeSet<String>,
+    answers: BTreeMap<String, ItemAnswer>,
+    unaskable: BTreeSet<String>,
 }
 
 impl Marks {
@@ -278,7 +322,8 @@ impl Marks {
 
     /// Replaces every note with `notes`; marks of paths that stay are kept.
     pub fn replace_all(&mut self, notes: BTreeMap<String, NoteRef>) {
-        self.synced.retain(|path| notes.contains_key(path));
+        self.answers.retain(|path, _| notes.contains_key(path));
+        self.unaskable.retain(|path| notes.contains_key(path));
         self.notes = notes;
     }
 
@@ -287,33 +332,88 @@ impl Marks {
         self.notes.retain(|_, note| note.scope != scope);
         self.notes.extend(notes);
         let known = &self.notes;
-        self.synced.retain(|path| known.contains_key(path));
+        self.answers.retain(|path, _| known.contains_key(path));
+        self.unaskable.retain(|path| known.contains_key(path));
     }
 
-    /// Records Drive's answer for `path`; a path that is no known note is ignored.
-    pub fn set(&mut self, path: &str, synced: bool) {
+    /// Records Drive's answer for `path`; a path that is no known note is ignored. "Not syncing"
+    /// leaves no mark and is not waited for, until the note is asked for again (an `items` event,
+    /// a save, a `reset`).
+    pub fn set(&mut self, path: &str, answer: ItemAnswer) {
         if !self.notes.contains_key(path) {
             return;
         }
-        if synced {
-            self.synced.insert(path.to_owned());
+        if answer == ItemAnswer::NotSyncing {
+            self.answers.remove(path);
+            self.unaskable.insert(path.to_owned());
         } else {
-            self.synced.remove(path);
+            self.answers.insert(path.to_owned(), answer);
         }
     }
 
+    /// Drops the answer for `path`, for a note whose version cannot be read.
+    pub fn forget(&mut self, path: &str) {
+        self.answers.remove(path);
+    }
+
+    /// Records whether `path` can be asked for: a note without a version never gets an answer,
+    /// so [`pending`](Self::pending) leaves it out. Asking again makes a note that Drive did not
+    /// sync askable again. A path that is no known note is ignored.
+    pub fn set_askable(&mut self, path: &str, askable: bool) {
+        if !self.notes.contains_key(path) {
+            return;
+        }
+        if askable {
+            self.unaskable.remove(path);
+        } else {
+            self.unaskable.insert(path.to_owned());
+        }
+    }
+
+    /// The notes on their way: answered `pending`, or listed and askable but not answered yet
+    /// (nothing has confirmed them). Paused, conflicting and not synced notes are not counted.
+    pub fn pending(&self) -> usize {
+        self.notes
+            .keys()
+            .filter(|path| !self.unaskable.contains(*path))
+            .filter(|path| matches!(self.answers.get(*path), None | Some(ItemAnswer::OnItsWay)))
+            .count()
+    }
+
+    /// The notes that wait because Drive is paused or offline.
+    pub fn paused(&self) -> usize {
+        self.count(ItemAnswer::Paused)
+    }
+
+    /// The notes in a conflict.
+    pub fn conflicts(&self) -> usize {
+        self.count(ItemAnswer::Conflict)
+    }
+
+    fn count(&self, answer: ItemAnswer) -> usize {
+        self.answers
+            .iter()
+            .filter(|(path, known)| **known == answer && !self.unaskable.contains(*path))
+            .count()
+    }
+
     pub fn clear_marks(&mut self) {
-        self.synced.clear();
+        self.answers.clear();
     }
 
     pub fn clear(&mut self) {
         self.notes.clear();
-        self.synced.clear();
+        self.answers.clear();
+        self.unaskable.clear();
     }
 
     pub fn by_scope(&self) -> BTreeMap<String, Vec<String>> {
         let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for path in &self.synced {
+        let synced = self
+            .answers
+            .iter()
+            .filter(|(_, answer)| **answer == ItemAnswer::Synced);
+        for (path, _) in synced {
             if let Some(note) = self.notes.get(path) {
                 out.entry(note.scope.clone())
                     .or_default()
@@ -487,9 +587,9 @@ mod tests {
             ("general/B.md".to_owned(), note("general", "id-b")),
             ("k/C.md".to_owned(), note("k", "id-c")),
         ]));
-        marks.set("general/A.md", true);
-        marks.set("k/C.md", true);
-        marks.set("general/unknown.md", true);
+        marks.set("general/A.md", ItemAnswer::Synced);
+        marks.set("k/C.md", ItemAnswer::Synced);
+        marks.set("general/unknown.md", ItemAnswer::Synced);
         let active = Shown {
             phase: Phase::Active,
             reason: None,
@@ -513,11 +613,100 @@ mod tests {
             DriveSyncView::of(active.clone(), &marks).synced,
             BTreeMap::from([("k".to_owned(), vec!["id-c".to_owned()])])
         );
-        marks.set("k/C.md", false);
+        marks.set("k/C.md", ItemAnswer::OnItsWay);
         assert!(DriveSyncView::of(active, &marks).synced.is_empty());
-        marks.set("general/A2.md", true);
+        marks.set("general/A2.md", ItemAnswer::Synced);
         let declined = phase_of(&running(Account::Ready, NotesState::Declined));
         assert!(DriveSyncView::of(declined, &marks).synced.is_empty());
+    }
+
+    #[test]
+    fn pending_counts_unconfirmed_askable_notes_and_only_while_active() {
+        let mut marks = Marks::default();
+        marks.replace_all(BTreeMap::from([
+            ("general/A.md".to_owned(), note("general", "id-a")),
+            ("general/B.md".to_owned(), note("general", "id-b")),
+            ("k/C.md".to_owned(), note("k", "id-c")),
+        ]));
+        let active = Shown {
+            phase: Phase::Active,
+            reason: None,
+            folder_name: None,
+            last_sync_ms: None,
+        };
+        // Listed, nothing answered yet: every note waits.
+        assert_eq!(DriveSyncView::of(active.clone(), &marks).pending, 3);
+        marks.set("general/A.md", ItemAnswer::Synced);
+        assert_eq!(marks.pending(), 2);
+        // A note that cannot be asked for (too large) gets no answer and is not waited for.
+        marks.set_askable("k/C.md", false);
+        assert_eq!(marks.pending(), 1);
+        marks.set_askable("general/unknown.md", false);
+        assert_eq!(marks.pending(), 1);
+        marks.set("general/B.md", ItemAnswer::Synced);
+        assert_eq!(DriveSyncView::of(active.clone(), &marks).pending, 0);
+        // A new version that Drive answers `pending` for counts again.
+        marks.set("general/B.md", ItemAnswer::OnItsWay);
+        assert_eq!(marks.pending(), 1);
+        // C fits again and counts; a note that is gone leaves the count.
+        marks.set_askable("k/C.md", true);
+        assert_eq!(marks.pending(), 2);
+        marks.replace_scope("k", BTreeMap::new());
+        assert_eq!(DriveSyncView::of(active, &marks).pending, 1);
+        for link in [
+            Link::Absent,
+            Link::NotRunning,
+            running(Account::NotSetUp, NotesState::None),
+            running(Account::NeedsAttention, NotesState::None),
+            running(Account::Ready, NotesState::Requested),
+            running(Account::Ready, NotesState::Declined),
+            running(Account::Ready, NotesState::Unavailable(None)),
+        ] {
+            assert_eq!(
+                DriveSyncView::of(phase_of(&link), &marks).pending,
+                0,
+                "{link:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn paused_conflicting_and_not_synced_notes_are_not_on_their_way() {
+        let mut marks = Marks::default();
+        marks.replace_all(BTreeMap::from([
+            ("general/A.md".to_owned(), note("general", "id-a")),
+            ("general/B.md".to_owned(), note("general", "id-b")),
+            ("general/C.md".to_owned(), note("general", "id-c")),
+            ("general/D.md".to_owned(), note("general", "id-d")),
+        ]));
+        marks.set("general/A.md", ItemAnswer::Paused);
+        marks.set("general/B.md", ItemAnswer::Conflict);
+        marks.set("general/C.md", ItemAnswer::NotSyncing);
+        marks.set("general/D.md", ItemAnswer::OnItsWay);
+        let active = Shown {
+            phase: Phase::Active,
+            reason: None,
+            folder_name: None,
+            last_sync_ms: None,
+        };
+        let view = DriveSyncView::of(active.clone(), &marks);
+        assert_eq!((view.pending, view.paused, view.conflicts), (1, 1, 1));
+        assert!(view.synced.is_empty());
+        // Asked again (an `items` event): C counts as on its way until Drive answers.
+        marks.set_askable("general/C.md", true);
+        assert_eq!(marks.pending(), 2);
+        marks.set("general/C.md", ItemAnswer::Synced);
+        marks.set("general/B.md", ItemAnswer::Synced);
+        marks.set("general/A.md", ItemAnswer::Synced);
+        marks.set("general/D.md", ItemAnswer::Synced);
+        let view = DriveSyncView::of(active, &marks);
+        assert_eq!((view.pending, view.paused, view.conflicts), (0, 0, 0));
+        assert_eq!(view.synced["general"].len(), 4);
+        let declined = phase_of(&running(Account::Ready, NotesState::Declined));
+        marks.set("general/A.md", ItemAnswer::Conflict);
+        marks.set("general/B.md", ItemAnswer::Paused);
+        let view = DriveSyncView::of(declined, &marks);
+        assert_eq!((view.pending, view.paused, view.conflicts), (0, 0, 0));
     }
 
     #[test]
@@ -527,7 +716,7 @@ mod tests {
             "general/A.md".to_owned(),
             note("general", "id-a"),
         )]));
-        marks.set("general/A.md", true);
+        marks.set("general/A.md", ItemAnswer::Synced);
         let active = phase_of(&running(
             Account::Ready,
             NotesState::Active {
@@ -541,7 +730,10 @@ mod tests {
                 "phase": "active",
                 "folderName": "Hangar Note",
                 "lastSyncMs": 42,
-                "synced": { "general": ["id-a"] }
+                "synced": { "general": ["id-a"] },
+                "pending": 0,
+                "paused": 0,
+                "conflicts": 0
             })
         );
         let waiting = phase_of(&running(
@@ -550,11 +742,18 @@ mod tests {
         ));
         assert_eq!(
             serde_json::to_value(DriveSyncView::of(waiting, &marks)).unwrap(),
-            serde_json::json!({ "phase": "waiting", "reason": "hangarTooOld", "synced": {} })
+            serde_json::json!({
+                "phase": "waiting",
+                "reason": "hangarTooOld",
+                "synced": {},
+                "pending": 0,
+                "paused": 0,
+                "conflicts": 0
+            })
         );
         assert_eq!(
             serde_json::to_value(DriveSyncView::absent()).unwrap(),
-            serde_json::json!({ "phase": "absent", "synced": {} })
+            serde_json::json!({ "phase": "absent", "synced": {}, "pending": 0, "paused": 0, "conflicts": 0 })
         );
         for (link, name) in [
             (Link::NotRunning, "notRunning"),

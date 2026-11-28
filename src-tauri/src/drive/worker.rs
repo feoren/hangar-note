@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 use super::client::{DriveClient, DriveError, Events, ItemQuery, MAX_ITEMS, MAX_WAIT_MS};
 use super::discovery::{discover, Found};
 use super::paths;
-use super::state::{phase_of, DriveSyncView, Link, Marks, NoteRef};
+use super::state::{phase_of, DriveSyncView, ItemAnswer, Link, Marks, NoteRef};
 use crate::channel::StreamSlot;
 use crate::fsio::{lock, read_capped};
 use crate::notes::{content_version, is_folder_key, NoteFile, NotesStore, MAX_NOTE_BYTES};
@@ -517,6 +517,12 @@ impl Worker {
         let was_active = self.active();
         self.link = link;
         if self.active() {
+            if !was_active {
+                // Listed before the first view goes out, so the windows count these notes as
+                // pending until Drive answers, instead of seeing "all synced" for an empty list.
+                let notes = self.list(None);
+                self.marks.replace_all(notes);
+            }
             // A long poll that starts now answers `reset` at once and so asks for every note;
             // only one already running needs the full round from here.
             if !was_active && self.events.is_some() {
@@ -691,8 +697,14 @@ impl Worker {
                 return;
             }
             match self.version_of(&path) {
-                Some(sha256) => items.push(ItemQuery { path, sha256 }),
-                None => self.marks.set(&path, false),
+                Some(sha256) => {
+                    self.marks.set_askable(&path, true);
+                    items.push(ItemQuery { path, sha256 });
+                }
+                None => {
+                    self.marks.forget(&path);
+                    self.marks.set_askable(&path, false);
+                }
             }
         }
         self.publish();
@@ -702,10 +714,16 @@ impl Worker {
             }
             match client.items_status(chunk, Some(&self.shared.worker_slot)) {
                 Ok(answers) => {
-                    let answers: HashMap<String, bool> = answers.into_iter().collect();
+                    let answers: HashMap<String, ItemAnswer> = answers.into_iter().collect();
                     for item in chunk {
-                        let synced = answers.get(&item.path).copied().unwrap_or(false);
-                        self.marks.set(&item.path, synced);
+                        // A path Drive left out got no answer it could keep: it is not waited
+                        // for, so the sign cannot run forever; it is asked again with the next
+                        // round that covers it (an `items` event, a save, its scope, a `reset`).
+                        let answer = answers
+                            .get(&item.path)
+                            .copied()
+                            .unwrap_or(ItemAnswer::NotSyncing);
+                        self.marks.set(&item.path, answer);
                     }
                     self.publish();
                 }

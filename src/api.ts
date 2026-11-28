@@ -175,12 +175,24 @@ export interface DriveSyncView {
   lastSyncMs?: number;
   /** The synced notes: note ids per folder key (`general` or 32 hex digits). */
   synced: Readonly<Record<string, readonly string[]>>;
+  /**
+   * How many notes of all scopes are on their way to the server; 0 unless the phase is `active`.
+   * Counted by the backend, which knows every note, not only the listed ones; as the two below.
+   */
+  pending: number;
+  /** How many wait because Hangar Drive is paused or offline; 0 unless `active`. */
+  paused: number;
+  /** How many are in a conflict in Hangar Drive; 0 unless `active`. */
+  conflicts: number;
 }
 
 /** No Hangar Drive, no backend (a plain browser) or an older backend without the command. */
 export const NO_DRIVE_SYNC: DriveSyncView = Object.freeze({
   phase: "absent",
   synced: Object.freeze({}),
+  pending: 0,
+  paused: 0,
+  conflicts: 0,
 });
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -190,7 +202,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /**
  * The view from what the backend sent, checked field by field: an unknown phase counts as
  * `absent` (a newer backend shows nothing rather than something wrong), an unknown reason and
- * malformed fields are left out, and `synced` keeps only string ids under string keys.
+ * malformed fields are left out, `synced` keeps only string ids under string keys, and the
+ * counts (`pending`, `paused`, `conflicts`) are kept while the phase is `active` and only as
+ * non-negative safe integers, else 0.
  */
 export function parseDriveSyncView(value: unknown): DriveSyncView {
   if (!isRecord(value)) return NO_DRIVE_SYNC;
@@ -205,7 +219,17 @@ export function parseDriveSyncView(value: unknown): DriveSyncView {
     }
   }
   const synced = Object.fromEntries(entries);
-  const view: DriveSyncView = { phase, synced };
+  const count = (field: unknown): number =>
+    phase === "active" && typeof field === "number" && Number.isSafeInteger(field) && field > 0
+      ? field
+      : 0;
+  const view: DriveSyncView = {
+    phase,
+    synced,
+    pending: count(value.pending),
+    paused: count(value.paused),
+    conflicts: count(value.conflicts),
+  };
   if (reason !== undefined) view.reason = reason;
   if (typeof value.folderName === "string" && value.folderName.trim() !== "") {
     view.folderName = value.folderName.trim();

@@ -116,3 +116,32 @@ export function driveSyncTone(view: DriveSyncView): DriveSyncTone {
   if (view.phase === "attention" || view.phase === "unavailable") return "problem";
   return "info";
 }
+
+/**
+ * The sign in the title area: on its way while notes are still syncing, all on the person's
+ * server, a step that is up to the person or Hangar Drive (also notes waiting while it is paused
+ * or offline), or a problem (also a note in a conflict). `null` without Hangar Drive: no sign.
+ * While the notes sync, a conflict comes first, then notes on their way, then paused ones.
+ */
+export type DriveSign = "syncing" | "synced" | "quiet" | "problem";
+
+export function driveSign(view: DriveSyncView): DriveSign | null {
+  switch (driveSyncTone(view)) {
+    case "synced":
+      if (view.conflicts > 0) return "problem";
+      if (view.pending > 0) return "syncing";
+      return view.paused > 0 ? "quiet" : "synced";
+    case "problem":
+      return "problem";
+    case "info":
+      return view.phase === "absent" ? null : "quiet";
+  }
+}
+
+/** The sign's name, for screen readers and its tooltip. */
+export const DRIVE_SIGN_NAMES: Readonly<Record<DriveSign, MessageKey>> = {
+  syncing: "drive.signSyncing",
+  synced: "drive.signSynced",
+  quiet: "drive.signQuiet",
+  problem: "drive.signProblem",
+};

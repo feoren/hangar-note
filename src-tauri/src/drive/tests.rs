@@ -20,7 +20,7 @@ use super::state::Phase;
 use super::{Config, DriveSync, DriveSyncView, NoteSource, ViewSink};
 use crate::channel::http::{read_body, read_head, response, Status};
 use crate::channel::proof;
-use crate::notes::{content_version, NoteFile};
+use crate::notes::{content_version, NoteFile, MAX_NOTE_BYTES};
 use crate::test_support::TempDir;
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -37,6 +37,8 @@ struct FakeState {
     /// The token the proofs are made with; another one makes every proof wrong.
     proof_token: String,
     synced: BTreeSet<String>,
+    /// Answers other than `synced` and `pending`: per path the entry's fields after `path`.
+    others: BTreeMap<String, Value>,
     /// Appended to every `items/status` answer.
     extra_items: Vec<Value>,
     events: VecDeque<Value>,
@@ -117,6 +119,7 @@ fn state(notes: &str) -> FakeState {
         after_request: "active".into(),
         proof_token: TOKEN.into(),
         synced: BTreeSet::new(),
+        others: BTreeMap::new(),
         extra_items: Vec::new(),
         events: VecDeque::new(),
         cursor: 0,
@@ -262,7 +265,11 @@ fn route(
                 .iter()
                 .map(|item| {
                     let path = item["path"].as_str().unwrap();
-                    if s.synced.contains(path) {
+                    if let Some(other) = s.others.get(path) {
+                        let mut entry = other.clone();
+                        entry["path"] = json!(path);
+                        entry
+                    } else if s.synced.contains(path) {
                         json!({ "path": path, "state": "synced", "extra": "x" })
                     } else {
                         json!({ "path": path, "state": "pending", "direction": "up" })
@@ -632,6 +639,135 @@ fn a_reset_asks_for_every_note_and_items_for_those_paths() {
     wait_for("both marks", || {
         sync.view().synced == synced(&[("general", &["id-a", "id-b"])])
     });
+    sync.stop();
+}
+
+#[test]
+fn pending_counts_the_notes_drive_has_not_synced_until_it_has() {
+    let s = setup("drive-pending");
+    s.source.add("general", "id-a", "A.md", "marker-a-5");
+    s.source.add("general", "id-b", "B.md", "marker-b-5");
+    s.source.add(KEY, "id-c", "C.md", "marker-c-5");
+    // Too large to be asked for: it never gets an answer, so nothing waits for it.
+    s.source.add(
+        "general",
+        "id-big",
+        "Big.md",
+        &"x".repeat(MAX_NOTE_BYTES + 1),
+    );
+    let mut fake = state("active");
+    fake.synced = BTreeSet::from(["general/A.md".to_owned()]);
+    let drive = FakeDrive::start(fake);
+    install(&s.drive_dir);
+    endpoint(&s.drive_dir, drive.port);
+    let sync = start(&s);
+    wait_for("the first answers", || {
+        let view = sync.view();
+        view.synced == synced(&[("general", &["id-a"])]) && view.pending == 2
+    });
+    // Before any answer the windows heard that every askable note was still on its way.
+    let heard = s.recorder.0.lock().unwrap().clone();
+    let first_active = heard.iter().find(|v| v.phase == Phase::Active).unwrap();
+    assert!(first_active.pending >= 3, "{first_active:?}");
+    assert!(asked_items(&drive)
+        .iter()
+        .all(|(path, _)| path != "general/Big.md"));
+
+    // Drive finishes B and C and says so.
+    drive
+        .state
+        .lock()
+        .unwrap()
+        .synced
+        .extend(["general/B.md".to_owned(), format!("{KEY}/C.md")]);
+    drive.push_event(json!({ "kind": "items", "paths": ["general/B.md", format!("{KEY}/C.md")] }));
+    wait_for("all synced", || sync.view().pending == 0);
+    assert_eq!(
+        sync.view().synced,
+        synced(&[("general", &["id-a", "id-b"]), (KEY, &["id-c"])])
+    );
+
+    // Drive stops syncing the notes: no count outside `active`.
+    {
+        let mut fake = drive.state.lock().unwrap();
+        fake.notes = "declined".into();
+        fake.synced.clear();
+    }
+    drive.push_event(json!({ "kind": "status" }));
+    wait_for("declined", || sync.view().phase == Phase::Declined);
+    assert_eq!(sync.view().pending, 0);
+    let heard = s.recorder.0.lock().unwrap().clone();
+    assert!(heard
+        .iter()
+        .all(|v| v.phase == Phase::Active || v.pending == 0));
+    sync.stop();
+}
+
+#[test]
+fn paused_conflicting_and_not_synced_notes_do_not_keep_the_sign_running() {
+    let s = setup("drive-answers");
+    s.source.add("general", "id-a", "A.md", "marker-a-6");
+    s.source.add("general", "id-n", "N.md", "marker-n-6");
+    s.source.add("general", "id-c", "C.md", "marker-c-6");
+    s.source.add("general", "id-p", "P.md", "marker-p-6");
+    let mut fake = state("active");
+    fake.synced = BTreeSet::from(["general/A.md".to_owned()]);
+    fake.others = BTreeMap::from([
+        (
+            "general/N.md".to_owned(),
+            json!({ "state": "notSynced", "reason": "cannotSync" }),
+        ),
+        (
+            "general/C.md".to_owned(),
+            json!({ "state": "conflict", "conflictWith": ["general/C (2).md"] }),
+        ),
+        (
+            "general/P.md".to_owned(),
+            json!({ "state": "paused", "reason": "paused", "direction": "up" }),
+        ),
+    ]);
+    let drive = FakeDrive::start(fake);
+    install(&s.drive_dir);
+    endpoint(&s.drive_dir, drive.port);
+    let sync = start(&s);
+    wait_for("the first answers", || {
+        let view = sync.view();
+        (view.pending, view.paused, view.conflicts) == (0, 1, 1)
+            && view.synced == synced(&[("general", &["id-a"])])
+    });
+    assert_eq!(asked_items(&drive).len(), 4);
+
+    // Drive takes N in after all and says so: asked again, it is on its way and counts again.
+    drive.state.lock().unwrap().others.remove("general/N.md");
+    drive.push_event(json!({ "kind": "items", "paths": ["general/N.md"] }));
+    wait_for("N on its way", || {
+        let view = sync.view();
+        (view.pending, view.paused, view.conflicts) == (1, 1, 1)
+    });
+
+    // Drive syncs all three after all and says so: they are asked again and marked.
+    {
+        let mut fake = drive.state.lock().unwrap();
+        fake.others.clear();
+        fake.synced.extend([
+            "general/N.md".to_owned(),
+            "general/C.md".to_owned(),
+            "general/P.md".to_owned(),
+        ]);
+    }
+    drive.push_event(json!({
+        "kind": "items",
+        "paths": ["general/N.md", "general/C.md", "general/P.md"]
+    }));
+    wait_for("all synced", || {
+        let view = sync.view();
+        (view.pending, view.paused, view.conflicts) == (0, 0, 0)
+            && view.synced == synced(&[("general", &["id-a", "id-c", "id-n", "id-p"])])
+    });
+    let heard = s.recorder.0.lock().unwrap().clone();
+    assert!(heard
+        .iter()
+        .all(|v| v.phase == Phase::Active || (v.paused, v.conflicts) == (0, 0)));
     sync.stop();
 }
 

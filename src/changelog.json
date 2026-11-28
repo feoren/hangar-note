@@ -4,6 +4,20 @@
     "date": null,
     "items": [
       {
+        "de": "Oben rechts und in jeder Haftnotiz zeigt das Logo von Hangar Drive, ob deine Notizen auf deinem Server sind. Laufen Punkte hinein, wird noch gesichert.",
+        "en": "At the top right and in every sticky note, Hangar Drive's logo shows whether your notes are on your server. Dots running into it mean notes are still syncing.",
+        "el": "Πάνω δεξιά και σε κάθε αυτοκόλλητο, το λογότυπο του Hangar Drive δείχνει αν οι σημειώσεις σου είναι στον διακομιστή σου. Οι τελείες σημαίνουν συγχρονισμό.",
+        "es": "Arriba a la derecha y en cada nota adhesiva, el logotipo de Hangar Drive muestra si tus notas están en tu servidor. Si entran puntos, aún se sincronizan.",
+        "fr": "En haut à droite et dans chaque pense-bête, le logo de Hangar Drive montre si tes notes sont sur ton serveur. Des points qui y entrent : ça synchronise.",
+        "it": "In alto a destra e in ogni post-it, il logo di Hangar Drive mostra se le tue note sono sul tuo server. Se vi entrano dei puntini, si stanno sincronizzando.",
+        "ja": "右上とすべての付箋に Hangar Drive のロゴが表示され、メモがサーバーにあるかどうかがわかります。点が流れ込んでいる間は同期中です。",
+        "pl": "W prawym górnym rogu i w każdej karteczce logo Hangar Drive pokazuje, czy notatki są na twoim serwerze. Wpadające kropki oznaczają synchronizację.",
+        "pt": "No canto superior direito e em cada nota adesiva, o logotipo do Hangar Drive mostra se suas notas estão no seu servidor. Pontos entrando: sincronizando.",
+        "ru": "Справа вверху и в каждом стикере логотип Hangar Drive показывает, на твоём ли сервере заметки. Бегущие в него точки: идёт синхронизация.",
+        "tr": "Sağ üstte ve her yapışkan notta Hangar Drive logosu, notlarının sunucunda olup olmadığını gösterir. İçine akan noktalar eşitlemenin sürdüğünü söyler.",
+        "zh": "右上角和每个便笺中会显示 Hangar Drive 的标志，表明你的笔记是否已在你的服务器上。有小点流入标志时表示仍在同步。"
+      },
+      {
         "de": "Die Vorschau in der Liste behält Unterstriche in Wörtern wie archived_at.",
         "en": "The preview in the list keeps underscores inside words such as archived_at.",
         "el": "Η προεπισκόπηση στη λίστα κρατά τις κάτω παύλες μέσα σε λέξεις όπως archived_at.",

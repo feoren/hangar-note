@@ -21,7 +21,7 @@ use zeroize::Zeroizing;
 
 use super::discovery::Endpoint;
 use super::paths;
-use super::state::{Account, DriveStatus, NotesState};
+use super::state::{Account, DriveStatus, ItemAnswer, NotesState};
 use crate::channel::{exchange, proof, Answer, ExchangeError, Peer, StreamSlot};
 
 /// The label of this contract's proof key, `SHA-256(label || token)`. It differs from Hangar
@@ -253,16 +253,16 @@ fn fold_events(events: &[Value]) -> Events {
     folded
 }
 
-/// The `synced` answers of an `items/status` answer, for requested paths only; entries that are
-/// malformed, break the path rule or were not asked for are dropped.
-fn synced_items(items: &[Value], asked: &BTreeSet<&str>) -> Vec<(String, bool)> {
+/// The answers of an `items/status` answer, for requested paths only; entries that are malformed,
+/// break the path rule or were not asked for are dropped.
+fn item_answers(items: &[Value], asked: &BTreeSet<&str>) -> Vec<(String, ItemAnswer)> {
     items
         .iter()
         .filter_map(|item| {
             let path = item.get("path")?.as_str()?;
             let state = item.get("state")?.as_str()?;
             (paths::is_valid(path) && asked.contains(path))
-                .then(|| (path.to_owned(), state == "synced"))
+                .then(|| (path.to_owned(), ItemAnswer::parse(state)))
         })
         .collect()
 }
@@ -346,13 +346,13 @@ impl DriveClient {
         ))
     }
 
-    /// `/v1/items/status` for at most [`MAX_ITEMS`] notes: per requested path whether Drive
-    /// answered `synced`. Paths Drive left out are not in the result.
+    /// `/v1/items/status` for at most [`MAX_ITEMS`] notes: per requested path Drive's answer.
+    /// Paths Drive left out are not in the result.
     pub fn items_status(
         &self,
         items: &[ItemQuery],
         slot: Option<&StreamSlot>,
-    ) -> Result<Vec<(String, bool)>, DriveError> {
+    ) -> Result<Vec<(String, ItemAnswer)>, DriveError> {
         if items.is_empty() {
             return Ok(Vec::new());
         }
@@ -372,7 +372,7 @@ impl DriveClient {
         let answer = self.call(ITEMS_STATUS_PATH, &body, REQUEST_TIME, slot)?;
         let parsed: ItemsIn = Self::parse(&answer, |i: &ItemsIn| i.version)?;
         let asked: BTreeSet<&str> = items.iter().map(|item| item.path.as_str()).collect();
-        Ok(synced_items(&parsed.items, &asked))
+        Ok(item_answers(&parsed.items, &asked))
     }
 
     /// `/v1/events`: waits up to `wait_ms` (at most [`MAX_WAIT_MS`]) for changes after `cursor`.
@@ -574,12 +574,65 @@ mod tests {
         .unwrap();
         let asked = BTreeSet::from(["general/A.md", "general/B.md", "general/D.md"]);
         assert_eq!(
-            synced_items(&items, &asked),
+            item_answers(&items, &asked),
             vec![
-                ("general/A.md".to_owned(), true),
-                ("general/B.md".to_owned(), false),
-                ("general/D.md".to_owned(), false),
+                ("general/A.md".to_owned(), ItemAnswer::Synced),
+                ("general/B.md".to_owned(), ItemAnswer::OnItsWay),
+                ("general/D.md".to_owned(), ItemAnswer::NotSyncing),
             ]
+        );
+    }
+
+    #[test]
+    fn every_item_state_of_the_contract_maps_to_one_answer() {
+        let cases = [
+            ("synced", ItemAnswer::Synced),
+            ("pending", ItemAnswer::OnItsWay),
+            ("paused", ItemAnswer::Paused),
+            ("offline", ItemAnswer::Paused),
+            ("conflict", ItemAnswer::Conflict),
+            ("notSynced", ItemAnswer::NotSyncing),
+            // Unknown states (a breaking change of the contract) never count as on their way.
+            ("somethingNew", ItemAnswer::NotSyncing),
+            ("Synced", ItemAnswer::NotSyncing),
+            ("", ItemAnswer::NotSyncing),
+        ];
+        for (state, answer) in cases {
+            assert_eq!(ItemAnswer::parse(state), answer, "{state}");
+        }
+        // The reason of `notSynced` changes nothing: none of them is waited for.
+        let items: Vec<Value> = serde_json::from_str(
+            r#"[
+                {"path":"general/A.md","state":"notSynced","reason":"excluded"},
+                {"path":"general/B.md","state":"notSynced","reason":"tooLargeForNotes"},
+                {"path":"general/C.md","state":"notSynced","reason":"cannotSync"},
+                {"path":"general/D.md","state":"notSynced","reason":"notAFile"},
+                {"path":"general/E.md","state":"notSynced","reason":"unknown"},
+                {"path":"general/F.md","state":"conflict","conflictWith":["general/F (2).md"]},
+                {"path":"general/G.md","state":"offline","direction":"up"}
+            ]"#,
+        )
+        .unwrap();
+        let asked = BTreeSet::from([
+            "general/A.md",
+            "general/B.md",
+            "general/C.md",
+            "general/D.md",
+            "general/E.md",
+            "general/F.md",
+            "general/G.md",
+        ]);
+        let answers: Vec<ItemAnswer> = item_answers(&items, &asked)
+            .into_iter()
+            .map(|(_, answer)| answer)
+            .collect();
+        assert_eq!(
+            answers,
+            [
+                vec![ItemAnswer::NotSyncing; 5],
+                vec![ItemAnswer::Conflict, ItemAnswer::Paused]
+            ]
+            .concat()
         );
     }
 

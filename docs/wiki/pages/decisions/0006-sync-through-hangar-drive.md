@@ -28,6 +28,10 @@ The owner decided on 2026-11-28:
    Hangar Note has no dialog of its own and no route to revoke; stopping happens only in Drive.
 3. **The mark shows only `synced`,** with the text "Auf deinem Server", never "Auf allen Geräten":
    `synced` means the person's server accepted this version, not that every device has it.
+4. **A sign in the title area** (added on 2026-11-28 after a preview): Hangar Drive's logo beside
+   the look switch in every look and, smaller, in every sticky note's header, telling at a glance
+   whether every note is on the server or notes are still on their way. It only shows; Hangar
+   Note still has no control for Drive.
 
 ## Options
 
@@ -70,7 +74,8 @@ notes folder in place, by contract "drive-local 1". Every other sync stays a non
   again (a path of an unknown note lists its scope again), `reset` for every note, `status` for
   the status.
 - **Answers are untrusted:** unknown fields are ignored; an unknown `reason` shows like none; an
-  item state other than `synced` is no mark; every path of an answer passes the path rule
+  item state other than `synced` is no mark (the states map to `ItemAnswer`, see the interface
+  to the windows; an unknown one counts as not syncing); every path of an answer passes the path rule
   (`src-tauri/src/drive/paths.rs`) and must be one that was asked for, else it is dropped; error
   codes are kept only in their documented form (lowercase letters and `-`); folder names lose
   control characters and are cut at 255 characters; cursors longer than 64 characters or not
@@ -118,17 +123,67 @@ notes folder in place, by contract "drive-local 1". Every other sync stays a non
 
   ```json
   { "phase": "active", "folderName": "Hangar Note", "lastSyncMs": 1764240000000,
-    "synced": { "general": ["<note id>"], "<32 hex>": ["<note id>"] } }
+    "synced": { "general": ["<note id>"], "<32 hex>": ["<note id>"] },
+    "pending": 2, "paused": 0, "conflicts": 1 }
   ```
 
   `phase` is one of `absent`, `notRunning`, `setup`, `waiting`, `asked`, `active`, `unavailable`,
   `declined`, `attention`; `reason` (`missing`, `refused`, `hangarTooOld`), `folderName` and
   `lastSyncMs` are left out when they have no value; `synced` is empty unless the phase is `active`.
+  `pending`, `paused` and `conflicts` (added 2026-11-28, always sent) count the active notes of
+  every scope by Drive's last answer. Each item state of `items/status` (Drive's ADR 0003,
+  section 8) maps to one `ItemAnswer` (`src-tauri/src/drive/state.rs`):
+
+  | `state` | `ItemAnswer` | Counted as |
+  | --- | --- | --- |
+  | `synced` | `Synced` | marked, no count |
+  | `pending` | `OnItsWay` | `pending` |
+  | `paused`, `offline` | `Paused` | `paused` |
+  | `conflict` | `Conflict` | `conflicts` |
+  | `notSynced` (any reason), any unknown state, a path Drive left out | `NotSyncing` | nothing, no mark |
+
+  Listed notes not answered yet count as `pending` too; a note without a version (larger than
+  1 MiB, linked, gone) does not, since it never gets an answer. A `NotSyncing` note is not waited
+  for (`Marks::set_askable` false) until a round covers it again (an `items` event, a save, a
+  change of its scope, a `reset`); then it counts by the new answer. An unknown state is a
+  breaking change under section 9 and must not keep the sign running forever, so it is not read
+  as `pending`. All three are 0 unless the phase is `active`. When the notes become active the
+  worker lists every note before the first view goes out, so a window sees "on their way" rather
+  than "all synced" for a list it has not read yet. The count lives in the backend because a
+  window knows only the notes it lists (one scope, one level), while the sign speaks for all of
+  them; deriving it in a window from `synced` would need every note of every scope there. The
+  frontend's parser keeps each count only as a non-negative safe integer and only with `active`.
+  The contract with Drive is unchanged: the counts come from the `items/status` answers Hangar
+  Note already asks for.
   Both window capabilities (`hub`, `note`) may call the command. That every sticky note window
   sees the folder keys and note IDs of all synced notes is accepted on purpose (decided
   2026-11-28): the command only reads, it carries IDs without content or titles, all windows run
   in the same process and trust domain, and a filter per window would need the window's identity
   in the command while giving no real protection.
+
+- **The sign** (`src/DriveSign.tsx`, mapping `driveSign` in `src/driveSync.ts`): an icon button
+  with Hangar Drive's logo (the app icon of Hangar Drive, MIT, its shapes and colors bundled as
+  `src/assets/hangar-drive/hangar-drive.svg` with a NOTICE, read and drawn inline as in Hangar's
+  `DriveMark.tsx`). `LookSwitch` draws it right before the switch, so it stands beside it in
+  every look and level; `NoteWindow` draws a compact one before the menu. No sign for `absent`.
+
+  | View | Sign |
+  | --- | --- |
+  | `active`, `conflicts` > 0 | `problem`: orange "!" badge |
+  | `active`, `pending` > 0 | `syncing`: three dots run into the logo, the logo breathes; no badge |
+  | `active`, `paused` > 0 | `quiet`: grey clock badge |
+  | `active`, all 0 | `synced`: green check badge (`--drive`), popping up once on the change from `syncing` |
+  | `asked`, `setup`, `waiting`, `notRunning`, `declined` | `quiet`: grey clock badge (`--muted`) |
+  | `attention`, `unavailable` | `problem`: orange "!" badge (`--warn`, apart from the accent), no red, no banner |
+
+  Its name (aria-label and tooltip) is the sign's state; a click or Enter opens a bubble with
+  `driveSyncText`'s sentence; while active, in the order of the table, "Hangar Drive meldet einen
+  Konflikt bei {count} Notizen. Schau dort kurz nach." (`drive.conflicts`, one and other), "Wird
+  gesichert: {count} Notizen" (`drive.pending`) or "Hangar Drive hat das Sichern gerade pausiert
+  oder ist offline." (`drive.paused`) in its place, and "Zuletzt synchronisiert" below; Escape
+  or leaving the button closes it (the read only chip's pattern). With reduced motion nothing
+  moves: the dots stand in a row. The badge colors keep 3 : 1 on every surface and note header
+  and their glyphs 4.5 : 1 in both schemes (`colors.test.ts`).
 
 ### What Hangar Note never does
 - send a path to sync, a note's content or a hash other than the note's own version in
@@ -153,6 +208,11 @@ notes folder in place, by contract "drive-local 1". Every other sync stays a non
   local in Drive and gets no mark here.
 - Two threads and two short loopback connections per round while Drive runs; none while it does
   not.
+- The sign runs after a save only once Drive answers `pending` for the new version: until then the
+  note keeps its old `synced` answer (see the lag above). A Drive that keeps a note `pending`
+  keeps the sign running; that is what is true. A note in a conflict keeps the "!" until Drive
+  answers otherwise; a note Drive does not sync (`notSynced`, an unknown state) shows nothing and
+  stops nothing.
 
 ## Deviations from the contract, with reasons
 - **`none` shows as `asked`:** Hangar Note asks at once, so `none` lasts only until its request
@@ -201,9 +261,23 @@ notes folder in place, by contract "drive-local 1". Every other sync stays a non
   `a_trickling_answer_ends_after_the_total_time` (one byte per 100 ms, total 1 s),
   `busy_and_cut_connections_are_transient_and_refusals_are_not`;
   `channel` `a_cancelled_slot_holds_nothing`, `fsio` `a_secret_file_is_read_into_one_buffer_and_capped`,
-  `worker` `rounds_last_at_least_the_minimum_and_resets_in_a_row_slow_down`; pure tests of the path rule
+  `worker` `rounds_last_at_least_the_minimum_and_resets_in_a_row_slow_down`;
+  `pending_counts_the_notes_drive_has_not_synced_until_it_has` (a too large note not counted,
+  every askable note counted before the first answer, 0 after `items`, 0 once declined),
+  `paused_conflicting_and_not_synced_notes_do_not_keep_the_sign_running` (`notSynced` with
+  `cannotSync`, `conflict` and `paused`: `pending` 0, `conflicts` 1, `paused` 1, no mark; N
+  asked again after an `items` event and answered `pending` counts again; after an `items` event
+  with `synced` all marked and every count 0), `client`
+  `every_item_state_of_the_contract_maps_to_one_answer` (every state and `notSynced` reason,
+  unknown ones), `state` `pending_counts_unconfirmed_askable_notes_and_only_while_active` and
+  `paused_conflicting_and_not_synced_notes_are_not_on_their_way`; pure tests of the path rule
   (1024 bytes, 16 components, `..`, `\`, control characters, UNC and drive prefixes), the
-  discovery limits and fields, the phase mapping and the view's JSON shape.
+  discovery limits and fields, the phase mapping and the view's JSON shape. Frontend (vitest,
+  happy-dom): `driveSign` for every phase and the order conflict, pending, paused, the parser's
+  three counts, the bubble's texts, the sign
+  before the look switch in all three looks and absent without Drive, the bubble opened and closed,
+  the pop only on `syncing` to `synced`, the compact sign in both sticky looks, and the contrast of
+  the badge colors. Looked at in the README scene "drive" (dark and light).
 
 > [!question] Unverified
 > - Behavior against the real Hangar Drive server: it did not exist yet; everything was tested

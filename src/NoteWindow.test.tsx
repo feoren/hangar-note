@@ -207,7 +207,13 @@ beforeEach(() => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
   api.getSticky.mockResolvedValue(note);
   api.getStatus.mockResolvedValue(writable);
-  api.getDriveSyncStatus.mockResolvedValue({ phase: "absent", synced: {} });
+  api.getDriveSyncStatus.mockResolvedValue({
+    phase: "absent",
+    synced: {},
+    pending: 0,
+    paused: 0,
+    conflicts: 0,
+  });
   api.writeSticky.mockResolvedValue("v2");
   api.renameNote.mockResolvedValue(null);
   api.deleteNote.mockResolvedValue(null);
@@ -658,7 +664,13 @@ describe("note window: a change outside without a click", () => {
 
 describe("sticky note: synced through Hangar Drive", () => {
   it("says so in its status line when Hangar Drive keeps it on your server", async () => {
-    api.getDriveSyncStatus.mockResolvedValue({ phase: "active", synced: { general: [ID] } });
+    api.getDriveSyncStatus.mockResolvedValue({
+      phase: "active",
+      synced: { general: [ID] },
+      pending: 0,
+      paused: 0,
+      conflicts: 0,
+    });
     await render();
     const mark = container.querySelector(".cursor-footer .cursor-synced");
     expect(mark?.textContent).toBe(t("drive.synced"));
@@ -666,10 +678,45 @@ describe("sticky note: synced through Hangar Drive", () => {
   });
 
   it("says nothing for a note Hangar Drive does not keep", async () => {
-    api.getDriveSyncStatus.mockResolvedValue({ phase: "active", synced: { general: ["other"] } });
+    api.getDriveSyncStatus.mockResolvedValue({
+      phase: "active",
+      synced: { general: ["other"] },
+      pending: 1,
+      paused: 0,
+      conflicts: 0,
+    });
     await render();
     expect(container.querySelector(".cursor-footer")).not.toBeNull();
     expect(container.querySelector(".cursor-synced")).toBeNull();
+  });
+
+  it.each(["hangar", "paper"] as const)(
+    "shows Hangar Drive's small sign in its header in %s, before the menu",
+    async (look) => {
+      api.getDriveSyncStatus.mockResolvedValue({
+        phase: "active",
+        synced: { general: ["other"] },
+        pending: 1,
+        paused: 0,
+        conflicts: 0,
+      });
+      await render(look);
+      const sign = container.querySelector<HTMLButtonElement>(".note-head .drive-sign");
+      expect(sign?.classList.contains("compact")).toBe(true);
+      expect(sign?.dataset.sign).toBe("syncing");
+      expect(sign?.getAttribute("aria-label")).toBe(t("drive.signSyncing"));
+      expect(
+        sign?.closest(".drive-sign-wrap")?.nextElementSibling?.getAttribute("aria-label"),
+      ).toBe(t("note.menu"));
+      const bubble = document.getElementById(sign?.getAttribute("aria-describedby") ?? "");
+      expect(bubble?.textContent).toBe("Wird gesichert: 1 Notiz");
+    },
+  );
+
+  it("shows no sign in its header without Hangar Drive", async () => {
+    await render();
+    expect(container.querySelector(".note-head")).not.toBeNull();
+    expect(container.querySelector(".drive-sign")).toBeNull();
   });
 });
 

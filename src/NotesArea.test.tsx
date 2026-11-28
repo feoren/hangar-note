@@ -2947,6 +2947,9 @@ describe("notes area: notes synced through Hangar Drive", () => {
     phase: "active",
     lastSyncMs: Date.now(),
     synced: { general: [A] },
+    pending: 0,
+    paused: 0,
+    conflicts: 0,
   };
 
   /** The sync mark of a row (or card), `null` without one. */
@@ -3009,7 +3012,7 @@ describe("notes area: notes synced through Hangar Drive", () => {
     expect(syncMark("Einkaufen")).not.toBeNull();
     expect(footerSynced()).not.toBeNull();
     await act(async () => {
-      drive.handler?.({ phase: "declined", synced: {} });
+      drive.handler?.({ phase: "declined", synced: {}, pending: 0, paused: 0, conflicts: 0 });
       await Promise.resolve();
     });
     expect(syncMark("Einkaufen")).toBeNull();
@@ -3030,12 +3033,198 @@ describe("notes area: notes synced through Hangar Drive", () => {
     expect(section?.querySelector("button, input, select, a")).toBeNull();
   });
 
+  /** Hangar Drive's sign in the title area, `null` without one. */
+  function driveSign(): HTMLButtonElement | null {
+    return container.querySelector<HTMLButtonElement>(".drive-sign");
+  }
+
+  it.each(ALL_LOOKS)("shows Hangar Drive's sign right before the look switch in %s", async (v) => {
+    api.getDriveSyncStatus.mockResolvedValue(syncedA);
+    await render(v);
+    const sign = driveSign();
+    expect(sign?.closest(".drive-sign-wrap")?.nextElementSibling?.classList).toContain(
+      "look-switch",
+    );
+    expect(sign?.dataset.sign).toBe("synced");
+    expect(sign?.getAttribute("aria-label")).toBe(t("drive.signSynced"));
+    expect(sign?.title).toBe(t("drive.signSynced"));
+    // With a note open it moves along with the switch into the note's bar.
+    await click(rowButton("Einkaufen"));
+    expect(container.querySelectorAll(".drive-sign")).toHaveLength(
+      container.querySelectorAll(".look-switch").length,
+    );
+    expect(driveSign()?.closest(".drive-sign-wrap")?.nextElementSibling?.classList).toContain(
+      "look-switch",
+    );
+  });
+
+  it.each(ALL_LOOKS)("shows no sign without Hangar Drive in %s", async (variant) => {
+    await render(variant);
+    expect(container.querySelector(".look-switch")).not.toBeNull();
+    expect(driveSign()).toBeNull();
+    expect(container.querySelector(".hangar-drive-logo")).toBeNull();
+  });
+
+  it("opens its sentence and the last sync on a click or Enter, Escape and leaving close it", async () => {
+    api.getDriveSyncStatus.mockResolvedValue(syncedA);
+    await render("hangar");
+    const sign = driveSign();
+    if (!sign) throw new Error("sign missing");
+    const bubble = document.getElementById(sign.getAttribute("aria-describedby") ?? "");
+    expect(bubble?.querySelector(".drive-bubble-text")?.textContent).toBe(t("drive.active"));
+    expect(bubble?.querySelector(".drive-bubble-when")?.textContent).toMatch(
+      /^Zuletzt synchronisiert: /,
+    );
+    expect(sign.getAttribute("aria-expanded")).toBe("false");
+    expect(bubble?.classList.contains("open")).toBe(false);
+    await click(sign);
+    expect(sign.getAttribute("aria-expanded")).toBe("true");
+    expect(bubble?.classList.contains("open")).toBe(true);
+    await press(sign, "Escape");
+    expect(sign.getAttribute("aria-expanded")).toBe("false");
+    // A button: Enter clicks it in the browser; here the click stands for it.
+    expect(sign.type).toBe("button");
+    await click(sign);
+    expect(bubble?.classList.contains("open")).toBe(true);
+    await act(async () => {
+      sign.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(sign.getAttribute("aria-expanded")).toBe("false");
+    expect(bubble?.classList.contains("open")).toBe(false);
+  });
+
+  it("runs while notes are on their way, then pops the check once", async () => {
+    api.getDriveSyncStatus.mockResolvedValue({ ...syncedA, pending: 2, paused: 0, conflicts: 0 });
+    await render("hangar");
+    let sign = driveSign();
+    expect(sign?.dataset.sign).toBe("syncing");
+    expect(sign?.getAttribute("aria-label")).toBe(t("drive.signSyncing"));
+    expect(sign?.querySelector(".drive-flow")).not.toBeNull();
+    expect(sign?.querySelector(".drive-badge")).toBeNull();
+    expect(sign?.classList.contains("settle")).toBe(false);
+    const bubble = () =>
+      document.getElementById(driveSign()?.getAttribute("aria-describedby") ?? "");
+    expect(bubble()?.querySelector(".drive-bubble-text")?.textContent).toBe(
+      "Wird gesichert: 2 Notizen",
+    );
+    await act(async () => {
+      drive.handler?.({ ...syncedA, pending: 1, paused: 0, conflicts: 0 });
+      await Promise.resolve();
+    });
+    expect(bubble()?.querySelector(".drive-bubble-text")?.textContent).toBe(
+      "Wird gesichert: 1 Notiz",
+    );
+    await act(async () => {
+      drive.handler?.({ ...syncedA, pending: 0, paused: 0, conflicts: 0 });
+      await Promise.resolve();
+    });
+    sign = driveSign();
+    expect(sign?.dataset.sign).toBe("synced");
+    expect(sign?.querySelector(".drive-flow")).toBeNull();
+    expect(sign?.querySelector(".drive-badge.synced")).not.toBeNull();
+    expect(sign?.classList.contains("settle")).toBe(true);
+    // Once: the end of the pop takes it away, and a newer view that stays synced keeps it away.
+    await act(async () => {
+      sign
+        ?.querySelector(".drive-badge")
+        ?.dispatchEvent(new Event("animationend", { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(driveSign()?.classList.contains("settle")).toBe(false);
+    await act(async () => {
+      drive.handler?.({
+        ...syncedA,
+        lastSyncMs: Date.now() + 1,
+        pending: 0,
+        paused: 0,
+        conflicts: 0,
+      });
+      await Promise.resolve();
+    });
+    expect(driveSign()?.classList.contains("settle")).toBe(false);
+  });
+
+  it("shows a conflict as the orange sign and a pause as the quiet one", async () => {
+    api.getDriveSyncStatus.mockResolvedValue({ ...syncedA, pending: 2, conflicts: 1 });
+    await render("hangar");
+    expect(driveSign()?.dataset.sign).toBe("problem");
+    expect(driveSign()?.querySelector(".drive-badge.problem")).not.toBeNull();
+    expect(driveSign()?.getAttribute("aria-label")).toBe(t("drive.signProblem"));
+    const bubble = () =>
+      document.getElementById(driveSign()?.getAttribute("aria-describedby") ?? "");
+    expect(bubble()?.querySelector(".drive-bubble-text")?.textContent).toBe(
+      "Hangar Drive meldet einen Konflikt bei 1 Notiz. Schau dort kurz nach.",
+    );
+    await act(async () => {
+      drive.handler?.({ ...syncedA, paused: 3 });
+      await Promise.resolve();
+    });
+    expect(driveSign()?.dataset.sign).toBe("quiet");
+    expect(driveSign()?.querySelector(".drive-badge.quiet")).not.toBeNull();
+    expect(bubble()?.querySelector(".drive-bubble-text")?.textContent).toBe(t("drive.paused"));
+    // The note rows keep their own marks: the synced one stays marked.
+    expect(syncMark("Einkaufen")).not.toBeNull();
+  });
+
+  it("does not pop the check when a window opens on all synced", async () => {
+    api.getDriveSyncStatus.mockResolvedValue(syncedA);
+    await render("hangar");
+    expect(driveSign()?.dataset.sign).toBe("synced");
+    expect(driveSign()?.classList.contains("settle")).toBe(false);
+  });
+
+  it("goes quiet for a step in Hangar Drive and orange for a problem, never a control", async () => {
+    await render("hangar");
+    for (const [view, sign, name] of [
+      [
+        { phase: "asked", synced: {}, pending: 0, paused: 0, conflicts: 0 },
+        "quiet",
+        "drive.signQuiet",
+      ],
+      [
+        { phase: "notRunning", synced: {}, pending: 0, paused: 0, conflicts: 0 },
+        "quiet",
+        "drive.signQuiet",
+      ],
+      [
+        { phase: "attention", synced: {}, pending: 0, paused: 0, conflicts: 0 },
+        "problem",
+        "drive.signProblem",
+      ],
+      [
+        { phase: "unavailable", synced: {}, pending: 0, paused: 0, conflicts: 0 },
+        "problem",
+        "drive.signProblem",
+      ],
+    ] as const) {
+      await act(async () => {
+        drive.handler?.(view);
+        await Promise.resolve();
+      });
+      expect(driveSign()?.dataset.sign, view.phase).toBe(sign);
+      expect(driveSign()?.querySelector(`.drive-badge.${sign}`), view.phase).not.toBeNull();
+      expect(driveSign()?.getAttribute("aria-label")).toBe(t(name));
+    }
+    await click(driveSign() ?? document.body);
+    const bubble = document.getElementById(driveSign()?.getAttribute("aria-describedby") ?? "");
+    expect(bubble?.querySelector(".drive-bubble-text")?.textContent).toBe(t("drive.unavailable"));
+    expect(bubble?.querySelector(".drive-bubble-when")).toBeNull();
+    expect(bubble?.querySelector("button, a, input")).toBeNull();
+    // Hangar Drive goes away: no sign, and no bubble left open for its return.
+    await act(async () => {
+      drive.handler?.({ phase: "absent", synced: {}, pending: 0, paused: 0, conflicts: 0 });
+      await Promise.resolve();
+    });
+    expect(driveSign()).toBeNull();
+  });
+
   it("leaves the settings without the section when there is no Hangar Drive", async () => {
     await render("hangar");
     await click(navItem(t("notes.settings")));
     expect(container.querySelector(".drive-sync")).toBeNull();
     await act(async () => {
-      drive.handler?.({ phase: "asked", synced: {} });
+      drive.handler?.({ phase: "asked", synced: {}, pending: 0, paused: 0, conflicts: 0 });
       await Promise.resolve();
     });
     expect(container.querySelector('.drive-sync [role="status"]')?.textContent).toBe(

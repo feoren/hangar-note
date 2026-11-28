@@ -35,6 +35,13 @@
   /* The table the paper look lays its cards on. */
   --table: #0e1116;
   --ok: #57ab5a;
+  /* Hangar Drive's sign (DriveSign.tsx): the green of its logo for "on your server" and the dots
+     on their way, an orange apart from the accent for "take a look", each under a dark glyph.
+     Measured in colors.test.ts: 3 : 1 at least on every surface and note header, glyphs 4.5. */
+  --drive: #4fd1a5;
+  --on-drive: #0e1116;
+  --warn: #f0883e;
+  --on-warn: #0e1116;
   --scrim: rgb(0 0 0 / 55%);
   --shadow: rgb(0 0 0 / 45%);
   --note-selection: rgb(90 169 255 / 30%);
@@ -97,6 +104,10 @@
   --selected: #f3efe7;
   --table: #f3f5f8;
   --ok: #1a7f37;
+  --drive: #0b7a5a;
+  --on-drive: #ffffff;
+  --warn: #b35900;
+  --on-warn: #ffffff;
   --scrim: rgb(31 35 40 / 28%);
   --shadow: rgb(31 35 40 / 18%);
   --note-selection: rgb(9 105 218 / 22%);
@@ -488,6 +499,7 @@ kbd {
 /* Always there in its color: the window has no frame, so the header is where it is grabbed and
    moved. */
 .note-head {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
@@ -1444,6 +1456,238 @@ kbd {
 
 .look-option:focus-visible {
   outline-offset: -2px;
+}
+
+/* ---- Hangar Drive's sign, right before the look switch and in a sticky note's header ---- */
+
+/* The ring around the badge takes the color of what the sign sits on, so the badge stands apart
+   from the logo's dark tile without a stray outline. */
+.drive-sign-wrap {
+  --drive-ground: var(--bg);
+
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  margin-inline-end: 6px;
+}
+
+.layout-paper .drive-sign-wrap {
+  --drive-ground: var(--table);
+}
+
+.hangar-head .drive-sign-wrap,
+.note-head .drive-sign-wrap {
+  --drive-ground: var(--note-head);
+}
+
+.note-head .drive-sign-wrap {
+  position: static;
+  margin-inline-end: 0;
+}
+
+.drive-sign {
+  position: relative;
+  color: var(--muted);
+}
+
+.hangar-head .drive-sign,
+.note-head .drive-sign {
+  color: var(--note-muted);
+}
+
+.drive-sign.compact {
+  width: 28px;
+  height: 28px;
+}
+
+.drive-sign[aria-expanded="true"] {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.drive-logo {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  line-height: 0;
+}
+
+.hangar-drive-logo {
+  display: block;
+}
+
+.drive-badge {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--drive-ground);
+}
+
+.drive-badge svg {
+  display: block;
+}
+
+.drive-badge.synced {
+  color: var(--on-drive);
+  background: var(--drive);
+}
+
+.drive-badge.quiet {
+  color: var(--panel);
+  background: var(--muted);
+}
+
+.drive-badge.problem {
+  color: var(--on-warn);
+  background: var(--warn);
+}
+
+/* The last note arrived: the check pops up once. */
+.drive-sign.settle .drive-badge {
+  animation: drive-badge-pop 320ms cubic-bezier(0.2, 0.9, 0.3, 1.4);
+}
+
+@keyframes drive-badge-pop {
+  from {
+    transform: scale(0);
+  }
+}
+
+/* Notes on their way: three dots run from the left into the logo, which breathes a little. */
+.drive-flow {
+  position: absolute;
+  top: 50%;
+  left: 1px;
+  overflow: visible;
+  translate: 0 -50%;
+}
+
+.drive-sign.compact .drive-flow {
+  left: 0;
+}
+
+.drive-flow-dot {
+  fill: var(--drive);
+  opacity: 0;
+  animation: drive-flow 1.2s linear infinite;
+}
+
+.drive-flow-dot:nth-child(2) {
+  animation-delay: 0.4s;
+}
+
+.drive-flow-dot:nth-child(3) {
+  animation-delay: 0.8s;
+}
+
+@keyframes drive-flow {
+  0% {
+    opacity: 0;
+    transform: translateX(0);
+  }
+
+  30% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateX(9px);
+  }
+}
+
+.drive-sign[data-sign="syncing"] .drive-logo {
+  margin-inline-start: 6px;
+  animation: drive-breathe 2.4s ease-in-out infinite;
+}
+
+@keyframes drive-breathe {
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+/* Without motion the dots stand still in a row and nothing breathes or pops. */
+@media (prefers-reduced-motion: reduce) {
+  .drive-flow-dot,
+  .drive-sign .drive-logo,
+  .drive-sign.settle .drive-badge {
+    animation: none !important;
+  }
+
+  .drive-flow-dot {
+    opacity: 1;
+  }
+
+  .drive-flow-dot:nth-child(2) {
+    transform: translateX(3px);
+  }
+
+  .drive-flow-dot:nth-child(3) {
+    transform: translateX(6px);
+  }
+}
+
+/* The bubble below the sign, toward the window's inside, as the read only chip's (.ro-reason). */
+.drive-bubble {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  display: grid;
+  gap: 2px;
+  width: max-content;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-raised);
+  box-shadow: 0 8px 24px var(--shadow);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: start;
+  white-space: normal;
+  cursor: default;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 120ms var(--ease-out),
+    visibility 0ms linear 120ms;
+}
+
+:root[dir="rtl"] .drive-bubble {
+  right: auto;
+  left: 0;
+}
+
+.drive-bubble.open {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 120ms var(--ease-out);
+}
+
+.drive-bubble-when {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* A sticky note can be 200 px narrow: its bubble hangs from the whole header (positioned for
+   that), inset like the note menu, so it never runs past the window's left edge. */
+.note-head .drive-bubble {
+  right: 6px;
+  max-width: min(280px, calc(100% - 12px));
+}
+
+:root[dir="rtl"] .note-head .drive-bubble {
+  right: auto;
+  left: 6px;
 }
 
 /* A thin line between the note's tools and the look switch. */

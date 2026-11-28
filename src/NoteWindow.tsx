@@ -11,6 +11,8 @@
 //
 // Any note can sit on the desktop (ADR 0002); while it does, this window is its only editor. Its
 // title follows the first line as in the notes area, and a new note closed empty goes to the trash.
+// The header also carries Hangar Drive's sign (DriveSign.tsx, the compact one) while Hangar Drive
+// is installed.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -51,6 +53,7 @@ import {
 import { copyText } from "./clipboard";
 import { CursorFooter } from "./CursorFooter";
 import { useNoteSynced } from "./driveSync";
+import { DriveSign } from "./DriveSign";
 import { readStickyLineNumbers, useStickyLineNumbers } from "./stickyLineNumbers";
 import { createCursorStore } from "./cursorStats";
 import { createNoteEditor, type Format, type NoteEditor } from "./editor";
@@ -555,6 +558,7 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
             <span className="note-head-fill" data-tauri-drag-region />
           </>
         )}
+        <DriveSign language={language} compact />
         <button
           ref={menuButton}
           type="button"

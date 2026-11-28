@@ -10,7 +10,14 @@ import {
   parseDriveSyncView,
   type DriveSyncView,
 } from "./api";
-import { driveSyncText, driveSyncTone, isNoteSynced, useDriveSync } from "./driveSync";
+import {
+  DRIVE_SIGN_NAMES,
+  driveSign,
+  driveSyncText,
+  driveSyncTone,
+  isNoteSynced,
+  useDriveSync,
+} from "./driveSync";
 import { DICTIONARIES, LANGUAGES, translate } from "./i18n";
 
 /** The fake backend: the pending first answer, the event handler, how often it was let go. */
@@ -58,17 +65,26 @@ describe("parseDriveSyncView", () => {
         folderName: "Hangar Note",
         lastSyncMs: 1_764_240_000_000,
         synced: { general: [NOTE], [PROJECT]: ["b"] },
+        pending: 3,
+        paused: 0,
+        conflicts: 0,
       }),
     ).toEqual({
       phase: "active",
       folderName: "Hangar Note",
       lastSyncMs: 1_764_240_000_000,
       synced: { general: [NOTE], [PROJECT]: ["b"] },
+      pending: 3,
+      paused: 0,
+      conflicts: 0,
     });
     expect(parseDriveSyncView({ phase: "waiting", reason: "hangarTooOld", synced: {} })).toEqual({
       phase: "waiting",
       reason: "hangarTooOld",
       synced: {},
+      pending: 0,
+      paused: 0,
+      conflicts: 0,
     });
   });
 
@@ -103,7 +119,13 @@ describe("parseDriveSyncView", () => {
       lastSyncMs: Number.NaN,
       synced: { general: [NOTE, 5, "", null], [PROJECT]: "b", other: [], list: [{}] },
     });
-    expect(view).toEqual({ phase: "active", synced: { general: [NOTE] } });
+    expect(view).toEqual({
+      phase: "active",
+      synced: { general: [NOTE] },
+      pending: 0,
+      paused: 0,
+      conflicts: 0,
+    });
     expect(parseDriveSyncView({ phase: "active", synced: [NOTE] }).synced).toEqual({});
     expect(parseDriveSyncView({ phase: "active" }).synced).toEqual({});
     expect(parseDriveSyncView({ phase: "active", lastSyncMs: -1, synced: {} }).lastSyncMs).toBe(
@@ -141,7 +163,9 @@ describe("isNoteSynced", () => {
 
 describe("driveSyncText", () => {
   const view = (phase: DriveSyncView["phase"], reason?: DriveSyncView["reason"]): DriveSyncView =>
-    reason === undefined ? { phase, synced: {} } : { phase, reason, synced: {} };
+    reason === undefined
+      ? { phase, synced: {}, pending: 0, paused: 0, conflicts: 0 }
+      : { phase, reason, synced: {}, pending: 0, paused: 0, conflicts: 0 };
 
   it("gives no sentence without Hangar Drive, so the section stays away", () => {
     expect(driveSyncText(view("absent"))).toBeNull();
@@ -202,11 +226,19 @@ describe("driveSyncText", () => {
 
 describe("driveSyncTone", () => {
   it("marks the active sync as done and the two dead ends as problems", () => {
-    expect(driveSyncTone({ phase: "active", synced: {} })).toBe("synced");
-    expect(driveSyncTone({ phase: "attention", synced: {} })).toBe("problem");
-    expect(driveSyncTone({ phase: "unavailable", synced: {} })).toBe("problem");
+    expect(
+      driveSyncTone({ phase: "active", synced: {}, pending: 0, paused: 0, conflicts: 0 }),
+    ).toBe("synced");
+    expect(
+      driveSyncTone({ phase: "attention", synced: {}, pending: 0, paused: 0, conflicts: 0 }),
+    ).toBe("problem");
+    expect(
+      driveSyncTone({ phase: "unavailable", synced: {}, pending: 0, paused: 0, conflicts: 0 }),
+    ).toBe("problem");
     for (const phase of ["notRunning", "setup", "waiting", "asked", "declined"] as const) {
-      expect(driveSyncTone({ phase, synced: {} }), phase).toBe("info");
+      expect(driveSyncTone({ phase, synced: {}, pending: 0, paused: 0, conflicts: 0 }), phase).toBe(
+        "info",
+      );
     }
   });
 });
@@ -243,11 +275,11 @@ describe("useDriveSync", () => {
   it("shows the backend's answer, then follows its events", async () => {
     const shown = await mount();
     expect(shown.phase()).toBe("absent");
-    backend.answer?.({ phase: "asked", synced: {} });
+    backend.answer?.({ phase: "asked", synced: {}, pending: 0, paused: 0, conflicts: 0 });
     await flush();
     expect(shown.phase()).toBe("asked");
     await act(async () => {
-      backend.handler?.({ phase: "active", synced: {} });
+      backend.handler?.({ phase: "active", synced: {}, pending: 0, paused: 0, conflicts: 0 });
       await Promise.resolve();
     });
     expect(shown.phase()).toBe("active");
@@ -259,10 +291,10 @@ describe("useDriveSync", () => {
   it("keeps an event that came before the first answer", async () => {
     const shown = await mount();
     await act(async () => {
-      backend.handler?.({ phase: "active", synced: {} });
+      backend.handler?.({ phase: "active", synced: {}, pending: 0, paused: 0, conflicts: 0 });
       await Promise.resolve();
     });
-    backend.answer?.({ phase: "setup", synced: {} });
+    backend.answer?.({ phase: "setup", synced: {}, pending: 0, paused: 0, conflicts: 0 });
     await flush();
     expect(shown.phase()).toBe("active");
     shown.unmount();
@@ -274,5 +306,90 @@ describe("useDriveSync", () => {
     await flush();
     expect(shown.phase()).toBe("absent");
     shown.unmount();
+  });
+});
+
+describe("parseDriveSyncView: pending", () => {
+  it("keeps the count only while the notes sync, and only as a count", () => {
+    expect(
+      parseDriveSyncView({ phase: "active", synced: {}, pending: 4, paused: 0, conflicts: 0 })
+        .pending,
+    ).toBe(4);
+    expect(parseDriveSyncView({ phase: "active", synced: {} }).pending).toBe(0);
+    for (const pending of [-1, 1.5, Number.NaN, Number.MAX_VALUE, "3", null]) {
+      expect(parseDriveSyncView({ phase: "active", synced: {}, pending }).pending).toBe(0);
+    }
+    for (const phase of DRIVE_SYNC_PHASES.filter((p) => p !== "active")) {
+      expect(
+        parseDriveSyncView({ phase, synced: {}, pending: 4, paused: 0, conflicts: 0 }).pending,
+        phase,
+      ).toBe(0);
+    }
+    expect(NO_DRIVE_SYNC.pending).toBe(0);
+  });
+
+  it("reads paused and conflicts as strictly as pending", () => {
+    const active = parseDriveSyncView({ phase: "active", synced: {}, paused: 2, conflicts: 1 });
+    expect([active.pending, active.paused, active.conflicts]).toEqual([0, 2, 1]);
+    for (const bad of [-1, 0.5, Number.POSITIVE_INFINITY, "1", true, {}]) {
+      const view = parseDriveSyncView({ phase: "active", synced: {}, paused: bad, conflicts: bad });
+      expect([view.paused, view.conflicts]).toEqual([0, 0]);
+    }
+    const declined = parseDriveSyncView({ phase: "declined", synced: {}, paused: 2, conflicts: 1 });
+    expect([declined.paused, declined.conflicts]).toEqual([0, 0]);
+    expect([NO_DRIVE_SYNC.paused, NO_DRIVE_SYNC.conflicts]).toEqual([0, 0]);
+  });
+});
+
+describe("driveSign", () => {
+  const view = (
+    phase: DriveSyncView["phase"],
+    pending = 0,
+    paused = 0,
+    conflicts = 0,
+  ): DriveSyncView => ({ phase, synced: {}, pending, paused, conflicts });
+
+  it("gives no sign without Hangar Drive", () => {
+    expect(driveSign(view("absent"))).toBeNull();
+    expect(driveSign(NO_DRIVE_SYNC)).toBeNull();
+  });
+
+  it("runs while notes are on their way and rests once all are on the server", () => {
+    expect(driveSign(view("active", 3))).toBe("syncing");
+    expect(driveSign(view("active", 1))).toBe("syncing");
+    expect(driveSign(view("active", 0))).toBe("synced");
+  });
+
+  it("puts a conflict first, then notes on their way, then notes waiting while paused", () => {
+    expect(driveSign(view("active", 3, 2, 1))).toBe("problem");
+    expect(driveSign(view("active", 0, 0, 1))).toBe("problem");
+    expect(driveSign(view("active", 3, 2, 0))).toBe("syncing");
+    expect(driveSign(view("active", 0, 2, 0))).toBe("quiet");
+    // Outside `active` the counts mean nothing (the backend sends 0 there anyway).
+    expect(driveSign(view("asked", 3, 2, 1))).toBe("quiet");
+    expect(driveSign(view("absent", 3, 2, 1))).toBeNull();
+  });
+
+  it("waits quietly for a step in Hangar Drive and marks the two dead ends", () => {
+    for (const phase of ["asked", "setup", "waiting", "notRunning", "declined"] as const) {
+      expect(driveSign(view(phase)), phase).toBe("quiet");
+    }
+    expect(driveSign(view("attention"))).toBe("problem");
+    expect(driveSign(view("unavailable"))).toBe("problem");
+  });
+
+  it("names every sign in every language, and the count in German as agreed", () => {
+    for (const key of Object.values(DRIVE_SIGN_NAMES)) {
+      for (const language of LANGUAGES) {
+        expect(DICTIONARIES[language][key].trim(), `${language} ${key}`).not.toBe("");
+      }
+    }
+    expect(translate("de", "drive.pending.one", { count: 1 })).toBe("Wird gesichert: 1 Notiz");
+    expect(translate("de", "drive.pending.other", { count: 3 })).toBe("Wird gesichert: 3 Notizen");
+    expect(translate("de", "drive.signSynced")).toBe("Hangar Drive: alles auf deinem Server");
+    // Never more than the server: "synced" is not "on every device".
+    for (const language of LANGUAGES) {
+      expect(DICTIONARIES[language]["drive.signSynced"]).not.toMatch(/Geräte|devices/i);
+    }
   });
 });
