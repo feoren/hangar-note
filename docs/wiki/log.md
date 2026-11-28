@@ -354,3 +354,13 @@ General_Category tables, for `\p{L}` and `\p{M}`) and `unicode-segmentation` (gr
 both already in the app's tree. pages/syntheses/native-parity.md: the ported rows of "Logic that
 moves from the frontend to Rust" marked done (`x`), each with its module.
 
+## [2026-11-28] update | Native foundation as its own binary (M0c)
+New crate `crates/hangar-note-win/` (binary `hangar-note-win`, version 0.0.0, not published, its
+own Cargo.lock, no workspace) on the core: Win32 window base with handler objects and a guarded
+window procedure, Per-Monitor DPI v2 from an embedded manifest with a runtime fallback, DPI
+arithmetic, double-buffered GDI drawing, the app tokens of both schemes (a test compares them
+with `src/styles.css`), the system scheme from `AppsUseLightTheme` with `WM_SETTINGCHANGE` and the
+dark title bar, a single instance with names apart from the Tauri app's, and UI Automation
+fragments for self-drawn controls. The demo window (`--demo`) measured 10.6 MB working set,
+2.1 MB private bytes and 35 ms to the first paint. pages/syntheses/native-parity.md: M0 parts
+marked done, the hybrid plan replaced by a separate binary.
