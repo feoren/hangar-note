@@ -52,7 +52,7 @@ use zeroize::Zeroizing;
 
 use self::http::{Head, Status, WipingReader};
 use self::slots::{
-    Arrival, Deadline, HeadSlot, HeadSlots, Slot, AFTER_HELLO_GRACE, HEAD_GRACE, HEAD_TIME,
+    Deadline, HeadSlot, HeadSlots, Slot, AFTER_HELLO_GRACE, HEAD_GRACE, HEAD_TIME,
     MAX_AUTHENTICATED,
 };
 use crate::fsio::{read_capped_wiped, write_atomic_owner_only, StorageCode};
@@ -738,7 +738,7 @@ impl Server {
             // Waits for a head thread while all are busy and none silent, at most MAX_HEAD_WAIT;
             // the connections behind it wait in the listen queue meanwhile. Then closed
             // unanswered, without a read or a write that could block this thread.
-            let Some(slot) = HeadSlot::take(&self.heads, &stream, HEAD_GRACE, Arrival::New) else {
+            let Some(slot) = HeadSlot::take(&self.heads, &stream, HEAD_GRACE) else {
                 continue;
             };
             let server = Arc::clone(self);
@@ -832,13 +832,14 @@ impl Server {
             Err(code) => code,
             Ok(_) if head.content_length > body_limit(&head.path) => ErrorCode::TooLarge,
             Ok(Admitted::Hello) => {
-                // Given back before the answer is written (N-C); the request that may follow
-                // gets a slot of its own, with the short grace of a client that just checked
-                // the proof. Without one, the hello says so and the connection closes.
-                drop(unauthenticated);
+                // The hello's head slot left the open ones above (N-C). The request that may
+                // follow keeps this connection's head thread, without waiting for one or giving
+                // it up to a newer connection first, with the short grace of a client that just
+                // checked the proof. Without it, the hello says so and the connection closes.
                 let next = if may_continue && !head.close {
-                    HeadSlot::take(&self.heads, stream, AFTER_HELLO_GRACE, Arrival::AfterHello)
+                    unauthenticated.rearm(stream, AFTER_HELLO_GRACE)
                 } else {
+                    drop(unauthenticated);
                     None
                 };
                 let response = respond(answer(serde_json::json!({})), next.is_some());

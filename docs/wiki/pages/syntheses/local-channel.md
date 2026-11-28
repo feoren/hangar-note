@@ -4,7 +4,7 @@ type: synthesis
 tags: [contract, ipc, cli, security]
 sources: []
 created: 2026-11-26
-updated: 2026-11-26
+updated: 2026-11-28
 ---
 
 # Local channel and command line
@@ -83,11 +83,13 @@ tauri 2.12.7 and tauri-plugin-single-instance 2.5.5 for Windows and Linux.
 - Connections: until its head is read, a connection holds one of 16 head slots and has 2 s for the
   whole head. With all taken, a new one closes the oldest silent connection (nothing of its head
   arrived) whose grace is over: 1 s for a new connection, 250 ms for one waiting for its request
-  after a hello. Past 32 head threads with none silent, a connection waits up to 2 s for one to
-  end (the request after a hello before any new connection) and is closed unanswered only then;
-  without the wait, a flood of finished hellos kept a valid client out about once in 40 runs of
-  the test, because head threads not yet scheduled still counted as busy. A
-  connection gives its head slot back as soon as its head is read, before it is answered. An
+  after a hello. Past 32 head threads with none silent, a new connection waits up to 2 s for one
+  to end and is closed unanswered only then; without the wait, a flood of finished hellos kept a
+  valid client out about once in 40 runs of the test, because head threads not yet scheduled
+  still counted as busy. A connection gives its head slot back as soon as its head is read,
+  before it is answered; only the request after a hello keeps the head thread of its connection
+  and goes back into the open slots at once, so it never waits for a thread or loses it to a
+  newer connection (security review N1, N2). An
   authenticated request then holds one of 16 slots (beyond: 503 `busy`) with 15 s for its body,
   and its answer waits up to 1 s for the client to finish. An answer without a valid token (a
   hello that closes, any refusal) waits at most 100 ms, and only while fewer than 32 others do;

@@ -293,3 +293,10 @@ pages/syntheses/local-channel.md: with every head thread busy and none silent, a
 waits up to 2 s for one instead of being closed unanswered, and the request after a hello goes
 first. Measured: the flood test failed about once in 40 runs (the valid hello was reset at
 accept); after the change 0 of 460 runs, 400 of them 16 at a time.
+
+## [2026-11-28] update | Request after a hello keeps its head thread
+pages/syntheses/local-channel.md: the request after a proven hello no longer gives its head slot
+back and asks for a new one; it keeps the head thread of its connection and rejoins the open
+slots at once. Before, a waiting new connection could take the freed thread first and the hello's
+answer could wait up to 2 s more, under a flood past the client's 5 s hello time (security review
+N1, N2). The precedence of waiting requests after a hello is gone with it.
