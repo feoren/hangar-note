@@ -325,3 +325,10 @@ keep reading only the app's version files). `src-tauri/src/` keeps the Tauri bin
 pages/concepts/hangar-notes-format.md, pages/decisions/0001-foundation.md to
 0006-sync-through-hangar-drive.md and pages/syntheses/local-channel.md; references to Hangar's own
 `src-tauri/src/` and the historical `store.rs` kept as they were.
+
+## [2026-11-28] ingest | Native Windows interface measured and decided
+Measured the shipped 0.2.0 (WebView2) and a native sticky note spike (Win32, RichEdit, GDI or
+Direct2D header) and filed it as raw/2026-11-28-native-ui-measurement.md with
+pages/sources/native-ui-measurement.md. Added pages/decisions/0007-native-windows-ui.md (the
+owner's decision: Rust only, no WebView) and pages/syntheses/native-parity.md (the parity list and
+milestones). Updated index.md.
