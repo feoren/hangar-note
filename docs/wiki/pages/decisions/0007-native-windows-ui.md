@@ -4,7 +4,7 @@ type: decision
 status: accepted
 superseded_by:
 tags: [ui, performance, win32, richedit, windows, architecture]
-sources: ["[[native-ui-measurement]]"]
+sources: ["[[native-ui-measurement]]", "[[native-demo-measurement]]"]
 created: 2026-11-28
 updated: 2026-11-28
 ---
@@ -61,8 +61,30 @@ Direct2D for ordinary windows: its device costs about 50 MB private bytes and 20
   Tauri as the shipped stack and names this ADR.
 - macOS and Linux would need their own native interface on the same core.
 
+## Addendum 2026-11-28: two programs, no bridge
+The native interface is its own program, `crates/hangar-note-win` (binary `hangar-note-win`), on
+the core crate, not windows inside the Tauri process; the hybrid planned at first falls away.
+
+- **No channel between the two programs.** The Tauri app and the native app never talk to each
+  other. Whatever they share goes through the notes folder and its existing rules: the writer lock
+  `notes/.writer.lock`, the scope locks, the version (content hash) of every write and the file
+  watcher (`crates/hangar-note-core/src/access.rs`, `notes.rs`, `watch.rs`). Whichever starts
+  second on the same notes is read-only (`otherWriter`), so neither can overwrite the other. A
+  bridge would be code for the time until the switch only, and would be removed with the Tauri
+  app.
+- **The native app grows as a whole app.** Its sticky notes, tray and notes area talk to each
+  other inside its own process. Until the release switches it is a development build, started on
+  its own notes root (`HANGAR_NOTE_NOTES_ROOT`) or instead of the Tauri app; it is not shipped.
+- **Single instance apart.** Its single instance names differ from the Tauri app's, so starting
+  one never hands a request to the other.
+- **Consequence for the milestones.** "Usable on its own" in [[native-parity]] means usable in the
+  development build, not shipped to users before M7. Until its own notes area exists (M3b), the
+  native app opens the sticky notes that are on the desktop and new ones from the command line and
+  the tray; the tray's "All notes" waits for M3b.
+
 ## Evidence
 - [[native-ui-measurement]] (raw: `raw/2026-11-28-native-ui-measurement.md`).
+- [[native-demo-measurement]] (raw: `raw/2026-11-28-native-demo-measurement.md`): the foundation of the separate program.
 - Spike code, not tracked: `tests/.tmp/native-spike/` (`src/main.rs`, `measure.ps1`, `uia.ps1`).
 - Open checks, by hand: spell checking squiggle, IME input, 125 and 150 % scaling and moving a
   window between monitors of different scale.

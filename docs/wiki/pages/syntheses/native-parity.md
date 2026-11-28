@@ -2,7 +2,7 @@
 title: Parity list for the native Windows interface
 type: synthesis
 tags: [ui, native, win32, richedit, parity, accessibility, i18n, migration]
-sources: []
+sources: ["[[native-ui-measurement]]", "[[native-demo-measurement]]"]
 created: 2026-11-28
 updated: 2026-11-28
 ---
@@ -577,20 +577,17 @@ or the two deadlock.
 
 ## Milestones
 Each milestone is usable on its own and starts with the sticky note, as
-[[0007-native-windows-ui]] orders. The proposal runs the native windows inside the existing Tauri
-process at first (hybrid), so the WebView notes area keeps working until its native replacement is
-done.
-
-> [!question] Unverified
-> Whether own window classes receive their messages cleanly inside the tao event loop of Tauri 2
-> (hybrid mode from M1 to M3). Check with a small spike that calls `CreateWindowExW` in the setup
-> hook before M1 starts.
+[[0007-native-windows-ui]] orders. The native interface is its own program
+(`crates/hangar-note-win`, binary `hangar-note-win`) with no channel to the Tauri app; both share
+only the notes folder and its locks (addendum of [[0007-native-windows-ui]]). "Usable on its own"
+means usable in the development build: the Tauri app stays the shipped one until M7. The
+"in process" entries in the tables above mean inside the native app.
 
 | Done | Nr. | Milestone | Content | Usable on its own because | Effort |
 | --- | --- | --- | --- | --- | --- |
 | | M0 | Foundation | core crate (done); the frontend logic ported (section above); i18n as one shared file; tokens and tones as constants (app tokens done in `crates/hangar-note-win/src/theme.rs`, checked against `src/styles.css` by a test); GDI drawing base (done: double-buffered GDI, text in Segoe UI Variable, rounded fills); PerMonitorV2 (done: manifest, `WM_DPICHANGED`); window base, theme detection, single instance and UI Automation fragments (done); the hybrid spike (dropped, see below) | nothing visible changes, but every module is tested | L |
-| | M1 | Native sticky note | frameless window, head as drag area, +, menu, RichEdit editor with live styling, checkboxes, toggles and keys, formatting bar in both looks, status line with line numbers, every message, saving, leaving, conflict, outside change, bounds, title, compact Drive sign (static at first); the WebView notes area talks to the sticky note in process instead of through `emit_to` | sticky notes are the product's core ([[0001-foundation]]) and run fully native, where most of the memory goes today | L |
-| | M2 | Native tray and process model | notification icon, menu, left click, `TaskbarCreated`, texts from Rust, the quit flow, sign out | the app runs with a native tray and native sticky notes; the tray opens the WebView notes area | S to M |
+| | M1 | Native sticky note | frameless window, head as drag area, +, menu, RichEdit editor with live styling, checkboxes, toggles and keys, formatting bar in both looks, status line with line numbers, every message, saving, leaving, conflict, outside change, bounds, title, compact Drive sign (static at first); opened at start for every note on the desktop and by `hangar-note-win --sticky <scope>/<id>`; the requests the notes area sends to a sticky note today (flush, delete, color) become direct calls once the native notes area exists | sticky notes are the product's core ([[0001-foundation]]) and run fully native in the development build, where most of the memory goes today | L |
+| | M2 | Native tray and process model | notification icon, menu, left click, `TaskbarCreated`, texts from Rust, the quit flow, sign out; "All notes" waits for M3b | the native app runs on its own with a tray and native sticky notes | S to M |
 | | M3a | Notes area core: sidebar and list | window, sidebar (head, levels, all notes, project folders, colors with filter and rename, footer), list (search, rows, context menu, keys, empty states, undo), app menu, UIA for every SZ element | first native notes area in Hangar wide | L |
 | | M3b | Notes area core: note pane, trash, settings | editor shared with M1, preview, status line, notice slot, read-only chip, trash, settings, shortcut dialog; a stored `paper` look shows as Hangar for now, no look switch yet | every notes area feature native in one layout; the WebView is no longer needed | L |
 | | M4 | Responsive and draggable | Hangar narrow, overlay sidebar, fold button, column edges for sidebar and list, breakpoints, look switch (Hangar only) | the window works from 420 px up | M |
@@ -599,20 +596,12 @@ done.
 | | M7 | Removal | the release switches; `src/`, the Tauri crate, React, Vite and the pnpm toolchain go in one step; installer, CI matrix, release script and README screenshots adjusted; an ADR records the switch | smaller install, no WebView2 needed | M |
 
 > [!note] Separate binary instead of hybrid
-> Decided on 2026-11-28: the native interface is its own program
-> (`crates/hangar-note-win`, binary `hangar-note-win`) on the core crate, not windows inside the
-> Tauri process. The hybrid mode and its tao spike above fall away; both apps run side by side
-> with their own single instance names until the release switches (M7). The foundation's demo
-> window (`hangar-note-win --demo`) measured 10.6 MB working set, 2.1 MB private bytes and a first
-> paint 35 ms after the process start (median of five runs, without RichEdit); the release exe
-> is 204 KB.
-
-> [!warning] Contradiction
-> The proposal above the table, the M1 row ("talks to the sticky note in process instead of
-> through `emit_to`"), the M2 row and the "in process" entries of the core command tables still
-> describe the hybrid. With two programs, how the WebView notes area and a native sticky note of
-> the other process reach each other (open, flush, delete, outside change) is open and has to be
-> decided before M1 starts.
+> Decided on 2026-11-28 (addendum of [[0007-native-windows-ui]]): the native interface is its own
+> program on the core crate, not windows inside the Tauri process, and the two programs share only
+> the notes folder. The hybrid mode and its tao spike fall away. The foundation's demo window
+> (`hangar-note-win --demo`) measured 10.6 MB working set, 2.1 MB private bytes and a first paint
+> 37 ms after the process start, median of five runs, without RichEdit; the release exe is 204 KB
+> ([[native-demo-measurement]]).
 
 Starting with the sticky note pays off: it uses only 16 commands, needs no list automation, and
 puts the hardest piece (RichEdit with Markdown and checkboxes) on the table early; the notes area

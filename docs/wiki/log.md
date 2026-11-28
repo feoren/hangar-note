@@ -364,3 +364,13 @@ dark title bar, a single instance with names apart from the Tauri app's, and UI 
 fragments for self-drawn controls. The demo window (`--demo`) measured 10.6 MB working set,
 2.1 MB private bytes and 35 ms to the first paint. pages/syntheses/native-parity.md: M0 parts
 marked done, the hybrid plan replaced by a separate binary.
+
+## [2026-11-28] ingest | Native demo measurement and the process boundary
+Measured the release build of `crates/hangar-note-win` at 091d04b again and filed it as
+raw/2026-11-28-native-demo-measurement.md with pages/sources/native-demo-measurement.md (10.6 MB
+working set, 2.1 MB private bytes, first paint 37 ms, 204,288 bytes). Added an addendum to
+pages/decisions/0007-native-windows-ui.md: two programs with no channel between them, sharing only
+the notes folder and its locks; the native app is a development build until the switch.
+pages/syntheses/native-parity.md: milestone intro, M1 and M2 rows follow the addendum, the tao
+spike note and the contradiction note are gone, the figures point to the new source. Updated
+index.md.
