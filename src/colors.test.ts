@@ -195,6 +195,13 @@ describe.each(["light", "dark"] as const)("the surfaces of the three looks, %s",
     expect(contrastRatio(token("--ok"), token("--panel"))).toBeGreaterThanOrEqual(3);
   });
 
+  // Ticked checkboxes and links inside a note use the app's accent, the logo's orange.
+  it("give links and check marks in every note the app's accent", () => {
+    for (const color of NOTE_COLORS) {
+      expect(NOTE_TONES[theme][color].accent, `${theme} ${color}`).toBe(token("--accent"));
+    }
+  });
+
   it("keep a card's color strip, its focus ring and the sheet's links visible on the note", () => {
     for (const color of NOTE_COLORS) {
       const tone = NOTE_TONES[theme][color];

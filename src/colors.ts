@@ -39,10 +39,11 @@ export interface NoteTone {
 
 const LIGHT_TEXT = "#1f2328";
 const LIGHT_MUTED = "#4b525a";
-const LIGHT_ACCENT = "#0a5bc4";
+// The app's accent (--accent in styles.css), the logo's orange; colors.test.ts keeps them equal.
+const LIGHT_ACCENT = "#875801";
 const DARK_TEXT = "#e6edf3";
 const DARK_MUTED = "#b3bcc6";
-const DARK_ACCENT = "#6cb6ff";
+const DARK_ACCENT = "#ffb547";
 
 function light(background: string, header: string, edge: string): NoteTone {
   return { background, header, text: LIGHT_TEXT, muted: LIGHT_MUTED, accent: LIGHT_ACCENT, edge };
