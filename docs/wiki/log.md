@@ -391,3 +391,20 @@ indentation through `delete_indent_backward` (ports of `@codemirror/commands` 6.
 `enter_keeps_indent`), the checkbox row of native-parity split into the drawn box (done) and the
 label "Done" for screen readers (open, an option for M6 in
 pages/decisions/0008-native-editor-on-richedit.md).
+
+## [2026-11-28] ingest | Native sticky note window (M1b)
+Built the sticky note window and the app around it in `crates/hangar-note-win` and filed its
+measurement as raw/2026-11-28-native-sticky-measurement.md with
+pages/sources/native-sticky-measurement.md (one sticky note 19.9 MB working set and 3.3 MB private
+bytes, ten 20.5 MB and 3.7 MB; the probe with 11 checks; UI Automation; a read-only RichEdit that
+refused its text, fixed in the editor). New decision pages/decisions/0009-native-sticky-window.md:
+the process model, one worker thread, the frame, the head, saving and closing, places per monitor,
+read-only without writes, isolated checks and the `dev-root` feature. The window title moved into
+the core (`ui::titles::sticky_window_title`). pages/syntheses/native-parity.md: the M1b rows of the
+sticky note window, window sizes, shortcuts, commands, events and the threading row marked done,
+the sign-out row built but left open until a real sign out is measured, partial rows annotated, the milestone note in three steps. Updated
+pages/overview.md and index.md. Hardened the core for it, recorded in the decision's read-only and
+development root items: a read-only start opens `meta.json` with `MetaWrites::Refused`, so the
+store itself refuses every write and leaves an unreadable file byte for byte (the Tauri app keeps
+its places with `MetaWrites::Deferred` and sets such a file aside only on its first write), and a
+development root in Hangar Note's own data folder is ignored like one in Hangar's.

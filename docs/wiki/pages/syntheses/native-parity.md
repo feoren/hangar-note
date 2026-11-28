@@ -2,7 +2,7 @@
 title: Parity list for the native Windows interface
 type: synthesis
 tags: [ui, native, win32, richedit, parity, accessibility, i18n, migration]
-sources: ["[[native-ui-measurement]]", "[[native-demo-measurement]]", "[[native-editor-measurement]]"]
+sources: ["[[native-ui-measurement]]", "[[native-demo-measurement]]", "[[native-editor-measurement]]", "[[native-sticky-measurement]]"]
 created: 2026-11-28
 updated: 2026-11-28
 ---
@@ -197,23 +197,25 @@ before RichEdit sees them, and an own placeholder in place of a cue banner.
 | | Paper empty state: three slips (mint, lemon, sky) | `src/PaperLayout.tsx:347-355` | none | SZ | S |
 
 ## Sticky note window (`note-<scope>-<id>`)
-The editor rows above apply here as well.
+The editor rows above apply here as well. Built in M1b as `crates/hangar-note-win/src/win/sticky.rs`
+with its pure parts in `sticky_view.rs`; decisions in [[0009-native-sticky-window]], evidence in
+[[native-sticky-measurement]].
 
 | Done | Feature | Source | Core call | Native | Effort |
 | --- | --- | --- | --- | --- | --- |
-| | Window: frameless, resizable, not maximizable, 320 × 320, minimum 200 × 160, on top per note, native theme, hidden until ready; title "<title> · Hangar Note" (60 characters, invisible characters removed) for the taskbar and Alt+Tab | `src-tauri/src/windows.rs:569-653`, `crates/hangar-note-core/src/bounds.rs:10-13` | `get_sticky`, `window_ready` | SC (`WS_POPUP`, `WS_THICKFRAME`, `WM_NCCALCSIZE`, `WM_NCHITTEST`, DWM shadow and corner preference) | M |
-| | Head as drag area (36 px, head tone, grab cursor, tooltip): Hangar look with title, progress, +; Paper look with + and fill; then compact Drive sign, "…", close | `src/NoteWindow.tsx:539-587`, `src/styles.css:501-517` | none | SZ, `HTCAPTION` outside the buttons | M |
-| | New note: + and Ctrl+N open a sticky note in the same scope, offset by 32 px | `src/NoteWindow.tsx:412-415`, `src-tauri/src/windows.rs:693-722`, `crates/hangar-note-core/src/bounds.rs:15` | `new_sticky` | SZ button | S |
+| x | Window: frameless, resizable, not maximizable, 320 × 320, minimum 200 × 160, on top per note, native theme, hidden until ready; title "<title> · Hangar Note" (60 characters, invisible characters removed) for the taskbar and Alt+Tab | `src-tauri/src/windows.rs:569-653`, `crates/hangar-note-core/src/bounds.rs:10-13` | `get_sticky`, `window_ready` | SC (`WS_POPUP`, `WS_THICKFRAME`, `WM_NCCALCSIZE`, `WM_NCHITTEST`, DWM shadow and corner preference): `win::sticky`, `sticky_view::hit_test`, cloaked until painted, the title from `ui::titles::sticky_window_title` | M |
+| | Head as drag area (36 px, head tone, grab cursor, tooltip): Hangar look with title, progress, +; Paper look with + and fill; then compact Drive sign, "…", close | `src/NoteWindow.tsx:539-587`, `src/styles.css:501-517` | none | SZ, `HTCAPTION` outside the buttons: done in M1b (`sticky_view::head_layout`, both looks, buttons with hover, press, tooltip, keyboard focus and UIA Invoke) except the Drive sign and "…", whose slots are kept for M1c, the grab cursor and the head's own tooltip "Drag to move" | M |
+| x | New note: + and Ctrl+N open a sticky note in the same scope, offset by 32 px (`App::create_new`, `bounds::cascade`) | `src/NoteWindow.tsx:412-415`, `src-tauri/src/windows.rs:693-722`, `crates/hangar-note-core/src/bounds.rs:15` | `new_sticky` | SZ button | S |
 | | Menu: heading "Color" with 8 swatches (radio), always on top (check), all notes, delete note (writable only); arrows; Escape back to the button; a click outside closes | `src/NoteWindow.tsx:589-663`, `src/menuKeys.ts` | `set_note_color`, `set_note_on_top`, `open_hub`, `delete_note` | SZ popup for swatches, SC for the rest | M |
-| | Close: saves, title from the first line, an empty new note goes to the trash; unsaved keeps the window open with "Copy as Markdown", a second try within 10 s closes; Alt+F4 takes the same path | `src/NoteWindow.tsx:270-306`, `src-tauri/src/windows.rs:973-977` | `close_note`, `delete_note`, `rename_note`, `copy_text` | OS plus logic | M |
-| | Empty note gets the focus on open | `src/NoteWindow.tsx:220-245` | `write_sticky` | RE | S |
+| | Close: saves, title from the first line, an empty new note goes to the trash; unsaved keeps the window open with "Copy as Markdown", a second try within 10 s closes; Alt+F4 takes the same path | `src/NoteWindow.tsx:270-306`, `src-tauri/src/windows.rs:973-977` | `close_note`, `delete_note`, `rename_note`, `copy_text` | OS plus logic: done in M1b (`sticky_view::close_step`, `Sticky::request_close`, `WM_CLOSE`) except "Copy as Markdown", which comes with the message area of M1c | M |
+| x | Empty note gets the focus on open (`Sticky::show`) | `src/NoteWindow.tsx:220-245` | `write_sticky` | RE | S |
 | | Formatting bar ("Formatting" toolbar): B, I, S, bullet, checklist with shortcut tooltips; a click keeps focus and selection; shown on focus or hover; Hangar look: fixed place at the bottom plus save state ("Saved", "Saving", "Not saved"); Paper look: floating pill | `src/NoteWindow.tsx:777-817`, `src/styles.css:3905`, `:3962` | none | SZ, buttons never take focus | M |
 | | Messages: load failed, loading, read-only, too large (over 1 MiB), save error, deleted outside (with copy), conflict (reload with confirmation, cancel, copy), close unsaved; status and alert roles | `src/NoteWindow.tsx:666-775` | `get_sticky`, `copy_text` | SZ plus SC buttons | M |
-| | Outside change: takes the new text without a click while nothing is unsaved; `not-found` shows "deleted outside" | `src/NoteWindow.tsx:342-359` | event `note-changed-outside`, `get_sticky` | in process | S |
+| x | Outside change: takes the new text without a click while nothing is unsaved; `not-found` shows "deleted outside" (`Sticky::on_reload` on the poll of `watch.rs`; the sentence for now in the notice line, its copy action with M1c) | `src/NoteWindow.tsx:342-359` | event `note-changed-outside`, `get_sticky` | in process | S |
 | | Core requests: delete (saves first), flush, color change from the notes area | `src/NoteWindow.tsx:382-410` | events `note-delete-requested`, `note-flush-requested`, `note-look-changed`; `note_flushed` | in process | S |
 | | Status line (23 px): line number switch (applies to all sticky notes), Drive cloud; below 260 px the selection replaces line and column, below 300 px no Drive text, below 170 px no position | `src/NoteWindow.tsx:820-831`, `src/CursorFooter.tsx`, `src/styles.css:705-722` | `drive_sync_status` | SZ | S |
 | | Look follows the settings and keeps editor, caret and pending save | `src/NoteWindow.tsx:516-517` | event `settings-changed` | logic | S |
-| | Keep place and size: 500 ms delay, not while minimized or maximized, pushed onto visible monitors at start | `src-tauri/src/windows.rs:53`, `:379-447`, `crates/hangar-note-core/src/bounds.rs:55-140` | internal | OS (`WM_EXITSIZEMOVE`, `WM_WINDOWPOSCHANGED`) | S |
+| x | Keep place and size: 500 ms delay, not while minimized or maximized, pushed onto visible monitors at start (`Sticky::flush_place`, `sticky_view::to_logical`, `bounds::place`) | `src-tauri/src/windows.rs:53`, `:379-447`, `crates/hangar-note-core/src/bounds.rs:55-140` | internal | OS (`WM_EXITSIZEMOVE`, `WM_WINDOWPOSCHANGED`) | S |
 
 ## Tray
 
@@ -226,7 +228,7 @@ The editor rows above apply here as well.
 | | Quit: every editor saves; one that does not keeps the app and comes to the front; a second quit within 10 s quits anyway; 2 s to answer | `src-tauri/src/windows.rs:828-865`, `crates/hangar-note-core/src/replies.rs:68` | internal | logic | S |
 | | Recreate the icon after an Explorer restart | none | none | OS (`TaskbarCreated`) | S |
 | | Without a working tray: closing the notes area closes it, the last window quits | `src-tauri/src/tray.rs:1-8` | internal | logic | S |
-| | Save everything when Windows signs out | none | none | OS (`WM_QUERYENDSESSION`, `WM_ENDSESSION`) | S |
+| | Save everything when Windows signs out | none | none | OS (`WM_QUERYENDSESSION`, `WM_ENDSESSION`): built in M1b on every sticky note (`App::save_everything`, `App::drain`); open until a real sign out is measured ([[0009-native-sticky-window]], Unverified) | S |
 
 > [!question] Unverified
 > Whether the Tauri app today recreates the tray icon after an Explorer restart, and whether it
@@ -295,9 +297,9 @@ The status line mark and the settings section are rows of their own sections abo
 
 | Done | Item | Value | Source | Native | Effort |
 | --- | --- | --- | --- | --- | --- |
-| | Minimum sizes | notes area 420 × 420, sticky note 200 × 160, in logical px | `src-tauri/src/windows.rs:48-51`, `crates/hangar-note-core/src/bounds.rs:10-13` | `WM_GETMINMAXINFO` scaled by DPI | S |
-| | Bounds logic | `place` moves unreachable places to the primary monitor; `is_reachable`, `cascade` | `crates/hangar-note-core/src/bounds.rs:55-140` | unchanged in the core | S |
-| | Monitors | work area per monitor divided by its scale; an approximation with mixed DPI | `src-tauri/src/windows.rs:449-474` | exact per monitor (`MonitorFromRect`, `GetDpiForMonitor`); `meta.json` keeps logical px for compatibility | M |
+| | Minimum sizes (the sticky note's done in M1b through `WM_GETMINMAXINFO` and `dpi::sticky_min_size`; the notes area's open) | notes area 420 × 420, sticky note 200 × 160, in logical px | `src-tauri/src/windows.rs:48-51`, `crates/hangar-note-core/src/bounds.rs:10-13` | `WM_GETMINMAXINFO` scaled by DPI | S |
+| x | Bounds logic (used by `win::sticky` and `App::create_new`) | `place` moves unreachable places to the primary monitor; `is_reachable`, `cascade` | `crates/hangar-note-core/src/bounds.rs:55-140` | unchanged in the core | S |
+| x | Monitors | work area per monitor divided by its scale; an approximation with mixed DPI | `src-tauri/src/windows.rs:449-474` | exact per monitor (`EnumDisplayMonitors`, `GetDpiForMonitor`): `win::monitors`, `sticky_view::to_device` back through the monitor holding most of a place; `meta.json` keeps logical px for compatibility | M |
 | | DPI mode | the WebView scales itself; no windows in `tauri.conf.json` | `src-tauri/tauri.conf.json:13` | manifest PerMonitorV2, take the suggested rectangle of `WM_DPICHANGED`, fonts, icons and metrics per DPI | M |
 | | Breakpoints | 760, 608, 600, 560, 480, 460, 424 px; sticky container rules at 260, 300, 170, 190 px | `src/looks.ts:26-41`, `src/styles.css:705-722` | own layout with breakpoints in logical px | M |
 | | Type sizes | base 13 px (notes area), 14 px (sticky note), editor 15 px in the notes area ([[usability-pass]]) | `src/styles.css:84`, `:496` | DirectWrite times the DPI factor | S |
@@ -335,11 +337,11 @@ again live in one module with tests (root project rules).
 
 | Done | Key | Where | Effect | Source |
 | --- | --- | --- | --- | --- |
-| | Ctrl+N | sticky note | new sticky note; the editor reports it since M1a (`EditorEvents::action`), the sticky note acts on it in M1b | `src/shortcuts.ts:80` |
+| x | Ctrl+N | sticky note | new sticky note; the editor reports it (`EditorEvents::action`), the head too (`shortcuts::head_key`), and the sticky note opens one (M1b) | `src/shortcuts.ts:80` |
 | x | Ctrl+B, Ctrl+I | editor (both windows) | bold, italic; `crates/hangar-note-win/src/shortcuts.rs` | `src/shortcuts.ts:82-84` |
 | x | Ctrl+Shift+X | editor | strike | `src/shortcuts.ts:69` |
 | x | Ctrl+Shift+8, Ctrl+Shift+9 | editor | bullet, checklist | `src/shortcuts.ts:71-73` |
-| | Escape | sticky note | close the menu (focus to its button) or leave editor and bar; the editor reports it since M1a, the sticky note acts on it in M1b | `src/shortcuts.ts:66`, `src/NoteWindow.tsx:423-432` |
+| | Escape | sticky note | close the menu (focus to its button) or leave editor and bar; leaving the editor is done in M1b (the focus goes to the window), the menu comes in M1c | `src/shortcuts.ts:66`, `src/NoteWindow.tsx:423-432` |
 | | Ctrl+Shift+N | notes area | quick note in the shown level (not in Team) | `src/shortcuts.ts:97` |
 | | F2 | notes area; color row | rename the open note; rename the color | `src/shortcuts.ts:96`, `:228-232` |
 | | Ctrl+1, Ctrl+2, Ctrl+3 | notes area, anywhere | Private, Project, Team | `src/shortcuts.ts:105-109` |
@@ -360,7 +362,7 @@ again live in one module with tests (root project rules).
 | | Escape | trash, settings, overlay sidebar, shortcut dialog, bubbles | back or close | `src/Trash.tsx:39-49`, `src/KeysDialog.tsx:72-75` |
 | x | Tab, Shift+Tab; Enter, Backspace | editor in list lines | indent, outdent; continue the list, drop the prefix | `src/editor.ts:287-303` |
 | x | Ctrl+Z, Ctrl+Y, Ctrl+A | editor; named in the app menu | undo, redo, select all | `src/shortcuts.ts:235-242` |
-| | Alt+F4 | sticky note | the close path with saving | `src-tauri/src/windows.rs:973-977` |
+| x | Alt+F4 | sticky note | the close path with saving (`WM_CLOSE` to `Sticky::request_close`) | `src-tauri/src/windows.rs:973-977` |
 
 Natively the WebView keys (F5, F3, Ctrl+R, Ctrl+P, Ctrl+F) need no blocking. RichEdit's own
 shortcuts are caught before RichEdit sees them through a subclass of the control
@@ -497,11 +499,11 @@ the notes area the rest (`src-tauri/capabilities/hub.json`).
 | | `list_notes` | rows of a scope with a 16 KiB preview | `service.list_notes` | yes | |
 | | `search_notes` | search over all notes | `service.search` | yes | |
 | | `read_note` | open a note for editing, with version | `service.open_note` | yes | |
-| | `get_sticky` | the note of the own sticky window | `windows::sticky_note` | | yes |
+| x | `get_sticky` | the note of the own sticky window; natively `Job::Read` | `windows::sticky_note` | | yes |
 | | `write_note` | save with `expected`; answers the new version, `on-desktop` or `changed` | `service.write` | yes | |
-| | `write_sticky` | the sticky note saves its own note | `service.write(Editor::Sticky, …)` | | yes |
+| x | `write_sticky` | the sticky note saves its own note; natively `Job::Write` | `service.write(Editor::Sticky, …)` | | yes |
 | | `create_note` | a new empty note | `service.create_untitled` | yes | |
-| | `new_sticky` | a new sticky note beside the current one | `windows::create_sticky` | | yes |
+| x | `new_sticky` | a new sticky note beside the current one; natively `App::create_new` | `windows::create_sticky` | | yes |
 | | `rename_note` | set the title (by person) and retitle the sticky window | `service.rename`, `windows::retitle_sticky` | yes | yes |
 | | `delete_note` | to the trash; an open sticky note saves first | `windows::delete_note` | yes | yes |
 | | `note_flushed` | answer to a delete or flush request | `replies.answer` | yes | yes |
@@ -511,7 +513,7 @@ the notes area the rest (`src-tauri/capabilities/hub.json`).
 | | `set_note_on_top` | sticky note always on top | meta plus the window flag | | yes |
 | | `to_desktop` | to the desktop or to the front | `windows::open_sticky` | yes | |
 | | `from_desktop` | "Edit here": the sticky note saves and closes | `windows::return_sticky` | yes | |
-| | `close_note` | the sticky note closes itself | `windows::close_sticky` | | yes |
+| x | `close_note` | the sticky note closes itself; natively `Job::Close` | `windows::close_sticky` | | yes |
 | | `export_note` | save dialog plus writing the `.md` | `store.note_for_export`, `export::write` | yes | |
 | | `reveal_note` | show the file in Explorer | `desktop::reveal` | yes | |
 | | `reveal_notes_folder` | open the notes folder | `desktop::open_folder` | yes | |
@@ -527,7 +529,7 @@ the notes area the rest (`src-tauri/capabilities/hub.json`).
 | | `set_last_project` | last project | `settings.set_last_project` | yes | |
 | | `set_autostart` | autostart on or off | autostart plugin | yes | |
 | | `set_tray_labels` | tray texts, sticky titles; dropped natively | `tray::set_labels`, `retitle_stickies` | yes | yes |
-| | `window_ready` | show the window after the first render; natively after the first paint | `windows::show_and_focus` | yes | yes |
+| x | `window_ready` | show the window after the first render; natively after the first paint | `windows::show_and_focus` | yes | yes |
 | | `drive_sync_status` | the Drive view | `drive.view()` | yes | yes |
 
 The tray calls `windows::create_sticky`, `windows::show_all_stickies` and `windows::quit`
@@ -541,11 +543,11 @@ Events, all defined in `src-tauri/src/windows.rs:62-83`:
 | | `notes-changed` | hub | reload list and folders (own changes and a 1 s poll, `crates/hangar-note-core/src/watch.rs:33`) | channel or `PostMessage` to the hub |
 | | `settings-changed` | all | new settings | broadcast to every window |
 | | `hub-requests` | hub | fetch requests | `PostMessage` |
-| | `note-close-requested` | one sticky | Alt+F4 or close: save first | dropped, the window handles `WM_CLOSE` |
+| x | `note-close-requested` | one sticky | Alt+F4 or close: save first | dropped, the window handles `WM_CLOSE` |
 | | `note-delete-requested` | one sticky | delete from the hub, saves first | direct call on the sticky object |
 | | `note-flush-requested` | hub and sticky | before quit, "Edit here", Hangar's flush | direct call; answer synchronous or through `note_flushed` |
 | | `note-look-changed` | one sticky | color changed in the hub | direct call |
-| | `note-changed-outside` | one sticky | file changed outside | direct call |
+| x | `note-changed-outside` | one sticky | file changed outside | direct call: the app's poll asks the worker to read each sticky note of a changed scope (`Done::Polled`) |
 | | `drive-sync-changed` | all | Drive view changed (only on change) | `drive::ViewSink` (`crates/hangar-note-core/src/drive/worker.rs:53`, implemented in `src-tauri/src/lib.rs:49`) as broadcast |
 
 New OS events natively: `WM_DPICHANGED`, `WM_SETTINGCHANGE` (theme), `TaskbarCreated`,
@@ -571,8 +573,8 @@ or the two deadlock.
 | | Popup menus with a swatch row | Win32 menus are vertical | own popup for color menus, `TrackPopupMenuEx` for the rest | M |
 | | Motion and reduced motion | about 40 transitions | an animation clock with easing on the GDI path | M |
 | | Relative time and plurals in 12 languages | no Win32 equivalent of `Intl.RelativeTimeFormat` and `Intl.PluralRules` | own texts (few units) or `icu4x` | M |
-| | Frameless sticky with shadow, corners and resize | non-client handling; Windows 10 without round corners; snapping | known pattern, test on Windows 10 1809 and 11 | M |
-| | Several windows on one UI thread with waiting flows | flush waits and file work must not block the UI thread | worker thread plus `PostMessage` back | M |
+| | Frameless sticky with shadow, corners and resize | non-client handling; Windows 10 without round corners; snapping | known pattern, test on Windows 10 1809 and 11; built in M1b ([[0009-native-sticky-window]]), resize and drag hit tests tested, shadow, corners and Windows 10 still to look at | M |
+| x | Several windows on one UI thread with waiting flows | flush waits and file work must not block the UI thread | worker thread plus `PostMessage` back: `win::worker` with `WM_WORKER_DONE`, built in M1b | M |
 | | Spell checking with suggestions | the WebView brought it | RichEdit spell checking plus `ISpellChecker` for the menu | M |
 | | IME (ja, zh) | the WebView brought it | windowed RichEdit, as [[0007-native-windows-ui]] chose | S |
 
@@ -610,13 +612,17 @@ means usable in the development build: the Tauri app stays the shipped one until
 > 37 ms after the process start, median of five runs, without RichEdit; the release exe is 204 KB
 > ([[native-demo-measurement]]).
 
-> [!note] M1 in two steps
+> [!note] M1 in three steps
 > M1a, the editor, is built: live styling, task boxes, toggles, list keys, plain paste, read-only,
 > placeholder, cursor numbers through `EditorEvents::cursor_moved`, shown by
 > `hangar-note-win --editor-demo [file]`. The window measured 17.7 MB working set, 2.9 MB private
-> bytes and a first paint 62 ms after the process start ([[native-editor-measurement]]). M1b, the
-> sticky note window around it (head, menu, formatting bar, status line with line numbers,
-> messages, saving, bounds), is next.
+> bytes and a first paint 62 ms after the process start ([[native-editor-measurement]]).
+> M1b, the sticky note window and the app around it, is built ([[0009-native-sticky-window]]):
+> `hangar-note-win` opens the notes on the desktop, `--sticky` and `--new`, one UI thread with a
+> file worker, frame, head with title, progress, + and close, saving, closing, places, outside
+> changes, read-only, a notice line; 19.9 MB working set with one sticky note and 20.5 MB with ten
+> ([[native-sticky-measurement]]). M1c adds the menu, the formatting bar, the status line with
+> line numbers, the message area with its actions and the Drive sign.
 
 Starting with the sticky note pays off: it uses only 16 commands, needs no list automation, and
 puts the hardest piece (RichEdit with Markdown and checkboxes) on the table early; the notes area
