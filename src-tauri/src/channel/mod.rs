@@ -52,7 +52,8 @@ use zeroize::Zeroizing;
 
 use self::http::{Head, Status, WipingReader};
 use self::slots::{
-    Deadline, HeadSlot, Heads, Slot, AFTER_HELLO_GRACE, HEAD_GRACE, HEAD_TIME, MAX_AUTHENTICATED,
+    Arrival, Deadline, HeadSlot, HeadSlots, Slot, AFTER_HELLO_GRACE, HEAD_GRACE, HEAD_TIME,
+    MAX_AUTHENTICATED,
 };
 use crate::fsio::{read_capped_wiped, write_atomic_owner_only, StorageCode};
 use crate::notes::NotesError;
@@ -691,7 +692,7 @@ struct Server {
     team_token: Zeroizing<String>,
     key: Zeroizing<[u8; 32]>,
     actions: Arc<dyn Actions>,
-    heads: Arc<Mutex<Heads>>,
+    heads: Arc<HeadSlots>,
     authenticated: Arc<AtomicUsize>,
     /// Answers without a valid token waiting for their client to finish.
     lingering: Arc<AtomicUsize>,
@@ -734,9 +735,10 @@ impl Server {
             if !loopback {
                 continue;
             }
-            // No head thread left and nobody silent to give way: closed unanswered, without a
-            // read or a write that could block this thread.
-            let Some(slot) = HeadSlot::take(&self.heads, &stream, HEAD_GRACE) else {
+            // Waits for a head thread while all are busy and none silent, at most MAX_HEAD_WAIT;
+            // the connections behind it wait in the listen queue meanwhile. Then closed
+            // unanswered, without a read or a write that could block this thread.
+            let Some(slot) = HeadSlot::take(&self.heads, &stream, HEAD_GRACE, Arrival::New) else {
                 continue;
             };
             let server = Arc::clone(self);
@@ -835,7 +837,7 @@ impl Server {
                 // the proof. Without one, the hello says so and the connection closes.
                 drop(unauthenticated);
                 let next = if may_continue && !head.close {
-                    HeadSlot::take(&self.heads, stream, AFTER_HELLO_GRACE)
+                    HeadSlot::take(&self.heads, stream, AFTER_HELLO_GRACE, Arrival::AfterHello)
                 } else {
                     None
                 };

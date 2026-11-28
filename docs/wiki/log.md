@@ -287,3 +287,9 @@ rendered again after the build. Updated index.md.
 pages/syntheses/release-process.md: releases are regular releases from 0.2.0 on, because GitHub
 shows no release in the repository's Releases box while every release is a pre-release; v0.2.0
 was switched to a regular release.
+
+## [2026-11-28] update | Channel waits for a head thread
+pages/syntheses/local-channel.md: with every head thread busy and none silent, a connection now
+waits up to 2 s for one instead of being closed unanswered, and the request after a hello goes
+first. Measured: the flood test failed about once in 40 runs (the valid hello was reset at
+accept); after the change 0 of 460 runs, 400 of them 16 at a time.

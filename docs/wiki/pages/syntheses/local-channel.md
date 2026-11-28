@@ -83,7 +83,10 @@ tauri 2.12.7 and tauri-plugin-single-instance 2.5.5 for Windows and Linux.
 - Connections: until its head is read, a connection holds one of 16 head slots and has 2 s for the
   whole head. With all taken, a new one closes the oldest silent connection (nothing of its head
   arrived) whose grace is over: 1 s for a new connection, 250 ms for one waiting for its request
-  after a hello. Past 32 head threads with none silent, a new one is closed unanswered. A
+  after a hello. Past 32 head threads with none silent, a connection waits up to 2 s for one to
+  end (the request after a hello before any new connection) and is closed unanswered only then;
+  without the wait, a flood of finished hellos kept a valid client out about once in 40 runs of
+  the test, because head threads not yet scheduled still counted as busy. A
   connection gives its head slot back as soon as its head is read, before it is answered. An
   authenticated request then holds one of 16 slots (beyond: 503 `busy`) with 15 s for its body,
   and its answer waits up to 1 s for the client to finish. An answer without a valid token (a

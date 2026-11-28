@@ -7,16 +7,18 @@
 //! connection, [`AFTER_HELLO_GRACE`] for one waiting for its request after a proven hello) and
 //! nothing of its head waits unread. Hangar and the command line send their head at once, so
 //! silent local programs cannot keep them out. Past [`MAX_HEAD_THREADS`] busy head threads with
-//! none of them silent, a new connection is closed unanswered. A connection leaves its head slot
-//! as soon as its head is read, before it is answered (second security review, N-C), so finished
-//! requests never fill the slots. An authenticated request then moves to one of
-//! [`MAX_AUTHENTICATED`] slots for its body and answer.
+//! none of them silent, a connection waits up to [`MAX_HEAD_WAIT`] for one to end, the request
+//! after a proven hello before any new connection, and is closed unanswered only then: heads that
+//! arrived in full are read at once, so a connection queued behind a flood of them gets its turn.
+//! A connection leaves its head slot as soon as its head is read, before it is answered (second
+//! security review, N-C), so finished requests never fill the slots. An authenticated request
+//! then moves to one of [`MAX_AUTHENTICATED`] slots for its body and answer.
 
 use std::collections::VecDeque;
 use std::io::{self, Read};
 use std::net::{Shutdown, TcpStream};
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::fsio::lock;
@@ -35,7 +37,11 @@ pub const HEAD_GRACE: Duration = Duration::from_secs(1);
 /// as soon as it checked the proof, so a connection that stays silent longer is taken for one
 /// that only holds the place.
 pub const AFTER_HELLO_GRACE: Duration = Duration::from_millis(250);
-/// How often a connection reading its head looks whether a newer one took its slot.
+/// How long a connection waits for a head thread while every one is busy and none is silent. Each
+/// head thread ends within [`HEAD_TIME`] of its start, so one is normally free well before.
+pub const MAX_HEAD_WAIT: Duration = HEAD_TIME;
+/// How often a connection reading its head looks whether a newer one took its slot, and how often
+/// one waiting for a head thread looks again for a silent connection to close.
 const HEAD_POLL: Duration = Duration::from_millis(100);
 
 /// One counted slot of the authenticated requests, given back when dropped.
@@ -146,28 +152,68 @@ pub struct Heads {
     open: VecDeque<(u64, TcpStream, Arc<HeadState>, Instant)>,
     /// Threads still reading a head, the closed ones that have not noticed yet included.
     alive: usize,
+    /// Requests after a proven hello waiting for a head thread; new connections wait behind them.
+    resuming: usize,
+}
+
+/// The head slots, and the signal a connection waiting for a head thread waits on.
+#[derive(Default)]
+pub struct HeadSlots {
+    list: Mutex<Heads>,
+    /// Signalled whenever a head thread ends.
+    freed: Condvar,
+}
+
+impl HeadSlots {
+    fn lock(&self) -> MutexGuard<'_, Heads> {
+        lock(&self.list)
+    }
+}
+
+/// Where a connection asking for a head slot comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arrival {
+    /// Just accepted.
+    New,
+    /// The request after a proven hello, on a connection that already has its thread. It gets the
+    /// next free head thread before any new connection, so a flood of new connections cannot keep
+    /// a client that already checked the proof waiting.
+    AfterHello,
 }
 
 /// A connection reading its head: one of [`MAX_UNAUTHENTICATED`] slots until the head is read or
 /// a newer connection takes the slot.
 pub struct HeadSlot {
-    heads: Arc<Mutex<Heads>>,
+    heads: Arc<HeadSlots>,
     id: u64,
     pub state: Arc<HeadState>,
 }
 
 impl HeadSlot {
-    /// A slot for `stream`, which no newer connection closes within `grace`; with
+    /// A slot for `stream`, which no newer connection closes within `grace` of getting it; with
     /// [`MAX_UNAUTHENTICATED`] or more open, or every head thread busy, the oldest silent
-    /// connection whose grace is over is closed for this one. `None` (closed unanswered) only when
-    /// [`MAX_HEAD_THREADS`] threads are busy and none of them is silent.
-    pub fn take(heads: &Arc<Mutex<Heads>>, stream: &TcpStream, grace: Duration) -> Option<Self> {
+    /// connection whose grace is over is closed for this one. With [`MAX_HEAD_THREADS`] threads
+    /// busy and none of them silent, it waits for one to end, at most [`MAX_HEAD_WAIT`]; `None`
+    /// (closed unanswered) after that.
+    pub fn take(
+        heads: &Arc<HeadSlots>,
+        stream: &TcpStream,
+        grace: Duration,
+        arrival: Arrival,
+    ) -> Option<Self> {
         let handle = stream.try_clone().ok()?;
         let state = Arc::new(HeadState::new());
-        let now = Instant::now();
-        let (id, evicted) = {
-            let mut list = lock(heads);
-            let crowded = list.open.len() >= MAX_UNAUTHENTICATED || list.alive >= MAX_HEAD_THREADS;
+        let until = Instant::now() + MAX_HEAD_WAIT;
+        let mut list = heads.lock();
+        let mut queued = false;
+        let evicted = loop {
+            let now = Instant::now();
+            let ahead = match arrival {
+                Arrival::New => list.resuming,
+                Arrival::AfterHello => 0,
+            };
+            let busy = list.alive + ahead >= MAX_HEAD_THREADS;
+            let crowded = list.open.len() >= MAX_UNAUTHENTICATED || busy;
             // Oldest first. The grace is checked before the socket is asked.
             let silent = if crowded {
                 list.open.iter().position(|(_, other, other_state, from)| {
@@ -177,16 +223,38 @@ impl HeadSlot {
                 None
             };
             let evicted = silent.and_then(|at| list.open.remove(at));
-            if evicted.is_none() && list.alive >= MAX_HEAD_THREADS {
+            if evicted.is_some() || !busy {
+                break evicted;
+            }
+            let left = until.saturating_duration_since(now);
+            if left.is_zero() {
+                if queued {
+                    list.resuming -= 1;
+                }
                 return None;
             }
-            let id = list.next;
-            list.next = list.next.wrapping_add(1);
-            list.open
-                .push_back((id, handle, Arc::clone(&state), now + grace));
-            list.alive += 1;
-            (id, evicted)
+            if arrival == Arrival::AfterHello && !queued {
+                list.resuming += 1;
+                queued = true;
+            }
+            // Woken when a head thread ends; looked at again every HEAD_POLL anyway, since a busy
+            // connection may turn silent and its grace run out meanwhile.
+            list = heads
+                .freed
+                .wait_timeout(list, left.min(HEAD_POLL))
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
         };
+        if queued {
+            list.resuming -= 1;
+        }
+        let id = list.next;
+        list.next = list.next.wrapping_add(1);
+        // The grace counts from now, not from when the wait began.
+        list.open
+            .push_back((id, handle, Arc::clone(&state), Instant::now() + grace));
+        list.alive += 1;
+        drop(list);
         if let Some((_, oldest, _, _)) = evicted {
             // Wakes its reader where the platform does; its state ends it within HEAD_POLL.
             let _ = oldest.shutdown(Shutdown::Both);
@@ -202,7 +270,7 @@ impl HeadSlot {
     /// take, before its request is looked at or answered, so it is never closed while answered.
     /// `false` when a newer one took its slot first (its stream is closed then).
     pub fn head_read(&self) -> bool {
-        let mut list = lock(&self.heads);
+        let mut list = self.heads.lock();
         let before = list.open.len();
         list.open.retain(|(id, _, _, _)| *id != self.id);
         before != list.open.len() && !self.state.closed()
@@ -211,9 +279,12 @@ impl HeadSlot {
 
 impl Drop for HeadSlot {
     fn drop(&mut self) {
-        let mut list = lock(&self.heads);
+        let mut list = self.heads.lock();
         list.open.retain(|(id, _, _, _)| *id != self.id);
         list.alive = list.alive.saturating_sub(1);
+        drop(list);
+        // All waiters look: a request after a hello goes before a new connection.
+        self.heads.freed.notify_all();
     }
 }
 
@@ -313,11 +384,11 @@ mod tests {
     fn silent_connections_give_way_to_newer_ones() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
-        let heads = Arc::new(Mutex::new(Heads::default()));
+        let heads = Arc::new(HeadSlots::default());
         let mut clients = Vec::new();
         let (client, first_stream) = pair(&listener, port);
         clients.push(client);
-        let first = HeadSlot::take(&heads, &first_stream, Duration::ZERO).unwrap();
+        let first = HeadSlot::take(&heads, &first_stream, Duration::ZERO, Arrival::New).unwrap();
         assert!(first.head_read());
         // Every slot taken and then some, with no grace: each newcomer closes the oldest one still
         // reading its head, never the one being answered.
@@ -325,7 +396,7 @@ mod tests {
         for _ in 0..2 * MAX_UNAUTHENTICATED {
             let (client, stream) = pair(&listener, port);
             clients.push(client);
-            others.push(HeadSlot::take(&heads, &stream, Duration::ZERO).unwrap());
+            others.push(HeadSlot::take(&heads, &stream, Duration::ZERO, Arrival::New).unwrap());
         }
         assert!(!first.state.closed());
         let evicted = others.iter().find(|slot| slot.state.closed()).unwrap();
@@ -336,13 +407,13 @@ mod tests {
     fn within_the_grace_nobody_is_closed() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
-        let heads = Arc::new(Mutex::new(Heads::default()));
+        let heads = Arc::new(HeadSlots::default());
         let mut clients = Vec::new();
         let slots: Vec<HeadSlot> = (0..MAX_UNAUTHENTICATED + 4)
             .map(|_| {
                 let (client, stream) = pair(&listener, port);
                 clients.push(client);
-                HeadSlot::take(&heads, &stream, HEAD_GRACE).unwrap()
+                HeadSlot::take(&heads, &stream, HEAD_GRACE, Arrival::New).unwrap()
             })
             .collect();
         assert!(slots.iter().all(|slot| !slot.state.closed()));
@@ -352,7 +423,7 @@ mod tests {
     fn a_connection_whose_head_has_arrived_is_never_closed_as_silent() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
-        let heads = Arc::new(Mutex::new(Heads::default()));
+        let heads = Arc::new(HeadSlots::default());
         let mut clients = Vec::new();
         let head = b"POST / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
         let (mut client, unread_stream) = pair(&listener, port);
@@ -361,12 +432,12 @@ mod tests {
         let mut probe = [0u8; 1];
         // Blocks until the bytes are there, so no timing decides the outcome.
         assert_eq!(unread_stream.peek(&mut probe).unwrap(), 1);
-        let unread = HeadSlot::take(&heads, &unread_stream, Duration::ZERO).unwrap();
+        let unread = HeadSlot::take(&heads, &unread_stream, Duration::ZERO, Arrival::New).unwrap();
         let mut silent = Vec::new();
         for _ in 0..2 * MAX_UNAUTHENTICATED {
             let (client, stream) = pair(&listener, port);
             clients.push(client);
-            silent.push(HeadSlot::take(&heads, &stream, Duration::ZERO).unwrap());
+            silent.push(HeadSlot::take(&heads, &stream, Duration::ZERO, Arrival::New).unwrap());
         }
         assert!(silent.iter().any(|slot| slot.state.closed()));
         assert!(unread.head_read());
@@ -376,12 +447,12 @@ mod tests {
     fn each_connection_keeps_its_own_grace() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
-        let heads = Arc::new(Mutex::new(Heads::default()));
+        let heads = Arc::new(HeadSlots::default());
         let mut clients = Vec::new();
         let mut take = |grace: Duration| {
             let (client, stream) = pair(&listener, port);
             clients.push(client);
-            HeadSlot::take(&heads, &stream, grace).unwrap()
+            HeadSlot::take(&heads, &stream, grace, Arrival::New).unwrap()
         };
         // The oldest is still within its long grace; a younger one with none gives way first.
         let protected = take(HEAD_GRACE);
@@ -390,6 +461,114 @@ mod tests {
         assert!(!protected.state.closed());
         assert!(unprotected.state.closed());
         assert!(rest.iter().all(|slot| !slot.state.closed()));
+    }
+
+    /// Every head thread busy with a head that has fully arrived, so none may be closed as
+    /// silent; the clients are kept so the sockets stay open.
+    fn busy_heads(
+        listener: &TcpListener,
+        port: u16,
+        heads: &Arc<HeadSlots>,
+    ) -> (Vec<TcpStream>, Vec<HeadSlot>) {
+        let mut clients = Vec::new();
+        let mut slots = Vec::new();
+        for _ in 0..MAX_HEAD_THREADS {
+            let (mut client, stream) = pair(listener, port);
+            client.write_all(b"POST / HTTP/1.1\r\n").unwrap();
+            let mut probe = [0u8; 1];
+            // Blocks until the bytes are there, so no timing decides the outcome.
+            assert_eq!(stream.peek(&mut probe).unwrap(), 1);
+            clients.push(client);
+            slots.push(HeadSlot::take(heads, &stream, Duration::ZERO, Arrival::New).unwrap());
+        }
+        (clients, slots)
+    }
+
+    /// Second security review, N-C, under load: heads that arrived in full are read at once, so a
+    /// newcomer waits for the next free head thread instead of being closed unanswered.
+    #[test]
+    fn a_newcomer_waits_for_a_head_thread_busy_with_an_arrived_head() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let heads = Arc::new(HeadSlots::default());
+        let (_clients, mut busy) = busy_heads(&listener, port, &heads);
+        let finished = busy.pop().unwrap();
+        let reader = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(finished);
+        });
+        let (_client, stream) = pair(&listener, port);
+        let newcomer = HeadSlot::take(&heads, &stream, HEAD_GRACE, Arrival::New);
+        reader.join().unwrap();
+        assert!(newcomer.is_some());
+        assert!(busy.iter().all(|slot| !slot.state.closed()));
+    }
+
+    /// The request after a proven hello takes the next free head thread before a new connection;
+    /// with no second one freed, the newcomer is closed once its wait is over.
+    #[test]
+    fn the_request_after_a_hello_goes_before_a_newcomer() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let heads = Arc::new(HeadSlots::default());
+        let (_clients, mut busy) = busy_heads(&listener, port, &heads);
+        let (mut resumed_client, resumed_stream) = pair(&listener, port);
+        // Its request has arrived, so the newcomer cannot close it as silent once its grace is over.
+        resumed_client.write_all(b"POST / HTTP/1.1\r\n").unwrap();
+        let mut probe = [0u8; 1];
+        assert_eq!(resumed_stream.peek(&mut probe).unwrap(), 1);
+        let (_new_client, new_stream) = pair(&listener, port);
+        let resumed = {
+            let heads = Arc::clone(&heads);
+            std::thread::spawn(move || {
+                HeadSlot::take(
+                    &heads,
+                    &resumed_stream,
+                    AFTER_HELLO_GRACE,
+                    Arrival::AfterHello,
+                )
+            })
+        };
+        while heads.lock().resuming == 0 {
+            std::thread::yield_now();
+        }
+        let newcomer = {
+            let heads = Arc::clone(&heads);
+            std::thread::spawn(move || {
+                let started = Instant::now();
+                let slot = HeadSlot::take(&heads, &new_stream, HEAD_GRACE, Arrival::New);
+                (slot.is_some(), started.elapsed())
+            })
+        };
+        drop(busy.pop());
+        // Held until the end, so no head thread frees up for the newcomer.
+        let resumed = resumed.join().unwrap();
+        assert!(resumed.is_some());
+        let (admitted, waited) = newcomer.join().unwrap();
+        assert!(!admitted);
+        assert!(waited >= MAX_HEAD_WAIT, "{waited:?}");
+        assert_eq!(heads.lock().resuming, 0);
+    }
+
+    /// The precedence alone, without a race between two waiters: one head thread is free, but a
+    /// request after a hello is queued for it, so a new connection keeps waiting and is closed
+    /// once its wait is over.
+    #[test]
+    fn a_newcomer_does_not_take_the_thread_a_resuming_request_waits_for() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let heads = Arc::new(HeadSlots::default());
+        let (_clients, mut busy) = busy_heads(&listener, port, &heads);
+        drop(busy.pop());
+        heads.lock().resuming = 1;
+        let (_client, stream) = pair(&listener, port);
+        let started = Instant::now();
+        let newcomer = HeadSlot::take(&heads, &stream, HEAD_GRACE, Arrival::New);
+        let waited = started.elapsed();
+        assert!(newcomer.is_none());
+        assert!(waited >= MAX_HEAD_WAIT, "{waited:?}");
+        assert!(busy.iter().all(|slot| !slot.state.closed()));
+        heads.lock().resuming = 0;
     }
 
     #[test]
