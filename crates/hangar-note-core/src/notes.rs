@@ -64,9 +64,9 @@ use sha2::{Digest, Sha256};
 
 use crate::fsio::{
     create_private_dir, is_atomic_temp_name, is_hidden_or_temp, is_link_meta, is_regular_file,
-    lock, lock_file_matches, log_cause, millis, open_lock_file, read_capped, read_prefix,
-    rename_no_replace, storage_log, storage_log_io, try_set_aside, utf8_prefix, write_atomic,
-    write_atomic_versioned, StorageCode,
+    lock, log_cause, millis, read_capped, read_prefix, rename_no_replace, storage_log,
+    storage_log_io, take_lock_with, try_set_aside, utf8_prefix, write_atomic,
+    write_atomic_versioned, HeldLock, StorageCode,
 };
 use crate::naming::{
     is_reserved_on_windows, is_title_control, without_invisible, FORBIDDEN_CHARS, JOINERS,
@@ -805,7 +805,7 @@ pub struct NotesStore {
 /// The held scope lock; dropping it releases the lock (and closing the handle does on a crash).
 #[derive(Debug)]
 struct ScopeLock {
-    _file: fs::File,
+    _lock: HeldLock,
 }
 
 /// Takes `<dir>/.lock` exclusively, trying again every [`SCOPE_LOCK_RETRY`] for at most `wait`.
@@ -815,42 +815,14 @@ fn lock_scope(dir: &Path, wait: Duration) -> io::Result<ScopeLock> {
 }
 
 /// [`lock_scope`] with a step run right after each successful `try_lock`, before the identity
-/// check, so a test can delete or rename the lock file in that moment.
-///
-/// The file is opened without following a link and must be a regular file with one name
-/// ([`open_lock_file`]; a link, a folder or a hard link fails at once). Once locked, the path must
-/// still name the locked file ([`lock_file_matches`]): if the file was deleted or renamed and
-/// another created in its place, a lock on the old one keeps nobody out, so the lock is dropped
-/// and taken again on the file the path names now, within the same wait.
+/// check, so a test can delete or rename the lock file in that moment ([`take_lock_with`]).
 fn lock_scope_with(
     dir: &Path,
     wait: Duration,
     after_lock: &mut dyn FnMut(),
 ) -> io::Result<ScopeLock> {
     let path = dir.join(SCOPE_LOCK_FILE);
-    let deadline = Instant::now() + wait;
-    loop {
-        let file = open_lock_file(&path)?;
-        match file.try_lock() {
-            Ok(()) => {
-                after_lock();
-                if lock_file_matches(&file, &path)? {
-                    return Ok(ScopeLock { _file: file });
-                }
-            }
-            Err(fs::TryLockError::WouldBlock) => {}
-            Err(fs::TryLockError::Error(error)) => return Err(error),
-        }
-        // Closing the handle releases a lock taken on a file the path no longer names.
-        drop(file);
-        if Instant::now() >= deadline {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "another program holds the scope lock",
-            ));
-        }
-        std::thread::sleep(SCOPE_LOCK_RETRY);
-    }
+    take_lock_with(&path, wait, SCOPE_LOCK_RETRY, after_lock).map(|held| ScopeLock { _lock: held })
 }
 
 /// How [`NotesStore::open`] treats the scope lock.
@@ -3555,7 +3527,7 @@ mod tests {
             // on the new file.
             assert_eq!(tries, 2);
         }
-        assert!(lock_file_matches(&held._file, &path).unwrap());
+        assert!(crate::fsio::lock_file_matches(held._lock.file(), &path).unwrap());
         // The lock really is on the file the path names: nobody else gets it.
         let quick = lock_scope(&dir, Duration::from_millis(50)).unwrap_err();
         assert_eq!(quick.kind(), io::ErrorKind::TimedOut);

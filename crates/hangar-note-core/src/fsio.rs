@@ -651,6 +651,77 @@ pub fn lock_file_matches(file: &File, path: &Path) -> io::Result<bool> {
     Ok(true)
 }
 
+/// An exclusive OS lock on a lock file ([`take_lock`]). Dropping it releases the lock; the
+/// operating system releases it as well when the process ends, also by a crash, so a lock is
+/// never left behind.
+#[derive(Debug)]
+pub struct HeldLock {
+    _file: File,
+}
+
+#[cfg(test)]
+impl HeldLock {
+    /// The locked file, for tests that check its identity.
+    pub(crate) fn file(&self) -> &File {
+        &self._file
+    }
+}
+
+/// The lock file of a data file another program rewrites as well (`settings.json`, `meta.json`):
+/// `.<name>.lock` beside it. The data file itself cannot carry the lock, since every atomic write
+/// replaces it with a new file, and on Windows an open handle on it would stop that rename.
+pub fn lock_path_beside(path: &Path) -> std::path::PathBuf {
+    let name = path
+        .file_name()
+        .map_or_else(|| "data".into(), |name| name.to_string_lossy());
+    path.with_file_name(format!(".{name}.lock"))
+}
+
+/// Takes the lock file at `path` exclusively, trying again every `retry` for at most `wait`.
+/// On timeout [`io::ErrorKind::TimedOut`].
+pub fn take_lock(path: &Path, wait: Duration, retry: Duration) -> io::Result<HeldLock> {
+    take_lock_with(path, wait, retry, &mut || {})
+}
+
+/// [`take_lock`] with a step run right after each successful `try_lock`, before the identity
+/// check, so a test can delete or rename the lock file in that moment.
+///
+/// The file is opened without following a link and must be a regular file with one name
+/// ([`open_lock_file`]; a link, a folder or a hard link fails at once). Once locked, the path must
+/// still name the locked file ([`lock_file_matches`]): if the file was deleted or renamed and
+/// another created in its place, a lock on the old one keeps nobody out, so the lock is dropped
+/// and taken again on the file the path names now, within the same wait.
+pub fn take_lock_with(
+    path: &Path,
+    wait: Duration,
+    retry: Duration,
+    after_lock: &mut dyn FnMut(),
+) -> io::Result<HeldLock> {
+    let deadline = Instant::now() + wait;
+    loop {
+        let file = open_lock_file(path)?;
+        match file.try_lock() {
+            Ok(()) => {
+                after_lock();
+                if lock_file_matches(&file, path)? {
+                    return Ok(HeldLock { _file: file });
+                }
+            }
+            Err(fs::TryLockError::WouldBlock) => {}
+            Err(fs::TryLockError::Error(error)) => return Err(error),
+        }
+        // Closing the handle releases a lock taken on a file the path no longer names.
+        drop(file);
+        if Instant::now() >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "another program holds the lock",
+            ));
+        }
+        std::thread::sleep(retry);
+    }
+}
+
 /// Whether `name` is exactly the temporary file of an atomic write, `.<name>.<pid>.<n>.tmp` with
 /// a non-empty name and decimal `<pid>` and `<n>` (contract "notes-shared 1", amendment 2), the
 /// only kind of file a sweep of stale temporary files may remove. `<name>` may be the target's
