@@ -36,7 +36,7 @@ MIT license.
   <img alt="The Hangar Note window in the Hangar look: the sidebar with the levels Private, Project and Team, All notes with 14 notes, the project folders atlas-api, atlas-web and orbit-docs and the colors; the note list with Release checklist, API ideas, Weekly sync and four more; and the open note Release checklist in lemon, with three of five checklist items ticked, line numbers and the button To the desktop" src="docs/images/hangar-note-dark.png">
 </picture>
 
-**Status:** in development, released as a pre-release for Windows 10 and 11 on the
+**Status:** in development, released for Windows 10 and 11 on the
 [releases page](https://github.com/feoren/hangar-note/releases). macOS and Linux are planned. What
 is built and what is planned is listed below.
 

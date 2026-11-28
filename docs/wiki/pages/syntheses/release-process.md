@@ -31,7 +31,11 @@ Three separate steps; the script never commits and prints the files to commit.
    there through the Forgejo API, as a draft until the installer and `SHA256SUMS.txt` are
    attached. The first release, 0.1.0, is planned as an unsigned pre-release:
    `--prerelease --allow-unsigned` (the owner's decision); `--draft` keeps it unpublished until
-   it is released in Forgejo by hand.
+   it is released in Forgejo by hand. From 0.2.0 on, releases are regular releases and
+   `--prerelease` is used only on request: GitHub and Forgejo mark only a regular release as the
+   latest one, and with nothing but pre-releases GitHub's Releases box on the repository page
+   shows no release at all (seen on 2026-11-28; v0.2.0 was switched to a regular release after
+   publishing).
 4. Later, after the go for GitHub:
    `py -3 tools/release.py --publish github --release X.Y.Z [--prerelease] [--allow-unsigned]`
    uploads the same files without building again, through `gh release create`. After the

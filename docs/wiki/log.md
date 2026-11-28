@@ -282,3 +282,8 @@ cancellable as well, so quitting does not wait for a port holder that never answ
 pages/syntheses/release-process.md: added the README screenshot step (`pnpm readme:shots`,
 `tools/readme-shots/`) and the list of the seven current scenes, and why the images are not
 rendered again after the build. Updated index.md.
+
+## [2026-11-28] update | Regular releases by default
+pages/syntheses/release-process.md: releases are regular releases from 0.2.0 on, because GitHub
+shows no release in the repository's Releases box while every release is a pre-release; v0.2.0
+was switched to a regular release.
