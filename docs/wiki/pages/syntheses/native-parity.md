@@ -2,7 +2,7 @@
 title: Parity list for the native Windows interface
 type: synthesis
 tags: [ui, native, win32, richedit, parity, accessibility, i18n, migration]
-sources: ["[[native-ui-measurement]]", "[[native-demo-measurement]]"]
+sources: ["[[native-ui-measurement]]", "[[native-demo-measurement]]", "[[native-editor-measurement]]"]
 created: 2026-11-28
 updated: 2026-11-28
 ---
@@ -136,30 +136,37 @@ can use `GetDateFormatEx`, `GetTimeFormatEx` and `GetNumberFormatEx`.
 
 ### Editor (shared by the notes area and the sticky note)
 
+Built in M1a as `crates/hangar-note-win/src/win/editor.rs` on `win/richedit.rs`; the decisions
+and their evidence are in [[0008-native-editor-on-richedit]] and [[native-editor-measurement]].
+
 | Done | Feature | Source | Core call | Native | Effort |
 | --- | --- | --- | --- | --- | --- |
-| | Live Markdown styling: H1 1.3em bold, H2 1.15em bold, H3 to H6 bold; bold, italic, strike; links and URLs underlined in `--note-accent`; inline code in `--mono`; quotes italic; markers in `--note-muted`; the text stays plain Markdown | `src/editor.ts:115-131` | none | RE (own parser, `CHARFORMAT2` per range, styling kept out of undo) | L |
-| | Checkboxes: `- [ ]` and `- [x]` show as a checkbox instead of the bullet, a click toggles, done text struck through, not toggleable when read-only, labelled "Done" | `src/editor.ts:181-285` | `write_note` through saving | RE plus SZ overlay | L |
-| | Formatting toggles: bold, italic, strike wrap the selection; bullet and checklist as line prefix | `src/editor.ts:305-329`, `src/noteText.ts` | none | RE | M |
-| | Tab indents list lines only (Shift+Tab outdents), elsewhere Tab leaves the editor | `src/editor.ts:287-303` | none | RE subclass | S |
-| | Enter continues a list or checklist, Backspace removes the prefix (`@codemirror/lang-markdown` 6.5.2 keymap) | `src/editor.ts` | none | RE plus own handler | M |
-| | Undo, redo, select all; the app menu calls them | `src/editor.ts:404-409`, `:452-455` | none | RE multilevel undo | S |
-| | Further CodeMirror keys (`@codemirror/commands` 6.11.1 `defaultKeymap`): move line, copy line, extra cursors, delete line, indent, select line and more; decide which to rebuild and record the choice here | `src/editor.ts` | none | RE plus own handler | M |
-| | Line wrapping | `src/editor.ts:413` | none | RE | S |
-| | Placeholder "Write a note" in `--note-muted` | `src/editor.ts:414` | none | SZ | S |
+| x | Live Markdown styling: H1 1.3em bold, H2 1.15em bold, H3 to H6 bold; bold, italic, strike; links and URLs underlined in `--note-accent`; inline code in `--mono`; quotes italic; markers in `--note-muted`; the text stays plain Markdown | `src/editor.ts:115-131` | none | RE: `ui::markdown_style` (pulldown-cmark), `ITextRange::SetFont` with `tomSuspend`, changed runs only, long notes in idle time | L |
+| x | Checkboxes: `- [ ]` and `- [x]` show as a checkbox instead of the bullet, a click toggles, done text struck through, not toggleable when read-only | `src/editor.ts:181-285` | `write_note` through saving | RE plus SZ overlay: marker in the background color, box drawn after RichEdit paints ([[0008-native-editor-on-richedit]]) | L |
+| | Checkboxes labelled "Done" for screen readers; today they read the text `- [ ]` | `src/editor.ts:198` | none | UIA CheckBox fragments with Toggle beside the RichEdit Document, an option for M6 ([[0008-native-editor-on-richedit]]) | M |
+| x | Formatting toggles: bold, italic, strike wrap the selection; bullet and checklist as line prefix | `src/editor.ts:305-329`, `src/noteText.ts` | none | RE: `Editor::format` with `toggle_wrap` and `editor_view::line_prefix_edit`, one undo step | M |
+| x | Tab indents list lines only (Shift+Tab outdents), elsewhere Tab leaves the editor | `src/editor.ts:287-303` | none | RE subclass: `ui::list_edit::indent_list`, `EditorEvents::tab_out` | S |
+| x | Enter continues a list or checklist, Backspace removes the prefix (`@codemirror/lang-markdown` 6.5.2 keymap); elsewhere Enter and Shift+Enter keep the indentation and Backspace deletes an indent unit (`@codemirror/commands` 6.11.1) | `src/editor.ts` | none | RE plus own handler: `ui::list_edit` (`continue_markup`, `delete_markup_backward`, `newline_and_indent`, `delete_indent_backward`), line based; a line without its own marker continues as plain text | M |
+| x | Undo, redo, select all; the app menu calls them | `src/editor.ts:404-409`, `:452-455` | none | RE multilevel undo: `Editor::undo`, `redo`, `select_all`; Ctrl+Shift+Z redoes too (the app menu itself comes with M3a) | S |
+| x | Further CodeMirror keys (`@codemirror/commands` 6.11.1 `defaultKeymap`): move line, copy line, extra cursors, delete line, indent, select line and more; decide which to rebuild and record the choice here | `src/editor.ts` | none | decided: not rebuilt; RichEdit keeps its word and line movement, every other Ctrl key is swallowed (`shortcuts::editor_key`) | M |
+| x | Line wrapping | `src/editor.ts:413` | none | RE | S |
+| x | Placeholder "Write a note" in `--note-muted` | `src/editor.ts:414` | none | SZ: drawn over the empty editor (`note.placeholder`) | S |
 | | Spell checking with suggestions in the context menu | `src/editor.ts:416` | none | RE spell checking plus `ISpellChecker` | M |
 | | Context menu: cut, copy, paste, spelling | `src/browserGuard.ts` | none | SC own menu | S |
-| | Paste plain text only; a URL pasted over a selection becomes a Markdown link | `@codemirror/lang-markdown` 6.5.2 | none | RE, accept `CF_UNICODETEXT` only | S |
+| | Paste plain text only; a URL pasted over a selection becomes a Markdown link | `@codemirror/lang-markdown` 6.5.2 | none | RE, accept `CF_UNICODETEXT` only: done in M1a (`IRichEditOleCallback::QueryAcceptData`); the URL as link is open | S |
 | | Line numbers: always on in the notes area, off by default in sticky notes; quiet, no own fill, divider at 12 %, tabular digits, active line stronger, hanging into the margin | `src/editor.ts:146-179`, `src/useNotesArea.tsx:739` | none | SZ gutter synced with the RichEdit scroll, first visual line per paragraph | M |
-| | Read-only | `src/editor.ts:331-337` | `get_status` | RE | S |
-| | Limits and text form: notes up to 1 MiB, LF only, no auto URL | `src/NoteWindow.tsx:666-775` | none | RE (`EM_EXLIMITTEXT`, LF normalisation) | S |
+| x | Read-only | `src/editor.ts:331-337` | `get_status` | RE: `Editor::set_read_only`, UI Automation reports `IsReadOnly` | S |
+| x | Limits and text form: notes up to 1 MiB, LF only, no auto URL | `src/NoteWindow.tsx:666-775` | none | RE (`EM_EXLIMITTEXT` 4 Mi units, `\r` in and LF out, `EM_AUTOURLDETECT` off, text set through TOM so `{\rtf` stays text) | S |
+
+Verified in M1a ([[native-editor-measurement]]): `\r` as paragraph separator, the raised limit,
+`ITextDocument::Undo` with `tomSuspend`/`tomResume` keeping the styling out of undo, the keys caught
+before RichEdit sees them, and an own placeholder in place of a cue banner.
 
 > [!question] Unverified
-> RichEdit details this table relies on: the default limit of 32K characters, `\r` as paragraph
-> separator, built-in keys for Ctrl+B/I/U, Ctrl+1/2/5 and Ctrl+E/L/R, `ITextDocument::Undo` with
-> `tomSuspend`/`tomResume` in Msftedit, spell checking through `IMF_SPELLCHECKING`, and RichEdit
-> having no cue banner. Spell checking and IME are also open checks in
-> [[0007-native-windows-ui]].
+> RichEdit's built-in formatting keys (Ctrl+E/L/R/J, Ctrl+1/2/5, Ctrl+U and others) are swallowed
+> by a list of the keys RichEdit may keep, not by a list of RichEdit's keys, which is not
+> documented in full. The spell checking squiggle and IME remain open checks in
+> [[0007-native-windows-ui]] and [[0008-native-editor-on-richedit]].
 
 ### Notes area panes
 
@@ -328,11 +335,11 @@ again live in one module with tests (root project rules).
 
 | Done | Key | Where | Effect | Source |
 | --- | --- | --- | --- | --- |
-| | Ctrl+N | sticky note | new sticky note | `src/shortcuts.ts:80` |
-| | Ctrl+B, Ctrl+I | editor (both windows) | bold, italic | `src/shortcuts.ts:82-84` |
-| | Ctrl+Shift+X | editor | strike | `src/shortcuts.ts:69` |
-| | Ctrl+Shift+8, Ctrl+Shift+9 | editor | bullet, checklist | `src/shortcuts.ts:71-73` |
-| | Escape | sticky note | close the menu (focus to its button) or leave editor and bar | `src/shortcuts.ts:66`, `src/NoteWindow.tsx:423-432` |
+| | Ctrl+N | sticky note | new sticky note; the editor reports it since M1a (`EditorEvents::action`), the sticky note acts on it in M1b | `src/shortcuts.ts:80` |
+| x | Ctrl+B, Ctrl+I | editor (both windows) | bold, italic; `crates/hangar-note-win/src/shortcuts.rs` | `src/shortcuts.ts:82-84` |
+| x | Ctrl+Shift+X | editor | strike | `src/shortcuts.ts:69` |
+| x | Ctrl+Shift+8, Ctrl+Shift+9 | editor | bullet, checklist | `src/shortcuts.ts:71-73` |
+| | Escape | sticky note | close the menu (focus to its button) or leave editor and bar; the editor reports it since M1a, the sticky note acts on it in M1b | `src/shortcuts.ts:66`, `src/NoteWindow.tsx:423-432` |
 | | Ctrl+Shift+N | notes area | quick note in the shown level (not in Team) | `src/shortcuts.ts:97` |
 | | F2 | notes area; color row | rename the open note; rename the color | `src/shortcuts.ts:96`, `:228-232` |
 | | Ctrl+1, Ctrl+2, Ctrl+3 | notes area, anywhere | Private, Project, Team | `src/shortcuts.ts:105-109` |
@@ -351,14 +358,14 @@ again live in one module with tests (root project rules).
 | | Down opens; Up, Down; Right, Enter, Space into a submenu; Left back; Escape one level; Tab closes all; first letter jumps | app menu | WAI-ARIA menu bar | `src/AppMenu.tsx:1-8`, `src/menuNav.ts` |
 | | Escape, Tab, Shift+Tab | Paper sheet | close; focus trap | `src/PaperLayout.tsx:78-98` |
 | | Escape | trash, settings, overlay sidebar, shortcut dialog, bubbles | back or close | `src/Trash.tsx:39-49`, `src/KeysDialog.tsx:72-75` |
-| | Tab, Shift+Tab; Enter, Backspace | editor in list lines | indent, outdent; continue the list, drop the prefix | `src/editor.ts:287-303` |
-| | Ctrl+Z, Ctrl+Y, Ctrl+A | editor; named in the app menu | undo, redo, select all | `src/shortcuts.ts:235-242` |
+| x | Tab, Shift+Tab; Enter, Backspace | editor in list lines | indent, outdent; continue the list, drop the prefix | `src/editor.ts:287-303` |
+| x | Ctrl+Z, Ctrl+Y, Ctrl+A | editor; named in the app menu | undo, redo, select all | `src/shortcuts.ts:235-242` |
 | | Alt+F4 | sticky note | the close path with saving | `src-tauri/src/windows.rs:973-977` |
 
 Natively the WebView keys (F5, F3, Ctrl+R, Ctrl+P, Ctrl+F) need no blocking. RichEdit's own
-shortcuts must be caught before RichEdit sees them where they collide with the app's
-(Ctrl+1 to Ctrl+3, Ctrl+B, Ctrl+I), through a subclass or `EN_MSGFILTER`; see the unverified
-RichEdit note under the editor.
+shortcuts are caught before RichEdit sees them through a subclass of the control
+(`shortcuts::editor_key`, [[0008-native-editor-on-richedit]]): the app's keys act, every other
+Ctrl key except the editing and moving ones is swallowed.
 
 > [!warning] Finding
 > The app menu labels "New note" with Ctrl+N (`src/appMenuItems.ts:37`), but the notes area does
@@ -397,7 +404,7 @@ Every self-drawn control gets its UI Automation provider in the same milestone
 | | `group` | status line, swatch groups | UIA Group | SZ block |
 | | `note` with a description | chip and Drive bubbles | HelpText or FullDescription | SZ block |
 | | pressed, expanded, has popup, controls | color filter, sections, menu buttons | Toggle, ExpandCollapse | SZ block |
-| | read-only editor | editor | `ValuePattern.IsReadOnly` from RichEdit | S |
+| x | read-only editor | editor | `ValuePattern.IsReadOnly` from RichEdit, verified ([[native-editor-measurement]]); the name from `note.editorLabel` through `IAccPropServices` | S |
 | | screen reader only texts | progress, times, status (`src/NoteParts.tsx:165`, `:236-239`, `src/Trash.tsx:144`) | the UIA Name instead of the visible text | SZ block |
 | | Focus handling | roving tab index (sidebar, tabs, rows, cards, look switch); focus back to the opener; fallback focus when a notice leaves; focus trap in the sheet; inert behind modals; focus to the fold button and to the new look switch | one focus manager per window (one HWND, many virtual elements) plus UIA `FocusChanged` | L |
 | | Focus ring | 2 px in `--accent`, 1 px offset, keyboard only (`src/styles.css:156-159`) | `WM_UPDATEUISTATE`, `UISF_HIDEFOCUS` | S |
@@ -553,12 +560,12 @@ or the two deadlock.
 
 | Done | Part | Why hard | Approach | Effort |
 | --- | --- | --- | --- | --- |
-| | Checkboxes in the editor | CodeMirror replaces `- [ ]` with an atomic widget; RichEdit has no inline controls | marker characters in the background color with a checkbox drawn over them (position from `EM_POSFROMCHAR`, click through `EM_CHARFROMPOS`, caret skips the marker); an OLE object would corrupt the Markdown text | L |
-| | Live styling without undo noise | every `CHARFORMAT` change lands in RichEdit's undo history | suspend undo around styling, reparse only changed paragraphs | L |
+| x | Checkboxes in the editor | CodeMirror replaces `- [ ]` with an atomic widget; RichEdit has no inline controls | marker characters in the background color with a checkbox drawn over them (position from `EM_POSFROMCHAR`, click through `EM_CHARFROMPOS`, caret skips the marker); an OLE object would corrupt the Markdown text; built in M1a ([[0008-native-editor-on-richedit]]) | L |
+| x | Live styling without undo noise | every `CHARFORMAT` change lands in RichEdit's undo history | suspend undo around styling (verified); the whole text is parsed (about 30 ms for 1 MiB) and only changed runs are applied, long notes in idle time | L |
 | | UI Automation for the self-drawn interface | today ARIA in the DOM comes for free | `IRawElementProviderSimple`, `IRawElementProviderFragment`, `IRawElementProviderFragmentRoot` through the `windows` crate; patterns per element type; focus and structure events | L, the largest item |
 | | Paper grid and sheet | grid layout, overflow fade, ticks on cards, a modal sheet in the same window with focus trap and motion | own layout and drawing, UIA Grid or List | L |
-| | RichEdit basics | text limit, paragraph separator, built-in keys, RTF and image paste, auto URL | raise the limit over 1 MiB, normalise to LF, catch keys, plain text paste only, auto URL off | M |
-| | List continuation, Tab indent, CodeMirror comfort | RichEdit has none of it | own key handler, a deliberately shortened key list | M |
+| x | RichEdit basics | text limit, paragraph separator, built-in keys, RTF and image paste, auto URL | raise the limit over 1 MiB, normalise to LF, catch keys, plain text paste only, auto URL off; built in M1a | M |
+| x | List continuation, Tab indent, CodeMirror comfort | RichEdit has none of it | own key handler, a deliberately shortened key list; built in M1a | M |
 | | Line numbers beside RichEdit | no gutter; word wrap | own gutter child synced on scroll and update | M |
 | | Dark mode for standard controls | ComCtl32 has no documented dark mode for combo box, edit frame, scrollbar, checkbox | draw them (recommended in the notes area) instead of undocumented theme calls | M to L |
 | | Popup menus with a swatch row | Win32 menus are vertical | own popup for color menus, `TrackPopupMenuEx` for the rest | M |
@@ -602,6 +609,14 @@ means usable in the development build: the Tauri app stays the shipped one until
 > (`hangar-note-win --demo`) measured 10.6 MB working set, 2.1 MB private bytes and a first paint
 > 37 ms after the process start, median of five runs, without RichEdit; the release exe is 204 KB
 > ([[native-demo-measurement]]).
+
+> [!note] M1 in two steps
+> M1a, the editor, is built: live styling, task boxes, toggles, list keys, plain paste, read-only,
+> placeholder, cursor numbers through `EditorEvents::cursor_moved`, shown by
+> `hangar-note-win --editor-demo [file]`. The window measured 17.7 MB working set, 2.9 MB private
+> bytes and a first paint 62 ms after the process start ([[native-editor-measurement]]). M1b, the
+> sticky note window around it (head, menu, formatting bar, status line with line numbers,
+> messages, saving, bounds), is next.
 
 Starting with the sticky note pays off: it uses only 16 commands, needs no list automation, and
 puts the hardest piece (RichEdit with Markdown and checkboxes) on the table early; the notes area

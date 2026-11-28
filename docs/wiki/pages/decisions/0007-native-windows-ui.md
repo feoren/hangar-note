@@ -85,6 +85,7 @@ the core crate, not windows inside the Tauri process; the hybrid planned at firs
 ## Evidence
 - [[native-ui-measurement]] (raw: `raw/2026-11-28-native-ui-measurement.md`).
 - [[native-demo-measurement]] (raw: `raw/2026-11-28-native-demo-measurement.md`): the foundation of the separate program.
+- [[0008-native-editor-on-richedit]] and [[native-editor-measurement]]: the editor of M1a on RichEdit.
 - Spike code, not tracked: `tests/.tmp/native-spike/` (`src/main.rs`, `measure.ps1`, `uia.ps1`).
 - Open checks, by hand: spell checking squiggle, IME input, 125 and 150 % scaling and moving a
   window between monitors of different scale.

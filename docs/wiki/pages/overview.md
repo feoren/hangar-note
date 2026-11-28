@@ -2,9 +2,9 @@
 title: Overview
 type: overview
 tags: [overview]
-sources: ["[[llm-wiki-pattern]]", "[[version-number-wikipedia]]"]
+sources: ["[[llm-wiki-pattern]]", "[[version-number-wikipedia]]", "[[native-editor-measurement]]"]
 created: 2026-11-25
-updated: 2026-11-26
+updated: 2026-11-28
 ---
 
 # Overview
@@ -20,6 +20,9 @@ updated: 2026-11-26
 - [[0003-version-scheme]] takes over Hangar's version scheme `X.Y.Z-B` ([[version-number-wikipedia]]):
   the code carries the upcoming version 0.1.0, which heads `src/changelog.json`, and
   `src/versionSync.test.ts` keeps both in step. The release script follows with the first release.
+- [[0007-native-windows-ui]] replaces the WebView2 interface with a native Windows program in Rust,
+  milestone by milestone along [[native-parity]]; [[0008-native-editor-on-richedit]] settles its
+  note editor, measured in [[native-editor-measurement]].
 
 ## Open questions
 - Whether the updater and the NSIS bundler treat `X.Y.Z+B` in Hangar Note's own build as in

@@ -374,3 +374,20 @@ the notes folder and its locks; the native app is a development build until the 
 pages/syntheses/native-parity.md: milestone intro, M1 and M2 rows follow the addendum, the tao
 spike note and the contradiction note are gone, the figures point to the new source. Updated
 index.md.
+
+## [2026-11-28] ingest | Native note editor on RichEdit (M1a)
+Built the note editor of milestone M1a and filed its measurement as
+raw/2026-11-28-native-editor-measurement.md with pages/sources/native-editor-measurement.md
+(17.7 MB working set, 2.9 MB private bytes, first paint 62 ms; the undo probe; 1 MiB timings; UI
+Automation). New decision pages/decisions/0008-native-editor-on-richedit.md: `pulldown-cmark` as
+parser, styling through the Text Object Model inside `Undo(tomSuspend)` with only changed runs and
+an idle-time budget, task boxes drawn over the marker in the background color, plain text paste,
+the key policy, layout and accessible name. pages/syntheses/native-parity.md: the editor rows,
+the editor shortcuts, the read-only accessibility row and four hardest parts marked done, the
+RichEdit note partly verified, a note on M1 in two steps. Updated index.md.
+Review rework: sub- and superscript marks styled as lezer does, monospace only inside the code of a
+fence, Enter and Shift+Enter outside lists through `newline_and_indent` and Backspace in pure
+indentation through `delete_indent_backward` (ports of `@codemirror/commands` 6.11.1, a probe line
+`enter_keeps_indent`), the checkbox row of native-parity split into the drawn box (done) and the
+label "Done" for screen readers (open, an option for M6 in
+pages/decisions/0008-native-editor-on-richedit.md).
