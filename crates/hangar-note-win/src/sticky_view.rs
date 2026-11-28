@@ -1,12 +1,13 @@
 //! The pure parts of the sticky note window (`win::sticky`): where the head's parts go, which
 //! part of the window a point is (resize edge, drag area, button), the order the keyboard walks,
 //! the conversion of window places between device pixels and the logical pixels `meta.json`
-//! keeps, which notice the window shows, and what a close does. No Windows types, so every rule
-//! is tested everywhere.
+//! keeps, and what a close does. The message area, the menu and the parts at the bottom have
+//! modules of their own (`sticky_messages`, `sticky_menu`, `sticky_bottom`). No Windows types,
+//! so every rule is tested everywhere.
 
 use hangar_note_core::bounds::Area;
 use hangar_note_core::i18n::Key;
-use hangar_note_core::meta::Bounds;
+use hangar_note_core::meta::{Bounds, NoteColor};
 use hangar_note_core::settings::Look;
 use hangar_note_core::ui::leave_anyway::LeaveAnyway;
 use hangar_note_core::ui::note_file::discard_on_close;
@@ -15,8 +16,10 @@ use hangar_note_core::ui::titles::next_auto_title;
 use crate::dpi::{Dpi, BASE_DPI};
 pub use crate::editor_view::Rect;
 
-/// `.note-head`: 36 px in the head tone (`src/styles.css:501-517`).
+/// `.note-head`: 36 px in the head tone in the Hangar look (`src/styles.css:3948-3952`), 40 px in
+/// the Paper look (`:3871-3874`).
 pub const HEAD_HEIGHT: i32 = 36;
+pub const PAPER_HEAD_HEIGHT: i32 = 40;
 /// `.icon-button`: 32 × 32 px.
 pub const BUTTON: i32 = 32;
 /// The gap between the head's parts.
@@ -24,8 +27,10 @@ pub const HEAD_GAP: i32 = 2;
 /// Hangar look: `padding: 0 2px 0 12px` (`src/styles.css:3925-3929`).
 pub const HANGAR_PAD_LEFT: i32 = 12;
 pub const HANGAR_PAD_RIGHT: i32 = 2;
-/// Paper look: `padding: 2px 4px`.
+/// Paper look: `padding: 4px`.
 pub const PAPER_PAD: i32 = 4;
+/// `.drive-sign.compact`: a 28 × 28 px button around the 14 px logo.
+pub const DRIVE_SLOT: i32 = 28;
 /// `.note-head-progress { padding: 0 4px }` on each side of its digits.
 pub const PROGRESS_PAD: i32 = 4;
 /// How far into the window the resize edges reach. The window has no frame of its own, so the
@@ -34,22 +39,32 @@ pub const RESIZE_EDGE: i32 = 6;
 /// A corner grips this far along each side, so a corner is easy to hit.
 pub const RESIZE_CORNER: i32 = 14;
 
+/// The head's height in the look, in logical pixels.
+pub fn head_height(look: Look) -> i32 {
+    match look {
+        Look::Hangar => HEAD_HEIGHT,
+        Look::Paper => PAPER_HEAD_HEIGHT,
+    }
+}
+
 /// The head's buttons, in keyboard order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HeadButton {
     /// "+": a new sticky note in the same scope.
     New,
-    /// The close button; the menu ("…", M1c) will come before it.
+    /// "…": the menu with the colors, "Keep on top" and "Delete note".
+    Menu,
     Close,
 }
 
 impl HeadButton {
-    pub const ALL: [HeadButton; 2] = [HeadButton::New, HeadButton::Close];
+    pub const ALL: [HeadButton; 3] = [HeadButton::New, HeadButton::Menu, HeadButton::Close];
 
     /// The button's name for people and screen readers.
     pub fn label(self) -> Key {
         match self {
             HeadButton::New => Key::NoteNew,
+            HeadButton::Menu => Key::NoteMenu,
             HeadButton::Close => Key::NoteClose,
         }
     }
@@ -58,6 +73,7 @@ impl HeadButton {
     pub fn automation_id(self) -> &'static str {
         match self {
             HeadButton::New => "sticky.new",
+            HeadButton::Menu => "sticky.menu",
             HeadButton::Close => "sticky.close",
         }
     }
@@ -67,6 +83,7 @@ impl HeadButton {
         match self {
             HeadButton::New => 1,
             HeadButton::Close => 2,
+            HeadButton::Menu => 3,
         }
     }
 
@@ -84,10 +101,9 @@ pub struct HeadLayout {
     /// The checklist progress, Hangar look only and only with tasks.
     pub progress: Option<Rect>,
     pub new: Rect,
-    /// Kept free for the Drive sign (M1c); `None` while Drive is absent.
+    /// The compact Drive sign; `None` while Drive is absent.
     pub drive: Option<Rect>,
-    /// Kept free for the menu button "…" (M1c).
-    pub menu: Option<Rect>,
+    pub menu: Rect,
     pub close: Rect,
 }
 
@@ -95,6 +111,7 @@ impl HeadLayout {
     pub fn button(&self, button: HeadButton) -> Rect {
         match button {
             HeadButton::New => self.new,
+            HeadButton::Menu => self.menu,
             HeadButton::Close => self.close,
         }
     }
@@ -113,9 +130,7 @@ pub struct HeadParts {
     pub look: Look,
     /// The width of the progress digits in device pixels, 0 without tasks.
     pub progress_width: i32,
-    /// Keep room for the menu button.
-    pub menu: bool,
-    /// Keep room for the Drive sign.
+    /// Show the Drive sign.
     pub drive: bool,
 }
 
@@ -123,16 +138,19 @@ pub struct HeadParts {
 /// +, Drive, …, close; Paper look: +, a fill, Drive, …, close (`src/NoteWindow.tsx:539-587`).
 pub fn head_layout(width: i32, dpi: Dpi, parts: HeadParts) -> HeadLayout {
     let px = |v: i32| dpi.px(v);
-    let height = px(HEAD_HEIGHT);
+    let height = px(head_height(parts.look));
     let size = px(BUTTON);
     let gap = px(HEAD_GAP);
-    let top = (height - size) / 2;
-    let slot = |right: i32| Rect {
-        left: right - size,
-        top,
-        right,
-        bottom: top + size,
+    let slot_of = |right: i32, size: i32| {
+        let top = (height - size) / 2;
+        Rect {
+            left: right - size,
+            top,
+            right,
+            bottom: top + size,
+        }
     };
+    let slot = |right: i32| slot_of(right, size);
     let head = Rect {
         left: 0,
         top: 0,
@@ -145,14 +163,10 @@ pub fn head_layout(width: i32, dpi: Dpi, parts: HeadParts) -> HeadLayout {
     };
     // From the right edge inwards.
     let close = slot(width - pad_right);
-    let mut right = close.left - gap;
-    let menu = parts.menu.then(|| {
-        let r = slot(right);
-        right = r.left - gap;
-        r
-    });
+    let menu = slot(close.left - gap);
+    let mut right = menu.left - gap;
     let drive = parts.drive.then(|| {
-        let r = slot(right);
+        let r = slot_of(right, px(DRIVE_SLOT));
         right = r.left - gap;
         r
     });
@@ -221,7 +235,10 @@ pub enum Hit {
     Caption,
     /// A head button.
     Button(HeadButton),
-    /// The editor or the notice: the content.
+    /// The Drive sign: no drag area, so its tooltip shows; a display only until its bubble
+    /// (M6).
+    Drive,
+    /// The editor, the messages and the parts at the bottom: the content.
     Client,
 }
 
@@ -243,6 +260,9 @@ pub fn hit_test(
         }
     }
     if layout.head.contains(x, y) {
+        if layout.drive.is_some_and(|d| d.contains(x, y)) {
+            return Hit::Drive;
+        }
         return match layout.button_at(x, y) {
             Some(button) => Hit::Button(button),
             None => Hit::Caption,
@@ -284,24 +304,38 @@ pub fn edge_at(x: i32, y: i32, width: i32, height: i32, dpi: Dpi) -> Option<Edge
 pub enum FocusSpot {
     Editor,
     Button(HeadButton),
+    /// A button of the message area, counted through all messages from the top.
+    Message(usize),
+    /// The line numbers switch of the status line.
+    LineNumbers,
 }
 
-/// Tab (or Shift+Tab with `backward`) from `from`: editor, +, close, and round again; + is
-/// skipped while it is disabled (read-only), as a disabled HTML button is.
-pub fn next_focus(from: FocusSpot, backward: bool, new_enabled: bool) -> FocusSpot {
+/// The parts Tab walks, in order: the editor, the head's buttons (+ only while it can be pressed,
+/// as a disabled HTML button is skipped), the buttons of the messages, the line numbers switch.
+/// The formatting bar is no stop: its buttons never take the focus, so the selection stays.
+pub fn focus_ring(new_enabled: bool, message_buttons: usize) -> Vec<FocusSpot> {
     let mut ring = vec![FocusSpot::Editor];
     if new_enabled {
         ring.push(FocusSpot::Button(HeadButton::New));
     }
+    ring.push(FocusSpot::Button(HeadButton::Menu));
     ring.push(FocusSpot::Button(HeadButton::Close));
+    ring.extend((0..message_buttons).map(FocusSpot::Message));
+    ring.push(FocusSpot::LineNumbers);
+    ring
+}
+
+/// Tab (or Shift+Tab with `backward`) from `from` along `ring`, round again at the end. A spot
+/// that is no longer in the ring (a message that went) moves on as from the editor.
+pub fn next_focus(from: FocusSpot, backward: bool, ring: &[FocusSpot]) -> FocusSpot {
     let at = ring.iter().position(|&s| s == from).unwrap_or(0);
-    let n = ring.len();
+    let n = ring.len().max(1);
     let next = if backward {
         (at + n - 1) % n
     } else {
         (at + 1) % n
     };
-    ring[next]
+    ring.get(next).copied().unwrap_or(FocusSpot::Editor)
 }
 
 /// A monitor as the place logic needs it: its work area in device pixels and its DPI.
@@ -409,61 +443,6 @@ pub fn default_position(width: f64, height: f64, area: Area, index: usize) -> (f
     (x0 + k * CASCADE_STEP, y0 + k * CASCADE_STEP)
 }
 
-/// The notices a sticky note can show, at most one at a time. M1c brings the full message area
-/// with its actions; until then the window shows the sentence.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Notice {
-    /// A close found the text unsaved; a second close within 10 s closes anyway.
-    CloseUnsaved,
-    /// A save was refused: the file changed outside since it was read.
-    Conflict,
-    /// The note was deleted outside; its text is still in the window.
-    DeletedOutside,
-    SaveFailed,
-    TooLarge,
-    ReadOnly,
-}
-
-impl Notice {
-    pub fn text(self) -> Key {
-        match self {
-            Notice::CloseUnsaved => Key::NoteCloseUnsaved,
-            Notice::Conflict => Key::ErrorChanged,
-            Notice::DeletedOutside => Key::NoteDeletedOutside,
-            Notice::SaveFailed => Key::NoteSaveFailed,
-            Notice::TooLarge => Key::NoteTooLarge,
-            Notice::ReadOnly => Key::NoteReadOnly,
-        }
-    }
-}
-
-/// What is wrong with a sticky note right now.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct NoticeState {
-    pub close_unsaved: bool,
-    pub conflict: bool,
-    pub deleted_outside: bool,
-    pub save_failed: bool,
-    pub too_large: bool,
-    pub read_only: bool,
-}
-
-impl NoticeState {
-    /// The one notice shown: what the person must act on first, the lasting read-only state last.
-    pub fn shown(&self) -> Option<Notice> {
-        [
-            (self.close_unsaved, Notice::CloseUnsaved),
-            (self.conflict, Notice::Conflict),
-            (self.deleted_outside, Notice::DeletedOutside),
-            (self.too_large, Notice::TooLarge),
-            (self.save_failed, Notice::SaveFailed),
-            (self.read_only, Notice::ReadOnly),
-        ]
-        .into_iter()
-        .find_map(|(on, notice)| on.then_some(notice))
-    }
-}
-
 /// What a sticky note knows when it is asked to close.
 #[derive(Debug, Clone, Copy)]
 pub struct CloseInput<'a> {
@@ -523,6 +502,21 @@ pub fn close_step(input: &CloseInput<'_>, leave: &mut LeaveAnyway, now: u64) -> 
     CloseStep::Close { retitle }
 }
 
+/// The color and "Keep on top" a sticky note shows after its file changed outside: `meta.json`'s
+/// while the notes can be written. Read only, the look comes from the store as it was at the start
+/// and a choice made in this run was never written, so the window keeps what it shows (ADR 0009).
+pub fn look_after_reload(
+    writable: bool,
+    shown: (NoteColor, bool),
+    read: (NoteColor, bool),
+) -> (NoteColor, bool) {
+    if writable {
+        read
+    } else {
+        shown
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -531,7 +525,6 @@ mod tests {
         HeadParts {
             look,
             progress_width,
-            menu: true,
             drive: false,
         }
     }
@@ -550,7 +543,7 @@ mod tests {
         let l = head_layout(320, Dpi::BASE, parts(Look::Hangar, 24));
         assert_eq!(l.head, r(0, 0, 320, 36));
         assert_eq!(l.close, r(286, 2, 318, 34));
-        assert_eq!(l.menu, Some(r(252, 2, 284, 34)));
+        assert_eq!(l.menu, r(252, 2, 284, 34));
         assert_eq!(l.drive, None);
         assert_eq!(l.new, r(218, 2, 250, 34));
         assert_eq!(l.progress, Some(r(184, 0, 216, 36)));
@@ -573,17 +566,29 @@ mod tests {
         );
         assert_eq!(l.head.bottom, 54);
         assert_eq!(l.close, r(429, 3, 477, 51));
-        assert_eq!(l.menu.map(|m| m.right), Some(426));
-        assert_eq!(l.drive.map(|d| d.right), Some(375));
-        assert_eq!(l.new.right, 324);
+        assert_eq!(l.menu.right, 426);
+        // The compact sign is 28 px, 42 at 150 %, centered on the head.
+        assert_eq!(l.drive, Some(r(333, 6, 375, 48)));
+        assert_eq!(l.new.right, 330);
     }
 
     #[test]
     fn the_paper_head_starts_with_the_new_button() {
         let l = head_layout(320, Dpi::BASE, parts(Look::Paper, 24));
-        assert_eq!(l.new, r(4, 2, 36, 34));
-        assert_eq!(l.close, r(284, 2, 316, 34));
+        assert_eq!(l.head, r(0, 0, 320, 40));
+        assert_eq!(l.new, r(4, 4, 36, 36));
+        assert_eq!(l.close, r(284, 4, 316, 36));
+        assert_eq!(l.menu, r(250, 4, 282, 36));
         assert_eq!((l.title, l.progress), (None, None));
+        let with_drive = head_layout(
+            320,
+            Dpi::BASE,
+            HeadParts {
+                drive: true,
+                ..parts(Look::Paper, 0)
+            },
+        );
+        assert_eq!(with_drive.drive, Some(r(220, 6, 248, 34)));
     }
 
     #[test]
@@ -608,10 +613,23 @@ mod tests {
         assert_eq!(hit(2, 100), Hit::Edge(Edge::Left));
         assert_eq!(hit(300, 20), Hit::Button(HeadButton::Close));
         assert_eq!(hit(230, 20), Hit::Button(HeadButton::New));
+        assert_eq!(hit(268, 20), Hit::Button(HeadButton::Menu));
         assert_eq!(hit(100, 20), Hit::Caption);
-        // The kept room of the menu drags until its button exists.
-        assert_eq!(hit(268, 20), Hit::Caption);
+        // Between two buttons the head drags.
+        assert_eq!(hit(251, 20), Hit::Caption);
         assert_eq!(hit(150, 150), Hit::Client);
+        let with_drive = head_layout(
+            320,
+            Dpi::BASE,
+            HeadParts {
+                drive: true,
+                ..parts(Look::Hangar, 0)
+            },
+        );
+        assert_eq!(
+            hit_test(230, 20, 320, 320, Dpi::BASE, &with_drive, true),
+            Hit::Drive
+        );
         // Minimized: no edges.
         assert_eq!(hit_test(0, 0, 320, 320, Dpi::BASE, &l, false), Hit::Caption);
         assert_eq!(edge_at(-1, 5, 320, 320, Dpi::BASE), None);
@@ -627,19 +645,32 @@ mod tests {
     }
 
     #[test]
-    fn tab_walks_editor_new_close_and_round() {
+    fn tab_walks_editor_head_messages_switch_and_round() {
         use FocusSpot::*;
         let new = Button(HeadButton::New);
+        let menu = Button(HeadButton::Menu);
         let close = Button(HeadButton::Close);
-        assert_eq!(next_focus(Editor, false, true), new);
-        assert_eq!(next_focus(new, false, true), close);
-        assert_eq!(next_focus(close, false, true), Editor);
-        assert_eq!(next_focus(Editor, true, true), close);
-        assert_eq!(next_focus(close, true, true), new);
+        let ring = focus_ring(true, 0);
+        assert_eq!(ring, [Editor, new, menu, close, LineNumbers]);
+        assert_eq!(next_focus(Editor, false, &ring), new);
+        assert_eq!(next_focus(new, false, &ring), menu);
+        assert_eq!(next_focus(close, false, &ring), LineNumbers);
+        assert_eq!(next_focus(LineNumbers, false, &ring), Editor);
+        assert_eq!(next_focus(Editor, true, &ring), LineNumbers);
+        assert_eq!(next_focus(menu, true, &ring), new);
         // Read-only: + is disabled and skipped.
-        assert_eq!(next_focus(Editor, false, false), close);
-        assert_eq!(next_focus(close, true, false), Editor);
-        assert_eq!(next_focus(new, false, false), close);
+        let ring = focus_ring(false, 0);
+        assert_eq!(next_focus(Editor, false, &ring), menu);
+        assert_eq!(next_focus(menu, true, &ring), Editor);
+        // A spot that left the ring moves on as from the editor.
+        assert_eq!(next_focus(new, false, &ring), menu);
+        // The buttons of the messages come after the head.
+        let ring = focus_ring(true, 2);
+        assert_eq!(next_focus(close, false, &ring), Message(0));
+        assert_eq!(next_focus(Message(0), false, &ring), Message(1));
+        assert_eq!(next_focus(Message(1), false, &ring), LineNumbers);
+        assert_eq!(next_focus(LineNumbers, true, &ring), Message(1));
+        assert_eq!(next_focus(Message(3), false, &focus_ring(true, 1)), new);
     }
 
     const LEFT: Monitor = Monitor {
@@ -735,23 +766,6 @@ mod tests {
         assert!(x <= 32.0 && y <= 32.0);
     }
 
-    #[test]
-    fn one_notice_at_a_time_and_read_only_last() {
-        let mut s = NoticeState {
-            read_only: true,
-            ..NoticeState::default()
-        };
-        assert_eq!(s.shown(), Some(Notice::ReadOnly));
-        s.save_failed = true;
-        assert_eq!(s.shown(), Some(Notice::SaveFailed));
-        s.conflict = true;
-        assert_eq!(s.shown(), Some(Notice::Conflict));
-        s.close_unsaved = true;
-        assert_eq!(s.shown(), Some(Notice::CloseUnsaved));
-        assert_eq!(NoticeState::default().shown(), None);
-        assert_eq!(Notice::DeletedOutside.text(), Key::NoteDeletedOutside);
-    }
-
     const BASES: [&str; 2] = ["Note", "Notiz"];
 
     fn input<'a>(text: &'a str, title: &'a str) -> CloseInput<'a> {
@@ -826,5 +840,13 @@ mod tests {
             close_step(&large, &mut leave, 21_000),
             CloseStep::CloseAnyway
         );
+    }
+
+    #[test]
+    fn a_reload_takes_the_files_look_only_while_writable() {
+        let shown = (NoteColor::Mint, true);
+        let read = (NoteColor::Lemon, false);
+        assert_eq!(look_after_reload(true, shown, read), read);
+        assert_eq!(look_after_reload(false, shown, read), shown);
     }
 }

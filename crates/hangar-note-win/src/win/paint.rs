@@ -9,15 +9,17 @@
 
 use std::marker::PhantomData;
 
-use windows::Win32::Foundation::{COLORREF, HWND, RECT};
+use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontIndirectW, CreatePen,
-    CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, Ellipse, EndPaint, FillRect, GetDC,
-    GetStockObject, GetTextFaceW, GetTextMetricsW, IntersectClipRect, ReleaseDC, RestoreDC,
-    RoundRect, SaveDC, SelectObject, SetBkMode, SetTextColor, CLEARTYPE_QUALITY, DEFAULT_CHARSET,
-    DRAW_TEXT_FORMAT, DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE,
-    DT_VCENTER, DT_WORDBREAK, HBITMAP, HDC, HFONT, HGDIOBJ, LOGFONTW, NULL_BRUSH, NULL_PEN,
-    PAINTSTRUCT, PS_INSIDEFRAME, SRCCOPY, TEXTMETRICW, TRANSPARENT,
+    CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, Ellipse, EndPaint, ExtCreatePen, FillRect,
+    GetDC, GetStockObject, GetTextFaceW, GetTextMetricsW, IntersectClipRect, PolyPolygon, Polyline,
+    ReleaseDC, RestoreDC, RoundRect, SaveDC, SelectObject, SetBkMode, SetPolyFillMode,
+    SetTextColor, ALTERNATE, BS_SOLID, CLEARTYPE_QUALITY, DEFAULT_CHARSET, DRAW_TEXT_FORMAT,
+    DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE,
+    DT_VCENTER, DT_WORDBREAK, HBITMAP, HDC, HFONT, HGDIOBJ, LOGBRUSH, LOGFONTW, NULL_BRUSH,
+    NULL_PEN, PAINTSTRUCT, PS_ENDCAP_ROUND, PS_GEOMETRIC, PS_INSIDEFRAME, PS_JOIN_ROUND, PS_SOLID,
+    SRCCOPY, TEXTMETRICW, TRANSPARENT,
 };
 
 use super::window::Window;
@@ -37,19 +39,30 @@ impl Font {
     /// The first face of `faces` that is installed, at `height` (`Dpi::font_height`) and
     /// `weight` (400 regular, 600 semibold). Falls back to whatever GDI maps the first face to.
     pub fn first_installed(faces: &[&str], height: i32, weight: i32) -> Option<Font> {
+        Font::first_installed_styled(faces, height, weight, false)
+    }
+
+    /// As [`Font::first_installed`], in the italic of the face when `italic`.
+    pub fn first_installed_styled(
+        faces: &[&str],
+        height: i32,
+        weight: i32,
+        italic: bool,
+    ) -> Option<Font> {
         for face in faces {
-            let font = Font::create(face, height, weight)?;
+            let font = Font::create(face, height, weight, italic)?;
             if font.face.eq_ignore_ascii_case(face) {
                 return Some(font);
             }
         }
-        Font::create(faces.first()?, height, weight)
+        Font::create(faces.first()?, height, weight, italic)
     }
 
-    fn create(face: &str, height: i32, weight: i32) -> Option<Font> {
+    fn create(face: &str, height: i32, weight: i32, italic: bool) -> Option<Font> {
         let mut logfont = LOGFONTW {
             lfHeight: height,
             lfWeight: weight,
+            lfItalic: u8::from(italic),
             lfCharSet: DEFAULT_CHARSET,
             lfQuality: CLEARTYPE_QUALITY,
             ..Default::default()
@@ -166,6 +179,8 @@ pub enum TextLayout {
     Center,
     /// Wrapped at word boundaries from the top.
     Wrap,
+    /// One line at the right end, vertically centered, cut with an ellipsis.
+    Right,
 }
 
 /// Draws into the target of one paint. Coordinates are client device pixels.
@@ -243,6 +258,80 @@ impl Canvas<'_> {
         }
     }
 
+    /// A line from `from` to `to` (device pixels), `width` wide with round ends.
+    pub fn line(&self, from: (f32, f32), to: (f32, f32), width: f32, color: Color) {
+        self.polyline(&[from, to], width, color);
+    }
+
+    /// Connected lines through `points` (device pixels), `width` wide with round ends and joins,
+    /// as SVG strokes with `stroke-linecap: round` are drawn.
+    pub fn polyline(&self, points: &[(f32, f32)], width: f32, color: Color) {
+        if points.len() < 2 {
+            return;
+        }
+        let points: Vec<POINT> = points
+            .iter()
+            .map(|&(x, y)| POINT {
+                x: x.round() as i32,
+                y: y.round() as i32,
+            })
+            .collect();
+        let brush = LOGBRUSH {
+            lbStyle: BS_SOLID,
+            lbColor: colorref(color),
+            lbHatch: 0,
+        };
+        // SAFETY: a pen created and deleted here, selected out again before; `points` and `brush`
+        // are locals that outlive the calls.
+        unsafe {
+            let pen = ExtCreatePen(
+                PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_ROUND,
+                width.round().max(1.0) as u32,
+                &brush,
+                None,
+            );
+            if pen.is_invalid() {
+                return;
+            }
+            let old = SelectObject(self.dc, pen.into());
+            let _ = Polyline(self.dc, &points);
+            SelectObject(self.dc, old);
+            let _ = DeleteObject(pen.into());
+        }
+    }
+
+    /// Fills the polygons, each a closed list of points, with the even-odd rule (SVG's
+    /// `fill-rule: evenodd`): a polygon inside another cuts a hole.
+    pub fn fill_polygons(&self, polygons: &[Vec<(f32, f32)>], color: Color) {
+        let mut points = Vec::new();
+        let mut counts = Vec::new();
+        for polygon in polygons.iter().filter(|p| p.len() >= 3) {
+            counts.push(polygon.len() as i32);
+            points.extend(polygon.iter().map(|&(x, y)| POINT {
+                x: x.round() as i32,
+                y: y.round() as i32,
+            }));
+        }
+        if counts.is_empty() {
+            return;
+        }
+        // SAFETY: as in `fill_round_rect`; `points` holds as many points as `counts` adds up to.
+        unsafe {
+            let brush = CreateSolidBrush(colorref(color));
+            let old_brush = SelectObject(self.dc, brush.into());
+            let old_pen = SelectObject(self.dc, GetStockObject(NULL_PEN));
+            let old_mode = SetPolyFillMode(self.dc, ALTERNATE);
+            let _ = PolyPolygon(self.dc, points.as_ptr(), &counts);
+            SetPolyFillMode(
+                self.dc,
+                windows::Win32::Graphics::Gdi::CREATE_POLYGON_RGN_MODE(old_mode),
+            );
+            SelectObject(self.dc, old_pen);
+            SelectObject(self.dc, old_brush);
+            let _ = DeleteObject(brush.into());
+        }
+    }
+
     pub fn text(&self, text: &str, rect: RECT, font: &Font, color: Color, layout: TextLayout) {
         let mut units: Vec<u16> = text.encode_utf16().collect();
         let mut rect = rect;
@@ -251,6 +340,7 @@ impl Canvas<'_> {
                 TextLayout::Left => DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
                 TextLayout::Center => DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
                 TextLayout::Wrap => DT_LEFT | DT_WORDBREAK,
+                TextLayout::Right => DT_RIGHT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
             };
         // SAFETY: the font is valid and selected back out before returning; `units` and `rect`
         // are locals (DT_END_ELLIPSIS without DT_MODIFYSTRING leaves `units` unchanged).

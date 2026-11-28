@@ -11,6 +11,17 @@
 //!   one while it holds the writer lock) and changes no file in the folder, `meta.json` and
 //!   `folder.json` included, not even 1 s after a move;
 //! - a change made outside reaches the open note without a click;
+//! - the menu opens from "…", walks with the arrow keys, closes with Escape back to its button,
+//!   and a color chosen in it lands in `meta.json`;
+//! - the line numbers switch writes `settings.json` and every sticky note follows;
+//! - text typed while the file changes outside ends in the conflict message, whose "Reload" asks
+//!   first and then shows the file;
+//! - the formatting bar is there while writable and formats the selection;
+//! - "Delete note" saves first and puts the note in the trash;
+//! - the read-only half shows the read-only message, no formatting bar and no "Delete note";
+//! - a third process opens a note read only, keeps the color chosen in its menu when the file
+//!   changes outside, and becomes writable at most 5 s after this one ended and freed the writer
+//!   lock: editor, +, bar, "Delete note", no read-only message, and its typing reaches the disk;
 //! - Alt+F4 (`WM_CLOSE`) closes through the same path.
 //!
 //! `--measure <n>` opens `n` sticky notes on the test folder and waits, for the memory
@@ -23,11 +34,11 @@ use std::process::{Child, Command};
 use std::rc::Rc;
 
 use hangar_note_core::access::{Access, ReadOnlyReason, RootKind, WRITER_LOCK_FILE};
-use hangar_note_core::meta::Bounds;
+use hangar_note_core::meta::{Bounds, NoteColor};
 use hangar_note_core::notes::{NoteFolder, SCOPE_LOCK_FILE};
 use hangar_note_core::service::NoteKey;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, VK_RETURN};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, VK_DOWN, VK_ESCAPE, VK_RETURN};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowLongPtrW, GetWindowTextW, SendMessageW, SetWindowPos, GWL_STYLE, SWP_NOACTIVATE,
     SWP_NOSIZE, SWP_NOZORDER, WM_CHAR, WM_CLOSE, WM_KEYDOWN,
@@ -35,7 +46,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::cli::Options;
 use crate::demo::Log;
-use crate::sticky_view::{HeadButton, Notice};
+use crate::sticky_bottom::FormatButton;
+use crate::sticky_menu::MenuItem;
+use crate::sticky_messages::{MessageAction, MessageKind};
+use crate::sticky_view::HeadButton;
 use crate::win::app::{App, StartError, Ticker, TICK_MS};
 use crate::win::sticky::Sticky;
 
@@ -44,6 +58,34 @@ const ES_READONLY: isize = 0x0800;
 const FIRST_TEXT: &str = "Groceries for Monday\n- [ ] milk";
 const KEPT_TEXT: &str = "Kept for the read-only check";
 const OUTSIDE_TEXT: &str = "Changed outside\n";
+const TYPED_TEXT: &str = "typed here";
+/// The file as another program leaves it while text typed here waits.
+const CONFLICT_TEXT: &str = "Changed outside\nagain";
+const DELETE_TEXT: &str = "Delete me";
+/// What the third process writes into the note from outside while it is read only; the first
+/// line stays the title the Alt+F4 check expects.
+const RW_OUTSIDE_TEXT: &str = "Changed outside
+seen read only";
+const RW_TYPED_TEXT: &str = " now writable";
+/// The color the third process picks in its menu while read only: neither the note's color in
+/// `meta.json` (Sky, from the menu check) nor the default.
+const RW_COLOR: NoteColor = NoteColor::Rose;
+/// Names the marker file to the third process (`--probe-read-only` with this set): the writing
+/// process creates it once it ended and its writer lock is free, with the time of the release
+/// in milliseconds since the Unix epoch.
+const RELEASE_ENV: &str = "HANGAR_NOTE_PROBE_RELEASE";
+/// How soon a read-only app must be writable after the lock is free: its look every 5 s.
+const BECOME_WRITABLE_MS: u64 = 5000;
+/// The tooltips of a sticky note without Drive: +, "…", close, the switch, the status line and
+/// the drag area (the Drive tool exists without a rectangle).
+const TOOLTIPS: usize = 7;
+
+/// The settings file of the test folder as it is on disk.
+fn settings_text() -> String {
+    test_root()
+        .and_then(|root| std::fs::read_to_string(root.join("settings.json")).ok())
+        .unwrap_or_default()
+}
 
 fn send(hwnd: HWND, msg: u32, wparam: usize) {
     // SAFETY: key and character messages carry plain values; the control is this thread's.
@@ -110,6 +152,13 @@ struct Notes {
     expected: Option<Bounds>,
     child: Option<Child>,
     child_log: PathBuf,
+    /// Where a step with several phases stands.
+    phase: u32,
+    doomed: Option<NoteKey>,
+    /// The third process, which becomes writable once this one ended.
+    writable_child: Option<Child>,
+    writable_log: PathBuf,
+    release_marker: PathBuf,
 }
 
 struct Script {
@@ -153,12 +202,341 @@ impl Script {
             6 => self.save_kept(app),
             7 => self.read_only_child(app),
             8 => self.outside_change(app),
-            9 => self.alt_f4(app),
+            9 => self.menu_color(app),
+            10 => self.line_numbers(app),
+            11 => self.conflict(app),
+            12 => self.format_and_delete(app),
+            13 => self.start_writable_child(app),
+            14 => self.alt_f4(app),
             _ => Next::Wait,
         };
         if let Next::Done = next {
             self.step.set(self.step.get() + 1);
             self.since.set(app.now_ms());
+            self.notes.borrow_mut().phase = 0;
+        }
+    }
+
+    fn phase(&self) -> u32 {
+        self.notes.borrow().phase
+    }
+
+    fn next_phase(&self, app: &App) -> Next {
+        self.notes.borrow_mut().phase += 1;
+        self.since.set(app.now_ms());
+        Next::Wait
+    }
+
+    fn kept(&self, app: &App) -> Option<Rc<Sticky>> {
+        let kept = self.notes.borrow().kept.clone();
+        self.sticky(app, &kept)
+    }
+
+    /// "…" opens the menu with the focus on its first color; Down moves on, Escape closes it
+    /// with the focus back on "…"; a color chosen in it lands in `meta.json`.
+    fn menu_color(&self, app: &Rc<App>) -> Next {
+        let Some(sticky) = self.kept(app) else {
+            self.results.check("menu", false, "no window");
+            return Next::Done;
+        };
+        match self.phase() {
+            0 => {
+                sticky.press(HeadButton::Menu);
+                let Some(menu) = sticky.menu() else {
+                    self.results.check("menu_keys", false, "no menu");
+                    return Next::Done;
+                };
+                let first = menu.focused();
+                if let Some(window) = menu.window() {
+                    send(window.hwnd(), WM_KEYDOWN, usize::from(VK_DOWN.0));
+                }
+                let second = menu.focused();
+                let items = menu.items();
+                if let Some(window) = menu.window() {
+                    send(window.hwnd(), WM_KEYDOWN, usize::from(VK_ESCAPE.0));
+                }
+                // SAFETY: no arguments.
+                let focus = unsafe { GetFocus() };
+                let back = sticky.window().is_some_and(|w| w.hwnd() == focus);
+                self.results.check(
+                    "menu_keys",
+                    first == Some(MenuItem::Swatch(NoteColor::Lemon))
+                        && second == Some(MenuItem::Swatch(NoteColor::Peach))
+                        && items.contains(&MenuItem::Delete)
+                        && sticky.menu().is_none()
+                        && back,
+                    &format!(
+                        "first={first:?} after_down={second:?} entries={} closed={} focus_on_window={back}",
+                        items.len(),
+                        sticky.menu().is_none()
+                    ),
+                );
+                sticky.press(HeadButton::Menu);
+                sticky.menu_choose(MenuItem::Swatch(NoteColor::Sky));
+                self.next_phase(app)
+            }
+            _ => {
+                let key = sticky.key().clone();
+                let kept = app.service().meta().get(&key.scope, &key.id).color;
+                let on_disk = hangar_note_core::meta::MetaStore::open(
+                    app.service().meta().path(),
+                    hangar_note_core::meta::MetaWrites::Refused,
+                )
+                .get(&key.scope, &key.id)
+                .color;
+                let ready = on_disk == NoteColor::Sky && sticky.color() == NoteColor::Sky;
+                if let Some(next) = self.wait_for(app, 3000, "menu_color", ready) {
+                    return next;
+                }
+                // A color leaves the menu open, as in the Tauri app.
+                let open = sticky.menu().is_some();
+                self.results.check(
+                    "menu_color",
+                    open,
+                    &format!("meta={kept:?} window={:?} menu_open={open}", sticky.color()),
+                );
+                sticky.menu_closed(false);
+                Next::Done
+            }
+        }
+    }
+
+    /// The status line's switch writes `settings.json`; every open sticky note follows.
+    fn line_numbers(&self, app: &Rc<App>) -> Next {
+        let Some(sticky) = self.kept(app) else {
+            return Next::Done;
+        };
+        match self.phase() {
+            0 => {
+                sticky.toggle_line_numbers();
+                self.next_phase(app)
+            }
+            1 => {
+                let on = settings_text().contains("\"stickyLineNumbers\": true");
+                if let Some(next) = self.wait_for(app, 3000, "line_numbers", on) {
+                    return next;
+                }
+                let all = app.stickies().iter().all(|s| s.line_numbers());
+                let editor = sticky.editor().is_some_and(|e| e.line_numbers());
+                self.results.check(
+                    "line_numbers",
+                    all && editor,
+                    &format!("settings_on={on} all_windows={all} editor={editor}"),
+                );
+                sticky.toggle_line_numbers();
+                self.next_phase(app)
+            }
+            _ => {
+                let off = settings_text().contains("\"stickyLineNumbers\": false");
+                if let Some(next) = self.wait_for(app, 3000, "line_numbers_off", off) {
+                    return next;
+                }
+                self.results.check("line_numbers_off", true, "");
+                Next::Done
+            }
+        }
+    }
+
+    /// Text typed here while the file changes outside: the save is refused and the conflict
+    /// message asks; "Reload" asks once more, "Discard and reload" shows the file.
+    fn conflict(&self, app: &Rc<App>) -> Next {
+        let Some(sticky) = self.kept(app) else {
+            return Next::Done;
+        };
+        match self.phase() {
+            0 => {
+                if let Some(editor) = sticky.editor() {
+                    editor.select_all();
+                }
+                type_into(&sticky, TYPED_TEXT);
+                if outside_write_text(app, sticky.key(), CONFLICT_TEXT).is_none() {
+                    self.results.check("conflict", false, "file not found");
+                    return Next::Done;
+                }
+                self.next_phase(app)
+            }
+            1 => {
+                let kinds = sticky.message_kinds();
+                let shown = kinds.contains(&MessageKind::Conflict);
+                if let Some(next) = self.wait_for(app, 5000, "conflict", shown) {
+                    return next;
+                }
+                let kept = note_text(app, sticky.key());
+                self.results.check(
+                    "conflict",
+                    kept.as_deref() == Some(CONFLICT_TEXT),
+                    &format!("messages={kinds:?} on_disk={kept:?}"),
+                );
+                let asked = sticky.press_message(MessageAction::Reload);
+                let confirm = sticky.press_message(MessageAction::ConfirmReload);
+                self.results.check(
+                    "conflict_reload_asks",
+                    asked && confirm,
+                    &format!("reload={asked} confirm={confirm}"),
+                );
+                self.next_phase(app)
+            }
+            _ => {
+                let shown = sticky.editor().map(|e| e.text()).unwrap_or_default();
+                let ready = shown == CONFLICT_TEXT && sticky.message_kinds().is_empty();
+                if let Some(next) = self.wait_for(app, 3000, "conflict_reloaded", ready) {
+                    return next;
+                }
+                self.results.check(
+                    "conflict_reloaded",
+                    true,
+                    &format!("after_ms<={}", self.elapsed(app)),
+                );
+                Next::Done
+            }
+        }
+    }
+
+    /// The bar formats the selection of a new note; "Delete note" saves it and puts it in the
+    /// trash.
+    fn format_and_delete(&self, app: &Rc<App>) -> Next {
+        match self.phase() {
+            0 => {
+                app.create_new(None);
+                self.next_phase(app)
+            }
+            1 => {
+                let kept = self.notes.borrow().kept.clone();
+                let new = app
+                    .stickies()
+                    .into_iter()
+                    .find(|s| Some(s.key()) != kept.as_ref() && s.is_shown());
+                if let Some(next) = self.wait_for(app, 8000, "format_bar", new.is_some()) {
+                    return next;
+                }
+                let Some(sticky) = new else {
+                    return Next::Done;
+                };
+                type_into(&sticky, DELETE_TEXT);
+                if let Some(editor) = sticky.editor() {
+                    editor.select_all();
+                }
+                sticky.pointer_over();
+                let bar = sticky.bar();
+                let shown = bar.as_ref().is_some_and(|b| b.is_shown());
+                if let Some(bar) = &bar {
+                    bar.click(FormatButton::Bold);
+                }
+                let text = sticky.editor().map(|e| e.text()).unwrap_or_default();
+                self.results.check(
+                    "format_bar",
+                    shown && text == format!("**{DELETE_TEXT}**"),
+                    &format!("bar_shown={shown} text={text:?}"),
+                );
+                self.notes.borrow_mut().doomed = Some(sticky.key().clone());
+                // At once, before the saver's 500 ms: the delete saves first.
+                sticky.menu_choose(MenuItem::Delete);
+                self.next_phase(app)
+            }
+            _ => {
+                let doomed = self.notes.borrow().doomed.clone();
+                let Some(key) = doomed else {
+                    return Next::Done;
+                };
+                let gone = app.sticky(&key).is_none();
+                if let Some(next) = self.wait_for(app, 6000, "delete_note", gone) {
+                    return next;
+                }
+                let folder = NoteFolder::general();
+                let in_trash = app
+                    .service()
+                    .list_trash(&folder)
+                    .is_ok_and(|rows| rows.iter().any(|r| r.id == key.id));
+                let listed = app
+                    .service()
+                    .list_notes(&folder)
+                    .is_ok_and(|rows| rows.iter().any(|r| r.id == key.id));
+                self.results.check(
+                    "delete_note",
+                    in_trash && !listed,
+                    &format!("in_trash={in_trash} still_listed={listed}"),
+                );
+                Next::Done
+            }
+        }
+    }
+
+    /// Starts the third process on the kept note while this one holds the writer lock and waits
+    /// until it reports its read-only part done; it then waits for the release (`run`).
+    fn start_writable_child(&self, app: &Rc<App>) -> Next {
+        match self.phase() {
+            0 => {
+                let kept = self.notes.borrow().kept.clone();
+                let Some(key) = kept else {
+                    self.results
+                        .check("becomes_writable", false, "no kept note");
+                    return Next::Done;
+                };
+                let base = self.results.log.0.clone();
+                let log = base.as_ref().map_or_else(
+                    || PathBuf::from("probe-writable.log"),
+                    |p| p.with_extension("writable.log"),
+                );
+                let marker = base.as_ref().map_or_else(
+                    || PathBuf::from("probe-release.marker"),
+                    |p| p.with_extension("release.marker"),
+                );
+                let _ = std::fs::remove_file(&log);
+                let _ = std::fs::remove_file(&marker);
+                let child = std::env::current_exe().and_then(|exe| {
+                    Command::new(exe)
+                        .arg("--probe-read-only")
+                        .arg("--log")
+                        .arg(&log)
+                        .arg("--sticky")
+                        .arg(format!("{}/{}", key.scope, key.id))
+                        .arg("--exit-after")
+                        .arg("60000")
+                        .env(RELEASE_ENV, &marker)
+                        .spawn()
+                });
+                let mut notes = self.notes.borrow_mut();
+                notes.writable_log = log;
+                notes.release_marker = marker;
+                match child {
+                    Ok(child) => notes.writable_child = Some(child),
+                    Err(error) => {
+                        drop(notes);
+                        self.results.check(
+                            "becomes_writable",
+                            false,
+                            &format!("not started: {error}"),
+                        );
+                        return Next::Done;
+                    }
+                }
+                drop(notes);
+                self.next_phase(app)
+            }
+            _ => {
+                let (waiting, exited) = {
+                    let mut notes = self.notes.borrow_mut();
+                    let lines = std::fs::read_to_string(&notes.writable_log).unwrap_or_default();
+                    let exited = notes
+                        .writable_child
+                        .as_mut()
+                        .is_none_or(|c| !matches!(c.try_wait(), Ok(None)));
+                    (lines.contains("probe_rw waiting"), exited)
+                };
+                if let Some(next) =
+                    self.wait_for(app, 20_000, "writable_child_waits", waiting || exited)
+                {
+                    return next;
+                }
+                if !waiting {
+                    self.results.check(
+                        "writable_child_waits",
+                        false,
+                        "ended before its read-only part",
+                    );
+                }
+                Next::Done
+            }
         }
     }
 
@@ -181,7 +559,11 @@ impl Script {
         let title = window_title(&sticky);
         self.results.check(
             "open_new",
-            focused && title.ends_with(" · Hangar Note") && sticky.tooltip_count() == 2,
+            focused
+                && title.ends_with(" · Hangar Note")
+                && sticky.tooltip_count() == TOOLTIPS
+                && sticky.bar().is_some()
+                && sticky.message_kinds().is_empty(),
             &format!(
                 "editor_focused={focused} title={title:?} tooltips={} access={:?}",
                 sticky.tooltip_count(),
@@ -460,13 +842,16 @@ impl Script {
             true,
             &format!("after_ms<={}", self.elapsed(app)),
         );
-        if let Some(window) = sticky.window() {
-            let _ = window.post(WM_CLOSE, WPARAM(0), LPARAM(0));
-        }
         Next::Done
     }
 
     fn alt_f4(&self, app: &Rc<App>) -> Next {
+        if self.phase() == 0 {
+            if let Some(window) = self.kept(app).and_then(|s| s.window()) {
+                let _ = window.post(WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+            self.notes.borrow_mut().phase = 1;
+        }
         // The last window closed through WM_CLOSE ends the app; the check after the run reads
         // the result from the folder (`run`).
         let _ = self.wait_for(app, 4000, "alt_f4", false);
@@ -480,11 +865,15 @@ impl Script {
 
 /// Rewrites the file of `key` from outside the store, as another program would.
 fn outside_write(app: &App, key: &NoteKey) -> Option<()> {
+    outside_write_text(app, key, OUTSIDE_TEXT)
+}
+
+fn outside_write_text(app: &App, key: &NoteKey, text: &str) -> Option<()> {
     let folder = app.service().store().folder_for_key(&key.scope)?;
     let path = app.service().store().note_path(&folder, &key.id).ok()?;
     // A later modification time than the app's own write, also on coarse file systems.
     std::thread::sleep(std::time::Duration::from_millis(20));
-    std::fs::write(path, OUTSIDE_TEXT).ok()
+    std::fs::write(path, text).ok()
 }
 
 /// The full probe; exit code 0 when every check passed.
@@ -515,6 +904,8 @@ pub fn run(options: &Options) -> Result<i32, StartError> {
                 .is_some_and(|(title, open)| title == "Changed outside" && !open),
             &format!("after={after:?}"),
         );
+        // The writer lock went with the app: the third process may become writable now.
+        finish_writable_child(&script.results, &mut script.notes.borrow_mut());
     }
     let (passed, failed) = (script.results.passed.get(), script.results.failed.get());
     script
@@ -536,6 +927,49 @@ fn after_run(key: &NoteKey) -> Option<(String, bool)> {
     let folder = service.store().folder_for_key(&key.scope)?;
     let title = service.store().title(&folder, &key.id).ok()?;
     Some((title, service.meta().get(&key.scope, &key.id).open))
+}
+
+/// After the app ended: frees the third process (the marker file with the time of the release)
+/// and reads its outcome.
+fn finish_writable_child(results: &Results, notes: &mut Notes) {
+    let Some(mut child) = notes.writable_child.take() else {
+        return;
+    };
+    // Alt+F4 took the note off the desktop; the third process puts its open window back there
+    // once it is writable, or its typing could not be saved (`writable_saves`).
+    let released = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    if let Err(error) = std::fs::write(&notes.release_marker, released.to_string()) {
+        results.check("becomes_writable", false, &format!("no marker: {error}"));
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+    let lines = std::fs::read_to_string(&notes.writable_log).unwrap_or_default();
+    for line in lines.lines() {
+        results.log.line(&format!("child_rw {line}"));
+    }
+    results.check(
+        "becomes_writable",
+        status.is_some_and(|s| s.success())
+            && lines.contains("probe_rw result failed=0")
+            && !lines.contains("ok=false"),
+        &format!("child_exit={:?}", status.and_then(|s| s.code())),
+    );
+    let _ = std::fs::remove_file(&notes.writable_log);
+    let _ = std::fs::remove_file(&notes.release_marker);
 }
 
 /// Every file under a folder with its content, by path relative to it.
@@ -628,8 +1062,12 @@ fn check_files(results: &Results, name: &str, root: Option<&Path>, before: Optio
     );
 }
 
-/// The read-only half, started by [`run`] as a second process.
+/// The read-only half, started by [`run`] as a second process; with [`RELEASE_ENV`] set, the
+/// third process that becomes writable ([`run_becomes_writable`]).
 pub fn run_read_only(options: &Options) -> Result<i32, StartError> {
+    if let Some(marker) = std::env::var_os(RELEASE_ENV) {
+        return run_becomes_writable(options, PathBuf::from(marker));
+    }
     let results = Rc::new(Results {
         log: Log(options.log.clone()),
         passed: Cell::new(0),
@@ -665,13 +1103,13 @@ pub fn run_read_only(options: &Options) -> Result<i32, StartError> {
                         app.access() == Access::ReadOnly(ReadOnlyReason::OtherWriter)
                             && style & ES_READONLY != 0
                             && !sticky.new_enabled()
-                            && sticky.notice() == Some(Notice::ReadOnly),
+                            && sticky.message_kinds() == [MessageKind::ReadOnly],
                         &format!(
-                            "access={:?} editor_read_only={} new_enabled={} notice={:?}",
+                            "access={:?} editor_read_only={} new_enabled={} messages={:?}",
                             app.access(),
                             style & ES_READONLY != 0,
                             sticky.new_enabled(),
-                            sticky.notice()
+                            sticky.message_kinds()
                         ),
                     );
                     *b.borrow_mut() = note_text(app, sticky.key());
@@ -701,6 +1139,8 @@ pub fn run_read_only(options: &Options) -> Result<i32, StartError> {
                     }
                     let moved = sticky.logical_bounds();
                     r.log.line(&format!("probe_ro moved_to={moved:?}"));
+                    // The switch holds for this run and writes nothing.
+                    sticky.toggle_line_numbers();
                     type_into(&sticky, "x");
                     sticky.press(HeadButton::New);
                     t.set(app.now_ms());
@@ -767,6 +1207,20 @@ pub fn run_read_only(options: &Options) -> Result<i32, StartError> {
                 r.log.0.is_some() && attempts.is_empty(),
                 &format!("attempts={attempts:?}"),
             );
+            // No formatting bar and no "Delete note" while read only. Last: opening the menu
+            // takes the focus, which makes the writing process's note save on its blur.
+            if let Some(sticky) = app.stickies().first().cloned() {
+                sticky.press(HeadButton::Menu);
+                let entries = sticky.menu().map(|m| m.items()).unwrap_or_default();
+                r.check(
+                    "read_only_no_bar_no_delete",
+                    sticky.bar().is_none()
+                        && !entries.is_empty()
+                        && !entries.contains(&MenuItem::Delete),
+                    &format!("bar={} entries={}", sticky.bar().is_some(), entries.len()),
+                );
+                sticky.menu_closed(false);
+            }
             r.log
                 .line(&format!("probe_ro result failed={}", r.failed.get()));
             st.set(2);
@@ -776,6 +1230,206 @@ pub fn run_read_only(options: &Options) -> Result<i32, StartError> {
     });
     let code = App::run(options, Some(ticker))?;
     Ok(if results.failed.get() == 0 { code } else { 1 })
+}
+
+/// Where the third process stands.
+#[derive(Default)]
+struct Becoming {
+    step: u32,
+    /// When the current step began, on the app's clock.
+    since: u64,
+    /// The release's own time from the marker, in milliseconds since the Unix epoch.
+    released_ms: Option<u128>,
+    /// The editor's text after the typing, which must reach the disk.
+    typed: String,
+}
+
+/// The step after the last: nothing more to do.
+const BECOMING_DONE: u32 = 9;
+
+/// The note's color in `meta.json` as the file holds it.
+fn color_on_disk(app: &App, key: &NoteKey) -> NoteColor {
+    hangar_note_core::meta::MetaStore::open(
+        app.service().meta().path(),
+        hangar_note_core::meta::MetaWrites::Refused,
+    )
+    .get(&key.scope, &key.id)
+    .color
+}
+
+fn unix_ms() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis())
+}
+
+/// The third process: opens the kept note read only while the full probe holds the writer
+/// lock, picks a color in the menu and changes the file from outside (the color stays, nothing
+/// is written), then waits for the marker of the release and must be writable within
+/// [`BECOME_WRITABLE_MS`]: editor, +, bar, "Delete note", no read-only message, and typing
+/// reaches the disk.
+pub fn run_becomes_writable(options: &Options, marker: PathBuf) -> Result<i32, StartError> {
+    let results = Rc::new(Results {
+        log: Log(options.log.clone()),
+        passed: Cell::new(0),
+        failed: Cell::new(0),
+    });
+    let state = Rc::new(RefCell::new(Becoming::default()));
+    let (r, st) = (results.clone(), state.clone());
+    let ticker: Ticker = Rc::new(move |app: &Rc<App>| {
+        let step = st.borrow().step;
+        let elapsed = app.now_ms().saturating_sub(st.borrow().since);
+        let finish = |r: &Results| {
+            st.borrow_mut().step = BECOMING_DONE;
+            r.log
+                .line(&format!("probe_rw result failed={}", r.failed.get()));
+            app.end(if r.failed.get() == 0 { 0 } else { 1 });
+        };
+        let advance = || {
+            let mut s = st.borrow_mut();
+            s.step += 1;
+            s.since = app.now_ms();
+        };
+        if step == BECOMING_DONE {
+            return;
+        }
+        let Some(sticky) = app.stickies().first().cloned() else {
+            if app.now_ms() > 8000 {
+                r.check("rw_sticky", false, "no window");
+                finish(&r);
+            }
+            return;
+        };
+        match step {
+            0 if sticky.is_shown() => {
+                let read_only = editor_read_only(&sticky);
+                r.check(
+                    "rw_open_read_only",
+                    app.access() == Access::ReadOnly(ReadOnlyReason::OtherWriter) && read_only,
+                    &format!("access={:?} editor_read_only={read_only}", app.access()),
+                );
+                // A color from the menu holds for this window and this run.
+                sticky.press(HeadButton::Menu);
+                sticky.menu_choose(MenuItem::Swatch(RW_COLOR));
+                sticky.menu_closed(false);
+                r.log.line(&format!(
+                    "probe_rw chosen={RW_COLOR:?} window={:?} meta_on_disk={:?}",
+                    sticky.color(),
+                    color_on_disk(app, sticky.key())
+                ));
+                if outside_write_text(app, sticky.key(), RW_OUTSIDE_TEXT).is_none() {
+                    r.check("read_only_color_kept_on_reload", false, "file not found");
+                }
+                advance();
+            }
+            0 if app.now_ms() > 8000 => {
+                r.check("rw_open_read_only", false, "timeout");
+                finish(&r);
+            }
+            1 => {
+                let shown = sticky.editor().map(|e| e.text()).unwrap_or_default();
+                let reloaded = shown == RW_OUTSIDE_TEXT;
+                if !reloaded && elapsed <= 5000 {
+                    return;
+                }
+                let on_disk = color_on_disk(app, sticky.key());
+                r.check(
+                    "read_only_color_kept_on_reload",
+                    reloaded && sticky.color() == RW_COLOR && on_disk != RW_COLOR,
+                    &format!(
+                        "reloaded={reloaded} window={:?} meta_on_disk={on_disk:?} shown={shown:?}",
+                        sticky.color()
+                    ),
+                );
+                r.log.line("probe_rw waiting");
+                advance();
+            }
+            2 => {
+                if marker.exists() {
+                    let released_ms = std::fs::read_to_string(&marker)
+                        .ok()
+                        .and_then(|t| t.trim().parse::<u128>().ok());
+                    st.borrow_mut().released_ms = released_ms;
+                    advance();
+                } else if elapsed > 40_000 {
+                    r.check("becomes_writable_in_5s", false, "no release");
+                    finish(&r);
+                }
+            }
+            3 => {
+                let ready = app.writable() && sticky.new_enabled();
+                if !ready && elapsed <= BECOME_WRITABLE_MS {
+                    return;
+                }
+                let since_release = st
+                    .borrow()
+                    .released_ms
+                    .map(|at| unix_ms().saturating_sub(at));
+                r.check(
+                    "becomes_writable_in_5s",
+                    ready,
+                    &format!(
+                        "after_seen_ms={elapsed} after_release_ms={since_release:?} access={:?}",
+                        app.access()
+                    ),
+                );
+                let read_only = editor_read_only(&sticky);
+                sticky.press(HeadButton::Menu);
+                let entries = sticky.menu().map(|m| m.items()).unwrap_or_default();
+                sticky.menu_closed(false);
+                let messages = sticky.message_kinds();
+                let bar = sticky.bar().is_some();
+                let delete = entries.contains(&MenuItem::Delete);
+                r.check(
+                    "writable_in_place",
+                    !read_only
+                        && sticky.new_enabled()
+                        && bar
+                        && delete
+                        && !messages.contains(&MessageKind::ReadOnly),
+                    &format!(
+                        "editor_read_only={read_only} new_enabled={} bar={bar} delete={delete} messages={messages:?} color={:?}",
+                        sticky.new_enabled(),
+                        sticky.color()
+                    ),
+                );
+                type_into(&sticky, RW_TYPED_TEXT);
+                st.borrow_mut().typed = sticky.editor().map(|e| e.text()).unwrap_or_default();
+                advance();
+            }
+            4 => {
+                let typed = st.borrow().typed.clone();
+                let on_disk = note_text(app, sticky.key());
+                let saved = typed != RW_OUTSIDE_TEXT
+                    && typed.contains(RW_TYPED_TEXT)
+                    && on_disk.as_deref() == Some(typed.as_str());
+                if !saved && elapsed <= 3000 {
+                    return;
+                }
+                r.check(
+                    "writable_saves",
+                    saved,
+                    &format!(
+                        "typed={typed:?} on_disk={on_disk:?} messages={:?}",
+                        sticky.message_kinds()
+                    ),
+                );
+                finish(&r);
+            }
+            _ => {}
+        }
+    });
+    let code = App::run(options, Some(ticker))?;
+    Ok(if results.failed.get() == 0 { code } else { 1 })
+}
+
+/// Whether a sticky note's editor carries `ES_READONLY`.
+fn editor_read_only(sticky: &Sticky) -> bool {
+    sticky.editor().is_some_and(|e| {
+        // SAFETY: reads the style of this thread's control.
+        let style = unsafe { GetWindowLongPtrW(e.hwnd(), GWL_STYLE) };
+        style & ES_READONLY != 0
+    })
 }
 
 /// `--measure <n>`: `n` sticky notes on the test folder, each with a little text, then idle until

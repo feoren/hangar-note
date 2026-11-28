@@ -3,12 +3,16 @@
 //! notes and its file worker.
 
 pub mod app;
+pub mod clipboard;
 pub mod editor;
+pub mod icons;
 pub mod instance;
 pub mod monitors;
 pub mod paint;
 pub mod richedit;
 pub mod sticky;
+pub mod sticky_bar;
+pub mod sticky_menu;
 pub mod system;
 pub mod tooltip;
 pub mod uia;

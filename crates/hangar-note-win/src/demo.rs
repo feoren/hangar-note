@@ -30,7 +30,7 @@ use crate::dpi::Dpi;
 use crate::theme::{metrics, Scheme, SchemeExt, FACES_REGULAR, FACES_SEMIBOLD};
 use crate::win::paint::{Canvas, Font, Paint, TextLayout};
 use crate::win::system::{self, DpiSetup};
-use crate::win::uia::{self, AccessibleHost, ControlType, Element};
+use crate::win::uia::{self, AccessibleHost, Element};
 use crate::win::window::{self, frame_size, Window, WindowClass, WindowHandler, WindowSpec};
 
 const CLASS: &str = "com.feoren.hangar-note.win.demo";
@@ -570,13 +570,13 @@ impl AccessibleHost for Demo {
             .zip(SCHEMES)
             .enumerate()
             .map(|(i, (panel, scheme))| Element {
-                id: i as u32 + 1,
-                control: ControlType::Button,
-                name: label(s.counts[i]),
-                automation_id: format!("demo.button.{}", scheme.name()),
-                rect: panel.button,
-                enabled: true,
                 focused: has_focus && s.focus == i,
+                ..Element::button(
+                    i as u32 + 1,
+                    label(s.counts[i]),
+                    format!("demo.button.{}", scheme.name()),
+                    panel.button,
+                )
             })
             .collect()
     }

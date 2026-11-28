@@ -14,6 +14,10 @@
 //!   step. Screen readers read the text, `- [ ] Milch`.
 //! - Keys are caught before RichEdit sees them (`crate::shortcuts::editor_key`): the note's
 //!   shortcuts, RichEdit's formatting keys (swallowed), Tab, Enter and Backspace for lists.
+//! - Line numbers (off by default in a sticky note) stand in a column of their own left of the
+//!   text, drawn over RichEdit's margin after it paints, like the boxes: a number on the first
+//!   visual line of each paragraph, the caret's line stronger while the editor has the focus,
+//!   and a faint rule. They follow scrolling and every change through the same redraw.
 //!
 //! State lives in a `RefCell` that is never borrowed across a call into RichEdit: RichEdit sends
 //! messages back (to this subclass and to the parent) from inside many of its calls.
@@ -108,6 +112,8 @@ pub trait EditorEvents {
     fn is_resize_edge(&self, _screen_x: i32, _screen_y: i32) -> bool {
         false
     }
+    /// The mouse moved over the editor (its window shows its tools while pointed at).
+    fn pointer_moved(&self) {}
 }
 
 /// How an editor starts.
@@ -167,6 +173,15 @@ struct State {
     overlay: Option<OverlayFonts>,
     read_only: bool,
     placeholder: String,
+    line_numbers: bool,
+    /// Where each paragraph starts, for the text of `line_starts_version`.
+    line_starts: Vec<usize>,
+    line_starts_version: Option<u64>,
+    /// The gutter's width in device pixels while line numbers show: the numbers' column with
+    /// its gap, without the rule.
+    gutter: i32,
+    /// The client rectangle the editor last got, to lay the text out again.
+    bounds: Option<RECT>,
     /// The caret after the last refresh, to tell which way it moved into a box.
     caret: usize,
     length: LengthCount,
@@ -224,6 +239,11 @@ impl Editor {
             overlay: None,
             read_only: setup.read_only,
             placeholder: setup.placeholder.to_owned(),
+            line_numbers: false,
+            line_starts: vec![0],
+            line_starts_version: None,
+            gutter: 0,
+            bounds: None,
             caret: 0,
             length: LengthCount::default(),
             stats: CursorStore::default(),
@@ -320,18 +340,96 @@ impl Editor {
     }
 
     /// Moves the editor in its parent's client pixels and lays the text out with the padding of
-    /// `.cm-content` (8 px above, 14 px at the sides).
+    /// `.cm-content` (8 px above, 14 px at the sides), right of the line numbers where they show.
     pub fn set_bounds(&self, rect: RECT) {
         let shared = &self.0;
+        shared.state.borrow_mut().bounds = Some(rect);
         shared.edit.set_bounds(rect);
-        let dpi = shared.state.borrow().dpi;
+        self.update_format_rect();
+    }
+
+    fn update_format_rect(&self) {
+        let shared = &self.0;
+        let (dpi, numbers, gutter) = {
+            let state = shared.state.borrow();
+            (state.dpi, state.line_numbers, state.gutter)
+        };
         let client = shared.edit.window().client_rect();
+        let left = if numbers {
+            gutter + dpi.line(1) + dpi.px(GUTTER_TEXT_GAP) + dpi.px(PADDING_SIDE)
+        } else {
+            dpi.px(PADDING_SIDE)
+        };
         shared.edit.set_format_rect(RECT {
-            left: dpi.px(PADDING_SIDE),
+            left,
             top: dpi.px(PADDING_TOP),
-            right: (client.right - dpi.px(PADDING_SIDE)).max(dpi.px(PADDING_SIDE) + 1),
+            right: (client.right - dpi.px(PADDING_SIDE)).max(left + 1),
             bottom: client.bottom,
         });
+    }
+
+    /// Shows or hides the line numbers.
+    pub fn set_line_numbers(&self, on: bool) {
+        {
+            let mut state = self.0.state.borrow_mut();
+            if state.line_numbers == on {
+                return;
+            }
+            state.line_numbers = on;
+        }
+        self.update_gutter(true);
+        // The text moves sideways; RichEdit repaints, the overlay follows.
+        self.0.edit.window().invalidate();
+        self.draw_overlay();
+    }
+
+    pub fn line_numbers(&self) -> bool {
+        self.0.state.borrow().line_numbers
+    }
+
+    /// The gutter's width for the text's line count; lays the text out again when it changed, or
+    /// at once with `force`.
+    fn update_gutter(&self, force: bool) {
+        self.ensure_overlay_fonts();
+        let (on, lines, dpi) = {
+            let mut state = self.0.state.borrow_mut();
+            let version = state.version;
+            if state.line_starts_version != Some(version) {
+                state.line_starts = line_starts(&state.units);
+                state.line_starts_version = Some(version);
+            }
+            (state.line_numbers, state.line_starts.len(), state.dpi)
+        };
+        let digit = self
+            .0
+            .state
+            .borrow()
+            .overlay
+            .as_ref()
+            .and_then(|f| f.placeholder.as_ref().map(|font| font.measure("0", None).0))
+            .unwrap_or_else(|| dpi.px(8));
+        let width = if on {
+            gutter_width(lines, digit, dpi.px(GUTTER_NUMBER_GAP))
+        } else {
+            0
+        };
+        let changed = {
+            let mut state = self.0.state.borrow_mut();
+            let changed = state.gutter != width;
+            state.gutter = width;
+            changed
+        };
+        if changed || force {
+            self.update_format_rect();
+        }
+    }
+
+    /// Gives the editor its texts again (the language changed).
+    pub fn set_texts(&self, label: &str, placeholder: &str) {
+        let _ = self.0.edit.rename_accessible(label);
+        self.0.state.borrow_mut().placeholder = placeholder.to_owned();
+        self.0.edit.window().invalidate();
+        self.draw_overlay();
     }
 
     /// A new DPI (the window moved to another monitor): sizes, spacing and fonts anew.
@@ -494,6 +592,9 @@ impl Editor {
         }
         self.keep_caret_outside_boxes();
         self.report_cursor(false);
+        if self.0.state.borrow().line_numbers {
+            self.update_gutter(false);
+        }
         self.draw_overlay();
     }
 
@@ -830,8 +931,89 @@ impl Editor {
             .map(|(task, _)| task)
     }
 
+    /// Draws the line numbers beside the text: the gutter painted over in the note's background,
+    /// a number on the first visual line of each paragraph on screen, the rule.
+    fn draw_gutter(&self) {
+        let edit = &self.0.edit;
+        let (gutter, tone, dpi, focused_line) = {
+            let state = self.0.state.borrow();
+            if !state.line_numbers {
+                return;
+            }
+            let (_, head) = edit.selection();
+            let line = state.line_starts.partition_point(|&s| s <= head).max(1) - 1;
+            (state.gutter, state.tone, state.dpi, line)
+        };
+        self.ensure_overlay_fonts();
+        let Some(target) = WindowDc::get(edit.window()) else {
+            return;
+        };
+        let client = edit.window().client_rect();
+        let canvas = target.canvas();
+        let background: Color = tone.background.into();
+        let muted: Color = tone.muted.into();
+        let rule = dpi.line(1);
+        canvas.fill_rect(
+            RECT {
+                left: 0,
+                top: 0,
+                right: gutter + rule,
+                bottom: client.bottom,
+            },
+            background,
+        );
+        canvas.fill_rect(
+            RECT {
+                left: gutter,
+                top: 0,
+                right: gutter + rule,
+                bottom: client.bottom,
+            },
+            Color::rgba(muted.r, muted.g, muted.b, GUTTER_RULE_PERCENT).over(background),
+        );
+        let has_focus = edit.window().has_focus();
+        let frame = edit.format_rect();
+        let first = edit.char_from_pos(frame.left, frame.top);
+        let line_height = dpi.px_f(FONT_PX * LINE_HEIGHT);
+        let state = self.0.state.borrow();
+        let Some(font) = state.overlay.as_ref().and_then(|f| f.placeholder.as_ref()) else {
+            return;
+        };
+        let starts = &state.line_starts;
+        let from = starts.partition_point(|&s| s <= first).max(1) - 1;
+        let number_right = gutter - dpi.px(GUTTER_NUMBER_GAP);
+        for (index, &start) in starts.iter().enumerate().skip(from) {
+            let y = edit.pos_from_char(start).y;
+            if y >= client.bottom {
+                break;
+            }
+            if y + line_height <= 0 {
+                continue;
+            }
+            let strong = has_focus && index == focused_line;
+            let percent = if strong {
+                GUTTER_ACTIVE_PERCENT
+            } else {
+                GUTTER_NUMBER_PERCENT
+            };
+            canvas.text(
+                &(index + 1).to_string(),
+                RECT {
+                    left: 0,
+                    top: y,
+                    right: number_right,
+                    bottom: y + line_height,
+                },
+                font,
+                Color::rgba(muted.r, muted.g, muted.b, percent).over(background),
+                TextLayout::Right,
+            );
+        }
+    }
+
     /// Draws the task boxes and, for an empty note, the placeholder over what RichEdit painted.
     fn draw_overlay(&self) {
+        self.draw_gutter();
         let boxes = self.visible_boxes();
         let edit = &self.0.edit;
         let frame = edit.format_rect();
@@ -1003,6 +1185,7 @@ impl Editor {
                     return LRESULT(0);
                 }
             }
+            WM_MOUSEMOVE => self.0.events.pointer_moved(),
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
                 let (x, y) = point_of(lparam);
                 if let Some(task) = self.box_at(x, y) {
@@ -1210,4 +1393,55 @@ fn installed_face(faces: &[&str]) -> String {
 
 fn ms_since(started: Instant) -> f64 {
     started.elapsed().as_secs_f64() * 1000.0
+}
+
+/// The gutter of the line numbers (`lineNumberTheme` in `src/editor.ts`): at least two digits
+/// wide plus 10 px before the rule, 8 px between the rule and the text; the numbers in the
+/// muted tone at 55 %, the caret's line at 85 % while focused, the rule at 12 %.
+const GUTTER_NUMBER_GAP: i32 = 10;
+const GUTTER_TEXT_GAP: i32 = 8;
+const GUTTER_NUMBER_PERCENT: u8 = 55;
+const GUTTER_ACTIVE_PERCENT: u8 = 85;
+const GUTTER_RULE_PERCENT: u8 = 12;
+
+/// Where each paragraph of RichEdit's text starts (after each `\r`), the first at 0.
+fn line_starts(units: &[u16]) -> Vec<usize> {
+    std::iter::once(0)
+        .chain(
+            units
+                .iter()
+                .enumerate()
+                .filter(|&(_, &u)| u == u16::from(b'\r'))
+                .map(|(i, _)| i + 1),
+        )
+        .collect()
+}
+
+/// The numbers' column for `lines` lines with digits `digit` px wide: the widest number, at
+/// least two digits, and `gap` before the rule.
+fn gutter_width(lines: usize, digit: i32, gap: i32) -> i32 {
+    let digits = lines.max(1).to_string().len().max(2) as i32;
+    digits * digit + gap
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paragraphs_start_after_each_return() {
+        let units: Vec<u16> = "a\rbc\r\rd".encode_utf16().collect();
+        assert_eq!(line_starts(&units), [0, 2, 5, 6]);
+        assert_eq!(line_starts(&[]), [0]);
+        let trailing: Vec<u16> = "x\r".encode_utf16().collect();
+        assert_eq!(line_starts(&trailing), [0, 2]);
+    }
+
+    #[test]
+    fn the_gutter_holds_two_digits_at_least_and_grows_with_the_count() {
+        assert_eq!(gutter_width(1, 8, 10), 26);
+        assert_eq!(gutter_width(99, 8, 10), 26);
+        assert_eq!(gutter_width(100, 8, 10), 34);
+        assert_eq!(gutter_width(0, 8, 10), 26);
+    }
 }

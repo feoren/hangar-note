@@ -134,6 +134,14 @@ pub fn should_quit(open_windows: usize, on_the_way: usize) -> bool {
     open_windows == 0 && on_the_way == 0
 }
 
+/// Whether a drain gives up before its time: every sticky note still unsaved failed its last
+/// write (`failed`, of `unsaved`), and they are the same notes as after the round before
+/// (`before`). The next round would only send the same writes to fail again, at once and for the
+/// whole budget, so the round made no progress.
+pub fn drain_stalled(before: &[NoteKey], failed: &[NoteKey], unsaved: usize) -> bool {
+    !failed.is_empty() && failed.len() == unsaved && failed == before
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,5 +313,24 @@ mod tests {
         assert!(should_quit(0, 0));
         assert!(!should_quit(1, 0));
         assert!(!should_quit(0, 1));
+    }
+
+    #[test]
+    fn a_drain_stops_once_a_round_fails_the_same_notes_again() {
+        let only_a = [key(GENERAL_KEY, ID)];
+        let only_b = [key(GENERAL_KEY, OTHER)];
+        let both = [key(GENERAL_KEY, ID), key(GENERAL_KEY, OTHER)];
+        // The first round has nothing to compare with.
+        assert!(!drain_stalled(&[], &only_a, 1));
+        // The same notes fail again: no progress.
+        assert!(drain_stalled(&only_a, &only_a, 1));
+        assert!(drain_stalled(&both, &both, 2));
+        // One of them saved meanwhile, or another one failed now: something changed.
+        assert!(!drain_stalled(&both, &only_a, 1));
+        assert!(!drain_stalled(&only_a, &only_b, 1));
+        // Another note still saves: its write may hand over the next text.
+        assert!(!drain_stalled(&only_a, &only_a, 2));
+        // Nothing failed: the drain goes on until saved or out of time.
+        assert!(!drain_stalled(&[], &[], 1));
     }
 }

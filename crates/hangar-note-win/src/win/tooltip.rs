@@ -10,15 +10,16 @@ use std::ffi::c_void;
 use std::sync::Once;
 
 use windows::core::{w, Result, PWSTR};
+use windows::Win32::Foundation::POINT;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::UI::Controls::{
     InitCommonControlsEx, ICC_WIN95_CLASSES, INITCOMMONCONTROLSEX, TTF_SUBCLASS, TTM_ADDTOOLW,
-    TTM_GETTOOLCOUNT, TTM_NEWTOOLRECTW, TTM_SETMAXTIPWIDTH, TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP,
-    TTS_NOPREFIX, TTTOOLINFOW,
+    TTM_GETTOOLCOUNT, TTM_NEWTOOLRECTW, TTM_RELAYEVENT, TTM_SETMAXTIPWIDTH, TTM_UPDATETIPTEXTW,
+    TTS_ALWAYSTIP, TTS_NOPREFIX, TTTOOLINFOW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, SendMessageW, CW_USEDEFAULT, WINDOW_STYLE, WS_EX_TOPMOST,
-    WS_POPUP,
+    CreateWindowExW, DestroyWindow, SendMessageW, CW_USEDEFAULT, MSG, WINDOW_STYLE, WM_LBUTTONDOWN,
+    WM_MOUSEMOVE, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use super::wide;
@@ -114,6 +115,27 @@ impl Tooltips {
         let mut text = wide(text);
         let info = self.info(id, RECT::default(), &mut text);
         self.send(TTM_UPDATETIPTEXTW, 0, &info as *const TTTOOLINFOW as isize);
+    }
+
+    /// Hands the control a mouse move at client point `x`, `y` it does not see itself: the drag
+    /// area of a frameless window answers `HTCAPTION`, so the mouse moves over it arrive as
+    /// `WM_NCMOUSEMOVE`, which the subclass of `TTF_SUBCLASS` does not watch. `pressed` relays a
+    /// button press instead, which hides the tip while the window is dragged.
+    pub fn relay(&self, x: i32, y: i32, pressed: bool) {
+        let msg = MSG {
+            hwnd: self.owner,
+            message: if pressed {
+                WM_LBUTTONDOWN
+            } else {
+                WM_MOUSEMOVE
+            },
+            wParam: WPARAM(0),
+            lParam: LPARAM(((y & 0xffff) << 16 | (x & 0xffff)) as isize),
+            time: 0,
+            pt: POINT { x, y },
+        };
+        // The control reads the message during the call.
+        self.send(TTM_RELAYEVENT, 0, &msg as *const MSG as isize);
     }
 
     /// How many tools the control has, for the developer probe.

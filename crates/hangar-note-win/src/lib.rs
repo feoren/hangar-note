@@ -8,9 +8,13 @@
 pub mod cli;
 pub mod dpi;
 pub mod editor_view;
+pub mod icons;
 pub mod instance;
 pub mod launch;
 pub mod shortcuts;
+pub mod sticky_bottom;
+pub mod sticky_menu;
+pub mod sticky_messages;
 pub mod sticky_view;
 pub mod theme;
 

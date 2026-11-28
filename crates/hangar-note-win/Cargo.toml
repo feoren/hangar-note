@@ -51,7 +51,9 @@ thiserror = "2"
 # - System_Registry: `AppsUseLightTheme`, the system's light or dark choice.
 # - System_Threading with Security: the single instance mutex (its optional security attributes)
 #   and the process start time for the measurement.
-# - System_DataExchange: `COPYDATASTRUCT`, how a second start hands its arguments to the first.
+# - System_DataExchange: `COPYDATASTRUCT`, how a second start hands its arguments to the first,
+#   and the clipboard for "Copy as Markdown" (`OpenClipboard`, `SetClipboardData`).
+# - System_Memory: the movable global memory block the clipboard takes over (`GlobalAlloc`).
 # - Globalization: `GetUserPreferredUILanguages`, the system's display language for the texts
 #   while no setting names one.
 # - System_LibraryLoader: the module handle for the window classes, loading `Msftedit.dll`.
@@ -71,6 +73,7 @@ windows = { version = "0.62", features = [
   "Win32_System_Com_StructuredStorage",
   "Win32_System_DataExchange",
   "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
   "Win32_System_Ole",
   "Win32_System_Registry",
   "Win32_System_SystemServices",

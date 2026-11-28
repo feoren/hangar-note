@@ -17,6 +17,7 @@
 //! ([`editor_key`]), so a note's look only ever comes from its text.
 
 use hangar_note_core::i18n::{Key, Translator};
+use hangar_note_core::ui::keys::Key as MenuKey;
 pub use hangar_note_core::ui::keys::Modifiers;
 
 /// Virtual key codes (`VK_*` of `winuser.h`) the rules below name; letters and digits are their
@@ -26,7 +27,14 @@ pub mod vk {
     pub const TAB: u16 = 0x09;
     pub const RETURN: u16 = 0x0d;
     pub const ESCAPE: u16 = 0x1b;
+    pub const SPACE: u16 = 0x20;
     pub const PRIOR: u16 = 0x21;
+    pub const NEXT: u16 = 0x22;
+    pub const END: u16 = 0x23;
+    pub const HOME: u16 = 0x24;
+    pub const LEFT: u16 = 0x25;
+    pub const UP: u16 = 0x26;
+    pub const RIGHT: u16 = 0x27;
     pub const DOWN: u16 = 0x28;
     pub const INSERT: u16 = 0x2d;
     pub const DELETE: u16 = 0x2e;
@@ -199,23 +207,25 @@ pub fn editor_key(press: &KeyPress, read_only: bool) -> EditorKey {
     }
 }
 
-/// What a key does while the sticky note's window itself has the focus (a head button, or nothing
-/// after Escape left the editor).
+/// What a key does while the sticky note's window itself has the focus (a button of the head, the
+/// messages or the status line, or nothing after Escape left the editor).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HeadKey {
-    /// Tab: the next part (editor, +, close).
+    /// Tab: the next part (editor, +, "…", close, the messages' buttons, the line numbers).
     Next,
     /// Shift+Tab: the previous part.
     Previous,
     /// Enter or Space: press the focused button.
     Activate,
+    /// Down or Up on the menu button: open the menu at its first or its last entry (the WAI-ARIA
+    /// menu button).
+    Open {
+        last: bool,
+    },
     /// A shortcut of the note (Ctrl+N; Escape).
     Note(NoteAction),
     Pass,
 }
-
-/// The value of `VK_SPACE`.
-const SPACE: u16 = 0x20;
 
 pub fn head_key(press: &KeyPress) -> HeadKey {
     if let Some(action) = match_note_shortcut(press) {
@@ -229,10 +239,39 @@ pub fn head_key(press: &KeyPress) -> HeadKey {
             HeadKey::Next
         };
     }
-    if (press.vk == vk::RETURN || press.vk == SPACE) && plain(mods) {
-        return HeadKey::Activate;
+    if !plain(mods) {
+        return HeadKey::Pass;
     }
-    HeadKey::Pass
+    match press.vk {
+        vk::RETURN | vk::SPACE => HeadKey::Activate,
+        vk::DOWN => HeadKey::Open { last: false },
+        vk::UP => HeadKey::Open { last: true },
+        _ => HeadKey::Pass,
+    }
+}
+
+/// A key press in the open menu as the WAI-ARIA rules of `ui::menu` read it, with its modifiers.
+/// A printable key is the character the layout types there, for the first letter jump.
+pub fn menu_key(press: &KeyPress) -> (MenuKey, Modifiers) {
+    let key = match press.vk {
+        vk::UP => MenuKey::ArrowUp,
+        vk::DOWN => MenuKey::ArrowDown,
+        vk::LEFT => MenuKey::ArrowLeft,
+        vk::RIGHT => MenuKey::ArrowRight,
+        vk::HOME => MenuKey::Home,
+        vk::END => MenuKey::End,
+        vk::PRIOR => MenuKey::PageUp,
+        vk::NEXT => MenuKey::PageDown,
+        vk::RETURN => MenuKey::Enter,
+        vk::ESCAPE => MenuKey::Escape,
+        vk::TAB => MenuKey::Tab,
+        vk::SPACE => MenuKey::Space,
+        _ => match press.layout_char.filter(|c| !c.is_control()) {
+            Some(c) => MenuKey::Char(c),
+            None => MenuKey::Other,
+        },
+    };
+    (key, press.mods)
 }
 
 /// "Strg+Umschalt+X", for tooltips; `None` for Escape, which no tooltip names.
@@ -469,6 +508,15 @@ mod tests {
         assert_eq!(head_key(&press(b' ', Some(' '), "")), HeadKey::Activate);
         assert_eq!(head_key(&press(b' ', Some(' '), "s")), HeadKey::Pass);
         assert_eq!(
+            head_key(&press(0x28, None, "")),
+            HeadKey::Open { last: false }
+        );
+        assert_eq!(
+            head_key(&press(0x26, None, "")),
+            HeadKey::Open { last: true }
+        );
+        assert_eq!(head_key(&press(0x28, None, "s")), HeadKey::Pass);
+        assert_eq!(
             head_key(&letter('n', "c")),
             HeadKey::Note(NoteAction::NewNote)
         );
@@ -477,6 +525,29 @@ mod tests {
             HeadKey::Note(NoteAction::Leave)
         );
         assert_eq!(head_key(&letter('q', "")), HeadKey::Pass);
+    }
+
+    #[test]
+    fn menu_keys_follow_the_wai_aria_names() {
+        let key = |vk: u8, c: Option<char>, mods: &str| menu_key(&press(vk, c, mods)).0;
+        assert_eq!(key(0x26, None, ""), MenuKey::ArrowUp);
+        assert_eq!(key(0x28, None, ""), MenuKey::ArrowDown);
+        assert_eq!(key(0x25, None, ""), MenuKey::ArrowLeft);
+        assert_eq!(key(0x27, None, ""), MenuKey::ArrowRight);
+        assert_eq!(key(0x24, None, ""), MenuKey::Home);
+        assert_eq!(key(0x23, None, ""), MenuKey::End);
+        assert_eq!(key(0x21, None, ""), MenuKey::PageUp);
+        assert_eq!(key(0x22, None, ""), MenuKey::PageDown);
+        assert_eq!(key(0x0d, None, ""), MenuKey::Enter);
+        assert_eq!(key(0x1b, None, ""), MenuKey::Escape);
+        assert_eq!(key(0x09, None, ""), MenuKey::Tab);
+        assert_eq!(key(b' ', Some(' '), ""), MenuKey::Space);
+        // A letter is what the layout types there: "к" on the Russian K key.
+        assert_eq!(key(b'K', Some('k'), ""), MenuKey::Char('k'));
+        assert_eq!(key(b'K', Some('к'), ""), MenuKey::Char('к'));
+        assert_eq!(key(0x71, None, ""), MenuKey::Other);
+        let (_, mods) = menu_key(&press(0x09, None, "s"));
+        assert!(mods.shift);
     }
 
     // "shortcutLabel" for Windows.

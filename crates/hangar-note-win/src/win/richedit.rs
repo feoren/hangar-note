@@ -40,8 +40,8 @@ use windows::Win32::UI::Controls::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, MoveWindow, SendMessageW, CHILDID_SELF, ES_AUTOVSCROLL,
-    ES_MULTILINE, HMENU, OBJID_CLIENT, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CHILD, WS_TABSTOP,
-    WS_VISIBLE, WS_VSCROLL,
+    ES_MULTILINE, HMENU, OBJID_CLIENT, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CHILD, WS_CLIPSIBLINGS,
+    WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
 use super::window::Window;
@@ -75,7 +75,10 @@ impl RichEdit {
     /// text paste, spell checking on, change and selection notifications to the parent.
     pub fn create(parent: Window, id: u16, text_limit: usize) -> Result<RichEdit> {
         load_library()?;
+        // WS_CLIPSIBLINGS: the sticky note's menu and its Paper formatting bar are windows over
+        // the editor; without it the editor would paint over them.
         let style = WS_CHILD
+            | WS_CLIPSIBLINGS
             | WS_VISIBLE
             | WS_VSCROLL
             | WS_TABSTOP
@@ -347,6 +350,28 @@ impl RichEdit {
         for property in [Name_Property_GUID, PROPID_ACC_NAME] {
             // SAFETY: the handle is the control's own; the string outlives the call, which
             // copies it.
+            unsafe {
+                services.SetHwndPropStr(
+                    self.hwnd,
+                    OBJID_CLIENT.0 as u32,
+                    CHILDID_SELF,
+                    property,
+                    PCWSTR(text.as_ptr()),
+                )
+            }?;
+        }
+        Ok(())
+    }
+
+    /// Gives the control a new accessible name (the language changed), through the annotation
+    /// service of the first [`RichEdit::set_accessible_name`]; without one, nothing changes.
+    pub fn rename_accessible(&self, name: &str) -> Result<()> {
+        let Some(services) = &self.accessible else {
+            return Ok(());
+        };
+        let text = super::wide(name);
+        for property in [Name_Property_GUID, PROPID_ACC_NAME] {
+            // SAFETY: as in `set_accessible_name`.
             unsafe {
                 services.SetHwndPropStr(
                     self.hwnd,
