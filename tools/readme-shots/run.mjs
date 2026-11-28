@@ -109,7 +109,8 @@ const SCENES = [
   },
   {
     // Hangar Drive keeps the notes on the person's server: "All notes" lists every note with the
-    // quiet cloud mark, and the open note's status line says "On your server".
+    // quiet cloud mark, the open note's status line says "On your server", and Hangar Drive's sign
+    // beside the look switch runs for the two notes still on their way, its bubble open.
     name: "drive",
     file: "hangar-note-drive",
     maxBytes: 300 * KB,
@@ -120,6 +121,10 @@ const SCENES = [
       { ready: count(".note-row-synced", 10) },
       ...openNote("Deploy steps"),
       { ready: shows(".cursor-synced", "On your server") },
+      {
+        run: click('.hangar-head .drive-sign[data-sign="syncing"]'),
+        ready: shows(".hangar-head .drive-bubble.open", "Syncing: 2 notes"),
+      },
     ],
   },
   {

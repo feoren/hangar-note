@@ -375,7 +375,10 @@ const settings: SettingsView = {
 
 const status: Status = { access: { state: "writable" }, rootKind: "hangar", project: null };
 
-/** Every note synced except the one on the desktop and the gift ideas, two minutes ago. */
+/**
+ * Every note synced except the one on the desktop and the gift ideas, two minutes ago: those two
+ * are still on their way, so the sign in the title area runs and its bubble counts them.
+ */
 function driveView(): DriveSyncView {
   const synced: Record<string, string[]> = {
     [GENERAL_KEY]: PRIVATE.filter((note) => note.onDesktop !== true && note.color !== "rose").map(
@@ -385,7 +388,16 @@ function driveView(): DriveSyncView {
   for (const [path, notes] of Object.entries(PROJECT_NOTES)) {
     synced[folderKeyOf(path)] = notes.map((note) => note.id);
   }
-  return { phase: "active", folderName: "Notes", lastSyncMs: ago(2 * MINUTE), synced };
+  const pending = PRIVATE.length - (synced[GENERAL_KEY]?.length ?? 0);
+  return {
+    phase: "active",
+    folderName: "Notes",
+    lastSyncMs: ago(2 * MINUTE),
+    synced,
+    pending,
+    paused: 0,
+    conflicts: 0,
+  };
 }
 
 // ---- Commands ----------------------------------------------------------------------------------

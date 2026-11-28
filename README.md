@@ -112,9 +112,9 @@ is built and what is planned is listed below.
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-drive-light.png">
-        <img alt="The note list under All notes with a small cloud on twelve of fourteen notes, each row naming its level Private or its project folder, and the open note Deploy steps in mint, whose status line says On your server" src="docs/images/hangar-note-drive-dark.png">
+        <img alt="The note list under All notes with a small cloud on twelve of fourteen notes, each row naming its level Private or its project folder, the open note Deploy steps in mint, whose status line says On your server, and Hangar Drive's logo beside the look switch with its bubble saying Syncing: 2 notes" src="docs/images/hangar-note-drive-dark.png">
       </picture>
-      <br><sub>A small cloud marks every note Hangar Drive keeps on your server.</sub>
+      <br><sub>A small cloud marks every note Hangar Drive keeps on your server; its logo says what is still on its way.</sub>
     </td>
     <td width="50%" valign="top">
       <picture>
@@ -177,8 +177,9 @@ Hangar Note is built to work next to the Hangar desktop app.
   which Hangar will use it (see [Security](#security)).
 - **Kept on your server with Hangar Drive.** When [Hangar Drive](https://github.com/feoren/hangar-drive)
   is installed, Hangar Note asks it once to sync the notes folder; you confirm that in Hangar Drive.
-  A small cloud then marks every note that is on your server, and the settings say where syncing
-  stands. Without Hangar Drive nothing changes. The details are in
+  A small cloud then marks every note that is on your server, Hangar Drive's logo at the top right
+  and in every sticky note shows whether everything is there or notes are still on their way, and
+  the settings say where syncing stands. Without Hangar Drive nothing changes. The details are in
   [ADR 0006](docs/wiki/pages/decisions/0006-sync-through-hangar-drive.md).
 
 > Full protection for edits in both apps needs a Hangar release that follows the same rules. Until
