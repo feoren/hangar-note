@@ -301,6 +301,54 @@ Checked in Hangar Note's code on 2026-11-28:
 > That Hangar's own lister skips `.hangar-drive` and that Hangar treats `folder.json.path` the same
 > way; Hangar has to confirm it.
 
+### 2026-11-28: temporary names, line separators and device names
+Three corrections both apps implement identically.
+
+**N5: the temporary name carries at most 64 bytes of the target's name.** Amendment 2 named the
+temporary file `.<name>.<pid>.<n>.tmp` with the target's full name, so a target name of about 235
+bytes or more gave a temporary name over the 255 every file system allows, and every save of such
+a note failed.
+- `<name>` is now the target's file name cut to its first 64 bytes of UTF-8, at a character
+  boundary (a character that would cross byte 64 is left out whole, never split). A name of 64
+  bytes or less stays whole.
+- The whole temporary name is then at most 1 + 64 + 1 + 10 (a `u32` pid) + 1 + 20 (a `u64`
+  counter) + 4 = 101 bytes. Windows counts its limit in UTF-16 units; no character takes more
+  UTF-16 units than UTF-8 bytes (1 to 3 bytes give one unit, 4 bytes give two), so the cut part is
+  at most 64 units there too.
+- Cutting never makes two writes share a temporary file: `<pid>` tells the processes on a machine
+  apart and `<n>` the writes of one process, whatever their target names. The file is created
+  with "create new" semantics, so even a clash across machines on a shared folder fails instead of
+  mixing two writes.
+- The pattern stays `.<x>.<pid>.<n>.tmp` with a non-empty `<x>` and decimal `<pid>` and `<n>`;
+  the sweep of stale temporary files and the listers recognize a cut name the same way. A cut name
+  may have lost its `.md`; the log then names the kind "file" instead of "note".
+
+**H1: the line and paragraph separators count as control characters in titles.** U+2028 LINE
+SEPARATOR and U+2029 PARAGRAPH SEPARATOR (categories Zl and Zp) start a new line in many text
+views, so one title could look like two. Wherever a title is checked or cleaned up for control
+characters (category Cc), these two are treated the same:
+- a typed title, a new note and a rename containing one inside are refused; at the ends they are
+  trimmed as white space;
+- a title from `folder.json` or `trash.json` containing one is replaced by the title from the file
+  name, and a file name containing one gives the fallback title (the file itself is still adopted:
+  both characters are valid in file names on every platform, so the file name check is unchanged);
+- a new file name gets `_` in their place;
+- the automatic title from the first line and the sticky window's title turn them into a space,
+  like other white space and control characters.
+Hangar Note keeps the rule in one place, `naming::is_title_control`.
+
+**N6: device names Windows reserves.** The device name check of a plain `.md` name and of a new
+file name covers `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, and `COM` or `LPT` followed by
+one digit `0` to `9` or one superscript `¹`, `²` or `³`, in any case, also with an extension and
+with trailing dots or spaces (`con .txt`, `COM¹..`), which Windows strips before it compares.
+`COM0` and `LPT0` are included because newer versions of Microsoft's naming documentation list
+them; a `_` in front of such a name costs nothing. A new file name gets the `_`; an index entry
+naming such a file is skipped. Hangar Note: `naming::is_reserved_on_windows`.
+
+> [!question] Unverified
+> Which Windows versions actually refuse `COM0`, `LPT0` and the superscript forms was not measured
+> here; the rule is deliberately the wider one.
+
 ## Evidence
 - Code: `crates/hangar-note-core/src/access.rs` (access without marker), `crates/hangar-note-core/src/notes.rs` (`lock_scope`,
   `SCOPE_LOCK_FILE`, `SCOPE_LOCK_WAIT`, `Hold`, `create_free_file`), `crates/hangar-note-core/src/watch.rs`,

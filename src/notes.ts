@@ -33,10 +33,13 @@ export function folderName(path: string): string {
 export function cleanTitle(text: string): string | null {
   const title = text.trim();
   if (title.length === 0 || Array.from(title).length > MAX_TITLE_LENGTH) return null;
-  // The backend rejects control characters (line breaks included).
+  // The backend rejects control characters (line breaks included) and the line and paragraph
+  // separators U+2028 and U+2029 (`naming::is_title_control`).
   for (const char of title) {
     const code = char.codePointAt(0) ?? 0;
-    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) return null;
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029) {
+      return null;
+    }
   }
   return title;
 }

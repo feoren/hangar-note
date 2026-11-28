@@ -68,7 +68,9 @@ use crate::fsio::{
     rename_no_replace, storage_log, storage_log_io, try_set_aside, utf8_prefix, write_atomic,
     write_atomic_versioned, StorageCode,
 };
-use crate::naming::{is_reserved_on_windows, without_invisible, FORBIDDEN_CHARS, JOINERS};
+use crate::naming::{
+    is_reserved_on_windows, is_title_control, without_invisible, FORBIDDEN_CHARS, JOINERS,
+};
 use crate::watch::{stat_version, Watch};
 
 pub const GENERAL_KEY: &str = "general";
@@ -507,7 +509,8 @@ fn scope_keys_capped(
 /// Check and clean up a display title: invisible characters (`naming::without_invisible`, the
 /// direction marks among them, while emoji sequences and Persian or Indic spelling keep their
 /// joiners) and outer white space are dropped, as typed or pasted titles carry them by accident
-/// and they could reorder or hide what the list shows (security review L2).
+/// and they could reorder or hide what the list shows (security review L2). A control character
+/// inside, the line and paragraph separators among them (`naming::is_title_control`), refuses it.
 /// Titles of files already on disk go through here as well, so such a file is still listed, under
 /// its visible name.
 pub fn validate_title(title: &str) -> Result<String, NotesError> {
@@ -519,7 +522,7 @@ pub fn validate_title(title: &str) -> Result<String, NotesError> {
     if title.chars().count() > MAX_TITLE_CHARS {
         return Err(NotesError::InvalidTitle("too long"));
     }
-    if title.chars().any(char::is_control) {
+    if title.chars().any(is_title_control) {
         return Err(NotesError::InvalidTitle("contains control characters"));
     }
     Ok(title.to_owned())
@@ -534,7 +537,7 @@ pub fn file_stem(title: &str) -> String {
     let cleaned: String = without_invisible(title)
         .chars()
         .map(|c| {
-            if c.is_control() || FORBIDDEN_CHARS.contains(c) {
+            if is_title_control(c) || FORBIDDEN_CHARS.contains(c) {
                 '_'
             } else {
                 c
@@ -4712,6 +4715,110 @@ mod tests {
             .unwrap()
             .extend(entries.iter().cloned());
         fs::write(&path, meta.to_string()).unwrap();
+    }
+
+    /// Contract "notes-shared 1", amendment of 2026-11-28 (H1): the line and paragraph separators
+    /// U+2028 and U+2029 count as control characters on every way a title takes. A typed title or
+    /// a rename with one is refused, a new file name gets `_` for it, an index entry with one is
+    /// shown under its file's name, and a file name with one gives the fallback title.
+    #[test]
+    fn line_and_paragraph_separators_never_reach_a_title() {
+        for separator in ['\u{2028}', '\u{2029}'] {
+            let title = format!("Plan{separator}B");
+            assert!(validate_title(&title).is_err(), "{title:?}");
+            assert_eq!(file_stem(&title), "Plan_B");
+            // At the ends they are white space and trimmed away, as a line break is.
+            assert_eq!(
+                validate_title(&format!("{separator}Plan{separator}")).unwrap(),
+                "Plan"
+            );
+        }
+
+        let t = TempNotes::new("title-separators");
+        let folder = general();
+        let own = t.0.create_note(&folder, "own").unwrap();
+        assert!(matches!(
+            t.0.rename_note(&folder, &own, "a\u{2029}b"),
+            Err(NotesError::InvalidTitle(_))
+        ));
+        assert!(matches!(
+            t.0.create_note(&folder, "a\u{2028}b"),
+            Err(NotesError::InvalidTitle(_))
+        ));
+        assert_eq!(t.0.title(&folder, &own).unwrap(), "own");
+
+        let dir = t.0.root().join(GENERAL_KEY);
+        fs::write(dir.join("Line\u{2028}Break.md"), "marker-zl-3b1").unwrap();
+        fs::write(dir.join("Entry.md"), "marker-zp-8d2").unwrap();
+        let entry = "00000000-0000-4000-8000-000000000301";
+        push_entries(
+            &dir,
+            &[
+                serde_json::json!({ "id": entry, "title": "x\u{2029}y", "file": "Entry.md", "order": 1 }),
+            ],
+        );
+        let listed = t.0.list_notes(&folder).unwrap();
+        let by_text = |marker: &str| {
+            listed
+                .iter()
+                .find(|n| t.0.read_note(&folder, &n.id).unwrap() == marker)
+                .unwrap()
+                .title
+                .clone()
+        };
+        assert_eq!(by_text("marker-zl-3b1"), FALLBACK_STEM);
+        assert_eq!(
+            by_text("marker-zp-8d2"),
+            "Entry",
+            "the file's stem stands in"
+        );
+        for note in &listed {
+            assert!(
+                !note.title.chars().any(is_title_control),
+                "{:?}",
+                note.title
+            );
+        }
+    }
+
+    /// Contract "notes-shared 1", amendment of 2026-11-28 (N5): a note whose file name is close
+    /// to 255 bytes, written by another program with umlauts and emoji, is adopted and saved.
+    #[test]
+    fn a_note_with_a_name_close_to_255_bytes_saves() {
+        let t = TempNotes::new("long-file-name");
+        let folder = general();
+        t.0.create_note(&folder, "own").unwrap();
+        // Mostly ASCII, so the name is close to 255 in UTF-16 units too, which Windows counts.
+        let stem = format!("Gr\u{F6}\u{DF}e \u{1F600} {}", "z".repeat(239));
+        let name = format!("{stem}.md");
+        assert_eq!(name.len(), MAX_ENTRY_NAME_BYTES);
+        assert_eq!(name.encode_utf16().count(), 251);
+        let dir = t.0.root().join(GENERAL_KEY);
+        fs::write(dir.join(&name), "marker-long-name-1").unwrap();
+        let listed = t.0.list_notes(&folder).unwrap();
+        // Longer than a title may be, so it is listed under the fallback title.
+        let note = listed
+            .iter()
+            .find(|n| t.0.read_note(&folder, &n.id).unwrap() == "marker-long-name-1")
+            .unwrap();
+        assert_eq!(note.title, FALLBACK_STEM);
+        t.0.write_note(&folder, &note.id, "marker-long-name-2")
+            .unwrap();
+        assert_eq!(
+            t.0.read_note(&folder, &note.id).unwrap(),
+            "marker-long-name-2"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join(&name)).unwrap(),
+            "marker-long-name-2"
+        );
+        let left: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".tmp"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
     }
 
     /// Security review N1: a title from `folder.json` is cleaned up on reading like a typed one,

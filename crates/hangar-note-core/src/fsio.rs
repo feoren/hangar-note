@@ -171,7 +171,9 @@ pub const LOG_FILE_KINDS: [&str; 8] = [
 ];
 
 /// The kind of file `path` is, for the log: what the file is named after, never the name itself.
-/// A temporary file of an atomic write (`.<name>.<pid>.<n>.tmp`) counts as the file it replaces;
+/// A temporary file of an atomic write (`.<name>.<pid>.<n>.tmp`) counts as the file it replaces
+/// (one whose name was cut short, [`TEMP_NAME_PREFIX_BYTES`], may have lost its extension and then
+/// counts as a plain file);
 /// a set-aside copy (`<name>.broken-<millis>`) as the file it was.
 fn log_file_kind(path: &Path) -> &'static str {
     let Some(name) = path
@@ -263,6 +265,27 @@ pub fn storage_log_io(path: &Path, error: &io::Error) -> String {
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+/// The most bytes of the target's name a temporary file of an atomic write carries (contract
+/// "notes-shared 1", amendment of 2026-11-28). The whole temporary name is then at most
+/// 1 + 64 + 1 + 10 (`u32` pid) + 1 + 20 (`u64` counter) + 4 = 101 bytes, far below the 255 every
+/// file system allows, also for a target name of 255 bytes. Windows counts that limit in UTF-16
+/// units, and no character takes more UTF-16 units than UTF-8 bytes (1 to 3 bytes give one unit,
+/// 4 bytes give two), so 64 bytes are at most 64 units there as well.
+pub const TEMP_NAME_PREFIX_BYTES: usize = 64;
+
+/// The temporary file name `.<name>.<pid>.<n>.tmp` for a write to `name`, with `name` cut to its
+/// first [`TEMP_NAME_PREFIX_BYTES`] bytes at a character boundary. Cutting never makes two writes
+/// share a temporary file: `<pid>` tells the processes on a machine apart and `<n>` the writes of
+/// one process, whatever their names, and the file is created with `create_new`, so even a clash
+/// across machines on a shared folder fails instead of mixing two writes.
+fn atomic_temp_name(name: &str, pid: u32, n: u64) -> String {
+    let mut end = name.len().min(TEMP_NAME_PREFIX_BYTES);
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!(".{}.{pid}.{n}.{TEMP_EXT}", &name[..end])
+}
+
 /// Locks a mutex even if another thread panicked while holding it. Every value guarded here is
 /// only replaced as a whole after its file write succeeded, so it stays consistent.
 pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -331,11 +354,10 @@ fn write_atomic_within(
         ));
     };
     create_private_dir(dir)?;
-    let temp = dir.join(format!(
-        ".{}.{}.{}.{TEMP_EXT}",
-        name.to_string_lossy(),
+    let temp = dir.join(atomic_temp_name(
+        &name.to_string_lossy(),
         std::process::id(),
-        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed),
     ));
     let result = (|| {
         let mut file = create(&temp)?;
@@ -631,7 +653,8 @@ pub fn lock_file_matches(file: &File, path: &Path) -> io::Result<bool> {
 
 /// Whether `name` is exactly the temporary file of an atomic write, `.<name>.<pid>.<n>.tmp` with
 /// a non-empty name and decimal `<pid>` and `<n>` (contract "notes-shared 1", amendment 2), the
-/// only kind of file a sweep of stale temporary files may remove.
+/// only kind of file a sweep of stale temporary files may remove. `<name>` may be the target's
+/// name cut short ([`TEMP_NAME_PREFIX_BYTES`]); the pattern is the same.
 pub fn is_atomic_temp_name(name: &str) -> bool {
     let Some(inner) = name
         .strip_prefix('.')
@@ -1224,6 +1247,71 @@ mod tests {
         ] {
             assert!(!is_atomic_temp_name(name), "{name}");
         }
+    }
+
+    /// Contract "notes-shared 1", amendment of 2026-11-28 (N5): the temporary name carries at most
+    /// the first 64 bytes of the target's name, cut at a character boundary, so it stays far below
+    /// 255 bytes, and a cut name is still an atomic temporary file.
+    #[test]
+    fn temp_names_carry_at_most_64_bytes_of_the_name() {
+        let suffix = format!(".{}.{}.{TEMP_EXT}", u32::MAX, u64::MAX);
+        assert_eq!(atomic_temp_name("Plan.md", 4711, 3), ".Plan.md.4711.3.tmp");
+        let exact = "a".repeat(TEMP_NAME_PREFIX_BYTES);
+        assert_eq!(
+            atomic_temp_name(&exact, 1, 0),
+            format!(".{exact}.1.0.{TEMP_EXT}")
+        );
+        // ASCII, then an umlaut (2 bytes), a CJK character (3 bytes) and an emoji (4 bytes) that
+        // straddle byte 64: each is dropped whole, never split.
+        for (filler, wide) in [
+            (63, "\u{E4}"),
+            (62, "\u{6F22}"),
+            (61, "\u{1F600}"),
+            (60, "\u{1F600}"),
+        ] {
+            let name = format!("{}{}{}.md", "x".repeat(filler), wide, "y".repeat(200));
+            let temp = atomic_temp_name(&name, u32::MAX, u64::MAX);
+            let kept = temp
+                .strip_prefix('.')
+                .and_then(|t| t.strip_suffix(&suffix))
+                .unwrap();
+            assert!(kept.len() <= TEMP_NAME_PREFIX_BYTES, "{temp}");
+            assert!(name.starts_with(kept), "{temp}");
+            let whole = filler + wide.len() <= TEMP_NAME_PREFIX_BYTES;
+            assert_eq!(kept.ends_with(wide), whole, "{temp}");
+            assert!(temp.len() <= 1 + TEMP_NAME_PREFIX_BYTES + suffix.len());
+            assert!(is_atomic_temp_name(&temp), "{temp}");
+            assert!(is_hidden_or_temp(&temp), "{temp}");
+        }
+        // Two names with the same first 64 bytes: the pid and the counter keep their temporary
+        // files apart.
+        let long_a = format!("{}a.md", "p".repeat(80));
+        let long_b = format!("{}b.md", "p".repeat(80));
+        assert_ne!(
+            atomic_temp_name(&long_a, 7, 0),
+            atomic_temp_name(&long_b, 7, 1)
+        );
+        assert_ne!(
+            atomic_temp_name(&long_a, 7, 0),
+            atomic_temp_name(&long_b, 8, 0)
+        );
+    }
+
+    /// N5: a target whose name is close to 255 bytes, with umlauts and emoji, is written; before
+    /// the cut its temporary name grew beyond 255 bytes and every save failed.
+    #[test]
+    fn a_name_close_to_255_bytes_is_written_atomically() {
+        let dir = TempDir::new("fsio-long-name");
+        // Mostly ASCII, so the name is close to 255 in UTF-16 units too, which Windows counts.
+        let stem = format!("Gr\u{F6}\u{DF}e \u{1F600} {}", "z".repeat(239));
+        let name = format!("{stem}.md");
+        assert_eq!(name.len(), 255);
+        assert_eq!(name.encode_utf16().count(), 251);
+        let target = dir.path().join(&name);
+        write_atomic(&target, b"marker-long-1").unwrap();
+        write_atomic(&target, b"marker-long-2").unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"marker-long-2");
+        assert_eq!(names(dir.path()), [name]);
     }
 
     /// The lock file is created as a plain file, a folder in its place is refused (storage code

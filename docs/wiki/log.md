@@ -408,3 +408,14 @@ development root items: a read-only start opens `meta.json` with `MetaWrites::Re
 store itself refuses every write and leaves an unreadable file byte for byte (the Tauri app keeps
 its places with `MetaWrites::Deferred` and sets such a file aside only on its first write), and a
 development root in Hangar Note's own data folder is ignored like one in Hangar's.
+
+## [2026-11-28] schema | notes-shared 1: temporary names, line separators, device names
+Added the amendment "2026-11-28: temporary names, line separators and device names" to
+pages/decisions/0005-shared-notes-folder.md: N5, the temporary file of an atomic write carries at
+most the first 64 bytes of the target's name, cut at a character boundary (`fsio::atomic_temp_name`,
+tests `temp_names_carry_at_most_64_bytes_of_the_name`, `a_name_close_to_255_bytes_is_written_atomically`,
+`a_note_with_a_name_close_to_255_bytes_saves`, the last two failing without the cut); H1, U+2028 and
+U+2029 count as control characters wherever a title is checked or cleaned up
+(`naming::is_title_control`, tests in `naming.rs`, `notes.rs` and `ui/titles.rs`); N6, the device
+names Windows reserves, written down as `naming::is_reserved_on_windows` already implements them.
+Updated index.md.

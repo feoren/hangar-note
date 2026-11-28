@@ -56,16 +56,14 @@ pub fn folder_name(path: &str) -> &str {
 }
 
 /// Valid title by the backend's rules, or `None`: trimmed, not empty, at most
-/// [`MAX_TITLE_LENGTH`] characters, no control characters (line breaks included).
+/// [`MAX_TITLE_LENGTH`] characters, no control characters (line breaks and the line and
+/// paragraph separators U+2028 and U+2029 included, `naming::is_title_control`).
 pub fn clean_title(text: &str) -> Option<String> {
     let title = js_trim(text);
     if title.is_empty() || title.chars().count() > MAX_TITLE_LENGTH {
         return None;
     }
-    if title
-        .chars()
-        .any(|c| matches!(c, '\u{0}'..='\u{1f}' | '\u{7f}'..='\u{9f}'))
-    {
+    if title.chars().any(crate::naming::is_title_control) {
         return None;
     }
     Some(title.to_owned())
@@ -223,14 +221,21 @@ pub const WINDOW_TITLE_CHARS: usize = 60;
 /// are dropped (`naming::without_invisible`: zero-width and format characters, the direction
 /// marks among them, which could reorder or hide what the taskbar shows; security review B7;
 /// emoji sequences and Persian or Indic spelling keep their joiners, as in the list), control
-/// characters and runs of white space become one space, and a title longer than
+/// characters (the line and paragraph separators included, `naming::is_title_control`) and runs
+/// of white space become one space, and a title longer than
 /// [`WINDOW_TITLE_CHARS`] characters is cut to that length, its last one an ellipsis. Shared by
 /// the Tauri app and the native one, so both name their windows alike.
 pub fn sticky_window_title(title: &str, untitled: &str) -> String {
     let clean = |text: &str| -> String {
         let kept: String = crate::naming::without_invisible(text)
             .chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
+            .map(|c| {
+                if crate::naming::is_title_control(c) {
+                    ' '
+                } else {
+                    c
+                }
+            })
             .collect();
         kept.split_whitespace().collect::<Vec<_>>().join(" ")
     };
@@ -286,6 +291,31 @@ mod tests {
         assert_eq!(clean_title("a\nb"), None);
         assert_eq!(clean_title(&"x".repeat(201)), None);
         assert!(clean_title(&"😀".repeat(200)).is_some());
+        // The line and paragraph separators count as control characters (H1).
+        assert_eq!(clean_title("a\u{2028}b"), None);
+        assert_eq!(clean_title("a\u{2029}b"), None);
+        assert_eq!(
+            clean_title("\u{2028}Ideas\u{2029}").as_deref(),
+            Some("Ideas")
+        );
+    }
+
+    /// H1: the automatic title never carries a line or paragraph separator; inside the first line
+    /// it parts words like a space, as `\s` does in the frontend.
+    #[test]
+    fn line_and_paragraph_separators_part_words_in_the_automatic_title() {
+        assert_eq!(
+            title_from_text("Plan\u{2028}B\u{2029}C\nmore").as_deref(),
+            Some("Plan B C")
+        );
+        assert_eq!(
+            title_from_text("\u{2028}\u{2029}\nText").as_deref(),
+            Some("Text")
+        );
+        assert_eq!(
+            next_auto_title("Notiz 1", false, "# Plan\u{2029}B", &["Notiz"]).as_deref(),
+            Some("Plan B")
+        );
     }
 
     // "titleFromText": "takes the first non-empty line without Markdown characters".
@@ -467,6 +497,15 @@ mod tests {
         assert_eq!(
             sticky_window_title("Plan\r\nB\u{7}\u{202E}gnp.txt\u{2069}", "Note"),
             "Plan B gnp.txt · Hangar Note"
+        );
+        // The line and paragraph separators part words like control characters (H1).
+        assert_eq!(
+            sticky_window_title("Plan\u{2028}B\u{2029}\u{2029}C", "Note"),
+            "Plan B C · Hangar Note"
+        );
+        assert_eq!(
+            sticky_window_title("\u{2028}\u{2029}", "Note"),
+            "Note · Hangar Note"
         );
         // Zero-width and other format characters go as well (B7).
         assert_eq!(

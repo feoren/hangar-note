@@ -39,6 +39,15 @@ pub fn is_invisible(c: char) -> bool {
     )
 }
 
+/// Whether `c` breaks a title the way a control character does: every control character
+/// (category Cc, `char::is_control`) and the line and paragraph separators U+2028 and U+2029
+/// (categories Zl and Zp), which start a new line in many text views and so could make one title
+/// look like two (contract "notes-shared 1", amendment of 2026-11-28). The one rule wherever a
+/// title is checked or cleaned up.
+pub fn is_title_control(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')
+}
+
 /// Zero width non-joiner and joiner: kept between two characters that use them (see
 /// [`without_invisible`]), and trimmed from the end of a name where a cut left one dangling.
 pub const JOINERS: [char; 2] = ['\u{200C}', '\u{200D}'];
@@ -162,6 +171,26 @@ mod tests {
             "",
         ] {
             assert!(!is_reserved_on_windows(free), "{free:?}");
+        }
+    }
+
+    #[test]
+    fn line_and_paragraph_separators_count_as_control_characters() {
+        for c in [
+            '\u{0}', '\n', '\r', '\t', '\u{7F}', '\u{85}', '\u{9F}', '\u{2028}', '\u{2029}',
+        ] {
+            assert!(is_title_control(c), "{c:?}");
+        }
+        for c in [
+            'a',
+            ' ',
+            '\u{A0}',
+            '\u{2027}',
+            '\u{202A}',
+            '\u{3000}',
+            '\u{1F600}',
+        ] {
+            assert!(!is_title_control(c), "{c:?}");
         }
     }
 

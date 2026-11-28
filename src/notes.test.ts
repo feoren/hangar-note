@@ -34,6 +34,10 @@ describe("titles", () => {
     expect(cleanTitle("  Ideas ")).toBe("Ideas");
     expect(cleanTitle("   ")).toBeNull();
     expect(cleanTitle("a\nb")).toBeNull();
+    // The line and paragraph separators count as control characters (H1).
+    expect(cleanTitle("a\u2028b")).toBeNull();
+    expect(cleanTitle("a\u2029b")).toBeNull();
+    expect(cleanTitle("\u2028Ideas\u2029")).toBe("Ideas");
     expect(cleanTitle("x".repeat(201))).toBeNull();
     expect(cleanTitle("😀".repeat(200))).not.toBeNull();
   });
@@ -52,6 +56,14 @@ describe("titleFromText", () => {
   it("keeps escaped characters of a captured heading", () => {
     expect(titleFromText("_Aus my\\_project, 26. Nov._\n\n```\nx\n```")).toBe(
       "Aus my_project, 26. Nov.",
+    );
+  });
+
+  it("parts words at line and paragraph separators like a space", () => {
+    expect(titleFromText("Plan\u2028B\u2029C\nmore")).toBe("Plan B C");
+    expect(titleFromText("\u2028\u2029\nText")).toBe("Text");
+    expect(nextAutoTitle({ title: "Notiz 1", autoTitled: false }, "# Plan\u2029B", ["Notiz"])).toBe(
+      "Plan B",
     );
   });
 
