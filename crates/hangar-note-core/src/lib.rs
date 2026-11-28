@@ -31,9 +31,9 @@ pub mod test_support;
 
 use std::path::{Path, PathBuf};
 
-use crate::access::{AccessGate, NotesRoot, RootKind};
+use crate::access::{Access, AccessGate, NotesRoot, RootKind};
 use crate::channel::ClientError;
-use crate::meta::MetaStore;
+use crate::meta::{MetaStore, MetaWrites, WhileReadOnly};
 use crate::notes::{NoteFolder, NotesStore};
 use crate::service::{NotesService, ServiceError};
 
@@ -67,18 +67,34 @@ pub fn notes_writable_at_start() -> bool {
     start_root().is_ok()
 }
 
+/// [`open_notes_with`] for an app that writes nothing while its notes are read only, `meta.json`
+/// included ([`WhileReadOnly::WriteNothing`]).
+pub fn open_notes(root: &NotesRoot, data_dir: &Path) -> (AccessGate, NotesService) {
+    open_notes_with(root, data_dir, WhileReadOnly::WriteNothing)
+}
+
 /// The notes of `root` as the running app uses them: the writer gate, and the store (its legacy
 /// layout migrated) with the colors and places of `meta.json`. Hangar's own folder keeps
 /// `meta.json` in Hangar Note's local data folder `data_dir`, a development root inside itself.
-pub fn open_notes(root: &NotesRoot, data_dir: &Path) -> (AccessGate, NotesService) {
+/// Whether `meta.json` is written follows the gate at this moment and `while_read_only`
+/// ([`MetaWrites::for_access`]).
+pub fn open_notes_with(
+    root: &NotesRoot,
+    data_dir: &Path,
+    while_read_only: WhileReadOnly,
+) -> (AccessGate, NotesService) {
     let meta_path = match root.kind {
         RootKind::Hangar => data_dir.join(meta::META_FILE),
         RootKind::Development => root.path.join(DEV_META_FILE),
     };
     let gate = AccessGate::open(root.clone());
+    let writes = MetaWrites::for_access(gate.current() == Access::Writable, while_read_only);
     let store = NotesStore::new(&root.path, gate.writable_flag());
     store.migrate_legacy_layout();
-    (gate, NotesService::new(store, MetaStore::open(&meta_path)))
+    (
+        gate,
+        NotesService::new(store, MetaStore::open(&meta_path, writes)),
+    )
 }
 
 /// `hangar-note capture`: hands the text to the running app over the local channel (never in
@@ -149,7 +165,7 @@ mod tests {
                 &dir.path().join("notes"),
                 Arc::new(AtomicBool::new(writable)),
             );
-            let meta = MetaStore::open(&dir.path().join("meta.json"));
+            let meta = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Allowed);
             Self {
                 service: NotesService::new(store, meta),
                 requests: Requests::default(),
@@ -286,6 +302,54 @@ mod tests {
         }
         // Requests without content may go; the notes stay.
         assert_eq!(actions.requests.take().len(), 32);
+    }
+
+    /// ADR 0009, read-only: a second app on a development root another one writes leaves the
+    /// unreadable `meta.json` of that root as it is and writes no desktop flag; the Tauri app's
+    /// way keeps its places and sets the file aside only when it writes.
+    #[test]
+    fn a_read_only_start_leaves_meta_json_alone() {
+        let dir = TempDir::new("lib-open-read-only");
+        let root = NotesRoot {
+            path: dir.path().join("notes"),
+            kind: RootKind::Development,
+        };
+        let (writer, _) = open_notes(&root, dir.path());
+        assert_eq!(writer.current(), Access::Writable);
+        let meta_path = root.path.join(DEV_META_FILE);
+        std::fs::write(&meta_path, b"{ broken marker-meta-7d2").unwrap();
+        let key = service::NoteKey {
+            scope: notes::GENERAL_KEY.to_owned(),
+            id: "1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5".to_owned(),
+        };
+        let broken = || {
+            std::fs::read_dir(&root.path)
+                .unwrap()
+                .flatten()
+                .filter(|e| e.file_name().to_string_lossy().contains(".broken-"))
+                .count()
+        };
+
+        let (gate, service) = open_notes(&root, dir.path());
+        assert_ne!(gate.current(), Access::Writable);
+        assert_eq!(service.meta().writes(), MetaWrites::Refused);
+        let refused = service.set_open(&key, true);
+        assert_eq!(refused.map_err(|e| e.code()), Err("read-only"));
+        assert_eq!(
+            std::fs::read(&meta_path).unwrap(),
+            b"{ broken marker-meta-7d2"
+        );
+        assert_eq!(broken(), 0);
+
+        let (_, tauri) = open_notes_with(&root, dir.path(), WhileReadOnly::KeepPlaces);
+        assert_eq!(tauri.meta().writes(), MetaWrites::Deferred);
+        assert_eq!(
+            std::fs::read(&meta_path).unwrap(),
+            b"{ broken marker-meta-7d2"
+        );
+        tauri.set_open(&key, true).unwrap();
+        assert_eq!(broken(), 1);
+        drop(writer);
     }
 
     #[test]

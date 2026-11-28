@@ -497,13 +497,14 @@ impl NotesService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::meta::MetaWrites;
     use crate::test_support::TempDir;
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
 
     fn service(dir: &TempDir) -> NotesService {
         let store = NotesStore::new(&dir.path().join("notes"), Arc::new(AtomicBool::new(true)));
-        let meta = MetaStore::open(&dir.path().join("meta.json"));
+        let meta = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Allowed);
         NotesService::new(store, meta)
     }
 

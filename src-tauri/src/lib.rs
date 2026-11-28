@@ -268,7 +268,12 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
                 app.path().local_data_dir().ok(),
             )
             .map_err(|error| tauri::Error::Anyhow(error.into()))?;
-            let (gate, service) = hangar_note_core::open_notes(&root, &data_dir);
+            // Places and desktop flags are this app's own data and stay kept while read only.
+            let (gate, service) = hangar_note_core::open_notes_with(
+                &root,
+                &data_dir,
+                hangar_note_core::meta::WhileReadOnly::KeepPlaces,
+            );
             let service = Arc::new(service);
 
             if let Ok(exe) = std::env::current_exe() {

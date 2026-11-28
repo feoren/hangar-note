@@ -1213,6 +1213,7 @@ mod tests {
                 source: io(),
             }),
             AppError::Service(ServiceError::Meta(MetaError::InvalidBounds)),
+            AppError::Service(ServiceError::Meta(MetaError::ReadOnly)),
             AppError::Service(ServiceError::Meta(MetaError::Io {
                 path: path(),
                 source: io(),
@@ -1261,7 +1262,9 @@ mod tests {
             AppError::Service(service) => match service {
                 ServiceError::OnDesktop
                 | ServiceError::NotOpen
-                | ServiceError::Meta(MetaError::InvalidBounds | MetaError::Io { .. }) => {}
+                | ServiceError::Meta(
+                    MetaError::InvalidBounds | MetaError::ReadOnly | MetaError::Io { .. },
+                ) => {}
                 ServiceError::Notes(notes) => match notes {
                     NotesError::InvalidTitle(_)
                     | NotesError::InvalidId
@@ -1299,6 +1302,7 @@ mod tests {
             "changed",
             "io",
             "invalid",
+            "read-only",
             "io",
             "on-desktop",
             "not-open",
@@ -1485,7 +1489,10 @@ mod tests {
             &dir.path().join("notes"),
             Arc::new(AtomicBool::new(true)),
         );
-        let meta = hangar_note_core::meta::MetaStore::open(&dir.path().join("meta.json"));
+        let meta = hangar_note_core::meta::MetaStore::open(
+            &dir.path().join("meta.json"),
+            hangar_note_core::meta::MetaWrites::Allowed,
+        );
         let service = Arc::new(NotesService::new(store, meta));
         let k = key(GENERAL_KEY, ID);
         let label = sticky_label(&k);

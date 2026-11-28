@@ -62,12 +62,16 @@ pub enum RootError {
 /// A development root that is Hangar's own folder or lies inside it (spelled differently, through
 /// `..`, or through a link or junction) is not one: a debug build would then write the person's
 /// real notes while it claims to use a test folder, and keep their colors in the test `meta.json`.
-/// It is then treated as if none was given, with a note in the log.
+/// Neither is Hangar Note's own data folder `<local data>/`[`crate::IDENTIFIER`] or anything
+/// inside it: a development root keeps its `settings.json` and `meta.json` beside its notes, so
+/// a check would read the person's real settings and put test notes among their data. Either is
+/// then treated as if none was given, with a note in the log.
 pub fn resolve_root(
     env: Option<OsString>,
     debug: bool,
     data_local: Option<PathBuf>,
 ) -> Result<NotesRoot, RootError> {
+    let own = data_local.as_ref().map(|base| base.join(crate::IDENTIFIER));
     let hangar = data_local.map(|base| base.join(HANGAR_IDENTIFIER).join(NOTES_DIR));
     if debug {
         if let Some(value) = env.filter(|value| !value.is_empty()) {
@@ -83,6 +87,10 @@ pub fn resolve_root(
                 .is_some_and(|real| within_folder(&path, real))
             {
                 eprintln!("hangar-note: {ROOT_ENV} names Hangar's own notes folder; ignoring it");
+            } else if own.as_deref().is_some_and(|own| within_folder(&path, own)) {
+                eprintln!(
+                    "hangar-note: {ROOT_ENV} names Hangar Note's own data folder; ignoring it"
+                );
             } else {
                 return Ok(NotesRoot {
                     path,
@@ -393,6 +401,47 @@ mod tests {
         for other in [
             data.join(HANGAR_IDENTIFIER).join("notes-dev"),
             data.join(HANGAR_IDENTIFIER),
+        ] {
+            let root = resolve_root(Some(other.clone().into()), true, Some(data.clone())).unwrap();
+            assert_eq!(root.kind, RootKind::Development, "{}", other.display());
+        }
+    }
+
+    #[test]
+    fn a_development_root_in_hangar_notes_own_data_folder_is_not_one() {
+        let dir = TempDir::new("access-dev-own");
+        let data = dir.path().to_path_buf();
+        let own = data.join(crate::IDENTIFIER);
+        let real = data.join(HANGAR_IDENTIFIER).join(NOTES_DIR);
+        fs::create_dir_all(own.join("notes")).unwrap();
+        let mut spellings = vec![
+            own.clone(),
+            own.join("."),
+            own.join("notes"),
+            own.join("notes").join(".."),
+            own.join("not there yet").join("notes"),
+            data.join("other").join("..").join(crate::IDENTIFIER),
+        ];
+        if cfg!(windows) {
+            spellings.push(PathBuf::from(own.to_string_lossy().to_uppercase()));
+            spellings.push(PathBuf::from(own.to_string_lossy().replace('\\', "/")));
+        }
+        // A junction (Windows) or a symbolic link (Unix) to the data folder.
+        let link = data.join("link to own data");
+        if crate::test_support::make_dir_link(&own, &link) {
+            spellings.push(link.clone());
+            spellings.push(link.join("notes"));
+        }
+        for spelling in spellings {
+            let root =
+                resolve_root(Some(spelling.clone().into()), true, Some(data.clone())).unwrap();
+            assert_eq!(root.kind, RootKind::Hangar, "{}", spelling.display());
+            assert_eq!(root.path, real);
+        }
+        // Folders that only share the start of the name stay development roots.
+        for other in [
+            data.join(format!("{}-dev", crate::IDENTIFIER)),
+            data.join("com.feoren.hangar-note2").join("notes"),
         ] {
             let root = resolve_root(Some(other.clone().into()), true, Some(data.clone())).unwrap();
             assert_eq!(root.kind, RootKind::Development, "{}", other.display());
