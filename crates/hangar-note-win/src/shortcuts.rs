@@ -199,6 +199,42 @@ pub fn editor_key(press: &KeyPress, read_only: bool) -> EditorKey {
     }
 }
 
+/// What a key does while the sticky note's window itself has the focus (a head button, or nothing
+/// after Escape left the editor).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeadKey {
+    /// Tab: the next part (editor, +, close).
+    Next,
+    /// Shift+Tab: the previous part.
+    Previous,
+    /// Enter or Space: press the focused button.
+    Activate,
+    /// A shortcut of the note (Ctrl+N; Escape).
+    Note(NoteAction),
+    Pass,
+}
+
+/// The value of `VK_SPACE`.
+const SPACE: u16 = 0x20;
+
+pub fn head_key(press: &KeyPress) -> HeadKey {
+    if let Some(action) = match_note_shortcut(press) {
+        return HeadKey::Note(action);
+    }
+    let mods = press.mods;
+    if press.vk == vk::TAB && !mods.ctrl && !mods.alt && !mods.meta {
+        return if mods.shift {
+            HeadKey::Previous
+        } else {
+            HeadKey::Next
+        };
+    }
+    if (press.vk == vk::RETURN || press.vk == SPACE) && plain(mods) {
+        return HeadKey::Activate;
+    }
+    HeadKey::Pass
+}
+
 /// "Strg+Umschalt+X", for tooltips; `None` for Escape, which no tooltip names.
 pub fn shortcut_label(action: NoteAction, t: Translator) -> Option<String> {
     let (shift, key) = match action {
@@ -422,6 +458,25 @@ mod tests {
             editor_key(&press(0x1b, None, ""), true),
             EditorKey::Note(NoteAction::Leave)
         );
+    }
+
+    #[test]
+    fn the_head_walks_with_tab_and_presses_with_enter_and_space() {
+        assert_eq!(head_key(&press(9, None, "")), HeadKey::Next);
+        assert_eq!(head_key(&press(9, None, "s")), HeadKey::Previous);
+        assert_eq!(head_key(&press(9, None, "c")), HeadKey::Pass);
+        assert_eq!(head_key(&press(0x0d, None, "")), HeadKey::Activate);
+        assert_eq!(head_key(&press(b' ', Some(' '), "")), HeadKey::Activate);
+        assert_eq!(head_key(&press(b' ', Some(' '), "s")), HeadKey::Pass);
+        assert_eq!(
+            head_key(&letter('n', "c")),
+            HeadKey::Note(NoteAction::NewNote)
+        );
+        assert_eq!(
+            head_key(&press(0x1b, None, "")),
+            HeadKey::Note(NoteAction::Leave)
+        );
+        assert_eq!(head_key(&letter('q', "")), HeadKey::Pass);
     }
 
     // "shortcutLabel" for Windows.

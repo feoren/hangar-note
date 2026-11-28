@@ -15,9 +15,9 @@ use windows::Win32::Graphics::Gdi::{
     CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, Ellipse, EndPaint, FillRect, GetDC,
     GetStockObject, GetTextFaceW, GetTextMetricsW, IntersectClipRect, ReleaseDC, RestoreDC,
     RoundRect, SaveDC, SelectObject, SetBkMode, SetTextColor, CLEARTYPE_QUALITY, DEFAULT_CHARSET,
-    DRAW_TEXT_FORMAT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
-    DT_WORDBREAK, HBITMAP, HDC, HFONT, HGDIOBJ, LOGFONTW, NULL_BRUSH, NULL_PEN, PAINTSTRUCT,
-    PS_INSIDEFRAME, SRCCOPY, TEXTMETRICW, TRANSPARENT,
+    DRAW_TEXT_FORMAT, DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE,
+    DT_VCENTER, DT_WORDBREAK, HBITMAP, HDC, HFONT, HGDIOBJ, LOGFONTW, NULL_BRUSH, NULL_PEN,
+    PAINTSTRUCT, PS_INSIDEFRAME, SRCCOPY, TEXTMETRICW, TRANSPARENT,
 };
 
 use super::window::Window;
@@ -76,6 +76,35 @@ impl Font {
     /// The face GDI actually uses for this font, for the log.
     pub fn face(&self) -> &str {
         &self.face
+    }
+
+    /// The size `text` takes in this font, in device pixels: one line, or wrapped at `wrap` pixels.
+    pub fn measure(&self, text: &str, wrap: Option<i32>) -> (i32, i32) {
+        let mut units: Vec<u16> = text.encode_utf16().collect();
+        let mut rect = RECT {
+            right: wrap.unwrap_or(0).max(1),
+            ..RECT::default()
+        };
+        let format = DT_CALCRECT
+            | DT_NOPREFIX
+            | if wrap.is_some() {
+                DT_WORDBREAK
+            } else {
+                DT_SINGLELINE
+            };
+        // SAFETY: a memory DC compatible with the screen, deleted below; the font is selected out
+        // again before; `units` and `rect` are locals (DT_CALCRECT only writes `rect`).
+        unsafe {
+            let dc = CreateCompatibleDC(None);
+            if dc.is_invalid() {
+                return (0, 0);
+            }
+            let old = SelectObject(dc, self.handle.into());
+            DrawTextW(dc, &mut units, &mut rect, format);
+            SelectObject(dc, old);
+            let _ = DeleteDC(dc);
+        }
+        (rect.right - rect.left, rect.bottom - rect.top)
     }
 
     /// The font's natural line height in device pixels: `tmHeight + tmExternalLeading`.

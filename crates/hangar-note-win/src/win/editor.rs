@@ -53,7 +53,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     HTCLIENT, IDC_HAND, MSG, PM_REMOVE, WM_APP, WM_CHAR, WM_COMMAND, WM_DESTROY,
     WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS,
     WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY,
-    WM_NOTIFY, WM_PAINT, WM_SETCURSOR, WM_SETFOCUS, WM_SIZE, WM_TIMER, WM_VSCROLL, WNDPROC,
+    WM_NCHITTEST, WM_NOTIFY, WM_PAINT, WM_SETCURSOR, WM_SETFOCUS, WM_SIZE, WM_TIMER, WM_VSCROLL,
+    WNDPROC,
 };
 
 use super::paint::{Font, TextLayout, WindowDc};
@@ -101,6 +102,12 @@ pub trait EditorEvents {
     fn tab_out(&self, _backward: bool) {}
     /// The editor got or lost the keyboard focus.
     fn focus_changed(&self, _focused: bool) {}
+    /// Whether a screen point over the editor belongs to its window's resize edge: the mouse then
+    /// passes through to the window (`HTTRANSPARENT`), which resizes. A frameless window's edges
+    /// lie over its content.
+    fn is_resize_edge(&self, _screen_x: i32, _screen_y: i32) -> bool {
+        false
+    }
 }
 
 /// How an editor starts.
@@ -254,9 +261,28 @@ impl Editor {
         self.0.edit.hwnd()
     }
 
+    /// Runs a change the program makes (a load, the styling) also on a read-only note: RichEdit's
+    /// Text Object Model refuses every change while the control is read-only, its own as well as
+    /// the person's, so a read-only note would open empty.
+    fn as_program<R>(&self, change: impl FnOnce() -> R) -> R {
+        let read_only = self.0.state.borrow().read_only;
+        if read_only {
+            self.0.edit.set_read_only(false);
+        }
+        let result = change();
+        if read_only {
+            self.0.edit.set_read_only(true);
+        }
+        result
+    }
+
     /// Puts `text` in (any line ends) with an empty undo history and the cursor at the end, as
     /// `load` in `src/editor.ts` does.
     pub fn load(&self, text: &str) {
+        self.as_program(|| self.load_text(text));
+    }
+
+    fn load_text(&self, text: &str) {
         let shared = &self.0;
         let units = to_richedit(text);
         shared.styling.set(true);
@@ -319,7 +345,7 @@ impl Editor {
         self.0.state.borrow_mut().control_dpi = self.0.edit.control_dpi();
         self.set_bounds(bounds);
         self.update_spacing();
-        self.restyle_all();
+        self.as_program(|| self.restyle_all());
     }
 
     /// Another note color or color scheme.
@@ -331,7 +357,7 @@ impl Editor {
             state.fonts.clear();
         }
         self.0.edit.set_background(tone.background.into());
-        self.restyle_all();
+        self.as_program(|| self.restyle_all());
     }
 
     pub fn set_read_only(&self, read_only: bool) {
@@ -986,6 +1012,13 @@ impl Editor {
                     return LRESULT(0);
                 }
             }
+            WM_NCHITTEST => {
+                let (x, y) = point_of(lparam);
+                if self.0.events.is_resize_edge(x, y) {
+                    // HTTRANSPARENT: the window below on this thread, the sticky note, answers.
+                    return LRESULT(-1);
+                }
+            }
             WM_SETCURSOR if (lparam.0 & 0xffff) as u32 == HTCLIENT => {
                 let mut point = POINT::default();
                 // SAFETY: `point` is a local the call fills.
@@ -1014,12 +1047,12 @@ impl Editor {
             WM_TIMER if wparam.0 == RESTYLE_TIMER => {
                 self.0.edit.window().kill_timer(RESTYLE_TIMER);
                 let units = self.0.edit.text_units();
-                self.restyle(units, 0.0);
+                self.as_program(|| self.restyle(units, 0.0));
                 self.draw_overlay();
                 return LRESULT(0);
             }
             WM_TIMER if wparam.0 == STYLE_TIMER => {
-                self.apply_pending(IDLE_PASS);
+                self.as_program(|| self.apply_pending(IDLE_PASS));
                 self.draw_overlay();
                 return LRESULT(0);
             }
@@ -1110,7 +1143,7 @@ fn drop_typed_char(hwnd: HWND) {
 }
 
 /// The key press of a `WM_KEYDOWN` as the shortcut rules read it.
-fn key_press(vk: u16) -> KeyPress {
+pub(crate) fn key_press(vk: u16) -> KeyPress {
     let down = |key: u16| -> bool {
         // SAFETY: plain key code; the high bit tells whether the key is down.
         unsafe { GetKeyState(i32::from(key)) < 0 }

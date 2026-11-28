@@ -23,6 +23,11 @@ name = "hangar_note_win"
 name = "hangar-note-win"
 path = "src/main.rs"
 
+[features]
+# Honors `HANGAR_NOTE_NOTES_ROOT` in a release build too and refuses every other folder, Hangar's
+# own included: for release measurements on a test folder only. Never part of a shipped build.
+dev-root = []
+
 [dependencies]
 # The notes store, the local channel, Hangar Drive and the settings, shared with the Tauri app while
 # both exist (ADR 0007). The editor uses its text logic (`ui::markdown_style`, `ui::list_edit`,
