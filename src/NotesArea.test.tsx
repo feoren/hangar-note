@@ -2016,6 +2016,18 @@ describe("notes area: the read-only chip", () => {
     expect(chip.getAttribute("aria-expanded")).toBe("false");
   });
 
+  // A narrow list top shows only the lock (styles.css), so the name must not hang on the text.
+  it("keeps its name when only the lock is shown", async () => {
+    api.getStatus.mockResolvedValue({
+      ...writable,
+      access: { state: "readOnly", reason: "lockFailed" },
+    });
+    await render();
+    const chip = container.querySelector<HTMLButtonElement>(".ro-chip");
+    expect(chip?.getAttribute("aria-label")).toBe(t("notes.readOnlyChip"));
+    expect(chip?.querySelector(".ro-chip-text")?.textContent).toBe(t("notes.readOnlyChip"));
+  });
+
   it("is not there while the notes can be written", async () => {
     await render();
     expect(container.querySelector(".ro-chip")).toBeNull();

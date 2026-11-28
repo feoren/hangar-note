@@ -198,6 +198,7 @@ export function ReadOnlyChip({ m }: { m: NotesModel }) {
       <button
         type="button"
         className="ro-chip"
+        aria-label={m.t("notes.readOnlyChip")}
         title={reason}
         aria-expanded={open}
         aria-describedby={id}
@@ -216,7 +217,8 @@ export function ReadOnlyChip({ m }: { m: NotesModel }) {
         }}
       >
         <LockIcon size={12} />
-        {m.t("notes.readOnlyChip")}
+        {/* Hidden on a narrow list top (styles.css), so the button carries the name itself. */}
+        <span className="ro-chip-text">{m.t("notes.readOnlyChip")}</span>
       </button>
       <span id={id} className={open ? "ro-reason open" : "ro-reason"} role="note">
         {reason}

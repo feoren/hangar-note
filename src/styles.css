@@ -1374,8 +1374,10 @@ kbd {
 }
 
 /* The top of the list: the search, "Read only" while it applies, and "+" for a new note. No bar
-   and no line: it belongs to the list. */
+   and no line: it belongs to the list. It is a container: on a narrow list "Read only" shrinks to
+   its lock, so the search keeps room for its words. */
 .list-top {
+  container-type: inline-size;
   display: flex;
   flex: none;
   align-items: center;
@@ -1511,6 +1513,23 @@ kbd {
 .ro-chip[aria-expanded="true"] {
   background: var(--hover);
   color: var(--text);
+}
+
+/* The width the list top needs for the whole search placeholder beside "Read only" with its word,
+   in the longest of the languages (Greek, 425 px); below it the chip keeps only its lock. */
+@container (max-width: 424px) {
+  .ro-chip {
+    padding: 0 8px;
+  }
+
+  /* The lock alone is narrow: its target takes half the gap on either side too. */
+  .ro-chip::before {
+    inset: -3px -5px;
+  }
+
+  .ro-chip-text {
+    display: none;
+  }
 }
 
 .ro-reason {
