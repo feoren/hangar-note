@@ -9,7 +9,7 @@ import { DICTIONARIES, LANGUAGES, translate } from "./i18n";
 describe("storage errors", () => {
   it("are the backend's fixed codes and nothing else", () => {
     const fsio = readFileSync(
-      join(import.meta.dirname, "..", "src-tauri", "src", "fsio.rs"),
+      join(import.meta.dirname, "..", "crates", "hangar-note-core", "src", "fsio.rs"),
       "utf8",
     );
     const backend = Array.from(fsio.matchAll(/Self::\w+ => "([a-z-]+)",/g), (m) => m[1]);

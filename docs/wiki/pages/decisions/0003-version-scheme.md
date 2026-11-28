@@ -6,7 +6,7 @@ superseded_by:
 tags: [release, version, changelog, updater, windows]
 sources: ["[[version-number-wikipedia]]"]
 created: 2026-11-26
-updated: 2026-11-27
+updated: 2026-11-28
 ---
 
 # ADR 0003: Version scheme Major.Minor.Revision-Build
@@ -103,7 +103,8 @@ What the scheme has to fit, as Hangar found it:
   `latest.json` does not exist before the first release; the script writes it from the same
   version (no updater yet: the script as built writes none, see the addendum).
 - In release builds `install.json` carries `appVersion` in the internal form `X.Y.Z+B`
-  (`env!("CARGO_PKG_VERSION")`, `src-tauri/src/install.rs`). Hangar reads that field; whoever
+  (the app crate's `env!("CARGO_PKG_VERSION")` in `src-tauri/src/lib.rs`, written by
+  `crates/hangar-note-core/src/install.rs`). Hangar reads that field; whoever
   shows it converts `+` to `-`.
 - No version is shown in the app yet. Hangar shows the build number in development builds too
   (`vite.config.ts` defines `__HANGAR_BUILD__`, `withBuild` in `src/version.ts`); Hangar Note adds

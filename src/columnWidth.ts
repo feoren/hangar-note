@@ -2,7 +2,7 @@
 // (Sidebar.tsx, NotesArea.tsx) and hangar's note list (HangarLayout.tsx). Each is kept between a
 // minimum and a maximum that depends on the room it has, set with the arrow keys on its edge, and
 // stored in settings.json (`sidebarWidth`, `listWidth`; the same numbers as SIDEBAR_WIDTH_* and
-// LIST_WIDTH_* in src-tauri/src/settings.rs). One logic for both columns. Pure logic.
+// LIST_WIDTH_* in crates/hangar-note-core/src/settings.rs). One logic for both columns. Pure logic.
 
 /** A column whose width can be dragged: its range in `room` px and its width without a choice. */
 export interface ColumnSpec {

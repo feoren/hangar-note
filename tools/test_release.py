@@ -544,6 +544,13 @@ class VersionRulesTest(unittest.TestCase):
         updated = release.replace_lock_version(lock, "0.1.0+14")
         self.assertIn('name = "other"\nversion = "1.0.0"', updated)
         self.assertIn('name = "hangar-note"\nversion = "0.1.0+14"', updated)
+        # The core crate next to the app (`crates/hangar-note-core`) keeps its own fixed version.
+        lock = '[[package]]\nname = "hangar-note"\nversion = "0.1.0"\n\n[[package]]\nname = "hangar-note-core"\nversion = "0.0.0"\n'
+        updated = release.replace_lock_version(lock, "0.1.0+14")
+        self.assertIn('name = "hangar-note"\nversion = "0.1.0+14"', updated)
+        self.assertIn('name = "hangar-note-core"\nversion = "0.0.0"', updated)
+        lock = '[[package]]\nname = "hangar-note-core"\nversion = "0.0.0"\n'
+        self.assertIsNone(release.replace_lock_version(lock, "0.1.0+14"))
 
     def test_the_real_files_carry_a_replaceable_version(self):
         for path, replace in (

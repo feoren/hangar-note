@@ -6,7 +6,7 @@ superseded_by:
 tags: [hangar, notes, integration, team, e2e, ipc, storage, migration]
 sources: []
 created: 2026-11-26
-updated: 2026-11-26
+updated: 2026-11-28
 ---
 
 # ADR 0002: Hangar Note takes over Hangar's notes
@@ -199,7 +199,7 @@ Everything listed under "What exists", plus:
    engine for decisions).
 
 ### Phase 1 as built (2026-11-26)
-Code: `src-tauri/src/notes.rs` (Hangar's store, ported with its tests), `access.rs` (root, marker,
+Code: `crates/hangar-note-core/src/notes.rs` (Hangar's store, ported with its tests), `access.rs` (root, marker,
 lock), `meta.rs`, `service.rs`, `channel/`, `cli.rs`, `requests.rs`, `install.rs`; frontend
 `src/NotesArea.tsx` (the notes area that replaced "All notes"), `src/NoteWindow.tsx`. Format and
 channel details: [[hangar-notes-format]], [[local-channel]]. Deviations and choices, with reasons:
@@ -312,7 +312,7 @@ channel details: [[hangar-notes-format]], [[local-channel]]. Deviations and choi
     (`\\.\`) is refused at the start.
 - **After the complete security review** (backend findings B1 to B10), all with tests that fail
   without the fix; details in [[local-channel]]:
-  - **B1:** `capture` writes the note in the backend (`src-tauri/src/capture.rs`, the frontend's
+  - **B1:** `capture` writes the note in the backend (`crates/hangar-note-core/src/capture.rs`, the frontend's
     capture block ported) before it answers `{ ok: true, id }`; the notes area gets
     `{ kind: "openNote", folder, id }`. Requests without content may be dropped beyond 32, a
     held capture never.

@@ -1602,7 +1602,7 @@ impl NotesStore {
     }
 
     /// The scopes another program (Hangar) changed since the last call; the first call names
-    /// none. For the poll in `lib.rs`; see `watch.rs`.
+    /// none. For the app's poll (`src-tauri/src/lib.rs`); see `watch.rs`.
     pub fn outside_changes(&self) -> std::collections::BTreeSet<String> {
         self.watch.poll()
     }

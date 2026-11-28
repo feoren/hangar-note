@@ -205,7 +205,7 @@ impl DriveSync {
         }))
     }
 
-    /// Scopes another program changed (the watcher in `lib.rs`).
+    /// Scopes another program changed (the app's watcher, `src-tauri/src/lib.rs`).
     pub fn scopes_changed(&self, scopes: &BTreeSet<String>) {
         if scopes.is_empty() {
             return;

@@ -324,6 +324,9 @@ $env:HANGAR_NOTE_NOTES_ROOT = "C:\absolute\path\to\test-notes"; pnpm tauri dev
 **Check suite.** Everything must pass before a pull request is merged:
 
 ```sh
+cargo fmt --manifest-path crates/hangar-note-core/Cargo.toml --check
+cargo clippy --manifest-path crates/hangar-note-core/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path crates/hangar-note-core/Cargo.toml
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml
@@ -336,10 +339,13 @@ Hangar Note is a [Tauri 2](https://v2.tauri.app) app. The Rust backend owns ever
 the tray icon and the local channel; the React frontend only renders and calls the backend
 commands its window is allowed to use.
 
-- **Backend** (`src-tauri/src/`): Hangar's notes store (`notes.rs`), access and locking
-  (`access.rs`), the notes service (`service.rs`), colors and sticky places (`meta.rs`), capture
-  (`capture.rs`), the command line (`cli.rs`), the local channel (`channel/`), the watcher for
-  outside changes (`watch.rs`), windows, tray and settings.
+- **Core** (`crates/hangar-note-core/src/`, no Tauri): Hangar's notes store (`notes.rs`), access
+  and locking (`access.rs`), the notes service (`service.rs`), colors and sticky places
+  (`meta.rs`), capture (`capture.rs`), the command line (`cli.rs`), the local channel
+  (`channel/`), the watcher for outside changes (`watch.rs`), the Hangar Drive client (`drive/`)
+  and the settings.
+- **Backend** (`src-tauri/src/`): binds the core to Tauri: the commands (`commands.rs`), the
+  windows (`windows.rs`), the tray icon (`tray.rs`) and the start (`lib.rs`).
 - **Frontend** (`src/`): React 19, TypeScript in strict mode and Vite. One notes area
   (`useNotesArea.tsx`) with a layout per look (`HangarLayout.tsx`, `HangarNarrowLayout.tsx`,
   `PaperLayout.tsx`), the sticky note (`NoteWindow.tsx`), the CodeMirror 6 editor (`editor.ts`),

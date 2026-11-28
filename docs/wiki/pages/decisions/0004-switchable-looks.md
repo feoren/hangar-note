@@ -6,7 +6,7 @@ superseded_by:
 tags: [ui, design, settings, notes-area, sticky-notes]
 sources: []
 created: 2026-11-26
-updated: 2026-11-27
+updated: 2026-11-28
 ---
 
 # ADR 0004: Switchable looks
@@ -58,7 +58,7 @@ Option 3.
 The owner asked: "remove the style Calm, and Paper must not open a note directly".
 
 - **Two looks.** `calm` is no longer a look. The setting knows `hangar` (the default) and `paper`
-  (`src/looks.ts`, `Look` in `src-tauri/src/settings.rs`). A stored `"calm"`, an unknown value or
+  (`src/looks.ts`, `Look` in `crates/hangar-note-core/src/settings.rs`). A stored `"calm"`, an unknown value or
   no value reads as `hangar` in both the backend and the front end (`lookOf`); nothing is migrated
   on disk, the next save writes the look shown. Gone with it: the choice in the look switch, the app
   menu and the settings (now two cards), the texts `look.calm` and `look.calmHint` in all 12

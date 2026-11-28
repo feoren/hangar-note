@@ -14,10 +14,10 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager as _, Runtime};
 
-use crate::fsio::lock;
-use crate::service::NotesService;
-use crate::settings::SettingsStore;
 use crate::windows;
+use hangar_note_core::fsio::lock;
+use hangar_note_core::service::NotesService;
+use hangar_note_core::settings::SettingsStore;
 
 pub const TRAY_ID: &str = "main";
 const HUB_ITEM: &str = "hub";

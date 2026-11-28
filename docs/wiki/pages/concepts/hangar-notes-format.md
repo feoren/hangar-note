@@ -4,7 +4,7 @@ type: concept
 tags: [notes, storage, format, hangar, compatibility]
 sources: []
 created: 2026-11-26
-updated: 2026-11-26
+updated: 2026-11-28
 ---
 
 # Hangar's private notes format
@@ -100,6 +100,6 @@ against the layout of a real notes folder (read only: keys and formatting checke
   writes nothing into the folder, not even a scope lock file.
 
 ## Evidence
-- Hangar 0.17.0 `src-tauri/src/notes.rs` and its tests, ported to `src-tauri/src/notes.rs` here.
+- Hangar 0.17.0 `src-tauri/src/notes.rs` and its tests, ported to `crates/hangar-note-core/src/notes.rs` here.
 - Read-only look at a real notes folder on Windows 11 on 2026-11-26: two working folder scopes and
   `general`, `folder.json` keys `version, path, notes`, pretty printed, no trailing newline, no CR.

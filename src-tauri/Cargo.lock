@@ -1574,6 +1574,22 @@ dependencies = [
 name = "hangar-note"
 version = "0.3.0"
 dependencies = [
+ "hangar-note-core",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-autostart",
+ "tauri-plugin-clipboard-manager",
+ "tauri-plugin-dialog",
+ "tauri-plugin-single-instance",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "hangar-note-core"
+version = "0.0.0"
+dependencies = [
  "dirs 7.0.0",
  "getrandom 0.4.3",
  "libc",
@@ -1581,12 +1597,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "socket2",
- "tauri",
- "tauri-build",
- "tauri-plugin-autostart",
- "tauri-plugin-clipboard-manager",
- "tauri-plugin-dialog",
- "tauri-plugin-single-instance",
  "thiserror 2.0.21",
  "uuid",
  "windows-sys 0.61.2",

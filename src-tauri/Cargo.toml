@@ -33,21 +33,9 @@ tauri-plugin-autostart = "2.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-# Note IDs (UUID v4, as Hangar's notes.rs). Already in the tree through tauri; MIT/Apache-2.0,
-# uuid-rs.
-uuid = { version = "1", default-features = false, features = ["std", "v4"] }
-# The scope key of a working folder: the first 32 hex digits of SHA-256 over the normalized path,
-# exactly as Hangar computes it (Hangar ADR 0004). Hangar uses the same crate and version; already
-# in the tree through tauri-codegen. MIT/Apache-2.0, RustCrypto.
-sha2 = "0.10"
-# The 32 random bytes of the local channel's token (ADR 0002, "Local channel"), straight from the
-# operating system's source. Already in the tree through uuid at this version; MIT/Apache-2.0,
-# rust-random. The alternative, two UUID v4 as in Hangar's gate, gives 244 bits, not 256.
-getrandom = "0.4"
-# The local data folder (`dirs::data_local_dir`, the base of Tauri's `app_local_data_dir`) for the
-# `capture` client, which runs before Tauri starts. Already in the tree through tauri at this
-# version; MIT/Apache-2.0, dirs-dev.
-dirs = "7"
+# Everything that does not need Tauri: the notes store, the local channel, the command line and
+# the Hangar Drive client (`crates/hangar-note-core`). Part of this repository, never published.
+hangar-note-core = { path = "../crates/hangar-note-core" }
 # "Export" saves a note through the system's save dialog, opened by the backend so the window
 # never chooses a path (as Hangar's `export_note`). Official Tauri plugin (MIT/Apache-2.0,
 # plugins-workspace), the version Hangar uses; adds rfd. Only the Rust side is used, so the
@@ -58,39 +46,7 @@ tauri-plugin-dialog = "2.8"
 # (MIT/Apache-2.0, plugins-workspace; adds arboard, on Windows clipboard-win). Only the Rust side
 # is used, so the frontend gets no clipboard permission.
 tauri-plugin-clipboard-manager = "2.5"
-# The channel's token and the key derived from it are wiped from memory once dropped
-# (`Zeroizing`, ADR 0002 "Local channel", security review H2). RustCrypto, MIT/Apache-2.0, no
-# dependencies of its own with the default features; the crate Hangar uses for the same purpose.
-# The alternative, a hand-written volatile wipe, is the code this crate already maintains.
-zeroize = "1"
 
-[target.'cfg(windows)'.dependencies]
-# `endpoint.json` is created with an explicit protected DACL for the user and SYSTEM only
-# (`CreateFileW` with `SECURITY_ATTRIBUTES`, security review N1), and the channel's socket gets
-# `SO_EXCLUSIVEADDRUSE` before it is bound (H3). Bindings only; already in the tree at this version
-# through tauri, socket2, the single-instance plugin and others (MIT/Apache-2.0, Microsoft). The one
-# feature not enabled elsewhere is `Win32_Security_Authorization` (SDDL conversion), again bindings
-# only. `Win32_System_SystemInformation` gives `GetLocalTime` for the time of a captured text
-# (`capture.rs`), bindings as well.
-windows-sys = { version = "0.61", features = [
-  "Win32_Foundation",
-  "Win32_Networking_WinSock",
-  "Win32_Security",
-  "Win32_Security_Authorization",
-  "Win32_Storage_FileSystem",
-  "Win32_System_SystemInformation",
-  "Win32_System_Threading",
-] }
-# Creates the channel's socket so `SO_EXCLUSIVEADDRUSE` can be set before `bind`, which std's
-# `TcpListener::bind` does in one step (H3). Already in the tree at this version through tokio, so it
-# adds no code; MIT/Apache-2.0, rust-lang, maintained. Unix needs neither: a port another user holds
-# cannot be bound twice there without `SO_REUSEPORT` on both sockets.
-socket2 = "0.6"
-
-[target.'cfg(unix)'.dependencies]
-# `O_NOFOLLOW` and `O_NONBLOCK` for opening the scope lock `notes/<scope>/.lock` without following
-# a link, also while creating it (`fsio::open_lock_file`, security review of "notes-shared 1").
-# The values differ between Linux architectures and macOS, so they are not written down by hand.
-# Constants only; already in the tree at this version through std's ecosystem crates (tauri,
-# getrandom, socket2 and others), so it adds no code. MIT/Apache-2.0, rust-lang, maintained.
-libc = "0.2"
+[dev-dependencies]
+# The same crate with its test helpers (`test_support::TempDir`) for this crate's unit tests.
+hangar-note-core = { path = "../crates/hangar-note-core", features = ["test-support"] }

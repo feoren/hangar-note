@@ -119,11 +119,11 @@ Lemon (default), Peach, Mint, Sky, Lilac, Rose, Sand, Slate. The app chrome uses
 
 ### Code layout
 - `src-tauri/src/store.rs`: the notes domain (index, content, trash, recovery), no Tauri types.
-- `src-tauri/src/bounds.rs`: placing windows onto visible monitors (pure).
-- `src-tauri/src/settings.rs`, `src-tauri/src/windows.rs` (create, show, remember bounds,
+- `crates/hangar-note-core/src/bounds.rs`: placing windows onto visible monitors (pure).
+- `crates/hangar-note-core/src/settings.rs`, `src-tauri/src/windows.rs` (create, show, remember bounds,
   debounced, native window theme from the theme setting), `src-tauri/src/tray.rs`,
   `src-tauri/src/commands.rs` (thin, no logic).
-- `src-tauri/src/replies.rs` (pure): before a note window ends, the note saves first. Deleting an
+- `crates/hangar-note-core/src/replies.rs` (pure): before a note window ends, the note saves first. Deleting an
   open note from "All notes" sends `note-delete-requested`; the note saves and deletes itself, or
   answers `note_flushed(false)`, and then nothing is deleted, the note keeps showing "Not saved" and
   "All notes" says why. "Quit" sends `note-flush-requested` to every note window and quits once all

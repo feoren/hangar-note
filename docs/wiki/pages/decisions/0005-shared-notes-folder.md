@@ -80,7 +80,7 @@ Option 2, contract "notes-shared 1".
   the lock.
 
 ### Seeing the other app's changes
-- Hangar Note polls once a second (`src-tauri/src/watch.rs`): the version of every scope's
+- Hangar Note polls once a second (`crates/hangar-note-core/src/watch.rs`): the version of every scope's
   `folder.json`, `.trash/trash.json` and `.md` notes, plus the list of scope folders. A changed
   scope sends `notes-changed` to the notes area and `note-changed-outside` to each sticky note of
   that scope (whose window title also follows a rename).
@@ -233,7 +233,7 @@ after a start cleans up.
 ### 2026-11-27: security review of the shared folder
 A full security review of the backend after "notes-shared 1" found nothing critical, high or
 medium; eight findings of low severity, all about content of the shared folder that neither app
-may trust. All are fixed in `src-tauri/src/notes.rs` unless named otherwise, each with a test.
+may trust. All are fixed in `crates/hangar-note-core/src/notes.rs` unless named otherwise, each with a test.
 
 - **Titles of `folder.json` and `trash.json` are cleaned when read.** A title with control or
   direction characters or one that is too long is replaced in memory by the cleaned title, else by
@@ -250,13 +250,13 @@ may trust. All are fixed in `src-tauri/src/notes.rs` unless named otherwise, eac
 - **The legacy migration runs under the scope lock** and skips a scope whose lock it cannot get;
   the next start tries again.
 - **`notes/.writer.lock` is opened like the scope lock:** no link is followed, a file with more
-  than one name is refused (`src-tauri/src/access.rs`).
+  than one name is refused (`crates/hangar-note-core/src/access.rs`).
 - **Listings are bounded:** at most 1000 scopes from at most 20000 folder entries, General always
-  among them (`list_folders`, `search`, `src-tauri/src/watch.rs`).
+  among them (`list_folders`, `search`, `crates/hangar-note-core/src/watch.rs`).
 - **Duplicate index entries** (same ID, or same file name ignoring case) are dropped; the first
   wins.
 - **A refused command line argument** reaches the log as its first 32 characters and its length
-  (`src-tauri/src/cli.rs`).
+  (`crates/hangar-note-core/src/cli.rs`).
 
 > [!note] For Hangar
 > Hangar should adopt the same limits (5000 entries, the 4 MiB write check), the duplicate rule
@@ -302,11 +302,11 @@ Checked in Hangar Note's code on 2026-11-28:
 > way; Hangar has to confirm it.
 
 ## Evidence
-- Code: `src-tauri/src/access.rs` (access without marker), `src-tauri/src/notes.rs` (`lock_scope`,
-  `SCOPE_LOCK_FILE`, `SCOPE_LOCK_WAIT`, `Hold`, `create_free_file`), `src-tauri/src/watch.rs`,
+- Code: `crates/hangar-note-core/src/access.rs` (access without marker), `crates/hangar-note-core/src/notes.rs` (`lock_scope`,
+  `SCOPE_LOCK_FILE`, `SCOPE_LOCK_WAIT`, `Hold`, `create_free_file`), `crates/hangar-note-core/src/watch.rs`,
   `src-tauri/src/windows.rs` (`notify_outside`), `src-tauri/src/lib.rs` (`watch_outside_changes`).
-  Security review: `src-tauri/src/fsio.rs` (`open_lock_file`, `lock_file_matches`,
-  `try_set_aside`, `is_atomic_temp_name`), `src-tauri/src/notes.rs` (`lock_scope_with`,
+  Security review: `crates/hangar-note-core/src/fsio.rs` (`open_lock_file`, `lock_file_matches`,
+  `try_set_aside`, `is_atomic_temp_name`), `crates/hangar-note-core/src/notes.rs` (`lock_scope_with`,
   `MetaRead::NotJson`, `set_aside_index`, `read_trash_locked`, `sweep_temps_in`).
 - Tests, Windows 11, Rust stable, 2026-11-26: `hangars_folder_is_writable_without_a_marker`,
   `a_second_hangar_note_on_hangars_folder_stays_read_only`,

@@ -23,18 +23,20 @@ use tauri::{
     WebviewWindowBuilder, Window, WindowEvent,
 };
 
-use crate::bounds::{self, Area};
-use crate::export::ExportError;
-use crate::fsio::StorageCode;
-use crate::meta::{Bounds, MetaError, NoteLook};
-use crate::notes::{
+use crate::tray::untitled_label;
+use hangar_note_core::bounds::{self, Area};
+use hangar_note_core::export::ExportError;
+use hangar_note_core::fsio::StorageCode;
+use hangar_note_core::meta::{Bounds, MetaError, NoteLook};
+use hangar_note_core::notes::{
     check_id, is_folder_key, NoteFolder, NotesError, GENERAL_KEY, MAX_NOTE_BYTES, READ_ONLY_CODE,
 };
-use crate::replies::{self, Asked, DeleteStep, NoteReply, QuitMemory, QuitStep, Replies};
-use crate::requests::{HubRequest, Requests};
-use crate::service::{NoteKey, NotesService, OpenedNote, ServiceError};
-use crate::settings::{SettingsError, SettingsStore, Theme};
-use crate::tray::untitled_label;
+use hangar_note_core::replies::{
+    self, Asked, DeleteStep, NoteReply, QuitMemory, QuitStep, Replies,
+};
+use hangar_note_core::requests::{HubRequest, Requests};
+use hangar_note_core::service::{NoteKey, NotesService, OpenedNote, ServiceError};
+use hangar_note_core::settings::{SettingsError, SettingsStore, Theme};
 
 pub const HUB_LABEL: &str = "hub";
 pub const NOTE_PREFIX: &str = "note-";
@@ -81,7 +83,7 @@ pub const LOOK_CHANGED_EVENT: &str = "note-look-changed";
 pub const NOTE_CHANGED_OUTSIDE_EVENT: &str = "note-changed-outside";
 /// What the frontend receives for [`AppError::NotSaved`].
 pub const NOT_SAVED_CODE: &str = "not-saved";
-pub use crate::service::{NOT_OPEN_CODE, ON_DESKTOP_CODE};
+pub use hangar_note_core::service::{NOT_OPEN_CODE, ON_DESKTOP_CODE};
 /// A window asked for something only another window may do.
 pub const NOT_ALLOWED_CODE: &str = "not-allowed";
 pub const AUTOSTART_CODE: &str = "autostart";
@@ -152,7 +154,7 @@ impl AppError {
             Self::Export(ExportError::NotAPath) => NOT_A_PATH_CODE,
             Self::Export(error) => error
                 .storage_code()
-                .map_or(crate::notes::INVALID_CODE, StorageCode::as_str),
+                .map_or(hangar_note_core::notes::INVALID_CODE, StorageCode::as_str),
             Self::Autostart(_) => AUTOSTART_CODE,
             Self::Clipboard(_) => CLIPBOARD_CODE,
             Self::Task(_) => TASK_CODE,
@@ -171,7 +173,7 @@ impl AppError {
             ON_DESKTOP_CODE,
             NOT_OPEN_CODE,
             NOT_SAVED_CODE,
-            crate::notes::CHANGED_CODE,
+            hangar_note_core::notes::CHANGED_CODE,
         ];
         let quiet = matches!(self, Self::LabelsKept) || expected.contains(&code);
         (!quiet).then(|| format!("hangar-note: {code}: {self}"))
@@ -566,7 +568,7 @@ pub fn sticky_note(service: &NotesService, label: &str) -> Result<OpenedNote, Ap
 /// [`MAX_TITLE_CHARS`] characters is cut to that length, its last one an ellipsis.
 pub fn sticky_title(title: &str, untitled: &str) -> String {
     let clean = |text: &str| -> String {
-        let kept: String = crate::naming::without_invisible(text)
+        let kept: String = hangar_note_core::naming::without_invisible(text)
             .chars()
             .map(|c| if c.is_control() { ' ' } else { c })
             .collect();
@@ -1330,8 +1332,8 @@ mod tests {
     /// of file and OS error number, never the title.
     #[test]
     fn a_failed_note_write_logs_no_title() {
-        let dir = crate::test_support::TempDir::new("windows-log");
-        let store = crate::notes::NotesStore::new(
+        let dir = hangar_note_core::test_support::TempDir::new("windows-log");
+        let store = hangar_note_core::notes::NotesStore::new(
             &dir.path().join("notes"),
             Arc::new(std::sync::atomic::AtomicBool::new(true)),
         );
@@ -1478,12 +1480,12 @@ mod tests {
     #[test]
     fn the_saver_writes_places_after_the_quiet_time_and_on_flush() {
         use std::sync::atomic::AtomicBool;
-        let dir = crate::test_support::TempDir::new("windows-saver");
-        let store = crate::notes::NotesStore::new(
+        let dir = hangar_note_core::test_support::TempDir::new("windows-saver");
+        let store = hangar_note_core::notes::NotesStore::new(
             &dir.path().join("notes"),
             Arc::new(AtomicBool::new(true)),
         );
-        let meta = crate::meta::MetaStore::open(&dir.path().join("meta.json"));
+        let meta = hangar_note_core::meta::MetaStore::open(&dir.path().join("meta.json"));
         let service = Arc::new(NotesService::new(store, meta));
         let k = key(GENERAL_KEY, ID);
         let label = sticky_label(&k);

@@ -315,3 +315,13 @@ pages/decisions/0006-sync-through-hangar-drive.md: Drive's item states map to `I
 and `conflicts`. A `notSynced` note, an unknown state or a path Drive left out is no longer read
 as on its way, so it cannot keep the sign running; a conflict shows the orange sign, a pause the
 quiet one. Found in the acceptance review.
+
+## [2026-11-28] update | Core crate without Tauri
+Everything that does not need Tauri moved from `src-tauri/src/` to its own crate
+`crates/hangar-note-core/` (`hangar_note_core`, a path dependency of the app, no Cargo workspace,
+version fixed at 0.0.0 and never published, so the release script and `src/versionSync.test.ts`
+keep reading only the app's version files). `src-tauri/src/` keeps the Tauri binding:
+`commands.rs`, `windows.rs`, `tray.rs`, `lib.rs` and `main.rs`. Code references updated in
+pages/concepts/hangar-notes-format.md, pages/decisions/0001-foundation.md to
+0006-sync-through-hangar-drive.md and pages/syntheses/local-channel.md; references to Hangar's own
+`src-tauri/src/` and the historical `store.rs` kept as they were.

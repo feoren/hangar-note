@@ -273,6 +273,10 @@ describe("version helpers", () => {
     const lock =
       '[[package]]\nname = "hangar"\nversion = "9.9.9"\n\n[[package]]\r\nname = "hangar-note"\r\nversion = "0.2.0+7"\r\n';
     expect(cargoLockVersion(lock)).toBe("0.2.0+7");
+    // The core crate (`crates/hangar-note-core`) is not the app and keeps its fixed version.
+    const withCore =
+      '[[package]]\nname = "hangar-note-core"\nversion = "0.0.0"\n\n[[package]]\nname = "hangar-note"\nversion = "0.2.0"\n';
+    expect(cargoLockVersion(withCore)).toBe("0.2.0");
   });
 
   it("compares numerically, not as text", () => {

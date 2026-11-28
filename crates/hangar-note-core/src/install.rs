@@ -24,12 +24,14 @@ pub struct Install {
 }
 
 impl Install {
-    pub fn current(exe: PathBuf) -> Self {
+    /// This build's entry; `app_version` is the version of the app that ships (its own crate's
+    /// `CARGO_PKG_VERSION`), never this crate's.
+    pub fn current(exe: PathBuf, app_version: &str) -> Self {
         Self {
             version: INSTALL_VERSION,
             contract: CONTRACT,
             exe,
-            app_version: env!("CARGO_PKG_VERSION").to_owned(),
+            app_version: app_version.to_owned(),
         }
     }
 }
@@ -49,7 +51,7 @@ mod tests {
     fn install_json_has_the_documented_shape() {
         let dir = TempDir::new("install");
         let exe = dir.path().join("hangar-note.exe");
-        write(dir.path(), &Install::current(exe.clone())).unwrap();
+        write(dir.path(), &Install::current(exe.clone(), "0.3.0")).unwrap();
         let json: serde_json::Value =
             serde_json::from_slice(&std::fs::read(dir.path().join(INSTALL_FILE)).unwrap()).unwrap();
         assert_eq!(
@@ -58,7 +60,7 @@ mod tests {
                 "version": 1,
                 "contract": 1,
                 "exe": exe,
-                "appVersion": env!("CARGO_PKG_VERSION"),
+                "appVersion": "0.3.0",
             })
         );
     }

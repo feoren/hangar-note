@@ -11,16 +11,16 @@ use tauri::{AppHandle, Emitter as _, Manager as _, State, WebviewWindow};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_clipboard_manager::ClipboardExt as _;
 
-use crate::access::{Access, AccessGate, RootKind};
-use crate::export::{self, ExportError};
-use crate::meta::NoteColor;
-use crate::notes::{FolderInfo, NoteFolder};
-use crate::replies::{NoteReply, Replies};
-use crate::requests::{HubRequest, Requests};
-use crate::service::{Editor, HitRow, NoteRow, NotesService, OpenedNote, TrashRow};
-use crate::settings::{Settings, SettingsStore};
 use crate::tray::{self, TrayLabels};
 use crate::windows::{self, checked_key, notify_hub, AppError, BoundsSaver, HUB_LABEL};
+use hangar_note_core::access::{Access, AccessGate, RootKind};
+use hangar_note_core::export::{self, ExportError};
+use hangar_note_core::meta::NoteColor;
+use hangar_note_core::notes::{FolderInfo, NoteFolder};
+use hangar_note_core::replies::{NoteReply, Replies};
+use hangar_note_core::requests::{HubRequest, Requests};
+use hangar_note_core::service::{Editor, HitRow, NoteRow, NotesService, OpenedNote, TrashRow};
+use hangar_note_core::settings::{Settings, SettingsStore};
 
 type Service<'a> = State<'a, Arc<NotesService>>;
 
@@ -386,8 +386,8 @@ pub async fn reveal_note(
 ) -> Result<(), AppError> {
     hub_only(&window)?;
     let path = service.store().note_path(&folder, &id)?;
-    crate::desktop::reveal(&path)
-        .map_err(|source| crate::notes::NotesError::Io { path, source })?;
+    hangar_note_core::desktop::reveal(&path)
+        .map_err(|source| hangar_note_core::notes::NotesError::Io { path, source })?;
     Ok(())
 }
 
@@ -399,8 +399,8 @@ pub async fn reveal_notes_folder(
 ) -> Result<(), AppError> {
     hub_only(&window)?;
     let path = service.store().folder_dir(&folder)?;
-    crate::desktop::open_folder(&path)
-        .map_err(|source| crate::notes::NotesError::Io { path, source })?;
+    hangar_note_core::desktop::open_folder(&path)
+        .map_err(|source| hangar_note_core::notes::NotesError::Io { path, source })?;
     Ok(())
 }
 
@@ -593,7 +593,7 @@ pub async fn window_ready(window: WebviewWindow) -> Result<(), AppError> {
 /// `drive-sync-changed` with the same view. Read only; any window may ask.
 #[tauri::command]
 pub async fn drive_sync_status(
-    drive: State<'_, Arc<crate::drive::DriveSync>>,
-) -> Result<crate::drive::DriveSyncView, AppError> {
+    drive: State<'_, Arc<hangar_note_core::drive::DriveSync>>,
+) -> Result<hangar_note_core::drive::DriveSyncView, AppError> {
     Ok(drive.view())
 }

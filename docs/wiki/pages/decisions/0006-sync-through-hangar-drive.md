@@ -54,12 +54,12 @@ notes folder in place, by contract "drive-local 1". Every other sync stays a non
   (`access::RootKind::Hangar`). With the development root (`HANGAR_NOTE_NOTES_ROOT` in a debug
   build) it never starts and the phase stays `absent`: Drive computes and syncs only the canonical
   folder, so a status for another folder would be wrong.
-- **Discovery** (`src-tauri/src/drive/discovery.rs`): `dirs::data_local_dir()/com.feoren.hangar-drive/`.
+- **Discovery** (`crates/hangar-note-core/src/drive/discovery.rs`): `dirs::data_local_dir()/com.feoren.hangar-drive/`.
   `install.json` at most 16 KiB, `version` 1, `contracts["drive-local"]` lists 1; else Drive counts
   as absent. `endpoint.json` at most 4 KiB, `version` 1, a port that is not 0, a token of 64
   lowercase hex digits; else installed but not running. Both are read through
   `fsio::read_capped_wiped` (no link followed); unknown fields are ignored. `exe` is never run.
-- **Exchange** (`src-tauri/src/drive/client.rs`, `src-tauri/src/channel/mod.rs` `exchange`):
+- **Exchange** (`crates/hangar-note-core/src/drive/client.rs`, `crates/hangar-note-core/src/channel/mod.rs` `exchange`):
   Hangar Note's own channel client, generalized rather than copied: a hello with a nonce and no
   token on a keep-alive connection, the proof checked in constant time with the key
   `SHA-256("hangar-drive-local-server" || token)` (`proof::key_with_label`), then exactly one
@@ -76,11 +76,11 @@ notes folder in place, by contract "drive-local 1". Every other sync stays a non
 - **Answers are untrusted:** unknown fields are ignored; an unknown `reason` shows like none; an
   item state other than `synced` is no mark (the states map to `ItemAnswer`, see the interface
   to the windows; an unknown one counts as not syncing); every path of an answer passes the path rule
-  (`src-tauri/src/drive/paths.rs`) and must be one that was asked for, else it is dropped; error
+  (`crates/hangar-note-core/src/drive/paths.rs`) and must be one that was asked for, else it is dropped; error
   codes are kept only in their documented form (lowercase letters and `-`); folder names lose
   control characters and are cut at 255 characters; cursors longer than 64 characters or not
   visible ASCII restart from `null`.
-- **States as types** (`src-tauri/src/drive/state.rs`): the link (`Absent`, `NotRunning`,
+- **States as types** (`crates/hangar-note-core/src/drive/state.rs`): the link (`Absent`, `NotRunning`,
   `Running(status)`) and Drive's account and notes states as enums; one pure function maps them to
   the phase. The account comes first: `notSetUp` is `setup`, `needsAttention` is `attention`.
 
@@ -96,7 +96,7 @@ notes folder in place, by contract "drive-local 1". Every other sync stays a non
   | `unavailable` | `unavailable`, with `reason` |
   | `declined` | `declined` |
 
-- **Worker** (`src-tauri/src/drive/worker.rs`): one thread finds Drive every 10 s while it is
+- **Worker** (`crates/hangar-note-core/src/drive/worker.rs`): one thread finds Drive every 10 s while it is
   absent or not running, reads the status, asks once, and runs the `items/status` rounds; one
   thread holds the `events` long poll. Every file the store writes (`watch::OwnObserver`, set on
   the store) and every scope the watcher reports collect for 1.5 s, at most 5 s after the first,
@@ -132,7 +132,7 @@ notes folder in place, by contract "drive-local 1". Every other sync stays a non
   `lastSyncMs` are left out when they have no value; `synced` is empty unless the phase is `active`.
   `pending`, `paused` and `conflicts` (added 2026-11-28, always sent) count the active notes of
   every scope by Drive's last answer. Each item state of `items/status` (Drive's ADR 0003,
-  section 8) maps to one `ItemAnswer` (`src-tauri/src/drive/state.rs`):
+  section 8) maps to one `ItemAnswer` (`crates/hangar-note-core/src/drive/state.rs`):
 
   | `state` | `ItemAnswer` | Counted as |
   | --- | --- | --- |
@@ -228,10 +228,10 @@ notes folder in place, by contract "drive-local 1". Every other sync stays a non
 ## Evidence
 - Hangar Drive repository, ADR 0003 "Local app contract drive-local 1", read on 2026-11-28
   (sections 1 to 3, 8 to 10, implementation steps for Hangar Note).
-- Code: `src-tauri/src/drive/` (`discovery.rs`, `client.rs`, `paths.rs`, `state.rs`, `worker.rs`,
-  `tests.rs`), `src-tauri/src/channel/mod.rs` (`exchange`, `Peer`, `StreamSlot`,
-  `wait_for_answer`), `src-tauri/src/channel/proof.rs` (`key_with_label`),
-  `src-tauri/src/notes.rs` (`note_files`, `observe_own_writes`), `src-tauri/src/watch.rs`
+- Code: `crates/hangar-note-core/src/drive/` (`discovery.rs`, `client.rs`, `paths.rs`, `state.rs`, `worker.rs`,
+  `tests.rs`), `crates/hangar-note-core/src/channel/mod.rs` (`exchange`, `Peer`, `StreamSlot`,
+  `wait_for_answer`), `crates/hangar-note-core/src/channel/proof.rs` (`key_with_label`),
+  `crates/hangar-note-core/src/notes.rs` (`note_files`, `observe_own_writes`), `crates/hangar-note-core/src/watch.rs`
   (`OwnObserver`), `src-tauri/src/lib.rs` (`start_drive_sync`), `src-tauri/src/commands.rs`
   (`drive_sync_status`), `src-tauri/src/windows.rs` (`DRIVE_SYNC_CHANGED_EVENT`).
 - Drive's folder is computed from `app.path().local_data_dir()`: in tauri 2.12.7

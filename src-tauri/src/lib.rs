@@ -1,122 +1,27 @@
 //! Hangar Note: Hangar's notes area as an app of its own, with sticky notes on the desktop
 //! (ADR 0001, ADR 0002 in `docs/wiki/pages/decisions/`).
 
-pub mod access;
-pub mod bounds;
-pub mod capture;
-pub mod channel;
-pub mod cli;
 pub mod commands;
-pub mod desktop;
-pub mod drive;
-pub mod export;
-pub mod fsio;
-pub mod install;
-pub mod meta;
-pub mod naming;
-pub mod notes;
-pub mod replies;
-pub mod requests;
-pub mod service;
-pub mod settings;
 pub mod tray;
-pub mod watch;
 pub mod windows;
-#[cfg(windows)]
-pub mod winsec;
 
-#[cfg(test)]
-mod test_support;
-
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use hangar_note_core::access::{self, Access, AccessGate, RootKind};
+use hangar_note_core::channel::{self, Actions, Channel};
+use hangar_note_core::cli::{self, CliCommand};
+use hangar_note_core::notes::{NoteFolder, NotesError, NotesStore};
+use hangar_note_core::replies::{QuitMemory, Replies};
+use hangar_note_core::requests::{self, Requests};
+use hangar_note_core::service::{Excerpt, HitRow, NotesService, ServiceError};
+use hangar_note_core::settings::SettingsStore;
+use hangar_note_core::{capture, capture_note, drive, fsio, install, watch};
 use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Emitter as _, Manager as _, RunEvent, Runtime};
 
-use crate::access::{Access, AccessGate, RootKind};
-use crate::channel::{Actions, Channel, ClientError};
-use crate::cli::CliCommand;
-use crate::meta::MetaStore;
-use crate::notes::{NoteFolder, NotesError, NotesStore};
-use crate::replies::{QuitMemory, Replies};
-use crate::requests::Requests;
-use crate::service::{Excerpt, HitRow, NotesService, ServiceError};
-use crate::settings::SettingsStore;
 use crate::windows::BoundsSaver;
-
-/// The identifier of `tauri.conf.json`; Tauri's `app_local_data_dir` is
-/// `dirs::data_local_dir()/<identifier>` (checked in Hangar against tauri 2.12.5).
-pub const IDENTIFIER: &str = "com.feoren.hangar-note";
-/// `meta.json` of a development root sits inside that root, so a test run never mixes its
-/// colors and places into the person's own `meta.json`.
-const DEV_META_FILE: &str = ".hangar-note-meta.json";
-
-/// Hangar Note's local data folder, without Tauri (for the `capture` client).
-pub fn data_dir() -> Option<PathBuf> {
-    dirs::data_local_dir().map(|dir| dir.join(IDENTIFIER))
-}
-
-/// The notes root a start would use, without Tauri: what `setup` resolves, from the same values
-/// (`app.path().local_data_dir()` is `dirs::data_local_dir()`).
-fn start_root() -> Result<access::NotesRoot, access::RootError> {
-    access::resolve_root(
-        std::env::var_os(access::ROOT_ENV),
-        cfg!(debug_assertions),
-        dirs::data_local_dir(),
-    )
-}
-
-/// Whether a start could save a captured text: whenever a notes root resolves, since Hangar's
-/// folder is shared from the start (ADR 0005). Checked before a `capture` becomes the app, so a
-/// text that could not be stored anywhere ends with [`cli::EXIT_READ_ONLY`] instead. Should another
-/// Hangar Note hold the writer lock, the started app keeps the text in a draft to copy.
-pub fn notes_writable_at_start() -> bool {
-    start_root().is_ok()
-}
-
-/// `hangar-note capture`: hands the text to the running app over the local channel (never in
-/// argv, which Windows limits to 32 767 characters). [`ClientError::NotRunning`] and
-/// [`ClientError::NotProven`] mean the app has to start itself with the text. Only a proven
-/// answer with `"ok": true` counts as delivered.
-pub fn send_capture(folder: &Path, text: &str) -> Result<(), ClientError> {
-    let dir = data_dir().ok_or(ClientError::NotRunning)?;
-    let endpoint = channel::read_endpoint(&dir).map_err(|_| ClientError::NotRunning)?;
-    channel::post_confirmed(
-        &endpoint,
-        "/capture",
-        &serde_json::json!({
-            "version": channel::MESSAGE_VERSION,
-            "folder": folder,
-            "text": text,
-        }),
-    )
-    .map(drop)
-}
-
-/// A captured text as a note on disk (security review B1), and the request that shows it: the note
-/// exists before anyone answers `ok`, so no full request queue and no notes area that never loads
-/// can lose it. Without the windows, so the route is tested against a real store.
-pub fn capture_note(
-    service: &NotesService,
-    folder: &Path,
-    text: &str,
-    language: Option<&str>,
-    color: meta::NoteColor,
-    time: capture::LocalTime,
-) -> Result<(String, requests::HubRequest), ServiceError> {
-    let captured = capture::captured_note(folder, text, time, language);
-    let scope = NoteFolder {
-        path: Some(folder.to_path_buf()),
-    };
-    let id = service.capture(&scope, &captured, color)?;
-    let request = requests::HubRequest::OpenNote {
-        folder: scope.path,
-        id: id.clone(),
-    };
-    Ok((id, request))
-}
 
 /// Hangar writes the same notes folder (ADR 0005): a light poll tells the windows about its
 /// changes within about [`watch::POLL_INTERVAL`], without anyone pressing a key. The first pass
@@ -363,17 +268,14 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
                 app.path().local_data_dir().ok(),
             )
             .map_err(|error| tauri::Error::Anyhow(error.into()))?;
-            let meta_path = match root.kind {
-                RootKind::Hangar => data_dir.join(meta::META_FILE),
-                RootKind::Development => root.path.join(DEV_META_FILE),
-            };
-            let gate = AccessGate::open(root.clone());
-            let store = NotesStore::new(&root.path, gate.writable_flag());
-            store.migrate_legacy_layout();
-            let service = Arc::new(NotesService::new(store, MetaStore::open(&meta_path)));
+            let (gate, service) = hangar_note_core::open_notes(&root, &data_dir);
+            let service = Arc::new(service);
 
             if let Ok(exe) = std::env::current_exe() {
-                if let Err(error) = install::write(&data_dir, &install::Install::current(exe)) {
+                if let Err(error) = install::write(
+                    &data_dir,
+                    &install::Install::current(exe, env!("CARGO_PKG_VERSION")),
+                ) {
                     eprintln!("hangar-note: install.json not written: {error}");
                 }
             }
@@ -498,189 +400,4 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
         _ => {}
     });
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    //! Security review B1: a capture over the channel is on disk once the route answers `ok`,
-    //! with a real store under `tests/.tmp/`, and nothing takes the notes area's requests.
-    use super::*;
-    use crate::channel::{route, MESSAGE_VERSION};
-    use crate::requests::HubRequest;
-    use crate::test_support::TempDir;
-
-    /// The app's `capture` without its windows: the note through [`capture_note`], its request
-    /// into a queue nobody takes.
-    struct StoreActions {
-        service: NotesService,
-        requests: Requests,
-    }
-
-    impl StoreActions {
-        fn new(dir: &TempDir, writable: bool) -> Self {
-            let store = NotesStore::new(
-                &dir.path().join("notes"),
-                Arc::new(AtomicBool::new(writable)),
-            );
-            let meta = MetaStore::open(&dir.path().join("meta.json"));
-            Self {
-                service: NotesService::new(store, meta),
-                requests: Requests::default(),
-            }
-        }
-    }
-
-    impl Actions for StoreActions {
-        fn open(
-            &self,
-            _folder: Option<PathBuf>,
-            _shared: bool,
-            _note: Option<String>,
-        ) -> Result<(), ServiceError> {
-            Ok(())
-        }
-        fn quick(&self, _folder: Option<PathBuf>) -> Result<(), ServiceError> {
-            Ok(())
-        }
-        fn capture(&self, folder: PathBuf, text: String) -> Result<String, ServiceError> {
-            let time = capture::LocalTime {
-                month: 11,
-                day: 26,
-                hour: 14,
-                minute: 32,
-            };
-            let (id, request) = capture_note(
-                &self.service,
-                &folder,
-                &text,
-                Some("de"),
-                meta::NoteColor::Mint,
-                time,
-            )?;
-            self.requests.push(request);
-            Ok(id)
-        }
-        fn create(
-            &self,
-            _folder: Option<PathBuf>,
-            _title: String,
-            _text: String,
-        ) -> Result<String, ServiceError> {
-            Ok(String::new())
-        }
-        fn search(&self, _query: &str) -> Result<Vec<HitRow>, ServiceError> {
-            Ok(Vec::new())
-        }
-        fn excerpts(
-            &self,
-            _folder: Option<PathBuf>,
-            _limit: usize,
-        ) -> Result<Vec<Excerpt>, ServiceError> {
-            Ok(Vec::new())
-        }
-        fn flush(&self) -> bool {
-            true
-        }
-    }
-
-    fn folder() -> PathBuf {
-        PathBuf::from(if cfg!(windows) {
-            r"C:\Projects\Demo Projekt"
-        } else {
-            "/projects/Demo Projekt"
-        })
-    }
-
-    fn capture_body(text: &str) -> Vec<u8> {
-        serde_json::json!({ "version": MESSAGE_VERSION, "folder": folder(), "text": text })
-            .to_string()
-            .into_bytes()
-    }
-
-    /// The `.md` files of the scope's folder with their text.
-    fn notes_on_disk(dir: &TempDir) -> Vec<String> {
-        let key = notes::folder_key(&NoteFolder::at(folder())).unwrap();
-        let scope = dir.path().join("notes").join(key);
-        let Ok(entries) = std::fs::read_dir(scope) else {
-            return Vec::new();
-        };
-        entries
-            .flatten()
-            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "md"))
-            .map(|entry| std::fs::read_to_string(entry.path()).unwrap())
-            .collect()
-    }
-
-    #[test]
-    fn a_capture_is_on_disk_when_the_route_answers_ok() {
-        let dir = TempDir::new("lib-capture");
-        let actions = StoreActions::new(&dir, true);
-        let (status, answer) = route(&actions, "/capture", &capture_body("marker-capture-2f6"));
-        assert_eq!(status, channel::http::Status::Ok, "{answer}");
-        let answer: serde_json::Value = serde_json::from_str(&answer).unwrap();
-        assert_eq!(answer["ok"], true);
-        let id = answer["id"].as_str().unwrap().to_owned();
-        // Nobody took the requests: the note is on disk anyway.
-        let on_disk = notes_on_disk(&dir);
-        assert_eq!(on_disk.len(), 1);
-        assert_eq!(
-            on_disk[0],
-            "_Aus Demo Projekt, 26. Nov., 14:32_\n\n```\nmarker-capture-2f6\n```\n"
-        );
-        let scope = NoteFolder::at(folder());
-        let note = actions.service.open_note(&scope, &id).unwrap();
-        assert_eq!(note.title, "Aus Demo Projekt, 26. Nov., 14:32");
-        assert!(note.auto_titled);
-        assert_eq!(note.color, meta::NoteColor::Mint);
-        // The notes area is asked to open it, without the text.
-        assert_eq!(
-            actions.requests.take(),
-            [HubRequest::OpenNote {
-                folder: Some(folder()),
-                id
-            }]
-        );
-    }
-
-    #[test]
-    fn thirty_three_captures_are_thirty_three_notes() {
-        let dir = TempDir::new("lib-capture-many");
-        let actions = StoreActions::new(&dir, true);
-        for n in 0..33 {
-            let (status, answer) =
-                route(&actions, "/capture", &capture_body(&format!("marker-{n}")));
-            assert_eq!(status, channel::http::Status::Ok, "{answer}");
-        }
-        let on_disk = notes_on_disk(&dir);
-        assert_eq!(on_disk.len(), 33);
-        for n in 0..33 {
-            let marker = format!("\nmarker-{n}\n");
-            assert!(on_disk.iter().any(|text| text.contains(&marker)), "{n}");
-        }
-        // Requests without content may go; the notes stay.
-        assert_eq!(actions.requests.take().len(), 32);
-    }
-
-    #[test]
-    fn a_read_only_capture_is_refused_and_writes_nothing() {
-        let dir = TempDir::new("lib-capture-read-only");
-        let actions = StoreActions::new(&dir, false);
-        let (status, answer) = route(&actions, "/capture", &capture_body("marker-ro-8b1"));
-        assert_eq!(status, channel::http::Status::Conflict);
-        let answer: serde_json::Value = serde_json::from_str(&answer).unwrap();
-        assert_eq!(answer["error"], "read-only");
-        assert!(actions.requests.take().is_empty());
-        let mut files = Vec::new();
-        let mut stack = vec![dir.path().to_path_buf()];
-        while let Some(next) = stack.pop() {
-            for entry in std::fs::read_dir(&next).unwrap().flatten() {
-                if entry.path().is_dir() {
-                    stack.push(entry.path());
-                } else {
-                    files.push(entry.path());
-                }
-            }
-        }
-        assert!(files.is_empty(), "{files:?}");
-    }
 }

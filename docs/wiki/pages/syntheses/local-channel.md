@@ -10,9 +10,9 @@ updated: 2026-11-28
 # Local channel and command line
 
 Decision: [[0002-hangar-notes-takeover]] ("Detection and start", "Local channel"). Code:
-`src-tauri/src/channel/` (`mod.rs` routes, server and client; `proof.rs` the server proof;
-`slots.rs` connection slots; `http.rs` the HTTP subset), `src-tauri/src/winsec.rs` (Windows DACL
-and `SO_EXCLUSIVEADDRUSE`), `src-tauri/src/cli.rs`, `src-tauri/src/install.rs`. Contract version 1.
+`crates/hangar-note-core/src/channel/` (`mod.rs` routes, server and client; `proof.rs` the server proof;
+`slots.rs` connection slots; `http.rs` the HTTP subset), `crates/hangar-note-core/src/winsec.rs` (Windows DACL
+and `SO_EXCLUSIVEADDRUSE`), `crates/hangar-note-core/src/cli.rs`, `crates/hangar-note-core/src/install.rs`. Contract version 1.
 
 ## Files in Hangar Note's local data folder (`com.feoren.hangar-note`)
 - `install.json` `{ version: 1, contract: 1, exe, appVersion }`, written atomically on every start
@@ -108,7 +108,7 @@ tauri 2.12.7 and tauri-plugin-single-instance 2.5.5 for Windows and Linux.
 
 ## Storage codes
 The same five codes reach the window (`src/api.ts` `storageError`, one sentence each in
-`src/i18n.ts` under `storage.*`) and the channel. Mapped in `src-tauri/src/fsio.rs`
+`src/i18n.ts` under `storage.*`) and the channel. Mapped in `crates/hangar-note-core/src/fsio.rs`
 (`StorageCode::of`), the OS error number first, then the portable `io::ErrorKind`:
 
 | Code | Windows | Unix | Kind |
@@ -145,7 +145,7 @@ The same five codes reach the window (`src/api.ts` `storageError`, one sentence 
    (`channel::post_confirmed`, security review L1).
 
 Known answer (computed with Python's `hashlib` and `hmac`, pinned in
-`src-tauri/src/channel/proof.rs`): token `0123456789abcdef` × 4, nonce `fedcba9876543210` × 4,
+`crates/hangar-note-core/src/channel/proof.rs`): token `0123456789abcdef` × 4, nonce `fedcba9876543210` × 4,
 key `501e571e…4eabe0c`; path `/v1/hello`, status 200 and body `{"version":1}` give
 `7c4469d30cb086970cbf2786c2d5f0803277d036a002776156c76cb97d3a3b8e`; path `/capture`, status 409
 and body `{"version":1,"error":"read-only"}` give
@@ -171,7 +171,7 @@ the proof key and the endpoint file's bytes are held in `Zeroizing` and never sh
 ### `capture` (complete security review, finding B1)
 - The backend writes the note before it answers: `NotesService::capture` with the capture block
   that `appendCapture` (`src/noteText.ts`) used to build in the window, ported to
-  `src-tauri/src/capture.rs` with the same test cases. Heading
+  `crates/hangar-note-core/src/capture.rs` with the same test cases. Heading
   `_<notes.capturedFrom>_` ("From {source}, {time}" and its eleven translations), `{source}` the
   last part of `folder`, `{time}` as `captureStamp` (`Intl.DateTimeFormat` with `day: numeric,
   month: short, hour: 2-digit, minute: 2-digit`, the strings of Node 26.13.1 / ICU 78.3 pinned in
@@ -187,7 +187,7 @@ the proof key and the endpoint file's bytes are held in `Zeroizing` and never sh
   `{ kind: "capture", folder, text }` remains only for a capture that started the app itself and
   whose note could not be written there (still read only, a storage failure): the notes area then
   holds the text in a draft to copy, as before.
-- Tests (`src-tauri/src/lib.rs`, real `NotesStore` under `tests/.tmp/`): after `ok` the `.md` with
+- Tests (`crates/hangar-note-core/src/lib.rs`, real `NotesStore` under `tests/.tmp/`): after `ok` the `.md` with
   the marker text is on disk without anyone taking the requests; 33 captures are 33 notes; read
   only answers 409 and leaves the folder empty.
 
@@ -200,7 +200,7 @@ so no growing buffer leaves a copy behind. Test: after `read_head` the buffer no
 marker token.
 
 ## Verified
-- Tests in `src-tauri/src/channel/` (2026-11-26, Windows 11): RFC 4231 vectors and the known
+- Tests in `crates/hangar-note-core/src/channel/` (2026-11-26, Windows 11): RFC 4231 vectors and the known
   answer above; the server's checks (wrong or missing token, foreign host, browser origin, 415,
   missing or malformed nonce, body limit, `GET`); hello without token, proof on errors; a squatter
   listener with a wrong proof sees only the hello, neither text nor token; 16 silent connections

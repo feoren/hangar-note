@@ -7,14 +7,19 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
-/// `<repo>/tests/.tmp`, the one place test files go.
-pub fn tmp_root() -> PathBuf {
+/// The repository: this crate lies in `<repo>/crates/hangar-note-core`.
+fn repo_root() -> PathBuf {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     manifest
-        .parent()
+        .ancestors()
+        .nth(2)
         .unwrap_or(manifest)
-        .join("tests")
-        .join(".tmp")
+        .to_path_buf()
+}
+
+/// `<repo>/tests/.tmp`, the one place test files go.
+pub fn tmp_root() -> PathBuf {
+    repo_root().join("tests").join(".tmp")
 }
 
 /// A fresh, empty folder under [`tmp_root`], removed again on drop. Process id and counter keep
@@ -70,11 +75,18 @@ mod tests {
     /// file does not match its own pattern.
     const FORBIDDEN: [&str; 2] = [concat!("env::", "temp_dir"), concat!("tempfile", "::")];
 
+    /// Both crates' sources: this one and the app's in `src-tauri`.
     #[test]
     fn nothing_writes_to_the_system_temp_folder() {
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let sources = [
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            repo_root().join("src-tauri").join("src"),
+        ];
         let mut hits = Vec::new();
-        for entry in fs::read_dir(&src).unwrap().flatten() {
+        for entry in sources
+            .iter()
+            .flat_map(|src| fs::read_dir(src).unwrap().flatten())
+        {
             let text = fs::read_to_string(entry.path()).unwrap_or_default();
             for line in text.lines() {
                 if !line.trim_start().starts_with("//")
