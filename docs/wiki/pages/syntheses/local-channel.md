@@ -273,7 +273,8 @@ running as the app, so Hangar must not wait for it to end.
 
 ## Hangar's side (phase 2)
 Hangar's proposal of 2026-11-29 for its own server in contract 1, confirmed by Hangar Note with
-the changes marked "changed"; Hangar builds it after this text. Not built on either side yet.
+the changes marked "changed". Hangar built its side on 2026-11-29 (Hangar's ADR 0035, not yet
+released); Hangar Note's client is not built yet.
 Hangar Note is the client here; every rule of "HTTP" and "Server proof" applies with the roles
 swapped, except where this section says otherwise.
 
@@ -289,6 +290,14 @@ swapped, except where this section says otherwise.
 `hangar-app-channel-server` in place of `hangar-channel-server`, so an answer of one app's server
 can never pass as the other's, even with equal tokens. The hello's body is exactly
 `{"version":1}`. Known answers are pinned in both repositories before either side ships.
+Known answers (sent by Hangar, computed again independently with Python's `hashlib` and `hmac`,
+pinned in `crates/hangar-note-core/src/channel/proof.rs` as `APP_KEY_LABEL`): token
+`0123456789abcdef` × 4, nonce `fedcba9876543210` × 4, key
+`e799e91182a183d8c1542de9dc05244a596fb002ba6b11d7c83cba31a2a78cae`; path `/v1/hello`, status 200,
+body `{"version":1}` give `9ded56bfba2eda171cd71bc8e8c7fedb2f2bb40ab0431bed85a194352f5aa8b7`;
+path `/send`, status 404, body `{"version":1,"error":"unknown-session"}` give
+`1d72b98f7276083622c2f17febba0774536987b84ce24969a3d026a64016b53a`. Hangar Note's key
+(`501e571e…`) proves neither.
 
 **HTTP:** the same checks, order, codes, body limits (64 KiB for every route here) and slots;
 `team/...` answers `unknown-route` (404) with `teamToken` and `unauthorized` (401) with `token`.
@@ -324,6 +333,23 @@ can never pass as the other's, even with equal tokens. The hello's body is exact
   "waiting in Hangar". `reset: true` means: drop the cursor, read `sessions` again.
 - Hangar Note polls `events` only while the notes area is shown or a send of its own waits, and
   after a failed poll waits at least 5 s before the next.
+
+**As Hangar built it** (Hangar's message of 2026-11-29, agreed by Hangar Note; stricter than or
+filling gaps in the text above):
+- `id` (in `sessions` and in the answer of `send`) and `session` (in the body of `send`) are JSON
+  numbers (non-negative integers; Hangar Note refuses one above 2^53 - 1 as `invalid`).
+- `send` to a session of `kind: shell` answers `invalid` (400): a shell takes no text, as with
+  messages between partners. Shells still appear in `sessions`; Hangar Note never offers one as a
+  target.
+- Refusals with `queue-full` count towards the rate of 10 sends a minute; other refusals do not.
+- `events`: at most 4 polls at once, a fifth gets `busy` (503); the cursor reads
+  `<instance>-<n>`, but Hangar Note treats it as opaque and sends it back unchanged; the log holds
+  256 events, beyond that the answer is `reset: true`.
+- An unknown field in a request body is `bad-request` (400), as on Hangar Note's own routes, so a
+  new optional field needs a check of Hangar's version first.
+- On macOS and Linux `sessions` filters `folder` by the shape of the path only; network and
+  removable drives can appear, which Hangar Note's own check of the folder catches.
+- A debug build of Hangar serves the channel only with `HANGAR_DEBUG_CHANNEL=1`.
 
 ## Verified
 - Tests in `crates/hangar-note-core/src/channel/` (2026-11-26, Windows 11): RFC 4231 vectors and the known
