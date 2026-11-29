@@ -25,9 +25,6 @@ The whole check suite must pass before a pull request is merged:
 cargo fmt --manifest-path crates/hangar-note-core/Cargo.toml --check
 cargo clippy --manifest-path crates/hangar-note-core/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path crates/hangar-note-core/Cargo.toml
-cargo fmt --manifest-path crates/hangar-note-win/Cargo.toml --check
-cargo clippy --manifest-path crates/hangar-note-win/Cargo.toml --all-targets -- -D warnings
-cargo test --manifest-path crates/hangar-note-win/Cargo.toml
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml
