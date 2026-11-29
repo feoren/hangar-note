@@ -65,7 +65,8 @@ mod tests {
         let meta = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Allowed);
         let categories =
             CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Allowed);
-        NotesService::new(store, meta, categories)
+        let (marks, templates) = crate::test_support::own_stores(dir.path());
+        NotesService::new(store, meta, categories, marks, templates)
     }
 
     /// What the app does for one request, with the window side left out.

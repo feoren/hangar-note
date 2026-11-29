@@ -8,7 +8,9 @@ import {
   filterByColors,
   folderName,
   isUntitled,
+  mergedDraft,
   nextAutoTitle,
+  pinnedFirst,
   noteKey,
   sameFolder,
   sameNote,
@@ -138,5 +140,28 @@ describe("color filter", () => {
     expect(counts.get("mint")).toBe(2);
     expect(counts.get("sky")).toBe(1);
     expect(counts.get("rose")).toBeUndefined();
+  });
+});
+
+describe("a draft for a note that was there already", () => {
+  it("keeps the note's text and puts what was typed below it (ADR 0015)", () => {
+    expect(mergedDraft("Bestehend\n", "Neu", "")).toBe("Bestehend\n\nNeu");
+    expect(mergedDraft("", "Neu", "")).toBe("Neu");
+    // Nothing typed beyond the template's start, or nothing at all: the note as it is.
+    expect(mergedDraft("Bestehend", "# Plan\n", "# Plan\n")).toBe("Bestehend");
+    expect(mergedDraft("Bestehend", "  ", "")).toBe("Bestehend");
+  });
+});
+
+describe("pinned notes", () => {
+  it("come first, each group in the order of the last change (ADR 0015)", () => {
+    const rows = [
+      { title: "a", updatedAt: 4, pinned: false },
+      { title: "b", updatedAt: 3, pinned: true },
+      { title: "c", updatedAt: 2, pinned: false },
+      { title: "d", updatedAt: 1, pinned: true },
+    ];
+    expect(pinnedFirst(byLastChange(rows)).map((n) => n.title)).toEqual(["b", "d", "a", "c"]);
+    expect(pinnedFirst([])).toEqual([]);
   });
 });

@@ -27,6 +27,7 @@ use hangar_note_core::settings::SettingsStore;
 pub const TRAY_ID: &str = "main";
 const HUB_ITEM: &str = "hub";
 const NEW_ITEM: &str = "new";
+const TODAY_ITEM: &str = "today";
 const SHOW_ALL_ITEM: &str = "show-all";
 const QUIT_ITEM: &str = "quit";
 const UPDATE_ITEM: &str = "update";
@@ -40,6 +41,8 @@ const MAX_LABEL_CHARS: usize = 64;
 pub struct TrayLabels {
     pub all_notes: String,
     pub new_note: String,
+    /// "Note for today" (ADR 0015): the notes area opens the note of the day.
+    pub today: String,
     pub show_all: String,
     pub quit: String,
     pub tooltip: String,
@@ -54,6 +57,7 @@ impl Default for TrayLabels {
         Self {
             all_notes: "All notes".into(),
             new_note: "New note".into(),
+            today: "Note for today".into(),
             show_all: "Show all notes".into(),
             quit: "Quit".into(),
             tooltip: "Hangar Note".into(),
@@ -84,6 +88,7 @@ impl TrayLabels {
         Self {
             all_notes: clean(&self.all_notes, fallback.all_notes),
             new_note: clean(&self.new_note, fallback.new_note),
+            today: clean(&self.today, fallback.today),
             show_all: clean(&self.show_all, fallback.show_all),
             quit: clean(&self.quit, fallback.quit),
             tooltip: clean(&self.tooltip, fallback.tooltip),
@@ -188,6 +193,7 @@ fn offered_update<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
 fn menu<R: Runtime>(app: &AppHandle<R>, labels: &TrayLabels) -> tauri::Result<Menu<R>> {
     let hub = MenuItem::with_id(app, HUB_ITEM, &labels.all_notes, true, None::<&str>)?;
     let new = MenuItem::with_id(app, NEW_ITEM, &labels.new_note, true, None::<&str>)?;
+    let today = MenuItem::with_id(app, TODAY_ITEM, &labels.today, true, None::<&str>)?;
     let show_all = MenuItem::with_id(app, SHOW_ALL_ITEM, &labels.show_all, true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, QUIT_ITEM, &labels.quit, true, None::<&str>)?;
@@ -208,13 +214,14 @@ fn menu<R: Runtime>(app: &AppHandle<R>, labels: &TrayLabels) -> tauri::Result<Me
                     &update_separator,
                     &hub,
                     &new,
+                    &today,
                     &show_all,
                     &separator,
                     &quit,
                 ],
             )
         }
-        None => Menu::with_items(app, &[&hub, &new, &show_all, &separator, &quit]),
+        None => Menu::with_items(app, &[&hub, &new, &today, &show_all, &separator, &quit]),
     }
 }
 
@@ -236,6 +243,10 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, item: &str) {
     let result = match item {
         HUB_ITEM => windows::open_hub(app),
         NEW_ITEM => windows::new_sticky(app),
+        TODAY_ITEM => {
+            windows::open_today(app);
+            Ok(())
+        }
         SHOW_ALL_ITEM => {
             windows::show_all_stickies(app);
             Ok(())
@@ -323,6 +334,7 @@ mod tests {
         let labels = TrayLabels {
             all_notes: "Alle Notizen".into(),
             new_note: "Neue Notiz\r\n".into(),
+            today: "Notiz für heute".into(),
             show_all: "x".repeat(200),
             quit: " ".into(),
             tooltip: String::new(),
@@ -398,10 +410,11 @@ mod tests {
     fn labels_arrive_as_in_the_contract() {
         let labels: TrayLabels = serde_json::from_value(serde_json::json!({
             "allNotes": "a", "newNote": "b", "showAll": "c", "quit": "d", "tooltip": "e",
-            "untitled": "f", "installUpdate": "g {version}"
+            "untitled": "f", "installUpdate": "g {version}", "today": "h"
         }))
         .unwrap();
         assert_eq!(labels.show_all, "c");
+        assert_eq!(labels.today, "h");
         assert!(
             serde_json::from_value::<TrayLabels>(serde_json::json!({ "allNotes": "x" })).is_err()
         );

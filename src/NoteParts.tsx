@@ -17,12 +17,15 @@ import { CursorFooter } from "./CursorFooter";
 import { useNoteSynced } from "./driveSync";
 import { relativeTime } from "./format";
 import {
+  CalendarIcon,
+  ChevronDownIcon,
   CloseIcon,
   CloudCheckIcon,
   DesktopIcon,
   EyeIcon,
   LockIcon,
   PaletteIcon,
+  PinIcon,
   PlusIcon,
   SearchIcon,
   TrashIcon,
@@ -161,8 +164,10 @@ export function emptyAreaText(m: NotesModel): string {
 
 /**
  * The top of the notes, inside the list itself (no bar across the window): the search, the small
- * "Read only" chip while the notes cannot be written, and "New note" as a "+". The area's name is
- * the page's heading for screen readers; on screen the sidebar marks it.
+ * "Read only" chip while the notes cannot be written, "Today" as a calendar (ADR 0015), and "New
+ * note" as a "+" with a small arrow beside it for a template; the "+" itself stays one click
+ * without a question. The area's name is the page's heading for screen readers; on screen the
+ * sidebar marks it.
  */
 export function ListTop({
   m,
@@ -187,15 +192,43 @@ export function ListTop({
       {!emptyMode && (
         <button
           type="button"
-          className="primary-button list-new"
-          data-focus-id="new"
-          aria-label={t("notes.new")}
-          title={`${t("notes.new")} (${m.quickKeys})`}
-          disabled={!m.canCreate}
-          onClick={m.newNote}
+          className="icon-button list-today"
+          data-focus-id="today"
+          aria-label={t("tray.today")}
+          title={t("today.hint", { date: m.todayLabel })}
+          onClick={m.openToday}
         >
-          <PlusIcon size={16} />
+          <CalendarIcon size={16} />
         </button>
+      )}
+      {!emptyMode && (
+        <span className="list-new-group">
+          <button
+            type="button"
+            className="primary-button list-new"
+            data-focus-id="new"
+            aria-label={t("notes.new")}
+            title={`${t("notes.new")} (${m.quickKeys})`}
+            disabled={!m.canCreate}
+            onClick={m.newNote}
+          >
+            <PlusIcon size={16} />
+          </button>
+          <button
+            type="button"
+            className="primary-button list-new-more"
+            aria-label={t("templates.newFrom")}
+            title={t("templates.newFrom")}
+            aria-haspopup="menu"
+            aria-expanded={m.menuOpen("newFrom")}
+            disabled={!m.canCreate}
+            onClick={(event) => {
+              m.toggleMenu("newFrom", event);
+            }}
+          >
+            <ChevronDownIcon size={12} />
+          </button>
+        </span>
       )}
       {end !== undefined && <span className="list-top-end">{end}</span>}
     </div>
@@ -277,6 +310,12 @@ export function RowMeta({
   const time = row.updatedAt === null ? "" : relativeTime(row.updatedAt, m.now, m.language);
   return (
     <>
+      {row.pinned && (
+        <span className="note-row-mark note-row-pin" title={t("pin.pinned")}>
+          <PinIcon size={14} />
+          <span className="sr-only">{t("pin.pinned")}</span>
+        </span>
+      )}
       {row.onDesktop && (
         <span className="note-row-mark" title={t("notes.onDesktop")}>
           <DesktopIcon size={14} />
@@ -343,7 +382,8 @@ function SyncedMark({ m, row }: { m: NotesModel; row: Row }) {
 
 /**
  * One row of the list. Only the current row is a Tab stop (roving tab index); arrows move it.
- * `tools`: color, on the desktop and delete on hover and keyboard focus (hangar's narrow layout);
+ * `tools`: color, pin (ADR 0015), on the desktop and delete on hover and keyboard focus (hangar's
+ * narrow layout);
  * the dense list of hangar's two columns leaves them to the context menu and the keys.
  */
 export function NoteRowItem({
@@ -422,6 +462,21 @@ export function NoteRowItem({
           >
             <PaletteIcon />
           </button>
+          {writable && (
+            <button
+              type="button"
+              className={row.pinned ? "icon-button toggle on" : "icon-button toggle"}
+              tabIndex={tabStop}
+              aria-pressed={row.pinned}
+              aria-label={t("pin.pin")}
+              title={t(row.pinned ? "pin.unpin" : "pin.pin")}
+              onClick={() => {
+                m.setRowPinned(row, !row.pinned);
+              }}
+            >
+              <PinIcon />
+            </button>
+          )}
           <button
             type="button"
             className="icon-button"

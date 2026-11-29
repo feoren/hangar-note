@@ -213,6 +213,12 @@
           "markdownDescription": "Enables the create_note command without any pre-configured scope."
         },
         {
+          "description": "Enables the create_today_note command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-create-today-note",
+          "markdownDescription": "Enables the create_today_note command without any pre-configured scope."
+        },
+        {
           "description": "Enables the delete_category command without any pre-configured scope.",
           "type": "string",
           "const": "allow-delete-category",
@@ -223,6 +229,12 @@
           "type": "string",
           "const": "allow-delete-note",
           "markdownDescription": "Enables the delete_note command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the delete_template command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-template",
+          "markdownDescription": "Enables the delete_template command without any pre-configured scope."
         },
         {
           "description": "Enables the drive_sync_status command without any pre-configured scope.",
@@ -241,6 +253,12 @@
           "type": "string",
           "const": "allow-family-apps",
           "markdownDescription": "Enables the family_apps command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the find_today_note command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-find-today-note",
+          "markdownDescription": "Enables the find_today_note command without any pre-configured scope."
         },
         {
           "description": "Enables the from_desktop command without any pre-configured scope.",
@@ -295,6 +313,12 @@
           "type": "string",
           "const": "allow-list-notes",
           "markdownDescription": "Enables the list_notes command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_templates command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-templates",
+          "markdownDescription": "Enables the list_templates command without any pre-configured scope."
         },
         {
           "description": "Enables the list_trash command without any pre-configured scope.",
@@ -357,6 +381,12 @@
           "markdownDescription": "Enables the rename_note command without any pre-configured scope."
         },
         {
+          "description": "Enables the rename_template command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-rename-template",
+          "markdownDescription": "Enables the rename_template command without any pre-configured scope."
+        },
+        {
           "description": "Enables the restore_category command without any pre-configured scope.",
           "type": "string",
           "const": "allow-restore-category",
@@ -369,6 +399,12 @@
           "markdownDescription": "Enables the restore_note command without any pre-configured scope."
         },
         {
+          "description": "Enables the restore_template command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-restore-template",
+          "markdownDescription": "Enables the restore_template command without any pre-configured scope."
+        },
+        {
           "description": "Enables the reveal_note command without any pre-configured scope.",
           "type": "string",
           "const": "allow-reveal-note",
@@ -379,6 +415,12 @@
           "type": "string",
           "const": "allow-reveal-notes-folder",
           "markdownDescription": "Enables the reveal_notes_folder command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the save_template command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-template",
+          "markdownDescription": "Enables the save_template command without any pre-configured scope."
         },
         {
           "description": "Enables the search_notes command without any pre-configured scope.",
@@ -433,6 +475,12 @@
           "type": "string",
           "const": "allow-set-note-on-top",
           "markdownDescription": "Enables the set_note_on_top command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_note_pinned command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-note-pinned",
+          "markdownDescription": "Enables the set_note_pinned command without any pre-configured scope."
         },
         {
           "description": "Enables the set_settings command without any pre-configured scope.",
@@ -543,6 +591,12 @@
           "markdownDescription": "Denies the create_note command without any pre-configured scope."
         },
         {
+          "description": "Denies the create_today_note command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-create-today-note",
+          "markdownDescription": "Denies the create_today_note command without any pre-configured scope."
+        },
+        {
           "description": "Denies the delete_category command without any pre-configured scope.",
           "type": "string",
           "const": "deny-delete-category",
@@ -553,6 +607,12 @@
           "type": "string",
           "const": "deny-delete-note",
           "markdownDescription": "Denies the delete_note command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the delete_template command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-template",
+          "markdownDescription": "Denies the delete_template command without any pre-configured scope."
         },
         {
           "description": "Denies the drive_sync_status command without any pre-configured scope.",
@@ -571,6 +631,12 @@
           "type": "string",
           "const": "deny-family-apps",
           "markdownDescription": "Denies the family_apps command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the find_today_note command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-find-today-note",
+          "markdownDescription": "Denies the find_today_note command without any pre-configured scope."
         },
         {
           "description": "Denies the from_desktop command without any pre-configured scope.",
@@ -625,6 +691,12 @@
           "type": "string",
           "const": "deny-list-notes",
           "markdownDescription": "Denies the list_notes command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_templates command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-templates",
+          "markdownDescription": "Denies the list_templates command without any pre-configured scope."
         },
         {
           "description": "Denies the list_trash command without any pre-configured scope.",
@@ -687,6 +759,12 @@
           "markdownDescription": "Denies the rename_note command without any pre-configured scope."
         },
         {
+          "description": "Denies the rename_template command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-rename-template",
+          "markdownDescription": "Denies the rename_template command without any pre-configured scope."
+        },
+        {
           "description": "Denies the restore_category command without any pre-configured scope.",
           "type": "string",
           "const": "deny-restore-category",
@@ -699,6 +777,12 @@
           "markdownDescription": "Denies the restore_note command without any pre-configured scope."
         },
         {
+          "description": "Denies the restore_template command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-restore-template",
+          "markdownDescription": "Denies the restore_template command without any pre-configured scope."
+        },
+        {
           "description": "Denies the reveal_note command without any pre-configured scope.",
           "type": "string",
           "const": "deny-reveal-note",
@@ -709,6 +793,12 @@
           "type": "string",
           "const": "deny-reveal-notes-folder",
           "markdownDescription": "Denies the reveal_notes_folder command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_template command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-template",
+          "markdownDescription": "Denies the save_template command without any pre-configured scope."
         },
         {
           "description": "Denies the search_notes command without any pre-configured scope.",
@@ -763,6 +853,12 @@
           "type": "string",
           "const": "deny-set-note-on-top",
           "markdownDescription": "Denies the set_note_on_top command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_note_pinned command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-note-pinned",
+          "markdownDescription": "Denies the set_note_pinned command without any pre-configured scope."
         },
         {
           "description": "Denies the set_settings command without any pre-configured scope.",

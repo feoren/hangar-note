@@ -23,6 +23,7 @@ describe("settings", () => {
     expect(trayLabels(createTranslator("de"))).toEqual({
       allNotes: "Alle Notizen",
       newNote: "Neue Notiz",
+      today: "Notiz für heute",
       showAll: "Alle Notizen anzeigen",
       quit: "Beenden",
       tooltip: "Hangar Note",

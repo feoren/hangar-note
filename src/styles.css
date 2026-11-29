@@ -1619,6 +1619,39 @@ kbd {
   padding: 0;
 }
 
+/* "+" and its small arrow for a template (ADR 0015): one button to the eye, split by a thin line,
+   so the "+" keeps its one click and the arrow reads as "more ways to start". */
+.list-new-group {
+  display: inline-flex;
+  flex: none;
+}
+
+.list-new-group .list-new {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.list-new-more {
+  width: 20px;
+  min-height: 34px;
+  padding: 0;
+  border-inline-start-color: color-mix(in srgb, var(--on-primary) 35%, var(--primary));
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+/* "Today" (ADR 0015): a quiet calendar beside the "+", as tall as it. */
+.list-today {
+  flex: none;
+  width: 34px;
+  min-height: 34px;
+}
+
+/* A pinned note's pushpin, in the row's own muted tone like the desktop mark. */
+.note-row-pin svg {
+  transform: rotate(30deg);
+}
+
 .list-top-end {
   display: flex;
   flex: none;
@@ -4391,4 +4424,43 @@ kbd {
   min-height: 0;
   padding-block: 0;
   border-bottom: 1px solid var(--border);
+}
+
+/* ---- Templates in the settings (ADR 0015): the own templates as the color names' fields ---- */
+
+.template-list {
+  display: grid;
+  gap: 8px;
+  max-width: 420px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.template-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.template-row input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.template-row input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.templates-deleted {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
 }

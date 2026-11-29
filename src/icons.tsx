@@ -170,6 +170,33 @@ export function ChevronDownIcon(props: IconProps) {
   );
 }
 
+/** A pushpin: a note pinned to the top of the list (ADR 0015). */
+export function PinIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M6 2.5h4M7 2.5v3.5L4.5 8.5h7L9 6V2.5M8 8.5v5" />
+    </Svg>
+  );
+}
+
+/** A calendar sheet: the note of the day (ADR 0015). */
+export function CalendarIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M2.5 4h11v9.5h-11zM2.5 7h11M5.5 2.5v3M10.5 2.5v3" />
+    </Svg>
+  );
+}
+
+/** A small template sheet with lines: a new note from a template (ADR 0015). */
+export function TemplateIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M3.5 2.5h9v11h-9zM5.75 5.5h4.5M5.75 8h4.5M5.75 10.5h2.5" />
+    </Svg>
+  );
+}
+
 export function TrashIcon(props: IconProps) {
   return (
     <Svg {...props}>

@@ -88,6 +88,9 @@ pub enum CliCommand {
     /// "New note" shortcut, the jump list and the global shortcut start. The notes area stays as
     /// it is.
     New,
+    /// The note of today in the notes area (ADR 0015): found again, or a new one that exists
+    /// once the person writes in it.
+    Today,
     /// Text on stdin; without `folder` it lands in General. `source`, checked by
     /// [`crate::capture::validate_source`], names its origin in the heading instead of the folder.
     Capture {
@@ -98,7 +101,7 @@ pub enum CliCommand {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CliError {
-    #[error("Unknown command {0:?}; expected open, quick, capture or new")]
+    #[error("Unknown command {0:?}; expected open, quick, capture, new or today")]
     UnknownCommand(String),
     #[error("Unknown option {0:?}")]
     UnknownOption(String),
@@ -134,7 +137,7 @@ impl CliError {
         };
         match self {
             Self::UnknownCommand(arg) => format!(
-                "Unknown command {}; expected open, quick, capture or new",
+                "Unknown command {}; expected open, quick, capture, new or today",
                 shortened(arg)
             ),
             Self::UnknownOption(arg) => format!("Unknown option {}", shortened(arg)),
@@ -161,7 +164,7 @@ pub fn parse(args: &[OsString]) -> Result<CliCommand, CliError> {
         "open" => &["--folder", "--shared", "--note"],
         "quick" => &["--folder"],
         "capture" => &["--folder", "--source"],
-        "new" => &[],
+        "new" | "today" => &[],
         other => return Err(CliError::UnknownCommand(other.to_owned())),
     };
     let mut options = Options::default();
@@ -218,6 +221,7 @@ pub fn parse(args: &[OsString]) -> Result<CliCommand, CliError> {
             folder: options.folder,
         },
         "new" => CliCommand::New,
+        "today" => CliCommand::Today,
         _ => CliCommand::Capture {
             folder: options.folder,
             source: options.source,
@@ -458,7 +462,21 @@ mod tests {
         assert_eq!(parse_forwarded(&argv), Ok(CliCommand::New));
         assert!(CliError::UnknownCommand("x".into())
             .to_string()
-            .ends_with("expected open, quick, capture or new"));
+            .ends_with("expected open, quick, capture, new or today"));
+    }
+
+    /// ADR 0015: `today` takes no option either.
+    #[test]
+    fn today_takes_no_options() {
+        assert_eq!(parse(&args(&["today"])), Ok(CliCommand::Today));
+        for option in ["--folder", "--note", "--source", "--shared"] {
+            assert_eq!(
+                parse(&args(&["today", option, abs()])),
+                Err(CliError::UnknownOption(option.into()))
+            );
+        }
+        let argv = vec!["hangar-note".to_owned(), "today".to_owned()];
+        assert_eq!(parse_forwarded(&argv), Ok(CliCommand::Today));
     }
 
     #[test]

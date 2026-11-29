@@ -35,6 +35,8 @@ export interface NoteRow {
   onDesktop: boolean;
   /** The IDs of its categories in their order (ADR 0011); left out by an older backend. */
   categories?: string[];
+  /** Pinned to the top of the list (ADR 0015); left out by an older backend. */
+  pinned?: boolean;
   /** The start of the content (at most 16 KiB). */
   preview: string;
 }
@@ -50,6 +52,7 @@ export interface SearchHit {
   onDesktop: boolean;
   /** As in `NoteRow`. */
   categories?: string[];
+  pinned?: boolean;
 }
 
 /** A note with everything an editor needs (`OpenedNote` in service.rs). */
@@ -87,6 +90,32 @@ export interface Category {
   color: NoteColor;
 }
 
+/** One of the person's own templates (`Template` in templates.rs, ADR 0015). */
+export interface Template {
+  id: string;
+  name: string;
+  text: string;
+}
+
+/** Which template a delete took away and from where; the backend keeps it for "Undo". */
+export interface DeletedTemplate {
+  id: string;
+  position: number;
+}
+
+/** What making the note of a day answered (`TodayCreated` in service.rs). */
+export interface TodayCreated {
+  note: OpenedNote;
+  /** It was there already: its text is the file's, never to be written over. */
+  existed: boolean;
+}
+
+/** The note of a day as the backend found it in General (`TodayNote` in service.rs). */
+export interface TodayNote {
+  id: string;
+  onDesktop: boolean;
+}
+
 /** What deleting a category took away; handed back as it is to undo it. */
 export interface DeletedCategory {
   category: Category;
@@ -114,6 +143,7 @@ export type HubRequest =
   | { kind: "showProject" }
   | { kind: "openNote"; folder: string | null; id: string }
   | { kind: "quick" }
+  | { kind: "today" }
   | { kind: "capture"; folder: string | null; source: string | null; text: string }
   | { kind: "sharedUnavailable" };
 
@@ -139,7 +169,15 @@ export interface Settings {
   colorNames: Partial<Record<NoteColor, string>>;
   /** The look of every window (ADR 0004); the backend reads an unknown one as `hangar`. */
   look: Look;
+  /**
+   * What a new note of the day starts with (ADR 0015); left out by an older backend, which
+   * starts it blank.
+   */
+  todayTemplate?: TodayTemplate;
 }
+
+/** The start of a new note of the day: nothing, or the built-in day plan. */
+export type TodayTemplate = "blank" | "day-plan";
 
 export interface SettingsView extends Settings {
   /** Whether the app starts with the system (the OS state). */
@@ -173,6 +211,8 @@ export interface SettingsView extends Settings {
 export interface TrayLabels {
   allNotes: string;
   newNote: string;
+  /** "Note for today" (ADR 0015). */
+  today: string;
   showAll: string;
   quit: string;
   tooltip: string;
@@ -422,6 +462,9 @@ export const COMMAND_ERRORS = [
   "invalid",
   "category-exists",
   "category-limit",
+  "template-exists",
+  "template-limit",
+  "template-too-large",
   "not-installed",
   "start-failed",
   "page-failed",
@@ -597,6 +640,24 @@ export const setNoteCategory = (
   category: string,
   member: boolean,
 ) => invoke<string[]>("set_note_category", { folder, id, category, member });
+/** Pins a note to the top of the list or lets it go; answers whether it is pinned. */
+export const setNotePinned = (folder: NoteFolder, id: string, pinned: boolean) =>
+  invoke<boolean>("set_note_pinned", { folder, id, pinned });
+/** The note of `day` (`YYYY-MM-DD`, local) in General, `null` while there is none. */
+export const findTodayNote = (day: string, title: string) =>
+  invoke<TodayNote | null>("find_today_note", { day, title });
+/** The note of `day`, made unless it exists already; `existed` says which. */
+export const createTodayNote = (day: string, title: string) =>
+  invoke<TodayCreated>("create_today_note", { day, title });
+export const listTemplates = () => invoke<Template[]>("list_templates");
+/** A note's saved text as a new template named after its title. */
+export const saveTemplate = (folder: NoteFolder, id: string) =>
+  invoke<Template>("save_template", { folder, id });
+export const renameTemplate = (id: string, name: string) =>
+  invoke<Template>("rename_template", { id, name });
+export const deleteTemplate = (id: string) => invoke<DeletedTemplate>("delete_template", { id });
+/** "Undo" of a delete in this run, by the template's ID. */
+export const restoreTemplate = (id: string) => invoke<Template>("restore_template", { id });
 export const windowReady = () => invoke<null>("window_ready");
 /** An editor's answer to a delete or flush request: whether everything typed is on disk. */
 export const noteFlushed = (saved: boolean) => invoke<null>("note_flushed", { saved });

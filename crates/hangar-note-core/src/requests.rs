@@ -30,6 +30,8 @@ pub enum HubRequest {
     OpenNote { folder: Option<PathBuf>, id: String },
     /// Start a quick note in "This project".
     Quick,
+    /// Open the note of today (ADR 0015), or start it.
+    Today,
     /// A captured text that could not become a note in the backend (a capture that started the
     /// app while the notes stayed read only): the notes area holds it in a draft to copy. A
     /// capture over the local channel is on disk first and arrives as [`HubRequest::OpenNote`].
@@ -50,6 +52,7 @@ impl std::fmt::Display for HubRequest {
             Self::ShowProject => "show project",
             Self::OpenNote { .. } => "open note",
             Self::Quick => "quick note",
+            Self::Today => "note of today",
             Self::Capture { .. } => "capture",
             Self::SharedUnavailable => "shared unavailable",
         };
@@ -72,9 +75,10 @@ pub fn hub_at_start(command: &CliCommand) -> HubAtStart {
     match command {
         CliCommand::Start => HubAtStart::WithoutStickies,
         CliCommand::New => HubAtStart::Never,
-        CliCommand::Open { .. } | CliCommand::Quick { .. } | CliCommand::Capture { .. } => {
-            HubAtStart::Always
-        }
+        CliCommand::Open { .. }
+        | CliCommand::Quick { .. }
+        | CliCommand::Capture { .. }
+        | CliCommand::Today => HubAtStart::Always,
     }
 }
 
@@ -102,6 +106,7 @@ pub fn plan(command: CliCommand, text: Option<String>) -> (Option<PathBuf>, Vec<
             (folder, requests)
         }
         CliCommand::Quick { folder } => (folder, vec![HubRequest::Quick]),
+        CliCommand::Today => (None, vec![HubRequest::Today]),
         CliCommand::Capture { folder, source } => {
             let requests = match text {
                 Some(text) => vec![HubRequest::Capture {
@@ -247,6 +252,20 @@ mod tests {
         assert_eq!(
             plan(capture(None, None), None),
             (None, vec![HubRequest::ShowProject])
+        );
+    }
+
+    /// ADR 0015: `today` opens the notes area with its one request.
+    #[test]
+    fn today_asks_the_notes_area() {
+        assert_eq!(
+            plan(CliCommand::Today, None),
+            (None, vec![HubRequest::Today])
+        );
+        assert_eq!(hub_at_start(&CliCommand::Today), HubAtStart::Always);
+        assert_eq!(
+            serde_json::to_value(HubRequest::Today).unwrap(),
+            serde_json::json!({ "kind": "today" })
         );
     }
 

@@ -46,6 +46,7 @@ export function trayLabels(t: Translate): TrayLabels {
   return {
     allNotes: t("tray.allNotes"),
     newNote: t("tray.newNote"),
+    today: t("tray.today"),
     showAll: t("tray.showAll"),
     quit: t("tray.quit"),
     tooltip: t("app.name"),
@@ -66,6 +67,8 @@ export function settingsWith(view: Settings, look: Look, change: Partial<Setting
     newNoteColor: view.newNoteColor,
     colorNames: view.colorNames,
     look,
+    // Left out while the backend sent none, so an older one is not handed a field it lacks.
+    ...(view.todayTemplate === undefined ? {} : { todayTemplate: view.todayTemplate }),
     ...change,
   };
 }

@@ -8,6 +8,7 @@
 import type {
   Category,
   DeletedCategory,
+  DeletedTemplate,
   DriveSyncView,
   FolderInfo,
   NoteRow,
@@ -16,6 +17,7 @@ import type {
   SettingsView,
   ShortcutView,
   Status,
+  Template,
 } from "../../src/api";
 import { isNoteColor, type NoteColor } from "../../src/colors";
 import { LANGUAGES } from "../../src/i18n";
@@ -342,6 +344,27 @@ function setMember(id: string, category: string, member: boolean): string[] {
   return MEMBERS[id];
 }
 
+// ---- Pins, the note of the day and templates (ADR 0015) ----------------------------------------
+
+/** The gift ideas stay on top of Private, however old their last change is. */
+const PINNED = new Set<string>(["a6b5c4d3e2f1"]);
+
+/** Two templates of the person's own, for the menu beside "+" and the settings. */
+const TEMPLATES: Template[] = [
+  {
+    id: "7e3a1c2b-0000-4000-8000-000000000001",
+    name: "Weekly review",
+    text: "# Weekly review\n\n## Done\n\n- \n\n## Next week\n\n- [ ] \n",
+  },
+  {
+    id: "7e3a1c2b-0000-4000-8000-000000000002",
+    name: "Bug report",
+    text: "# Bug\n\nSteps:\n\n1. \n\nExpected: \nActual: \n",
+  },
+];
+/** What `delete_template` took away, kept here as the backend keeps it for "Undo". */
+const deletedTemplates: { template: Template; position: number }[] = [];
+
 let nextCategory = CATEGORIES.length + 1;
 /** What `delete_category` took away, so `restore_category` can bring the same object back. */
 const takenAway: DeletedCategory[] = [];
@@ -372,6 +395,7 @@ function row(path: string | null, note: MockNote, order: number): NoteRow {
     color: note.color,
     onDesktop: note.onDesktop === true,
     categories: categoriesOf(note.id),
+    pinned: PINNED.has(note.id),
     preview: note.text,
   };
 }
@@ -495,6 +519,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
       newNoteColor: settings.newNoteColor,
       colorNames: settings.colorNames,
       look: settings.look,
+      todayTemplate: settings.todayTemplate ?? "blank",
     };
     return saved;
   },
@@ -574,6 +599,55 @@ const handlers: Record<string, (args: Args) => unknown> = {
       ? setMember(args.id, args.category, args.member === true)
       : [],
   set_note_color: (args) => args.color,
+  set_note_pinned: (args) => {
+    if (typeof args.id !== "string") throw new Error("invalid-id");
+    if (args.pinned === true) PINNED.add(args.id);
+    else PINNED.delete(args.id);
+    return args.pinned === true;
+  },
+  // No note of the day yet: "Today" starts its draft, titled with the shot's date.
+  find_today_note: () => null,
+  create_today_note: (args) => ({
+    existed: false,
+    note: opened(null, {
+      id: "d0d1d2d3d4d5",
+      title: typeof args.title === "string" ? args.title : "Today",
+      color: settings.newNoteColor,
+      updatedAt: SHOT_TIME,
+      text: "",
+    }),
+  }),
+  list_templates: () => TEMPLATES,
+  save_template: () => {
+    const template: Template = {
+      id: `7e3a1c2b-0000-4000-8000-${String(TEMPLATES.length + 1).padStart(12, "0")}`,
+      name: "Saved note",
+      text: "",
+    };
+    TEMPLATES.push(template);
+    return template;
+  },
+  rename_template: (args) => {
+    const template = TEMPLATES.find((each) => each.id === args.id);
+    if (!template) throw new Error("not-found");
+    if (typeof args.name === "string") template.name = args.name;
+    return template;
+  },
+  delete_template: (args) => {
+    const position = TEMPLATES.findIndex((each) => each.id === args.id);
+    const [template] = position < 0 ? [] : TEMPLATES.splice(position, 1);
+    if (!template) throw new Error("not-found");
+    deletedTemplates.push({ template, position });
+    const deleted: DeletedTemplate = { id: template.id, position };
+    return deleted;
+  },
+  restore_template: (args) => {
+    const index = deletedTemplates.findIndex((each) => each.template.id === args.id);
+    const [kept] = index < 0 ? [] : deletedTemplates.splice(index, 1);
+    if (!kept) throw new Error("not-found");
+    TEMPLATES.splice(kept.position, 0, kept.template);
+    return kept.template;
+  },
   // Writes that no scene makes: they answer as the backend would and change nothing.
   rename_note: () => null,
   delete_note: () => null,

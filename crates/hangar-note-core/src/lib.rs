@@ -11,6 +11,7 @@ pub mod categories;
 pub mod channel;
 pub mod cli;
 pub mod desktop;
+pub mod docfile;
 pub mod drive;
 pub mod export;
 pub mod family;
@@ -18,6 +19,7 @@ pub mod fsio;
 pub mod hotkey;
 pub mod i18n;
 pub mod install;
+pub mod marks;
 pub mod meta;
 pub mod naming;
 pub mod notes;
@@ -26,6 +28,7 @@ pub mod requests;
 pub mod service;
 pub mod settings;
 pub mod sync_root;
+pub mod templates;
 pub mod ui;
 pub mod update;
 pub mod watch;
@@ -52,6 +55,9 @@ pub const IDENTIFIER: &str = "com.feoren.hangar-note";
 const DEV_META_FILE: &str = ".hangar-note-meta.json";
 /// `categories.json` of a development root, inside that root for the same reason (ADR 0011).
 const DEV_CATEGORIES_FILE: &str = ".hangar-note-categories.json";
+/// `marks.json` and `templates.json` of a development root, for the same reason (ADR 0015).
+const DEV_MARKS_FILE: &str = ".hangar-note-marks.json";
+const DEV_TEMPLATES_FILE: &str = ".hangar-note-templates.json";
 
 /// Hangar Note's local data folder, without Tauri (for the `capture` client): the one the app's
 /// setup resolves, so a debug client with [`access::DATA_ENV`] talks to the isolated app only.
@@ -96,14 +102,18 @@ pub fn notes_writable_at_start() -> bool {
 /// ([`MetaWrites::for_access`]): while read only, places and desktop flags keep being written, and
 /// such a file is set aside only on the first change.
 pub fn open_notes(root: &NotesRoot, data_dir: &Path) -> (AccessGate, NotesService) {
-    let (meta_path, categories_path) = match root.kind {
+    let (meta_path, categories_path, marks_path, templates_path) = match root.kind {
         RootKind::Hangar => (
             data_dir.join(meta::META_FILE),
             data_dir.join(categories::CATEGORIES_FILE),
+            data_dir.join(marks::MARKS_FILE),
+            data_dir.join(templates::TEMPLATES_FILE),
         ),
         RootKind::Development => (
             root.path.join(DEV_META_FILE),
             root.path.join(DEV_CATEGORIES_FILE),
+            root.path.join(DEV_MARKS_FILE),
+            root.path.join(DEV_TEMPLATES_FILE),
         ),
     };
     let gate = AccessGate::open(root.clone());
@@ -116,6 +126,8 @@ pub fn open_notes(root: &NotesRoot, data_dir: &Path) -> (AccessGate, NotesServic
             store,
             MetaStore::open(&meta_path, writes),
             CategoryStore::open(&categories_path, writes),
+            marks::MarkStore::open(&marks_path, writes),
+            templates::TemplateStore::open(&templates_path, writes),
         ),
     )
 }
@@ -209,7 +221,10 @@ mod tests {
             let categories =
                 CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Allowed);
             Self {
-                service: NotesService::new(store, meta, categories),
+                service: {
+                    let (marks, templates) = crate::test_support::own_stores(dir.path());
+                    NotesService::new(store, meta, categories, marks, templates)
+                },
                 requests: Requests::default(),
             }
         }

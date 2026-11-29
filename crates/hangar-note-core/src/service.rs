@@ -11,6 +11,9 @@
 //! - A note's categories come from `categories.json` (ADR 0011): kept through the trash, carried
 //!   over to a new ID on restore, cleaned up once their note is gone. They change only while the
 //!   notes can be written.
+//! - Pins and the note of the day come from `marks.json`, the person's templates from
+//!   `templates.json` (ADR 0015): Hangar Note's own files, changed by the same rules as the
+//!   categories.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -20,11 +23,19 @@ use serde::{Serialize, Serializer};
 
 use crate::categories::{Category, CategoryError, CategoryStore, DeletedCategory};
 use crate::fsio::lock;
+use crate::marks::{valid_day, MarkError, MarkStore};
 use crate::meta::{MetaError, MetaStore, NoteColor, NoteLook};
 use crate::notes::{
-    check_id, excerpt, folder_key, FolderInfo, NoteFolder, NotesError, NotesStore, SearchHit,
-    MAX_NOTE_BYTES,
+    check_id, excerpt, folder_key, validate_title, FolderInfo, NoteFolder, NotesError, NotesStore,
+    SearchHit, GENERAL_KEY, MAX_NOTE_BYTES,
 };
+use crate::templates::{
+    name_from_title, DeletedTemplate, DeletedTemplateRef, TemplateError, TemplateStore,
+    TemplateView, MAX_TEMPLATE_BYTES,
+};
+
+/// Deleted templates kept for "Undo" in memory; older ones can no longer be undone.
+const MAX_DELETED_TEMPLATES: usize = 20;
 
 /// Bytes of each note the list carries for its excerpt and checklist progress.
 pub const PREVIEW_BYTES: usize = 16 * 1024;
@@ -44,6 +55,10 @@ pub enum ServiceError {
     Meta(#[from] MetaError),
     #[error(transparent)]
     Categories(#[from] CategoryError),
+    #[error(transparent)]
+    Marks(#[from] MarkError),
+    #[error(transparent)]
+    Templates(#[from] TemplateError),
     /// The note sits on the desktop: its sticky note is its only editor.
     #[error("The note sits on the desktop; its sticky note is its editor")]
     OnDesktop,
@@ -59,6 +74,8 @@ impl ServiceError {
             Self::Notes(error) => error.code(),
             Self::Meta(error) => error.code(),
             Self::Categories(error) => error.code(),
+            Self::Marks(error) => error.code(),
+            Self::Templates(error) => error.code(),
             Self::OnDesktop => ON_DESKTOP_CODE,
             Self::NotOpen => NOT_OPEN_CODE,
         }
@@ -94,6 +111,8 @@ pub struct NoteRow {
     pub on_desktop: bool,
     /// The IDs of its categories, in their order (ADR 0011).
     pub categories: Vec<String>,
+    /// Pinned to the top of the list (ADR 0015).
+    pub pinned: bool,
     /// The first [`PREVIEW_BYTES`] of the content.
     pub preview: String,
 }
@@ -107,6 +126,25 @@ pub struct HitRow {
     pub color: NoteColor,
     pub on_desktop: bool,
     pub categories: Vec<String>,
+    pub pinned: bool,
+}
+
+/// What `create_today` answers (ADR 0015): the note of the day, and whether it was there already
+/// (made meanwhile elsewhere, or found by its title), so the notes area never writes its draft
+/// over it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TodayCreated {
+    pub note: OpenedNote,
+    pub existed: bool,
+}
+
+/// The note of a day as the notes area finds it (ADR 0015), in General.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TodayNote {
+    pub id: String,
+    pub on_desktop: bool,
 }
 
 /// A note with everything an editor needs.
@@ -173,11 +211,19 @@ pub struct NotesService {
     store: NotesStore,
     meta: MetaStore,
     categories: CategoryStore,
+    marks: MarkStore,
+    templates: TemplateStore,
     auto_titled: Mutex<HashSet<NoteKey>>,
     /// New notes nothing was ever written into (ADR 0012): deleted, they go without the trash.
     /// Never wider than [`Self::auto_titled`]; in memory, and found again by [`Self::readopt_blank`]
     /// after a restart.
     blank: Mutex<HashSet<NoteKey>>,
+    /// Notes of the day made in this run (ADR 0015): one still empty when the app quits goes, as
+    /// an empty new note does (ADR 0012, R1). Not auto titled: their title stays the date.
+    new_today: Mutex<HashSet<NoteKey>>,
+    /// Deleted templates with their unknown fields, for "Undo" (security review N1): a window
+    /// names one by its ID and never hands a template back.
+    deleted_templates: Mutex<Vec<DeletedTemplate>>,
     /// "One editor per note" made atomic (security review B2): writing a note's text and checking
     /// or changing whether it is on the desktop happen under this one lock, so no write of the
     /// notes area lands after its note went onto the desktop, and none of a sticky note after it
@@ -191,13 +237,23 @@ pub struct NotesService {
 }
 
 impl NotesService {
-    pub fn new(store: NotesStore, meta: MetaStore, categories: CategoryStore) -> Self {
+    pub fn new(
+        store: NotesStore,
+        meta: MetaStore,
+        categories: CategoryStore,
+        marks: MarkStore,
+        templates: TemplateStore,
+    ) -> Self {
         Self {
             store,
             meta,
             categories,
+            marks,
+            templates,
             auto_titled: Mutex::default(),
             blank: Mutex::default(),
+            new_today: Mutex::default(),
+            deleted_templates: Mutex::default(),
             editors: Mutex::default(),
             #[cfg(test)]
             after_hub_check: None,
@@ -214,6 +270,10 @@ impl NotesService {
 
     pub fn categories(&self) -> &CategoryStore {
         &self.categories
+    }
+
+    pub fn marks(&self) -> &MarkStore {
+        &self.marks
     }
 
     /// Scope key and normalized ID of a note.
@@ -245,13 +305,14 @@ impl NotesService {
     pub fn list_notes(&self, folder: &NoteFolder) -> Result<Vec<NoteRow>, ServiceError> {
         let scope = folder_key(folder)?;
         let listed = self.store.list_with_previews(folder, PREVIEW_BYTES)?;
-        self.prune_categories(folder, &scope, &listed);
+        self.prune_own_data(folder, &scope, &listed);
         Ok(listed
             .into_iter()
             .map(|(info, preview)| {
                 let look = self.meta.get(&scope, &info.id);
                 NoteRow {
                     categories: self.categories.of(&scope, &info.id),
+                    pinned: self.marks.with(|marks| marks.is_pinned(&scope, &info.id)),
                     folder_key: scope.clone(),
                     path: folder.path.clone(),
                     id: info.id,
@@ -266,29 +327,46 @@ impl NotesService {
             .collect())
     }
 
-    /// Drops the memberships of notes the scope no longer has, in its list or its trash (ADR 0011).
-    /// Only while the notes can be written and both indexes are usable; looked at closer only when
-    /// a membership names a note the list does not show. A failure is logged, never the list's.
-    fn prune_categories(
+    /// Drops the memberships (ADR 0011) and marks (ADR 0015) of notes the scope no longer has, in
+    /// its list or its trash. Only while the notes can be written and both indexes are usable;
+    /// looked at closer only when an entry names a note the list does not show. A failure is
+    /// logged, never the list's.
+    fn prune_own_data(
         &self,
         folder: &NoteFolder,
         scope: &str,
         listed: &[(crate::notes::NoteInfo, String)],
     ) {
+        if !self.store.writable() {
+            return;
+        }
         let shown: HashSet<&str> = listed.iter().map(|(info, _)| info.id.as_str()).collect();
-        if !self.store.writable() || !self.categories.has_others(scope, &shown) {
+        let categories = self.categories.has_others(scope, &shown);
+        let marks = self.marks.with(|marks| marks.has_others(scope, &shown));
+        if !categories && !marks {
             return;
         }
         let kept = match self.store.indexed_ids(folder) {
             Ok(Some(kept)) => kept,
             Ok(None) => return,
             Err(error) => {
-                eprintln!("hangar-note: categories not cleaned up: {error}");
+                eprintln!("hangar-note: own data not cleaned up: {error}");
                 return;
             }
         };
-        if let Err(error) = self.categories.prune(scope, &kept) {
-            eprintln!("hangar-note: categories not cleaned up: {error}");
+        if categories {
+            if let Err(error) = self.categories.prune(scope, &kept) {
+                eprintln!("hangar-note: categories not cleaned up: {error}");
+            }
+        }
+        if marks {
+            let pruned = self.marks.change(|data| {
+                data.prune(scope, &kept);
+                Ok::<_, MarkError>(())
+            });
+            if let Err(error) = pruned {
+                eprintln!("hangar-note: marks not cleaned up: {error}");
+            }
         }
     }
 
@@ -368,6 +446,9 @@ impl NotesService {
                 let look = self.meta.get(&hit.folder_key, &hit.id);
                 HitRow {
                     categories: self.categories.of(&hit.folder_key, &hit.id),
+                    pinned: self
+                        .marks
+                        .with(|marks| marks.is_pinned(&hit.folder_key, &hit.id)),
                     hit,
                     color: look.color,
                     on_desktop: look.open,
@@ -536,6 +617,7 @@ impl NotesService {
         if by_person {
             lock(&self.auto_titled).remove(&key);
             lock(&self.blank).remove(&key);
+            lock(&self.new_today).remove(&key);
         }
         Ok(())
     }
@@ -557,6 +639,7 @@ impl NotesService {
         }
         lock(&self.blank).remove(key);
         lock(&self.auto_titled).remove(key);
+        lock(&self.new_today).remove(key);
         if self.meta.get(&key.scope, &key.id).open {
             self.meta
                 .update(&key.scope, &key.id, |look| look.open = false)?;
@@ -601,10 +684,14 @@ impl NotesService {
     }
 
     /// On quit, once every editor saved (ADR 0012, R1): notes with a provisional title and no text
-    /// go, as closing them empty would, so a one-click note left empty does not stay for good.
-    /// Returns how many went; a note that cannot be deleted is logged and kept.
+    /// go, as closing them empty would, so a one-click note left empty does not stay for good; so
+    /// does a note of the day made in this run and left empty (ADR 0015). Returns how many went;
+    /// a note that cannot be deleted is logged and kept.
     pub fn remove_empty_new_notes(&self) -> usize {
-        let keys: Vec<NoteKey> = lock(&self.auto_titled).iter().cloned().collect();
+        let mut keys: Vec<NoteKey> = lock(&self.auto_titled).iter().cloned().collect();
+        keys.extend(lock(&self.new_today).iter().cloned());
+        keys.sort_by(|a, b| (&a.scope, &a.id).cmp(&(&b.scope, &b.id)));
+        keys.dedup();
         let mut removed = 0;
         for key in keys {
             let Some(folder) = self.store.folder_for_key(&key.scope) else {
@@ -655,6 +742,12 @@ impl NotesService {
         if restored != key.id && !self.categories.of(&key.scope, &key.id).is_empty() {
             self.categories.carry_over(&key.scope, &key.id, &restored)?;
         }
+        if restored != key.id {
+            self.marks.change(|marks| {
+                marks.carry_over(&key.scope, &key.id, &restored);
+                Ok::<_, MarkError>(())
+            })?;
+        }
         Ok(restored)
     }
 
@@ -670,6 +763,176 @@ impl NotesService {
         Ok(self
             .meta
             .update(&key.scope, &key.id, |look| look.color = color)?)
+    }
+
+    // ---- Pins, the note of the day and templates (ADR 0015) -------------------------------------
+
+    /// Pins a note to the top of the list or lets it go; answers whether it is pinned now. Only a
+    /// note that exists is pinned, and only while the notes can be written.
+    pub fn set_pinned(
+        &self,
+        folder: &NoteFolder,
+        id: &str,
+        pinned: bool,
+    ) -> Result<bool, ServiceError> {
+        self.check_writable()?;
+        let key = Self::key(folder, id)?;
+        if pinned {
+            self.store.title(folder, &key.id)?;
+        }
+        Ok(self
+            .marks
+            .change(|marks| marks.set_pinned(&key.scope, &key.id, pinned))?)
+    }
+
+    /// The note of `day` (the window's local day, `YYYY-MM-DD`) in General, if there is one:
+    /// first the note recorded for that day, found by its ID however it was renamed; without one
+    /// (a lost record, a note another PC made and Hangar Drive brought) the newest note titled
+    /// exactly `title`, which is then recorded. A note in the trash is none.
+    pub fn find_today(&self, day: &str, title: &str) -> Result<Option<TodayNote>, ServiceError> {
+        if !valid_day(day) {
+            return Err(MarkError::InvalidDay.into());
+        }
+        let title = validate_title(title)?;
+        let general = NoteFolder::general();
+        let listed = self.store.list_notes(&general)?;
+        let marks = self.marks.refresh();
+        let recorded = marks
+            .today(day)
+            .filter(|id| listed.iter().any(|note| note.id == *id))
+            .map(str::to_owned);
+        let found = match recorded {
+            Some(id) => Some(id),
+            None => {
+                let by_title = listed
+                    .iter()
+                    .filter(|note| note.title == title)
+                    .max_by_key(|note| note.updated_at)
+                    .map(|note| note.id.clone());
+                if let Some(id) = by_title.as_deref() {
+                    self.record_today(day, id);
+                }
+                by_title
+            }
+        };
+        Ok(found.map(|id| TodayNote {
+            on_desktop: self.meta.get(GENERAL_KEY, &id).open,
+            id,
+        }))
+    }
+
+    /// The record of the day's note helps to find it, it is not the note: a failed write is
+    /// logged, and nothing is written while the notes are read only.
+    fn record_today(&self, day: &str, id: &str) {
+        if !self.store.writable() {
+            return;
+        }
+        if let Err(error) = self.marks.change(|marks| marks.set_today(day, id)) {
+            eprintln!("hangar-note: note of the day not recorded: {error}");
+        }
+    }
+
+    /// The note of `day` titled `title` in General, made now unless it exists already
+    /// ([`Self::find_today`]), in `color`, and recorded as that day's. The notes area calls this
+    /// once the person wrote the first character, so a note of the day left empty never exists.
+    /// `existed` says the note was there already: its text is the file's, never to be replaced.
+    pub fn create_today(
+        &self,
+        day: &str,
+        title: &str,
+        color: NoteColor,
+    ) -> Result<TodayCreated, ServiceError> {
+        self.check_writable()?;
+        let general = NoteFolder::general();
+        if let Some(found) = self.find_today(day, title)? {
+            return Ok(TodayCreated {
+                note: self.open_note(&general, &found.id)?,
+                existed: true,
+            });
+        }
+        let id = self.store.create_note(&general, title)?;
+        let key = Self::key(&general, &id)?;
+        self.meta
+            .update(GENERAL_KEY, &id, |look| look.color = color)?;
+        self.record_today(day, &id);
+        lock(&self.new_today).insert(key);
+        Ok(TodayCreated {
+            note: self.open_note(&general, &id)?,
+            existed: false,
+        })
+    }
+
+    /// The person's templates as the file holds them now, as a window sees them.
+    pub fn list_templates(&self) -> Vec<TemplateView> {
+        self.templates
+            .refresh()
+            .list()
+            .iter()
+            .map(TemplateView::from)
+            .collect()
+    }
+
+    /// A note's saved text as a new template named after its title (with the next free number
+    /// when that name is taken). Changes only while the notes can be written, as categories do.
+    pub fn save_template(
+        &self,
+        folder: &NoteFolder,
+        id: &str,
+    ) -> Result<TemplateView, ServiceError> {
+        self.check_writable()?;
+        let key = Self::key(folder, id)?;
+        let title = self.store.title(folder, &key.id)?;
+        let text = self.store.read_note(folder, &key.id)?;
+        if text.len() > MAX_TEMPLATE_BYTES {
+            return Err(TemplateError::TooLarge.into());
+        }
+        let template_id = uuid::Uuid::new_v4().to_string();
+        let name = name_from_title(&title);
+        let made = self
+            .templates
+            .change(|data| data.create(&template_id, &name, &text))?;
+        Ok(TemplateView::from(&made))
+    }
+
+    pub fn rename_template(&self, id: &str, name: &str) -> Result<TemplateView, ServiceError> {
+        self.check_writable()?;
+        let renamed = self.templates.change(|data| data.rename(id, name))?;
+        Ok(TemplateView::from(&renamed))
+    }
+
+    /// Deletes a template and keeps it in memory for "Undo"; answers its normalized ID and its
+    /// place in the order, which is all a window learns of it.
+    pub fn delete_template(&self, id: &str) -> Result<DeletedTemplateRef, ServiceError> {
+        self.check_writable()?;
+        let deleted = self.templates.change(|data| data.delete(id))?;
+        let answer = DeletedTemplateRef {
+            id: deleted.template.id().to_owned(),
+            position: deleted.position,
+        };
+        let mut kept = lock(&self.deleted_templates);
+        kept.retain(|other| other.template.id() != deleted.template.id());
+        kept.push(deleted);
+        if kept.len() > MAX_DELETED_TEMPLATES {
+            kept.remove(0);
+        }
+        Ok(answer)
+    }
+
+    /// "Undo" of a delete in this run: the template the backend kept, back at its place with its
+    /// unknown fields. The ID is checked and normalized first (`invalid-id`); one the backend does
+    /// not keep is `not-found`.
+    pub fn restore_template(&self, id: &str) -> Result<TemplateView, ServiceError> {
+        self.check_writable()?;
+        let id = check_id(id).map_err(|_| TemplateError::InvalidId)?;
+        let id = id.as_str();
+        let deleted = lock(&self.deleted_templates)
+            .iter()
+            .find(|other| other.template.id() == id)
+            .cloned()
+            .ok_or(TemplateError::Unknown)?;
+        let restored = self.templates.change(|data| data.restore(&deleted))?;
+        lock(&self.deleted_templates).retain(|other| other.template.id() != id);
+        Ok(TemplateView::from(&restored))
     }
 
     /// The notes of a scope with a plain start of their content, newest first, at most `limit`.
@@ -707,7 +970,219 @@ mod tests {
         let meta = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Allowed);
         let categories =
             CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Allowed);
-        NotesService::new(store, meta, categories)
+        let (marks, templates) = crate::test_support::own_stores(dir.path());
+        NotesService::new(store, meta, categories, marks, templates)
+    }
+
+    /// ADR 0015: a pinned note says so in its row, keeps the pin through a rename, the trash and
+    /// a new ID, and loses it once it is gone for good; a note that does not exist is not pinned.
+    #[test]
+    fn pins_live_beside_the_notes_and_follow_them() {
+        let dir = TempDir::new("service-pins");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let a = service
+            .create_with_text(&folder, "A", "a", NoteColor::Lemon)
+            .unwrap();
+        let b = service
+            .create_with_text(&folder, "B", "b", NoteColor::Lemon)
+            .unwrap();
+        assert!(service.set_pinned(&folder, &a, true).unwrap());
+        let pinned = |service: &NotesService| -> Vec<String> {
+            service
+                .list_notes(&NoteFolder::general())
+                .unwrap()
+                .into_iter()
+                .filter(|row| row.pinned)
+                .map(|row| row.id)
+                .collect()
+        };
+        assert_eq!(pinned(&service), std::slice::from_ref(&a));
+        service.rename(&folder, &a, "A renamed", true).unwrap();
+        assert_eq!(pinned(&service), std::slice::from_ref(&a));
+        let unknown = "1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5";
+        assert!(service.set_pinned(&folder, unknown, true).is_err());
+        service.delete(&folder, &a).unwrap();
+        assert!(service.marks().with(|m| m.is_pinned(GENERAL_KEY, &a)));
+        let back = service.restore(&folder, &a).unwrap();
+        assert_eq!(pinned(&service), [back]);
+        // Gone from the list and the trash (its index emptied by hand): the next list drops it.
+        service.set_pinned(&folder, &b, true).unwrap();
+        service.delete(&folder, &b).unwrap();
+        let trash_index = dir.path().join("notes/general/.trash/trash.json");
+        let emptied = serde_json::json!({ "version": 1, "items": [] });
+        std::fs::write(&trash_index, emptied.to_string()).unwrap();
+        service.list_notes(&folder).unwrap();
+        assert!(!service.marks().with(|m| m.is_pinned(GENERAL_KEY, &b)));
+    }
+
+    /// ADR 0015: the note of the day is found by its record however it was renamed, by its exact
+    /// title without a record, never in the trash, and a new day gets a new one.
+    #[test]
+    fn the_note_of_the_day_is_found_again_and_made_once() {
+        let dir = TempDir::new("service-today");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let day = "2026-11-29";
+        let title = "Sonntag, 29. November 2026";
+        assert_eq!(service.find_today(day, title).unwrap(), None);
+        let created = service.create_today(day, title, NoteColor::Mint).unwrap();
+        assert!(!created.existed);
+        let made = created.note;
+        assert_eq!(made.title, title);
+        assert!(!made.auto_titled);
+        assert_eq!(made.color, NoteColor::Mint);
+        // Twice is once, and the second answer says it was there, with its text.
+        service
+            .write(Editor::Hub, &folder, &made.id, "Bestehend", None)
+            .unwrap();
+        let again = service.create_today(day, title, NoteColor::Mint).unwrap();
+        assert!(again.existed);
+        assert_eq!(again.note.id, made.id);
+        assert_eq!(again.note.text, "Bestehend");
+        service.rename(&folder, &made.id, "Plan", true).unwrap();
+        let found = service.find_today(day, title).unwrap().unwrap();
+        assert_eq!(found.id, made.id);
+        assert!(!found.on_desktop);
+        let next = "2026-11-30";
+        let next_title = "Montag, 30. November 2026";
+        assert_eq!(service.find_today(next, next_title).unwrap(), None);
+        // Without the record (another PC made it): by its exact title, then recorded.
+        let other = service
+            .create_with_text(&folder, next_title, "x", NoteColor::Lemon)
+            .unwrap();
+        let by_title = service.find_today(next, next_title).unwrap().unwrap();
+        assert_eq!(by_title.id, other);
+        assert_eq!(service.marks().refresh().today(next), Some(other.as_str()));
+        // In the trash it is none.
+        service.delete(&folder, &other).unwrap();
+        assert_eq!(service.find_today(next, next_title).unwrap(), None);
+        assert!(service.find_today("2026-11-31", title).is_err());
+    }
+
+    /// ADR 0015: a note's saved text becomes a template under its title, a second one numbered;
+    /// renaming, deleting and undoing follow the template rules.
+    #[test]
+    fn a_note_is_saved_as_a_template() {
+        let dir = TempDir::new("service-templates");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let text = "# Week\n\n- [ ] ";
+        let id = service
+            .create_with_text(&folder, "Weekly review", text, NoteColor::Lemon)
+            .unwrap();
+        let first = service.save_template(&folder, &id).unwrap();
+        assert_eq!(first.name, "Weekly review");
+        assert_eq!(first.text, text);
+        let second = service.save_template(&folder, &id).unwrap();
+        assert_eq!(second.name, "Weekly review 2");
+        service.rename_template(&second.id, "Week").unwrap();
+        // Named in capitals, it is still that template; the answer carries the normalized ID.
+        let deleted = service.delete_template(&first.id.to_uppercase()).unwrap();
+        assert_eq!(deleted.id, first.id);
+        assert_eq!(deleted.position, 0);
+        assert_eq!(
+            service.restore_template("not-an-id").unwrap_err().code(),
+            "invalid-id"
+        );
+        assert_eq!(service.list_templates().len(), 1);
+        // Undo names the ID only; one the backend does not keep is not found.
+        let unknown = "1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5";
+        assert_eq!(
+            service.restore_template(unknown).unwrap_err().code(),
+            "not-found"
+        );
+        service.restore_template(&first.id.to_uppercase()).unwrap();
+        // Undone once: a second undo has nothing kept.
+        assert_eq!(
+            service.restore_template(&first.id).unwrap_err().code(),
+            "not-found"
+        );
+        let names: Vec<String> = service
+            .list_templates()
+            .into_iter()
+            .map(|template| template.name)
+            .collect();
+        assert_eq!(names, ["Weekly review", "Week"]);
+        assert!(dir.path().join("templates.json").is_file());
+    }
+
+    /// ADR 0015, read only: pins, templates and the note of the day change nothing, and finding
+    /// the note of the day by its title records nothing.
+    #[test]
+    fn read_only_pins_and_templates_change_nothing() {
+        let dir = TempDir::new("service-own-read-only");
+        let writable = Arc::new(AtomicBool::new(true));
+        let store = NotesStore::new(&dir.path().join("notes"), writable.clone());
+        let meta = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Allowed);
+        let categories =
+            CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Allowed);
+        let (marks, templates) = crate::test_support::own_stores(dir.path());
+        let service = NotesService::new(store, meta, categories, marks, templates);
+        let folder = NoteFolder::general();
+        let title = "Montag, 30. November 2026";
+        let id = service
+            .create_with_text(&folder, title, "x", NoteColor::Lemon)
+            .unwrap();
+        writable.store(false, std::sync::atomic::Ordering::SeqCst);
+        let code = |error: ServiceError| error.code();
+        assert_eq!(
+            code(service.set_pinned(&folder, &id, true).unwrap_err()),
+            "read-only"
+        );
+        assert_eq!(
+            code(service.save_template(&folder, &id).unwrap_err()),
+            "read-only"
+        );
+        let made = service.create_today("2026-11-29", "Sonntag", NoteColor::Lemon);
+        assert_eq!(code(made.unwrap_err()), "read-only");
+        let found = service.find_today("2026-11-30", title).unwrap();
+        assert_eq!(found.map(|f| f.id), Some(id));
+        assert!(!dir.path().join("marks.json").exists());
+        assert!(!dir.path().join("templates.json").exists());
+    }
+
+    /// ADR 0015 with ADR 0012, R1: a note of the day made in this run and empty again goes on
+    /// quit; one with text stays, and so does an empty one this run only found.
+    #[test]
+    fn an_empty_note_of_the_day_made_in_this_run_goes_on_quit() {
+        let dir = TempDir::new("service-today-quit");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let made = service
+            .create_today("2026-11-29", "Sonntag, 29. November 2026", NoteColor::Lemon)
+            .unwrap()
+            .note;
+        service
+            .write(Editor::Hub, &folder, &made.id, "Zahnarzt", None)
+            .unwrap();
+        assert_eq!(service.remove_empty_new_notes(), 0);
+        service
+            .write(Editor::Hub, &folder, &made.id, " \n", None)
+            .unwrap();
+        assert_eq!(service.remove_empty_new_notes(), 1);
+        assert!(service.list_notes(&folder).unwrap().is_empty());
+
+        // Found, not made, in this run: an empty one stays.
+        let title = "Montag, 30. November 2026";
+        let found = service
+            .create_with_text(&folder, title, "", NoteColor::Lemon)
+            .unwrap();
+        let again = service
+            .create_today("2026-11-30", title, NoteColor::Lemon)
+            .unwrap();
+        assert!(again.existed);
+        assert_eq!(again.note.id, found);
+        assert_eq!(service.remove_empty_new_notes(), 0);
+        assert_eq!(service.list_notes(&folder).unwrap().len(), 1);
+
+        // Renamed by the person, it is theirs: an empty one stays as well.
+        let other = service
+            .create_today("2026-12-01", "Dienstag, 1. Dezember 2026", NoteColor::Lemon)
+            .unwrap()
+            .note;
+        service.rename(&folder, &other.id, "Plan", true).unwrap();
+        assert_eq!(service.remove_empty_new_notes(), 0);
     }
 
     /// ADR 0012, R3: a new note nothing was written into goes without the trash; one that ever
@@ -1329,7 +1804,8 @@ mod tests {
         let meta = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Allowed);
         let categories =
             CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Deferred);
-        let service = NotesService::new(store, meta, categories);
+        let (marks, templates) = crate::test_support::own_stores(dir.path());
+        let service = NotesService::new(store, meta, categories, marks, templates);
         let folder = NoteFolder::general();
         let id = service
             .create_with_text(&folder, "Plan", "one", NoteColor::Sky)
@@ -1364,7 +1840,8 @@ mod tests {
         let meta = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Allowed);
         let categories =
             CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Allowed);
-        let service = NotesService::new(store, meta, categories);
+        let (marks, templates) = crate::test_support::own_stores(dir.path());
+        let service = NotesService::new(store, meta, categories, marks, templates);
         let folder = NoteFolder::general();
         let id = service
             .create_with_text(&folder, "Plan", "one", NoteColor::Sky)

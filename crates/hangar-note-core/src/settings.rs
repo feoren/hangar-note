@@ -81,6 +81,27 @@ impl<'de> Deserialize<'de> for Look {
     }
 }
 
+/// What a new note of the day starts with (ADR 0015): nothing, or the built-in day plan, whose
+/// text the window has in its language. A value this version does not know reads as
+/// [`TodayTemplate::Blank`], so a hand edit never throws away the other settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TodayTemplate {
+    #[default]
+    Blank,
+    DayPlan,
+}
+
+impl<'de> Deserialize<'de> for TodayTemplate {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            Some("day-plan") => Self::DayPlan,
+            _ => Self::Blank,
+        })
+    }
+}
+
 /// What the windows read and change. `language: null` follows the system language.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -140,6 +161,10 @@ pub struct Settings {
     /// backend (`set_last_update_check`), kept by [`SettingsStore::set`].
     #[serde(default, deserialize_with = "tolerant_seconds")]
     pub last_update_check: Option<u64>,
+    /// What a new note of the day starts with; set by the settings page like the color of new
+    /// notes. An older build drops the field when it writes the file, and the default applies.
+    #[serde(default)]
+    pub today_template: TodayTemplate,
 }
 
 fn open_by_default() -> bool {
@@ -210,6 +235,7 @@ impl Default for Settings {
             new_note_shortcut: NewNoteShortcut::default(),
             update_checks: true,
             last_update_check: None,
+            today_template: TodayTemplate::Blank,
         }
     }
 }
@@ -412,6 +438,7 @@ impl SettingsStore {
             new_note_shortcut: _,
             update_checks: _,
             last_update_check: _,
+            today_template,
         } = tidy(settings);
         self.update(|stored| {
             stored.language = language;
@@ -419,6 +446,7 @@ impl SettingsStore {
             stored.new_note_color = new_note_color;
             stored.color_names = color_names;
             stored.look = look;
+            stored.today_template = today_template;
         })
     }
 
@@ -517,6 +545,7 @@ mod tests {
             new_note_shortcut: NewNoteShortcut::WinAltN,
             update_checks: true,
             last_update_check: None,
+            today_template: TodayTemplate::DayPlan,
         };
         store.set(changed.clone()).unwrap();
         assert_eq!(SettingsStore::open(dir.path()).get(), changed);
@@ -529,9 +558,27 @@ mod tests {
                 "colorNames": { "sky": "Arbeit" }, "hubOnTop": false, "look": "paper",
                 "sidebarOpen": true, "sidebarWidth": 248, "listWidth": null,
                 "lastProject": null, "newNoteShortcut": "win-alt-n", "updateChecks": true,
-                "lastUpdateCheck": null
+                "lastUpdateCheck": null, "todayTemplate": "day-plan"
             })
         );
+    }
+
+    /// ADR 0015: the start of a note of the day is the settings page's to set; a file without it,
+    /// or with a value this build does not know, starts it blank.
+    #[test]
+    fn the_today_template_reads_leniently() {
+        let read = |json: &str| {
+            serde_json::from_str::<Settings>(json)
+                .unwrap()
+                .today_template
+        };
+        assert_eq!(read("{}"), TodayTemplate::Blank);
+        assert_eq!(
+            read(r#"{"todayTemplate":"day-plan"}"#),
+            TodayTemplate::DayPlan
+        );
+        assert_eq!(read(r#"{"todayTemplate":"weekly"}"#), TodayTemplate::Blank);
+        assert_eq!(read(r#"{"todayTemplate":3}"#), TodayTemplate::Blank);
     }
 
     #[test]

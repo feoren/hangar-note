@@ -124,6 +124,25 @@ export function byLastChange<T extends { updatedAt: number | null; title: string
   });
 }
 
+/**
+ * The text of a note that was there already when a draft for it became a note (the note of the
+ * day, ADR 0015): its own text, and below it, after a blank line, what was typed into the draft,
+ * unless that is still only what the draft began with.
+ */
+export function mergedDraft(existing: string, typed: string, start: string): string {
+  if (typed === start || typed.trim() === "") return existing;
+  const base = existing.replace(/\s+$/u, "");
+  return base === "" ? typed : `${base}\n\n${typed}`;
+}
+
+/**
+ * Pinned notes first (ADR 0015), each group in the order it had: after `byLastChange` the pinned
+ * ones by their last change on top, then the rest by theirs.
+ */
+export function pinnedFirst<T extends { pinned: boolean }>(rows: readonly T[]): T[] {
+  return [...rows.filter((row) => row.pinned), ...rows.filter((row) => !row.pinned)];
+}
+
 /** The rows in the chosen colors; no color chosen shows all. */
 export function filterByColors<T extends { color: NoteColor }>(
   rows: readonly T[],

@@ -17,6 +17,16 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
+/// The marks and templates stores of a test's data folder `dir` (ADR 0015), beside its
+/// `meta.json` and `categories.json`.
+pub fn own_stores(dir: &Path) -> (crate::marks::MarkStore, crate::templates::TemplateStore) {
+    let writes = crate::meta::MetaWrites::Allowed;
+    (
+        crate::marks::MarkStore::open(&dir.join(crate::marks::MARKS_FILE), writes),
+        crate::templates::TemplateStore::open(&dir.join(crate::templates::TEMPLATES_FILE), writes),
+    )
+}
+
 /// `<repo>/tests/.tmp`, the one place test files go.
 pub fn tmp_root() -> PathBuf {
     repo_root().join("tests").join(".tmp")

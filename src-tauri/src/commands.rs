@@ -25,8 +25,11 @@ use hangar_note_core::meta::NoteColor;
 use hangar_note_core::notes::{FolderInfo, NoteFolder};
 use hangar_note_core::replies::{NoteReply, Replies};
 use hangar_note_core::requests::{HubRequest, Requests};
-use hangar_note_core::service::{Editor, HitRow, NoteRow, NotesService, OpenedNote, TrashRow};
+use hangar_note_core::service::{
+    Editor, HitRow, NoteRow, NotesService, OpenedNote, TodayCreated, TodayNote, TrashRow,
+};
 use hangar_note_core::settings::{Settings, SettingsStore};
+use hangar_note_core::templates::{DeletedTemplateRef, TemplateView};
 use hangar_note_core::update::UpdateView;
 
 type Service<'a> = State<'a, Arc<NotesService>>;
@@ -757,6 +760,107 @@ pub async fn set_note_category(
     let categories = service.set_note_category(&folder, &id, &category, member)?;
     notify_hub(&app);
     Ok(categories)
+}
+
+/// Pins a note to the top of the list or lets it go (ADR 0015); answers whether it is pinned.
+#[tauri::command]
+pub async fn set_note_pinned(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    folder: NoteFolder,
+    id: String,
+    pinned: bool,
+) -> Result<bool, AppError> {
+    hub_only(&window)?;
+    let pinned = service.set_pinned(&folder, &id, pinned)?;
+    notify_hub(&app);
+    Ok(pinned)
+}
+
+/// The note of `day` (the window's local day) in General, `null` while there is none
+/// (ADR 0015). `title` is the day's title in the window's language, for a note without a record.
+#[tauri::command]
+pub async fn find_today_note(
+    window: WebviewWindow,
+    service: Service<'_>,
+    day: String,
+    title: String,
+) -> Result<Option<TodayNote>, AppError> {
+    hub_only(&window)?;
+    Ok(service.find_today(&day, &title)?)
+}
+
+/// The note of `day`, made in the color of new notes unless it exists already (ADR 0015); the
+/// answer says which, so the notes area never writes its draft over a note that was there. It
+/// calls this once the person typed the first character.
+#[tauri::command]
+pub async fn create_today_note(
+    window: WebviewWindow,
+    service: Service<'_>,
+    settings: State<'_, SettingsStore>,
+    day: String,
+    title: String,
+) -> Result<TodayCreated, AppError> {
+    hub_only(&window)?;
+    Ok(service.create_today(&day, &title, settings.get().new_note_color)?)
+}
+
+/// The person's own templates in their order (ADR 0015), read anew from disk.
+#[tauri::command]
+pub async fn list_templates(
+    window: WebviewWindow,
+    service: Service<'_>,
+) -> Result<Vec<TemplateView>, AppError> {
+    hub_only(&window)?;
+    Ok(service.list_templates())
+}
+
+/// A note's saved text as a new template named after its title.
+#[tauri::command]
+pub async fn save_template(
+    window: WebviewWindow,
+    service: Service<'_>,
+    folder: NoteFolder,
+    id: String,
+) -> Result<TemplateView, AppError> {
+    hub_only(&window)?;
+    Ok(service.save_template(&folder, &id)?)
+}
+
+#[tauri::command]
+pub async fn rename_template(
+    window: WebviewWindow,
+    service: Service<'_>,
+    id: String,
+    name: String,
+) -> Result<TemplateView, AppError> {
+    hub_only(&window)?;
+    Ok(service.rename_template(&id, &name)?)
+}
+
+/// Deletes a template; the backend keeps it for "Undo" (security review N1), the window learns
+/// only its ID and place.
+#[tauri::command]
+pub async fn delete_template(
+    window: WebviewWindow,
+    service: Service<'_>,
+    id: String,
+) -> Result<DeletedTemplateRef, AppError> {
+    hub_only(&window)?;
+    Ok(service.delete_template(&id)?)
+}
+
+/// "Undo" of a delete in this run, by the template's ID: the backend's kept copy back at its
+/// place.
+#[tauri::command]
+pub async fn restore_template(
+    window: WebviewWindow,
+    service: Service<'_>,
+    id: String,
+) -> Result<TemplateView, AppError> {
+    hub_only(&window)?;
+    Ok(service.restore_template(&id)?)
 }
 
 /// Whether Hangar and Hangar Drive are installed (ADR 0013), looked at anew: only a yes or no per

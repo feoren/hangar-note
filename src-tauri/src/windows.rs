@@ -1135,6 +1135,12 @@ pub fn open_hub<R: Runtime>(app: &AppHandle<R>) -> Result<(), AppError> {
     }
 }
 
+/// "Note for today" from the tray (ADR 0015): the notes area opens with the request and finds the
+/// note of the day there, or starts it; the day and its title are the window's, in its language.
+pub fn open_today<R: Runtime>(app: &AppHandle<R>) {
+    deliver(app, &app.state::<Requests>(), None, vec![HubRequest::Today]);
+}
+
 /// Brings every sticky note to the front.
 pub fn show_all_stickies<R: Runtime>(app: &AppHandle<R>) {
     for (label, window) in app.webview_windows() {
@@ -1330,6 +1336,9 @@ mod webview_rest {
 mod tests {
     use super::*;
     use hangar_note_core::categories::CategoryError;
+    use hangar_note_core::docfile::DocIo;
+    use hangar_note_core::marks::MarkError;
+    use hangar_note_core::templates::TemplateError;
 
     #[test]
     fn the_hidden_notes_area_waits_five_minutes_unless_a_debug_build_says_otherwise() {
@@ -1555,6 +1564,7 @@ mod tests {
         let io = || std::io::Error::other(format!("{INNER} at {}", path().display()));
         let notes = |error: NotesError| AppError::Service(ServiceError::Notes(error));
         let categories = |error: CategoryError| AppError::Service(ServiceError::Categories(error));
+        let templates = |error: TemplateError| AppError::Service(ServiceError::Templates(error));
         vec![
             AppError::NotAllowed,
             AppError::LabelsKept,
@@ -1589,6 +1599,22 @@ mod tests {
                 path: path(),
                 source: io(),
             }),
+            AppError::Service(ServiceError::Marks(MarkError::InvalidId)),
+            AppError::Service(ServiceError::Marks(MarkError::InvalidDay)),
+            AppError::Service(ServiceError::Marks(MarkError::Io(DocIo {
+                path: path(),
+                source: io(),
+            }))),
+            templates(TemplateError::InvalidName("too long")),
+            templates(TemplateError::Exists),
+            templates(TemplateError::Limit),
+            templates(TemplateError::TooLarge),
+            templates(TemplateError::Unknown),
+            templates(TemplateError::InvalidId),
+            templates(TemplateError::Io(DocIo {
+                path: path(),
+                source: io(),
+            })),
             AppError::Settings(SettingsError::UnknownLanguage),
             AppError::Settings(SettingsError::InvalidColorName),
             AppError::Settings(SettingsError::InvalidProject),
@@ -1659,6 +1685,18 @@ mod tests {
                     | CategoryError::Unknown
                     | CategoryError::InvalidId
                     | CategoryError::Io { .. },
+                )
+                | ServiceError::Marks(
+                    MarkError::InvalidId | MarkError::InvalidDay | MarkError::Io(_),
+                )
+                | ServiceError::Templates(
+                    TemplateError::InvalidName(_)
+                    | TemplateError::Exists
+                    | TemplateError::Limit
+                    | TemplateError::TooLarge
+                    | TemplateError::Unknown
+                    | TemplateError::InvalidId
+                    | TemplateError::Io(_),
                 ) => {}
                 ServiceError::Notes(notes) => match notes {
                     NotesError::InvalidTitle(_)
@@ -1703,6 +1741,16 @@ mod tests {
             "invalid-title",
             "category-exists",
             "category-limit",
+            "not-found",
+            "invalid-id",
+            "io",
+            "invalid-id",
+            "invalid",
+            "io",
+            "invalid-title",
+            "template-exists",
+            "template-limit",
+            "template-too-large",
             "not-found",
             "invalid-id",
             "io",
@@ -1906,7 +1954,8 @@ mod tests {
             &dir.path().join("categories.json"),
             hangar_note_core::meta::MetaWrites::Allowed,
         );
-        let service = Arc::new(NotesService::new(store, meta, categories));
+        let (marks, templates) = hangar_note_core::test_support::own_stores(dir.path());
+        let service = Arc::new(NotesService::new(store, meta, categories, marks, templates));
         let k = key(GENERAL_KEY, ID);
         let label = sticky_label(&k);
         let saver = BoundsSaver::start(service.clone());

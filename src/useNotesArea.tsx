@@ -13,9 +13,11 @@ import {
   copyNote,
   createCategory,
   createNote,
+  createTodayNote,
   deleteCategory,
   deleteNote,
   exportNote,
+  findTodayNote,
   fromDesktop,
   getStatus,
   installUpdate,
@@ -24,6 +26,7 @@ import {
   listCategories,
   listNoteFolders,
   listNotes,
+  listTemplates,
   MAX_NOTE_BYTES,
   noteFlushed,
   onFlushRequested,
@@ -36,11 +39,13 @@ import {
   restoreNote,
   revealNote,
   revealNotesFolder,
+  saveTemplate,
   searchNotes,
   setHubOnTop,
   setLastProject,
   setNoteCategory,
   setNoteColor,
+  setNotePinned,
   setSettings,
   takeHubRequests,
   toDesktop,
@@ -54,6 +59,8 @@ import {
   type NoteFolder,
   type OpenedNote,
   type Status,
+  type Template,
+  type TodayNote,
 } from "./api";
 import { settingsWith, toggledTheme, type AppSettings } from "./appSettings";
 import {
@@ -78,7 +85,7 @@ import { createNoteEditor, type EditCommand, type NoteEditor } from "./editor";
 import { errorActionLabel, errorMessage, type ErrorAction, type ErrorMessage } from "./errors";
 import { captureStamp } from "./format";
 import { UNTITLED_TITLES, useT, type MessageKey } from "./i18n";
-import { CheckIcon, DesktopIcon } from "./icons";
+import { CheckIcon, DesktopIcon, GearIcon, PinIcon, TemplateIcon } from "./icons";
 import { createLeaveAnyway } from "./leaveAnyway";
 import {
   byLastChange,
@@ -90,6 +97,8 @@ import {
   isUntitled,
   nextAutoTitle,
   noteKey,
+  mergedDraft,
+  pinnedFirst,
   sameFolder,
   sameNote,
   titleFromText,
@@ -123,6 +132,15 @@ import { lookToHold, opensOnlyByChoice } from "./paperSheet";
 import { PopupMenu, type MenuItem } from "./PopupMenu";
 import { rememberSession, resetSession, session } from "./hubSession";
 import { forgetColorSection } from "./sidebarColors";
+import {
+  BUILT_IN_TEMPLATES,
+  localDay,
+  ownTemplates,
+  templateText,
+  todayText,
+  todayTitle,
+  type TemplateChoice,
+} from "./templates";
 import { noticeKey, updateNotice, useUpdate } from "./update";
 import {
   currentPlatform,
@@ -167,6 +185,17 @@ export interface Current {
   autoTitled: boolean;
   onDesktop: boolean;
   color: NoteColor;
+  /**
+   * The note of this day (`YYYY-MM-DD`, ADR 0015): as a draft it is made as that day's note once
+   * you type; left empty it goes, as a quick note does. Absent for every other note.
+   */
+  today?: string;
+}
+
+/** What a new draft starts with: a template's text, and for the note of the day its day and title. */
+interface DraftStart {
+  text: string;
+  today?: { day: string; title: string };
 }
 
 export interface Stats {
@@ -186,6 +215,8 @@ export interface Row extends NoteRef {
   onDesktop: boolean;
   /** The IDs of its categories, in their order (ADR 0011). */
   categories: string[];
+  /** Pinned to the top of the list (ADR 0015). */
+  pinned: boolean;
   excerpt: string;
   progress: ChecklistProgress | null;
   /** The start of the content for a card; `null` for a search hit, which has only its excerpt. */
@@ -203,7 +234,7 @@ export type View = "browse" | "trash" | "settings";
  */
 export type MenuState =
   | {
-      kind: "note" | "noteActions" | "noteColor" | "project";
+      kind: "note" | "noteActions" | "noteColor" | "project" | "newFrom";
       anchor: HTMLElement;
     }
   | { kind: "row" | "rowColor"; anchor: HTMLElement; row: Row; at?: { x: number; y: number } }
@@ -282,6 +313,8 @@ export function useNotesArea(app: AppSettings) {
   const [chosen, setChosen] = useState<string | null>(session.chosen);
   const [colors, setColors] = useState<ReadonlySet<NoteColor>>(session.colors);
   const [categories, setCategories] = useState<Category[]>([]);
+  /** The person's own templates (ADR 0015), read on start, on focus and after a change. */
+  const [templates, setTemplates] = useState<Template[]>([]);
   const [chosenCategories, setChosenCategories] = useState<ReadonlySet<string>>(session.categories);
   /** The category whose name is edited in place, `"new"` for the field of a new one. */
   const [editingCategory, setEditingCategory] = useState<string | null>(null);
@@ -552,6 +585,20 @@ export function useNotesArea(app: AppSettings) {
       .catch(() => null);
   }, []);
 
+  /** The person's templates as the backend reads them now; an older backend has none. */
+  const reloadTemplates = useCallback(() => {
+    void listTemplates()
+      .then((list) => {
+        setTemplates(ownTemplates(list));
+      })
+      .catch(() => null);
+  }, []);
+
+  /** The text a draft began with (a template's, or nothing), to tell what was typed into it. */
+  const draftStart = useRef("");
+  /** The draft that may not become a note: its note of the day sits on the desktop. */
+  const heldDraft = useRef<Current | null>(null);
+
   const reloadFolders = useCallback(() => {
     void listNoteFolders()
       .then(setFolders)
@@ -564,7 +611,7 @@ export function useNotesArea(app: AppSettings) {
       autoTitle:
         open === null
           ? null
-          : open.id === null
+          : open.id === null && open.autoTitled
             ? nextAutoTitle({ title: "", autoTitled: true }, content, UNTITLED_BASES)
             : nextAutoTitle(open, content, UNTITLED_BASES),
       firstTitle: titleFromText(content),
@@ -658,18 +705,53 @@ export function useNotesArea(app: AppSettings) {
     if (creating.current) return creating.current;
     const draft = noteRef.current;
     if (!draft || draft.id !== null || textRef.current.trim() === "") return true;
+    // A draft held because its note sits on the desktop: its text stays here to be copied.
+    if (draft === heldDraft.current) return true;
     const work = (async () => {
       try {
-        const made = await createNote(draft.folder, t("notes.untitled"));
+        let made: OpenedNote;
+        let existed = false;
+        if (draft.today === undefined) {
+          made = await createNote(draft.folder, t("notes.untitled"));
+        } else {
+          const answer = await createTodayNote(draft.today, draft.title);
+          made = answer.note;
+          existed = answer.existed;
+        }
+        if (existed && made.onDesktop) {
+          // The note of the day sits on the desktop, where its sticky note is its only editor:
+          // a save here would be refused. It comes to the front there, and what was typed stays
+          // in this draft, held with "Copy as Markdown", never lost (ADR 0015).
+          heldDraft.current = draft;
+          if (noteRef.current === draft) setHeld(true);
+          void toDesktop(made.path === null ? GENERAL_FOLDER : { path: made.path }, made.id).catch(
+            fail,
+          );
+          return false;
+        }
         remember(made);
-        const created: Current = current(made);
+        // A note of the day that was there already (made elsewhere meanwhile, or found by its
+        // title) keeps its text: what was typed here goes below it, and it is no new note, so
+        // emptying it never deletes it (ADR 0015).
+        const text = existed
+          ? mergedDraft(made.text, textRef.current, draftStart.current)
+          : textRef.current;
+        const created: Current =
+          draft.today === undefined || existed
+            ? current(made)
+            : { ...current(made), today: draft.today };
         // The window may already show another note; then the new one is only saved.
         if (noteRef.current === draft) {
           noteRef.current = created;
           setNote(created);
           setHeld(false);
+          if (existed) {
+            textRef.current = text;
+            editor.current?.load(text);
+          }
         }
-        pending.current = { folder: created.folder, id: made.id, text: textRef.current };
+        if (existed && text === made.text) return true;
+        pending.current = { folder: created.folder, id: made.id, text };
         const saved = await flush();
         // Creating a note is not announced by the backend (the notes area made it itself).
         reloadFolders();
@@ -701,7 +783,8 @@ export function useNotesArea(app: AppSettings) {
     }
     const content = textRef.current;
     try {
-      if (content.trim() === "" && open.autoTitled) {
+      // A new note of the day left empty goes as well: it held nothing.
+      if (content.trim() === "" && (open.autoTitled || open.today !== undefined)) {
         await deleteNote(open.folder, open.id);
         return true;
       }
@@ -893,20 +976,24 @@ export function useNotesArea(app: AppSettings) {
   const reloadList = useCallback(async () => {
     try {
       const lists = await Promise.all(foldersRef.current.map((folder) => listNotes(folder)));
-      const next = byLastChange(
-        lists.flat().map((row): Row => ({
-          folder: { path: row.path },
-          folderKey: row.folderKey,
-          id: row.id,
-          title: row.title,
-          updatedAt: row.updatedAt,
-          color: row.color,
-          onDesktop: row.onDesktop,
-          categories: row.categories ?? [],
-          excerpt: noteExcerpt(row.preview, row.title),
-          progress: checklistProgress(row.preview),
-          preview: row.preview,
-        })),
+      // Pinned notes on top, each group by its last change (ADR 0015).
+      const next = pinnedFirst(
+        byLastChange(
+          lists.flat().map((row): Row => ({
+            folder: { path: row.path },
+            folderKey: row.folderKey,
+            id: row.id,
+            title: row.title,
+            updatedAt: row.updatedAt,
+            color: row.color,
+            onDesktop: row.onDesktop,
+            categories: row.categories ?? [],
+            pinned: row.pinned ?? false,
+            excerpt: noteExcerpt(row.preview, row.title),
+            progress: checklistProgress(row.preview),
+            preview: row.preview,
+          })),
+        ),
       );
       setList(next);
       setListFailed(false);
@@ -985,10 +1072,13 @@ export function useNotesArea(app: AppSettings) {
     loadStatus();
     reloadFolders();
     reloadCategories();
-    // Another Hangar Note may have changed the categories meanwhile (ADR 0011).
+    reloadTemplates();
+    // Another Hangar Note may have changed the categories and templates meanwhile (ADR 0011,
+    // ADR 0015).
     const onFocus = () => {
       loadStatus();
       reloadCategories();
+      reloadTemplates();
     };
     window.addEventListener("focus", onFocus);
     const unlisten = onNotesChanged(() => {
@@ -1005,7 +1095,7 @@ export function useNotesArea(app: AppSettings) {
       window.clearInterval(tick);
       void unlisten.then((stop) => stop?.());
     };
-  }, [loadStatus, reloadFolders, reloadCategories]);
+  }, [loadStatus, reloadFolders, reloadCategories, reloadTemplates]);
 
   // Search across all notes, shortly after the last keystroke.
   useEffect(() => {
@@ -1027,6 +1117,7 @@ export function useNotesArea(app: AppSettings) {
               color: hit.color,
               onDesktop: hit.onDesktop,
               categories: hit.categories ?? [],
+              pinned: hit.pinned ?? false,
               excerpt: hit.excerpt,
               progress: null,
               preview: null,
@@ -1077,7 +1168,9 @@ export function useNotesArea(app: AppSettings) {
   /**
    * A new quick note in `folder`; it is created once it has content. "stayed": the open note
    * could not be saved, so nothing changed. With `held`, a text the backend could not store waits
-   * in the draft to be copied.
+   * in the draft to be copied. With `start`, the draft starts with a template's text, and for the
+   * note of the day with its title (ADR 0015); it is still made only once you type, so a draft
+   * left as it began leaves nothing behind.
    */
   const startDraft = useCallback(
     async (
@@ -1085,6 +1178,7 @@ export function useNotesArea(app: AppSettings) {
       focus: boolean,
       byPerson = false,
       held = "",
+      start?: DraftStart,
     ): Promise<"draft" | "stayed"> => {
       generation.current += 1;
       const mine = generation.current;
@@ -1092,17 +1186,20 @@ export function useNotesArea(app: AppSettings) {
       if (!left || mine !== generation.current) return "stayed";
       setView("browse");
       setPane("note");
+      const today = start?.today;
+      draftStart.current = held !== "" ? held : (start?.text ?? "");
       show(
         {
           folder,
           folderKey: null,
           id: null,
-          title: "",
-          autoTitled: true,
+          title: today?.title ?? "",
+          autoTitled: today === undefined,
           onDesktop: false,
           color: settings?.newNoteColor ?? "lemon",
+          ...(today === undefined ? {} : { today: today.day }),
         },
-        held,
+        held !== "" ? held : (start?.text ?? ""),
         focus,
       );
       if (held !== "") setHeld(true);
@@ -1110,6 +1207,46 @@ export function useNotesArea(app: AppSettings) {
     },
     [leave, leaveByPerson, settings?.newNoteColor, show],
   );
+
+  /**
+   * The note of today (ADR 0015): the one the backend finds for this local day in General, or a
+   * new draft titled with the date, which becomes that day's note once you type. A note of the day
+   * on the desktop comes to the front there. Tomorrow is another day, so another note.
+   */
+  const openToday = useCallback(
+    async (byPerson: boolean) => {
+      const now = new Date();
+      const day = localDay(now);
+      const title = todayTitle(now, language);
+      let found: TodayNote | null;
+      try {
+        found = await findTodayNote(day, title);
+      } catch (e) {
+        fail(e);
+        return;
+      }
+      setQuery("");
+      setScope(scopeForFolder(GENERAL_FOLDER));
+      if (found !== null) {
+        if (found.onDesktop) void toDesktop(GENERAL_FOLDER, found.id).catch(fail);
+        await openNote({ folder: GENERAL_FOLDER, id: found.id }, !found.onDesktop, byPerson);
+        return;
+      }
+      if (!writableRef.current) {
+        inform({ message: t("today.readOnly") });
+        return;
+      }
+      await startDraft(GENERAL_FOLDER, true, byPerson, "", {
+        text: todayText(settings?.todayTemplate, t),
+        today: { day, title },
+      });
+    },
+    [fail, inform, language, openNote, settings?.todayTemplate, startDraft, t],
+  );
+  const openTodayRef = useRef(openToday);
+  useEffect(() => {
+    openTodayRef.current = openToday;
+  });
 
   /** The focus onto a row, else onto the search, else onto "New note". */
   const focusRow = (key: string | null) => {
@@ -1188,6 +1325,13 @@ export function useNotesArea(app: AppSettings) {
     void startDraft(newFolder, true, true);
   };
 
+  /** "New note from template": a draft with the template's text, made once you type. */
+  const newNoteFrom = (choice: TemplateChoice) => {
+    if (!writable || newFolder === null) return;
+    setQuery("");
+    void startDraft(newFolder, true, true, "", { text: templateText(choice, t) });
+  };
+
   // Requests from the command line and from Hangar: quick note, open a note, and a captured text
   // the backend could not store. A capture over the channel arrives as "open a note": the backend
   // has written it already, so nothing is created here.
@@ -1235,6 +1379,10 @@ export function useNotesArea(app: AppSettings) {
             if (writableRef.current) await startDraft(folder, true);
             break;
           }
+          case "today":
+            if (opensOnlyByChoice(lookRef.current)) await closeForList(false);
+            await openTodayRef.current(false);
+            break;
           case "capture": {
             // A text the backend could not store (read only): never created here, only held in
             // a draft with "Copy as Markdown", so it is not lost. The heading names the source,
@@ -1890,7 +2038,8 @@ export function useNotesArea(app: AppSettings) {
     note === null
       ? ""
       : note.id === null
-        ? (stats.autoTitle ?? t("notes.quickNote"))
+        ? // A draft of the note of the day has its date as its title from the start.
+          (stats.autoTitle ?? (note.title === "" ? t("notes.quickNote") : note.title))
         : (stats.autoTitle ?? note.title);
   /**
    * The large title is left out where it would only repeat the first line: a note whose title
@@ -1901,7 +2050,7 @@ export function useNotesArea(app: AppSettings) {
     note !== null &&
     (renaming ||
       !(
-        note.id === null ||
+        (note.id === null && note.title === "") ||
         note.autoTitled ||
         isUntitled(note.title, UNTITLED_BASES) ||
         stats.autoTitle !== null ||
@@ -2111,6 +2260,103 @@ export function useNotesArea(app: AppSettings) {
     });
   };
 
+  /**
+   * Pins a row's note to the top or lets it go (ADR 0015): shown at once, the list sorted again,
+   * then the stored state.
+   */
+  const setRowPinned = (row: Row, pinned: boolean) => {
+    if (!writableRef.current) return;
+    const shown = (other: Row) => (sameNote(other, row) ? { ...other, pinned } : other);
+    setList((old) => (old === null ? old : pinnedFirst(byLastChange(old.map(shown)))));
+    setHits((old) => (old === null ? old : { ...old, rows: old.rows.map(shown) }));
+    void setNotePinned(row.folder, row.id, pinned)
+      .catch(fail)
+      .finally(() => void reloadRef.current());
+  };
+
+  const pinItem = (row: Row | undefined): MenuItem[] =>
+    row === undefined || !writable
+      ? []
+      : [
+          {
+            type: "action",
+            key: "pin",
+            label: t(row.pinned ? "pin.unpin" : "pin.pin"),
+            icon: <PinIcon size={14} />,
+            run: () => {
+              setRowPinned(row, !row.pinned);
+            },
+          },
+        ];
+
+  /** "Save as template": the note as it is saved, under its title (ADR 0015). */
+  const saveAsTemplate = (ref: NoteRef) => {
+    withSaved(ref, async (folder, id) => {
+      const made = await saveTemplate(folder, id);
+      setTemplates((old) => [...old.filter((each) => each.id !== made.id), made]);
+      inform({ message: t("templates.saved", { name: made.name }) });
+    });
+  };
+
+  const templateItem = (ref: NoteRef): MenuItem[] =>
+    writable
+      ? [
+          {
+            type: "action",
+            key: "saveTemplate",
+            label: t("templates.save"),
+            icon: <TemplateIcon size={14} />,
+            run: () => {
+              saveAsTemplate(ref);
+            },
+          },
+        ]
+      : [];
+
+  /** The arrow beside "New note": the built-in templates, the person's own, and where to manage them. */
+  const newFromItems = (): MenuItem[] => [
+    ...BUILT_IN_TEMPLATES.map((template): MenuItem => ({
+      type: "action",
+      key: `builtIn:${template.id}`,
+      label: t(template.name),
+      run: () => {
+        newNoteFrom({ kind: "builtIn", template });
+      },
+    })),
+    ...(templates.length === 0
+      ? []
+      : [
+          { type: "separator" as const, key: "sep-own" },
+          {
+            type: "custom" as const,
+            key: "own-heading",
+            content: (
+              <p className="menu-heading" aria-hidden="true">
+                {t("templates.own")}
+              </p>
+            ),
+          },
+          ...templates.map((template): MenuItem => ({
+            type: "action",
+            key: `own:${template.id}`,
+            label: template.name,
+            run: () => {
+              newNoteFrom({ kind: "own", template });
+            },
+          })),
+        ]),
+    { type: "separator", key: "sep-manage" },
+    {
+      type: "action",
+      key: "manage",
+      label: t("templates.manage"),
+      icon: <GearIcon size={14} />,
+      run: () => {
+        openPlace("settings");
+      },
+    },
+  ];
+
   /** What can be done with a note's file, the open one from its "…", any one from its row. */
   const fileItems = (ref: NoteRef): MenuItem[] => [
     {
@@ -2179,6 +2425,7 @@ export function useNotesArea(app: AppSettings) {
             ? [...openColorItems(), { type: "separator" as const, key: "sep-colors" }]
             : []),
           ...(withColors ? categoryItems(openRow()) : []),
+          ...pinItem(openRow()),
           ...(writable && !note.onDesktop
             ? [
                 {
@@ -2192,6 +2439,7 @@ export function useNotesArea(app: AppSettings) {
                 },
               ]
             : []),
+          ...templateItem({ folder: note.folder, id: note.id }),
           ...fileItems({ folder: note.folder, id: note.id }),
           ...deleteItem(deleteCurrent),
         ];
@@ -2215,6 +2463,7 @@ export function useNotesArea(app: AppSettings) {
         rowToDesktop(row);
       },
     },
+    ...pinItem(row),
     ...(writable && !row.onDesktop
       ? [
           {
@@ -2228,6 +2477,7 @@ export function useNotesArea(app: AppSettings) {
           },
         ]
       : []),
+    ...templateItem(row),
     ...fileItems(row),
     ...deleteItem(() => {
       void deleteRef(row, row.title);
@@ -2634,6 +2884,7 @@ export function useNotesArea(app: AppSettings) {
   const backToNotes = () => {
     setView("browse");
     void reloadRef.current();
+    reloadTemplates();
     requestAnimationFrame(() => {
       const target = document.querySelector<HTMLElement>(
         `[data-focus-id="${returnFocus.current}"]`,
@@ -2816,6 +3067,8 @@ export function useNotesArea(app: AppSettings) {
         return noteMenu(false);
       case "noteColor":
         return openColorItems();
+      case "newFrom":
+        return newFromItems();
       case "rowColor":
         return [
           {
@@ -2843,6 +3096,8 @@ export function useNotesArea(app: AppSettings) {
         return t("notes.more");
       case "project":
         return t("level.switchProject");
+      case "newFrom":
+        return t("templates.newFrom");
       case "noteColor":
       case "rowColor":
         return t("notes.color");
@@ -3028,6 +3283,14 @@ export function useNotesArea(app: AppSettings) {
     // Actions
     openNote,
     newNote,
+    // Pins, the note of the day and templates (ADR 0015)
+    templates,
+    newNoteFrom,
+    openToday: () => void openToday(true),
+    /** The title the note of the day has now, in the app's language. */
+    todayLabel: todayTitle(new Date(now), language),
+    setRowPinned,
+    saveAsTemplate,
     backToList,
     putOnDesktop,
     bringToFront,

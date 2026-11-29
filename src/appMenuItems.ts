@@ -39,6 +39,7 @@ export function appMenuGroups(
       disabled: !m.canCreate,
       run: m.newNote,
     },
+    { type: "action", label: t("tray.today"), run: m.openToday },
     {
       type: "action",
       label: t("notes.export"),

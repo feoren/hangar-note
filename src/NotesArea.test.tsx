@@ -94,6 +94,11 @@ const api = vi.hoisted(() => ({
   checkUpdate: vi.fn(),
   installUpdate: vi.fn(),
   setUpdateChecks: vi.fn(),
+  setNotePinned: vi.fn(),
+  findTodayNote: vi.fn<(day: string, title: string) => Promise<unknown>>(),
+  createTodayNote: vi.fn(),
+  listTemplates: vi.fn(),
+  saveTemplate: vi.fn(),
 }));
 
 /** A build that does not update itself, as most tests have it. */
@@ -174,6 +179,11 @@ vi.mock("./api", async (importOriginal) => ({
   checkUpdate: api.checkUpdate,
   installUpdate: api.installUpdate,
   setUpdateChecks: api.setUpdateChecks,
+  setNotePinned: api.setNotePinned,
+  findTodayNote: api.findTodayNote,
+  createTodayNote: api.createTodayNote,
+  listTemplates: api.listTemplates,
+  saveTemplate: api.saveTemplate,
   onUpdateChanged: vi.fn((handler: (view: UpdateView) => void) => {
     updates.handler = handler;
     return Promise.resolve(() => undefined);
@@ -466,6 +476,15 @@ beforeEach(() => {
   api.checkUpdate.mockResolvedValue(NO_UPDATE_VIEW);
   api.installUpdate.mockResolvedValue(null);
   api.setUpdateChecks.mockImplementation((enabled: boolean) => Promise.resolve(enabled));
+  api.setNotePinned.mockImplementation((_folder: unknown, _id: string, pinned: boolean) =>
+    Promise.resolve(pinned),
+  );
+  api.findTodayNote.mockResolvedValue(null);
+  api.createTodayNote.mockImplementation((_day: string, title: string) =>
+    Promise.resolve({ note: opened(A, title, { text: "" }), existed: false }),
+  );
+  api.listTemplates.mockResolvedValue([]);
+  api.saveTemplate.mockResolvedValue({ id: "t1", name: "Einkaufen", text: "x" });
   drive.handler = null;
   updates.handler = null;
   stored = {};
@@ -632,6 +651,165 @@ async function type(text: string) {
   });
   await settle();
 }
+
+describe("notes area: pins, the note of the day and templates (ADR 0015)", () => {
+  it("keeps pinned notes on top and pins from the row's menu", async () => {
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint", { updatedAt: 5 }),
+      row(B, "Projekt", "sky", { updatedAt: 1, pinned: true }),
+    ]);
+    await render("hangar");
+    expect(titles()).toEqual(["Projekt", "Einkaufen"]);
+    expect(rowButton("Projekt").querySelector(".note-row-pin")?.textContent).toBe(t("pin.pinned"));
+    const item = rowButton("Einkaufen").closest("li");
+    if (!item) throw new Error("row missing");
+    await act(async () => {
+      item.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint", { updatedAt: 5, pinned: true }),
+      row(B, "Projekt", "sky", { updatedAt: 1, pinned: true }),
+    ]);
+    await click(menuItem(t("pin.pin")));
+    expect(api.setNotePinned).toHaveBeenCalledWith(GENERAL, A, true);
+    // Both pinned now: the newer one first, at once.
+    expect(titles()).toEqual(["Einkaufen", "Projekt"]);
+  });
+
+  it("starts the note of today as a draft titled with the date and makes it once you type", async () => {
+    await render();
+    const today = new Date();
+    const title = new Intl.DateTimeFormat("de", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    }).format(today);
+    await click(button(t("tray.today")));
+    const day: unknown = api.findTodayNote.mock.calls.at(-1)?.at(0);
+    expect(day).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(api.findTodayNote).toHaveBeenCalledWith(day, title);
+    expect(container.querySelector(".note-pane")?.getAttribute("aria-label")).toBe(title);
+    // Left as it began, nothing is made.
+    await click(button(t("notes.backToList")));
+    expect(api.createTodayNote).not.toHaveBeenCalled();
+    expect(api.createNote).not.toHaveBeenCalled();
+    // Typed into, it is made as the day's note and keeps its date as title.
+    await click(button(t("tray.today")));
+    await type("Zahnarzt um 10");
+    expect(api.createTodayNote).toHaveBeenCalledWith(day, title);
+    expect(api.createNote).not.toHaveBeenCalled();
+    await click(button(t("notes.backToList")));
+    expect(api.renameNote).not.toHaveBeenCalled();
+  });
+
+  it("opens the note of today that exists, from the tray's request too", async () => {
+    api.findTodayNote.mockResolvedValue({ id: B, onDesktop: false });
+    api.takeHubRequests.mockResolvedValue([{ kind: "today" }]);
+    await render("hangar");
+    expect(api.readNote).toHaveBeenCalledWith(GENERAL, B);
+    expect(container.querySelector(".note-pane")?.getAttribute("aria-label")).toBe("Projekt");
+    expect(api.createTodayNote).not.toHaveBeenCalled();
+  });
+
+  it("never writes a draft over a note of today that was there already", async () => {
+    api.createTodayNote.mockImplementation((_day: string, title: string) =>
+      Promise.resolve({ note: opened(B, title, { text: "Bestehend" }), existed: true }),
+    );
+    await render();
+    await click(button(t("tray.today")));
+    await type("Neu");
+    await click(button(t("notes.backToList")));
+    // Its own text stays, what was typed goes below it, saved against the version read.
+    const writes = api.writeNote.mock.calls.filter(([, id]) => id === B);
+    expect(writes.length).toBeGreaterThan(0);
+    for (const [, , text] of writes) expect(text).toBe("Bestehend\n\nNeu");
+    expect(writes[0]?.[3]).toBe(`v-${B}`);
+    expect(api.deleteNote).not.toHaveBeenCalled();
+  });
+
+  it("deletes nothing when a note of today that was there is emptied and left", async () => {
+    api.createTodayNote.mockImplementation((_day: string, title: string) =>
+      Promise.resolve({ note: opened(B, title, { text: "Bestehend" }), existed: true }),
+    );
+    await render();
+    await click(button(t("tray.today")));
+    await type("Neu");
+    await type("");
+    await click(button(t("notes.backToList")));
+    expect(api.deleteNote).not.toHaveBeenCalled();
+    for (const [, id, text] of api.writeNote.mock.calls) {
+      expect(id === B && text === "Neu").toBe(false);
+    }
+  });
+
+  it("keeps what was typed when the note of today that was there sits on the desktop", async () => {
+    api.createTodayNote.mockImplementation((_day: string, title: string) =>
+      Promise.resolve({
+        note: opened(B, title, { text: "Bestehend", onDesktop: true }),
+        existed: true,
+      }),
+    );
+    await render();
+    await click(button(t("tray.today")));
+    await type("Neu");
+    await type("Neu und mehr");
+    // Brought to the front there, once; nothing saved here, the text held to be copied.
+    expect(api.toDesktop).toHaveBeenCalledTimes(1);
+    expect(api.toDesktop).toHaveBeenCalledWith(GENERAL, B);
+    expect(api.createTodayNote).toHaveBeenCalledTimes(1);
+    expect(api.writeNote).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(t("notes.heldHint"));
+    await click(button(t("notes.copyMarkdown")));
+    expect(api.copyText).toHaveBeenCalledWith("Neu und mehr");
+    expect(api.deleteNote).not.toHaveBeenCalled();
+  });
+
+  it("starts a new note of today with the day plan when the settings say so", async () => {
+    stored = { todayTemplate: "day-plan" };
+    await render("hangar");
+    await click(button(t("tray.today")));
+    expect(editor.text).toBe(t("templates.dayPlanText"));
+  });
+
+  it("offers templates beside the plus and starts a draft with the template's text", async () => {
+    api.listTemplates.mockResolvedValue([{ id: "t1", name: "Wochenrückblick", text: "# Woche" }]);
+    await render("hangar");
+    await click(button(t("templates.newFrom")));
+    const labels = Array.from(
+      container.ownerDocument.querySelectorAll(".popup-menu .menu-label"),
+    ).map((element) => element.textContent);
+    expect(labels).toEqual([
+      t("templates.blank"),
+      t("templates.checklist"),
+      t("templates.meeting"),
+      t("templates.dayPlan"),
+      "Wochenrückblick",
+      t("templates.manage"),
+    ]);
+    await click(menuItem(t("templates.checklist")));
+    expect(editor.text).toBe(t("templates.checklistText"));
+    expect(api.createNote).not.toHaveBeenCalled();
+    await type(`${t("templates.checklistText")}Milch`);
+    expect(api.createNote).toHaveBeenCalledWith(GENERAL, "Notiz");
+  });
+
+  it("saves a note as a template from its row's menu", async () => {
+    await render("hangar");
+    const item = rowButton("Einkaufen").closest("li");
+    if (!item) throw new Error("row missing");
+    await act(async () => {
+      item.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    await click(menuItem(t("templates.save")));
+    expect(api.saveTemplate).toHaveBeenCalledWith(GENERAL, A);
+    expect(container.querySelector(".notice-float")?.textContent).toContain(
+      t("templates.saved", { name: "Einkaufen" }),
+    );
+  });
+});
 
 describe("notes area: requests and quick note", () => {
   it("opens the note a capture made in the backend without creating one", async () => {
@@ -981,10 +1159,11 @@ describe("notes area: direction A", () => {
     const tools = Array.from(item.querySelectorAll<HTMLButtonElement>(".row-tools button"));
     expect(tools.map((tool) => tool.getAttribute("aria-label"))).toEqual([
       t("notes.color"),
+      t("pin.pin"),
       t("notes.toDesktop"),
       t("notes.delete"),
     ]);
-    await click(tools[2] ?? item);
+    await click(tools[3] ?? item);
     expect(api.deleteNote).toHaveBeenCalledWith(GENERAL, B);
     expect(container.querySelector(".notice-float")?.textContent).toContain(
       t("notes.deleted", { title: "Projekt" }),

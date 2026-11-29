@@ -16,6 +16,48 @@
         "ru": "Обновления в один клик: Hangar Note раз в день ищет новую версию и устанавливает её, только когда ты скажешь, сохранив твои заметки.",
         "tr": "Tek tıkla güncelleme: Hangar Note günde bir kez yeni sürüm arar ve notlarını kaydettikten sonra yalnızca sen istediğinde yükler.",
         "zh": "一键更新：Hangar Note 每天检查一次新版本，先保存你的笔记，只在你确认后才安装。"
+      },
+      {
+        "de": "Wichtige Notizen oben anheften: Über das Menü einer Notiz bleibt sie in der Liste immer ganz oben, egal wann du sie zuletzt geändert hast.",
+        "en": "Pin important notes to the top: from a note's menu it stays at the top of the list, however long ago you last changed it.",
+        "el": "Καρφίτσωσε σημαντικές σημειώσεις στην κορυφή: από το μενού της, η σημείωση μένει πάντα πρώτη στη λίστα, όποτε κι αν την άλλαξες.",
+        "es": "Fija arriba las notas importantes: desde el menú de una nota, se queda siempre al principio de la lista, la hayas cambiado cuando la hayas cambiado.",
+        "fr": "Épingle les notes importantes en haut : depuis son menu, une note reste toujours en tête de liste, quelle que soit sa dernière modification.",
+        "it": "Fissa in alto le note importanti: dal suo menu una nota resta sempre in cima all’elenco, a prescindere da quando l’hai modificata.",
+        "ja": "大切なメモを上部に固定: メモのメニューから固定すると、最後にいつ変更したかに関係なく、常に一覧の一番上に表示されます。",
+        "pl": "Przypinaj ważne notatki na górze: z menu notatki zostaje ona zawsze na początku listy, niezależnie od tego, kiedy ją zmieniłeś.",
+        "pt": "Fixe notas importantes no topo: pelo menu da nota, ela fica sempre no alto da lista, não importa quando você a alterou.",
+        "ru": "Закрепляй важные заметки сверху: через меню заметки она всегда остаётся первой в списке, когда бы ты её ни менял.",
+        "tr": "Önemli notları üste sabitle: notun menüsünden sabitlediğin not, en son ne zaman değiştirdiğinden bağımsız olarak listenin en üstünde kalır.",
+        "zh": "置顶重要笔记：在笔记菜单中置顶后，无论最后一次修改是什么时候，它都会一直显示在列表最上方。"
+      },
+      {
+        "de": "Notiz für heute: Ein Klick auf den Kalender, im Infobereich oder in der Sprungliste öffnet die Notiz des Tages mit dem Datum als Titel.",
+        "en": "Note for today: one click on the calendar, in the notification area or the jump list opens the day's note, titled with the date.",
+        "el": "Σημείωση για σήμερα: ένα κλικ στο ημερολόγιο, στην περιοχή ειδοποιήσεων ή στη λίστα μετάβασης ανοίγει τη σημείωση της ημέρας με τίτλο την ημερομηνία.",
+        "es": "Nota de hoy: un clic en el calendario, en el área de notificaciones o en la lista de accesos abre la nota del día, con la fecha como título.",
+        "fr": "Note du jour : un clic sur le calendrier, dans la zone de notification ou la liste de raccourcis ouvre la note du jour, titrée avec la date.",
+        "it": "Nota di oggi: un clic sul calendario, nell’area di notifica o nella jump list apre la nota del giorno, con la data come titolo.",
+        "ja": "今日のメモ: カレンダー、通知領域、ジャンプリストのどれかを 1 回クリックすると、日付をタイトルにしたその日のメモが開きます。",
+        "pl": "Notatka na dziś: jedno kliknięcie w kalendarz, w obszar powiadomień lub listę szybkiego dostępu otwiera notatkę dnia z datą w tytule.",
+        "pt": "Nota de hoje: um clique no calendário, na área de notificação ou na lista de atalhos abre a nota do dia, com a data como título.",
+        "ru": "Заметка на сегодня: один клик по календарю, в области уведомлений или в списке переходов открывает заметку дня с датой в заголовке.",
+        "tr": "Bugünün notu: takvime, bildirim alanına ya da atlama listesine bir tık, tarihi başlık olan günün notunu açar.",
+        "zh": "今天的笔记：在日历、通知区域或跳转列表中点一下，即可打开以日期为标题的当日笔记。"
+      },
+      {
+        "de": "Vorlagen: Der Pfeil neben „+“ startet eine Checkliste, Besprechung oder einen Tagesplan. Eigene Vorlagen speicherst du aus jeder Notiz.",
+        "en": "Templates: the arrow beside “+” starts a checklist, a meeting or a day plan. Save your own templates from any note.",
+        "el": "Πρότυπα: το βελάκι δίπλα στο «+» ξεκινά λίστα ελέγχου, σύσκεψη ή πρόγραμμα ημέρας. Αποθήκευσε δικά σου πρότυπα από κάθε σημείωση.",
+        "es": "Plantillas: la flecha junto a «+» empieza una lista de tareas, una reunión o un plan del día. Guarda tus propias plantillas desde cualquier nota.",
+        "fr": "Modèles : la flèche à côté de « + » lance une liste de tâches, une réunion ou un plan de la journée. Enregistre tes modèles depuis n’importe quelle note.",
+        "it": "Modelli: la freccia accanto a «+» avvia una lista di controllo, una riunione o un piano della giornata. Salva i tuoi modelli da qualsiasi nota.",
+        "ja": "テンプレート: 「+」の横の矢印からチェックリスト、ミーティング、1日の予定を始められます。どのメモからも自分のテンプレートを保存できます。",
+        "pl": "Szablony: strzałka obok „+” zaczyna listę kontrolną, spotkanie lub plan dnia. Własne szablony zapiszesz z każdej notatki.",
+        "pt": "Modelos: a seta ao lado do “+” começa uma lista de tarefas, uma reunião ou um plano do dia. Salve seus próprios modelos a partir de qualquer nota.",
+        "ru": "Шаблоны: стрелка рядом с «+» начинает чек-лист, встречу или план на день. Свои шаблоны сохраняй из любой заметки.",
+        "tr": "Şablonlar: “+” yanındaki ok bir kontrol listesi, toplantı ya da günlük plan başlatır. Kendi şablonlarını her nottan kaydet.",
+        "zh": "模板：点“+”旁的箭头即可新建清单、会议或当日计划。你也可以把任意笔记另存为自己的模板。"
       }
     ]
   },

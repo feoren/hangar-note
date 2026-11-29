@@ -1,7 +1,8 @@
 //! The taskbar button's jump list (ADR 0012): a right click on the pinned Hangar Note shows "New
-//! note" and "All notes", in the language of the tray menu (`tray::set_labels` hands its texts
-//! here). Each task starts this program again, `hangar-note new` or a plain `hangar-note`, and the
-//! single-instance plugin hands that to the running app.
+//! note", "Note for today" (ADR 0015) and "All notes", in the language of the tray menu
+//! (`tray::set_labels` hands its texts here). Each task starts this program again,
+//! `hangar-note new`, `hangar-note today` or a plain `hangar-note`, and the single-instance plugin
+//! hands that to the running app.
 //!
 //! The taskbar finds the list by the AppUserModelID. The installer gives the Start menu shortcut
 //! the bundle identifier (Tauri's NSIS template, `SetLnkAppUserModelId`), and [`set_process_app_id`]
@@ -38,6 +39,10 @@ pub fn tasks(labels: &TrayLabels) -> Vec<Task> {
         Task {
             arguments: "new",
             title: labels.new_note.clone(),
+        },
+        Task {
+            arguments: "today",
+            title: labels.today.clone(),
         },
         Task {
             arguments: "",
@@ -231,6 +236,7 @@ mod tests {
         let labels = TrayLabels {
             all_notes: "Alle Notizen".into(),
             new_note: "Neue Notiz".into(),
+            today: "Notiz für heute".into(),
             ..TrayLabels::default()
         };
         assert_eq!(
@@ -239,6 +245,10 @@ mod tests {
                 Task {
                     arguments: "new",
                     title: "Neue Notiz".into()
+                },
+                Task {
+                    arguments: "today",
+                    title: "Notiz für heute".into()
                 },
                 Task {
                     arguments: "",
@@ -254,7 +264,8 @@ mod tests {
             parse(&args)
         };
         assert_eq!(parsed(tasks(&labels)[0].arguments), Ok(CliCommand::New));
-        assert_eq!(parsed(tasks(&labels)[1].arguments), Ok(CliCommand::Start));
+        assert_eq!(parsed(tasks(&labels)[1].arguments), Ok(CliCommand::Today));
+        assert_eq!(parsed(tasks(&labels)[2].arguments), Ok(CliCommand::Start));
     }
 
     /// The release ID is the bundle identifier the installer gives the Start menu shortcut; a
