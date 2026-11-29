@@ -6,7 +6,7 @@ superseded_by:
 tags: [sync, hangar-drive, ipc, contract, status, security]
 sources: []
 created: 2026-11-28
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # ADR 0006: Sync the notes through Hangar Drive
@@ -188,9 +188,15 @@ notes folder in place, by contract "drive-local 1". Every other sync stays a non
 ### What Hangar Note never does
 - send a path to sync, a note's content or a hash other than the note's own version in
   `items/status`;
-- start Drive, run its `exe`, or show a consent dialog of its own;
+- start Drive from the sync: the sync never starts Drive, never runs its `exe` and never shows a
+  consent dialog of its own (amended 2026-11-29, see below);
 - revoke or stop the sync (no such route exists);
 - log the token, a nonce or an answer body.
+
+> [!note] Amended 2026-11-29 by [[0013-hangar-family]]
+> The sync never starts Drive; only the settings' Hangar family row starts it, on the person's
+> click, without arguments (the `exe` of Drive's `install.json`, checked again right before,
+> no shell, detached, stdio null). Nothing of the sync depends on that start.
 
 ## Consequences
 - The notes sync on every device whose person agrees once in Drive on that device.

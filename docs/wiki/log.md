@@ -575,3 +575,11 @@ Linux job under WSL filed as `raw/2026-11-29-linux-ci-dry-run.md` with
 `is_link_meta`, all Rust tests pass without a display, the Python tool tests are Windows only.
 Updated: `pages/syntheses/release-process.md` (new section Continuous integration), index.md,
 `pages/overview.md`. The clippy finding is fixed in commit 247d150; clippy under WSL is clean.
+
+## [2026-11-29] ingest | ADR 0013: the Hangar family
+- New decision [[0013-hangar-family]]: Hangar's logo at the sidebar's project folders, the settings section "Hangar family", the `install.json` detection of Hangar and Hangar Drive (local drives only), the detached start without arguments with breakaway from a job, one call per app per second, COM before `ShellExecuteW`, the fixed product pages; the sisters' state on `install.json` and the open contradiction with Hangar Drive's ADR 0003.
+- Pages changed: `pages/decisions/0013-hangar-family.md` (new), `index.md`.
+
+## [2026-11-29] ingest | ADR 0006 amended by ADR 0013
+- [[0006-sync-through-hangar-drive]]: "What Hangar Note never does" now says the sync never starts Drive; a dated amendment notes that only the settings' Hangar family row starts it, on the person's click, without arguments.
+- Pages changed: `pages/decisions/0006-sync-through-hangar-drive.md`, `index.md`.
