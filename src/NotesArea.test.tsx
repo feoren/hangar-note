@@ -87,6 +87,9 @@ const api = vi.hoisted(() => ({
   deleteCategory: vi.fn(),
   restoreCategory: vi.fn(),
   setNoteCategory: vi.fn(),
+  getFamilyApps: vi.fn(),
+  openFamilyApp: vi.fn(),
+  openFamilyPage: vi.fn(),
 }));
 
 /** The handler the notes area gave for the `drive-sync-changed` event. */
@@ -152,6 +155,9 @@ vi.mock("./api", async (importOriginal) => ({
   deleteCategory: api.deleteCategory,
   restoreCategory: api.restoreCategory,
   setNoteCategory: api.setNoteCategory,
+  getFamilyApps: api.getFamilyApps,
+  openFamilyApp: api.openFamilyApp,
+  openFamilyPage: api.openFamilyPage,
   onDriveSyncChanged: vi.fn((handler: (view: DriveSyncView) => void) => {
     drive.handler = handler;
     return Promise.resolve(() => undefined);
@@ -429,6 +435,12 @@ beforeEach(() => {
   api.setLastProject.mockImplementation((folder: string | null) => Promise.resolve(folder));
   api.getDriveSyncStatus.mockResolvedValue({ phase: "absent", synced: {} });
   api.listCategories.mockResolvedValue([]);
+  api.getFamilyApps.mockResolvedValue([
+    { app: "hangar", installed: true },
+    { app: "hangar-drive", installed: false },
+  ]);
+  api.openFamilyApp.mockResolvedValue(null);
+  api.openFamilyPage.mockResolvedValue(null);
   drive.handler = null;
   stored = {};
   forgetSession();
@@ -2026,6 +2038,84 @@ describe("notes area: the sidebar's sections", () => {
     for (const tab of container.querySelectorAll('[role="tab"]')) {
       expect(tab.querySelector("svg")).not.toBeNull();
     }
+  });
+
+  it("marks the project folders with Hangar's logo, named for a screen reader", async () => {
+    withProjects();
+    await render();
+    const logo = container.querySelector(".nav-section .family-logo-wrap");
+    expect(logo?.getAttribute("role")).toBe("img");
+    expect(logo?.getAttribute("aria-label")).toBe(t("nav.fromHangar"));
+    expect(logo?.getAttribute("title")).toBe(t("nav.fromHangar"));
+    expect(logo?.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    // The list is named by the heading's text alone, the logo sits beside it.
+    const label = container.querySelector("#nav-projects");
+    expect(label?.classList).toContain("nav-section-label");
+    expect(label?.closest(".nav-section")).toBe(logo?.closest(".nav-section"));
+  });
+});
+
+describe("notes area: the Hangar family in the settings", () => {
+  /** The rows of the section, each with its name, its sentence and its buttons. */
+  function familyRows() {
+    return Array.from(container.querySelectorAll<HTMLElement>(".family .family-row")).map(
+      (row) => ({
+        name: row.querySelector(".family-name")?.textContent,
+        line: row.querySelector(".family-line")?.textContent,
+        buttons: Array.from(row.querySelectorAll<HTMLButtonElement>("button")),
+      }),
+    );
+  }
+
+  function button(row: number): HTMLButtonElement {
+    const found = familyRows()[row]?.buttons[0];
+    if (!found) throw new Error(`no button in row ${String(row)}`);
+    return found;
+  }
+
+  it("lists Hangar and Hangar Drive with one button each: open or learn more", async () => {
+    await render("hangar");
+    await click(navItem(t("notes.settings")));
+    const section = container.querySelector(".family");
+    expect(section?.textContent).toContain(t("family.title"));
+    const rows = familyRows();
+    expect(rows.map((each) => each.name)).toEqual(["Hangar", "Hangar Drive"]);
+    expect(rows.map((each) => each.line)).toEqual([
+      t("family.hangarLine"),
+      t("family.hangarDriveLine"),
+    ]);
+    expect(rows.map((each) => each.buttons.map((one) => one.textContent))).toEqual([
+      [t("family.open")],
+      [t("family.learnMore")],
+    ]);
+    await click(button(0));
+    expect(api.openFamilyApp).toHaveBeenCalledWith("hangar");
+    await click(button(1));
+    expect(api.openFamilyPage).toHaveBeenCalledWith("hangar-drive");
+    expect(api.openFamilyApp).toHaveBeenCalledTimes(1);
+    expect(api.openFamilyPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("says calmly when an app is gone and offers its page instead", async () => {
+    await render("hangar");
+    await click(navItem(t("notes.settings")));
+    api.openFamilyApp.mockRejectedValueOnce("not-installed");
+    api.getFamilyApps.mockResolvedValue([
+      { app: "hangar", installed: false },
+      { app: "hangar-drive", installed: false },
+    ]);
+    await click(button(0));
+    const problem = container.querySelector(".family-row .family-problem");
+    expect(problem?.getAttribute("role")).toBe("status");
+    expect(problem?.textContent).toBe(t("error.notInstalled"));
+    expect(familyRows()[0]?.buttons.map((one) => one.textContent)).toEqual([t("family.learnMore")]);
+  });
+
+  it("leaves the section away without a backend that knows the family", async () => {
+    api.getFamilyApps.mockRejectedValue("unknown command");
+    await render("hangar");
+    await click(navItem(t("notes.settings")));
+    expect(container.querySelector(".family")).toBeNull();
   });
 });
 

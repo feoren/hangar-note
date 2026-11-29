@@ -1,7 +1,8 @@
 //! Hangar Note's core without a GUI: Hangar's notes store and its files, the settings, the local
-//! channel and the command line, and the Hangar Drive client (ADR 0001, ADR 0002, ADR 0005,
-//! ADR 0006 in `docs/wiki/pages/decisions/`). The app in `src-tauri` binds it to its windows; it
-//! never depends on Tauri, so another front end can use the same store.
+//! channel and the command line, the Hangar Drive client and the Hangar family's sister apps
+//! (ADR 0001, ADR 0002, ADR 0005, ADR 0006, ADR 0013 in `docs/wiki/pages/decisions/`). The app
+//! in `src-tauri` binds it to its windows; it never depends on Tauri, so another front end can
+//! use the same store.
 
 pub mod access;
 pub mod bounds;
@@ -12,6 +13,7 @@ pub mod cli;
 pub mod desktop;
 pub mod drive;
 pub mod export;
+pub mod family;
 pub mod fsio;
 pub mod hotkey;
 pub mod i18n;

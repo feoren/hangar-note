@@ -3160,6 +3160,60 @@ kbd {
   font-size: 12px;
 }
 
+/* The Hangar family: one calm row per sister app, its logo on its own tile, the name over one
+   sentence, one button at the end that never wraps away from its row. */
+.family-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 560px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.family-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.family-logo {
+  display: block;
+  flex: none;
+}
+
+.family-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  line-height: 1.45;
+}
+
+.family-name {
+  font-weight: 600;
+}
+
+.family-line,
+.family-problem {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.family-problem {
+  color: var(--error);
+}
+
+/* Hangar's logo beside the heading of the project folders: small and still, it only says where
+   the folders come from. */
+.family-logo-wrap {
+  display: inline-flex;
+  flex: none;
+  line-height: 0;
+}
+
 /* A note that cannot save and was asked to close: the warning with a way to copy. */
 .note-stuck {
   display: flex;

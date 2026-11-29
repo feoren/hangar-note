@@ -39,6 +39,9 @@ export const COMMAND_ERROR_TEXTS: Readonly<Record<CommandError, MessageKey>> = {
   invalid: "error.invalid",
   "category-exists": "categories.exists",
   "category-limit": "categories.limit",
+  "not-installed": "error.notInstalled",
+  "start-failed": "error.startFailed",
+  "page-failed": "error.pageFailed",
 };
 
 /** The sentence (and the helpful button) for `error`; `null` for "read-only". */

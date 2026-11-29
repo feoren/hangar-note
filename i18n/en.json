@@ -261,5 +261,16 @@
   "settings.newNoteShortcutOff": "Off",
   "settings.newNoteShortcutTaken": "Another program already uses this combination. Choose another one.",
   "keys.newAnywhere": "New sticky note, from any program",
-  "keys.newAnywhereTaken": "Taken by another program"
+  "keys.newAnywhereTaken": "Taken by another program",
+  "nav.fromHangar": "From Hangar",
+  "family.title": "Hangar family",
+  "family.hangarLine": "Run AI coding agents side by side, as one team.",
+  "family.hangarDriveLine": "Your files on all your computers, on your own server.",
+  "family.open": "Open",
+  "family.learnMore": "Learn more",
+  "error.notInstalled": "This app is no longer installed here.",
+  "error.startFailed": "The app did not start. Try again in a moment.",
+  "error.pageFailed": "The page did not open in your browser.",
+  "family.hangar": "Hangar",
+  "family.hangarDrive": "Hangar Drive"
 }

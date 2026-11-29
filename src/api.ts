@@ -231,6 +231,28 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** The sister apps of the Hangar family, as the backend names them (`family.rs`). */
+export const FAMILY_APPS = ["hangar", "hangar-drive"] as const;
+export type FamilyApp = (typeof FAMILY_APPS)[number];
+
+export interface FamilyAppView {
+  app: FamilyApp;
+  installed: boolean;
+}
+
+/**
+ * The answer of `family_apps`, one entry per known app in the order of `FAMILY_APPS`: an app the
+ * backend did not name, or not with a plain `true`, counts as not installed; unknown apps and
+ * fields are left out.
+ */
+export function parseFamilyApps(value: unknown): FamilyAppView[] {
+  const entries = Array.isArray(value) ? value.filter(isRecord) : [];
+  return FAMILY_APPS.map((app) => ({
+    app,
+    installed: entries.some((entry) => entry.app === app && entry.installed === true),
+  }));
+}
+
 /**
  * The view from what the backend sent, checked field by field: an unknown phase counts as
  * `absent` (a newer backend shows nothing rather than something wrong), an unknown reason and
@@ -311,6 +333,9 @@ export const COMMAND_ERRORS = [
   "invalid",
   "category-exists",
   "category-limit",
+  "not-installed",
+  "start-failed",
+  "page-failed",
 ] as const;
 export type CommandError = (typeof COMMAND_ERRORS)[number];
 
@@ -436,6 +461,12 @@ export const setListWidth = (width: number | null) =>
 export const setLastProject = (folder: string | null) =>
   invoke<string | null>("set_last_project", { folder });
 export const setAutostart = (enabled: boolean) => invoke<boolean>("set_autostart", { enabled });
+/** Whether Hangar and Hangar Drive are installed (ADR 0013); never where. */
+export const getFamilyApps = () => invoke<unknown>("family_apps").then(parseFamilyApps);
+/** Starts a sister app; `not-installed` or `start-failed` when it could not. */
+export const openFamilyApp = (app: FamilyApp) => invoke<null>("open_family_app", { app });
+/** Opens a sister app's product page in the browser; `page-failed` when it could not. */
+export const openFamilyPage = (app: FamilyApp) => invoke<null>("open_family_page", { app });
 /** Stores and registers the key combination for a new note; answers whether it is registered. */
 export const setNewNoteShortcut = (choice: NewNoteShortcut) =>
   invoke<ShortcutView>("set_new_note_shortcut", { choice });

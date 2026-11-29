@@ -50,6 +50,9 @@ const COMMANDS: &[&str] = &[
     "restore_category",
     "set_note_category",
     "set_new_note_shortcut",
+    "family_apps",
+    "open_family_app",
+    "open_family_page",
 ];
 
 fn main() {

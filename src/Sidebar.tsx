@@ -3,7 +3,8 @@
 // whole sidebar below. Where that line meets the sidebar's right edge sits Hangar's round button
 // that folds the sidebar away and back (Ctrl+Shift+S, EdgeToggle below; NotesArea.tsx places it). Under it the three levels ("Private", "Project", "Team", LevelBar.tsx), then "All notes",
 // the project folders by their name (choosing one shows it in the "Project" level; the section is
-// called "Project folders" so it never reads as a second "Project"), the person's own categories as
+// called "Project folders" so it never reads as a second "Project", and Hangar's small logo beside
+// its heading says they are Hangar's projects, ADR 0013), the person's own categories as
 // pills (ADR 0011: a click filters, a note row dropped on one files it there, "+" adds one), the
 // colors as a category list (sidebarColors.ts), and fixed at the bottom, behind a line, one row of icon buttons
 // without text (the name is their label and tooltip): "Recently deleted", "Settings" and the switch
@@ -17,6 +18,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { AppMenu, type AppMenuGroup } from "./AppMenu";
+import { FamilyLogo } from "./FamilyLogo";
 import { categoryNameProblem, MAX_CATEGORY_NAME_LENGTH, type NameProblem } from "./categories";
 import {
   colorLabelKey,
@@ -237,8 +239,12 @@ export function Sidebar({
 
         {projects.length > 0 && (
           <>
-            <p className="nav-section" id="nav-projects">
-              <span className="nav-section-label">{t("nav.projects")}</span>
+            {/* The folders of Hangar's projects: Hangar's logo says where they come from. */}
+            <p className="nav-section">
+              <span className="nav-section-label" id="nav-projects">
+                {t("nav.projects")}
+              </span>
+              <FamilyLogo app="hangar" size={14} label={t("nav.fromHangar")} />
             </p>
             <ul className="nav-list" aria-labelledby="nav-projects">
               {projects.map((entry) => area(entry, <FolderIcon size={16} />))}

@@ -4,12 +4,11 @@
 // listed ones), a check pops up once when the last one arrives, a quiet clock waits for a step in
 // Hangar Drive or for Hangar Drive to resume, and an orange "!" asks for a look there (also for a
 // note in a conflict). Without Hangar Drive there is no sign. Only a display: a click or Enter
-// opens a small bubble with the sentence, Escape or leaving it closes it. Hangar Note never
-// starts or steers Hangar Drive.
+// opens a small bubble with the sentence, Escape or leaving it closes it. The sign never starts or
+// steers Hangar Drive (only the settings' Hangar family section starts it, on the person's click).
 
 import { useEffect, useId, useState } from "react";
 
-import logoSvg from "./assets/hangar-drive/hangar-drive.svg?raw";
 import { formatCount } from "./cursorStats";
 import type { DriveSyncView } from "./api";
 import {
@@ -19,58 +18,12 @@ import {
   useDriveSync,
   type DriveSign as Sign,
 } from "./driveSync";
+import { FamilyLogo } from "./FamilyLogo";
 import { relativeTime } from "./format";
 import { pluralKey, useT, type Language, type PluralKey, type Translate } from "./i18n";
 
-interface Shape {
-  kind: "rect" | "path";
-  attributes: Readonly<Record<string, string>>;
-}
-
-/** The logo's shapes with their own attributes, read from the bundled file (NOTICE.md there). */
-export function shapesOf(svg: string): Shape[] {
-  return [...svg.matchAll(/<(rect|path)\s([^>]*?)\/>/g)].map((match) => ({
-    kind: match[1] === "rect" ? "rect" : "path",
-    attributes: Object.fromEntries(
-      [...(match[2] ?? "").matchAll(/([a-z-]+)="([^"]*)"/g)].map((pair) => [
-        pair[1] ?? "",
-        pair[2] ?? "",
-      ]),
-    ),
-  }));
-}
-
-const SHAPES = shapesOf(logoSvg);
-
 /** How often the "last synced" time in an open bubble moves on. */
 const TIME_REFRESH_MS = 30_000;
-
-/** Hangar Drive's logo in its own colors: the folded D on its dark tile. Decorative. */
-function HangarDriveLogo({ size }: { size: number }) {
-  return (
-    <svg
-      className="hangar-drive-logo"
-      width={size}
-      height={size}
-      viewBox="0 0 256 256"
-      aria-hidden="true"
-    >
-      {SHAPES.map((shape, index) => {
-        const a = shape.attributes;
-        return shape.kind === "rect" ? (
-          <rect key={index} width={a.width} height={a.height} rx={a.rx} fill={a.fill} />
-        ) : (
-          <path
-            key={index}
-            d={a.d}
-            fill={a.fill}
-            fillRule={a["fill-rule"] === "evenodd" ? "evenodd" : undefined}
-          />
-        );
-      })}
-    </svg>
-  );
-}
 
 /** The small sign on the logo's corner, drawn in an 8 px circle; none while syncing. */
 function Badge({ sign }: { sign: Exclude<Sign, "syncing"> }) {
@@ -203,7 +156,7 @@ export function DriveSign({
       >
         {sign === "syncing" && <Flow />}
         <span className="drive-logo">
-          <HangarDriveLogo size={compact ? 14 : 16} />
+          <FamilyLogo app="hangar-drive" size={compact ? 14 : 16} className="hangar-drive-logo" />
           {sign !== "syncing" && (
             <span
               className="drive-badge-slot"

@@ -6,4 +6,4 @@ syncs the notes (ADR 0006). `hangar-drive.svg` is the app icon of Hangar Drive
 the MIT license (the same license and copyright holder as this repository, see `LICENSE`); Hangar
 bundles the same file. Its shapes and colors are unchanged; only the source comment, the `<title>`
 and the line breaks were left out. The app reads the shapes and colors from it and draws them
-inline (DriveSign.tsx).
+inline (FamilyLogo.tsx), also in the settings' section on the Hangar family (ADR 0013).

@@ -31,6 +31,7 @@ use tauri::{
 use crate::tray::untitled_label;
 use hangar_note_core::bounds::{self, Area};
 use hangar_note_core::export::ExportError;
+use hangar_note_core::family::FamilyError;
 use hangar_note_core::fsio::StorageCode;
 use hangar_note_core::meta::{Bounds, MetaError, NoteLook};
 use hangar_note_core::notes::{
@@ -125,6 +126,9 @@ pub enum AppError {
     Settings(#[from] SettingsError),
     #[error(transparent)]
     Export(#[from] ExportError),
+    /// Starting a sister app or opening its product page (ADR 0013).
+    #[error(transparent)]
+    Family(#[from] FamilyError),
     #[error("Start with the system: {0}")]
     Autostart(String),
     #[error("Clipboard: {0}")]
@@ -172,6 +176,7 @@ impl AppError {
             Self::Export(error) => error
                 .storage_code()
                 .map_or(hangar_note_core::notes::INVALID_CODE, StorageCode::as_str),
+            Self::Family(error) => error.code(),
             Self::Autostart(_) => AUTOSTART_CODE,
             Self::Clipboard(_) => CLIPBOARD_CODE,
             Self::Task(_) => TASK_CODE,
@@ -1564,6 +1569,9 @@ mod tests {
                 source: io(),
             }),
             AppError::Export(ExportError::NotAPath),
+            AppError::Family(FamilyError::NotInstalled),
+            AppError::Family(FamilyError::Start(io())),
+            AppError::Family(FamilyError::Page(io())),
             AppError::Autostart(format!("{INNER} {}", path().display())),
             AppError::Clipboard(format!("{INNER} {}", path().display())),
             AppError::Task(format!("{INNER} {}", path().display())),
@@ -1585,6 +1593,9 @@ mod tests {
             )
             | AppError::Export(
                 ExportError::TooLarge { .. } | ExportError::Io { .. } | ExportError::NotAPath,
+            )
+            | AppError::Family(
+                FamilyError::NotInstalled | FamilyError::Start(_) | FamilyError::Page(_),
             )
             | AppError::Autostart(_)
             | AppError::Clipboard(_)
@@ -1655,6 +1666,9 @@ mod tests {
             "too-large",
             "io",
             "not-a-path",
+            "not-installed",
+            "start-failed",
+            "page-failed",
             "autostart",
             "clipboard",
             "task",

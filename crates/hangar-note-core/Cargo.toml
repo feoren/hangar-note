@@ -53,16 +53,22 @@ zeroize = "1"
 # only. `Win32_System_SystemInformation` gives `GetLocalTime` for the time of a captured text
 # (`capture.rs`), bindings as well. `Win32_System_WindowsProgramming` gives `DRIVE_REMOTE`, so a
 # test data folder on a mapped network drive is refused (`access::resolve_data_dir`); constants
-# only.
+# only. `Win32_UI_Shell` with `Win32_UI_WindowsAndMessaging` gives `ShellExecuteW` and
+# `SW_SHOWNORMAL`, which open the Hangar family's product pages in the default browser
+# (`desktop::open_web_page`, ADR 0013), as Hangar does with the same crate; `Win32_System_Com`
+# gives `CoInitializeEx`, which Microsoft asks for before `ShellExecuteW`. Bindings only.
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Networking_WinSock",
   "Win32_Security",
   "Win32_Security_Authorization",
   "Win32_Storage_FileSystem",
+  "Win32_System_Com",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
   "Win32_System_WindowsProgramming",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
 ] }
 # Creates the channel's socket so `SO_EXCLUSIVEADDRUSE` can be set before `bind`, which std's
 # `TcpListener::bind` does in one step (H3). Already in the tree at this version through tokio, so it

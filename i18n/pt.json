@@ -261,5 +261,16 @@
   "settings.newNoteShortcutOff": "Desativado",
   "settings.newNoteShortcutTaken": "Outro programa já usa este atalho. Escolha outro.",
   "keys.newAnywhere": "Nova nota adesiva, de qualquer programa",
-  "keys.newAnywhereTaken": "Em uso por outro programa"
+  "keys.newAnywhereTaken": "Em uso por outro programa",
+  "nav.fromHangar": "Do Hangar",
+  "family.title": "Família Hangar",
+  "family.hangarLine": "Rode agentes de programação com IA lado a lado, como uma só equipe.",
+  "family.hangarDriveLine": "Seus arquivos em todos os seus computadores, no seu próprio servidor.",
+  "family.open": "Abrir",
+  "family.learnMore": "Saiba mais",
+  "error.notInstalled": "Este app não está mais instalado aqui.",
+  "error.startFailed": "O app não iniciou. Tente de novo daqui a pouco.",
+  "error.pageFailed": "A página não abriu no seu navegador.",
+  "family.hangar": "Hangar",
+  "family.hangarDrive": "Hangar Drive"
 }

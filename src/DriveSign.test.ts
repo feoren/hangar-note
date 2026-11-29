@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import logoSvg from "./assets/hangar-drive/hangar-drive.svg?raw";
-import { driveSignBubble, shapesOf } from "./DriveSign";
+import { driveSignBubble } from "./DriveSign";
+import { shapesOf } from "./FamilyLogo";
 import { createTranslator } from "./i18n";
 
 const MINUTE = 60_000;

@@ -1,9 +1,9 @@
 // The settings of the notes area: language, theme, the look (ADR 0004), the color of new notes,
 // the person's own names of the eight colors (ADR 0002, "Color categories"), the key combination
 // for a new note anywhere in the system (ADR 0012) and "Start with the system". A change is saved
-// at once and takes effect at once in every window. At the end, where
-// syncing through Hangar Drive stands: shown only, since it is confirmed and turned off in Hangar
-// Drive.
+// at once and takes effect at once in every window. Then where syncing through Hangar Drive
+// stands: shown only, since it is confirmed and turned off in Hangar Drive. At the end the Hangar
+// family, Hangar and Hangar Drive (FamilySection.tsx, ADR 0013).
 
 import { useEffect, useId, useState } from "react";
 
@@ -17,6 +17,7 @@ import {
 } from "./api";
 import { settingsWith, type AppSettings } from "./appSettings";
 import { errorMessage } from "./errors";
+import { FamilySection } from "./FamilySection";
 import {
   colorLabelKey,
   colorName,
@@ -270,6 +271,8 @@ export function NotesSettings({ app, onBack }: { app: AppSettings; onBack: () =>
         </label>
 
         <DriveSyncSection language={app.language} />
+
+        <FamilySection />
 
         {failed !== null && <p className="notes-message error-text">{t(failed)}</p>}
       </div>

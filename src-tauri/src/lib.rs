@@ -321,6 +321,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             app.manage(BoundsSaver::start(service.clone()));
             app.manage(service.clone());
             app.manage(Replies::default());
+            app.manage(hangar_note_core::family::FamilyGate::default());
             app.manage(QuitMemory::default());
             app.manage(Requests::default());
             app.manage(tray::CurrentLabels::default());
@@ -443,6 +444,9 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::restore_category,
             commands::set_note_category,
             commands::set_new_note_shortcut,
+            commands::family_apps,
+            commands::open_family_app,
+            commands::open_family_page,
         ])
         .build(tauri::generate_context!())?;
 

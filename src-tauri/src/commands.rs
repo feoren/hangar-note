@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter as _, Manager as _, State, WebviewWindow};
@@ -17,6 +18,7 @@ use crate::windows::{self, checked_key, notify_hub, AppError, BoundsSaver, HUB_L
 use hangar_note_core::access::{Access, AccessGate, RootKind};
 use hangar_note_core::categories::{Category, DeletedCategory};
 use hangar_note_core::export::{self, ExportError};
+use hangar_note_core::family::{self, FamilyApp, FamilyAppView, FamilyGate};
 use hangar_note_core::hotkey::{NewNoteShortcut, ShortcutState};
 use hangar_note_core::meta::NoteColor;
 use hangar_note_core::notes::{FolderInfo, NoteFolder};
@@ -753,4 +755,50 @@ pub async fn set_note_category(
     let categories = service.set_note_category(&folder, &id, &category, member)?;
     notify_hub(&app);
     Ok(categories)
+}
+
+/// Whether Hangar and Hangar Drive are installed (ADR 0013), looked at anew: only a yes or no per
+/// app, never a path.
+#[tauri::command]
+pub async fn family_apps(window: WebviewWindow) -> Result<Vec<FamilyAppView>, AppError> {
+    hub_only(&window)?;
+    tauri::async_runtime::spawn_blocking(|| family::views(family::data_local()))
+        .await
+        .map_err(|error| AppError::Task(error.to_string()))
+}
+
+/// Starts a sister app by the program its `install.json` names, checked again right before. A
+/// second call for the same app within `family::MIN_PAUSE` does nothing (`FamilyGate`).
+#[tauri::command]
+pub async fn open_family_app(
+    window: WebviewWindow,
+    gate: State<'_, FamilyGate>,
+    app: FamilyApp,
+) -> Result<(), AppError> {
+    hub_only(&window)?;
+    if !gate.admit(app, Instant::now()) {
+        return Ok(());
+    }
+    tauri::async_runtime::spawn_blocking(move || family::start(app, family::data_local()))
+        .await
+        .map_err(|error| AppError::Task(error.to_string()))??;
+    Ok(())
+}
+
+/// Opens a sister app's product page, one of a fixed list, in the default browser; like
+/// `open_family_app` at most once per app within `family::MIN_PAUSE`.
+#[tauri::command]
+pub async fn open_family_page(
+    window: WebviewWindow,
+    gate: State<'_, FamilyGate>,
+    app: FamilyApp,
+) -> Result<(), AppError> {
+    hub_only(&window)?;
+    if !gate.admit(app, Instant::now()) {
+        return Ok(());
+    }
+    tauri::async_runtime::spawn_blocking(move || family::open_page(app))
+        .await
+        .map_err(|error| AppError::Task(error.to_string()))??;
+    Ok(())
 }

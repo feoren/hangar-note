@@ -207,7 +207,7 @@ fn claim_test_data(path: &Path) -> Result<(), DataDirError> {
 
 /// A path on a drive letter mapped to a share (`net use Z: \\server\share`), which its spelling
 /// does not show. Windows only.
-fn on_network_drive(path: &Path) -> bool {
+pub(crate) fn on_network_drive(path: &Path) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt as _;
@@ -232,6 +232,27 @@ fn on_network_drive(path: &Path) -> bool {
     {
         let _ = path;
         false
+    }
+}
+
+/// Whether `path` starts with a drive letter (`C:\`, `\\?\C:\`): never a share (`\\server\share`,
+/// `\\?\UNC\...`), the device namespace (`\\.\`) or another verbatim prefix. Windows only; on Unix
+/// there is no prefix and every path passes. An allowlist, so a prefix kind added later is
+/// refused as well.
+pub(crate) fn on_local_disk(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::path::Prefix;
+        matches!(
+            path.components().next(),
+            Some(Component::Prefix(prefix))
+                if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        true
     }
 }
 

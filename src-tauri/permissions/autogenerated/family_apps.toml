@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-family-apps"
+description = "Enables the family_apps command without any pre-configured scope."
+commands.allow = ["family_apps"]
+
+[[permission]]
+identifier = "deny-family-apps"
+description = "Denies the family_apps command without any pre-configured scope."
+commands.deny = ["family_apps"]

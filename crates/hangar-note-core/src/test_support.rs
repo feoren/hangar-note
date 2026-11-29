@@ -67,6 +67,19 @@ pub fn make_dir_link(target: &Path, link: &Path) -> bool {
     }
 }
 
+/// A symbolic link to a file. Windows allows it only with developer mode or as an administrator:
+/// `false` where the platform refused, and the caller skips that part.
+pub fn make_file_link(target: &Path, link: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        std::os::windows::fs::symlink_file(target, link).is_ok()
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, link).is_ok()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

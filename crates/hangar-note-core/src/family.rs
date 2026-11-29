@@ -1,0 +1,681 @@
+//! The Hangar family (ADR 0013): whether Hangar and Hangar Drive are installed for this user,
+//! starting one of them, and opening its product page.
+//!
+//! - Each sister app writes `install.json` into `dirs::data_local_dir()/<identifier>/`. An app
+//!   counts as installed only when that file is a regular file of at most [`MAX_INSTALL_BYTES`],
+//!   parses, says `"version": 1` and names in `exe` an absolute path to a regular file (looked at
+//!   without following a link) called `hangar.exe` or `hangar-drive.exe` (on Windows in any case).
+//!   Unknown fields are ignored, so a newer sister may add some. Anything else means "not
+//!   installed": no registry, no search in the program folders, no guessing.
+//! - `install.json` is information, never a permission: any program of the same user can write
+//!   it. So only the program it names is started, without arguments, without a shell, and only
+//!   when its name is the app's own.
+//! - The product pages are a fixed list ([`PRODUCT_PAGES`]); the window only ever names an app.
+//!
+//! Hangar Drive's folder is the one `drive::discovery` reads for the sync (one identifier, one
+//! file name, one size limit); this module only asks whether the program is there, the sync asks
+//! which contracts it serves.
+
+use std::collections::HashMap;
+use std::ffi::OsStr;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+use crate::access::{on_local_disk, on_network_drive, DATA_ENV, HANGAR_IDENTIFIER, ROOT_ENV};
+use crate::drive::discovery::{drive_dir, INSTALL_FILE, MAX_INSTALL_BYTES};
+use crate::fsio::{is_regular_file, read_capped};
+
+/// The only version of `install.json` this build understands.
+pub const INSTALL_VERSION: u64 = 1;
+
+/// Hangar's product page.
+pub const HANGAR_PAGE: &str = "https://hangar.feoren.com/";
+/// Hangar Drive's product page.
+pub const HANGAR_DRIVE_PAGE: &str = "https://hangar.feoren.com/products/drive";
+/// Every address "Learn more" may open, and nothing else.
+pub const PRODUCT_PAGES: [&str; 2] = [HANGAR_PAGE, HANGAR_DRIVE_PAGE];
+
+pub const NOT_INSTALLED_CODE: &str = "not-installed";
+pub const START_FAILED_CODE: &str = "start-failed";
+pub const PAGE_FAILED_CODE: &str = "page-failed";
+
+/// A sister app, as the window names it: `"hangar"` or `"hangar-drive"`, nothing else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FamilyApp {
+    Hangar,
+    HangarDrive,
+}
+
+impl FamilyApp {
+    /// In the order the settings list them.
+    pub const ALL: [FamilyApp; 2] = [FamilyApp::Hangar, FamilyApp::HangarDrive];
+
+    /// Its local data folder below `data_local` (`dirs::data_local_dir()`).
+    pub fn data_dir(self, data_local: Option<PathBuf>) -> Option<PathBuf> {
+        match self {
+            Self::Hangar => data_local.map(|base| base.join(HANGAR_IDENTIFIER)),
+            Self::HangarDrive => drive_dir(data_local),
+        }
+    }
+
+    /// The file name its program must have: `hangar.exe` on Windows, `hangar` elsewhere.
+    pub fn program_name(self, windows: bool) -> &'static str {
+        match (self, windows) {
+            (Self::Hangar, true) => "hangar.exe",
+            (Self::Hangar, false) => "hangar",
+            (Self::HangarDrive, true) => "hangar-drive.exe",
+            (Self::HangarDrive, false) => "hangar-drive",
+        }
+    }
+
+    pub fn product_page(self) -> &'static str {
+        match self {
+            Self::Hangar => HANGAR_PAGE,
+            Self::HangarDrive => HANGAR_DRIVE_PAGE,
+        }
+    }
+}
+
+/// What the window learns about a sister app: whether it is installed, never where.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FamilyAppView {
+    pub app: FamilyApp,
+    pub installed: bool,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum FamilyError {
+    #[error("the app is not installed")]
+    NotInstalled,
+    #[error("the app did not start: {0}")]
+    Start(io::Error),
+    #[error("the product page did not open: {0}")]
+    Page(io::Error),
+}
+
+impl FamilyError {
+    /// The fixed code the window gets.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::NotInstalled => NOT_INSTALLED_CODE,
+            Self::Start(_) => START_FAILED_CODE,
+            Self::Page(_) => PAGE_FAILED_CODE,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct InstallIn {
+    version: u64,
+    exe: PathBuf,
+}
+
+/// Whether `name` is the file name of `app`'s program; Windows compares without case.
+pub fn is_program_name(name: &OsStr, app: FamilyApp, windows: bool) -> bool {
+    let expected = app.program_name(windows);
+    match name.to_str() {
+        Some(name) if windows => name.eq_ignore_ascii_case(expected),
+        Some(name) => name == expected,
+        None => false,
+    }
+}
+
+/// The program an `install.json` names for `app`, judged by its text alone: version 1 and an
+/// absolute path on a local drive (Windows: a drive letter, never a share or a device path) that
+/// ends in the app's program name. `None` for anything else.
+pub fn parse_install(bytes: &[u8], app: FamilyApp, windows: bool) -> Option<PathBuf> {
+    let parsed: InstallIn = serde_json::from_slice(bytes).ok()?;
+    let named = parsed
+        .exe
+        .file_name()
+        .is_some_and(|name| is_program_name(name, app, windows));
+    (parsed.version == INSTALL_VERSION
+        && parsed.exe.is_absolute()
+        && on_local_disk(&parsed.exe)
+        && named)
+        .then_some(parsed.exe)
+}
+
+/// The program of `app` from its folder `dir`, when the app counts as installed: a readable
+/// `install.json` within the limit that [`parse_install`] accepts, naming a regular file that is
+/// no link and not on a drive letter mapped to a share (which the text does not show).
+pub fn installed_program(dir: &Path, app: FamilyApp) -> Option<PathBuf> {
+    let bytes = read_capped(&dir.join(INSTALL_FILE), MAX_INSTALL_BYTES)
+        .ok()
+        .flatten()?;
+    parse_install(&bytes, app, cfg!(windows))
+        .filter(|exe| !on_network_drive(exe) && is_regular_file(exe))
+}
+
+/// The user's local data folder, where every app of the family keeps its own folder.
+pub fn data_local() -> Option<PathBuf> {
+    dirs::data_local_dir()
+}
+
+/// The installed program of `app` for this user, looked at anew.
+pub fn find(app: FamilyApp, data_local: Option<PathBuf>) -> Option<PathBuf> {
+    app.data_dir(data_local)
+        .and_then(|dir| installed_program(&dir, app))
+}
+
+/// Every sister app with whether it is installed.
+pub fn views(data_local: Option<PathBuf>) -> Vec<FamilyAppView> {
+    FamilyApp::ALL
+        .iter()
+        .map(|&app| FamilyAppView {
+            app,
+            installed: find(app, data_local.clone()).is_some(),
+        })
+        .collect()
+}
+
+/// The process that starts `exe`: no arguments, no shell, no streams, in its own folder, without
+/// Hangar Note's own debug variables, detached from Hangar Note (Windows: no console and its own
+/// process group, and with `breakaway` out of a job Hangar Note runs in; Unix: its own process
+/// group, `breakaway` has no meaning there).
+pub fn launch_command(exe: &Path, breakaway: bool) -> Command {
+    let mut command = Command::new(exe);
+    // Its own folder, not Hangar Note's: no folder of the person stays held open by it.
+    if let Some(folder) = exe.parent() {
+        command.current_dir(folder);
+    }
+    command
+        .env_remove(ROOT_ENV)
+        .env_remove(DATA_ENV)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        use windows_sys::Win32::System::Threading::{
+            CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS,
+        };
+        let mut flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
+        if breakaway {
+            flags |= CREATE_BREAKAWAY_FROM_JOB;
+        }
+        command.creation_flags(flags);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        let _ = breakaway;
+        command.process_group(0);
+    }
+    command
+}
+
+/// Runs `spawn` asking to leave Hangar Note's job (`true`), and once more without (`false`) when
+/// that was refused. Hangar Note may run inside a job, for example when started from a terminal of
+/// Hangar, whose session job may end every process in it when it closes; a sister started from
+/// there must not end with it. A job that forbids breakaway makes `CreateProcess` fail with access
+/// denied, and then the sister starts inside the job as before.
+pub fn with_breakaway<T>(mut spawn: impl FnMut(bool) -> io::Result<T>) -> io::Result<T> {
+    match spawn(true) {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => spawn(false),
+        other => other,
+    }
+}
+
+/// Starts `exe` as [`launch_command`] builds it. On Unix a thread waits for it, so no zombie is
+/// left when it ends before Hangar Note; on Windows the handle is simply closed.
+pub fn launch(exe: &Path) -> io::Result<()> {
+    let child = with_breakaway(|breakaway| launch_command(exe, breakaway).spawn())?;
+    #[cfg(unix)]
+    {
+        let mut child = child;
+        std::thread::Builder::new()
+            .name("family-app-wait".into())
+            .spawn(move || {
+                let _ = child.wait();
+            })?;
+    }
+    #[cfg(not(unix))]
+    drop(child);
+    Ok(())
+}
+
+/// Starts `app`, checking its installation again right before.
+pub fn start(app: FamilyApp, data_local: Option<PathBuf>) -> Result<(), FamilyError> {
+    let exe = find(app, data_local).ok_or(FamilyError::NotInstalled)?;
+    launch(&exe).map_err(FamilyError::Start)
+}
+
+/// The least time between two starts or page openings of the same app.
+pub const MIN_PAUSE: Duration = Duration::from_secs(1);
+
+/// Lets one start or page opening per app through in [`MIN_PAUSE`]: a double click, or a window
+/// that calls in a loop, starts an app once. A call inside the pause is a quiet no-op, since the
+/// first one is already on its way.
+#[derive(Debug, Default)]
+pub struct FamilyGate {
+    last: Mutex<HashMap<FamilyApp, Instant>>,
+}
+
+impl FamilyGate {
+    /// Whether a call for `app` at `now` may go ahead; if so, it counts as the last one.
+    pub fn admit(&self, app: FamilyApp, now: Instant) -> bool {
+        // The map holds only instants; a panic elsewhere leaves it usable.
+        let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        let free = last
+            .get(&app)
+            .is_none_or(|&before| now.saturating_duration_since(before) >= MIN_PAUSE);
+        if free {
+            last.insert(app, now);
+        }
+        free
+    }
+}
+
+/// Opens `app`'s product page in the default browser.
+pub fn open_page(app: FamilyApp) -> Result<(), FamilyError> {
+    crate::desktop::open_web_page(app.product_page()).map_err(FamilyError::Page)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::TempDir;
+    use std::fs;
+
+    fn install_json(exe: &Path) -> String {
+        serde_json::json!({ "version": 1, "exe": exe }).to_string()
+    }
+
+    /// A program file named as `app`'s, with harmless content.
+    fn program(dir: &Path, app: FamilyApp) -> PathBuf {
+        let exe = dir.join("bin").join(app.program_name(cfg!(windows)));
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        fs::write(&exe, b"marker-program-5c1").unwrap();
+        exe
+    }
+
+    #[test]
+    fn the_window_names_an_app_by_a_fixed_word_only() {
+        assert_eq!(
+            serde_json::to_value(FamilyApp::ALL).unwrap(),
+            serde_json::json!(["hangar", "hangar-drive"])
+        );
+        assert_eq!(
+            serde_json::from_str::<FamilyApp>(r#""hangar-drive""#).unwrap(),
+            FamilyApp::HangarDrive
+        );
+        for bad in [
+            r#""Hangar""#,
+            r#""hangar_drive""#,
+            r#""hangarDrive""#,
+            r#""hangar-note""#,
+            r#""""#,
+            "1",
+        ] {
+            assert!(serde_json::from_str::<FamilyApp>(bad).is_err(), "{bad}");
+        }
+        let view = FamilyAppView {
+            app: FamilyApp::HangarDrive,
+            installed: true,
+        };
+        assert_eq!(
+            serde_json::to_value(view).unwrap(),
+            serde_json::json!({ "app": "hangar-drive", "installed": true })
+        );
+    }
+
+    #[test]
+    fn the_folders_are_the_sisters_identifiers_under_local_data() {
+        let base = PathBuf::from("base");
+        assert_eq!(
+            FamilyApp::Hangar.data_dir(Some(base.clone())),
+            Some(base.join("com.feoren.hangar"))
+        );
+        assert_eq!(
+            FamilyApp::HangarDrive.data_dir(Some(base.clone())),
+            Some(base.join("com.feoren.hangar-drive"))
+        );
+        assert_eq!(FamilyApp::Hangar.data_dir(None), None);
+    }
+
+    #[test]
+    fn only_the_fixed_product_pages_open() {
+        assert_eq!(
+            FamilyApp::Hangar.product_page(),
+            "https://hangar.feoren.com/"
+        );
+        assert_eq!(
+            FamilyApp::HangarDrive.product_page(),
+            "https://hangar.feoren.com/products/drive"
+        );
+        for app in FamilyApp::ALL {
+            assert!(PRODUCT_PAGES.contains(&app.product_page()));
+        }
+    }
+
+    #[test]
+    fn the_program_name_is_the_apps_own() {
+        let name = |text: &str| OsStr::new(text).to_owned();
+        assert!(is_program_name(
+            &name("hangar.exe"),
+            FamilyApp::Hangar,
+            true
+        ));
+        assert!(is_program_name(
+            &name("Hangar.EXE"),
+            FamilyApp::Hangar,
+            true
+        ));
+        assert!(is_program_name(
+            &name("HANGAR-DRIVE.exe"),
+            FamilyApp::HangarDrive,
+            true
+        ));
+        assert!(is_program_name(&name("hangar"), FamilyApp::Hangar, false));
+        for (text, app, windows) in [
+            ("Hangar", FamilyApp::Hangar, false),
+            ("hangar.exe", FamilyApp::Hangar, false),
+            ("hangar", FamilyApp::Hangar, true),
+            ("hangar-drive.exe", FamilyApp::Hangar, true),
+            ("hangar.exe", FamilyApp::HangarDrive, true),
+            ("hangar.exe.lnk", FamilyApp::Hangar, true),
+            ("hangar.cmd", FamilyApp::Hangar, true),
+            ("hangar-note.exe", FamilyApp::Hangar, true),
+        ] {
+            assert!(!is_program_name(&name(text), app, windows), "{text}");
+        }
+    }
+
+    #[test]
+    fn install_json_needs_version_one_and_an_absolute_program_of_the_app() {
+        let exe = if cfg!(windows) {
+            PathBuf::from(r"C:\Program Files\Hangar\hangar.exe")
+        } else {
+            PathBuf::from("/opt/Hangar App/hangar")
+        };
+        let windows = cfg!(windows);
+        assert_eq!(
+            parse_install(install_json(&exe).as_bytes(), FamilyApp::Hangar, windows),
+            Some(exe.clone())
+        );
+        // Unknown fields are ignored.
+        let extra = serde_json::json!({
+            "version": 1,
+            "exe": exe,
+            "appVersion": "0.18.0-900",
+            "contracts": { "drive-local": [1] },
+            "later": { "a": true },
+        })
+        .to_string();
+        assert_eq!(
+            parse_install(extra.as_bytes(), FamilyApp::Hangar, windows),
+            Some(exe.clone())
+        );
+        let relative = PathBuf::from("bin").join(FamilyApp::Hangar.program_name(windows));
+        for bad in [
+            serde_json::json!({ "version": 2, "exe": exe }).to_string(),
+            serde_json::json!({ "version": "1", "exe": exe }).to_string(),
+            serde_json::json!({ "exe": exe }).to_string(),
+            serde_json::json!({ "version": 1 }).to_string(),
+            serde_json::json!({ "version": 1, "exe": 7 }).to_string(),
+            serde_json::json!({ "version": 1, "exe": relative }).to_string(),
+            serde_json::json!({ "version": 1, "exe": "" }).to_string(),
+            "[]".to_owned(),
+            "not json".to_owned(),
+        ] {
+            assert_eq!(
+                parse_install(bad.as_bytes(), FamilyApp::Hangar, windows),
+                None,
+                "{bad}"
+            );
+        }
+        // Hangar's program is never Hangar Drive's.
+        assert_eq!(
+            parse_install(
+                install_json(&exe).as_bytes(),
+                FamilyApp::HangarDrive,
+                windows
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn an_app_is_installed_only_with_its_program_on_disk() {
+        let dir = TempDir::new("family-installed");
+        let app = FamilyApp::Hangar;
+        assert_eq!(installed_program(dir.path(), app), None);
+        assert_eq!(installed_program(&dir.path().join("missing"), app), None);
+
+        let exe = program(dir.path(), app);
+        fs::write(dir.path().join(INSTALL_FILE), install_json(&exe)).unwrap();
+        assert_eq!(installed_program(dir.path(), app), Some(exe.clone()));
+
+        // Uninstalled: the file names a program that is gone.
+        fs::remove_file(&exe).unwrap();
+        assert_eq!(installed_program(dir.path(), app), None);
+
+        // A folder with the program's name is no program.
+        fs::create_dir_all(&exe).unwrap();
+        assert_eq!(installed_program(dir.path(), app), None);
+        fs::remove_dir(&exe).unwrap();
+
+        fs::write(dir.path().join(INSTALL_FILE), "{broken").unwrap();
+        assert_eq!(installed_program(dir.path(), app), None);
+    }
+
+    #[test]
+    fn a_linked_program_or_install_json_counts_as_not_installed() {
+        let dir = TempDir::new("family-links");
+        let app = FamilyApp::HangarDrive;
+        let real = program(dir.path(), app);
+        let linked_dir = dir.path().join("linked");
+        fs::create_dir_all(&linked_dir).unwrap();
+        let linked = linked_dir.join(app.program_name(cfg!(windows)));
+        if crate::test_support::make_file_link(&real, &linked) {
+            fs::write(dir.path().join(INSTALL_FILE), install_json(&linked)).unwrap();
+            assert_eq!(installed_program(dir.path(), app), None);
+            fs::write(dir.path().join(INSTALL_FILE), install_json(&real)).unwrap();
+            assert_eq!(installed_program(dir.path(), app), Some(real.clone()));
+
+            let other = TempDir::new("family-links-file");
+            let target = dir.path().join("install-target.json");
+            fs::write(&target, install_json(&real)).unwrap();
+            if crate::test_support::make_file_link(&target, &other.path().join(INSTALL_FILE)) {
+                assert_eq!(installed_program(other.path(), app), None);
+            }
+        }
+    }
+
+    #[test]
+    fn an_oversized_install_json_is_not_read() {
+        let dir = TempDir::new("family-limit");
+        let app = FamilyApp::Hangar;
+        let exe = program(dir.path(), app);
+        let json = install_json(&exe);
+        let exact = format!("{json}{}", " ".repeat(MAX_INSTALL_BYTES - json.len()));
+        fs::write(dir.path().join(INSTALL_FILE), &exact).unwrap();
+        assert_eq!(installed_program(dir.path(), app), Some(exe));
+        fs::write(dir.path().join(INSTALL_FILE), format!("{exact} ")).unwrap();
+        assert_eq!(installed_program(dir.path(), app), None);
+    }
+
+    #[test]
+    fn the_views_tell_installed_only() {
+        let local = TempDir::new("family-views");
+        let app_dir = FamilyApp::HangarDrive
+            .data_dir(Some(local.path().to_path_buf()))
+            .unwrap();
+        fs::create_dir_all(&app_dir).unwrap();
+        let exe = program(&app_dir, FamilyApp::HangarDrive);
+        fs::write(app_dir.join(INSTALL_FILE), install_json(&exe)).unwrap();
+        assert_eq!(
+            views(Some(local.path().to_path_buf())),
+            [
+                FamilyAppView {
+                    app: FamilyApp::Hangar,
+                    installed: false
+                },
+                FamilyAppView {
+                    app: FamilyApp::HangarDrive,
+                    installed: true
+                },
+            ]
+        );
+        assert!(views(None).iter().all(|view| !view.installed));
+        assert!(matches!(
+            start(FamilyApp::Hangar, Some(local.path().to_path_buf())),
+            Err(FamilyError::NotInstalled)
+        ));
+    }
+
+    #[test]
+    fn the_start_has_no_arguments_and_runs_in_the_programs_folder() {
+        let exe = if cfg!(windows) {
+            PathBuf::from(r"C:\Program Files\Hangar\hangar.exe")
+        } else {
+            PathBuf::from("/opt/hangar/hangar")
+        };
+        let command = launch_command(&exe, true);
+        assert_eq!(command.get_program(), exe.as_os_str());
+        assert_eq!(command.get_args().count(), 0);
+        assert_eq!(command.get_current_dir(), exe.parent());
+        let removed: Vec<_> = command
+            .get_envs()
+            .filter(|(_, value)| value.is_none())
+            .map(|(name, _)| name.to_owned())
+            .collect();
+        assert!(removed.iter().any(|name| name == ROOT_ENV), "{removed:?}");
+        assert!(removed.iter().any(|name| name == DATA_ENV), "{removed:?}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_a_local_drive_may_hold_the_program() {
+        for exe in [
+            r"C:\Program Files\Hangar\hangar.exe",
+            r"\\?\C:\Program Files\Hangar\hangar.exe",
+            r"d:\apps\hangar.exe",
+        ] {
+            let json = install_json(Path::new(exe));
+            assert_eq!(
+                parse_install(json.as_bytes(), FamilyApp::Hangar, true),
+                Some(PathBuf::from(exe)),
+                "{exe}"
+            );
+        }
+        for exe in [
+            r"\\server\share\hangar.exe",
+            r"\\?\UNC\server\share\hangar.exe",
+            r"\\.\C:\hangar.exe",
+            r"\\.\pipe\hangar.exe",
+            r"\\?\GLOBALROOT\Device\HarddiskVolume1\hangar.exe",
+            r"\Program Files\hangar.exe",
+            r"C:hangar.exe",
+        ] {
+            let json = install_json(Path::new(exe));
+            assert_eq!(
+                parse_install(json.as_bytes(), FamilyApp::Hangar, true),
+                None,
+                "{exe}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_job_that_refuses_breakaway_gets_a_second_try_without() {
+        let mut asked = Vec::new();
+        let result = with_breakaway(|breakaway| {
+            asked.push(breakaway);
+            if breakaway {
+                Err(io::Error::from(io::ErrorKind::PermissionDenied))
+            } else {
+                Ok(7)
+            }
+        });
+        assert_eq!(result.unwrap(), 7);
+        assert_eq!(asked, [true, false]);
+
+        // Any other failure is the answer; it is not tried again.
+        let mut asked = Vec::new();
+        let result: io::Result<()> = with_breakaway(|breakaway| {
+            asked.push(breakaway);
+            Err(io::Error::from(io::ErrorKind::NotFound))
+        });
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert_eq!(asked, [true]);
+
+        let mut asked = Vec::new();
+        assert!(with_breakaway(|breakaway| {
+            asked.push(breakaway);
+            Ok(())
+        })
+        .is_ok());
+        assert_eq!(asked, [true]);
+    }
+
+    #[test]
+    fn the_gate_lets_one_call_per_app_through_each_second() {
+        let gate = FamilyGate::default();
+        let start = Instant::now() + Duration::from_secs(60);
+        assert!(gate.admit(FamilyApp::Hangar, start));
+        assert!(!gate.admit(FamilyApp::Hangar, start));
+        assert!(!gate.admit(
+            FamilyApp::Hangar,
+            start + MIN_PAUSE - Duration::from_millis(1)
+        ));
+        // Another app has its own pause.
+        assert!(gate.admit(FamilyApp::HangarDrive, start));
+        assert!(gate.admit(FamilyApp::Hangar, start + MIN_PAUSE));
+        // A refused call does not move the pause on.
+        assert!(!gate.admit(
+            FamilyApp::Hangar,
+            start + MIN_PAUSE + Duration::from_millis(500)
+        ));
+        assert!(gate.admit(FamilyApp::Hangar, start + MIN_PAUSE * 2));
+    }
+
+    /// A real start of a small program of the system, copied under the app's program name.
+    #[test]
+    fn an_installed_app_starts() {
+        let source = if cfg!(windows) {
+            std::env::var_os("SystemRoot")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+                .join("System32")
+                .join("hostname.exe")
+        } else {
+            PathBuf::from("/bin/true")
+        };
+        if !source.is_file() {
+            return;
+        }
+        let local = TempDir::new("family-start");
+        let app = FamilyApp::Hangar;
+        let app_dir = app.data_dir(Some(local.path().to_path_buf())).unwrap();
+        let exe = app_dir.join("bin").join(app.program_name(cfg!(windows)));
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        fs::copy(&source, &exe).unwrap();
+        fs::write(app_dir.join(INSTALL_FILE), install_json(&exe)).unwrap();
+        start(app, Some(local.path().to_path_buf())).unwrap();
+        // The program ends by itself; give it a moment before its folder goes.
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+
+    #[test]
+    fn errors_have_fixed_codes() {
+        assert_eq!(FamilyError::NotInstalled.code(), "not-installed");
+        assert_eq!(
+            FamilyError::Start(io::Error::other("x")).code(),
+            "start-failed"
+        );
+        assert_eq!(
+            FamilyError::Page(io::Error::other("x")).code(),
+            "page-failed"
+        );
+    }
+}

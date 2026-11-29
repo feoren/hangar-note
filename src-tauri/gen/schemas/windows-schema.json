@@ -231,6 +231,12 @@
           "markdownDescription": "Enables the export_note command without any pre-configured scope."
         },
         {
+          "description": "Enables the family_apps command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-family-apps",
+          "markdownDescription": "Enables the family_apps command without any pre-configured scope."
+        },
+        {
           "description": "Enables the from_desktop command without any pre-configured scope.",
           "type": "string",
           "const": "allow-from-desktop",
@@ -301,6 +307,18 @@
           "type": "string",
           "const": "allow-note-flushed",
           "markdownDescription": "Enables the note_flushed command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_family_app command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-family-app",
+          "markdownDescription": "Enables the open_family_app command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_family_page command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-family-page",
+          "markdownDescription": "Enables the open_family_page command without any pre-configured scope."
         },
         {
           "description": "Enables the open_hub command without any pre-configured scope.",
@@ -519,6 +537,12 @@
           "markdownDescription": "Denies the export_note command without any pre-configured scope."
         },
         {
+          "description": "Denies the family_apps command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-family-apps",
+          "markdownDescription": "Denies the family_apps command without any pre-configured scope."
+        },
+        {
           "description": "Denies the from_desktop command without any pre-configured scope.",
           "type": "string",
           "const": "deny-from-desktop",
@@ -589,6 +613,18 @@
           "type": "string",
           "const": "deny-note-flushed",
           "markdownDescription": "Denies the note_flushed command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_family_app command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-family-app",
+          "markdownDescription": "Denies the open_family_app command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_family_page command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-family-page",
+          "markdownDescription": "Denies the open_family_page command without any pre-configured scope."
         },
         {
           "description": "Denies the open_hub command without any pre-configured scope.",
