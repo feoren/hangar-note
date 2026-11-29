@@ -8,6 +8,9 @@
 //! - Notes created in this run with a provisional title ("Note 3") are *auto titled*: their title
 //!   follows the first line until the person renames them, and one left empty goes to the trash
 //!   (Hangar's quick note).
+//! - A note's categories come from `categories.json` (ADR 0011): kept through the trash, carried
+//!   over to a new ID on restore, cleaned up once their note is gone. They change only while the
+//!   notes can be written.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -15,6 +18,7 @@ use std::sync::Mutex;
 
 use serde::{Serialize, Serializer};
 
+use crate::categories::{Category, CategoryError, CategoryStore, DeletedCategory};
 use crate::fsio::lock;
 use crate::meta::{MetaError, MetaStore, NoteColor, NoteLook};
 use crate::notes::{
@@ -38,6 +42,8 @@ pub enum ServiceError {
     Notes(#[from] NotesError),
     #[error(transparent)]
     Meta(#[from] MetaError),
+    #[error(transparent)]
+    Categories(#[from] CategoryError),
     /// The note sits on the desktop: its sticky note is its only editor.
     #[error("The note sits on the desktop; its sticky note is its editor")]
     OnDesktop,
@@ -52,6 +58,7 @@ impl ServiceError {
         match self {
             Self::Notes(error) => error.code(),
             Self::Meta(error) => error.code(),
+            Self::Categories(error) => error.code(),
             Self::OnDesktop => ON_DESKTOP_CODE,
             Self::NotOpen => NOT_OPEN_CODE,
         }
@@ -85,6 +92,8 @@ pub struct NoteRow {
     pub order: u32,
     pub color: NoteColor,
     pub on_desktop: bool,
+    /// The IDs of its categories, in their order (ADR 0011).
+    pub categories: Vec<String>,
     /// The first [`PREVIEW_BYTES`] of the content.
     pub preview: String,
 }
@@ -97,6 +106,7 @@ pub struct HitRow {
     pub hit: SearchHit,
     pub color: NoteColor,
     pub on_desktop: bool,
+    pub categories: Vec<String>,
 }
 
 /// A note with everything an editor needs.
@@ -162,6 +172,7 @@ impl std::fmt::Debug for TestHook {
 pub struct NotesService {
     store: NotesStore,
     meta: MetaStore,
+    categories: CategoryStore,
     auto_titled: Mutex<HashSet<NoteKey>>,
     /// "One editor per note" made atomic (security review B2): writing a note's text and checking
     /// or changing whether it is on the desktop happen under this one lock, so no write of the
@@ -176,10 +187,11 @@ pub struct NotesService {
 }
 
 impl NotesService {
-    pub fn new(store: NotesStore, meta: MetaStore) -> Self {
+    pub fn new(store: NotesStore, meta: MetaStore, categories: CategoryStore) -> Self {
         Self {
             store,
             meta,
+            categories,
             auto_titled: Mutex::default(),
             editors: Mutex::default(),
             #[cfg(test)]
@@ -193,6 +205,10 @@ impl NotesService {
 
     pub fn meta(&self) -> &MetaStore {
         &self.meta
+    }
+
+    pub fn categories(&self) -> &CategoryStore {
+        &self.categories
     }
 
     /// Scope key and normalized ID of a note.
@@ -223,13 +239,14 @@ impl NotesService {
 
     pub fn list_notes(&self, folder: &NoteFolder) -> Result<Vec<NoteRow>, ServiceError> {
         let scope = folder_key(folder)?;
-        Ok(self
-            .store
-            .list_with_previews(folder, PREVIEW_BYTES)?
+        let listed = self.store.list_with_previews(folder, PREVIEW_BYTES)?;
+        self.prune_categories(folder, &scope, &listed);
+        Ok(listed
             .into_iter()
             .map(|(info, preview)| {
                 let look = self.meta.get(&scope, &info.id);
                 NoteRow {
+                    categories: self.categories.of(&scope, &info.id),
                     folder_key: scope.clone(),
                     path: folder.path.clone(),
                     id: info.id,
@@ -244,6 +261,99 @@ impl NotesService {
             .collect())
     }
 
+    /// Drops the memberships of notes the scope no longer has, in its list or its trash (ADR 0011).
+    /// Only while the notes can be written and both indexes are usable; looked at closer only when
+    /// a membership names a note the list does not show. A failure is logged, never the list's.
+    fn prune_categories(
+        &self,
+        folder: &NoteFolder,
+        scope: &str,
+        listed: &[(crate::notes::NoteInfo, String)],
+    ) {
+        let shown: HashSet<&str> = listed.iter().map(|(info, _)| info.id.as_str()).collect();
+        if !self.store.writable() || !self.categories.has_others(scope, &shown) {
+            return;
+        }
+        let kept = match self.store.indexed_ids(folder) {
+            Ok(Some(kept)) => kept,
+            Ok(None) => return,
+            Err(error) => {
+                eprintln!("hangar-note: categories not cleaned up: {error}");
+                return;
+            }
+        };
+        if let Err(error) = self.categories.prune(scope, &kept) {
+            eprintln!("hangar-note: categories not cleaned up: {error}");
+        }
+    }
+
+    /// Categories change only while the notes can be written (ADR 0011, read only).
+    fn check_writable(&self) -> Result<(), ServiceError> {
+        if self.store.writable() {
+            Ok(())
+        } else {
+            Err(NotesError::ReadOnly.into())
+        }
+    }
+
+    /// The categories as the file holds them now.
+    pub fn list_categories(&self) -> Vec<Category> {
+        self.categories.refresh()
+    }
+
+    pub fn create_category(
+        &self,
+        name: &str,
+        color: Option<NoteColor>,
+    ) -> Result<Category, ServiceError> {
+        self.check_writable()?;
+        Ok(self.categories.create(name, color)?)
+    }
+
+    pub fn update_category(
+        &self,
+        id: &str,
+        name: Option<&str>,
+        color: Option<NoteColor>,
+    ) -> Result<Category, ServiceError> {
+        self.check_writable()?;
+        Ok(self.categories.update(id, name, color)?)
+    }
+
+    pub fn move_category(&self, id: &str, to: usize) -> Result<Vec<Category>, ServiceError> {
+        self.check_writable()?;
+        Ok(self.categories.move_to(id, to)?)
+    }
+
+    pub fn delete_category(&self, id: &str) -> Result<DeletedCategory, ServiceError> {
+        self.check_writable()?;
+        Ok(self.categories.delete(id)?)
+    }
+
+    pub fn restore_category(&self, deleted: &DeletedCategory) -> Result<Category, ServiceError> {
+        self.check_writable()?;
+        Ok(self.categories.restore(deleted)?)
+    }
+
+    /// Files a note in a category (`member`) or takes it out; answers its categories. Only a note
+    /// that exists is filed.
+    pub fn set_note_category(
+        &self,
+        folder: &NoteFolder,
+        id: &str,
+        category: &str,
+        member: bool,
+    ) -> Result<Vec<String>, ServiceError> {
+        self.check_writable()?;
+        let key = Self::key(folder, id)?;
+        if member {
+            self.store.title(folder, &key.id)?;
+        }
+        Ok(self
+            .categories
+            .set_member(&key.scope, &key.id, category, member)?)
+    }
+
     pub fn search(&self, query: &str) -> Result<Vec<HitRow>, ServiceError> {
         Ok(self
             .store
@@ -252,6 +362,7 @@ impl NotesService {
             .map(|hit| {
                 let look = self.meta.get(&hit.folder_key, &hit.id);
                 HitRow {
+                    categories: self.categories.of(&hit.folder_key, &hit.id),
                     hit,
                     color: look.color,
                     on_desktop: look.open,
@@ -456,6 +567,9 @@ impl NotesService {
         if self.meta.known(&key.scope, &key.id) {
             self.meta.rename(&key.scope, &key.id, &restored)?;
         }
+        if restored != key.id && !self.categories.of(&key.scope, &key.id).is_empty() {
+            self.categories.carry_over(&key.scope, &key.id, &restored)?;
+        }
         Ok(restored)
     }
 
@@ -498,6 +612,7 @@ impl NotesService {
 mod tests {
     use super::*;
     use crate::meta::MetaWrites;
+    use crate::notes::GENERAL_KEY;
     use crate::test_support::TempDir;
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
@@ -505,7 +620,9 @@ mod tests {
     fn service(dir: &TempDir) -> NotesService {
         let store = NotesStore::new(&dir.path().join("notes"), Arc::new(AtomicBool::new(true)));
         let meta = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Allowed);
-        NotesService::new(store, meta)
+        let categories =
+            CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Allowed);
+        NotesService::new(store, meta, categories)
     }
 
     #[test]
@@ -980,5 +1097,217 @@ mod tests {
                 NoteColor::Sky
             )
             .is_err());
+    }
+
+    /// ADR 0011: rows carry their categories; the trash keeps them, a note gone for good loses
+    /// them on the next list.
+    #[test]
+    fn categories_follow_their_notes() {
+        let dir = TempDir::new("service-categories");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let kept = service
+            .create_with_text(&folder, "Plan", "one", NoteColor::Sky)
+            .unwrap();
+        let gone = service
+            .create_with_text(&folder, "Idea", "two", NoteColor::Sky)
+            .unwrap();
+        let work = service.create_category("Work", None).unwrap();
+        let home = service.create_category("Home", None).unwrap();
+        service
+            .set_note_category(&folder, &kept, &home.id, true)
+            .unwrap();
+        service
+            .set_note_category(&folder, &kept, &work.id, true)
+            .unwrap();
+        service
+            .set_note_category(&folder, &gone, &work.id, true)
+            .unwrap();
+        let rows = service.list_notes(&folder).unwrap();
+        let row = rows.iter().find(|r| r.id == kept).unwrap();
+        assert_eq!(row.categories, [work.id.clone(), home.id.clone()]);
+        let json = serde_json::to_value(row).unwrap();
+        assert_eq!(json["categories"][0], work.id.as_str());
+        assert_eq!(service.search("one").unwrap()[0].categories.len(), 2);
+        // Through the trash and back.
+        service.delete(&folder, &kept).unwrap();
+        service.list_notes(&folder).unwrap();
+        assert_eq!(service.categories().of(GENERAL_KEY, &kept).len(), 2);
+        let restored = service.restore(&folder, &kept).unwrap();
+        assert_eq!(service.categories().of(GENERAL_KEY, &restored).len(), 2);
+        // A note whose file went (by hand, another program) loses its memberships.
+        let file = service.store().note_path(&folder, &gone).unwrap();
+        std::fs::remove_file(file).unwrap();
+        service.list_notes(&folder).unwrap();
+        assert!(service.categories().of(GENERAL_KEY, &gone).is_empty());
+        // Only notes that exist are filed.
+        assert!(service
+            .set_note_category(&folder, &gone, &work.id, true)
+            .is_err());
+        // Hangar's index never names a category.
+        let index = std::fs::read_to_string(dir.path().join("notes/general/folder.json")).unwrap();
+        assert!(!index.contains(&work.id), "{index}");
+    }
+
+    /// ADR 0011, read only: every change is refused with `read-only`, and nothing is written, not
+    /// even the lock file.
+    #[test]
+    fn read_only_categories_write_nothing() {
+        let dir = TempDir::new("service-categories-read-only");
+        let writable = Arc::new(AtomicBool::new(true));
+        let store = NotesStore::new(&dir.path().join("notes"), writable.clone());
+        let meta = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Allowed);
+        let categories =
+            CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Deferred);
+        let service = NotesService::new(store, meta, categories);
+        let folder = NoteFolder::general();
+        let id = service
+            .create_with_text(&folder, "Plan", "one", NoteColor::Sky)
+            .unwrap();
+        writable.store(false, std::sync::atomic::Ordering::SeqCst);
+        let category = "11111111-1111-4111-8111-111111111111";
+        let refusals = [
+            service.create_category("Work", None).map(drop),
+            service.update_category(category, Some("x"), None).map(drop),
+            service.move_category(category, 0).map(drop),
+            service.delete_category(category).map(drop),
+            service
+                .set_note_category(&folder, &id, category, true)
+                .map(drop),
+        ];
+        for refused in refusals {
+            assert_eq!(refused.unwrap_err().code(), "read-only");
+        }
+        assert!(service.list_categories().is_empty());
+        assert!(!dir.path().join("categories.json").exists());
+        assert!(!dir.path().join(".categories.json.lock").exists());
+    }
+
+    /// ADR 0011, orphans: an unusable `folder.json` or `trash.json` lists the notes under derived
+    /// IDs, so the cleanup leaves the scope alone; a scope never listed and the read only state
+    /// keep theirs too.
+    #[test]
+    fn the_cleanup_never_drops_memberships_it_cannot_prove_orphaned() {
+        let dir = TempDir::new("service-categories-prune");
+        let writable = Arc::new(AtomicBool::new(true));
+        let store = NotesStore::new(&dir.path().join("notes"), writable.clone());
+        let meta = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Allowed);
+        let categories =
+            CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Allowed);
+        let service = NotesService::new(store, meta, categories);
+        let folder = NoteFolder::general();
+        let id = service
+            .create_with_text(&folder, "Plan", "one", NoteColor::Sky)
+            .unwrap();
+        let work = service.create_category("Work", None).unwrap();
+        service
+            .set_note_category(&folder, &id, &work.id, true)
+            .unwrap();
+        // A membership in a scope this run never lists.
+        let other = "0123456789abcdef0123456789abcdef";
+        let stranger = "2d3e4f5a-6b7c-4d8e-9fa0-b1c2d3e4f5a6";
+        service
+            .categories()
+            .set_member(other, stranger, &work.id, true)
+            .unwrap();
+        let index = dir.path().join("notes/general/folder.json");
+        let intact = std::fs::read(&index).unwrap();
+
+        // JSON of an unknown shape: never rewritten, the notes come under derived IDs.
+        std::fs::write(&index, br#"{"version":99,"marker":"prune-4a1"}"#).unwrap();
+        for _ in 0..2 {
+            let rows = service.list_notes(&folder).unwrap();
+            assert!(rows.iter().all(|row| row.id != id));
+        }
+        assert_eq!(
+            service.categories().of(GENERAL_KEY, &id),
+            std::slice::from_ref(&work.id)
+        );
+
+        // An unusable trash index keeps them too.
+        std::fs::write(&index, &intact).unwrap();
+        let trashed = service
+            .create_with_text(&folder, "Old", "two", NoteColor::Sky)
+            .unwrap();
+        service
+            .set_note_category(&folder, &trashed, &work.id, true)
+            .unwrap();
+        service.delete(&folder, &trashed).unwrap();
+        let trash_index = dir.path().join("notes/general/.trash/trash.json");
+        assert!(trash_index.is_file(), "{}", trash_index.display());
+        std::fs::write(&trash_index, br#"{"version":99}"#).unwrap();
+        service.list_notes(&folder).unwrap();
+        assert_eq!(
+            service.categories().of(GENERAL_KEY, &trashed),
+            std::slice::from_ref(&work.id)
+        );
+
+        // Read only: nothing is cleaned up, even with a usable index.
+        std::fs::remove_file(&trash_index).unwrap();
+        writable.store(false, std::sync::atomic::Ordering::SeqCst);
+        service.list_notes(&folder).unwrap();
+        assert_eq!(
+            service.categories().of(GENERAL_KEY, &trashed),
+            std::slice::from_ref(&work.id)
+        );
+        assert_eq!(
+            service.categories().of(other, stranger),
+            std::slice::from_ref(&work.id)
+        );
+        assert_eq!(
+            service.categories().of(GENERAL_KEY, &id),
+            std::slice::from_ref(&work.id)
+        );
+    }
+
+    /// ADR 0011, B1 of the review: an index that was not JSON is set aside and rebuilt under
+    /// derived IDs. The rebuilt index is usable, but it no longer knows the IDs the memberships
+    /// name, so the cleanup leaves the scope alone while the `.broken-` copy lies there.
+    #[test]
+    fn a_set_aside_index_keeps_the_memberships() {
+        let dir = TempDir::new("service-categories-broken");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let scope = dir.path().join("notes/general");
+        let broken = |dir: &std::path::Path, name: &str| {
+            std::fs::read_dir(dir)
+                .unwrap()
+                .flatten()
+                .any(|e| e.file_name().to_string_lossy().starts_with(name))
+        };
+        let id = service
+            .create_with_text(&folder, "Plan", "one", NoteColor::Sky)
+            .unwrap();
+        let work = service.create_category("Work", None).unwrap();
+        service
+            .set_note_category(&folder, &id, &work.id, true)
+            .unwrap();
+        std::fs::write(scope.join("folder.json"), "{ cut").unwrap();
+        service.list_notes(&folder).unwrap();
+        service.list_notes(&folder).unwrap();
+        assert!(broken(&scope, "folder.json.broken-"));
+        assert_eq!(
+            service.categories().of(GENERAL_KEY, &id),
+            std::slice::from_ref(&work.id)
+        );
+
+        // The same for the trash, set aside when the trash is listed.
+        let trashed = service
+            .create_with_text(&folder, "Old", "two", NoteColor::Sky)
+            .unwrap();
+        service
+            .set_note_category(&folder, &trashed, &work.id, true)
+            .unwrap();
+        service.delete(&folder, &trashed).unwrap();
+        let trash = scope.join(crate::notes::TRASH_DIR);
+        std::fs::write(trash.join("trash.json"), "{ cut").unwrap();
+        service.list_trash(&folder).unwrap();
+        service.list_notes(&folder).unwrap();
+        service.list_notes(&folder).unwrap();
+        assert!(broken(&trash, "trash.json.broken-"));
+        assert_eq!(
+            service.categories().of(GENERAL_KEY, &trashed),
+            std::slice::from_ref(&work.id)
+        );
     }
 }

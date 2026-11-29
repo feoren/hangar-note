@@ -6,6 +6,7 @@
 pub mod access;
 pub mod bounds;
 pub mod capture;
+pub mod categories;
 pub mod channel;
 pub mod cli;
 pub mod desktop;
@@ -32,6 +33,7 @@ pub mod test_support;
 use std::path::{Path, PathBuf};
 
 use crate::access::{Access, AccessGate, NotesRoot, RootKind};
+use crate::categories::CategoryStore;
 use crate::channel::ClientError;
 use crate::meta::{MetaStore, MetaWrites};
 use crate::notes::{NoteFolder, NotesStore};
@@ -43,6 +45,8 @@ pub const IDENTIFIER: &str = "com.feoren.hangar-note";
 /// `meta.json` of a development root sits inside that root, so a test run never mixes its
 /// colors and places into the person's own `meta.json`.
 const DEV_META_FILE: &str = ".hangar-note-meta.json";
+/// `categories.json` of a development root, inside that root for the same reason (ADR 0011).
+const DEV_CATEGORIES_FILE: &str = ".hangar-note-categories.json";
 
 /// Hangar Note's local data folder, without Tauri (for the `capture` client).
 pub fn data_dir() -> Option<PathBuf> {
@@ -79,9 +83,15 @@ pub fn notes_writable_at_start() -> bool {
 /// ([`MetaWrites::for_access`]): while read only, places and desktop flags keep being written, and
 /// such a file is set aside only on the first change.
 pub fn open_notes(root: &NotesRoot, data_dir: &Path) -> (AccessGate, NotesService) {
-    let meta_path = match root.kind {
-        RootKind::Hangar => data_dir.join(meta::META_FILE),
-        RootKind::Development => root.path.join(DEV_META_FILE),
+    let (meta_path, categories_path) = match root.kind {
+        RootKind::Hangar => (
+            data_dir.join(meta::META_FILE),
+            data_dir.join(categories::CATEGORIES_FILE),
+        ),
+        RootKind::Development => (
+            root.path.join(DEV_META_FILE),
+            root.path.join(DEV_CATEGORIES_FILE),
+        ),
     };
     let gate = AccessGate::open(root.clone());
     let writes = MetaWrites::for_access(gate.current() == Access::Writable);
@@ -89,7 +99,11 @@ pub fn open_notes(root: &NotesRoot, data_dir: &Path) -> (AccessGate, NotesServic
     store.migrate_legacy_layout();
     (
         gate,
-        NotesService::new(store, MetaStore::open(&meta_path, writes)),
+        NotesService::new(
+            store,
+            MetaStore::open(&meta_path, writes),
+            CategoryStore::open(&categories_path, writes),
+        ),
     )
 }
 
@@ -162,8 +176,10 @@ mod tests {
                 Arc::new(AtomicBool::new(writable)),
             );
             let meta = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Allowed);
+            let categories =
+                CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Allowed);
             Self {
-                service: NotesService::new(store, meta),
+                service: NotesService::new(store, meta, categories),
                 requests: Requests::default(),
             }
         }

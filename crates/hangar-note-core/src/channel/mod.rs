@@ -199,6 +199,8 @@ impl From<&ServiceError> for ErrorCode {
             }
             ServiceError::Notes(NotesError::Io { source, .. }) => StorageCode::of(source).into(),
             ServiceError::Meta(error) => error.storage_code().map_or(Self::Internal, Self::from),
+            // No route changes categories (ADR 0011).
+            ServiceError::Categories(_) => Self::Internal,
             // Editor rules of the windows; no route writes an open note.
             ServiceError::Notes(NotesError::Changed)
             | ServiceError::OnDesktop

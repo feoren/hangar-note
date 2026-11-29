@@ -62,6 +62,20 @@ pub enum NoteColor {
     Slate,
 }
 
+impl NoteColor {
+    /// The eight colors in their order (ADR 0001), as `src/colors.ts` lists them.
+    pub const ALL: [NoteColor; 8] = [
+        NoteColor::Lemon,
+        NoteColor::Peach,
+        NoteColor::Mint,
+        NoteColor::Sky,
+        NoteColor::Lilac,
+        NoteColor::Rose,
+        NoteColor::Sand,
+        NoteColor::Slate,
+    ];
+}
+
 /// A window's place in logical pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Bounds {

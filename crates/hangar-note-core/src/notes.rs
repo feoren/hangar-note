@@ -628,6 +628,20 @@ fn log_link(path: &Path) {
     );
 }
 
+/// Whether `dir` holds a copy of `index` set aside as `<index>.broken-*` ([`try_set_aside`]).
+/// Bounded like every listing of the folder; an unreadable folder counts as holding one, so the
+/// caller keeps what it would otherwise drop.
+fn has_set_aside(dir: &Path, index: &str) -> bool {
+    let prefix = format!("{index}.broken-");
+    match fs::read_dir(dir) {
+        Ok(entries) => entries
+            .take(MAX_DIR_ENTRIES)
+            .flatten()
+            .any(|entry| entry.file_name().to_string_lossy().starts_with(&prefix)),
+        Err(_) => true,
+    }
+}
+
 /// A folder of the notes tree itself, not a link or junction to one.
 fn is_plain_dir(path: &Path) -> bool {
     match fs::symlink_metadata(path) {
@@ -2352,6 +2366,43 @@ impl NotesStore {
         let items = &index.items;
         let changed = index.not_json || (*items != before && !index.broken);
         Ok((index, changed))
+    }
+
+    /// The IDs of the scope's notes and of its deleted notes, for cleaning up data kept by note ID
+    /// (ADR 0011). `None` while `folder.json` or `trash.json` cannot be used, while a copy of one
+    /// set aside (`folder.json.broken-*`, `.trash/trash.json.broken-*`) lies beside it, or
+    /// without the scope: the notes are then listed under derived IDs, the real ones are only in
+    /// the broken copy, and data under them must stay until the person sorts it out.
+    pub fn indexed_ids(
+        &self,
+        folder: &NoteFolder,
+    ) -> Result<Option<std::collections::BTreeSet<String>>, NotesError> {
+        let key = folder_key(folder)?;
+        let mut ids = {
+            let _guard = lock(&self.guard);
+            let Some(opened) = self.open(folder, false, Hold::WhileSyncing)? else {
+                return Ok(None);
+            };
+            if opened.index_broken || has_set_aside(&opened.dir, META_FILE) {
+                return Ok(None);
+            }
+            opened
+                .meta
+                .notes
+                .iter()
+                .map(|note| note.id.clone())
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        let trash = self.root.join(&key).join(TRASH_DIR);
+        let _guard = lock(&self.guard);
+        if is_plain_dir(&trash) {
+            let (index, _) = self.synced_trash(&key, &trash, false)?;
+            if index.broken || has_set_aside(&trash, TRASH_META_FILE) {
+                return Ok(None);
+            }
+            ids.extend(index.items.into_iter().map(|item| item.id));
+        }
+        Ok(Some(ids))
     }
 
     /// Deleted notes of the scope, the most recently deleted first; `[]` without a trash.

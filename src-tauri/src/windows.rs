@@ -139,6 +139,7 @@ impl AppError {
         match self {
             Self::Service(ServiceError::Notes(error)) => error.storage_code(),
             Self::Service(ServiceError::Meta(error)) => error.storage_code(),
+            Self::Service(ServiceError::Categories(error)) => error.storage_code(),
             Self::Settings(error) => error.storage_code(),
             Self::Export(error) => error.storage_code(),
             _ => None,
@@ -959,6 +960,7 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hangar_note_core::categories::CategoryError;
 
     const ID: &str = "1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5";
     const OTHER: &str = "0b7f6a0e-3c1d-4c5e-9a8b-1f2e3d4c5b6a";
@@ -1170,6 +1172,7 @@ mod tests {
         };
         let io = || std::io::Error::other(format!("{INNER} at {}", path().display()));
         let notes = |error: NotesError| AppError::Service(ServiceError::Notes(error));
+        let categories = |error: CategoryError| AppError::Service(ServiceError::Categories(error));
         vec![
             AppError::NotAllowed,
             AppError::LabelsKept,
@@ -1195,6 +1198,15 @@ mod tests {
             })),
             AppError::Service(ServiceError::OnDesktop),
             AppError::Service(ServiceError::NotOpen),
+            categories(CategoryError::InvalidName("too long")),
+            categories(CategoryError::Exists),
+            categories(CategoryError::Limit),
+            categories(CategoryError::Unknown),
+            categories(CategoryError::InvalidId),
+            categories(CategoryError::Io {
+                path: path(),
+                source: io(),
+            }),
             AppError::Settings(SettingsError::UnknownLanguage),
             AppError::Settings(SettingsError::InvalidColorName),
             AppError::Settings(SettingsError::InvalidProject),
@@ -1237,7 +1249,15 @@ mod tests {
             AppError::Service(service) => match service {
                 ServiceError::OnDesktop
                 | ServiceError::NotOpen
-                | ServiceError::Meta(MetaError::InvalidBounds | MetaError::Io { .. }) => {}
+                | ServiceError::Meta(MetaError::InvalidBounds | MetaError::Io { .. })
+                | ServiceError::Categories(
+                    CategoryError::InvalidName(_)
+                    | CategoryError::Exists
+                    | CategoryError::Limit
+                    | CategoryError::Unknown
+                    | CategoryError::InvalidId
+                    | CategoryError::Io { .. },
+                ) => {}
                 ServiceError::Notes(notes) => match notes {
                     NotesError::InvalidTitle(_)
                     | NotesError::InvalidId
@@ -1278,6 +1298,12 @@ mod tests {
             "io",
             "on-desktop",
             "not-open",
+            "invalid-title",
+            "category-exists",
+            "category-limit",
+            "not-found",
+            "invalid-id",
+            "io",
             "invalid",
             "invalid",
             "invalid",
@@ -1465,7 +1491,11 @@ mod tests {
             &dir.path().join("meta.json"),
             hangar_note_core::meta::MetaWrites::Allowed,
         );
-        let service = Arc::new(NotesService::new(store, meta));
+        let categories = hangar_note_core::categories::CategoryStore::open(
+            &dir.path().join("categories.json"),
+            hangar_note_core::meta::MetaWrites::Allowed,
+        );
+        let service = Arc::new(NotesService::new(store, meta, categories));
         let k = key(GENERAL_KEY, ID);
         let label = sticky_label(&k);
         let saver = BoundsSaver::start(service.clone());
