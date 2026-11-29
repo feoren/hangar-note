@@ -210,6 +210,32 @@ mod tests {
         ));
     }
 
+    /// The hello's body since `notesRoot` was added to contract 1 (after 0.2.0), exactly as the
+    /// server writes it ([`super::super::hello_body`]); known answers from Python's `hmac`.
+    #[test]
+    fn the_hello_with_notes_root_has_known_proofs() {
+        let key = key(&"0123456789abcdef".repeat(4));
+        let nonce = "fedcba9876543210".repeat(4);
+        for (kind, body, expected) in [
+            (
+                crate::access::RootKind::Hangar,
+                r#"{"version":1,"notesRoot":"hangar"}"#,
+                "46a47ec175ed074a6101a1ab53ea63532ea03fee018f4cf9b35a15a0b1777212",
+            ),
+            (
+                crate::access::RootKind::Development,
+                r#"{"version":1,"notesRoot":"development"}"#,
+                "662b0b3161b3aa2d8f13b6c82009f5cb09b5ff091d5ed39fb44e519bd698dc6a",
+            ),
+        ] {
+            assert_eq!(super::super::hello_body(kind), body);
+            assert_eq!(
+                proof(&key, &nonce, "/v1/hello", 200, body.as_bytes()),
+                expected
+            );
+        }
+    }
+
     /// The route is bound (security review L1b): an answer proven for one path never counts as
     /// the answer of another, even with the same nonce, status and body.
     #[test]

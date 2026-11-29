@@ -4,7 +4,7 @@
 //! hangar-note                                   opens the app (the notes area)
 //! hangar-note open [--folder <path>] [--shared] [--note <id>]
 //! hangar-note quick [--folder <path>]
-//! hangar-note capture --folder <path>           text on stdin, at most 1 MiB
+//! hangar-note capture [--folder <path>] [--source <name>]   text on stdin, at most 1 MiB
 //! ```
 //!
 //! Pure parsing; `main.rs` and the single-instance handler act on the result. `--shared` is
@@ -83,8 +83,11 @@ pub enum CliCommand {
     Quick {
         folder: Option<PathBuf>,
     },
+    /// Text on stdin; without `folder` it lands in General. `source`, checked by
+    /// [`crate::capture::validate_source`], names its origin in the heading instead of the folder.
     Capture {
-        folder: PathBuf,
+        folder: Option<PathBuf>,
+        source: Option<String>,
     },
 }
 
@@ -100,8 +103,8 @@ pub enum CliError {
     Repeated(&'static str),
     #[error("--folder must be an absolute path")]
     RelativeFolder,
-    #[error("capture needs --folder")]
-    CaptureWithoutFolder,
+    #[error("--source must be 1 to 200 characters without control characters")]
+    InvalidSource,
     #[error("An argument is not valid Unicode")]
     NotUnicode,
 }
@@ -138,6 +141,7 @@ impl CliError {
 #[derive(Default)]
 struct Options {
     folder: Option<PathBuf>,
+    source: Option<String>,
     shared: bool,
     note: Option<String>,
 }
@@ -151,7 +155,7 @@ pub fn parse(args: &[OsString]) -> Result<CliCommand, CliError> {
     let allowed: &[&str] = match command {
         "open" => &["--folder", "--shared", "--note"],
         "quick" => &["--folder"],
-        "capture" => &["--folder"],
+        "capture" => &["--folder", "--source"],
         other => return Err(CliError::UnknownCommand(other.to_owned())),
     };
     let mut options = Options::default();
@@ -180,6 +184,16 @@ pub fn parse(args: &[OsString]) -> Result<CliCommand, CliError> {
                 }
                 options.note = Some(value.to_str().ok_or(CliError::NotUnicode)?.to_owned());
             }
+            "--source" => {
+                let value = rest.next().ok_or(CliError::MissingValue("--source"))?;
+                if options.source.is_some() {
+                    return Err(CliError::Repeated("--source"));
+                }
+                let value = value.to_str().ok_or(CliError::NotUnicode)?;
+                let source =
+                    crate::capture::validate_source(value).map_err(|_| CliError::InvalidSource)?;
+                options.source = Some(source);
+            }
             _ => {
                 if options.shared {
                     return Err(CliError::Repeated("--shared"));
@@ -198,7 +212,8 @@ pub fn parse(args: &[OsString]) -> Result<CliCommand, CliError> {
             folder: options.folder,
         },
         _ => CliCommand::Capture {
-            folder: options.folder.ok_or(CliError::CaptureWithoutFolder)?,
+            folder: options.folder,
+            source: options.source,
         },
     })
 }
@@ -301,7 +316,8 @@ mod tests {
         assert_eq!(
             parse(&args(&["capture", "--folder", abs()])),
             Ok(CliCommand::Capture {
-                folder: abs().into()
+                folder: Some(abs().into()),
+                source: None
             })
         );
     }
@@ -336,9 +352,85 @@ mod tests {
             parse(&args(&["open", "--folder", abs(), "--folder", abs()])),
             Err(CliError::Repeated("--folder"))
         );
+    }
+
+    /// Contract 1 after 0.2.0: `--folder` is optional for `capture` (General without it), and
+    /// `--source` names the origin by the rule of a title; a wrong one is a wrong command line
+    /// (exit 2 in `main.rs`, like every [`CliError`]).
+    #[test]
+    fn capture_takes_an_optional_folder_and_a_checked_source() {
         assert_eq!(
             parse(&args(&["capture"])),
-            Err(CliError::CaptureWithoutFolder)
+            Ok(CliCommand::Capture {
+                folder: None,
+                source: None
+            })
+        );
+        assert_eq!(
+            parse(&args(&["capture", "--source", " Daily review\u{200B} "])),
+            Ok(CliCommand::Capture {
+                folder: None,
+                source: Some("Daily review".into())
+            })
+        );
+        assert_eq!(
+            parse(&args(&[
+                "capture",
+                "--source",
+                "Claude Code",
+                "--folder",
+                abs()
+            ])),
+            Ok(CliCommand::Capture {
+                folder: Some(abs().into()),
+                source: Some("Claude Code".into())
+            })
+        );
+        let longest = "ä".repeat(crate::notes::MAX_TITLE_CHARS);
+        assert_eq!(
+            parse(&args(&["capture", "--source", &longest])),
+            Ok(CliCommand::Capture {
+                folder: None,
+                source: Some(longest.clone())
+            })
+        );
+        for wrong in [
+            String::new(),
+            "  ".to_owned(),
+            format!("{longest}x"),
+            "a\nb".to_owned(),
+            "a\u{1b}b".to_owned(),
+            "a\u{2028}b".to_owned(),
+            "a\u{2029}b".to_owned(),
+        ] {
+            assert_eq!(
+                parse(&args(&["capture", "--source", &wrong])),
+                Err(CliError::InvalidSource),
+                "{wrong:?}"
+            );
+        }
+        assert_eq!(
+            parse(&args(&["capture", "--source"])),
+            Err(CliError::MissingValue("--source"))
+        );
+        assert_eq!(
+            parse(&args(&["capture", "--source", "a", "--source", "b"])),
+            Err(CliError::Repeated("--source"))
+        );
+        for command in ["open", "quick"] {
+            assert_eq!(
+                parse(&args(&[command, "--source", "a"])),
+                Err(CliError::UnknownOption("--source".into()))
+            );
+        }
+        // A capture forwarded to the running app parses the same way.
+        let argv = vec!["hangar-note".to_owned(), "capture".to_owned()];
+        assert_eq!(
+            parse_forwarded(&argv),
+            Ok(CliCommand::Capture {
+                folder: None,
+                source: None
+            })
         );
     }
 

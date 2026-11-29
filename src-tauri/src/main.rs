@@ -15,7 +15,7 @@ fn main() -> ExitCode {
         }
     };
     let mut capture_text = None;
-    if let CliCommand::Capture { folder } = &command {
+    if let CliCommand::Capture { folder, source } = &command {
         let text = match cli::read_capture(std::io::stdin().lock()) {
             Ok(Some(text)) => text,
             Ok(None) => {
@@ -27,7 +27,8 @@ fn main() -> ExitCode {
                 return ExitCode::from(cli::EXIT_FAILED);
             }
         };
-        match cli::capture_step(&hangar_note_core::send_capture(folder, &text)) {
+        let sent = hangar_note_core::send_capture(folder.as_deref(), source.as_deref(), &text);
+        match cli::capture_step(&sent) {
             CaptureStep::Delivered => return ExitCode::SUCCESS,
             CaptureStep::Fail { code, message } => {
                 eprintln!("hangar-note: {message}");

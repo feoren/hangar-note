@@ -121,6 +121,10 @@ describe("appendCapture", () => {
       "_9:01 · x\\_y \\*b\\* \\`c\\` \\[d\\](e) # Head_\n\n```\na\n```\n",
     );
     expect(appendCapture("", "a", "9:01", "\r\n\u001b\t")).toBe("_9:01_\n\n```\na\n```\n");
+    // A tilde is escaped too: "~~x~~" never strikes through, and the title keeps it as typed.
+    expect(appendCapture("", "a", "9:01", "~~x~~ PROGRA~1")).toBe(
+      "_9:01 · \\~\\~x\\~\\~ PROGRA\\~1_\n\n```\na\n```\n",
+    );
   });
 });
 

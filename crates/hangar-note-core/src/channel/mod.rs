@@ -55,6 +55,7 @@ use self::slots::{
     Deadline, HeadSlot, HeadSlots, Slot, AFTER_HELLO_GRACE, HEAD_GRACE, HEAD_TIME,
     MAX_AUTHENTICATED,
 };
+use crate::access::RootKind;
 use crate::fsio::{read_capped_wiped, write_atomic_owner_only, StorageCode};
 use crate::notes::NotesError;
 use crate::service::{Excerpt, HitRow, ServiceError};
@@ -220,11 +221,17 @@ pub trait Actions: Send + Sync + 'static {
     ) -> Result<(), ServiceError>;
     /// Starts a quick note in the notes area.
     fn quick(&self, folder: Option<PathBuf>) -> Result<(), ServiceError>;
-    /// A new note with captured text in `folder`, written to disk before this returns and then
-    /// shown in the notes area (security review B1); returns its ID. Answers
-    /// [`NotesError::ReadOnly`] while the notes are read only, so the text is never taken in
-    /// without a place to go.
-    fn capture(&self, folder: PathBuf, text: String) -> Result<String, ServiceError>;
+    /// A new note with captured text in `folder` (General without one), its heading naming
+    /// `source` (already checked by [`crate::capture::validate_source`]) or else the folder,
+    /// written to disk before this returns and then shown in the notes area (security review B1);
+    /// returns its ID. Answers [`NotesError::ReadOnly`] while the notes are read only, so the text
+    /// is never taken in without a place to go.
+    fn capture(
+        &self,
+        folder: Option<PathBuf>,
+        source: Option<String>,
+        text: String,
+    ) -> Result<String, ServiceError>;
     /// A note with a title and text; returns its ID.
     fn create(
         &self,
@@ -438,7 +445,10 @@ struct QuickBody {
 struct CaptureBody {
     #[allow(dead_code)]
     version: u64,
-    folder: PathBuf,
+    #[serde(default)]
+    folder: Option<PathBuf>,
+    #[serde(default)]
+    source: Option<String>,
     text: String,
 }
 
@@ -478,6 +488,25 @@ struct ExcerptsBody {
 struct FlushBody {
     #[allow(dead_code)]
     version: u64,
+}
+
+/// The hello's body: the message version and the kind of notes root this run serves
+/// (`notesRoot`, `"hangar"` or `"development"`, contract 1 after 0.2.0). Hangar routes captures
+/// and the daily review here only on a proven hello that names `"hangar"`.
+pub fn hello_body(notes_root: RootKind) -> String {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Hello {
+        version: u64,
+        notes_root: RootKind,
+    }
+    // A struct keeps the documented field order. Serializing it cannot fail; should it, a hello
+    // without `notesRoot` makes Hangar write the note itself, the safe side.
+    serde_json::to_string(&Hello {
+        version: MESSAGE_VERSION,
+        notes_root,
+    })
+    .unwrap_or_else(|_| format!(r#"{{"version":{MESSAGE_VERSION}}}"#))
 }
 
 fn answer(body: serde_json::Value) -> (Status, String) {
@@ -565,12 +594,17 @@ pub fn route(actions: &dyn Actions, path: &str, bytes: &[u8]) -> (Status, String
             }
             "/capture" => {
                 let body: CaptureBody = parse(bytes)?;
-                let folder = absolute(Some(body.folder))?.ok_or(ErrorCode::Invalid)?;
+                let folder = absolute(body.folder)?;
                 if body.text.len() > crate::cli::MAX_CAPTURE_BYTES {
                     return Err(ErrorCode::TooLarge);
                 }
+                let source = body
+                    .source
+                    .map(|source| crate::capture::validate_source(&source))
+                    .transpose()
+                    .map_err(|_| ErrorCode::Invalid)?;
                 done(
-                    actions.capture(folder, body.text),
+                    actions.capture(folder, source, body.text),
                     |id| serde_json::json!({ "ok": true, "id": id }),
                 )
             }
@@ -651,8 +685,9 @@ impl std::fmt::Debug for Channel {
 }
 
 impl Channel {
-    /// Binds 127.0.0.1 on a random port and serves `actions` on a thread of its own.
-    pub fn start(actions: Arc<dyn Actions>) -> io::Result<Self> {
+    /// Binds 127.0.0.1 on a random port and serves `actions` on a thread of its own. The hello
+    /// names `notes_root`, the kind of the notes root this run actually resolved.
+    pub fn start(actions: Arc<dyn Actions>, notes_root: RootKind) -> io::Result<Self> {
         let listener = bind_loopback()?;
         let port = listener.local_addr()?.port();
         let token = new_token()?;
@@ -660,6 +695,7 @@ impl Channel {
         let shared = Arc::new(Server {
             port,
             key: proof::key(&token),
+            hello: hello_body(notes_root),
             token: token.clone(),
             team_token: team_token.clone(),
             actions,
@@ -693,6 +729,8 @@ struct Server {
     token: Zeroizing<String>,
     team_token: Zeroizing<String>,
     key: Zeroizing<[u8; 32]>,
+    /// The hello's body ([`hello_body`]), fixed for the run.
+    hello: String,
     actions: Arc<dyn Actions>,
     heads: Arc<HeadSlots>,
     authenticated: Arc<AtomicUsize>,
@@ -844,7 +882,7 @@ impl Server {
                     drop(unauthenticated);
                     None
                 };
-                let response = respond(answer(serde_json::json!({})), next.is_some());
+                let response = respond((Status::Ok, self.hello.clone()), next.is_some());
                 return match next {
                     Some(next) if write_all(stream, &response) => After::Next(next),
                     Some(_) => After::Closed,
@@ -1442,8 +1480,13 @@ mod tests {
         fn quick(&self, folder: Option<PathBuf>) -> Result<(), ServiceError> {
             self.record(format!("quick {folder:?}"))
         }
-        fn capture(&self, folder: PathBuf, text: String) -> Result<String, ServiceError> {
-            self.record(format!("capture {folder:?} {}", text.len()))
+        fn capture(
+            &self,
+            folder: Option<PathBuf>,
+            source: Option<String>,
+            text: String,
+        ) -> Result<String, ServiceError> {
+            self.record(format!("capture {folder:?} {source:?} {}", text.len()))
                 .map(|()| "0b7f6a0e-3c1d-4c5e-9a8b-1f2e3d4c5b6a".into())
         }
         fn create(
@@ -1675,7 +1718,7 @@ mod tests {
     #[test]
     fn the_server_admits_only_its_own_token_host_json_and_no_browser() {
         let fake = Arc::new(Fake::default());
-        let channel = Channel::start(fake.clone()).unwrap();
+        let channel = Channel::start(fake.clone(), RootKind::Development).unwrap();
         let endpoint = channel.endpoint();
         let port = endpoint.port;
         let body = r#"{"version":1}"#;
@@ -1742,7 +1785,7 @@ mod tests {
     #[test]
     fn the_server_proves_itself_on_hello_without_the_token() {
         let fake = Arc::new(Fake::default());
-        let channel = Channel::start(fake.clone()).unwrap();
+        let channel = Channel::start(fake.clone(), RootKind::Development).unwrap();
         let endpoint = channel.endpoint();
         let key = proof::key(&endpoint.token);
         let nonce = proof::new_nonce().unwrap();
@@ -1750,7 +1793,10 @@ mod tests {
         assert_eq!(reply.status, 200);
         // The client asked to close: so does the server.
         assert!(!reply.keep_alive);
-        assert_eq!(&reply.body[..], br#"{"version":1}"#);
+        assert_eq!(
+            &reply.body[..],
+            br#"{"version":1,"notesRoot":"development"}"#
+        );
         assert!(reply.proven(&key, HELLO_PATH, &nonce));
         // Another token's key, or another nonce, does not verify.
         assert!(!reply.proven(&proof::key(&"0".repeat(64)), HELLO_PATH, &nonce));
@@ -1768,10 +1814,146 @@ mod tests {
         assert!(fake.calls().is_empty());
     }
 
+    /// Contract 1 after 0.2.0: the proven hello names the notes root the server was started
+    /// with, over a real socket, and the proof covers the field.
+    #[test]
+    fn the_hello_names_the_notes_root() {
+        for (kind, body, other) in [
+            (
+                RootKind::Hangar,
+                r#"{"version":1,"notesRoot":"hangar"}"#,
+                "development",
+            ),
+            (
+                RootKind::Development,
+                r#"{"version":1,"notesRoot":"development"}"#,
+                "hangar",
+            ),
+        ] {
+            let channel = Channel::start(Arc::new(Fake::default()), kind).unwrap();
+            let endpoint = channel.endpoint();
+            let key = proof::key(&endpoint.token);
+            let nonce = proof::new_nonce().unwrap();
+            let reply = exchange(&endpoint, HELLO_PATH, &nonce, None, b"");
+            assert_eq!(reply.status, 200);
+            assert_eq!(&reply.body[..], body.as_bytes(), "{kind:?}");
+            assert!(reply.proven(&key, HELLO_PATH, &nonce));
+            // The proof covers the field: the other root in the same answer does not verify.
+            let forged = format!(r#"{{"version":1,"notesRoot":"{other}"}}"#);
+            let claimed = reply.proof.clone().unwrap();
+            assert!(!proof::verify(
+                &key,
+                &nonce,
+                HELLO_PATH,
+                200,
+                forged.as_bytes(),
+                &claimed
+            ));
+        }
+    }
+
+    /// `source` and `folder` of `capture` are optional (contract 1 after 0.2.0); an invalid
+    /// source is `invalid` and nothing is captured.
+    #[test]
+    fn capture_takes_an_optional_folder_and_a_checked_source() {
+        let fake = Fake::default();
+        let capture = |body: serde_json::Value| {
+            let (status, text) = route(&fake, "/capture", body.to_string().as_bytes());
+            (status, json(&text))
+        };
+        let (status, answer) = capture(serde_json::json!({ "version": 1, "text": "x" }));
+        assert_eq!(status, Status::Ok, "{answer}");
+        assert_eq!(answer["ok"], true);
+        let (status, _) = capture(
+            serde_json::json!({ "version": 1, "folder": null, "source": null, "text": "x" }),
+        );
+        assert_eq!(status, Status::Ok);
+        let (status, _) = capture(serde_json::json!({
+            "version": 1,
+            "folder": abs(),
+            "source": "  Review\u{200B} ",
+            "text": "xy",
+        }));
+        assert_eq!(status, Status::Ok);
+        assert_eq!(
+            fake.calls(),
+            [
+                "capture None None 1".to_owned(),
+                "capture None None 1".to_owned(),
+                format!(
+                    "capture {:?} Some(\"Review\") 2",
+                    Some(PathBuf::from(abs()))
+                ),
+            ]
+        );
+        let longest = "ä".repeat(crate::notes::MAX_TITLE_CHARS);
+        let (status, _) = capture(
+            serde_json::json!({ "version": 1, "source": format!(" {longest} "), "text": "x" }),
+        );
+        assert_eq!(status, Status::Ok);
+        let before = fake.calls().len();
+        for source in [
+            String::new(),
+            "   ".to_owned(),
+            "\u{200B}".to_owned(),
+            format!("{longest}x"),
+            "a\nb".to_owned(),
+            "a\u{1b}b".to_owned(),
+            "a\u{7f}b".to_owned(),
+            "a\u{2028}b".to_owned(),
+            "a\u{2029}b".to_owned(),
+        ] {
+            let (status, answer) = capture(
+                serde_json::json!({ "version": 1, "folder": abs(), "source": source, "text": "x" }),
+            );
+            assert_eq!(status, Status::BadRequest, "{source:?}");
+            assert_eq!(
+                answer,
+                serde_json::json!({ "version": 1, "error": "invalid" })
+            );
+        }
+        // Not a string, or a relative folder: refused as well.
+        let (_, answer) = capture(serde_json::json!({ "version": 1, "source": 7, "text": "x" }));
+        assert_eq!(answer["error"], "bad-request");
+        let (_, answer) =
+            capture(serde_json::json!({ "version": 1, "folder": "relative", "text": "x" }));
+        assert_eq!(answer["error"], "invalid");
+        assert_eq!(fake.calls().len(), before);
+    }
+
+    /// Over a real socket: a capture with `source` and without `folder` arrives as such, and an
+    /// invalid source comes back as a proven `invalid` with nothing captured.
+    #[test]
+    fn a_capture_with_source_and_without_folder_travels_over_the_channel() {
+        let fake = Arc::new(Fake::default());
+        let channel = Channel::start(fake.clone(), RootKind::Hangar).unwrap();
+        let endpoint = channel.endpoint();
+        let answer = post_confirmed(
+            &endpoint,
+            "/capture",
+            &serde_json::json!({ "version": 1, "source": "Daily review", "text": "marker-src-6d4" }),
+        )
+        .unwrap();
+        assert_eq!(answer["ok"], true);
+        assert_eq!(
+            fake.calls(),
+            ["capture None Some(\"Daily review\") 14".to_owned()]
+        );
+        match post_confirmed(
+            &endpoint,
+            "/capture",
+            &serde_json::json!({ "version": 1, "source": "a\u{2028}b", "text": "marker-bad-1c9" }),
+        ) {
+            Err(ClientError::Refused(code)) => assert_eq!(code, "invalid"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(fake.calls().len(), 1);
+    }
+
     #[test]
     fn the_client_delivers_a_capture_and_knows_when_nobody_listens() {
         let fake = Arc::new(Fake::default());
-        let channel = Channel::start(fake.clone()).unwrap();
+        let channel = Channel::start(fake.clone(), RootKind::Development).unwrap();
         let dir = TempDir::new("channel-endpoint");
         write_endpoint(dir.path(), &channel.endpoint()).unwrap();
         let endpoint = read_endpoint(dir.path()).unwrap();
@@ -1799,7 +1981,11 @@ mod tests {
         assert_eq!(answer["ok"], true);
         assert_eq!(
             fake.calls(),
-            [format!("capture {:?} {}", PathBuf::from(abs()), text.len())]
+            [format!(
+                "capture {:?} None {}",
+                Some(PathBuf::from(abs())),
+                text.len()
+            )]
         );
         // Nothing listens on a port that was just freed.
         let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -1841,7 +2027,7 @@ mod tests {
     #[test]
     fn team_routes_refuse_the_notes_token_over_the_channel() {
         let fake = Arc::new(Fake::default());
-        let channel = Channel::start(fake.clone()).unwrap();
+        let channel = Channel::start(fake.clone(), RootKind::Development).unwrap();
         let endpoint = channel.endpoint();
         let key = proof::key(&endpoint.token);
         let body = br#"{"version":1}"#;
@@ -1875,7 +2061,7 @@ mod tests {
             read_only: true,
             ..Fake::default()
         });
-        let channel = Channel::start(fake.clone()).unwrap();
+        let channel = Channel::start(fake.clone(), RootKind::Development).unwrap();
         let result = post(
             &channel.endpoint(),
             "/capture",
@@ -1980,7 +2166,7 @@ mod tests {
     #[test]
     fn silent_connections_do_not_keep_a_valid_request_out() {
         let fake = Arc::new(Fake::default());
-        let channel = Channel::start(fake.clone()).unwrap();
+        let channel = Channel::start(fake.clone(), RootKind::Development).unwrap();
         let endpoint = channel.endpoint();
         let port = endpoint.port;
         let silent: Vec<TcpStream> = (0..MAX_UNAUTHENTICATED)
@@ -1994,7 +2180,7 @@ mod tests {
     #[test]
     fn the_oldest_silent_connection_gives_way_when_every_head_thread_is_taken() {
         let fake = Arc::new(Fake::default());
-        let channel = Channel::start(fake.clone()).unwrap();
+        let channel = Channel::start(fake.clone(), RootKind::Development).unwrap();
         let endpoint = channel.endpoint();
         let port = endpoint.port;
         let opened = std::time::Instant::now();
@@ -2028,7 +2214,7 @@ mod tests {
     #[test]
     fn hello_and_request_travel_over_one_connection() {
         let fake = Arc::new(Fake::default());
-        let channel = Channel::start(fake.clone()).unwrap();
+        let channel = Channel::start(fake.clone(), RootKind::Development).unwrap();
         let endpoint = channel.endpoint();
         let key = proof::key(&endpoint.token);
         let connect = || {
@@ -2293,7 +2479,7 @@ mod tests {
     #[test]
     fn a_stream_of_finished_hellos_does_not_keep_a_valid_request_out() {
         let fake = Arc::new(Fake::default());
-        let channel = Channel::start(fake.clone()).unwrap();
+        let channel = Channel::start(fake.clone(), RootKind::Development).unwrap();
         let endpoint = channel.endpoint();
         let port = endpoint.port;
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -2346,7 +2532,7 @@ mod tests {
     #[test]
     fn connections_silent_after_their_hello_give_way() {
         let fake = Arc::new(Fake::default());
-        let channel = Channel::start(fake.clone()).unwrap();
+        let channel = Channel::start(fake.clone(), RootKind::Development).unwrap();
         let endpoint = channel.endpoint();
         let waiting: Vec<TcpStream> = (0..slots::MAX_HEAD_THREADS)
             .map(|_| {
@@ -2374,7 +2560,7 @@ mod tests {
     #[test]
     fn no_other_socket_binds_the_channels_address() {
         use socket2::{Domain, Socket, Type};
-        let channel = Channel::start(Arc::new(Fake::default())).unwrap();
+        let channel = Channel::start(Arc::new(Fake::default()), RootKind::Development).unwrap();
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, channel.port));
         let same = Socket::new(Domain::IPV4, Type::STREAM, None).unwrap();
         same.set_reuse_address(true).unwrap();
@@ -2388,7 +2574,7 @@ mod tests {
     #[test]
     fn endpoint_json_is_for_its_owner_only() {
         let dir = TempDir::new("channel-dacl");
-        let channel = Channel::start(Arc::new(Fake::default())).unwrap();
+        let channel = Channel::start(Arc::new(Fake::default()), RootKind::Development).unwrap();
         write_endpoint(dir.path(), &channel.endpoint()).unwrap();
         // Written twice: the replacement keeps the owner-only descriptor too.
         write_endpoint(dir.path(), &channel.endpoint()).unwrap();

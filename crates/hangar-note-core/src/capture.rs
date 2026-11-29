@@ -174,7 +174,7 @@ fn heading_text(source: &str) -> String {
         .collect();
     let mut escaped = String::with_capacity(plain.len());
     for c in collapse(&plain).chars() {
-        if matches!(c, '\\' | '_' | '*' | '`' | '[' | ']') {
+        if matches!(c, '\\' | '_' | '*' | '`' | '~' | '[' | ']') {
             escaped.push('\\');
         }
         escaped.push(c);
@@ -249,6 +249,27 @@ fn title_from_heading(line: &str) -> Option<String> {
     crate::notes::validate_title(&title).ok()
 }
 
+/// A capture's `source` was refused: after invisible characters are dropped and the ends
+/// trimmed, it must be 1 to [`crate::notes::MAX_TITLE_CHARS`] characters without control
+/// characters or U+2028/U+2029, the rule of a title.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the source must be 1 to 200 characters without control characters")]
+pub struct InvalidSource;
+
+/// The `source` of a capture (local channel and `--source`) as the heading names it, by the rule
+/// of a title (`notes::validate_title`, which applies `naming::without_invisible`): the same
+/// characters a title may hold may name where a text came from, and nothing that could break the
+/// heading's line or hide in it.
+pub fn validate_source(source: &str) -> Result<String, InvalidSource> {
+    crate::notes::validate_title(source).map_err(|_| InvalidSource)
+}
+
+/// The name of General in `language`, as the notes area shows it (`notes.general`).
+fn general_name(language: &str) -> &'static str {
+    let language = Language::from_code(language).unwrap_or(Language::En);
+    Translator::new(language).t(Key::NotesGeneral)
+}
+
 /// `folderName`: the last part of a path.
 fn folder_name(path: &Path) -> String {
     let text = path.to_string_lossy();
@@ -257,10 +278,13 @@ fn folder_name(path: &Path) -> String {
         .map_or_else(|| text.clone().into_owned(), str::to_owned)
 }
 
-/// The note of a text captured from `folder` at `time`, worded in `language` (English without
-/// one, or for one this module does not know).
+/// The note of a text captured at `time`, worded in `language` (English without one, or for one
+/// this module does not know). The heading names `source` (already checked by
+/// [`validate_source`]), else the last part of `folder`, else the notes area General by its name
+/// in `language` (`notes.general`), where a capture without a folder lands.
 pub fn captured_note(
-    folder: &Path,
+    folder: Option<&Path>,
+    source: Option<&str>,
     text: &str,
     time: LocalTime,
     language: Option<&str>,
@@ -269,7 +293,11 @@ pub fn captured_note(
         .filter(|code| crate::settings::LANGUAGES.contains(code))
         .unwrap_or(FALLBACK_LANGUAGE);
     let stamp = capture_stamp(time, language);
-    let content = append_capture("", text, &stamp, &folder_name(folder), |time, source| {
+    let label = source.map_or_else(
+        || folder.map_or_else(|| general_name(language).to_owned(), folder_name),
+        str::to_owned,
+    );
+    let content = append_capture("", text, &stamp, &label, |time, source| {
         compose(language, source, time)
     });
     let title = content
@@ -495,17 +523,23 @@ mod tests {
         } else {
             "/p/Demo Projekt"
         });
-        let note = captured_note(folder, "Ausgabe\r\n", at(11, 26, 9, 5), Some("de"));
+        let note = captured_note(
+            Some(folder),
+            None,
+            "Ausgabe\r\n",
+            at(11, 26, 9, 5),
+            Some("de"),
+        );
         assert_eq!(
             note.content,
             "_Aus Demo Projekt, 26. Nov., 09:05_\n\n```\nAusgabe\n```\n"
         );
         assert_eq!(note.title, "Aus Demo Projekt, 26. Nov., 09:05");
         // No language set, or one not known: English.
-        let english = captured_note(folder, "x", at(11, 26, 14, 32), None);
+        let english = captured_note(Some(folder), None, "x", at(11, 26, 14, 32), None);
         assert_eq!(english.title, "From Demo Projekt, Nov 26, 02:32 PM");
         assert_eq!(
-            captured_note(folder, "x", at(11, 26, 14, 32), Some("xx")).title,
+            captured_note(Some(folder), None, "x", at(11, 26, 14, 32), Some("xx")).title,
             english.title
         );
         // Escaped characters come back as typed in the title; a long title is cut.
@@ -515,14 +549,119 @@ mod tests {
             "/p/my_shop"
         });
         assert_eq!(
-            captured_note(marked, "x", at(1, 5, 9, 5), Some("en")).title,
+            captured_note(Some(marked), None, "x", at(1, 5, 9, 5), Some("en")).title,
             "From my_shop, Jan 5, 09:05 AM"
         );
         let long = "a".repeat(80);
         let deep = Path::new(if cfg!(windows) { r"C:\" } else { "/" }).join(&long);
-        let title = captured_note(&deep, "x", at(1, 5, 9, 5), Some("en")).title;
+        let title = captured_note(Some(&deep), None, "x", at(1, 5, 9, 5), Some("en")).title;
         assert_eq!(title.chars().count(), AUTO_TITLE_CHARS);
         assert!(title.ends_with('…'));
+    }
+
+    /// Contract 1, additions after 0.2.0: `source` follows the rule of a title.
+    #[test]
+    fn a_source_follows_the_rule_of_a_title() {
+        assert_eq!(validate_source("Claude Code"), Ok("Claude Code".into()));
+        // Trimmed, invisible characters dropped; emoji sequences kept.
+        assert_eq!(validate_source("  Review \t"), Ok("Review".into()));
+        assert_eq!(
+            validate_source("Re\u{200B}view\u{202E}"),
+            Ok("Review".into())
+        );
+        assert_eq!(
+            validate_source("Team 👨\u{200D}👩\u{200D}👧"),
+            Ok("Team 👨\u{200D}👩\u{200D}👧".into())
+        );
+        // 1 to 200 characters after trimming, counted as characters.
+        assert_eq!(validate_source("x"), Ok("x".into()));
+        let longest = "ä".repeat(crate::notes::MAX_TITLE_CHARS);
+        assert_eq!(validate_source(&longest), Ok(longest.clone()));
+        assert_eq!(
+            validate_source(&format!(" {longest} ")),
+            Ok(longest.clone())
+        );
+        assert_eq!(validate_source(&format!("{longest}x")), Err(InvalidSource));
+        for empty in ["", "   ", "\u{200B}", "\u{FEFF} \u{2060}"] {
+            assert_eq!(validate_source(empty), Err(InvalidSource), "{empty:?}");
+        }
+        // No control character and no line or paragraph separator inside.
+        for broken in [
+            "a\nb",
+            "a\rb",
+            "a\u{0}b",
+            "a\u{1b}[2Jb",
+            "a\u{7f}b",
+            "a\u{85}b",
+            "a\u{2028}b",
+            "a\u{2029}b",
+        ] {
+            assert_eq!(validate_source(broken), Err(InvalidSource), "{broken:?}");
+        }
+    }
+
+    #[test]
+    fn the_heading_names_the_source_instead_of_the_folder() {
+        let folder = Path::new(if cfg!(windows) {
+            r"C:\p\Demo Projekt"
+        } else {
+            "/p/Demo Projekt"
+        });
+        let note = captured_note(
+            Some(folder),
+            Some("Daily review"),
+            "x",
+            at(11, 26, 9, 5),
+            Some("de"),
+        );
+        assert_eq!(
+            note.content,
+            "_Aus Daily review, 26. Nov., 09:05_\n\n```\nx\n```\n"
+        );
+        assert_eq!(note.title, "Aus Daily review, 26. Nov., 09:05");
+        // Markdown in the source is escaped as for a folder name; the title shows it as typed.
+        let marked = captured_note(
+            None,
+            Some("my_shop *b* `c` [d](e)"),
+            "x",
+            at(1, 5, 9, 5),
+            Some("en"),
+        );
+        assert_eq!(
+            marked.content,
+            "_From my\\_shop \\*b\\* \\`c\\` \\[d\\](e), Jan 5, 09:05 AM_\n\n```\nx\n```\n"
+        );
+        assert_eq!(marked.title, "From my_shop *b* `c` [d](e), Jan 5, 09:05 AM");
+        // A tilde is escaped too: "~~x~~" never strikes through, and the title keeps it.
+        let tilde = captured_note(
+            None,
+            Some("~~x~~ PROGRA~1"),
+            "x",
+            at(1, 5, 9, 5),
+            Some("en"),
+        );
+        assert_eq!(
+            tilde.content,
+            "_From \\~\\~x\\~\\~ PROGRA\\~1, Jan 5, 09:05 AM_\n\n```\nx\n```\n"
+        );
+        assert_eq!(tilde.title, "From ~~x~~ PROGRA~1, Jan 5, 09:05 AM");
+    }
+
+    #[test]
+    fn without_folder_and_source_the_heading_names_general() {
+        let german = captured_note(None, None, "x", at(11, 26, 9, 5), Some("de"));
+        assert_eq!(
+            german.content,
+            "_Aus Privat, 26. Nov., 09:05_\n\n```\nx\n```\n"
+        );
+        let english = captured_note(None, None, "x", at(11, 26, 14, 32), None);
+        assert_eq!(english.title, "From Private, Nov 26, 02:32 PM");
+        // Every language names General as its notes area does.
+        for language in crate::i18n::Language::ALL {
+            let general = crate::i18n::Translator::new(language).t(Key::NotesGeneral);
+            let note = captured_note(None, None, "x", at(1, 5, 9, 5), Some(language.code()));
+            assert!(note.content.contains(general), "{}", note.content);
+        }
     }
 
     #[test]

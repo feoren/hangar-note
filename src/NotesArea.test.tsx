@@ -562,7 +562,12 @@ describe("notes area", () => {
 });
 
 const readOnly: Status = { ...writable, access: { state: "readOnly", reason: "otherWriter" } };
-const capture: HubRequest = { kind: "capture", folder: "C:/p/Demo Projekt", text: "Ausgabe" };
+const capture: HubRequest = {
+  kind: "capture",
+  folder: "C:/p/Demo Projekt",
+  source: null,
+  text: "Ausgabe",
+};
 
 function rowButton(title: string): HTMLButtonElement {
   const found = Array.from(container.querySelectorAll<HTMLButtonElement>(".note-row")).find(
@@ -689,6 +694,27 @@ describe("notes area: requests and quick note", () => {
     await click(button(t("notes.copyMarkdown")));
     expect(api.copyText).toHaveBeenCalledWith(editor.text);
     expect(container.textContent).toContain(t("notes.copied"));
+  });
+
+  it("names the source of a held capture instead of its folder", async () => {
+    api.getStatus.mockResolvedValue(readOnly);
+    api.takeHubRequests.mockResolvedValue([
+      { kind: "capture", folder: "C:/p/Demo Projekt", source: "Daily_review", text: "Ausgabe" },
+    ]);
+    await render();
+    expect(editor.text.startsWith("_Aus Daily\\_review, ")).toBe(true);
+    expect(api.createNote).not.toHaveBeenCalled();
+  });
+
+  it("names General in a held capture without folder and source", async () => {
+    api.getStatus.mockResolvedValue(readOnly);
+    api.takeHubRequests.mockResolvedValue([
+      { kind: "capture", folder: null, source: null, text: "Ausgabe" },
+    ]);
+    await render();
+    expect(editor.text.startsWith(`_Aus ${t("notes.general")}, `)).toBe(true);
+    expect(editor.text).toContain("Ausgabe");
+    expect(api.createNote).not.toHaveBeenCalled();
   });
 
   it("never creates a note for a capture the backend could not store", async () => {

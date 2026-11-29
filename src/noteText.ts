@@ -169,7 +169,7 @@ function headingText(source: string): string {
     .replace(HEADING_BREAKERS, " ")
     .replace(/\s+/g, " ")
     .trim()
-    .replace(/[\\_*`[\]]/g, "\\$&");
+    .replace(/[\\_*`~[\]]/g, "\\$&");
 }
 
 /**

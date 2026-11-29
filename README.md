@@ -249,12 +249,14 @@ sent while Hangar Note runs goes to the running app.
 hangar-note                                         open the notes area
 hangar-note open [--folder <path>] [--note <id>]    open a project's notes or one note
 hangar-note quick [--folder <path>]                 start a quick note
-hangar-note capture --folder <path>                 save the text from stdin as a new note
+hangar-note capture [--folder <path>] [--source <name>]
+                                                    save the text from stdin as a new note
 ```
 
 - `--folder` takes an absolute path.
 - `capture` reads at most 1 MiB of UTF-8 text from stdin, saves it as a new note in that project
-  with the time and the folder name, and shows it.
+  (in Private without `--folder`) with the time and the folder name, and shows it. `--source`
+  names where the text came from instead of the folder: 1 to 200 characters on one line.
 - `open` also accepts `--shared`; until shared notes exist, the private notes open.
 
 `capture` exits with `0` only after the app confirmed that it saved the text. Other exit codes:

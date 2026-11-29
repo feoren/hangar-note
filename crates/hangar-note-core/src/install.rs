@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::access::RootKind;
 use crate::fsio::write_atomic;
 
 pub const INSTALL_FILE: &str = "install.json";
@@ -21,17 +22,21 @@ pub struct Install {
     pub contract: u32,
     pub exe: PathBuf,
     pub app_version: String,
+    /// Which notes this build serves (`"hangar"` or `"development"`), for detection only:
+    /// Hangar decides on routing by the proven hello, never by this file.
+    pub notes_root: RootKind,
 }
 
 impl Install {
     /// This build's entry; `app_version` is the version of the app that ships (its own crate's
     /// `CARGO_PKG_VERSION`), never this crate's.
-    pub fn current(exe: PathBuf, app_version: &str) -> Self {
+    pub fn current(exe: PathBuf, app_version: &str, notes_root: RootKind) -> Self {
         Self {
             version: INSTALL_VERSION,
             contract: CONTRACT,
             exe,
             app_version: app_version.to_owned(),
+            notes_root,
         }
     }
 }
@@ -47,21 +52,29 @@ mod tests {
     use super::*;
     use crate::test_support::TempDir;
 
+    /// `notesRoot` (contract 1, added after 0.2.0) only tells Hangar which notes the app serves.
     #[test]
     fn install_json_has_the_documented_shape() {
         let dir = TempDir::new("install");
         let exe = dir.path().join("hangar-note.exe");
-        write(dir.path(), &Install::current(exe.clone(), "0.3.0")).unwrap();
-        let json: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(dir.path().join(INSTALL_FILE)).unwrap()).unwrap();
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "version": 1,
-                "contract": 1,
-                "exe": exe,
-                "appVersion": "0.3.0",
-            })
-        );
+        for (kind, name) in [
+            (RootKind::Hangar, "hangar"),
+            (RootKind::Development, "development"),
+        ] {
+            write(dir.path(), &Install::current(exe.clone(), "0.3.0", kind)).unwrap();
+            let json: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(dir.path().join(INSTALL_FILE)).unwrap())
+                    .unwrap();
+            assert_eq!(
+                json,
+                serde_json::json!({
+                    "version": 1,
+                    "contract": 1,
+                    "exe": exe,
+                    "appVersion": "0.3.0",
+                    "notesRoot": name,
+                })
+            );
+        }
     }
 }

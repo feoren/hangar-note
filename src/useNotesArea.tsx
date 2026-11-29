@@ -1202,12 +1202,16 @@ export function useNotesArea(app: AppSettings) {
           }
           case "capture": {
             // A text the backend could not store (read only): never created here, only held in
-            // a draft with "Copy as Markdown", so it is not lost.
+            // a draft with "Copy as Markdown", so it is not lost. The heading names the source,
+            // else the folder, else General, as the backend's note would (`capture.rs`).
+            const origin =
+              request.source ??
+              (request.folder === null ? t("notes.general") : folderName(request.folder));
             const content = appendCapture(
               "",
               request.text,
               captureStamp(new Date(), language),
-              folderName(request.folder),
+              origin,
               (time, source) => t("notes.capturedFrom", { source, time }),
             );
             const result = await startDraft({ path: request.folder }, false, false, content);

@@ -116,38 +116,55 @@ pub fn open_notes(root: &NotesRoot, data_dir: &Path) -> (AccessGate, NotesServic
 }
 
 /// `hangar-note capture`: hands the text to the running app over the local channel (never in
-/// argv, which Windows limits to 32 767 characters). [`ClientError::NotRunning`] and
-/// [`ClientError::NotProven`] mean the app has to start itself with the text. Only a proven
-/// answer with `"ok": true` counts as delivered.
-pub fn send_capture(folder: &Path, text: &str) -> Result<(), ClientError> {
+/// argv, which Windows limits to 32 767 characters), with `folder` and `source` only when given.
+/// [`ClientError::NotRunning`] and [`ClientError::NotProven`] mean the app has to start itself
+/// with the text. Only a proven answer with `"ok": true` counts as delivered.
+pub fn send_capture(
+    folder: Option<&Path>,
+    source: Option<&str>,
+    text: &str,
+) -> Result<(), ClientError> {
     let dir = data_dir().ok_or(ClientError::NotRunning)?;
     let endpoint = channel::read_endpoint(&dir).map_err(|_| ClientError::NotRunning)?;
     channel::post_confirmed(
         &endpoint,
         "/capture",
-        &serde_json::json!({
-            "version": channel::MESSAGE_VERSION,
-            "folder": folder,
-            "text": text,
-        }),
+        &capture_request(folder, source, text),
     )
     .map(drop)
 }
 
+/// The body of `capture`: `folder` and `source` are left out when not given, so an older app
+/// that knows neither still takes a capture with a folder.
+fn capture_request(folder: Option<&Path>, source: Option<&str>, text: &str) -> serde_json::Value {
+    let mut body = serde_json::json!({ "version": channel::MESSAGE_VERSION, "text": text });
+    if let Some(object) = body.as_object_mut() {
+        if let Some(folder) = folder {
+            object.insert("folder".into(), serde_json::json!(folder));
+        }
+        if let Some(source) = source {
+            object.insert("source".into(), source.into());
+        }
+    }
+    body
+}
+
 /// A captured text as a note on disk (security review B1), and the request that shows it: the note
 /// exists before anyone answers `ok`, so no full request queue and no notes area that never loads
-/// can lose it. Without the windows, so the route is tested against a real store.
+/// can lose it. Without `folder` it lands in General. Without the windows, so the route is tested
+/// against a real store.
 pub fn capture_note(
     service: &NotesService,
-    folder: &Path,
+    folder: Option<&Path>,
+    source: Option<&str>,
     text: &str,
     language: Option<&str>,
     color: meta::NoteColor,
     time: capture::LocalTime,
 ) -> Result<(String, requests::HubRequest), ServiceError> {
-    let captured = capture::captured_note(folder, text, time, language);
+    let captured = capture::captured_note(folder, source, text, time, language);
     let scope = NoteFolder {
-        path: Some(folder.to_path_buf()),
+        path: folder.map(Path::to_path_buf),
     };
     let id = service.capture(&scope, &captured, color)?;
     let request = requests::HubRequest::OpenNote {
@@ -205,7 +222,12 @@ mod tests {
         fn quick(&self, _folder: Option<PathBuf>) -> Result<(), ServiceError> {
             Ok(())
         }
-        fn capture(&self, folder: PathBuf, text: String) -> Result<String, ServiceError> {
+        fn capture(
+            &self,
+            folder: Option<PathBuf>,
+            source: Option<String>,
+            text: String,
+        ) -> Result<String, ServiceError> {
             let time = capture::LocalTime {
                 month: 11,
                 day: 26,
@@ -214,7 +236,8 @@ mod tests {
             };
             let (id, request) = capture_note(
                 &self.service,
-                &folder,
+                folder.as_deref(),
+                source.as_deref(),
                 &text,
                 Some("de"),
                 meta::NoteColor::Mint,
@@ -302,6 +325,152 @@ mod tests {
                 folder: Some(folder()),
                 id
             }]
+        );
+    }
+
+    /// The `.md` files of General with their text.
+    fn general_on_disk(dir: &TempDir) -> Vec<String> {
+        let scope = dir.path().join("notes").join(notes::GENERAL_KEY);
+        let Ok(entries) = std::fs::read_dir(scope) else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "md"))
+            .map(|entry| std::fs::read_to_string(entry.path()).unwrap())
+            .collect()
+    }
+
+    /// Contract 1 after 0.2.0: without `folder` the note lands in General, its heading naming
+    /// `source` or, without one, General itself; with both, `source` replaces the folder name.
+    #[test]
+    fn a_capture_without_folder_lands_in_general() {
+        let dir = TempDir::new("lib-capture-general");
+        let actions = StoreActions::new(&dir, true);
+        let body = |value: serde_json::Value| value.to_string().into_bytes();
+        let (status, answer) = route(
+            &actions,
+            "/capture",
+            &body(serde_json::json!({ "version": MESSAGE_VERSION, "text": "marker-gen-3e5" })),
+        );
+        assert_eq!(status, channel::http::Status::Ok, "{answer}");
+        let id = serde_json::from_str::<serde_json::Value>(&answer).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(
+            general_on_disk(&dir),
+            ["_Aus Privat, 26. Nov., 14:32_\n\n```\nmarker-gen-3e5\n```\n"]
+        );
+        let general = NoteFolder { path: None };
+        assert_eq!(
+            actions.service.open_note(&general, &id).unwrap().title,
+            "Aus Privat, 26. Nov., 14:32"
+        );
+        assert_eq!(
+            actions.requests.take(),
+            [HubRequest::OpenNote { folder: None, id }]
+        );
+
+        let (status, _) = route(
+            &actions,
+            "/capture",
+            &body(serde_json::json!({
+                "version": MESSAGE_VERSION,
+                "source": "Tagesrückblick",
+                "text": "marker-review-8a2",
+            })),
+        );
+        assert_eq!(status, channel::http::Status::Ok);
+        let (status, _) = route(
+            &actions,
+            "/capture",
+            &body(serde_json::json!({
+                "version": MESSAGE_VERSION,
+                "folder": folder(),
+                "source": "Claude_Code",
+                "text": "marker-agent-4f0",
+            })),
+        );
+        assert_eq!(status, channel::http::Status::Ok);
+        assert!(general_on_disk(&dir).contains(
+            &"_Aus Tagesrückblick, 26. Nov., 14:32_\n\n```\nmarker-review-8a2\n```\n".to_owned()
+        ));
+        assert_eq!(
+            notes_on_disk(&dir),
+            ["_Aus Claude\\_Code, 26. Nov., 14:32_\n\n```\nmarker-agent-4f0\n```\n"]
+        );
+    }
+
+    #[test]
+    fn a_capture_with_an_invalid_source_writes_nothing() {
+        let dir = TempDir::new("lib-capture-bad-source");
+        let actions = StoreActions::new(&dir, true);
+        for source in [
+            "",
+            " ",
+            "a\u{2029}b",
+            &"x".repeat(notes::MAX_TITLE_CHARS + 1),
+        ] {
+            let body = serde_json::json!({
+                "version": MESSAGE_VERSION,
+                "folder": folder(),
+                "source": source,
+                "text": "marker-none-2b7",
+            });
+            let (status, answer) = route(&actions, "/capture", body.to_string().as_bytes());
+            assert_eq!(status, channel::http::Status::BadRequest, "{source:?}");
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&answer).unwrap()["error"],
+                "invalid"
+            );
+        }
+        assert!(notes_on_disk(&dir).is_empty());
+        assert!(general_on_disk(&dir).is_empty());
+        assert!(actions.requests.take().is_empty());
+    }
+
+    /// `notesRoot` follows the root a start resolves, not the environment: a development root
+    /// that names Hangar's own folder is no development root, and the hello says `hangar`.
+    #[test]
+    fn the_hello_follows_the_resolved_root() {
+        let dir = TempDir::new("lib-hello-root");
+        let local = dir.path().join("local");
+        let hangar = local
+            .join(access::HANGAR_IDENTIFIER)
+            .join(access::NOTES_DIR);
+        let elsewhere = dir.path().join("dev-notes");
+        let resolve = |env: &Path| {
+            access::resolve_root(Some(env.as_os_str().to_owned()), true, Some(local.clone()))
+                .unwrap()
+                .kind
+        };
+        assert_eq!(
+            channel::hello_body(resolve(&elsewhere)),
+            r#"{"version":1,"notesRoot":"development"}"#
+        );
+        assert_eq!(
+            channel::hello_body(resolve(&hangar.join("inside"))),
+            r#"{"version":1,"notesRoot":"hangar"}"#
+        );
+        let release =
+            access::resolve_root(Some(elsewhere.into_os_string()), false, Some(local.clone()))
+                .unwrap();
+        assert_eq!(
+            channel::hello_body(release.kind),
+            r#"{"version":1,"notesRoot":"hangar"}"#
+        );
+    }
+
+    #[test]
+    fn the_capture_body_leaves_out_what_is_not_given() {
+        assert_eq!(
+            capture_request(None, None, "x"),
+            serde_json::json!({ "version": 1, "text": "x" })
+        );
+        assert_eq!(
+            capture_request(Some(&folder()), Some("Review"), "x"),
+            serde_json::json!({ "version": 1, "folder": folder(), "source": "Review", "text": "x" })
         );
     }
 

@@ -33,7 +33,12 @@ pub enum HubRequest {
     /// A captured text that could not become a note in the backend (a capture that started the
     /// app while the notes stayed read only): the notes area holds it in a draft to copy. A
     /// capture over the local channel is on disk first and arrives as [`HubRequest::OpenNote`].
-    Capture { folder: PathBuf, text: String },
+    /// `folder` `None` is General; `source` names the text's origin in the heading.
+    Capture {
+        folder: Option<PathBuf>,
+        source: Option<String>,
+        text: String,
+    },
     /// `--shared` was asked for; shared notes come in a later phase.
     SharedUnavailable,
 }
@@ -75,17 +80,18 @@ pub fn plan(command: CliCommand, text: Option<String>) -> (Option<PathBuf>, Vec<
             (folder, requests)
         }
         CliCommand::Quick { folder } => (folder, vec![HubRequest::Quick]),
-        CliCommand::Capture { folder } => {
+        CliCommand::Capture { folder, source } => {
             let requests = match text {
                 Some(text) => vec![HubRequest::Capture {
                     folder: folder.clone(),
+                    source,
                     text,
                 }],
                 // A capture forwarded as arguments only (its text went over the channel or is
-                // lost): show the folder's notes.
+                // lost): show the folder's notes, or General without one.
                 None => vec![HubRequest::ShowProject],
             };
-            (Some(folder), requests)
+            (folder, requests)
         }
     }
 }
@@ -185,19 +191,40 @@ mod tests {
             plan(CliCommand::Quick { folder: None }, None),
             (None, vec![HubRequest::Quick])
         );
+        let capture = |folder: Option<PathBuf>, source: Option<&str>| CliCommand::Capture {
+            folder,
+            source: source.map(str::to_owned),
+        };
         assert_eq!(
-            plan(CliCommand::Capture { folder: abs() }, Some("t".into())),
+            plan(capture(Some(abs()), None), Some("t".into())),
             (
                 Some(abs()),
                 vec![HubRequest::Capture {
-                    folder: abs(),
+                    folder: Some(abs()),
+                    source: None,
                     text: "t".into()
                 }]
             )
         );
         assert_eq!(
-            plan(CliCommand::Capture { folder: abs() }, None).1,
+            plan(capture(Some(abs()), None), None).1,
             vec![HubRequest::ShowProject]
+        );
+        // Without a folder: General, and "This project" stays as it was.
+        assert_eq!(
+            plan(capture(None, Some("Review")), Some("t".into())),
+            (
+                None,
+                vec![HubRequest::Capture {
+                    folder: None,
+                    source: Some("Review".into()),
+                    text: "t".into()
+                }]
+            )
+        );
+        assert_eq!(
+            plan(capture(None, None), None),
+            (None, vec![HubRequest::ShowProject])
         );
     }
 
@@ -216,11 +243,29 @@ mod tests {
         assert!(!requests.set_project(abs()));
         assert_eq!(requests.project(), Some(abs()));
         let capture = HubRequest::Capture {
-            folder: abs(),
+            folder: Some(abs()),
+            source: Some("marker-source-5e1".into()),
             text: "marker-text-9c2".into(),
         };
         assert!(!capture.to_string().contains("marker"));
-        assert_eq!(serde_json::to_value(&capture).unwrap()["kind"], "capture");
+        assert_eq!(
+            serde_json::to_value(&capture).unwrap(),
+            serde_json::json!({
+                "kind": "capture",
+                "folder": abs(),
+                "source": "marker-source-5e1",
+                "text": "marker-text-9c2",
+            })
+        );
+        let general = HubRequest::Capture {
+            folder: None,
+            source: None,
+            text: "x".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(&general).unwrap(),
+            serde_json::json!({ "kind": "capture", "folder": null, "source": null, "text": "x" })
+        );
         let open = HubRequest::OpenNote {
             folder: Some(abs()),
             id: "x".into(),
@@ -254,7 +299,8 @@ mod tests {
     fn a_capture_is_never_dropped_for_requests_without_content() {
         let requests = Requests::default();
         let capture = HubRequest::Capture {
-            folder: abs(),
+            folder: Some(abs()),
+            source: None,
             text: "marker-held-3a7".into(),
         };
         requests.push(capture.clone());

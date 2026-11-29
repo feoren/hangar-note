@@ -116,7 +116,12 @@ impl Actions for AppActions {
         Ok(())
     }
 
-    fn capture(&self, folder: PathBuf, text: String) -> Result<String, ServiceError> {
+    fn capture(
+        &self,
+        folder: Option<PathBuf>,
+        source: Option<String>,
+        text: String,
+    ) -> Result<String, ServiceError> {
         // The other writer may have ended since the last look; still read only, the store
         // refuses and the caller knows the text was not taken.
         if self.app.state::<AccessGate>().refresh() != Access::Writable {
@@ -125,16 +130,18 @@ impl Actions for AppActions {
         let settings = self.app.state::<SettingsStore>().get();
         let (id, request) = capture_note(
             &self.service(),
-            &folder,
+            folder.as_deref(),
+            source.as_deref(),
             &text,
             settings.language.as_deref(),
             settings.new_note_color,
             capture::local_now(),
         )?;
+        // Without a folder the note is in General, and "This project" stays as it was.
         windows::deliver(
             &self.app,
             &self.app.state::<Requests>(),
-            Some(folder),
+            folder,
             vec![request],
         );
         Ok(id)
@@ -285,7 +292,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             if let Ok(exe) = std::env::current_exe() {
                 if let Err(error) = install::write(
                     &data_dir,
-                    &install::Install::current(exe, env!("CARGO_PKG_VERSION")),
+                    &install::Install::current(exe, env!("CARGO_PKG_VERSION"), root.kind),
                 ) {
                     eprintln!("hangar-note: install.json not written: {error}");
                 }
@@ -316,7 +323,9 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             let actions = Arc::new(AppActions {
                 app: app.handle().clone(),
             });
-            match Channel::start(actions) {
+            // The hello names the root this run resolved, never what the environment asked for:
+            // a development root that names Hangar's own folder is not one (`resolve_root`).
+            match Channel::start(actions, root.kind) {
                 Ok(channel) => {
                     if let Err(error) = channel::write_endpoint(&data_dir, &channel.endpoint()) {
                         eprintln!("hangar-note: endpoint.json not written: {error}");
@@ -339,17 +348,18 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
                     // This process became the app for its own capture: the note goes to disk
                     // here too. Should that fail (still read only, a full disk), the notes area
                     // keeps the text in a draft to copy, as before.
-                    (CliCommand::Capture { folder }, Some(text)) => {
+                    (CliCommand::Capture { folder, source }, Some(text)) => {
                         let settings = app.state::<SettingsStore>().get();
                         match capture_note(
                             &service,
-                            folder,
+                            folder.as_deref(),
+                            source.as_deref(),
                             &text,
                             settings.language.as_deref(),
                             settings.new_note_color,
                             capture::local_now(),
                         ) {
-                            Ok((_, request)) => (Some(folder.clone()), vec![request]),
+                            Ok((_, request)) => (folder.clone(), vec![request]),
                             Err(error) => {
                                 eprintln!("hangar-note: capture held in the window: {error}");
                                 requests::plan(command.clone(), Some(text))

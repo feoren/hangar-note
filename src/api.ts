@@ -114,7 +114,7 @@ export type HubRequest =
   | { kind: "showProject" }
   | { kind: "openNote"; folder: string | null; id: string }
   | { kind: "quick" }
-  | { kind: "capture"; folder: string; text: string }
+  | { kind: "capture"; folder: string | null; source: string | null; text: string }
   | { kind: "sharedUnavailable" };
 
 export type ThemeSetting = "system" | "light" | "dark";
