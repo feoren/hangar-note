@@ -58,7 +58,7 @@ import { readStickyLineNumbers, useStickyLineNumbers } from "./stickyLineNumbers
 import { createCursorStore } from "./cursorStats";
 import { createNoteEditor, type Format, type NoteEditor } from "./editor";
 import { errorMessage } from "./errors";
-import { DICTIONARIES, LANGUAGES, useT, type Language, type MessageKey } from "./i18n";
+import { UNTITLED_TITLES, useT, type Language, type MessageKey } from "./i18n";
 import { BulletIcon, CheckIcon, CloseIcon, MoreIcon, PlusIcon, TaskIcon } from "./icons";
 import { createLeaveAnyway } from "./leaveAnyway";
 import type { Look } from "./looks";
@@ -79,7 +79,7 @@ interface Props {
 }
 
 const PLATFORM = currentPlatform();
-const UNTITLED_BASES = LANGUAGES.map((language) => DICTIONARIES[language]["notes.untitled"]);
+const UNTITLED_BASES = UNTITLED_TITLES;
 
 type KeyedAction = Exclude<NoteAction, "leave">;
 

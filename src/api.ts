@@ -349,6 +349,9 @@ export const MAX_NOTE_BYTES = 1024 * 1024;
 
 export const getStatus = () => invoke<Status>("get_status");
 export const takeHubRequests = () => invoke<HubRequest[]>("take_hub_requests");
+/** The notes area's memory (`hubSession.ts`), kept by the backend while the app runs. */
+export const rememberHub = (memory: string) => invoke<null>("remember_hub", { memory });
+export const hubMemory = () => invoke<string | null>("hub_memory");
 export const listNoteFolders = () => invoke<FolderInfo[]>("list_note_folders");
 export const listNotes = (folder: NoteFolder) => invoke<NoteRow[]>("list_notes", { folder });
 export const searchNotes = (query: string) => invoke<SearchHit[]>("search_notes", { query });

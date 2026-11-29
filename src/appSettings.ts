@@ -19,6 +19,7 @@ import {
   createTranslator,
   detectLanguage,
   isLanguage,
+  loadDictionary,
   type Language,
   type Translate,
 } from "./i18n";
@@ -75,6 +76,8 @@ function systemPrefersDark(): boolean {
 export interface AppSettings {
   /** `null` until the backend answered. */
   settings: SettingsView | null;
+  /** The settings are known and the dictionary of their language has loaded. */
+  ready: boolean;
   theme: Theme;
   /** The chosen look; a value this version does not know (an old "calm" too) is `hangar`. */
   look: Look;
@@ -124,10 +127,30 @@ export function useAppSettings(): AppSettings {
   }, []);
 
   const theme = resolveTheme(settings?.theme ?? "system", systemDark);
-  const language = resolveLanguage(
+  const wanted = resolveLanguage(
     settings?.language ?? null,
     typeof navigator === "undefined" ? undefined : navigator.language,
   );
+  // The language shown: the wanted one once its dictionary has loaded. Until then the window
+  // stays on the language it showed (at the start: nothing, see `ready`), never half translated.
+  // It starts empty even when the system's language has loaded: the setting may name another.
+  const [shown, setShown] = useState<Language | null>(null);
+  const known = settings !== null;
+  useEffect(() => {
+    if (!known) return;
+    let live = true;
+    void loadDictionary(wanted)
+      .catch(() => null)
+      .then(() => {
+        // A chunk that failed to load leaves the texts English rather than the window empty.
+        if (live) setShown(wanted);
+      });
+    return () => {
+      live = false;
+    };
+  }, [wanted, known]);
+  const language = shown ?? wanted;
+  const ready = known && shown !== null;
   const t = useMemo(() => createTranslator(language), [language]);
   const look = lookOf(settings?.look);
 
@@ -139,8 +162,8 @@ export function useAppSettings(): AppSettings {
     document.documentElement.lang = language;
     // Every window asks; while the notes area exists, the backend answers a sticky note
     // `not-allowed` (the notes area sets the labels). Nothing to tell the person either way.
-    if (settings) void setTrayLabels(trayLabels(t)).catch(() => null);
-  }, [language, t, settings]);
+    if (ready) void setTrayLabels(trayLabels(t)).catch(() => null);
+  }, [language, t, ready]);
 
   const applySaved = useCallback((saved: Settings) => {
     setSettingsState((current) => (current ? { ...current, ...saved } : current));
@@ -149,5 +172,5 @@ export function useAppSettings(): AppSettings {
     setSettingsState((current) => (current ? { ...current, autostart: enabled } : current));
   }, []);
 
-  return { settings, theme, look, language, t, applySaved, applyAutostart };
+  return { settings, ready, theme, look, language, t, applySaved, applyAutostart };
 }

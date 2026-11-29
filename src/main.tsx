@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { useAppSettings } from "./appSettings";
 import { installBrowserGuard } from "./browserGuard";
 import { reuseRoot } from "./hotRoot";
+import { restoreSession } from "./hubSession";
 import { I18nContext } from "./i18n";
 
 // The backend opens every window with the same URL; the label picks the view (windows.rs): `hub`
@@ -35,8 +36,9 @@ document.documentElement.dataset.window = sticky ? "note" : "hub";
 
 function Root() {
   const app = useAppSettings();
-  // Nothing until the settings are known, so the window never shows the wrong theme or language.
-  if (!app.settings) return null;
+  // Nothing until the settings and their language's texts are known, so the window never shows
+  // the wrong theme or language.
+  if (!app.settings || !app.ready) return null;
   return (
     <I18nContext.Provider value={app.t}>
       <Suspense fallback={null}>
@@ -62,8 +64,12 @@ if (!container) throw new Error("Element #root missing in index.html");
 const removeGuard = installBrowserGuard(window, { blockBrowserKeys: import.meta.env.PROD });
 import.meta.hot?.dispose(removeGuard);
 
-reuseRoot(import.meta.hot?.data, () => createRoot(container)).render(
-  <StrictMode>
-    <Root />
-  </StrictMode>,
-);
+// The notes area first reads what an earlier one of this run left (its level, filters and open
+// note), so its first render starts there; a sticky note has nothing to read.
+void (sticky ? Promise.resolve() : restoreSession()).finally(() => {
+  reuseRoot(import.meta.hot?.data, () => createRoot(container)).render(
+    <StrictMode>
+      <Root />
+    </StrictMode>,
+  );
+});

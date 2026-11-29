@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { STORAGE_ERRORS, STORAGE_ERROR_TEXTS, storageError, storageErrorText } from "./api";
-import { DICTIONARIES, LANGUAGES, translate } from "./i18n";
+import { DICTIONARIES } from "./allDictionaries";
+import { LANGUAGES, translate } from "./i18n";
 
 describe("storage errors", () => {
   it("are the backend's fixed codes and nothing else", () => {

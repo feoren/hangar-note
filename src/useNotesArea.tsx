@@ -76,7 +76,7 @@ import { createCursorStore } from "./cursorStats";
 import { createNoteEditor, type EditCommand, type NoteEditor } from "./editor";
 import { errorActionLabel, errorMessage, type ErrorAction, type ErrorMessage } from "./errors";
 import { captureStamp } from "./format";
-import { DICTIONARIES, LANGUAGES, useT, type MessageKey } from "./i18n";
+import { UNTITLED_TITLES, useT, type MessageKey } from "./i18n";
 import { CheckIcon, DesktopIcon } from "./icons";
 import { createLeaveAnyway } from "./leaveAnyway";
 import {
@@ -120,6 +120,7 @@ import {
 import type { Look } from "./looks";
 import { lookToHold, opensOnlyByChoice } from "./paperSheet";
 import { PopupMenu, type MenuItem } from "./PopupMenu";
+import { rememberSession, resetSession, session } from "./hubSession";
 import { forgetColorSection } from "./sidebarColors";
 import {
   currentPlatform,
@@ -139,29 +140,18 @@ const HUB_LABEL = "hub";
 export const PLATFORM = currentPlatform();
 
 /** "Note" in every language: a title created in another language also counts as new. */
-const UNTITLED_BASES = LANGUAGES.map((language) => DICTIONARIES[language]["notes.untitled"]);
+const UNTITLED_BASES = UNTITLED_TITLES;
 
-// Remembered while the app runs, so closing and reopening the window finds things as they were.
-// `null`: nothing chosen yet, the window starts where `startScope` says.
-let lastScope: NotesScope | null = null;
-/** The project chosen by hand (the project menu, the sidebar), until Hangar names another. */
-let lastChosen: string | null = null;
-let lastColors: ReadonlySet<NoteColor> = new Set();
-/** The chosen categories of the filter (ADR 0011), remembered as the colors are. */
-let lastCategories: ReadonlySet<string> = new Set();
-/** Notes shown as preview. */
-const previewNotes = new Set<string>();
+// The level, project, filters, previews and open note are remembered while the app runs, also
+// across a notes area that closed for real after a while hidden (hubSession.ts).
+const previewNotes = session.previews;
 
 /**
  * Forgets what this run remembered (the level, the chosen project, the colors, the previews), as
  * a new start does. For tests, which render many notes areas in one run.
  */
 export function forgetSession(): void {
-  lastScope = null;
-  lastChosen = null;
-  lastColors = new Set();
-  lastCategories = new Set();
-  previewNotes.clear();
+  resetSession();
   forgetColorSection();
 }
 
@@ -286,11 +276,11 @@ export function useNotesArea(app: AppSettings) {
   const colorNames = settings?.colorNames ?? {};
   const [status, setStatus] = useState<Status | null>(null);
   const [folders, setFolders] = useState<FolderInfo[]>([]);
-  const [scope, setScope] = useState<NotesScope | null>(lastScope);
-  const [chosen, setChosen] = useState<string | null>(lastChosen);
-  const [colors, setColors] = useState<ReadonlySet<NoteColor>>(lastColors);
+  const [scope, setScope] = useState<NotesScope | null>(session.scope);
+  const [chosen, setChosen] = useState<string | null>(session.chosen);
+  const [colors, setColors] = useState<ReadonlySet<NoteColor>>(session.colors);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [chosenCategories, setChosenCategories] = useState<ReadonlySet<string>>(lastCategories);
+  const [chosenCategories, setChosenCategories] = useState<ReadonlySet<string>>(session.categories);
   /** The category whose name is edited in place, `"new"` for the field of a new one. */
   const [editingCategory, setEditingCategory] = useState<string | null>(null);
   /** A row dragged onto the categories: where the pointer is and the category under it. */
@@ -423,12 +413,22 @@ export function useNotesArea(app: AppSettings) {
   const preview =
     note?.id != null && !note.onDesktop && previewNotes.has(noteKey({ ...note, id: note.id }));
 
+  const openFolder = note?.id == null ? undefined : note.folder.path;
+  const openId = note?.id ?? null;
   useEffect(() => {
-    lastScope = scope;
-    lastChosen = chosen;
-    lastColors = colors;
-    lastCategories = chosenCategories;
-  }, [scope, chosen, colors, chosenCategories]);
+    session.scope = scope;
+    session.chosen = chosen;
+    session.colors = colors;
+    session.categories = chosenCategories;
+    session.note =
+      openId === null || openFolder === undefined
+        ? null
+        : {
+            folder: { path: openFolder },
+            id: openId,
+          };
+    rememberSession();
+  }, [scope, chosen, colors, chosenCategories, openFolder, openId]);
 
   /** The project last sent to `settings.json`, so the same one is not written again. */
   const rememberedProject = useRef<string | null | undefined>(undefined);
@@ -1011,7 +1011,8 @@ export function useNotesArea(app: AppSettings) {
   // ---- Opening and creating --------------------------------------------------------------------
 
   const openNote = useCallback(
-    async (ref: NoteRef, focus: boolean, byPerson = true) => {
+    /** `quiet`: a note reopened from the session that is gone meanwhile says nothing. */
+    async (ref: NoteRef, focus: boolean, byPerson = true, quiet = false) => {
       generation.current += 1;
       const mine = generation.current;
       const open = noteRef.current;
@@ -1032,7 +1033,7 @@ export function useNotesArea(app: AppSettings) {
         setPane("note");
         setView("browse");
       } catch (e) {
-        if (mine === generation.current) fail(e);
+        if (mine === generation.current && !quiet) fail(e);
       }
     },
     [fail, flush, leave, leaveByPerson, remember, show],
@@ -1251,14 +1252,30 @@ export function useNotesArea(app: AppSettings) {
     requestsRef.current = handleRequests;
   });
 
+  /** The note an earlier notes area of this run had open, reopened once on mount. */
+  const [rememberedNote] = useState(() => session.note);
+  const reopenRef = useRef((ref: NoteRef) => openNote(ref, false, false, true));
   useEffect(() => {
+    reopenRef.current = (ref) => openNote(ref, false, false, true);
+  });
+
+  useEffect(() => {
+    let reopen = rememberedNote;
     const take = () => {
       void getStatus()
         .then((next) => {
           setStatus(next);
           // The requests run before the next render, so they read the fresh state here.
           writableRef.current = next.access.state === "writable";
-          return takeHubRequests().then((requests) => requestsRef.current(requests, next));
+          return takeHubRequests().then(async (requests) => {
+            await requestsRef.current(requests, next);
+            // A request (Hangar's project, a quick note, a capture) says what to show instead.
+            const note = reopen;
+            reopen = null;
+            if (note !== null && requests.length === 0 && noteRef.current === null) {
+              await reopenRef.current(note);
+            }
+          });
         })
         .catch(() => null);
     };
@@ -1267,7 +1284,8 @@ export function useNotesArea(app: AppSettings) {
     return () => {
       void unlisten.then((stop) => stop?.());
     };
-  }, []);
+    // Mount only: `rememberedNote` is a state that never changes, so the note is read once.
+  }, [rememberedNote]);
 
   // Quitting and Hangar's `flush`: everything typed goes to disk first.
   useEffect(() => {
@@ -1491,6 +1509,7 @@ export function useNotesArea(app: AppSettings) {
     const key = noteKey({ folder: open.folder, id: open.id });
     if (previewNotes.has(key)) previewNotes.delete(key);
     else previewNotes.add(key);
+    rememberSession();
     setPreviewTick((tick) => tick + 1);
   };
 

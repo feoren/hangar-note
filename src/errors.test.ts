@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { COMMAND_ERRORS, STORAGE_ERRORS, storageErrorText } from "./api";
 import { COMMAND_ERROR_TEXTS, errorActionLabel, errorMessage, type ErrorAction } from "./errors";
-import { DICTIONARIES, LANGUAGES } from "./i18n";
+import { DICTIONARIES } from "./allDictionaries";
+import { LANGUAGES } from "./i18n";
 
 describe("error messages", () => {
   it("give every storage code its sentence from api.ts", () => {

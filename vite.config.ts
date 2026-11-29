@@ -21,6 +21,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 700,
   },
   test: {
+    setupFiles: ["src/testSetup.ts"],
     exclude: [
       ...configDefaults.exclude,
       "**/.claude/**",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DICTIONARIES } from "./i18n";
+import { DICTIONARIES } from "./allDictionaries";
 import {
   DEFAULT_LOOK,
   HANGAR_MIN_ROOM,

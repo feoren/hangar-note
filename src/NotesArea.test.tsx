@@ -51,6 +51,7 @@ const api = vi.hoisted(() => ({
   handlers: new Map<string, () => void>(),
   getStatus: vi.fn(),
   takeHubRequests: vi.fn(),
+  rememberHub: vi.fn<(memory: string) => Promise<null>>(() => Promise.resolve(null)),
   listNoteFolders: vi.fn(),
   listNotes: vi.fn(),
   readNote: vi.fn(),
@@ -94,6 +95,8 @@ vi.mock("./api", async (importOriginal) => ({
   isReadOnly: (error: unknown) => error === "read-only",
   getStatus: api.getStatus,
   takeHubRequests: api.takeHubRequests,
+  rememberHub: api.rememberHub,
+  hubMemory: vi.fn(() => Promise.resolve(null)),
   listNoteFolders: api.listNoteFolders,
   listNotes: api.listNotes,
   searchNotes: vi.fn(() => Promise.resolve([])),
@@ -181,6 +184,8 @@ vi.mock("./editor", () => ({
 
 const { NotesArea } = await import("./NotesArea");
 const { forgetSession } = await import("./useNotesArea");
+const { restoreSession } = await import("./hubSession");
+const { hubMemory } = await import("./api");
 
 const t = createTranslator("de");
 const baseApp: AppSettings = {
@@ -192,6 +197,7 @@ const baseApp: AppSettings = {
     look: "hangar",
     autostart: false,
   },
+  ready: true,
   theme: "light",
   look: "hangar",
   language: "de",
@@ -619,6 +625,57 @@ describe("notes area: requests and quick note", () => {
     expect(api.readNote).toHaveBeenCalledTimes(1);
     expect(container.querySelector(".note-pane")?.getAttribute("aria-label")).toBe("Einkaufen");
     expect(editor.text).toBe("Einkaufen\nText");
+  });
+
+  it("opens a new notes area as the closed one left it, from the backend's memory", async () => {
+    await render();
+    await click(navColor("Arbeit"));
+    await click(rowButton("Projekt"));
+    expect(container.querySelector(".note-pane")?.getAttribute("aria-label")).toBe("Projekt");
+    const memory = api.rememberHub.mock.calls.at(-1)?.at(0);
+    expect(typeof memory).toBe("string");
+    // The window closes for real: its module memory goes with its WebView.
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+    forgetSession();
+    vi.mocked(hubMemory).mockResolvedValueOnce(memory ?? null);
+    await restoreSession();
+    api.readNote.mockClear();
+    await render();
+    expect(navColor("Arbeit").getAttribute("aria-pressed")).toBe("true");
+    expect(titles()).toEqual(["Projekt"]);
+    expect(api.readNote).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(".note-pane")?.getAttribute("aria-label")).toBe("Projekt");
+  });
+
+  it("reopens no note when a request says what to show, nor one that is gone", async () => {
+    await render();
+    await click(rowButton("Projekt"));
+    const memory = api.rememberHub.mock.calls.at(-1)?.at(0) ?? null;
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+    forgetSession();
+    vi.mocked(hubMemory).mockResolvedValueOnce(memory);
+    await restoreSession();
+    api.readNote.mockClear();
+    api.takeHubRequests.mockResolvedValueOnce([{ kind: "quick" }]);
+    await render();
+    expect(api.readNote).not.toHaveBeenCalled();
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+    // Gone meanwhile: the list shows, without an error.
+    vi.mocked(hubMemory).mockResolvedValueOnce(memory);
+    await restoreSession();
+    api.readNote.mockRejectedValueOnce("not-found");
+    await render();
+    expect(api.readNote).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(".notice-text")).toBeNull();
   });
 
   it("keeps a capture in a draft to copy while the notes are read only", async () => {

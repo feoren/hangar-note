@@ -18,7 +18,8 @@ import {
   isNoteSynced,
   useDriveSync,
 } from "./driveSync";
-import { DICTIONARIES, LANGUAGES, translate } from "./i18n";
+import { DICTIONARIES } from "./allDictionaries";
+import { LANGUAGES, translate } from "./i18n";
 
 /** The fake backend: the pending first answer, the event handler, how often it was let go. */
 interface FakeBackend {

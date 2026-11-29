@@ -13,7 +13,7 @@ import {
   swatchColor,
   swatchVariables,
 } from "./colors";
-import { DICTIONARIES } from "./i18n";
+import { DICTIONARIES } from "./allDictionaries";
 
 describe("note colors", () => {
   it("are the eight colors of ADR 0001, Lemon first", () => {

@@ -1,17 +1,20 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { DICTIONARIES } from "./allDictionaries";
 import {
-  DICTIONARIES,
   detectLanguage,
   isLanguage,
   LANGUAGE_NAMES,
   LANGUAGES,
+  loadDictionary,
+  loadedDictionary,
   placeholders,
   pluralKey,
   translate,
+  UNTITLED_TITLES,
   type MessageKey,
 } from "./i18n";
 
@@ -78,6 +81,47 @@ describe("dictionaries", () => {
     }
     expect(used.size).toBeGreaterThan(20);
     for (const key of used) expect(deKeys, key).toContain(key);
+  });
+});
+
+describe("loading", () => {
+  it("loads each language as the dictionary of its file, once", async () => {
+    for (const language of LANGUAGES) {
+      const first = await loadDictionary(language);
+      expect(first, language).toEqual(DICTIONARIES[language]);
+      expect(await loadDictionary(language), language).toBe(first);
+      expect(loadedDictionary(language), language).toBe(first);
+    }
+  });
+
+  it("keeps the app's modules to English plus one chunk per language", () => {
+    const dir = join(import.meta.dirname, ".");
+    for (const file of readdirSync(dir)) {
+      if (!/\.tsx?$/.test(file) || /\.test\.tsx?$/.test(file) || file === "testSetup.ts") continue;
+      const source = readFileSync(join(dir, file), "utf8");
+      expect(source, file).not.toMatch(/from "\.\/allDictionaries"/);
+      const statics = [...source.matchAll(/^import \w+ from "\.\.\/i18n\/(\w+)\.json";$/gm)];
+      const allowed = file === "allDictionaries.ts" ? LANGUAGES.length : file === "i18n.ts" ? 1 : 0;
+      expect(statics.length, file).toBe(allowed);
+      if (file === "i18n.ts") expect(statics[0]?.[1]).toBe("en");
+    }
+  });
+
+  it("speaks English until the chosen language has loaded", async () => {
+    vi.resetModules();
+    const fresh = await import("./i18n");
+    expect(fresh.loadedDictionary("de")).toBeUndefined();
+    expect(fresh.translate("de", "tray.quit")).toBe("Quit");
+    const t = fresh.createTranslator("de");
+    await fresh.loadDictionary("de");
+    expect(t("tray.quit")).toBe("Beenden");
+    expect(fresh.loadedDictionary("fr")).toBeUndefined();
+  });
+
+  it("names a new note in every language without loading them", () => {
+    const titles = new Set(LANGUAGES.map((language) => DICTIONARIES[language]["notes.untitled"]));
+    expect(new Set(UNTITLED_TITLES)).toEqual(titles);
+    expect(UNTITLED_TITLES.length).toBe(titles.size);
   });
 });
 

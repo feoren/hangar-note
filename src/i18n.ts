@@ -5,24 +5,17 @@
 // that no language has extra keys. Same twelve languages as Hangar. Placeholders: `{name}`, identical in
 // all languages (checked by i18n.test.ts).
 //
+// Only English is part of every window's code; it is also the text of any key while another
+// language is still loading. Each other language is a chunk of its own, loaded once it is chosen
+// (`loadDictionary`), so a window carries one dictionary instead of twelve.
+//
 // Form of address: informal "you" wherever software in that language uses it (de "du", en, es,
 // fr, el, it, pl, pt, ru, tr); Japanese and Chinese stay neutrally polite. Portuguese means
 // Brazilian Portuguese (pt-BR), as in Hangar.
 
 import { createContext, useContext } from "react";
 
-import deTexts from "../i18n/de.json";
-import elTexts from "../i18n/el.json";
 import en from "../i18n/en.json";
-import esTexts from "../i18n/es.json";
-import frTexts from "../i18n/fr.json";
-import itTexts from "../i18n/it.json";
-import jaTexts from "../i18n/ja.json";
-import plTexts from "../i18n/pl.json";
-import ptTexts from "../i18n/pt.json";
-import ruTexts from "../i18n/ru.json";
-import trTexts from "../i18n/tr.json";
-import zhTexts from "../i18n/zh.json";
 
 export type Language =
   "de" | "en" | "el" | "es" | "fr" | "it" | "ja" | "pl" | "pt" | "ru" | "tr" | "zh";
@@ -45,32 +38,72 @@ export const LANGUAGES: readonly Language[] = [
 
 export type MessageKey = keyof typeof en;
 
-const de: Record<MessageKey, string> = deTexts;
-const el: Record<MessageKey, string> = elTexts;
-const es: Record<MessageKey, string> = esTexts;
-const fr: Record<MessageKey, string> = frTexts;
-const it: Record<MessageKey, string> = itTexts;
-const ja: Record<MessageKey, string> = jaTexts;
-const pl: Record<MessageKey, string> = plTexts;
-const pt: Record<MessageKey, string> = ptTexts;
-const ru: Record<MessageKey, string> = ruTexts;
-const tr: Record<MessageKey, string> = trTexts;
-const zh: Record<MessageKey, string> = zhTexts;
+export type Dictionary = Readonly<Record<MessageKey, string>>;
 
-export const DICTIONARIES: Record<Language, Record<MessageKey, string>> = {
-  de,
-  en,
-  el,
-  es,
-  fr,
-  it,
-  ja,
-  pl,
-  pt,
-  ru,
-  tr,
-  zh,
+/**
+ * The loaders of the other languages. Each names its file literally, so Vite makes one chunk per
+ * language; the return type makes a missing key a type error, as a static import did.
+ */
+const LOADERS: Record<Exclude<Language, "en">, () => Promise<Dictionary>> = {
+  de: () => import("../i18n/de.json").then((module): Dictionary => module.default),
+  el: () => import("../i18n/el.json").then((module): Dictionary => module.default),
+  es: () => import("../i18n/es.json").then((module): Dictionary => module.default),
+  fr: () => import("../i18n/fr.json").then((module): Dictionary => module.default),
+  it: () => import("../i18n/it.json").then((module): Dictionary => module.default),
+  ja: () => import("../i18n/ja.json").then((module): Dictionary => module.default),
+  pl: () => import("../i18n/pl.json").then((module): Dictionary => module.default),
+  pt: () => import("../i18n/pt.json").then((module): Dictionary => module.default),
+  ru: () => import("../i18n/ru.json").then((module): Dictionary => module.default),
+  tr: () => import("../i18n/tr.json").then((module): Dictionary => module.default),
+  zh: () => import("../i18n/zh.json").then((module): Dictionary => module.default),
 };
+
+const english: Dictionary = en;
+const loaded = new Map<Language, Dictionary>([["en", english]]);
+const loading = new Map<Language, Promise<Dictionary>>();
+
+/** The dictionary of `language` once loaded, `undefined` before. */
+export function loadedDictionary(language: Language): Dictionary | undefined {
+  return loaded.get(language);
+}
+
+/**
+ * Loads the dictionary of `language` once; later calls get the same one. A chunk that fails to
+ * load is tried again on the next call, and the texts stay English meanwhile.
+ */
+export function loadDictionary(language: Language): Promise<Dictionary> {
+  const known = loaded.get(language);
+  if (known !== undefined) return Promise.resolve(known);
+  const pending = loading.get(language);
+  if (pending !== undefined) return pending;
+  const loader = language === "en" ? () => Promise.resolve(english) : LOADERS[language];
+  const next = loader()
+    .then((dictionary) => {
+      loaded.set(language, dictionary);
+      return dictionary;
+    })
+    .finally(() => {
+      loading.delete(language);
+    });
+  loading.set(language, next);
+  return next;
+}
+
+/**
+ * "Note" in every language (`notes.untitled`), so a title created in another language also counts
+ * as new without loading every dictionary. i18n.test.ts holds it to the dictionaries.
+ */
+export const UNTITLED_TITLES: readonly string[] = [
+  "Notiz",
+  "Note",
+  "Σημείωση",
+  "Nota",
+  "メモ",
+  "Notatka",
+  "Заметка",
+  "Not",
+  "笔记",
+];
 
 /** Native names of the languages, the same in every UI, so you can find your own. */
 export const LANGUAGE_NAMES: Record<Language, string> = {
@@ -91,8 +124,9 @@ export const LANGUAGE_NAMES: Record<Language, string> = {
 export type Params = Readonly<Record<string, string | number>>;
 export type Translate = (key: MessageKey, params?: Params) => string;
 
+/** The text of `key` in `language`, in English while that language has not loaded. */
 export function translate(language: Language, key: MessageKey, params?: Params): string {
-  const text = DICTIONARIES[language][key];
+  const text = (loaded.get(language) ?? english)[key];
   if (!params) return text;
   return text.replace(/\{(\w+)\}/g, (match, name: string) => {
     const value = params[name];
