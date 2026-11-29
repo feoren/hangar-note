@@ -1,6 +1,9 @@
 //! `install.json` (ADR 0002, "Detection and start"): written into Hangar Note's local data folder
 //! on every start, so Hangar finds the app on every platform without a registry. Hangar reads it
 //! by the known identifier `com.feoren.hangar-note` and checks that `exe` exists.
+//!
+//! Not written while the program lies in a folder Hangar Drive syncs (`sync_root`, ADR 0013):
+//! a program there can be changed from another computer, and Hangar would start it.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -41,10 +44,23 @@ impl Install {
     }
 }
 
-/// Writes `install.json` into `dir` atomically.
-pub fn write(dir: &Path, install: &Install) -> io::Result<()> {
+/// What [`write`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Written {
+    Written,
+    /// The program lies in a Hangar Drive sync root (or that could not be checked): nothing was
+    /// written, an older `install.json` stays as it is.
+    InSyncRoot,
+}
+
+/// Writes `install.json` into `dir` atomically, unless the program lies in a sync root.
+pub fn write(dir: &Path, install: &Install) -> io::Result<Written> {
+    if crate::sync_root::in_sync_root(&install.exe) {
+        return Ok(Written::InSyncRoot);
+    }
     let bytes = serde_json::to_vec_pretty(install).map_err(io::Error::other)?;
-    write_atomic(&dir.join(INSTALL_FILE), &bytes)
+    write_atomic(&dir.join(INSTALL_FILE), &bytes)?;
+    Ok(Written::Written)
 }
 
 #[cfg(test)]
@@ -57,11 +73,15 @@ mod tests {
     fn install_json_has_the_documented_shape() {
         let dir = TempDir::new("install");
         let exe = dir.path().join("hangar-note.exe");
+        std::fs::write(&exe, b"marker-program-3b1").unwrap();
         for (kind, name) in [
             (RootKind::Hangar, "hangar"),
             (RootKind::Development, "development"),
         ] {
-            write(dir.path(), &Install::current(exe.clone(), "0.3.0", kind)).unwrap();
+            assert_eq!(
+                write(dir.path(), &Install::current(exe.clone(), "0.3.0", kind)).unwrap(),
+                Written::Written
+            );
             let json: serde_json::Value =
                 serde_json::from_slice(&std::fs::read(dir.path().join(INSTALL_FILE)).unwrap())
                     .unwrap();
@@ -76,5 +96,32 @@ mod tests {
                 })
             );
         }
+    }
+
+    /// ADR 0013: a program in a folder Hangar Drive syncs is not named, an older file stays.
+    #[test]
+    fn a_program_in_a_sync_root_is_not_named() {
+        let dir = TempDir::new("install-synced");
+        let data = dir.path().join("data");
+        std::fs::create_dir(&data).unwrap();
+        let synced = dir.path().join("synced");
+        std::fs::create_dir_all(synced.join(crate::sync_root::MARKER)).unwrap();
+        let exe = synced.join("hangar-note.exe");
+        std::fs::write(&exe, b"marker-program-3b2").unwrap();
+        std::fs::write(data.join(INSTALL_FILE), b"{\"older\": true}").unwrap();
+        assert_eq!(
+            write(&data, &Install::current(exe, "0.4.0", RootKind::Hangar)).unwrap(),
+            Written::InSyncRoot
+        );
+        assert_eq!(
+            std::fs::read(data.join(INSTALL_FILE)).unwrap(),
+            b"{\"older\": true}"
+        );
+        // A program whose path does not resolve is not named either.
+        let gone = dir.path().join("gone").join("hangar-note.exe");
+        assert_eq!(
+            write(&data, &Install::current(gone, "0.4.0", RootKind::Hangar)).unwrap(),
+            Written::InSyncRoot
+        );
     }
 }

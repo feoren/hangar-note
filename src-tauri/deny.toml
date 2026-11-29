@@ -39,6 +39,14 @@ unused-allowed-license = "allow"
 # Apache-2.0 with the LLVM exception only widens Apache-2.0; one crate of the build tooling
 # (target-lexicon, through tauri-build) uses it. Allowed for that crate alone, so any other crate
 # under it is a decision of its own.
+#
+# webpki-root-certs (Mozilla's root certificate bundle as data, under the data license
+# CDLA-Permissive-2.0) is named by rustls-platform-verifier, which reqwest 0.13 uses for
+# tauri-plugin-updater (ADR 0014), but only for `wasm32` targets: it is never built for Windows,
+# macOS or Linux (`cargo tree --target x86_64-pc-windows-msvc -i webpki-root-certs` prints
+# nothing). cargo-deny looks at every target, hence the exception for that crate alone. No other
+# feature choice of the plugin avoids it without native-tls (OpenSSL on Linux).
 exceptions = [
   { crate = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
+  { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
 ]

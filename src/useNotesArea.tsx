@@ -18,6 +18,7 @@ import {
   exportNote,
   fromDesktop,
   getStatus,
+  installUpdate,
   isChanged,
   isReadOnly,
   listCategories,
@@ -122,6 +123,7 @@ import { lookToHold, opensOnlyByChoice } from "./paperSheet";
 import { PopupMenu, type MenuItem } from "./PopupMenu";
 import { rememberSession, resetSession, session } from "./hubSession";
 import { forgetColorSection } from "./sidebarColors";
+import { noticeKey, updateNotice, useUpdate } from "./update";
 import {
   currentPlatform,
   hubShortcutLabel,
@@ -496,6 +498,39 @@ export function useNotesArea(app: AppSettings) {
     },
     [report, toNotice],
   );
+
+  // The app's own updates (ADR 0014): an update found is told once, as a quiet info with
+  // "Install"; an installation that did not happen as an error with "Try again". Never a dialog,
+  // and nothing installs without a click. The notice of an update goes once it is being
+  // installed or no longer on offer.
+  const updateView = useUpdate();
+  const updateSeen = useRef<string | null>(null);
+  const updateShown = useRef<Notice | null>(null);
+  useEffect(() => {
+    const next = updateNotice(updateSeen.current, updateView);
+    const key = noticeKey(updateView);
+    if (key === updateSeen.current) return;
+    updateSeen.current = key;
+    const previous = updateShown.current;
+    if (previous !== null) {
+      updateShown.current = null;
+      setNotices((slots) => clearNotice(clearNotice(slots, "info", previous), "error", previous));
+    }
+    if (next === null) return;
+    const install = () => {
+      void installUpdate().catch(() => null);
+    };
+    const notice: Notice = {
+      message: t(next.key, { version: next.version }),
+      action: {
+        label: t(next.kind === "info" ? "update.installShort" : "notes.retry"),
+        run: install,
+      },
+    };
+    updateShown.current = notice;
+    if (next.kind === "info") inform(notice);
+    else report(notice);
+  }, [updateView, t, inform, report]);
 
   /** The first answer about the folder (or its failure) has come: the start level is known. */
   const [statusAsked, setStatusAsked] = useState(false);

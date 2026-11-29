@@ -49,6 +49,7 @@ pub use hangar_note_core::ui::new_note::NewNoteGate;
 use hangar_note_core::ui::new_note::{new_note_step, NewNoteStep};
 pub use hangar_note_core::ui::presence::Presences;
 use hangar_note_core::ui::presence::{sighting_of, Sighting};
+use hangar_note_core::update::UpdateCode;
 
 pub const HUB_LABEL: &str = "hub";
 pub const NOTE_PREFIX: &str = "note-";
@@ -129,6 +130,9 @@ pub enum AppError {
     /// Starting a sister app or opening its product page (ADR 0013).
     #[error(transparent)]
     Family(#[from] FamilyError),
+    /// Checking for or installing an update of the app (ADR 0014).
+    #[error("Update: {}", .0.as_str())]
+    Update(UpdateCode),
     #[error("Start with the system: {0}")]
     Autostart(String),
     #[error("Clipboard: {0}")]
@@ -177,6 +181,7 @@ impl AppError {
                 .storage_code()
                 .map_or(hangar_note_core::notes::INVALID_CODE, StorageCode::as_str),
             Self::Family(error) => error.code(),
+            Self::Update(code) => code.as_str(),
             Self::Autostart(_) => AUTOSTART_CODE,
             Self::Clipboard(_) => CLIPBOARD_CODE,
             Self::Task(_) => TASK_CODE,
@@ -1037,6 +1042,22 @@ pub fn flush_all<R: Runtime>(app: &AppHandle<R>) -> bool {
     })
 }
 
+/// The last steps once every editor saved: the places are written, and a new note left empty
+/// goes, as closing it empty would (ADR 0012), so it does not come back for good on the next
+/// start.
+fn settle_before_exit<R: Runtime>(app: &AppHandle<R>) {
+    app.state::<BoundsSaver>().flush(None);
+    app.state::<Arc<NotesService>>().remove_empty_new_notes();
+}
+
+fn show_unsaved<R: Runtime>(app: &AppHandle<R>, unsaved: Vec<String>) {
+    for label in unsaved {
+        if let Some(window) = app.get_webview_window(&label) {
+            show_and_focus(&window);
+        }
+    }
+}
+
 /// "Quit": every editor saves first. One that could not save keeps the app open and comes to the
 /// front; "Quit" again within [`replies::QUIT_ANYWAY_WITHIN`] ends the app anyway. An editor that
 /// does not answer in time does not block.
@@ -1049,22 +1070,34 @@ pub fn quit<R: Runtime>(app: &AppHandle<R>) {
         let memory = app.state::<QuitMemory>();
         match replies::quit_step(results, memory.refused_at(), chosen_at) {
             QuitStep::Quit => {
-                app.state::<BoundsSaver>().flush(None);
-                // Everything typed is on disk now: a new note left empty goes, as closing it
-                // empty would (ADR 0012), so it does not come back for good on the next start.
-                app.state::<Arc<NotesService>>().remove_empty_new_notes();
+                settle_before_exit(&app);
                 app.exit(0);
             }
             QuitStep::Stay(unsaved) => {
                 memory.refused(Instant::now());
-                for label in unsaved {
-                    if let Some(window) = app.get_webview_window(&label) {
-                        show_and_focus(&window);
-                    }
-                }
+                show_unsaved(&app, unsaved);
             }
         }
     });
+}
+
+/// Before an update is installed (ADR 0014), as "Quit" does: every editor saves, then the places
+/// and the empty new notes are settled. Unlike "Quit" there is no "anyway": an editor that could
+/// not save, or did not answer in time, comes to the front and the update waits (`Err`), so
+/// nothing typed is lost to the installer (`replies::update_step`). Blocks for up to
+/// [`NOTE_REPLY_TIMEOUT`]; never call it on the main thread, the answers arrive through it.
+pub fn save_before_update<R: Runtime>(app: &AppHandle<R>) -> Result<(), AppError> {
+    let results = ask_editors(app);
+    match replies::update_step(results) {
+        QuitStep::Quit => {
+            settle_before_exit(app);
+            Ok(())
+        }
+        QuitStep::Stay(unsaved) => {
+            show_unsaved(app, unsaved);
+            Err(AppError::NotSaved)
+        }
+    }
 }
 
 /// Opens the notes area or brings it to the front. While a hidden notes area closes, it is built
@@ -1572,6 +1605,12 @@ mod tests {
             AppError::Family(FamilyError::NotInstalled),
             AppError::Family(FamilyError::Start(io())),
             AppError::Family(FamilyError::Page(io())),
+            AppError::Update(UpdateCode::Offline),
+            AppError::Update(UpdateCode::Failed),
+            AppError::Update(UpdateCode::Signature),
+            AppError::Update(UpdateCode::NoUpdate),
+            AppError::Update(UpdateCode::Off),
+            AppError::Update(UpdateCode::NotSaved),
             AppError::Autostart(format!("{INNER} {}", path().display())),
             AppError::Clipboard(format!("{INNER} {}", path().display())),
             AppError::Task(format!("{INNER} {}", path().display())),
@@ -1596,6 +1635,14 @@ mod tests {
             )
             | AppError::Family(
                 FamilyError::NotInstalled | FamilyError::Start(_) | FamilyError::Page(_),
+            )
+            | AppError::Update(
+                UpdateCode::Offline
+                | UpdateCode::Failed
+                | UpdateCode::Signature
+                | UpdateCode::NoUpdate
+                | UpdateCode::Off
+                | UpdateCode::NotSaved,
             )
             | AppError::Autostart(_)
             | AppError::Clipboard(_)
@@ -1669,6 +1716,12 @@ mod tests {
             "not-installed",
             "start-failed",
             "page-failed",
+            "update-offline",
+            "update-failed",
+            "update-signature",
+            "update-none",
+            "update-off",
+            "not-saved",
             "autostart",
             "clipboard",
             "task",

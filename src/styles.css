@@ -3160,6 +3160,36 @@ kbd {
   font-size: 12px;
 }
 
+/* The app's own updates: the version and one sentence, then the buttons in one row that wraps
+   as a whole, then the switch. */
+.update-status {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 560px;
+  margin: 0;
+  line-height: 1.45;
+}
+
+.update-current {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.update-line:empty {
+  display: none;
+}
+
+.update-problem {
+  color: var(--error);
+}
+
+.update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* The Hangar family: one calm row per sister app, its logo on its own tile, the name over one
    sentence, one button at the end that never wraps away from its row. */
 .family-list {

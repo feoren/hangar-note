@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { DriveSyncView, HubRequest, NoteRow, OpenedNote, Status } from "./api";
+import type { DriveSyncView, HubRequest, NoteRow, OpenedNote, Status, UpdateView } from "./api";
 import type { AppSettings } from "./appSettings";
 import { NOTE_TONES } from "./colors";
 import type { EditorOptions } from "./editor";
@@ -90,6 +90,18 @@ const api = vi.hoisted(() => ({
   getFamilyApps: vi.fn(),
   openFamilyApp: vi.fn(),
   openFamilyPage: vi.fn(),
+  getUpdateStatus: vi.fn(),
+  checkUpdate: vi.fn(),
+  installUpdate: vi.fn(),
+  setUpdateChecks: vi.fn(),
+}));
+
+/** A build that does not update itself, as most tests have it. */
+const NO_UPDATE_VIEW: UpdateView = { enabled: false, current: "", phase: "idle" };
+
+/** The handler the notes area gave for the `update-changed` event. */
+const updates = vi.hoisted((): { handler: ((view: UpdateView) => void) | null } => ({
+  handler: null,
 }));
 
 /** The handler the notes area gave for the `drive-sync-changed` event. */
@@ -158,6 +170,14 @@ vi.mock("./api", async (importOriginal) => ({
   getFamilyApps: api.getFamilyApps,
   openFamilyApp: api.openFamilyApp,
   openFamilyPage: api.openFamilyPage,
+  getUpdateStatus: api.getUpdateStatus,
+  checkUpdate: api.checkUpdate,
+  installUpdate: api.installUpdate,
+  setUpdateChecks: api.setUpdateChecks,
+  onUpdateChanged: vi.fn((handler: (view: UpdateView) => void) => {
+    updates.handler = handler;
+    return Promise.resolve(() => undefined);
+  }),
   onDriveSyncChanged: vi.fn((handler: (view: DriveSyncView) => void) => {
     drive.handler = handler;
     return Promise.resolve(() => undefined);
@@ -220,6 +240,7 @@ const baseApp: AppSettings = {
   applySaved: () => undefined,
   applyAutostart: () => undefined,
   applyShortcut: () => undefined,
+  applyUpdateChecks: () => undefined,
 };
 
 let app: AppSettings = baseApp;
@@ -441,7 +462,12 @@ beforeEach(() => {
   ]);
   api.openFamilyApp.mockResolvedValue(null);
   api.openFamilyPage.mockResolvedValue(null);
+  api.getUpdateStatus.mockResolvedValue(NO_UPDATE_VIEW);
+  api.checkUpdate.mockResolvedValue(NO_UPDATE_VIEW);
+  api.installUpdate.mockResolvedValue(null);
+  api.setUpdateChecks.mockImplementation((enabled: boolean) => Promise.resolve(enabled));
   drive.handler = null;
+  updates.handler = null;
   stored = {};
   forgetSession();
 });
@@ -2116,6 +2142,126 @@ describe("notes area: the Hangar family in the settings", () => {
     await render("hangar");
     await click(navItem(t("notes.settings")));
     expect(container.querySelector(".family")).toBeNull();
+  });
+});
+
+describe("notes area: the app's own updates", () => {
+  const AVAILABLE: UpdateView = {
+    enabled: true,
+    current: "0.4.0-60",
+    phase: "available",
+    version: "0.5.0-70",
+  };
+
+  /** Sends the backend's `update-changed` event. */
+  async function updateChanged(view: UpdateView) {
+    await act(async () => {
+      updates.handler?.(view);
+      await Promise.resolve();
+    });
+  }
+
+  function updateSection(): HTMLElement | null {
+    return container.querySelector<HTMLElement>(".updates");
+  }
+
+  it("tells a found update once in the notice place, installing only on a click", async () => {
+    await render("hangar");
+    expect(container.querySelector(".notice-slot")?.textContent).not.toContain("0.5.0-70");
+    await updateChanged(AVAILABLE);
+    const slot = container.querySelector<HTMLElement>(".notice-slot");
+    expect(slot?.textContent).toContain(t("update.ready", { version: "0.5.0-70" }));
+    expect(api.installUpdate).not.toHaveBeenCalled();
+    const install = Array.from(slot?.querySelectorAll("button") ?? []).find(
+      (button) => button.textContent === t("update.installShort"),
+    );
+    if (!install) throw new Error("no install button in the notice");
+    await click(install);
+    expect(api.installUpdate).toHaveBeenCalledTimes(1);
+    // The attempt runs: the notice goes; the same offer again later is not told twice.
+    await updateChanged({ ...AVAILABLE, phase: "installing" });
+    expect(slot?.textContent).not.toContain(t("update.ready", { version: "0.5.0-70" }));
+  });
+
+  it("says why an installation did not happen, as an error with a second try", async () => {
+    await render("hangar");
+    await updateChanged({
+      enabled: true,
+      current: "0.4.0-60",
+      phase: "failed",
+      code: "update-offline",
+      step: "install",
+      version: "0.5.0-70",
+    });
+    const alert = container.querySelector<HTMLElement>(".notice-slot [role=alert]");
+    expect(alert?.textContent).toContain(t("update.offline"));
+    const retry = Array.from(alert?.querySelectorAll("button") ?? []).find(
+      (button) => button.textContent === t("notes.retry"),
+    );
+    if (!retry) throw new Error("no retry button");
+    await click(retry);
+    expect(api.installUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("never tells a failed check in the notice place", async () => {
+    await render("hangar");
+    await updateChanged({
+      enabled: true,
+      current: "0.4.0-60",
+      phase: "failed",
+      code: "update-offline",
+      step: "check",
+      version: null,
+    });
+    expect(container.querySelector(".notice-slot [role=alert]")).toBeNull();
+  });
+
+  it("offers checking, installing and the switch in the settings", async () => {
+    api.getUpdateStatus.mockResolvedValue({
+      enabled: true,
+      current: "0.4.0-60",
+      lastCheckMs: Date.now() - 3 * 60 * 60 * 1000,
+      phase: "upToDate",
+    });
+    const applyUpdateChecks = vi.fn();
+    await render("hangar", { applyUpdateChecks });
+    await click(navItem(t("notes.settings")));
+    const section = updateSection();
+    expect(section?.textContent).toContain(t("settings.updates"));
+    expect(section?.textContent).toContain(t("update.current", { version: "0.4.0-60" }));
+    expect(section?.textContent).toContain(t("update.lastCheck", { time: "vor 3 Stunden" }));
+    expect(section?.querySelector("[role=status]")?.textContent).toBe(t("update.upToDate"));
+    const buttons = () =>
+      Array.from(updateSection()?.querySelectorAll<HTMLButtonElement>("button") ?? []);
+    expect(buttons().map((button) => button.textContent)).toEqual([t("update.check")]);
+
+    api.checkUpdate.mockResolvedValue(AVAILABLE);
+    const check = buttons()[0];
+    if (!check) throw new Error("no check button");
+    await click(check);
+    expect(api.checkUpdate).toHaveBeenCalledTimes(1);
+    expect(updateSection()?.querySelector("[role=status]")?.textContent).toBe(
+      t("update.available", { version: "0.5.0-70" }),
+    );
+    const install = buttons().find(
+      (button) => button.textContent === t("update.install", { version: "0.5.0-70" }),
+    );
+    if (!install) throw new Error("no install button");
+    await click(install);
+    expect(api.installUpdate).toHaveBeenCalledTimes(1);
+
+    const auto = updateSection()?.querySelector<HTMLInputElement>("input[type=checkbox]");
+    expect(auto?.checked).toBe(true);
+    if (!auto) throw new Error("no switch");
+    await click(auto);
+    expect(api.setUpdateChecks).toHaveBeenCalledWith(false);
+    expect(applyUpdateChecks).toHaveBeenCalledWith(false);
+  });
+
+  it("leaves the section away in a build that does not update itself", async () => {
+    await render("hangar");
+    await click(navItem(t("notes.settings")));
+    expect(updateSection()).toBeNull();
   });
 });
 

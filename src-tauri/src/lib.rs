@@ -5,6 +5,7 @@ pub mod commands;
 pub mod jumplist;
 pub mod shortcut;
 pub mod tray;
+pub mod updates;
 pub mod windows;
 
 use std::path::PathBuf;
@@ -274,6 +275,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(shortcut::plugin())
+        .plugin(updates::plugin())
         .on_window_event(windows::on_window_event)
         .setup(move |app| {
             // This process is the single instance: whatever comes, it keeps the captured text.
@@ -303,11 +305,15 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             let service = Arc::new(service);
 
             if let Ok(exe) = std::env::current_exe() {
-                if let Err(error) = install::write(
+                match install::write(
                     &data_dir,
                     &install::Install::current(exe, env!("CARGO_PKG_VERSION"), root.kind),
                 ) {
-                    eprintln!("hangar-note: install.json not written: {error}");
+                    Ok(install::Written::Written) => {}
+                    Ok(install::Written::InSyncRoot) => eprintln!(
+                        "hangar-note: install.json not written: the program lies in a folder Hangar Drive syncs"
+                    ),
+                    Err(error) => eprintln!("hangar-note: install.json not written: {error}"),
                 }
             }
 
@@ -325,6 +331,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             app.manage(QuitMemory::default());
             app.manage(Requests::default());
             app.manage(tray::CurrentLabels::default());
+            app.manage(updates::Updates::new(updates::enabled()));
             app.manage(windows::NewNoteGate::default());
             app.manage(windows::HubLife::default());
             match windows::start_hub_timer(app.handle()) {
@@ -361,6 +368,8 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             if let Err(error) = tray::create(app.handle()) {
                 eprintln!("hangar-note: no notification area icon: {error}");
             }
+            updates::start_background(app.handle());
+            updates::remove_leftovers(app.handle());
             windows::restore(app.handle(), &service, requests::hub_at_start(&command))?;
             if command == CliCommand::New {
                 if let Err(error) = windows::new_sticky(app.handle()) {
@@ -447,6 +456,10 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::family_apps,
             commands::open_family_app,
             commands::open_family_page,
+            commands::update_status,
+            commands::check_update,
+            commands::install_update,
+            commands::set_update_checks,
         ])
         .build(tauri::generate_context!())?;
 
@@ -455,16 +468,21 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
         RunEvent::ExitRequested {
             code: None, api, ..
         } if tray::present(handle) => api.prevent_exit(),
-        RunEvent::Exit => {
-            handle.state::<BoundsSaver>().flush(None);
-            if let Some(drive) = handle.try_state::<Arc<drive::DriveSync>>() {
-                drive.stop();
-            }
-            if let Some(state) = handle.try_state::<ChannelState>() {
-                remove_endpoint(&state);
-            }
-        }
+        RunEvent::Exit => before_exit(handle),
         _ => {}
     });
     Ok(())
+}
+
+/// What the end of the app does: the places written, Hangar Drive's client stopped, the channel's
+/// endpoint file removed. On `RunEvent::Exit`, and right before an update's installer starts,
+/// which ends the process without that event (`updates.rs`).
+pub(crate) fn before_exit<R: Runtime>(handle: &AppHandle<R>) {
+    handle.state::<BoundsSaver>().flush(None);
+    if let Some(drive) = handle.try_state::<Arc<drive::DriveSync>>() {
+        drive.stop();
+    }
+    if let Some(state) = handle.try_state::<ChannelState>() {
+        remove_endpoint(&state);
+    }
 }

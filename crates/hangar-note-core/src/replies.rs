@@ -1,5 +1,6 @@
 //! Asking note windows to save before something that would end them: deleting an open note from
-//! the notes area and quitting from the tray (ADR 0001 anti-goal: never lose more than the last 500 ms
+//! the notes area, quitting from the tray and installing an update of the app (ADR 0014)
+//! (ADR 0001 anti-goal: never lose more than the last 500 ms
 //! of typing). The text being typed lives only in the note's view, so the backend cannot save it
 //! itself; it asks the view and waits for its answer, at most a timeout.
 //!
@@ -81,6 +82,28 @@ pub fn quit_step(
     // A hanging view does not keep the app from quitting: it would never end otherwise.
     let again = refused_at.is_some_and(|at| now.saturating_duration_since(at) < QUIT_ANYWAY_WITHIN);
     if unsaved.is_empty() || again {
+        QuitStep::Quit
+    } else {
+        QuitStep::Stay(unsaved)
+    }
+}
+
+/// Whether an update of the app may end it now (ADR 0014), after asking every open note. Stricter
+/// than [`quit_step`]: the installer gives no second chance, so there is no "anyway", and a note
+/// that did not answer in time (still loading, or its view hangs) may still hold text; it holds
+/// the update back like a note that could not save, and comes to the front with them.
+pub fn update_step(results: Vec<(String, Asked)>) -> QuitStep {
+    let unsaved: Vec<String> = results
+        .into_iter()
+        .filter(|(_, asked)| {
+            !matches!(
+                asked,
+                Asked::NoWindow | Asked::Answered(NoteReply::Saved | NoteReply::Deleted)
+            )
+        })
+        .map(|(id, _)| id)
+        .collect();
+    if unsaved.is_empty() {
         QuitStep::Quit
     } else {
         QuitStep::Stay(unsaved)
@@ -338,6 +361,34 @@ mod tests {
         assert_eq!(quit_step(Vec::new(), None, now), QuitStep::Quit);
         assert_eq!(
             quit_step(failed(), None, now),
+            QuitStep::Stay(vec!["a".to_owned(), "c".to_owned()])
+        );
+    }
+
+    /// ADR 0014: an update ends the app through its installer, with no second chance. Only notes
+    /// that are known to be on disk (or have no window) let it go ahead; a note that did not
+    /// answer in time may still hold text, so it holds the update back as one that failed does.
+    #[test]
+    fn an_update_waits_for_every_note_not_known_to_be_saved() {
+        let all_saved = vec![
+            ("a".to_owned(), Asked::Answered(NoteReply::Saved)),
+            ("b".to_owned(), Asked::NoWindow),
+            ("c".to_owned(), Asked::Answered(NoteReply::Deleted)),
+        ];
+        assert_eq!(update_step(all_saved), QuitStep::Quit);
+        assert_eq!(update_step(Vec::new()), QuitStep::Quit);
+        let silent = vec![
+            ("a".to_owned(), Asked::Answered(NoteReply::Saved)),
+            ("b".to_owned(), Asked::NoAnswer),
+        ];
+        assert_eq!(update_step(silent), QuitStep::Stay(vec!["b".to_owned()]));
+        let mixed = vec![
+            ("a".to_owned(), Asked::Answered(NoteReply::NotSaved)),
+            ("b".to_owned(), Asked::NoWindow),
+            ("c".to_owned(), Asked::NoAnswer),
+        ];
+        assert_eq!(
+            update_step(mixed),
             QuitStep::Stay(vec!["a".to_owned(), "c".to_owned()])
         );
     }

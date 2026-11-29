@@ -54,6 +54,20 @@ tauri-plugin-clipboard-manager = "2.5"
 # ourselves, is the per-platform code (X11 grabs, Carbon on macOS) the plugin already maintains.
 # Only the Rust side is used, so the frontend gets no global shortcut permission.
 tauri-plugin-global-shortcut = "2.4"
+# Signed updates of the app itself (ADR 0014): checks `latest.json`, downloads the installer,
+# verifies its minisign signature against `plugins.updater.pubkey` and starts the NSIS installer.
+# Official Tauri plugin (MIT/Apache-2.0, plugins-workspace), the version Hangar uses for tauri
+# 2.12. Only `rustls-tls` (rustls with ring, no OpenSSL) and `system-proxy`; the default `zip`
+# feature is left out, since the Windows update is the plain setup.exe. Adds reqwest 0.13, rustls
+# 0.23, minisign-verify (MIT, no dependencies), semver, time, tempfile and infer. The
+# alternative, our own HTTPS client and signature check, is exactly the code this plugin
+# maintains and Hangar already relies on. Only the Rust side is used, through the app's own
+# commands, so the frontend gets no updater permission.
+tauri-plugin-updater = { version = "2.14", default-features = false, features = ["rustls-tls", "system-proxy"] }
+# The updater's HTTP client, named only so the app can set it to HTTPS only, redirects included
+# (`updates::https_only`): the plugin's own reqwest at the same version, no features of its own,
+# so it adds no code (MIT/Apache-2.0, seanmonstar).
+reqwest = { version = "0.13", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # A hidden or minimized window sets its WebView2's memory target to low
@@ -82,5 +96,20 @@ windows = { version = "0.62", features = [
 ] }
 
 [dev-dependencies]
+# examples/verify_update_sig.rs: tools/release.py verifies every updater signature with the same
+# crate and call tauri-plugin-updater uses, before a release is collected and again before it is
+# published (ADR 0014). Both are already in the tree at these versions through the plugin, so
+# they add no code: minisign-verify (MIT, no dependencies) and base64 (MIT/Apache-2.0). The
+# alternative, an Ed25519 check in Python, would need a third-party package and could drift.
+minisign-verify = "0.3"
+base64 = "0.23"
+# The updater test builds the plugin's HTTP client, which needs the crypto provider the plugin
+# installs before its own requests (ring). Already in the tree through the plugin; MIT/Apache-2.0/ISC.
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # The same crate with its test helpers (`test_support::TempDir`) for this crate's unit tests.
 hangar-note-core = { path = "../crates/hangar-note-core", features = ["test-support"] }
+
+# Its unit tests (the throwaway test vectors) run with `cargo test`.
+[[example]]
+name = "verify_update_sig"
+test = true

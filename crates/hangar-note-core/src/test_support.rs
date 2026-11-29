@@ -35,6 +35,9 @@ impl TempDir {
         ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
+        // The checkout may lie in a folder Hangar Drive syncs: programs written here are judged
+        // by what lies within this folder only.
+        crate::sync_root::stop_tests_at(&dir);
         Self(dir)
     }
 
@@ -87,6 +90,12 @@ mod tests {
     /// Calls that put files into the system temp folder, assembled with `concat!` so that this
     /// file does not match its own pattern.
     const FORBIDDEN: [&str; 2] = [concat!("env::", "temp_dir"), concat!("tempfile", "::")];
+    /// The one production line that names the system temp folder, to remove the folders the
+    /// updater plugin left there (ADR 0014); it writes nothing. Matched whole, file and line.
+    const ALLOWED: [(&str, &str); 1] = [(
+        "updates.rs",
+        concat!("let temp = std::env::", "temp_dir();"),
+    )];
 
     /// Both crates' sources: this one and the app's in `src-tauri`.
     #[test]
@@ -102,7 +111,11 @@ mod tests {
         {
             let text = fs::read_to_string(entry.path()).unwrap_or_default();
             for line in text.lines() {
+                let allowed = ALLOWED
+                    .iter()
+                    .any(|(file, allowed)| entry.file_name() == *file && line.trim() == *allowed);
                 if !line.trim_start().starts_with("//")
+                    && !allowed
                     && FORBIDDEN.iter().any(|p| line.contains(p))
                 {
                     hits.push(format!("{}: {line}", entry.path().display()));

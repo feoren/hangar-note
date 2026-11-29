@@ -1,7 +1,8 @@
 // The settings of the notes area: language, theme, the look (ADR 0004), the color of new notes,
 // the person's own names of the eight colors (ADR 0002, "Color categories"), the key combination
 // for a new note anywhere in the system (ADR 0012) and "Start with the system". A change is saved
-// at once and takes effect at once in every window. Then where syncing through Hangar Drive
+// at once and takes effect at once in every window. Then the app's own updates (UpdateSection.tsx,
+// ADR 0014), and where syncing through Hangar Drive
 // stands: shown only, since it is confirmed and turned off in Hangar Drive. At the end the Hangar
 // family, Hangar and Hangar Drive (FamilySection.tsx, ADR 0013).
 
@@ -33,6 +34,7 @@ import { LANGUAGE_NAMES, LANGUAGES, useT, type Language, type MessageKey } from 
 import { AlertIcon, BackIcon, CheckIcon, CloudCheckIcon, InfoIcon } from "./icons";
 import { LOOK_HINTS, LOOK_NAMES, LOOKS, type Look } from "./looks";
 import { currentPlatform, NEW_NOTE_SHORTCUTS, newNoteShortcutLabel } from "./shortcuts";
+import { UpdateSection } from "./UpdateSection";
 
 const PLATFORM = currentPlatform();
 
@@ -55,7 +57,7 @@ export function NotesSettings({ app, onBack }: { app: AppSettings; onBack: () =>
   const hintId = useId();
   const shortcutHintId = useId();
   const shortcutLabelId = useId();
-  const { settings, applySaved, applyAutostart, applyShortcut } = app;
+  const { settings, applySaved, applyAutostart, applyShortcut, applyUpdateChecks } = app;
   if (!settings) return null;
 
   const save = (change: Partial<Settings>) => {
@@ -269,6 +271,18 @@ export function NotesSettings({ app, onBack }: { app: AppSettings; onBack: () =>
           />
           {t("settings.autostart")}
         </label>
+
+        <UpdateSection
+          settings={settings}
+          language={app.language}
+          onUpdateChecks={(enabled) => {
+            applyUpdateChecks(enabled);
+            setFailed(null);
+          }}
+          onFailed={(e: unknown) => {
+            setFailed(settingsError(e));
+          }}
+        />
 
         <DriveSyncSection language={app.language} />
 

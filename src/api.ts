@@ -166,6 +166,8 @@ export interface SettingsView extends Settings {
   /** The key combination for a new note; left out by an older backend, which has none. */
   newNoteShortcut?: NewNoteShortcut;
   newNoteShortcutState?: ShortcutState;
+  /** Whether the app looks for updates by itself (ADR 0014); left out by an older backend. */
+  updateChecks?: boolean;
 }
 
 export interface TrayLabels {
@@ -175,6 +177,91 @@ export interface TrayLabels {
   quit: string;
   tooltip: string;
   untitled: string;
+  /** "Install update {version}": the tray's item while an update is on offer (ADR 0014). */
+  installUpdate: string;
+}
+
+/** The codes of a failed update check or installation (`UpdateCode` in update.rs). */
+export const UPDATE_ERRORS = [
+  "update-offline",
+  "update-failed",
+  "update-signature",
+  "update-none",
+  "update-off",
+  "not-saved",
+] as const;
+export type UpdateError = (typeof UPDATE_ERRORS)[number];
+
+/** What the app's own updates do now (`UpdateView` in update.rs); versions as shown, `X.Y.Z-B`. */
+export type UpdatePhase =
+  | { phase: "idle" }
+  | { phase: "checking" }
+  | { phase: "upToDate" }
+  | { phase: "available"; version: string }
+  | { phase: "installing"; version: string }
+  | { phase: "failed"; code: UpdateError; step: "check" | "install"; version: string | null };
+
+export type UpdateView = UpdatePhase & {
+  /** Whether this build updates itself; the settings show nothing about updates otherwise. */
+  enabled: boolean;
+  /** This program's version as shown, `X.Y.Z-B` (`X.Y.Z` in a development build). */
+  current: string;
+  /** When the last check went through, in ms since the epoch; left out before the first one. */
+  lastCheckMs?: number;
+};
+
+/** No backend, an older one without updates, or a build that does not update itself. */
+export const NO_UPDATES: UpdateView = Object.freeze({ enabled: false, current: "", phase: "idle" });
+
+/** A version as the backend shows it: digits, dots and one hyphen, nothing longer than a name. */
+const SHOWN_VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}(?:-\d{1,9})?$/;
+
+function shownVersion(value: unknown): string | null {
+  return typeof value === "string" && SHOWN_VERSION.test(value) ? value : null;
+}
+
+/**
+ * The view from what the backend sent, checked field by field: anything unknown or malformed
+ * reads as "no updates" (a newer backend shows nothing rather than something wrong), and a phase
+ * that needs a version has a well-formed one.
+ */
+export function parseUpdateView(value: unknown): UpdateView {
+  const view = parseUpdatePhase(value);
+  if (
+    view === NO_UPDATES ||
+    !isRecord(value) ||
+    typeof value.lastCheckMs !== "number" ||
+    !Number.isSafeInteger(value.lastCheckMs) ||
+    value.lastCheckMs <= 0
+  ) {
+    return view;
+  }
+  return { ...view, lastCheckMs: value.lastCheckMs };
+}
+
+function parseUpdatePhase(value: unknown): UpdateView {
+  if (!isRecord(value) || value.enabled !== true) return NO_UPDATES;
+  const current = shownVersion(value.current) ?? "";
+  const version = shownVersion(value.version);
+  switch (value.phase) {
+    case "idle":
+    case "checking":
+    case "upToDate":
+      return { enabled: true, current, phase: value.phase };
+    case "available":
+    case "installing":
+      return version === null
+        ? NO_UPDATES
+        : { enabled: true, current, phase: value.phase, version };
+    case "failed": {
+      const code = UPDATE_ERRORS.find((known) => known === value.code);
+      const step = value.step === "install" ? "install" : value.step === "check" ? "check" : null;
+      if (code === undefined || step === null) return NO_UPDATES;
+      return { enabled: true, current, phase: "failed", code, step, version };
+    }
+    default:
+      return NO_UPDATES;
+  }
 }
 
 /**
@@ -310,6 +397,8 @@ export const LOOK_CHANGED_EVENT = "note-look-changed";
 export const CHANGED_OUTSIDE_EVENT = "note-changed-outside";
 /** To every window: the state of the sync through Hangar Drive changed (`DriveSyncView`). */
 export const DRIVE_SYNC_CHANGED_EVENT = "drive-sync-changed";
+/** To every window: the state of the app's own updates changed (`UpdateView`). */
+export const UPDATE_CHANGED_EVENT = "update-changed";
 
 /** Fixed error codes of the backend (windows.rs, notes.rs). */
 export const NOT_SAVED_ERROR = "not-saved";
@@ -336,6 +425,11 @@ export const COMMAND_ERRORS = [
   "not-installed",
   "start-failed",
   "page-failed",
+  "update-offline",
+  "update-failed",
+  "update-signature",
+  "update-none",
+  "update-off",
 ] as const;
 export type CommandError = (typeof COMMAND_ERRORS)[number];
 
@@ -470,6 +564,18 @@ export const openFamilyPage = (app: FamilyApp) => invoke<null>("open_family_page
 /** Stores and registers the key combination for a new note; answers whether it is registered. */
 export const setNewNoteShortcut = (choice: NewNoteShortcut) =>
   invoke<ShortcutView>("set_new_note_shortcut", { choice });
+/** The state of the app's own updates (ADR 0014); rejects without a backend that knows them. */
+export const getUpdateStatus = () => invoke<unknown>("update_status").then(parseUpdateView);
+/** Looks for an update now; answers the state after it (a failure is part of it). */
+export const checkUpdate = () => invoke<unknown>("check_update").then(parseUpdateView);
+/**
+ * Installs the update found: every open note saves first, then the installer ends the app. It
+ * answers only when nothing was installed, with a code of `UPDATE_ERRORS`.
+ */
+export const installUpdate = () => invoke<null>("install_update");
+/** Switches the automatic update check on or off; answers the stored state. */
+export const setUpdateChecks = (enabled: boolean) =>
+  invoke<boolean>("set_update_checks", { enabled });
 export const setTrayLabels = (labels: TrayLabels) => invoke<null>("set_tray_labels", { labels });
 export const listCategories = () => invoke<Category[]>("list_categories");
 /** A new category at the end; without `color` in the next free one. */
@@ -507,6 +613,12 @@ export const onHubRequests = (handler: () => void) => onSignal(HUB_REQUESTS_EVEN
 export function onSettingsChanged(handler: (settings: Settings) => void): Promise<UnlistenFn> {
   return listen<Settings>(SETTINGS_CHANGED_EVENT, (event) => {
     handler(event.payload);
+  });
+}
+
+export function onUpdateChanged(handler: (view: UpdateView) => void): Promise<UnlistenFn> {
+  return listen<unknown>(UPDATE_CHANGED_EVENT, (event) => {
+    handler(parseUpdateView(event.payload));
   });
 }
 

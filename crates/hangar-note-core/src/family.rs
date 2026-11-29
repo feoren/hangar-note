@@ -5,8 +5,11 @@
 //!   counts as installed only when that file is a regular file of at most [`MAX_INSTALL_BYTES`],
 //!   parses, says `"version": 1` and names in `exe` an absolute path to a regular file (looked at
 //!   without following a link) called `hangar.exe` or `hangar-drive.exe` (on Windows in any case).
-//!   Unknown fields are ignored, so a newer sister may add some. Anything else means "not
-//!   installed": no registry, no search in the program folders, no guessing.
+//!   On Linux either sister's program may also be its AppImage, an executable regular file whose
+//!   name ends in `.AppImage` (both write `$APPIMAGE` there); their `.deb` and `.rpm` installs
+//!   keep the plain names `hangar` and `hangar-drive`. Unknown fields are ignored, so a newer
+//!   sister may add some. Anything else means "not installed": no registry, no search in the
+//!   program folders, no guessing.
 //! - `install.json` is information, never a permission: any program of the same user can write
 //!   it. So only the program it names is started, without arguments, without a shell, and only
 //!   when its name is the app's own.
@@ -17,7 +20,7 @@
 //! which contracts it serves.
 
 use std::collections::HashMap;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -26,9 +29,10 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::access::{on_local_disk, on_network_drive, DATA_ENV, HANGAR_IDENTIFIER, ROOT_ENV};
+use crate::access::{on_local_disk, on_network_drive, HANGAR_IDENTIFIER};
 use crate::drive::discovery::{drive_dir, INSTALL_FILE, MAX_INSTALL_BYTES};
 use crate::fsio::{is_regular_file, read_capped};
+use crate::sync_root::in_sync_root;
 
 /// The only version of `install.json` this build understands.
 pub const INSTALL_VERSION: u64 = 1;
@@ -117,6 +121,47 @@ struct InstallIn {
     exe: PathBuf,
 }
 
+/// The operating systems whose rules for a program's name differ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProgramOs {
+    Windows,
+    Linux,
+    Other,
+}
+
+impl ProgramOs {
+    /// The system this build runs on.
+    pub const CURRENT: Self = if cfg!(windows) {
+        Self::Windows
+    } else if cfg!(target_os = "linux") {
+        Self::Linux
+    } else {
+        Self::Other
+    };
+}
+
+/// The ending of an AppImage's file name, in the case AppImage tools write it.
+pub const APPIMAGE_SUFFIX: &str = ".AppImage";
+
+/// Whether `name` is an AppImage's file name: something before [`APPIMAGE_SUFFIX`].
+pub fn is_appimage_name(name: &OsStr) -> bool {
+    name.to_str()
+        .and_then(|name| name.strip_suffix(APPIMAGE_SUFFIX))
+        .is_some_and(|stem| !stem.is_empty())
+}
+
+/// Whether `name` may be the file name of `app`'s program on `os`: the app's own name, or on
+/// Linux also an AppImage (which then must be executable, see [`installed_program`]). An
+/// AppImage's name carries no fixed app name, so each sister's own `install.json` decides.
+pub fn names_program(name: &OsStr, app: FamilyApp, os: ProgramOs) -> bool {
+    is_program_name(name, app, os == ProgramOs::Windows) || is_linux_appimage(name, os)
+}
+
+/// Whether `name` is accepted only as an AppImage on Linux.
+fn is_linux_appimage(name: &OsStr, os: ProgramOs) -> bool {
+    os == ProgramOs::Linux && is_appimage_name(name)
+}
+
 /// Whether `name` is the file name of `app`'s program; Windows compares without case.
 pub fn is_program_name(name: &OsStr, app: FamilyApp, windows: bool) -> bool {
     let expected = app.program_name(windows);
@@ -129,13 +174,13 @@ pub fn is_program_name(name: &OsStr, app: FamilyApp, windows: bool) -> bool {
 
 /// The program an `install.json` names for `app`, judged by its text alone: version 1 and an
 /// absolute path on a local drive (Windows: a drive letter, never a share or a device path) that
-/// ends in the app's program name. `None` for anything else.
-pub fn parse_install(bytes: &[u8], app: FamilyApp, windows: bool) -> Option<PathBuf> {
+/// ends in a name [`names_program`] accepts on `os`. `None` for anything else.
+pub fn parse_install(bytes: &[u8], app: FamilyApp, os: ProgramOs) -> Option<PathBuf> {
     let parsed: InstallIn = serde_json::from_slice(bytes).ok()?;
     let named = parsed
         .exe
         .file_name()
-        .is_some_and(|name| is_program_name(name, app, windows));
+        .is_some_and(|name| names_program(name, app, os));
     (parsed.version == INSTALL_VERSION
         && parsed.exe.is_absolute()
         && on_local_disk(&parsed.exe)
@@ -145,13 +190,36 @@ pub fn parse_install(bytes: &[u8], app: FamilyApp, windows: bool) -> Option<Path
 
 /// The program of `app` from its folder `dir`, when the app counts as installed: a readable
 /// `install.json` within the limit that [`parse_install`] accepts, naming a regular file that is
-/// no link and not on a drive letter mapped to a share (which the text does not show).
+/// no link and not on a drive letter mapped to a share (which the text does not show). An
+/// AppImage must also be executable: it is one file that runs itself, and one without the bit is
+/// a download not yet made ready, which would not start.
 pub fn installed_program(dir: &Path, app: FamilyApp) -> Option<PathBuf> {
     let bytes = read_capped(&dir.join(INSTALL_FILE), MAX_INSTALL_BYTES)
         .ok()
         .flatten()?;
-    parse_install(&bytes, app, cfg!(windows))
-        .filter(|exe| !on_network_drive(exe) && is_regular_file(exe))
+    let os = ProgramOs::CURRENT;
+    parse_install(&bytes, app, os).filter(|exe| {
+        let appimage = exe
+            .file_name()
+            .is_some_and(|name| is_linux_appimage(name, os));
+        !on_network_drive(exe)
+            && is_regular_file(exe)
+            && (!appimage || is_executable(exe))
+            && !in_sync_root(exe)
+    })
+}
+
+/// Whether the file at `path` (a link is not followed) has an execute bit set.
+#[cfg(unix)]
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0)
+}
+
+/// Windows has no execute bit; there the name alone decides, and no AppImage is accepted.
+#[cfg(not(unix))]
+fn is_executable(_path: &Path) -> bool {
+    true
 }
 
 /// The user's local data folder, where every app of the family keeps its own folder.
@@ -176,19 +244,167 @@ pub fn views(data_local: Option<PathBuf>) -> Vec<FamilyAppView> {
         .collect()
 }
 
-/// The process that starts `exe`: no arguments, no shell, no streams, in its own folder, without
-/// Hangar Note's own debug variables, detached from Hangar Note (Windows: no console and its own
-/// process group, and with `breakaway` out of a job Hangar Note runs in; Unix: its own process
-/// group, `breakaway` has no meaning there).
+/// The environment a sister starts with: the person's own, not the one Hangar Note was started
+/// with (which may carry a terminal's or a debugger's variables, Hangar Note's debug variables or
+/// a token). Windows: a fresh block of the user's environment from the profile and the registry
+/// (`CreateEnvironmentBlock` without inheriting). Unix has no such call: there the variables a
+/// desktop session defines are kept from this process's, everything else is left out. `None`
+/// when Windows could not build the block; the caller then keeps this process's environment
+/// without Hangar Note's own variables.
+pub fn sister_environment() -> Option<Vec<(OsString, OsString)>> {
+    #[cfg(windows)]
+    {
+        user_environment_block()
+    }
+    #[cfg(not(windows))]
+    {
+        Some(
+            std::env::vars_os()
+                .filter(|(name, _)| name.to_str().is_some_and(is_session_variable))
+                .collect(),
+        )
+    }
+}
+
+/// The variables of a desktop session that a program started from it needs (Unix).
+#[cfg(any(not(windows), test))]
+fn is_session_variable(name: &str) -> bool {
+    const KEPT: [&str; 13] = [
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "PATH",
+        "LANG",
+        "LANGUAGE",
+        "TZ",
+        "TMPDIR",
+        "DISPLAY",
+        "WAYLAND_DISPLAY",
+        "XAUTHORITY",
+        "DBUS_SESSION_BUS_ADDRESS",
+    ];
+    KEPT.contains(&name) || name.starts_with("LC_") || name.starts_with("XDG_")
+}
+
+/// The user's environment as Windows builds it for a new logon, read from the block
+/// `CreateEnvironmentBlock` returns: `NAME=VALUE` entries of UTF-16, each ended by a NUL, the
+/// list ended by an empty one. Entries without a name (`=C:=C:\`) are left out.
+#[cfg(windows)]
+fn user_environment_block() -> Option<Vec<(OsString, OsString)>> {
+    use std::os::windows::ffi::OsStringExt as _;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Security::{TOKEN_DUPLICATE, TOKEN_QUERY};
+    use windows_sys::Win32::System::Environment::{
+        CreateEnvironmentBlock, DestroyEnvironmentBlock,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    let mut token: HANDLE = std::ptr::null_mut();
+    // SAFETY: `GetCurrentProcess` returns a pseudo handle that needs no closing; `token` is a
+    // valid place for the handle the call writes.
+    if unsafe {
+        OpenProcessToken(
+            GetCurrentProcess(),
+            TOKEN_QUERY | TOKEN_DUPLICATE,
+            &mut token,
+        )
+    } == 0
+    {
+        return None;
+    }
+    let mut block: *mut core::ffi::c_void = std::ptr::null_mut();
+    // SAFETY: `token` is the open token from above with the access the call asks for; `block`
+    // receives a block the system allocates. `bInherit` 0: nothing of this process's environment.
+    let created = unsafe { CreateEnvironmentBlock(&mut block, token, 0) } != 0;
+    // SAFETY: `token` was opened above and is closed once, here.
+    unsafe { CloseHandle(token) };
+    if !created || block.is_null() {
+        return None;
+    }
+    let start = block.cast::<u16>().cast_const();
+    // The block's length up to and with its closing empty entry: two NULs in a row, or one NUL
+    // at the very start of an empty block.
+    let mut length = 0;
+    loop {
+        // SAFETY: the block is a sequence of NUL-ended UTF-16 strings ended by an empty one, as
+        // CreateEnvironmentBlock documents; reading stops at the first empty entry.
+        let unit = unsafe { *start.add(length) };
+        length += 1;
+        // SAFETY: `length - 1` units were read; the one before is inside the block when > 1.
+        if unit == 0 && (length == 1 || unsafe { *start.add(length - 2) } == 0) {
+            break;
+        }
+    }
+    // SAFETY: the `length` units from `start` were all read above and belong to the block.
+    let units = unsafe { std::slice::from_raw_parts(start, length) };
+    let entries = parse_environment_block(units)
+        .into_iter()
+        .map(|(name, value)| (OsString::from_wide(name), OsString::from_wide(value)))
+        .collect();
+    // SAFETY: `block` came from CreateEnvironmentBlock above and is given back once, here; the
+    // slice `units` is not used after it.
+    unsafe { DestroyEnvironmentBlock(block) };
+    Some(entries)
+}
+
+/// The `NAME=VALUE` entries of an environment block (UTF-16, each entry ended by a NUL, the list
+/// ended by an empty one; whatever follows that is ignored). Entries with a leading `=`, such as
+/// the per-drive folders `=C:=C:\`, and entries without `=` are left out.
+pub fn parse_environment_block(block: &[u16]) -> Vec<(&[u16], &[u16])> {
+    let equals = u16::from(b'=');
+    block
+        .split(|&unit| unit == 0)
+        .take_while(|entry| !entry.is_empty())
+        .filter(|entry| entry.first() != Some(&equals))
+        .filter_map(|entry| {
+            let split = entry.iter().position(|&unit| unit == equals)?;
+            Some((&entry[..split], &entry[split + 1..]))
+        })
+        .collect()
+}
+
+/// The names among `names` that are Hangar Note's own (`HANGAR_NOTE_…`, any case, since Windows
+/// ignores it): the debug variables and whatever else the app may read, never meant for a sister.
+pub fn own_variables(names: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
+    names
+        .into_iter()
+        .filter(|name| {
+            name.to_str().is_some_and(|name| {
+                name.get(..OWN_PREFIX.len())
+                    .is_some_and(|start| start.eq_ignore_ascii_case(OWN_PREFIX))
+            })
+        })
+        .collect()
+}
+
+/// The prefix of every variable Hangar Note reads.
+pub const OWN_PREFIX: &str = "HANGAR_NOTE_";
+
+/// The process that starts `exe`: no arguments, no shell, no streams, in its own folder, with the
+/// person's own environment ([`sister_environment`], so none of Hangar Note's variables),
+/// detached from Hangar Note (Windows: no console and its own process group, and with
+/// `breakaway` out of a job Hangar Note runs in; Unix: its own process group, `breakaway` has no
+/// meaning there).
 pub fn launch_command(exe: &Path, breakaway: bool) -> Command {
     let mut command = Command::new(exe);
     // Its own folder, not Hangar Note's: no folder of the person stays held open by it.
     if let Some(folder) = exe.parent() {
         command.current_dir(folder);
     }
+    match sister_environment() {
+        Some(environment) => {
+            command.env_clear().envs(environment);
+        }
+        None => {
+            // Windows could not build the block: this process's environment without any of
+            // Hangar Note's own variables.
+            for name in own_variables(std::env::vars_os().map(|(name, _)| name)) {
+                command.env_remove(name);
+            }
+        }
+    }
     command
-        .env_remove(ROOT_ENV)
-        .env_remove(DATA_ENV)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -283,6 +499,7 @@ pub fn open_page(app: FamilyApp) -> Result<(), FamilyError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::access::{DATA_ENV, ROOT_ENV};
     use crate::test_support::TempDir;
     use std::fs;
 
@@ -390,6 +607,107 @@ mod tests {
         }
     }
 
+    /// ADR 0013: on Linux either sister's AppImage counts as its program; their `.deb` and `.rpm`
+    /// installs keep exactly `hangar` and `hangar-drive`, and no other system takes an AppImage.
+    #[test]
+    fn on_linux_an_appimage_is_a_sisters_program() {
+        let name = |text: &str| OsStr::new(text).to_owned();
+        let linux = ProgramOs::Linux;
+        for accepted in [
+            "Hangar_0.18.0_amd64.AppImage",
+            "Hangar-Drive_0.9.0_amd64.AppImage",
+            "x.AppImage",
+        ] {
+            for app in FamilyApp::ALL {
+                assert!(names_program(&name(accepted), app, linux), "{accepted}");
+                for os in [ProgramOs::Windows, ProgramOs::Other] {
+                    assert!(!names_program(&name(accepted), app, os), "{accepted}");
+                }
+            }
+        }
+        assert!(names_program(&name("hangar"), FamilyApp::Hangar, linux));
+        assert!(!names_program(
+            &name("hangar"),
+            FamilyApp::HangarDrive,
+            linux
+        ));
+        assert!(!names_program(
+            &name("hangar-drive"),
+            FamilyApp::Hangar,
+            linux
+        ));
+        for refused in [
+            ".AppImage",
+            "Hangar.appimage",
+            "Hangar.APPIMAGE",
+            "Hangar.AppImage.sh",
+            "Hangar.AppImage ",
+            "Hangar",
+            "hangar.exe",
+        ] {
+            for app in FamilyApp::ALL {
+                assert!(!names_program(&name(refused), app, linux), "{refused}");
+            }
+        }
+        assert!(names_program(
+            &name("hangar-drive"),
+            FamilyApp::HangarDrive,
+            linux
+        ));
+        assert!(names_program(
+            &name("HANGAR.EXE"),
+            FamilyApp::Hangar,
+            ProgramOs::Windows
+        ));
+    }
+
+    /// The same on disk: the AppImage needs its execute bit, the plain program does not.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_appimage_is_installed_only_when_executable() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = TempDir::new("family-appimage");
+        let exe = dir.path().join("bin").join("Hangar_0.18.0_amd64.AppImage");
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        fs::write(&exe, b"marker-program-5c2").unwrap();
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::write(dir.path().join(INSTALL_FILE), install_json(&exe)).unwrap();
+        assert_eq!(installed_program(dir.path(), FamilyApp::Hangar), None);
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            installed_program(dir.path(), FamilyApp::Hangar),
+            Some(exe.clone())
+        );
+
+        // Hangar Drive's AppImage in its own folder, the same rule.
+        let drive_dir = TempDir::new("family-appimage-drive");
+        let drive_exe = drive_dir.path().join("Hangar-Drive_0.9.0_amd64.AppImage");
+        fs::write(&drive_exe, b"marker-program-5c3").unwrap();
+        fs::set_permissions(&drive_exe, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::write(
+            drive_dir.path().join(INSTALL_FILE),
+            install_json(&drive_exe),
+        )
+        .unwrap();
+        assert_eq!(
+            installed_program(drive_dir.path(), FamilyApp::HangarDrive),
+            None
+        );
+        fs::set_permissions(&drive_exe, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(
+            installed_program(drive_dir.path(), FamilyApp::HangarDrive),
+            Some(drive_exe)
+        );
+
+        let plain = program(dir.path(), FamilyApp::Hangar);
+        fs::set_permissions(&plain, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::write(dir.path().join(INSTALL_FILE), install_json(&plain)).unwrap();
+        assert_eq!(
+            installed_program(dir.path(), FamilyApp::Hangar),
+            Some(plain)
+        );
+    }
+
     #[test]
     fn install_json_needs_version_one_and_an_absolute_program_of_the_app() {
         let exe = if cfg!(windows) {
@@ -398,8 +716,9 @@ mod tests {
             PathBuf::from("/opt/Hangar App/hangar")
         };
         let windows = cfg!(windows);
+        let os = ProgramOs::CURRENT;
         assert_eq!(
-            parse_install(install_json(&exe).as_bytes(), FamilyApp::Hangar, windows),
+            parse_install(install_json(&exe).as_bytes(), FamilyApp::Hangar, os),
             Some(exe.clone())
         );
         // Unknown fields are ignored.
@@ -412,7 +731,7 @@ mod tests {
         })
         .to_string();
         assert_eq!(
-            parse_install(extra.as_bytes(), FamilyApp::Hangar, windows),
+            parse_install(extra.as_bytes(), FamilyApp::Hangar, os),
             Some(exe.clone())
         );
         let relative = PathBuf::from("bin").join(FamilyApp::Hangar.program_name(windows));
@@ -428,18 +747,14 @@ mod tests {
             "not json".to_owned(),
         ] {
             assert_eq!(
-                parse_install(bad.as_bytes(), FamilyApp::Hangar, windows),
+                parse_install(bad.as_bytes(), FamilyApp::Hangar, os),
                 None,
                 "{bad}"
             );
         }
         // Hangar's program is never Hangar Drive's.
         assert_eq!(
-            parse_install(
-                install_json(&exe).as_bytes(),
-                FamilyApp::HangarDrive,
-                windows
-            ),
+            parse_install(install_json(&exe).as_bytes(), FamilyApp::HangarDrive, os),
             None
         );
     }
@@ -489,6 +804,29 @@ mod tests {
                 assert_eq!(installed_program(other.path(), app), None);
             }
         }
+    }
+
+    /// ADR 0013, amendment: a program inside a folder Hangar Drive syncs is never started; the
+    /// app counts as not installed and its row offers the product page.
+    #[test]
+    fn a_program_in_a_sync_root_counts_as_not_installed() {
+        let local = TempDir::new("family-synced");
+        let app = FamilyApp::HangarDrive;
+        let app_dir = app.data_dir(Some(local.path().to_path_buf())).unwrap();
+        fs::create_dir_all(&app_dir).unwrap();
+        let synced = local.path().join("Synced");
+        let exe = program(&synced, app);
+        fs::write(app_dir.join(INSTALL_FILE), install_json(&exe)).unwrap();
+        assert_eq!(installed_program(&app_dir, app), Some(exe.clone()));
+        fs::create_dir(synced.join(crate::sync_root::MARKER)).unwrap();
+        assert_eq!(installed_program(&app_dir, app), None);
+        assert!(matches!(
+            start(app, Some(local.path().to_path_buf())),
+            Err(FamilyError::NotInstalled)
+        ));
+        assert!(views(Some(local.path().to_path_buf()))
+            .iter()
+            .all(|view| !view.installed));
     }
 
     #[test]
@@ -544,13 +882,121 @@ mod tests {
         assert_eq!(command.get_program(), exe.as_os_str());
         assert_eq!(command.get_args().count(), 0);
         assert_eq!(command.get_current_dir(), exe.parent());
-        let removed: Vec<_> = command
+        let names: Vec<_> = command
             .get_envs()
-            .filter(|(_, value)| value.is_none())
+            .filter(|(_, value)| value.is_some())
             .map(|(name, _)| name.to_owned())
             .collect();
-        assert!(removed.iter().any(|name| name == ROOT_ENV), "{removed:?}");
-        assert!(removed.iter().any(|name| name == DATA_ENV), "{removed:?}");
+        assert!(!names.iter().any(|name| name == ROOT_ENV), "{names:?}");
+        assert!(!names.iter().any(|name| name == DATA_ENV), "{names:?}");
+    }
+
+    /// The sister gets the person's environment, not Hangar Note's: a variable only this process
+    /// has (a marker, as a debugger or a terminal might set one) does not arrive.
+    #[test]
+    fn a_sister_starts_with_a_fresh_environment() {
+        const MARKER: &str = "HANGAR_NOTE_TEST_MARKER_ENV_4C7";
+        // SAFETY (edition 2021, safe here): a name no other test reads or writes.
+        std::env::set_var(MARKER, "marker-value-4c7");
+        let environment = sister_environment().expect("a fresh environment");
+        std::env::remove_var(MARKER);
+        assert!(!environment.iter().any(|(name, _)| name == MARKER));
+        assert!(!environment
+            .iter()
+            .any(|(name, _)| name == DATA_ENV || name == ROOT_ENV));
+        let has = |wanted: &str| {
+            environment
+                .iter()
+                .any(|(name, _)| name.to_string_lossy().eq_ignore_ascii_case(wanted))
+        };
+        if cfg!(windows) {
+            assert!(has("SystemRoot") && has("Path") && has("USERPROFILE"));
+        } else if std::env::var_os("PATH").is_some() {
+            assert!(has("PATH"));
+        }
+        assert!(environment.iter().all(|(name, _)| !name.is_empty()));
+    }
+
+    /// A block as CreateEnvironmentBlock returns it: the per-drive entries with a leading `=` and
+    /// entries without `=` are left out, and nothing after the closing empty entry is read.
+    #[test]
+    fn an_environment_block_is_read_entry_by_entry() {
+        let block: Vec<u16> =
+            "=C:=C:\\Users\0Path=C:\\Windows;C:\\bin\0EMPTY=\0NOEQUALS\0A=b=c\0\0STALE=x\0"
+                .encode_utf16()
+                .collect();
+        let entries: Vec<(String, String)> = parse_environment_block(&block)
+            .into_iter()
+            .map(|(name, value)| {
+                (
+                    String::from_utf16(name).unwrap(),
+                    String::from_utf16(value).unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                ("Path".to_owned(), "C:\\Windows;C:\\bin".to_owned()),
+                ("EMPTY".to_owned(), String::new()),
+                ("A".to_owned(), "b=c".to_owned()),
+            ]
+        );
+        assert!(parse_environment_block(&[0, 0]).is_empty());
+        assert!(parse_environment_block(&[]).is_empty());
+        let only_drives: Vec<u16> = "=D:=D:\\\0\0".encode_utf16().collect();
+        assert!(parse_environment_block(&only_drives).is_empty());
+    }
+
+    /// Without a fresh block every `HANGAR_NOTE_` variable goes, in any case, and nothing else.
+    #[test]
+    fn the_fallback_removes_all_of_hangar_notes_own_variables() {
+        let names = [
+            "HANGAR_NOTE_DATA_DIR",
+            "HANGAR_NOTE_NOTES_ROOT",
+            "HANGAR_NOTE_UPDATES",
+            "hangar_note_hub_close_after_secs",
+            "HANGAR_NOTE",
+            "HANGAR_NOTES_X",
+            "MY_HANGAR_NOTE_X",
+            "PATH",
+        ]
+        .map(OsString::from);
+        assert_eq!(
+            own_variables(names),
+            [
+                "HANGAR_NOTE_DATA_DIR",
+                "HANGAR_NOTE_NOTES_ROOT",
+                "HANGAR_NOTE_UPDATES",
+                "hangar_note_hub_close_after_secs",
+            ]
+            .map(OsString::from)
+        );
+        assert!(ROOT_ENV.starts_with(OWN_PREFIX) && DATA_ENV.starts_with(OWN_PREFIX));
+        assert!(crate::update::UPDATES_ENV.starts_with(OWN_PREFIX));
+    }
+
+    #[test]
+    fn on_unix_only_the_sessions_variables_are_kept() {
+        for kept in [
+            "HOME",
+            "PATH",
+            "LANG",
+            "LC_ALL",
+            "XDG_RUNTIME_DIR",
+            "DISPLAY",
+        ] {
+            assert!(is_session_variable(kept), "{kept}");
+        }
+        for dropped in [
+            "LD_PRELOAD",
+            "HANGAR_NOTE_DATA_DIR",
+            "GH_TOKEN",
+            "RUST_LOG",
+            "path",
+        ] {
+            assert!(!is_session_variable(dropped), "{dropped}");
+        }
     }
 
     #[cfg(windows)]
@@ -563,7 +1009,7 @@ mod tests {
         ] {
             let json = install_json(Path::new(exe));
             assert_eq!(
-                parse_install(json.as_bytes(), FamilyApp::Hangar, true),
+                parse_install(json.as_bytes(), FamilyApp::Hangar, ProgramOs::Windows),
                 Some(PathBuf::from(exe)),
                 "{exe}"
             );
@@ -579,7 +1025,7 @@ mod tests {
         ] {
             let json = install_json(Path::new(exe));
             assert_eq!(
-                parse_install(json.as_bytes(), FamilyApp::Hangar, true),
+                parse_install(json.as_bytes(), FamilyApp::Hangar, ProgramOs::Windows),
                 None,
                 "{exe}"
             );

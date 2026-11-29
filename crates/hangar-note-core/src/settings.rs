@@ -2,8 +2,9 @@
 //! notes, the personal names of the colors (ADR 0002, "Color categories"), "Always on top" of
 //! the notes area, the look of the windows (ADR 0004), and what the notes area remembers across
 //! restarts: whether its sidebar is open, the widths of its sidebar and its note list, and the
-//! project its "Project" level showed last, and the key combination for a new note anywhere in
-//! the system (ADR 0012).
+//! project its "Project" level showed last, the key combination for a new note anywhere in
+//! the system (ADR 0012), and whether the app looks for updates by itself and when it last did
+//! (ADR 0014).
 //! "Start with the system" is not stored here: it is the OS state itself (autostart plugin).
 //!
 //! More than one process may keep the same file, each with its own copy in memory (a read-only
@@ -129,10 +130,33 @@ pub struct Settings {
     /// default applies again.
     #[serde(default, deserialize_with = "crate::hotkey::tolerant")]
     pub new_note_shortcut: NewNoteShortcut,
+    /// The app looks for updates by itself, once a day (ADR 0014); on by default, and a file
+    /// without the field or with a value that is no switch gives on. Changed only through
+    /// `set_update_checks`, kept by [`SettingsStore::set`].
+    #[serde(default = "open_by_default", deserialize_with = "tolerant_on")]
+    pub update_checks: bool,
+    /// When the last background check for updates went through, in seconds since the epoch;
+    /// `None` before the first one, and for a value that is no such number. Written only by the
+    /// backend (`set_last_update_check`), kept by [`SettingsStore::set`].
+    #[serde(default, deserialize_with = "tolerant_seconds")]
+    pub last_update_check: Option<u64>,
 }
 
 fn open_by_default() -> bool {
     true
+}
+
+/// A switch that is on unless the file says `false`: anything else (a number, a text written by
+/// hand) keeps the default rather than losing the other settings.
+fn tolerant_on<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    Ok(serde_json::Value::deserialize(deserializer)?
+        .as_bool()
+        .unwrap_or(true))
+}
+
+/// Whole seconds since the epoch, or `None` for anything else.
+fn tolerant_seconds<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u64>, D::Error> {
+    Ok(serde_json::Value::deserialize(deserializer)?.as_u64())
 }
 
 fn default_sidebar_width() -> u32 {
@@ -184,6 +208,8 @@ impl Default for Settings {
             list_width: None,
             last_project: None,
             new_note_shortcut: NewNoteShortcut::default(),
+            update_checks: true,
+            last_update_check: None,
         }
     }
 }
@@ -367,7 +393,8 @@ impl SettingsStore {
 
     /// Everything but what the notes area changes through its own commands
     /// ([`Settings::hub_on_top`], [`Settings::sidebar_open`], [`Settings::sidebar_width`],
-    /// [`Settings::list_width`], [`Settings::last_project`], [`Settings::new_note_shortcut`]):
+    /// [`Settings::list_width`], [`Settings::last_project`], [`Settings::new_note_shortcut`],
+    /// [`Settings::update_checks`], [`Settings::last_update_check`]):
     /// those keep their stored values, since the settings page sends its settings without them.
     /// The fields are named one by one, so a new field has to be sorted to one side or the other.
     pub fn set(&self, settings: Settings) -> Result<Settings, SettingsError> {
@@ -383,6 +410,8 @@ impl SettingsStore {
             list_width: _,
             last_project: _,
             new_note_shortcut: _,
+            update_checks: _,
+            last_update_check: _,
         } = tidy(settings);
         self.update(|stored| {
             stored.language = language;
@@ -448,6 +477,16 @@ impl SettingsStore {
         self.update(|settings| settings.new_note_shortcut = shortcut)
     }
 
+    /// Switches the automatic check for updates on or off and stores it.
+    pub fn set_update_checks(&self, enabled: bool) -> Result<Settings, SettingsError> {
+        self.update(|settings| settings.update_checks = enabled)
+    }
+
+    /// Remembers when the last background check for updates went through.
+    pub fn set_last_update_check(&self, seconds: u64) -> Result<Settings, SettingsError> {
+        self.update(|settings| settings.last_update_check = Some(seconds))
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -476,6 +515,8 @@ mod tests {
             list_width: None,
             last_project: None,
             new_note_shortcut: NewNoteShortcut::WinAltN,
+            update_checks: true,
+            last_update_check: None,
         };
         store.set(changed.clone()).unwrap();
         assert_eq!(SettingsStore::open(dir.path()).get(), changed);
@@ -487,7 +528,8 @@ mod tests {
                 "version": 1, "language": "pl", "theme": "dark", "newNoteColor": "mint",
                 "colorNames": { "sky": "Arbeit" }, "hubOnTop": false, "look": "paper",
                 "sidebarOpen": true, "sidebarWidth": 248, "listWidth": null,
-                "lastProject": null, "newNoteShortcut": "win-alt-n"
+                "lastProject": null, "newNoteShortcut": "win-alt-n", "updateChecks": true,
+                "lastUpdateCheck": null
             })
         );
     }
@@ -540,6 +582,50 @@ mod tests {
             (loaded.theme, loaded.new_note_shortcut),
             (Theme::Dark, NewNoteShortcut::WinAltN)
         );
+    }
+
+    /// ADR 0014: the automatic update check is on by default, has its own command, and the
+    /// settings page's save keeps it and the time of the last check; a value that is no switch or
+    /// no number of seconds gives the default without losing the rest of the file.
+    #[test]
+    fn the_update_check_has_its_own_command_and_is_on_by_default() {
+        let dir = TempDir::new("settings-updates");
+        let store = SettingsStore::open(dir.path());
+        assert!(store.get().update_checks);
+        assert_eq!(store.get().last_update_check, None);
+        assert!(!store.set_update_checks(false).unwrap().update_checks);
+        let saved = store.set_last_update_check(1_800_000_000).unwrap();
+        assert_eq!(saved.last_update_check, Some(1_800_000_000));
+        let sent: Settings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert!(sent.update_checks);
+        let saved = store.set(sent).unwrap();
+        assert!(!saved.update_checks);
+        assert_eq!(saved.last_update_check, Some(1_800_000_000));
+        let loaded = load(store.path());
+        assert_eq!(
+            (loaded.update_checks, loaded.last_update_check),
+            (false, Some(1_800_000_000))
+        );
+        for (switch, seconds) in [
+            ("\"no\"", "\"yesterday\""),
+            ("0", "-5"),
+            ("null", "1.5"),
+            ("{}", "[]"),
+        ] {
+            fs::write(
+                store.path(),
+                format!(
+                    r#"{{"version":1,"theme":"dark","updateChecks":{switch},"lastUpdateCheck":{seconds}}}"#
+                ),
+            )
+            .unwrap();
+            let loaded = load(store.path());
+            assert_eq!(
+                (loaded.theme, loaded.update_checks, loaded.last_update_check),
+                (Theme::Dark, true, None),
+                "{switch} {seconds}"
+            );
+        }
     }
 
     /// A file of the removed native app still carries `stickyLineNumbers` (ADR 0010): it loads

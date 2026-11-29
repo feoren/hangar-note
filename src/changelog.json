@@ -2,7 +2,22 @@
   {
     "version": "0.4.0",
     "date": null,
-    "items": []
+    "items": [
+      {
+        "de": "Updates mit einem Klick: Hangar Note sucht einmal am Tag nach einer neuen Version und installiert sie erst, wenn du willst und deine Notizen gespeichert sind.",
+        "en": "Updates in one click: Hangar Note looks for a new version once a day and installs it only when you say so, after saving your notes.",
+        "el": "Ενημερώσεις με ένα κλικ: το Hangar Note ψάχνει νέα έκδοση μία φορά τη μέρα και την εγκαθιστά μόνο όταν το θέλεις, αφού αποθηκεύσει τις σημειώσεις σου.",
+        "es": "Actualizaciones con un clic: Hangar Note busca una versión nueva una vez al día y la instala solo cuando tú quieras, tras guardar tus notas.",
+        "fr": "Mises à jour en un clic : Hangar Note cherche une nouvelle version une fois par jour et ne l’installe que si tu le veux, après avoir enregistré tes notes.",
+        "it": "Aggiornamenti con un clic: Hangar Note cerca una nuova versione una volta al giorno e la installa solo quando lo vuoi tu, dopo aver salvato le tue note.",
+        "ja": "ワンクリックでアップデート: Hangar Note は 1 日に 1 回新しいバージョンを確認し、メモを保存したうえで、指示したときだけインストールします。",
+        "pl": "Aktualizacje jednym kliknięciem: Hangar Note raz dziennie szuka nowej wersji i instaluje ją dopiero na twoje polecenie, po zapisaniu notatek.",
+        "pt": "Atualizações com um clique: o Hangar Note procura uma versão nova uma vez por dia e só a instala quando você quiser, depois de salvar suas notas.",
+        "ru": "Обновления в один клик: Hangar Note раз в день ищет новую версию и устанавливает её, только когда ты скажешь, сохранив твои заметки.",
+        "tr": "Tek tıkla güncelleme: Hangar Note günde bir kez yeni sürüm arar ve notlarını kaydettikten sonra yalnızca sen istediğinde yükler.",
+        "zh": "一键更新：Hangar Note 每天检查一次新版本，先保存你的笔记，只在你确认后才安装。"
+      }
+    ]
   },
   {
     "version": "0.3.0",

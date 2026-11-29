@@ -27,6 +27,7 @@ describe("settings", () => {
       quit: "Beenden",
       tooltip: "Hangar Note",
       untitled: "Notiz",
+      installUpdate: "Update auf {version} installieren",
     });
   });
 });

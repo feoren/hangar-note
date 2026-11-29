@@ -2,7 +2,8 @@
 //! sticky note in General), "Show all notes" (every sticky note to the front), "Quit". A left
 //! click opens a new sticky note (ADR 0012), the one thing the icon is clicked for most; the gate
 //! of `windows::new_sticky` lets the second half of a double click open nothing more. "Quit" lets
-//! every editor save first (`windows::quit`).
+//! every editor save first (`windows::quit`). While an update of the app is on offer, the menu
+//! starts with "Install update X.Y.Z-B" (ADR 0014), which installs it as the settings do.
 //!
 //! The texts come from the windows, which own all translations (`set_tray_labels`). Until the
 //! first window has loaded, the menu shows the English defaults. Where the platform has no
@@ -17,6 +18,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Manager as _, Runtime};
 
 use crate::jumplist::JumpList;
+use crate::updates::{self, Updates};
 use crate::windows;
 use hangar_note_core::fsio::lock;
 use hangar_note_core::i18n::{Key, Language, Translator};
@@ -27,6 +29,9 @@ const HUB_ITEM: &str = "hub";
 const NEW_ITEM: &str = "new";
 const SHOW_ALL_ITEM: &str = "show-all";
 const QUIT_ITEM: &str = "quit";
+const UPDATE_ITEM: &str = "update";
+/// Where the update's version goes in [`TrayLabels::install_update`].
+pub const VERSION_PLACEHOLDER: &str = "{version}";
 /// Menu texts and tooltip are UI texts; a longer one is a mistake, not a translation.
 const MAX_LABEL_CHARS: usize = 64;
 
@@ -40,6 +45,8 @@ pub struct TrayLabels {
     pub tooltip: String,
     /// The provisional title of a new note ("Note" becomes "Note 3").
     pub untitled: String,
+    /// "Install update {version}" (ADR 0014), with [`VERSION_PLACEHOLDER`] for the version.
+    pub install_update: String,
 }
 
 impl Default for TrayLabels {
@@ -51,6 +58,7 @@ impl Default for TrayLabels {
             quit: "Quit".into(),
             tooltip: "Hangar Note".into(),
             untitled: "Note".into(),
+            install_update: format!("Install update {VERSION_PLACEHOLDER}"),
         }
     }
 }
@@ -80,7 +88,17 @@ impl TrayLabels {
             quit: clean(&self.quit, fallback.quit),
             tooltip: clean(&self.tooltip, fallback.tooltip),
             untitled: clean(&self.untitled, fallback.untitled),
+            install_update: if self.install_update.contains(VERSION_PLACEHOLDER) {
+                clean(&self.install_update, fallback.install_update)
+            } else {
+                fallback.install_update
+            },
         }
+    }
+
+    /// The menu text for installing `version`.
+    pub fn install_update_label(&self, version: &str) -> String {
+        self.install_update.replace(VERSION_PLACEHOLDER, version)
     }
 }
 
@@ -161,13 +179,57 @@ pub fn present<R: Runtime>(app: &AppHandle<R>) -> bool {
     app.tray_by_id(TRAY_ID).is_some()
 }
 
+/// The update the menu offers now, displayed form.
+fn offered_update<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    app.try_state::<Updates>()
+        .and_then(|updates| updates.offered())
+}
+
 fn menu<R: Runtime>(app: &AppHandle<R>, labels: &TrayLabels) -> tauri::Result<Menu<R>> {
     let hub = MenuItem::with_id(app, HUB_ITEM, &labels.all_notes, true, None::<&str>)?;
     let new = MenuItem::with_id(app, NEW_ITEM, &labels.new_note, true, None::<&str>)?;
     let show_all = MenuItem::with_id(app, SHOW_ALL_ITEM, &labels.show_all, true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, QUIT_ITEM, &labels.quit, true, None::<&str>)?;
-    Menu::with_items(app, &[&hub, &new, &show_all, &separator, &quit])
+    match offered_update(app) {
+        Some(version) => {
+            let update = MenuItem::with_id(
+                app,
+                UPDATE_ITEM,
+                labels.install_update_label(&version),
+                true,
+                None::<&str>,
+            )?;
+            let update_separator = PredefinedMenuItem::separator(app)?;
+            Menu::with_items(
+                app,
+                &[
+                    &update,
+                    &update_separator,
+                    &hub,
+                    &new,
+                    &show_all,
+                    &separator,
+                    &quit,
+                ],
+            )
+        }
+        None => Menu::with_items(app, &[&hub, &new, &show_all, &separator, &quit]),
+    }
+}
+
+/// "Install update" from the tray: as in the settings. Should it fail, the notes area opens and
+/// says why in one calm sentence; the person clicked, so a window answering is expected.
+fn install_update<R: Runtime>(app: &AppHandle<R>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = updates::install(&app).await {
+            eprintln!("hangar-note: update from the tray failed: {}", error.code());
+            if let Err(error) = windows::open_hub(&app) {
+                eprintln!("hangar-note: notes area not opened: {error}");
+            }
+        }
+    });
 }
 
 fn on_menu<R: Runtime>(app: &AppHandle<R>, item: &str) {
@@ -182,10 +244,26 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, item: &str) {
             windows::quit(app);
             Ok(())
         }
+        UPDATE_ITEM => {
+            install_update(app);
+            Ok(())
+        }
         _ => Ok(()),
     };
     if let Err(error) = result {
         eprintln!("hangar-note: tray action failed: {error}");
+    }
+}
+
+/// Builds the menu anew with the texts it has, after the update on offer changed.
+pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
+    let Some(tray) = app.tray_by_id(TRAY_ID) else {
+        return;
+    };
+    let labels = current_labels(app);
+    let rebuilt = menu(app, &labels).and_then(|menu| tray.set_menu(Some(menu)));
+    if let Err(error) = rebuilt {
+        eprintln!("hangar-note: tray menu not updated: {error}");
     }
 }
 
@@ -249,6 +327,7 @@ mod tests {
             quit: " ".into(),
             tooltip: String::new(),
             untitled: "Notiz".into(),
+            install_update: "Update auf {version} installieren".into(),
         }
         .cleaned();
         assert_eq!(labels.all_notes, "Alle Notizen");
@@ -256,6 +335,30 @@ mod tests {
         assert_eq!(labels.show_all.chars().count(), MAX_LABEL_CHARS);
         assert_eq!(labels.quit, "Quit");
         assert_eq!(labels.tooltip, "Hangar Note");
+        assert_eq!(
+            labels.install_update_label("0.5.0-70"),
+            "Update auf 0.5.0-70 installieren"
+        );
+    }
+
+    /// ADR 0014: the update item names the version; a text without the placeholder (a broken
+    /// translation) gives the English one rather than an item that hides the version.
+    #[test]
+    fn the_update_item_names_the_version() {
+        let defaults = TrayLabels::default();
+        assert_eq!(
+            defaults.install_update_label("0.5.0-70"),
+            "Install update 0.5.0-70"
+        );
+        let broken = TrayLabels {
+            install_update: "Update installieren".into(),
+            ..TrayLabels::default()
+        }
+        .cleaned();
+        assert_eq!(
+            broken.install_update_label("0.5.0-70"),
+            "Install update 0.5.0-70"
+        );
     }
 
     #[test]
@@ -295,7 +398,7 @@ mod tests {
     fn labels_arrive_as_in_the_contract() {
         let labels: TrayLabels = serde_json::from_value(serde_json::json!({
             "allNotes": "a", "newNote": "b", "showAll": "c", "quit": "d", "tooltip": "e",
-            "untitled": "f"
+            "untitled": "f", "installUpdate": "g {version}"
         }))
         .unwrap();
         assert_eq!(labels.show_all, "c");

@@ -53,6 +53,10 @@ const COMMANDS: &[&str] = &[
     "family_apps",
     "open_family_app",
     "open_family_page",
+    "update_status",
+    "check_update",
+    "install_update",
+    "set_update_checks",
 ];
 
 fn main() {

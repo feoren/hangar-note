@@ -106,3 +106,45 @@ describe("the window's security policy", () => {
     expect(security["devCsp"]).toBeUndefined();
   });
 });
+
+function readConfig(name: string): unknown {
+  return JSON.parse(readFileSync(join(import.meta.dirname, "..", "src-tauri", name), "utf8"));
+}
+
+/** ADR 0003 "Updater rules" and ADR 0014: what the updater may do is fixed in the config. */
+describe("the updater", () => {
+  const updater = field(field(readConfig("tauri.conf.json"), "plugins"), "updater");
+
+  it("asks GitHub's latest release over HTTPS only, never a weaker transport", () => {
+    expect(field(updater, "endpoints")).toEqual([
+      "https://github.com/feoren/hangar-note/releases/latest/download/latest.json",
+    ]);
+    for (const name of [
+      "dangerousInsecureTransportProtocol",
+      "dangerousAcceptInvalidCerts",
+      "dangerousAcceptInvalidHostnames",
+    ]) {
+      expect(field(updater, name), name).toBeUndefined();
+    }
+  });
+
+  it("installs only what the release key signed, for the version announced", () => {
+    const pubkey = field(updater, "pubkey");
+    if (typeof pubkey !== "string") throw new Error("plugins.updater.pubkey missing");
+    const decoded = Buffer.from(pubkey, "base64").toString("utf8");
+    expect(decoded).toMatch(/^untrusted comment: minisign public key: [0-9A-F]{16}\n/u);
+    expect(field(updater, "requireSignedVersion")).toBe(true);
+    expect(field(updater, "allowDowngrades")).toBeUndefined();
+    expect(field(field(updater, "windows"), "installMode")).toBe("passive");
+  });
+
+  it("gives no window an updater permission: the backend's own commands do it", () => {
+    for (const name of ["capabilities/hub.json", "capabilities/note.json"]) {
+      const permissions = field(readConfig(name), "permissions");
+      if (!Array.isArray(permissions)) throw new Error(`${name} has no permissions`);
+      for (const permission of permissions) {
+        expect(JSON.stringify(permission), name).not.toMatch(/updater/u);
+      }
+    }
+  });
+});

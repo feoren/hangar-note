@@ -14,6 +14,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt as _;
 
 use crate::shortcut::{self, ShortcutStatus};
 use crate::tray::{self, TrayLabels};
+use crate::updates;
 use crate::windows::{self, checked_key, notify_hub, AppError, BoundsSaver, HUB_LABEL};
 use hangar_note_core::access::{Access, AccessGate, RootKind};
 use hangar_note_core::categories::{Category, DeletedCategory};
@@ -26,6 +27,7 @@ use hangar_note_core::replies::{NoteReply, Replies};
 use hangar_note_core::requests::{HubRequest, Requests};
 use hangar_note_core::service::{Editor, HitRow, NoteRow, NotesService, OpenedNote, TrashRow};
 use hangar_note_core::settings::{Settings, SettingsStore};
+use hangar_note_core::update::UpdateView;
 
 type Service<'a> = State<'a, Arc<NotesService>>;
 
@@ -801,4 +803,43 @@ pub async fn open_family_page(
         .await
         .map_err(|error| AppError::Task(error.to_string()))??;
     Ok(())
+}
+
+/// The state of the app's own updates (ADR 0014): whether this build updates itself, its version
+/// and what the last check found. Changes arrive as `update-changed` with the same view.
+#[tauri::command]
+pub async fn update_status(app: AppHandle, window: WebviewWindow) -> Result<UpdateView, AppError> {
+    hub_only(&window)?;
+    Ok(updates::view(&app))
+}
+
+/// "Check for updates": asks the update server now and answers the state after it. A failure
+/// is part of the state (`failed` with its code), not an error of the command.
+#[tauri::command]
+pub async fn check_update(app: AppHandle, window: WebviewWindow) -> Result<UpdateView, AppError> {
+    hub_only(&window)?;
+    updates::check_now(&app).await
+}
+
+/// "Install update": downloads the update found, checks its signature, lets every editor save
+/// and starts the installer, which ends the app. Answers only when it did not happen.
+#[tauri::command]
+pub async fn install_update(app: AppHandle, window: WebviewWindow) -> Result<(), AppError> {
+    hub_only(&window)?;
+    updates::install(&app).await
+}
+
+/// "Look for updates automatically", stored in `settings.json`; answers the stored state and
+/// tells every window.
+#[tauri::command]
+pub async fn set_update_checks(
+    app: AppHandle,
+    window: WebviewWindow,
+    settings: State<'_, SettingsStore>,
+    enabled: bool,
+) -> Result<bool, AppError> {
+    hub_only(&window)?;
+    let saved = settings.set_update_checks(enabled)?;
+    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    Ok(saved.update_checks)
 }

@@ -42,6 +42,11 @@ export const COMMAND_ERROR_TEXTS: Readonly<Record<CommandError, MessageKey>> = {
   "not-installed": "error.notInstalled",
   "start-failed": "error.startFailed",
   "page-failed": "error.pageFailed",
+  "update-offline": "update.offline",
+  "update-failed": "update.failed",
+  "update-signature": "update.signature",
+  "update-none": "update.none",
+  "update-off": "update.off",
 };
 
 /** The sentence (and the helpful button) for `error`; `null` for "read-only". */

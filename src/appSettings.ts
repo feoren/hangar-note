@@ -50,6 +50,8 @@ export function trayLabels(t: Translate): TrayLabels {
     quit: t("tray.quit"),
     tooltip: t("app.name"),
     untitled: t("notes.untitled"),
+    // The backend puts the version in for `{version}`.
+    installUpdate: t("update.install"),
   };
 }
 
@@ -89,6 +91,8 @@ export interface AppSettings {
   applyAutostart: (enabled: boolean) => void;
   /** The key combination for a new note as the backend stored and registered it. */
   applyShortcut: (view: ShortcutView) => void;
+  /** The automatic update check as the backend stored it. */
+  applyUpdateChecks: (enabled: boolean) => void;
 }
 
 export function useAppSettings(): AppSettings {
@@ -179,5 +183,20 @@ export function useAppSettings(): AppSettings {
     setSettingsState((current) => (current ? { ...current, ...view } : current));
   }, []);
 
-  return { settings, ready, theme, look, language, t, applySaved, applyAutostart, applyShortcut };
+  const applyUpdateChecks = useCallback((enabled: boolean) => {
+    setSettingsState((current) => (current ? { ...current, updateChecks: enabled } : current));
+  }, []);
+
+  return {
+    settings,
+    ready,
+    theme,
+    look,
+    language,
+    t,
+    applySaved,
+    applyAutostart,
+    applyShortcut,
+    applyUpdateChecks,
+  };
 }

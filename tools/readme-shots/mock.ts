@@ -430,6 +430,7 @@ const settings: SettingsView = {
   lastProject: null,
   newNoteShortcut: "win-alt-n",
   newNoteShortcutState: "active",
+  updateChecks: true,
 };
 
 const status: Status = { access: { state: "writable" }, rootKind: "hangar", project: null };
@@ -597,6 +598,27 @@ const handlers: Record<string, (args: Args) => unknown> = {
   ],
   open_family_app: () => null,
   open_family_page: () => null,
+  // The app's own updates (ADR 0014): this build updates itself and is the latest; a check
+  // finds nothing new and an installation never starts.
+  update_status: () => ({
+    enabled: true,
+    current: "0.4.0-60",
+    lastCheckMs: ago(2 * HOUR),
+    phase: "upToDate",
+  }),
+  check_update: () => ({
+    enabled: true,
+    current: "0.4.0-60",
+    lastCheckMs: ago(0),
+    phase: "upToDate",
+  }),
+  install_update: () => {
+    throw new Error("update-none");
+  },
+  set_update_checks: (args) => {
+    settings.updateChecks = args.enabled !== false;
+    return settings.updateChecks;
+  },
   drive_sync_status: () => {
     // Without Hangar Drive, as an older backend answers: the frontend shows nothing of it.
     if (!DRIVE) throw new Error("unknown command");
