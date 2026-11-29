@@ -75,7 +75,8 @@ updated: YYYY-MM-DD
 4. If the wiki is not enough: say so clearly, propose sources or a measurement experiment.
 
 ### Lint (health check)
-Report first, fix after approval:
+Report the findings, then fix them and name the fixes in the report; changes to a decision's
+status or to `raw/` are never part of a lint fix:
 - Contradictions, outdated statements (new versions), unverified statements without follow-up work.
 - Orphans, broken `[[...]]` links, pages missing from the index, missing frontmatter.
 - Decisions whose evidence has changed.

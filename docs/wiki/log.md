@@ -487,3 +487,9 @@ with `.hangar-note-test-data`) or a marked one; mapped network drives are refuse
 notes area's waits run on one thread (`HubTimer`) instead of one per hiding.
 `tools/memory_probe.py` hands values to PowerShell through the environment and checks `--label`
 before writing anything. Updated the addendum of pages/decisions/0010-stay-on-tauri.md.
+
+## [2026-11-29] schema | lint fixes without a separate approval
+On the owner's request to tighten the instruction files, the lint workflow in `CLAUDE.md` of the
+wiki now reports its findings, fixes them and names the fixes in the report, in line with the
+project's rule to work autonomously. Changes to a decision's status or to `raw/` stay out of a
+lint fix. Pages changed: `CLAUDE.md` (schema).
