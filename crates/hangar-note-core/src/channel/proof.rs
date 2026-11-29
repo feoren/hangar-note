@@ -38,6 +38,9 @@ pub const HEX_LEN: usize = 64;
 /// any other contract built on the same construction (Hangar Drive's "drive-local 1" uses its own
 /// label, `drive::client::DRIVE_KEY_LABEL`).
 pub const KEY_LABEL: &[u8] = b"hangar-channel-server";
+/// The label of Hangar's own server in contract 1 (phase 2), where Hangar Note is the client: an
+/// answer of one app's server never passes as the other's, even with equal tokens.
+pub const APP_KEY_LABEL: &[u8] = b"hangar-app-channel-server";
 const BLOCK: usize = 64;
 const OUTPUT: usize = 32;
 
@@ -234,6 +237,32 @@ mod tests {
                 expected
             );
         }
+    }
+
+    /// Known answers for Hangar's own server (phase 2), sent by Hangar and computed again
+    /// independently with Python's `hashlib` and `hmac` before either side ships. Hangar Note's own
+    /// key never proves them, nor Hangar's key Hangar Note's answers.
+    #[test]
+    fn hangars_server_has_its_own_known_proofs() {
+        let token = "0123456789abcdef".repeat(4);
+        let nonce = "fedcba9876543210".repeat(4);
+        let app = key_with_label(APP_KEY_LABEL, &token);
+        assert_eq!(
+            hex(&app[..]),
+            "e799e91182a183d8c1542de9dc05244a596fb002ba6b11d7c83cba31a2a78cae"
+        );
+        let hello = br#"{"version":1}"#;
+        let on_hello = "9ded56bfba2eda171cd71bc8e8c7fedb2f2bb40ab0431bed85a194352f5aa8b7";
+        assert!(verify(&app, &nonce, "/v1/hello", 200, hello, on_hello));
+        let unknown = br#"{"version":1,"error":"unknown-session"}"#;
+        assert_eq!(
+            proof(&app, &nonce, "/send", 404, unknown),
+            "1d72b98f7276083622c2f17febba0774536987b84ce24969a3d026a64016b53a"
+        );
+        let own = key(&token);
+        assert!(!verify(&own, &nonce, "/v1/hello", 200, hello, on_hello));
+        let own_hello = proof(&own, &nonce, "/v1/hello", 200, hello);
+        assert!(!verify(&app, &nonce, "/v1/hello", 200, hello, &own_hello));
     }
 
     /// The route is bound (security review L1b): an answer proven for one path never counts as
