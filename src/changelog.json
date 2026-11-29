@@ -32,6 +32,20 @@
         "zh": "使用你的颜色创建自己的分类：在侧栏中新建，把笔记拖进去，一键即可筛选。一条笔记可以属于多个分类。"
       },
       {
+        "de": "Viel weniger Arbeitsspeicher: Ein geschlossenes Hauptfenster gibt ihn nach fünf Minuten frei, versteckte Fenster sparen, und jedes lädt nur deine Sprache.",
+        "en": "Much less memory: a closed main window frees it after five minutes, hidden windows save, and each one loads only your language.",
+        "el": "Πολύ λιγότερη μνήμη: ένα κλειστό κύριο παράθυρο την ελευθερώνει σε πέντε λεπτά, τα κρυφά παράθυρα εξοικονομούν και το καθένα φορτώνει μόνο τη γλώσσα σου.",
+        "es": "Mucha menos memoria: la ventana principal cerrada la libera a los cinco minutos, las ocultas ahorran y cada una carga solo tu idioma.",
+        "fr": "Beaucoup moins de mémoire : la fenêtre principale fermée la libère après cinq minutes, les fenêtres masquées économisent et chacune ne charge que ta langue.",
+        "it": "Molta meno memoria: la finestra principale chiusa la libera dopo cinque minuti, quelle nascoste risparmiano e ognuna carica solo la tua lingua.",
+        "ja": "メモリ使用量が大きく減りました。閉じたメイン ウィンドウは 5 分後にメモリを解放し、隠れたウィンドウは節約し、各ウィンドウは選んだ言語だけを読み込みます。",
+        "pl": "Dużo mniej pamięci: zamknięte okno główne zwalnia ją po pięciu minutach, ukryte okna oszczędzają, a każde wczytuje tylko twój język.",
+        "pt": "Muito menos memória: a janela principal fechada a libera após cinco minutos, as ocultas economizam e cada uma carrega só o seu idioma.",
+        "ru": "Намного меньше памяти: закрытое главное окно освобождает её через пять минут, скрытые окна экономят, и каждое загружает только твой язык.",
+        "tr": "Çok daha az bellek: kapatılan ana pencere onu beş dakika sonra bırakır, gizli pencereler tasarruf eder ve her biri yalnızca senin dilini yükler.",
+        "zh": "内存占用大幅减少：关闭的主窗口五分钟后释放内存，隐藏的窗口会节省资源，每个窗口只加载你的语言。"
+      },
+      {
         "de": "Oben rechts und in jeder Haftnotiz zeigt das Logo von Hangar Drive, ob deine Notizen auf deinem Server sind. Laufen Punkte hinein, wird noch gesichert.",
         "en": "At the top right and in every sticky note, Hangar Drive's logo shows whether your notes are on your server. Dots running into it mean notes are still syncing.",
         "el": "Πάνω δεξιά και σε κάθε αυτοκόλλητο, το λογότυπο του Hangar Drive δείχνει αν οι σημειώσεις σου είναι στον διακομιστή σου. Οι τελείες σημαίνουν συγχρονισμό.",
