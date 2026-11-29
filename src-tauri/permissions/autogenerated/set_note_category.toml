@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-note-category"
+description = "Enables the set_note_category command without any pre-configured scope."
+commands.allow = ["set_note_category"]
+
+[[permission]]
+identifier = "deny-set-note-category"
+description = "Denies the set_note_category command without any pre-configured scope."
+commands.deny = ["set_note_category"]

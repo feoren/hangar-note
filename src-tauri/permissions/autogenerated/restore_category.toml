@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-restore-category"
+description = "Enables the restore_category command without any pre-configured scope."
+commands.allow = ["restore_category"]
+
+[[permission]]
+identifier = "deny-restore-category"
+description = "Denies the restore_category command without any pre-configured scope."
+commands.deny = ["restore_category"]

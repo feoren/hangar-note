@@ -40,6 +40,13 @@ const COMMANDS: &[&str] = &[
     "set_last_project",
     "window_ready",
     "drive_sync_status",
+    "list_categories",
+    "create_category",
+    "update_category",
+    "move_category",
+    "delete_category",
+    "restore_category",
+    "set_note_category",
 ];
 
 fn main() {

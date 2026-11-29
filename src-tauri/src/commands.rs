@@ -14,6 +14,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt as _;
 use crate::tray::{self, TrayLabels};
 use crate::windows::{self, checked_key, notify_hub, AppError, BoundsSaver, HUB_LABEL};
 use hangar_note_core::access::{Access, AccessGate, RootKind};
+use hangar_note_core::categories::{Category, DeletedCategory};
 use hangar_note_core::export::{self, ExportError};
 use hangar_note_core::meta::NoteColor;
 use hangar_note_core::notes::{FolderInfo, NoteFolder};
@@ -596,4 +597,99 @@ pub async fn drive_sync_status(
     drive: State<'_, Arc<hangar_note_core::drive::DriveSync>>,
 ) -> Result<hangar_note_core::drive::DriveSyncView, AppError> {
     Ok(drive.view())
+}
+
+/// The person's categories in their order (ADR 0011), read anew from disk.
+#[tauri::command]
+pub async fn list_categories(
+    window: WebviewWindow,
+    service: Service<'_>,
+) -> Result<Vec<Category>, AppError> {
+    hub_only(&window)?;
+    Ok(service.list_categories())
+}
+
+/// A new category at the end; without `color` in the next free one.
+#[tauri::command]
+pub async fn create_category(
+    window: WebviewWindow,
+    service: Service<'_>,
+    name: String,
+    color: Option<NoteColor>,
+) -> Result<Category, AppError> {
+    hub_only(&window)?;
+    Ok(service.create_category(&name, color)?)
+}
+
+/// A new name and or a new color.
+#[tauri::command]
+pub async fn update_category(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    id: String,
+    name: Option<String>,
+    color: Option<NoteColor>,
+) -> Result<Category, AppError> {
+    hub_only(&window)?;
+    let category = service.update_category(&id, name.as_deref(), color)?;
+    notify_hub(&app);
+    Ok(category)
+}
+
+/// Moves a category to `to` in the order; answers all of them in their new order.
+#[tauri::command]
+pub async fn move_category(
+    window: WebviewWindow,
+    service: Service<'_>,
+    id: String,
+    to: usize,
+) -> Result<Vec<Category>, AppError> {
+    hub_only(&window)?;
+    Ok(service.move_category(&id, to)?)
+}
+
+/// Deletes a category and its memberships, never a note; answers what "Undo" hands back.
+#[tauri::command]
+pub async fn delete_category(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    id: String,
+) -> Result<DeletedCategory, AppError> {
+    hub_only(&window)?;
+    let deleted = service.delete_category(&id)?;
+    notify_hub(&app);
+    Ok(deleted)
+}
+
+/// "Undo" of a delete: the category back at its place with its memberships.
+#[tauri::command]
+pub async fn restore_category(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    deleted: DeletedCategory,
+) -> Result<Category, AppError> {
+    hub_only(&window)?;
+    let category = service.restore_category(&deleted)?;
+    notify_hub(&app);
+    Ok(category)
+}
+
+/// Files a note in a category (`member`) or takes it out; answers the note's categories.
+#[tauri::command]
+pub async fn set_note_category(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    folder: NoteFolder,
+    id: String,
+    category: String,
+    member: bool,
+) -> Result<Vec<String>, AppError> {
+    hub_only(&window)?;
+    let categories = service.set_note_category(&folder, &id, &category, member)?;
+    notify_hub(&app);
+    Ok(categories)
 }

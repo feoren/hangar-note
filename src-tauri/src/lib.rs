@@ -381,6 +381,13 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::set_last_project,
             commands::window_ready,
             commands::drive_sync_status,
+            commands::list_categories,
+            commands::create_category,
+            commands::update_category,
+            commands::move_category,
+            commands::delete_category,
+            commands::restore_category,
+            commands::set_note_category,
         ])
         .build(tauri::generate_context!())?;
 

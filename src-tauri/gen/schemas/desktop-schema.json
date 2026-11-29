@@ -195,10 +195,22 @@
           "markdownDescription": "Enables the copy_text command without any pre-configured scope."
         },
         {
+          "description": "Enables the create_category command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-create-category",
+          "markdownDescription": "Enables the create_category command without any pre-configured scope."
+        },
+        {
           "description": "Enables the create_note command without any pre-configured scope.",
           "type": "string",
           "const": "allow-create-note",
           "markdownDescription": "Enables the create_note command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the delete_category command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-category",
+          "markdownDescription": "Enables the delete_category command without any pre-configured scope."
         },
         {
           "description": "Enables the delete_note command without any pre-configured scope.",
@@ -243,6 +255,12 @@
           "markdownDescription": "Enables the get_sticky command without any pre-configured scope."
         },
         {
+          "description": "Enables the list_categories command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-categories",
+          "markdownDescription": "Enables the list_categories command without any pre-configured scope."
+        },
+        {
           "description": "Enables the list_note_folders command without any pre-configured scope.",
           "type": "string",
           "const": "allow-list-note-folders",
@@ -259,6 +277,12 @@
           "type": "string",
           "const": "allow-list-trash",
           "markdownDescription": "Enables the list_trash command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the move_category command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-move-category",
+          "markdownDescription": "Enables the move_category command without any pre-configured scope."
         },
         {
           "description": "Enables the new_sticky command without any pre-configured scope.",
@@ -289,6 +313,12 @@
           "type": "string",
           "const": "allow-rename-note",
           "markdownDescription": "Enables the rename_note command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the restore_category command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-restore-category",
+          "markdownDescription": "Enables the restore_category command without any pre-configured scope."
         },
         {
           "description": "Enables the restore_note command without any pre-configured scope.",
@@ -339,6 +369,12 @@
           "markdownDescription": "Enables the set_list_width command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_note_category command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-note-category",
+          "markdownDescription": "Enables the set_note_category command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_note_color command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-note-color",
@@ -387,6 +423,12 @@
           "markdownDescription": "Enables the to_desktop command without any pre-configured scope."
         },
         {
+          "description": "Enables the update_category command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-update-category",
+          "markdownDescription": "Enables the update_category command without any pre-configured scope."
+        },
+        {
           "description": "Enables the window_ready command without any pre-configured scope.",
           "type": "string",
           "const": "allow-window-ready",
@@ -423,10 +465,22 @@
           "markdownDescription": "Denies the copy_text command without any pre-configured scope."
         },
         {
+          "description": "Denies the create_category command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-create-category",
+          "markdownDescription": "Denies the create_category command without any pre-configured scope."
+        },
+        {
           "description": "Denies the create_note command without any pre-configured scope.",
           "type": "string",
           "const": "deny-create-note",
           "markdownDescription": "Denies the create_note command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the delete_category command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-category",
+          "markdownDescription": "Denies the delete_category command without any pre-configured scope."
         },
         {
           "description": "Denies the delete_note command without any pre-configured scope.",
@@ -471,6 +525,12 @@
           "markdownDescription": "Denies the get_sticky command without any pre-configured scope."
         },
         {
+          "description": "Denies the list_categories command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-categories",
+          "markdownDescription": "Denies the list_categories command without any pre-configured scope."
+        },
+        {
           "description": "Denies the list_note_folders command without any pre-configured scope.",
           "type": "string",
           "const": "deny-list-note-folders",
@@ -487,6 +547,12 @@
           "type": "string",
           "const": "deny-list-trash",
           "markdownDescription": "Denies the list_trash command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the move_category command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-move-category",
+          "markdownDescription": "Denies the move_category command without any pre-configured scope."
         },
         {
           "description": "Denies the new_sticky command without any pre-configured scope.",
@@ -517,6 +583,12 @@
           "type": "string",
           "const": "deny-rename-note",
           "markdownDescription": "Denies the rename_note command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the restore_category command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-restore-category",
+          "markdownDescription": "Denies the restore_category command without any pre-configured scope."
         },
         {
           "description": "Denies the restore_note command without any pre-configured scope.",
@@ -567,6 +639,12 @@
           "markdownDescription": "Denies the set_list_width command without any pre-configured scope."
         },
         {
+          "description": "Denies the set_note_category command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-note-category",
+          "markdownDescription": "Denies the set_note_category command without any pre-configured scope."
+        },
+        {
           "description": "Denies the set_note_color command without any pre-configured scope.",
           "type": "string",
           "const": "deny-set-note-color",
@@ -613,6 +691,12 @@
           "type": "string",
           "const": "deny-to-desktop",
           "markdownDescription": "Denies the to_desktop command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the update_category command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-update-category",
+          "markdownDescription": "Denies the update_category command without any pre-configured scope."
         },
         {
           "description": "Denies the window_ready command without any pre-configured scope.",
