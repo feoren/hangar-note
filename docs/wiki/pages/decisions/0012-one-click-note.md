@@ -13,7 +13,7 @@ updated: 2026-11-29
 
 ## Context
 The owner wants a note to open with one click, "as if you opened Windows' Notepad and could start
-right away. It must be absolutely simple." (2026-11-29). He confirmed the plan: a Start menu
+right away. It must be absolutely simple." (2026-11-29). The owner confirmed the plan: a Start menu
 shortcut "New note" to pin to the taskbar, a jump list with "New note" and "All notes", a key
 combination for the whole system, and a left click on the tray icon for a new note.
 
