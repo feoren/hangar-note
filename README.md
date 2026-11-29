@@ -21,7 +21,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <img alt="Platform: Windows 10 and 11" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4">
   <img alt="Built with Tauri 2" src="https://img.shields.io/badge/built%20with-Tauri%202-24C8DB?logo=tauri&logoColor=white">
-  <img alt="Status: in development" src="https://img.shields.io/badge/status-in%20development-orange">
+  <img alt="Status: beta" src="https://img.shields.io/badge/status-beta-orange">
   <a href="https://buymeacoffee.com/feoren"><img alt="Buy me a coffee" src="https://img.shields.io/badge/buy%20me%20a%20coffee-support-ffdd00?logo=buymeacoffee&logoColor=black"></a>
 </p>
 
@@ -38,7 +38,7 @@ MIT license.
   <img alt="The Hangar Note window in the Hangar look: the sidebar with the levels Private, Project and Team, All notes with 14 notes, the project folders atlas-api, atlas-web and orbit-docs and the colors; the note list with Release checklist, API ideas, Weekly sync and four more; and the open note Release checklist in lemon, with three of five checklist items ticked, line numbers and the button To the desktop" src="docs/images/hangar-note-dark.png">
 </picture>
 
-**Status:** in development, released for Windows 10 and 11 on the
+**Status:** beta, released for Windows 10 and 11 on the
 [releases page](https://github.com/feoren/hangar-note/releases). macOS and Linux are planned. What
 is built and what is planned is listed below.
 
