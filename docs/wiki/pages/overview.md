@@ -27,6 +27,9 @@ updated: 2026-11-29
   knowledge ([[native-ui-measurement]], [[native-editor-measurement]], [[native-sticky-measurement]],
   [[native-sticky-finish-measurement]]), and its rules for writing `meta.json` and `settings.json`
   (read only, read, modify, write under a lock beside the file) stay in force for the Tauri app.
+- [[0011-categories]] adds the person's own categories: `categories.json` beside `meta.json`, the
+  same locked read, modify, write, nothing for Hangar to know; pills above the colors, filing by
+  dragging a row or from the row's menu.
 
 ## Open questions
 - Whether the updater and the NSIS bundler treat `X.Y.Z+B` in Hangar Note's own build as in

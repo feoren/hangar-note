@@ -4,7 +4,7 @@ type: concept
 tags: [notes, storage, format, hangar, compatibility]
 sources: []
 created: 2026-11-26
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # Hangar's private notes format
@@ -49,7 +49,8 @@ against the layout of a real notes folder (read only: keys and formatting checke
 ## Facts that matter for compatibility
 - Hangar 0.17.0 parses `folder.json` and `trash.json` with `deny_unknown_fields`: one extra field
   makes Hangar set the file aside and adopt the notes again under **new IDs**. Hence Hangar Note's
-  own data lives in `meta.json`, never in these files: Hangar Note adds no field.
+  own data lives in `meta.json` and `categories.json` ([[0011-categories]]) in its own data
+  folder, never in these files: Hangar Note adds no field.
 - Hangar Note parses both tolerantly (since the amendments of [[0005-shared-notes-folder]],
   2026-11-26): every unknown field, at the top and in each entry, is kept and written back after
   the known fields (sorted by name), so a newer Hangar's fields survive a rewrite

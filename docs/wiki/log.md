@@ -464,3 +464,9 @@ the `stickyLineNumbers` field of `settings.json` (the Tauri app keeps its line n
 webview's storage), and in `i18n.rs` language detection, plural forms and native names. Updated
 the Decision and Consequences of pages/decisions/0010-stay-on-tauri.md and the addendum
 "2026-11-29" of pages/decisions/0009-native-sticky-window.md to this state.
+
+## [2026-11-29] query | Categories decided and built
+Owner request: categories of his own, a note in several, pills above the colors, filled by
+dragging a row. Filed pages/decisions/0011-categories.md (storage in `categories.json`, read only,
+notes that change, scopes, order, names, filter, filing, commands) and built it. Updated
+pages/concepts/hangar-notes-format.md (Hangar Note's own data files) and index.md.
