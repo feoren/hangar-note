@@ -3,7 +3,19 @@
 // hangar-note-dark.png (the overview) and hangar-note-sticky-light.png. Modeled on Hangar's
 // tools/readme-shots (MIT, same owner).
 //
-// Usage: pnpm readme:shots [--scene <name>]...   (default: every scene)
+// Usage: pnpm readme:shots [--scene <name>]... [--look hangar|paper] [--width <px>]
+//                          [--lang <code>] [--out <dir>]
+//   --scene  only these scenes (default: every scene)
+//   --look   every chosen scene in this look instead of its own
+//   --width  the window's width in px, 760 to 2560 (default 1296; the height stays). Below 760
+//            the sidebar opens over the notes and is folded at the start (src/looks.ts
+//            NAV_MIN_WIDTH), so no scene can start there.
+//   --lang   the app's language, one of the twelve (default en); the scenes that wait for an
+//            English text (overview, drive, sticky) need en, settings runs in every language
+//   --out    a folder under tests/.tmp for the images instead of docs/images, for a look at a
+//            change without touching the README's images; never inside tests/.tmp/readme-shots,
+//            which is removed at the end. The names get the look, width and language.
+//   --look, --width and --lang only together with --out.
 //
 // Starts its own Vite server on a free port, never touches a running Hangar Note, and keeps all
 // temporary files (browser profile, Vite cache) under tests/.tmp/readme-shots, which it removes at
@@ -21,9 +33,17 @@ import { optimizePng, pngSize } from "./png.mjs";
 const HERE = import.meta.dirname;
 const REPO = path.resolve(HERE, "../..");
 const WORK = path.join(REPO, "tests/.tmp/readme-shots");
-const OUT_DIR = path.join(REPO, "docs/images");
+const DOCS_IMAGES = path.join(REPO, "docs/images");
+const CHECK_ROOT = path.join(REPO, "tests/.tmp");
 
-const WIDTH = 1296;
+const README_WIDTH = 1296;
+/** The narrowest window with the sidebar beside the notes (src/looks.ts NAV_MIN_WIDTH). */
+const MIN_WIDTH = 760;
+const MAX_WIDTH = 2560;
+/** The app's languages (src/i18n.ts LANGUAGES). */
+const LANGUAGES = ["de", "en", "el", "es", "fr", "it", "ja", "pl", "pt", "ru", "tr", "zh"];
+/** The window's width; `--width` changes it for a check (main). */
+let WIDTH = README_WIDTH;
 const HEIGHT = 839;
 const KB = 1024;
 const SCHEMES = ["dark", "light"];
@@ -184,7 +204,8 @@ const SCENES = [
       { ready: count(".note-row", 7) },
       {
         run: click('.nav-foot-button[data-focus-id="settings"]'),
-        ready: `(${shows(".drive-status-text", "synced with Hangar Drive")} && ${shows("option", "Win+Alt+N")})`,
+        // Language neutral, so the scene runs with --lang as well.
+        ready: `(${shows(".drive-status-text .drive-status-when")} && ${shows("option", "+N")})`,
       },
       {
         // To the very end of the settings, their padding below the Hangar Drive section included.
@@ -335,8 +356,11 @@ async function dragOnto(page, { from, to }) {
   }
 }
 
-/** Loads one scene in one color scheme and returns the raw screenshot. */
-async function render(page, url, scene, scheme) {
+/**
+ * Loads one scene in one color scheme and returns the raw screenshot. `look`: the look instead of
+ * the scene's own, `lang`: the app's language, each `null` for the default.
+ */
+async function render(page, url, scene, scheme, { look, lang }) {
   await page.send("Emulation.setDeviceMetricsOverride", {
     width: WIDTH,
     height: HEIGHT,
@@ -360,7 +384,8 @@ async function render(page, url, scene, scheme) {
   }
   const storage = {
     "readmeShots.scene": JSON.stringify(scene.name),
-    "readmeShots.look": JSON.stringify(scene.look ?? "hangar"),
+    "readmeShots.look": JSON.stringify(look ?? scene.look ?? "hangar"),
+    "readmeShots.language": JSON.stringify(lang ?? "en"),
     ...scene.storage,
   };
   await page.evaluate(`(() => {
@@ -420,22 +445,59 @@ async function render(page, url, scene, scheme) {
   return page.screenshot(scene.closeUp ? await closeUp(page, scene.closeUp) : undefined);
 }
 
-/** Scene names from `--scene a --scene b` or `--scene a,b`; every scene without the option. */
-function chosenScenes(argv) {
+const USAGE =
+  "Usage: run.mjs [--scene <name>]... [--look hangar|paper] [--width <px>] [--lang <code>] [--out <dir>]";
+
+/**
+ * The options: scene names from `--scene a --scene b` or `--scene a,b` (every scene without
+ * one), `--look`, `--width` and `--out` (see the head of this file).
+ */
+function options(argv) {
   const names = [];
+  let look = null;
+  let width = README_WIDTH;
+  let out = null;
+  let lang = null;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === "--scene") names.push(...(argv[(i += 1)] ?? "").split(","));
-    else if (arg.startsWith("--scene=")) names.push(...arg.slice(8).split(","));
-    else throw new Error(`Unknown argument ${arg}. Usage: run.mjs [--scene <name>]...`);
+    const [flag, inline] = arg.includes("=") ? arg.split(/=(.*)/s) : [arg, undefined];
+    const value = () => inline ?? argv[(i += 1)] ?? "";
+    if (flag === "--scene") names.push(...value().split(","));
+    else if (flag === "--look") look = value();
+    else if (flag === "--width") width = Number(value());
+    else if (flag === "--out") out = path.resolve(REPO, value());
+    else if (flag === "--lang") lang = value();
+    else throw new Error(`Unknown argument ${arg}. ${USAGE}`);
   }
-  if (names.length === 0) return SCENES;
+  if (look !== null && look !== "hangar" && look !== "paper") {
+    throw new Error(`Unknown look ${look}. ${USAGE}`);
+  }
+  if (!Number.isInteger(width) || width < MIN_WIDTH || width > MAX_WIDTH) {
+    throw new Error(
+      `The width must be a whole number of px from ${MIN_WIDTH} to ${MAX_WIDTH}. ${USAGE}`,
+    );
+  }
+  if (lang !== null && !LANGUAGES.includes(lang)) {
+    throw new Error(`Unknown language ${lang}. Known: ${LANGUAGES.join(", ")}.`);
+  }
+  if (out !== null && !out.startsWith(CHECK_ROOT + path.sep)) {
+    throw new Error(`--out must be a folder under tests/.tmp. ${USAGE}`);
+  }
+  // The work folder is removed at the end, and the images with it.
+  if (out !== null && (out === WORK || out.startsWith(WORK + path.sep))) {
+    throw new Error(`--out must not be inside ${path.relative(REPO, WORK)}. ${USAGE}`);
+  }
+  // The README's images keep their own size, looks and language.
+  if (out === null && (look !== null || width !== README_WIDTH || lang !== null)) {
+    throw new Error(`--look, --width and --lang only together with --out. ${USAGE}`);
+  }
   const known = SCENES.map((scene) => scene.name);
   const unknown = names.filter((name) => !known.includes(name));
   if (unknown.length > 0) {
     throw new Error(`Unknown scene ${unknown.join(", ")}. Known: ${known.join(", ")}.`);
   }
-  return SCENES.filter((scene) => names.includes(scene.name));
+  const scenes = names.length === 0 ? SCENES : SCENES.filter((scene) => names.includes(scene.name));
+  return { scenes, look, width, lang, out };
 }
 
 function removeWork() {
@@ -447,7 +509,9 @@ function removeWork() {
 }
 
 async function main() {
-  const scenes = chosenScenes(process.argv.slice(2));
+  const { scenes, look, width, lang, out } = options(process.argv.slice(2));
+  WIDTH = width;
+  const OUT_DIR = out ?? DOCS_IMAGES;
   const { version } = JSON.parse(readFileSync(path.join(REPO, "package.json"), "utf8"));
   const browserPath = findBrowser();
   rmSync(WORK, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -462,19 +526,24 @@ async function main() {
     page = await launchBrowser(browserPath, path.join(WORK, "profile"));
     for (const scene of scenes) {
       for (const scheme of SCHEMES) {
-        const raw = await render(page, vite.url, scene, scheme).catch(async (error) => {
-          // What the page showed when the scene got stuck, kept next to the work folder.
-          const failed = path.join(REPO, `tests/.tmp/readme-shots-failed-${scene.name}.png`);
-          await page
-            .screenshot()
-            .then((shot) => writeFileSync(failed, shot))
-            .then(() => console.error(`The page as it stood: ${path.relative(REPO, failed)}`))
-            .catch(() => undefined);
-          throw error;
-        });
+        const raw = await render(page, vite.url, scene, scheme, { look, lang }).catch(
+          async (error) => {
+            // What the page showed when the scene got stuck, kept next to the work folder.
+            const failed = path.join(REPO, `tests/.tmp/readme-shots-failed-${scene.name}.png`);
+            await page
+              .screenshot()
+              .then((shot) => writeFileSync(failed, shot))
+              .then(() => console.error(`The page as it stood: ${path.relative(REPO, failed)}`))
+              .catch(() => undefined);
+            throw error;
+          },
+        );
         const optimized = optimizePng(raw);
         const { width, height } = pngSize(optimized);
-        const name = `${scene.file}-${scheme}.png`;
+        const name =
+          out === null
+            ? `${scene.file}-${scheme}.png`
+            : `${scene.file}-${look ?? scene.look ?? "hangar"}-${width}-${lang ?? "en"}-${scheme}.png`;
         if (width !== WIDTH || height !== HEIGHT) {
           throw new Error(`${name}: got ${width} x ${height}, expected ${WIDTH} x ${HEIGHT}.`);
         }

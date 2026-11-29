@@ -18,6 +18,7 @@ import type {
   Status,
 } from "../../src/api";
 import { isNoteColor, type NoteColor } from "../../src/colors";
+import { LANGUAGES } from "../../src/i18n";
 
 interface ReadmeShotsControl {
   /** Set by the driver right before the screenshot: the clock stands still. */
@@ -50,6 +51,8 @@ const SCENE = ((): string => {
   return typeof value === "string" ? value : "overview";
 })();
 const LOOK = stored("readmeShots.look") === "paper" ? "paper" : "hangar";
+/** The app's language for a check (run.mjs `--lang`); English for the README's images. */
+const LANGUAGE = LANGUAGES.find((code) => code === stored("readmeShots.language")) ?? "en";
 /** The scenes that show Hangar Drive at work; in the others there is no Hangar Drive. */
 const DRIVE = SCENE === "drive" || SCENE === "settings";
 /** The sticky note's frame (sticky.html) loads the app with `?window=<label>`. */
@@ -413,7 +416,7 @@ function folderInfo(path: string | null): FolderInfo {
 // ---- Settings and status -----------------------------------------------------------------------
 
 const settings: SettingsView = {
-  language: "en",
+  language: LANGUAGE,
   theme: "system",
   newNoteColor: "lemon",
   colorNames: {},
@@ -586,6 +589,14 @@ const handlers: Record<string, (args: Args) => unknown> = {
   create_note: (args) => newNote(folderPath(args)),
   new_sticky: () => newNote(null),
   note_flushed: () => null,
+  // Hangar is installed, Hangar Drive is not: the settings show both buttons ("Open" and "Learn
+  // more"). Starting or opening a page changes nothing here.
+  family_apps: () => [
+    { app: "hangar", installed: true },
+    { app: "hangar-drive", installed: false },
+  ],
+  open_family_app: () => null,
+  open_family_page: () => null,
   drive_sync_status: () => {
     // Without Hangar Drive, as an older backend answers: the frontend shows nothing of it.
     if (!DRIVE) throw new Error("unknown command");
