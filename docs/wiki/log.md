@@ -528,3 +528,31 @@ exit codes prove that nothing was written, and that the command may stay running
 README command line updated for `--source` and the optional `--folder`.
 The tilde joins the characters the capture heading escapes (`capture.rs` `heading_text`,
 `src/noteText.ts` `headingText`), so a source or folder name with `~` keeps it in the title.
+
+## [2026-11-29] ingest | a new note in one click
+New decision `pages/decisions/0012-one-click-note.md` (accepted): `hangar-note new`, the Start menu
+shortcut through Tauri's NSIS installer hooks, the process's AppUserModelID, the jump list, the
+key combination Win+Alt+N for the whole system and the tray's left click. Own measurement filed as
+`raw/2026-11-29-new-note-measurement.md` with `pages/sources/new-note-measurement.md`; Microsoft's
+OneNote shortcut page as `raw/2026-11-29-onenote-shortcuts.md` with
+`pages/sources/onenote-shortcuts.md`. Updated: `pages/syntheses/local-channel.md` (Command line),
+`pages/overview.md`, index.md.
+
+## [2026-11-29] ingest | Windows' own keyboard shortcuts
+Microsoft's page of Windows keyboard shortcuts filed as `raw/2026-11-29-windows-shortcuts.md`
+with `pages/sources/windows-shortcuts.md`: neither Win+Alt+N nor Win+Shift+Alt+N is one of
+Windows' own documented shortcuts. Updated: `pages/decisions/0012-one-click-note.md`
+(sources, Evidence), index.md.
+
+## [2026-11-29] ingest | review of ADR 0012
+Rework after the acceptance and security review: one gate for every `new`, an empty new note
+removed without the trash on close, delete and quit and taken up again after a crash, the cold
+title in Windows' UI language, a strict type for `set_new_note_shortcut`, the Start menu shortcut
+no longer recreated in update mode. Updated: `pages/decisions/0012-one-click-note.md` (decisions
+1, 2, 5, 7, 8, consequences), `pages/syntheses/local-channel.md` (Command line), index.md.
+
+## [2026-11-29] ingest | the New note shortcut on the first update
+Acceptance follow-up: the installer hook adds the Start menu shortcut once on the first update
+that brings it (registry value `NewNoteShortcutOffered`), so installations of 0.2.0 or older get
+it too, and still never brings back one the person deleted. Updated:
+`pages/decisions/0012-one-click-note.md` (decision 2, consequences).

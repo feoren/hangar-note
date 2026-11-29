@@ -2,7 +2,7 @@
 title: Overview
 type: overview
 tags: [overview]
-sources: ["[[llm-wiki-pattern]]", "[[version-number-wikipedia]]", "[[native-ui-measurement]]", "[[native-editor-measurement]]", "[[native-sticky-measurement]]", "[[native-sticky-finish-measurement]]", "[[webview2-memory-code-reading]]", "[[webview2-memory-measurement]]"]
+sources: ["[[llm-wiki-pattern]]", "[[version-number-wikipedia]]", "[[native-ui-measurement]]", "[[native-editor-measurement]]", "[[native-sticky-measurement]]", "[[native-sticky-finish-measurement]]", "[[webview2-memory-code-reading]]", "[[webview2-memory-measurement]]", "[[new-note-measurement]]", "[[onenote-shortcuts]]", "[[windows-shortcuts]]"]
 created: 2026-11-25
 updated: 2026-11-29
 ---
@@ -30,6 +30,11 @@ updated: 2026-11-29
 - [[0011-categories]] adds the person's own categories: `categories.json` beside `meta.json`, the
   same locked read, modify, write, nothing for Hangar to know; pills above the colors, filing by
   dragging a row or from the row's menu.
+- [[0012-one-click-note]] opens a new note in one click: `hangar-note new` behind a Start menu
+  shortcut to pin, a jump list with "New note" and "All notes", Win+Alt+N for the whole system and
+  a left click on the tray icon. In a debug build the sticky note shows 0.5 s after the command
+  with the app running and 0.7 s without, in front with the cursor in the editor
+  ([[new-note-measurement]]).
 
 ## Open questions
 - Whether the updater and the NSIS bundler treat `X.Y.Z+B` in Hangar Note's own build as in
@@ -44,6 +49,9 @@ updated: 2026-11-29
   ([[native-ui-measurement]]). Open: why, how a release build behaves, and whether windows can
   share one.
 - Frameless windows on Linux compositors, unmeasured.
+- Whether the pinned "New note" shortcut, its jump list and Win+Alt+N behave on the installed app
+  as built ([[0012-one-click-note]]): checked only by building the installer and by isolated debug
+  runs, not by a click on the desktop.
 - macOS keychain access to `hangar-notes` entries from a second app, unmeasured.
 - Whether a GUI-subsystem release build reads a piped stdin for `capture` on Windows, unmeasured
   (the debug build, a console program, was measured).

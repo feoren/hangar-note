@@ -36,7 +36,16 @@ hangar-note                                   the app
 hangar-note open [--folder P] [--shared] [--note ID]
 hangar-note quick [--folder P]
 hangar-note capture [--folder P] [--source S]  text on stdin, at most 1 MiB UTF-8
+hangar-note new                               a new, empty sticky note in General
 ```
+`new` ([[0012-one-click-note]]) takes no option; anything after it is a wrong command line
+(exit 2). It opens a new, empty sticky note in General in front with the cursor in it, the same
+note the tray's "New note" makes. Started without a running app, the process becomes the app,
+brings back the sticky notes that were on the desktop and shows no notes area; handed to a
+running app, the notes area stays as it is. The Start menu shortcut "New note" and the jump
+list task of that name start it. A `new` within 500 ms of the last one does nothing, and while
+a new note nobody wrote in is open, `new` brings that one to the front instead of making another. It exits 0 once
+handed over (the plugin forwards arguments only, there is no answer to wait for).
 `--folder` must be absolute and becomes "This project"; without it a capture lands in General.
 `--source` names where the text came from in the capture's heading (rule under "`capture`"
 below); a source that breaks the rule is a wrong command line (exit 2). `--shared` prints a notice and opens the
