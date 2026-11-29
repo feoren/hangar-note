@@ -253,5 +253,11 @@
   "categories.limit": "Es gibt schon 50 Kategorien. Lösch eine, um Platz zu schaffen.",
   "categories.readOnly": "Die Notizen sind gerade nur lesbar, darum kannst du Kategorien nicht ändern.",
   "categories.of": "Kategorien: {names}",
-  "notes.noFilterMatches": "Keine Notiz passt zum gewählten Filter."
+  "notes.noFilterMatches": "Keine Notiz passt zum gewählten Filter.",
+  "key.alt": "Alt",
+  "key.win": "Win",
+  "settings.newNoteShortcut": "Tastenkombination für eine neue Notiz",
+  "settings.newNoteShortcutHint": "Öffnet von überall eine neue Haftnotiz, auch wenn du gerade in einem anderen Programm bist.",
+  "settings.newNoteShortcutOff": "Aus",
+  "settings.newNoteShortcutTaken": "Ein anderes Programm nutzt diese Kombination schon. Wähl eine andere."
 }

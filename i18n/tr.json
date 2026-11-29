@@ -253,5 +253,11 @@
   "categories.limit": "Zaten 50 kategori var. Yer açmak için birini sil.",
   "categories.readOnly": "Notlar şu anda salt okunur, bu yüzden kategorileri değiştiremezsin.",
   "categories.of": "Kategoriler: {names}",
-  "notes.noFilterMatches": "Seçilen filtreye uyan not yok."
+  "notes.noFilterMatches": "Seçilen filtreye uyan not yok.",
+  "key.alt": "Alt",
+  "key.win": "Win",
+  "settings.newNoteShortcut": "Yeni not için tuş kombinasyonu",
+  "settings.newNoteShortcutHint": "Başka bir programdayken bile her yerden yeni bir yapışkan not açar.",
+  "settings.newNoteShortcutOff": "Kapalı",
+  "settings.newNoteShortcutTaken": "Bu kombinasyonu başka bir program kullanıyor. Başka birini seç."
 }

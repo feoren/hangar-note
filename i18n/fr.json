@@ -253,5 +253,11 @@
   "categories.limit": "Il y a déjà 50 catégories. Supprimes-en une pour faire de la place.",
   "categories.readOnly": "Les notes sont en lecture seule pour le moment, tu ne peux donc pas modifier les catégories.",
   "categories.of": "Catégories : {names}",
-  "notes.noFilterMatches": "Aucune note ne correspond au filtre choisi."
+  "notes.noFilterMatches": "Aucune note ne correspond au filtre choisi.",
+  "key.alt": "Alt",
+  "key.win": "Win",
+  "settings.newNoteShortcut": "Raccourci pour une nouvelle note",
+  "settings.newNoteShortcutHint": "Ouvre un nouveau pense-bête de n’importe où, même quand tu es dans un autre programme.",
+  "settings.newNoteShortcutOff": "Désactivé",
+  "settings.newNoteShortcutTaken": "Un autre programme utilise déjà ce raccourci. Choisis-en un autre."
 }

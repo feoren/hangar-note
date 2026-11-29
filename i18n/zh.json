@@ -253,5 +253,11 @@
   "categories.limit": "已有 50 个分类。请先删除一个。",
   "categories.readOnly": "笔记目前为只读，因此无法更改分类。",
   "categories.of": "分类：{names}",
-  "notes.noFilterMatches": "没有符合所选筛选条件的笔记。"
+  "notes.noFilterMatches": "没有符合所选筛选条件的笔记。",
+  "key.alt": "Alt",
+  "key.win": "Win",
+  "settings.newNoteShortcut": "新建便笺的快捷键",
+  "settings.newNoteShortcutHint": "在任何地方都能打开新的便笺，即使你正在使用其他程序。",
+  "settings.newNoteShortcutOff": "关闭",
+  "settings.newNoteShortcutTaken": "其他程序已在使用此快捷键。请选择其他快捷键。"
 }

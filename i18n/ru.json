@@ -253,5 +253,11 @@
   "categories.limit": "Категорий уже 50. Удали одну, чтобы освободить место.",
   "categories.readOnly": "Заметки сейчас доступны только для чтения, поэтому категории изменить нельзя.",
   "categories.of": "Категории: {names}",
-  "notes.noFilterMatches": "Ни одна заметка не подходит под выбранный фильтр."
+  "notes.noFilterMatches": "Ни одна заметка не подходит под выбранный фильтр.",
+  "key.alt": "Alt",
+  "key.win": "Win",
+  "settings.newNoteShortcut": "Сочетание клавиш для новой заметки",
+  "settings.newNoteShortcutHint": "Открывает новый стикер откуда угодно, даже когда ты работаешь в другой программе.",
+  "settings.newNoteShortcutOff": "Выключено",
+  "settings.newNoteShortcutTaken": "Это сочетание уже занято другой программой. Выбери другое."
 }

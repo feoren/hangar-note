@@ -2,6 +2,8 @@
 //! (ADR 0001, ADR 0002 in `docs/wiki/pages/decisions/`).
 
 pub mod commands;
+pub mod jumplist;
+pub mod shortcut;
 pub mod tray;
 pub mod windows;
 
@@ -178,6 +180,19 @@ impl Actions for AppActions {
     }
 }
 
+/// What a command handed over by a second start does: `new` opens a sticky note (ADR 0012),
+/// everything else goes to the notes area.
+fn act_on_forwarded(app: &AppHandle, command: CliCommand) {
+    if command == CliCommand::New {
+        if let Err(error) = windows::new_sticky(app) {
+            eprintln!("hangar-note: new note not opened: {error}");
+        }
+        return;
+    }
+    let (project, list) = requests::plan(command, None);
+    windows::deliver(app, &app.state::<Requests>(), project, list);
+}
+
 /// The running channel and where its endpoint file lies, to remove it on quit.
 struct ChannelState {
     channel: Channel,
@@ -243,10 +258,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
         // writer lock refuses the second one anyway).
         .plugin(tauri_plugin_single_instance::init(
             |app, args, _cwd| match cli::parse_forwarded(&args) {
-                Ok(command) => {
-                    let (project, list) = requests::plan(command, None);
-                    windows::deliver(app, &app.state::<Requests>(), project, list);
-                }
+                Ok(command) => act_on_forwarded(app, command),
                 Err(error) => {
                     eprintln!(
                         "hangar-note: ignoring the forwarded command line: {}",
@@ -261,6 +273,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(shortcut::plugin())
         .on_window_event(windows::on_window_event)
         .setup(move |app| {
             // This process is the single instance: whatever comes, it keeps the captured text.
@@ -299,13 +312,19 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             }
 
             app.manage(gate);
-            app.manage(SettingsStore::open(&data_dir));
+            let settings = SettingsStore::open(&data_dir);
+            let new_note_shortcut = settings.get().new_note_shortcut;
+            app.manage(settings);
+            app.manage(shortcut::ShortcutStatus::default());
+            shortcut::apply(app.handle(), new_note_shortcut);
+            app.manage(jumplist::JumpList::default());
             app.manage(BoundsSaver::start(service.clone()));
             app.manage(service.clone());
             app.manage(Replies::default());
             app.manage(QuitMemory::default());
             app.manage(Requests::default());
             app.manage(tray::CurrentLabels::default());
+            app.manage(windows::NewNoteGate::default());
             app.manage(windows::HubLife::default());
             match windows::start_hub_timer(app.handle()) {
                 Ok(timer) => {
@@ -341,9 +360,12 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             if let Err(error) = tray::create(app.handle()) {
                 eprintln!("hangar-note: no notification area icon: {error}");
             }
-            let with_command = command != CliCommand::Start;
-            windows::restore(app.handle(), &service, with_command)?;
-            if with_command {
+            windows::restore(app.handle(), &service, requests::hub_at_start(&command))?;
+            if command == CliCommand::New {
+                if let Err(error) = windows::new_sticky(app.handle()) {
+                    eprintln!("hangar-note: new note not opened: {error}");
+                }
+            } else if command != CliCommand::Start {
                 let (project, list) = match (&command, capture_text.clone()) {
                     // This process became the app for its own capture: the note goes to disk
                     // here too. Should that fail (still read only, a full disk), the notes area
@@ -420,6 +442,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::delete_category,
             commands::restore_category,
             commands::set_note_category,
+            commands::set_new_note_shortcut,
         ])
         .build(tauri::generate_context!())?;
 

@@ -6,6 +6,8 @@ use std::process::ExitCode;
 use hangar_note_core::cli::{self, CaptureStep, CliCommand};
 
 fn main() -> ExitCode {
+    // Before any window: the taskbar ties windows, pinned button and jump list by this ID.
+    hangar_note_lib::jumplist::set_process_app_id();
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let command = match cli::parse(&args) {
         Ok(command) => command,

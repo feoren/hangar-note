@@ -67,6 +67,7 @@ const api = vi.hoisted(() => ({
   restoreNote: vi.fn(),
   setSettings: vi.fn(),
   setAutostart: vi.fn(),
+  setNewNoteShortcut: vi.fn(),
   setSidebarOpen: vi.fn(),
   setSidebarWidth: vi.fn(),
   setListWidth: vi.fn(),
@@ -130,6 +131,7 @@ vi.mock("./api", async (importOriginal) => ({
   windowReady: vi.fn(() => Promise.resolve(null)),
   setSettings: api.setSettings,
   setAutostart: api.setAutostart,
+  setNewNoteShortcut: api.setNewNoteShortcut,
   setHubOnTop: api.setHubOnTop,
   setSidebarOpen: api.setSidebarOpen,
   setSidebarWidth: api.setSidebarWidth,
@@ -204,6 +206,7 @@ const baseApp: AppSettings = {
   t,
   applySaved: () => undefined,
   applyAutostart: () => undefined,
+  applyShortcut: () => undefined,
 };
 
 let app: AppSettings = baseApp;
@@ -1913,6 +1916,62 @@ describe("notes area: small fixes", () => {
     await click(input);
     expect(container.textContent).toContain(t("error.autostart"));
     expect(container.textContent).not.toContain(t("settings.failed"));
+  });
+
+  /** ADR 0012: the key combination is a choice of three; one another program holds is a hint. */
+  it("offers the key combination for a new note and says calmly when it is taken", async () => {
+    stored = { newNoteShortcut: "win-alt-n", newNoteShortcutState: "active" };
+    const applyShortcut = vi.fn();
+    api.setNewNoteShortcut.mockResolvedValue({
+      newNoteShortcut: "win-shift-alt-n",
+      newNoteShortcutState: "taken",
+    });
+    await render("hangarNarrow", { applyShortcut });
+    await click(navItem(t("notes.settings")));
+    const field = Array.from(container.querySelectorAll<HTMLLabelElement>("label")).find((label) =>
+      label.textContent.includes(t("settings.newNoteShortcut")),
+    );
+    const select = field?.querySelector("select");
+    if (!field || !select) throw new Error("key combination missing");
+    expect(select.value).toBe("win-alt-n");
+    expect(Array.from(select.options, (option) => option.value)).toEqual([
+      "win-alt-n",
+      "win-shift-alt-n",
+      "off",
+    ]);
+    expect(select.options[2]?.textContent).toBe(t("settings.newNoteShortcutOff"));
+    expect(field.textContent).toContain(t("settings.newNoteShortcutHint"));
+    // Named by its title alone; the hint is its description, not part of the name.
+    const name = document.getElementById(select.getAttribute("aria-labelledby") ?? "");
+    expect(name?.textContent).toBe(t("settings.newNoteShortcut"));
+    const hint = document.getElementById(select.getAttribute("aria-describedby") ?? "");
+    expect(hint?.textContent).toBe(t("settings.newNoteShortcutHint"));
+    await act(async () => {
+      select.value = "win-shift-alt-n";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await settle();
+    expect(api.setNewNoteShortcut).toHaveBeenCalledWith("win-shift-alt-n");
+    expect(applyShortcut).toHaveBeenCalledWith({
+      newNoteShortcut: "win-shift-alt-n",
+      newNoteShortcutState: "taken",
+    });
+    expect(container.querySelector(".error-text")).toBeNull();
+  });
+
+  it("shows the hint for a taken combination in place of the usual one", async () => {
+    stored = { newNoteShortcut: "win-alt-n", newNoteShortcutState: "taken" };
+    await render();
+    await click(navItem(t("notes.settings")));
+    expect(container.textContent).toContain(t("settings.newNoteShortcutTaken"));
+    expect(container.textContent).not.toContain(t("settings.newNoteShortcutHint"));
+  });
+
+  it("leaves the key combination out with a backend that has none", async () => {
+    await render();
+    await click(navItem(t("notes.settings")));
+    expect(container.textContent).not.toContain(t("settings.newNoteShortcut"));
   });
 });
 

@@ -253,5 +253,11 @@
   "categories.limit": "カテゴリーはすでに 50 個あります。1 つ削除してください。",
   "categories.readOnly": "メモは現在読み取り専用のため、カテゴリーは変更できません。",
   "categories.of": "カテゴリー: {names}",
-  "notes.noFilterMatches": "選択したフィルターに一致するメモはありません。"
+  "notes.noFilterMatches": "選択したフィルターに一致するメモはありません。",
+  "key.alt": "Alt",
+  "key.win": "Win",
+  "settings.newNoteShortcut": "新しいメモのキーの組み合わせ",
+  "settings.newNoteShortcutHint": "ほかのアプリを使っているときでも、どこからでも新しい付箋を開けます。",
+  "settings.newNoteShortcutOff": "オフ",
+  "settings.newNoteShortcutTaken": "このキーの組み合わせはほかのアプリが使用しています。別の組み合わせを選んでください。"
 }

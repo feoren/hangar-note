@@ -39,11 +39,13 @@ use hangar_note_core::notes::{
 use hangar_note_core::replies::{
     self, Asked, DeleteStep, NoteReply, QuitMemory, QuitStep, Replies,
 };
-use hangar_note_core::requests::{HubRequest, Requests};
+use hangar_note_core::requests::{HubAtStart, HubRequest, Requests};
 use hangar_note_core::service::{NoteKey, NotesService, OpenedNote, ServiceError};
 use hangar_note_core::settings::{SettingsError, SettingsStore, Theme};
 use hangar_note_core::ui::hub_life::{GoneStep, HubPhase, SavedStep, ShowStep};
 pub use hangar_note_core::ui::hub_life::{HubLife, HubTimer, HUB_CLOSE_AFTER};
+pub use hangar_note_core::ui::new_note::NewNoteGate;
+use hangar_note_core::ui::new_note::{new_note_step, NewNoteStep};
 pub use hangar_note_core::ui::presence::Presences;
 use hangar_note_core::ui::presence::{sighting_of, Sighting};
 
@@ -872,6 +874,48 @@ pub fn create_sticky<R: Runtime>(
     Ok(note)
 }
 
+/// A new, empty sticky note in General, in front with the cursor in it (ADR 0012): "New note" of
+/// the tray, a left click on the tray icon, `hangar-note new` (the Start menu shortcut and the
+/// jump list) and the global key combination. Title from the first line, saving and an empty note
+/// going on close are the sticky note's own (`NoteWindow.tsx`). Should the note not come (read
+/// only, a full disk), the notes area opens instead: a click that shows nothing at all leaves the
+/// person guessing, the notes area says why.
+///
+/// Every way in passes the same gate (review finding L1): at most one note per
+/// [`NEW_NOTE_GAP`](hangar_note_core::ui::new_note::NEW_NOTE_GAP), and while a new note nobody
+/// wrote in is open, that one comes to the front instead of another.
+pub fn new_sticky<R: Runtime>(app: &AppHandle<R>) -> Result<(), AppError> {
+    let service = app.state::<Arc<NotesService>>();
+    let passed = app
+        .try_state::<NewNoteGate>()
+        .is_none_or(|gate| gate.pass(Instant::now()));
+    match new_note_step(passed, service.blank_on_desktop()) {
+        NewNoteStep::Ignore => return Ok(()),
+        NewNoteStep::Show(key) => {
+            if let Some(window) = app.get_webview_window(&sticky_label(&key)) {
+                show_and_focus(&window);
+                return Ok(());
+            }
+        }
+        NewNoteStep::Create => {}
+    }
+    let base = untitled_label(app);
+    let made = create_sticky(
+        app,
+        &app.state::<Arc<NotesService>>(),
+        &app.state::<SettingsStore>(),
+        None,
+        &base,
+    )
+    .map(|_| ());
+    if made.is_err() {
+        if let Err(error) = open_hub(app) {
+            eprintln!("hangar-note: All notes not opened: {error}");
+        }
+    }
+    made
+}
+
 /// Takes a note off the desktop: its window goes, the notes area edits it again.
 pub fn close_sticky<R: Runtime>(
     app: &AppHandle<R>,
@@ -1001,6 +1045,9 @@ pub fn quit<R: Runtime>(app: &AppHandle<R>) {
         match replies::quit_step(results, memory.refused_at(), chosen_at) {
             QuitStep::Quit => {
                 app.state::<BoundsSaver>().flush(None);
+                // Everything typed is on disk now: a new note left empty goes, as closing it
+                // empty would (ADR 0012), so it does not come back for good on the next start.
+                app.state::<Arc<NotesService>>().remove_empty_new_notes();
                 app.exit(0);
             }
             QuitStep::Stay(unsaved) => {
@@ -1085,12 +1132,12 @@ pub fn deliver<R: Runtime>(
     }
 }
 
-/// On startup: every note that was on the desktop comes back; the notes area opens when none did
-/// or when `show_hub` (a start with a command).
+/// On startup: every note that was on the desktop comes back; the notes area opens as `hub` says
+/// (`requests::hub_at_start`).
 pub fn restore<R: Runtime>(
     app: &AppHandle<R>,
     service: &NotesService,
-    show_hub: bool,
+    hub: HubAtStart,
 ) -> Result<(), AppError> {
     let mut opened = 0usize;
     for (scope, id, look) in service.meta().open_notes() {
@@ -1104,12 +1151,19 @@ pub fn restore<R: Runtime>(
             let _ = service.set_open(&key, false);
             continue;
         };
+        // An empty new note from before a crash stays one: closed empty, it goes (ADR 0012).
+        service.readopt_blank(&key);
         match build_sticky(app, &look, &sticky_label(&key), &title) {
             Ok(()) => opened += 1,
             Err(error) => eprintln!("hangar-note: sticky note not reopened: {error}"),
         }
     }
-    if opened == 0 || show_hub {
+    let show_hub = match hub {
+        HubAtStart::Always => true,
+        HubAtStart::WithoutStickies => opened == 0,
+        HubAtStart::Never => false,
+    };
+    if show_hub {
         open_hub(app)?;
     }
     Ok(())

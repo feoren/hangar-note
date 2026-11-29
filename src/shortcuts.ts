@@ -26,7 +26,13 @@
 //
 // The app menu only names the editor's own keys (Ctrl+Z, Ctrl+Y, Ctrl+A; CodeMirror binds them),
 // it binds nothing itself.
+//
+// One combination works anywhere in the system: a new sticky note (ADR 0012), Win+Alt+N by
+// default, Win+Shift+Alt+N or off in the settings. The backend registers it (`hotkey.rs` of the core
+// holds the choices and why none is Ctrl+Alt: that is AltGr, which types "ń" with N on the Polish
+// layout); here are only the choices and their names.
 
+import type { NewNoteShortcut } from "./api";
 import type { Translate } from "./i18n";
 
 export type Platform = "windows" | "mac" | "linux";
@@ -285,4 +291,27 @@ export function shortcutLabel(
   const { shift, key } = KEYS[action];
   if (platform === "mac") return `${shift ? "⇧" : ""}⌘${key}`;
   return [t("key.ctrl"), ...(shift ? [t("key.shift")] : []), key].join("+");
+}
+
+/** The choices for a new note anywhere in the system, in the order the settings offer them. */
+export const NEW_NOTE_SHORTCUTS: readonly NewNoteShortcut[] = [
+  "win-alt-n",
+  "win-shift-alt-n",
+  "off",
+];
+
+/**
+ * "Win+Alt+N", "⌥⌘N" on macOS (the Windows key is Cmd there) or "Super+Alt+N" on Linux; `null`
+ * for off.
+ */
+export function newNoteShortcutLabel(
+  choice: NewNoteShortcut,
+  platform: Platform,
+  t: Translate,
+): string | null {
+  if (choice === "off") return null;
+  const shift = choice === "win-shift-alt-n";
+  if (platform === "mac") return `⌥${shift ? "⇧" : ""}⌘N`;
+  const win = platform === "windows" ? t("key.win") : "Super";
+  return [win, ...(shift ? [t("key.shift")] : []), t("key.alt"), "N"].join("+");
 }

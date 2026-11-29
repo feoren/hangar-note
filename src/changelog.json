@@ -4,6 +4,20 @@
     "date": null,
     "items": [
       {
+        "de": "Neue Notiz mit einem Klick: Hefte „Neue Notiz“ aus dem Startmenü an die Taskleiste, klick aufs Symbol im Infobereich oder drück Win+Alt+N.",
+        "en": "A new note in one click: pin “New note” from the Start menu to the taskbar, click the notification area icon or press Win+Alt+N.",
+        "el": "Νέα σημείωση με ένα κλικ: καρφίτσωσε το «New note» από το μενού Έναρξη, κάνε κλικ στο εικονίδιο ειδοποιήσεων ή πάτα Win+Alt+N.",
+        "es": "Una nota nueva con un clic: ancla «New note» del menú Inicio a la barra de tareas, haz clic en el icono de notificaciones o pulsa Win+Alt+N.",
+        "fr": "Une nouvelle note en un clic : épingle « New note » du menu Démarrer à la barre des tâches, clique sur l’icône de notification ou fais Win+Alt+N.",
+        "it": "Una nuova nota con un clic: aggiungi «New note» dal menu Start alla barra delle applicazioni, fai clic sull’icona di notifica o premi Win+Alt+N.",
+        "ja": "クリック一つで新しいメモ: スタートメニューの「New note」をタスクバーにピン留めするか、通知領域のアイコンをクリックするか、Win+Alt+N を押します。",
+        "pl": "Nowa notatka jednym kliknięciem: przypnij „New note” z menu Start do paska zadań, kliknij ikonę w obszarze powiadomień lub naciśnij Win+Alt+N.",
+        "pt": "Uma nota nova com um clique: fixe “New note” do menu Iniciar na barra de tarefas, clique no ícone de notificação ou pressione Win+Alt+N.",
+        "ru": "Новая заметка одним щелчком: закрепи «New note» из меню «Пуск» на панели задач, щёлкни значок в области уведомлений или нажми Win+Alt+N.",
+        "tr": "Tek tıkla yeni not: Başlat menüsündeki “New note” öğesini görev çubuğuna sabitle, bildirim alanındaki simgeye tıkla ya da Win+Alt+N'ye bas.",
+        "zh": "一键新建笔记：把开始菜单中的“New note”固定到任务栏，点击通知区域的图标，或按 Win+Alt+N。"
+      },
+      {
         "de": "Eigene Kategorien in deinen Farben: Leg sie in der Seitenleiste an, zieh Notizen hinein und filtere mit einem Klick. Eine Notiz kann in mehreren sein.",
         "en": "Categories of your own, in your colors: create them in the sidebar, drag notes onto them and filter with one click. A note can be in several.",
         "el": "Δικές σου κατηγορίες στα χρώματά σου: φτιάξ’ τες στην πλαϊνή στήλη, σύρε σημειώσεις μέσα και φίλτραρε με ένα κλικ. Μια σημείωση χωρά σε πολλές.",

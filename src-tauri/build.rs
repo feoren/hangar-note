@@ -49,6 +49,7 @@ const COMMANDS: &[&str] = &[
     "delete_category",
     "restore_category",
     "set_note_category",
+    "set_new_note_shortcut",
 ];
 
 fn main() {

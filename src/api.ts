@@ -119,6 +119,17 @@ export type HubRequest =
 
 export type ThemeSetting = "system" | "light" | "dark";
 
+/** The key combination for a new note anywhere in the system (ADR 0012). */
+export type NewNoteShortcut = "off" | "win-alt-n" | "win-shift-alt-n";
+/** Whether that combination is registered; `taken` while another program holds it. */
+export type ShortcutState = "off" | "active" | "taken";
+
+/** The stored combination and its state, as `set_new_note_shortcut` answers. */
+export interface ShortcutView {
+  newNoteShortcut: NewNoteShortcut;
+  newNoteShortcutState: ShortcutState;
+}
+
 export interface Settings {
   /** `null` follows the system language. */
   language: Language | null;
@@ -152,6 +163,9 @@ export interface SettingsView extends Settings {
   listWidth?: number | null;
   /** The project the "Project" level showed last, `null` or left out without one. */
   lastProject?: string | null;
+  /** The key combination for a new note; left out by an older backend, which has none. */
+  newNoteShortcut?: NewNoteShortcut;
+  newNoteShortcutState?: ShortcutState;
 }
 
 export interface TrayLabels {
@@ -422,6 +436,9 @@ export const setListWidth = (width: number | null) =>
 export const setLastProject = (folder: string | null) =>
   invoke<string | null>("set_last_project", { folder });
 export const setAutostart = (enabled: boolean) => invoke<boolean>("set_autostart", { enabled });
+/** Stores and registers the key combination for a new note; answers whether it is registered. */
+export const setNewNoteShortcut = (choice: NewNoteShortcut) =>
+  invoke<ShortcutView>("set_new_note_shortcut", { choice });
 export const setTrayLabels = (labels: TrayLabels) => invoke<null>("set_tray_labels", { labels });
 export const listCategories = () => invoke<Category[]>("list_categories");
 /** A new category at the end; without `color` in the next free one. */

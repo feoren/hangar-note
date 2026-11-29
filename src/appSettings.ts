@@ -10,6 +10,7 @@ import {
   setTrayLabels,
   type Settings,
   type SettingsView,
+  type ShortcutView,
   type ThemeSetting,
   type TrayLabels,
 } from "./api";
@@ -86,6 +87,8 @@ export interface AppSettings {
   /** The settings as the backend saved them, after a change in this window. */
   applySaved: (saved: Settings) => void;
   applyAutostart: (enabled: boolean) => void;
+  /** The key combination for a new note as the backend stored and registered it. */
+  applyShortcut: (view: ShortcutView) => void;
 }
 
 export function useAppSettings(): AppSettings {
@@ -172,5 +175,9 @@ export function useAppSettings(): AppSettings {
     setSettingsState((current) => (current ? { ...current, autostart: enabled } : current));
   }, []);
 
-  return { settings, ready, theme, look, language, t, applySaved, applyAutostart };
+  const applyShortcut = useCallback((view: ShortcutView) => {
+    setSettingsState((current) => (current ? { ...current, ...view } : current));
+  }, []);
+
+  return { settings, ready, theme, look, language, t, applySaved, applyAutostart, applyShortcut };
 }

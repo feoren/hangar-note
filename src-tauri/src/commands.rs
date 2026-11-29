@@ -11,11 +11,13 @@ use tauri::{AppHandle, Emitter as _, Manager as _, State, WebviewWindow};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_clipboard_manager::ClipboardExt as _;
 
+use crate::shortcut::{self, ShortcutStatus};
 use crate::tray::{self, TrayLabels};
 use crate::windows::{self, checked_key, notify_hub, AppError, BoundsSaver, HUB_LABEL};
 use hangar_note_core::access::{Access, AccessGate, RootKind};
 use hangar_note_core::categories::{Category, DeletedCategory};
 use hangar_note_core::export::{self, ExportError};
+use hangar_note_core::hotkey::{NewNoteShortcut, ShortcutState};
 use hangar_note_core::meta::NoteColor;
 use hangar_note_core::notes::{FolderInfo, NoteFolder};
 use hangar_note_core::replies::{NoteReply, Replies};
@@ -25,13 +27,23 @@ use hangar_note_core::settings::{Settings, SettingsStore};
 
 type Service<'a> = State<'a, Arc<NotesService>>;
 
-/// The settings plus "Start with the system", which is the OS state, not a stored value.
+/// The settings plus "Start with the system", which is the OS state, not a stored value, and
+/// whether the key combination for a new note is registered (ADR 0012).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsView {
     #[serde(flatten)]
     pub settings: Settings,
     pub autostart: bool,
+    pub new_note_shortcut_state: ShortcutState,
+}
+
+/// The stored key combination for a new note and whether it is registered.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShortcutView {
+    pub new_note_shortcut: NewNoteShortcut,
+    pub new_note_shortcut_state: ShortcutState,
 }
 
 /// What every window needs to know about the notes folder.
@@ -473,12 +485,33 @@ pub async fn open_hub(app: AppHandle) -> Result<(), AppError> {
 pub async fn get_settings(
     app: AppHandle,
     settings: State<'_, SettingsStore>,
+    status: State<'_, ShortcutStatus>,
 ) -> Result<SettingsView, AppError> {
     // A platform without autostart support reads as "off" rather than failing the settings.
     let autostart = app.autolaunch().is_enabled().unwrap_or(false);
     Ok(SettingsView {
         settings: settings.get(),
         autostart,
+        new_note_shortcut_state: status.state(),
+    })
+}
+
+/// The key combination for a new note (ADR 0012): stored, then registered in place of the old
+/// one. A combination another program holds is stored all the same and answered as `taken`.
+#[tauri::command]
+pub async fn set_new_note_shortcut(
+    app: AppHandle,
+    window: WebviewWindow,
+    settings: State<'_, SettingsStore>,
+    choice: NewNoteShortcut,
+) -> Result<ShortcutView, AppError> {
+    hub_only(&window)?;
+    let saved = settings.set_new_note_shortcut(choice)?;
+    let state = shortcut::apply(&app, saved.new_note_shortcut);
+    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    Ok(ShortcutView {
+        new_note_shortcut: saved.new_note_shortcut,
+        new_note_shortcut_state: state,
     })
 }
 

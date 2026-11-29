@@ -253,5 +253,11 @@
   "categories.limit": "Υπάρχουν ήδη 50 κατηγορίες. Διάγραψε μία για να κάνεις χώρο.",
   "categories.readOnly": "Οι σημειώσεις είναι τώρα μόνο για ανάγνωση, γι’ αυτό δεν μπορείς να αλλάξεις κατηγορίες.",
   "categories.of": "Κατηγορίες: {names}",
-  "notes.noFilterMatches": "Καμία σημείωση δεν ταιριάζει με το φίλτρο."
+  "notes.noFilterMatches": "Καμία σημείωση δεν ταιριάζει με το φίλτρο.",
+  "key.alt": "Alt",
+  "key.win": "Win",
+  "settings.newNoteShortcut": "Συνδυασμός πλήκτρων για νέα σημείωση",
+  "settings.newNoteShortcutHint": "Ανοίγει ένα νέο αυτοκόλλητο σημείωμα από παντού, ακόμη κι όταν δουλεύεις σε άλλο πρόγραμμα.",
+  "settings.newNoteShortcutOff": "Ανενεργό",
+  "settings.newNoteShortcutTaken": "Ένα άλλο πρόγραμμα χρησιμοποιεί ήδη αυτόν τον συνδυασμό. Διάλεξε άλλον."
 }

@@ -253,5 +253,11 @@
   "categories.limit": "Ci sono già 50 categorie. Eliminane una per fare spazio.",
   "categories.readOnly": "Le note sono di sola lettura in questo momento, quindi non puoi modificare le categorie.",
   "categories.of": "Categorie: {names}",
-  "notes.noFilterMatches": "Nessuna nota corrisponde al filtro scelto."
+  "notes.noFilterMatches": "Nessuna nota corrisponde al filtro scelto.",
+  "key.alt": "Alt",
+  "key.win": "Win",
+  "settings.newNoteShortcut": "Combinazione di tasti per una nuova nota",
+  "settings.newNoteShortcutHint": "Apre un nuovo post-it da qualsiasi punto, anche mentre sei in un altro programma.",
+  "settings.newNoteShortcutOff": "Disattivata",
+  "settings.newNoteShortcutTaken": "Un altro programma usa già questa combinazione. Scegline un’altra."
 }

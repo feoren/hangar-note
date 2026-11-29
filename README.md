@@ -228,6 +228,8 @@ editor needs for typing.
 
 - `Ctrl+Shift+N` in the notes area: quick note, titled by its first line
 - `Ctrl+N` in a sticky note: a new sticky note
+- `Win+Alt+N` anywhere in Windows: a new sticky note, ready to type in (change it or switch it off
+  in the settings; `Win+Shift+Alt+N` is the other choice)
 - `F2`: rename the open note, or a color in the sidebar
 - `Delete` on a note in the list: move it to the trash
 - `Shift+F10` or the menu key: open the menu of a note or a color
@@ -251,6 +253,7 @@ hangar-note open [--folder <path>] [--note <id>]    open a project's notes or on
 hangar-note quick [--folder <path>]                 start a quick note
 hangar-note capture [--folder <path>] [--source <name>]
                                                     save the text from stdin as a new note
+hangar-note new                                     a new, empty sticky note
 ```
 
 - `--folder` takes an absolute path.
@@ -258,6 +261,9 @@ hangar-note capture [--folder <path>] [--source <name>]
   (in Private without `--folder`) with the time and the folder name, and shows it. `--source`
   names where the text came from instead of the folder: 1 to 200 characters on one line.
 - `open` also accepts `--shared`; until shared notes exist, the private notes open.
+- `new` is what the Start menu shortcut "New note (Hangar Note)" runs. Pin it to the taskbar for a
+  new note in one click; a right click on the pinned Hangar Note offers "New note" and "All
+  notes". A click on the tray icon opens a new note too.
 
 `capture` exits with `0` only after the app confirmed that it saved the text. Other exit codes:
 `1` failed, `2` wrong command line or input, `3` the notes are read only, `4` Hangar Note runs but

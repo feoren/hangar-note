@@ -46,6 +46,14 @@ tauri-plugin-dialog = "2.8"
 # (MIT/Apache-2.0, plugins-workspace; adds arboard, on Windows clipboard-win). Only the Rust side
 # is used, so the frontend gets no clipboard permission.
 tauri-plugin-clipboard-manager = "2.5"
+# The key combination for a new note anywhere in the system (ADR 0012). Official Tauri plugin
+# (MIT/Apache-2.0, plugins-workspace), the version for tauri 2.12; adds tauri-apps' global-hotkey
+# (MIT/Apache-2.0) with keyboard-types and crossbeam-channel, on Windows windows-sys 0.59
+# (bindings only), on Linux x11rb and xkeysym. On Windows it is `RegisterHotKey` on a message
+# window of the main thread with `MOD_NOREPEAT`. The alternative, that call through `windows`
+# ourselves, is the per-platform code (X11 grabs, Carbon on macOS) the plugin already maintains.
+# Only the Rust side is used, so the frontend gets no global shortcut permission.
+tauri-plugin-global-shortcut = "2.4"
 
 [target.'cfg(windows)'.dependencies]
 # A hidden or minimized window sets its WebView2's memory target to low
@@ -56,6 +64,22 @@ tauri-plugin-clipboard-manager = "2.5"
 # these crates already maintain.
 webview2-com = "0.39"
 windows-core = "0.62"
+# The taskbar jump list ("New note", "All notes") and the process's AppUserModelID, which ties the
+# windows to the pinned button and its list (`jumplist.rs`, ADR 0012): `ICustomDestinationList`,
+# `IShellLinkW` and `IPropertyStore`. The same crate and version webview2-com and tao already
+# build (MIT OR Apache-2.0, windows-rs), so nothing new is downloaded; the features below add only
+# the bindings of the shell's object collections and property store. `Win32_Globalization` gives
+# `GetUserDefaultUILanguage`, the title of a new note while the settings follow the system.
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Globalization",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+  "Win32_UI_Shell_PropertiesSystem",
+] }
 
 [dev-dependencies]
 # The same crate with its test helpers (`test_support::TempDir`) for this crate's unit tests.

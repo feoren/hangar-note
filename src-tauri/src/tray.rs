@@ -1,22 +1,25 @@
 //! The icon in the notification area (ADR 0001): "All notes" (the notes area), "New note" (a
-//! sticky note in General), "Show all notes" (every sticky note to the front), "Quit"; a left
-//! click opens the notes area. "Quit" lets every editor save first (`windows::quit`).
+//! sticky note in General), "Show all notes" (every sticky note to the front), "Quit". A left
+//! click opens a new sticky note (ADR 0012), the one thing the icon is clicked for most; the gate
+//! of `windows::new_sticky` lets the second half of a double click open nothing more. "Quit" lets
+//! every editor save first (`windows::quit`).
 //!
 //! The texts come from the windows, which own all translations (`set_tray_labels`). Until the
 //! first window has loaded, the menu shows the English defaults. Where the platform has no
 //! working tray (some Linux desktops), building it fails, closing "All notes" closes it, and
 //! closing the last window quits.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use serde::Deserialize;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager as _, Runtime};
 
+use crate::jumplist::JumpList;
 use crate::windows;
 use hangar_note_core::fsio::lock;
-use hangar_note_core::service::NotesService;
+use hangar_note_core::i18n::{Key, Language, Translator};
 use hangar_note_core::settings::SettingsStore;
 
 pub const TRAY_ID: &str = "main";
@@ -85,11 +88,38 @@ impl TrayLabels {
 #[derive(Debug, Default)]
 pub struct CurrentLabels(Mutex<TrayLabels>);
 
-/// The provisional title of a new note in the language the windows chose ("Note" until then).
+/// The provisional title of a new note in the language the windows chose. Before any window set
+/// its texts (`hangar-note new` as the app starts) the language of `settings.json`; while that
+/// follows the system, the system's UI language; else "Note".
 pub fn untitled_label<R: Runtime>(app: &AppHandle<R>) -> String {
-    app.try_state::<CurrentLabels>()
-        .map(|labels| lock(&labels.0).untitled.clone())
-        .unwrap_or_else(|| TrayLabels::default().untitled)
+    let labels = current_labels(app);
+    if labels != TrayLabels::default() {
+        return labels.untitled;
+    }
+    let chosen = app
+        .try_state::<SettingsStore>()
+        .and_then(|settings| settings.get().language);
+    let language = match chosen {
+        Some(code) => Language::from_code(&code),
+        None => system_language(),
+    };
+    language
+        .map(|language| Translator::new(language).t(Key::NotesUntitled).to_owned())
+        .unwrap_or(labels.untitled)
+}
+
+/// The UI language of the system, as far as the app speaks it.
+fn system_language() -> Option<Language> {
+    #[cfg(windows)]
+    {
+        // SAFETY: takes no arguments and only returns the user's UI language identifier.
+        let langid = unsafe { ::windows::Win32::Globalization::GetUserDefaultUILanguage() };
+        Language::from_windows_langid(langid)
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
 }
 
 /// The texts the menu shows now.
@@ -143,17 +173,7 @@ fn menu<R: Runtime>(app: &AppHandle<R>, labels: &TrayLabels) -> tauri::Result<Me
 fn on_menu<R: Runtime>(app: &AppHandle<R>, item: &str) {
     let result = match item {
         HUB_ITEM => windows::open_hub(app),
-        NEW_ITEM => {
-            let base = untitled_label(app);
-            windows::create_sticky(
-                app,
-                &app.state::<Arc<NotesService>>(),
-                &app.state::<SettingsStore>(),
-                None,
-                &base,
-            )
-            .map(|_| ())
-        }
+        NEW_ITEM => windows::new_sticky(app),
         SHOW_ALL_ITEM => {
             windows::show_all_stickies(app);
             Ok(())
@@ -184,8 +204,9 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
                 ..
             } = event
             {
-                if let Err(error) = windows::open_hub(tray.app_handle()) {
-                    eprintln!("hangar-note: All notes not opened: {error}");
+                // A double click is two clicks; `new_sticky`'s gate makes them one note.
+                if let Err(error) = windows::new_sticky(tray.app_handle()) {
+                    eprintln!("hangar-note: new note not opened: {error}");
                 }
             }
         });
@@ -202,6 +223,10 @@ pub fn set_labels<R: Runtime>(app: &AppHandle<R>, labels: &TrayLabels) -> tauri:
     // Kept without a tray as well: untitled sticky windows take their name from it.
     if let Some(current) = app.try_state::<CurrentLabels>() {
         *lock(&current.0) = labels.clone();
+    }
+    // The jump list speaks the same language as the menu.
+    if let Some(list) = app.try_state::<JumpList>() {
+        list.update(&labels);
     }
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return Ok(());

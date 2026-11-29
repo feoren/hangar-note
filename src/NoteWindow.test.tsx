@@ -385,11 +385,30 @@ describe("note window", () => {
     expect(api.deleteNote).not.toHaveBeenCalled();
   });
 
-  it("goes to the trash when a new note is closed empty", async () => {
+  // The backend decides where it goes: without the trash while nothing was ever written into it
+  // (ADR 0012), else into the trash.
+  it("deletes a new note closed empty instead of keeping it", async () => {
     api.getSticky.mockResolvedValue({ ...note, title: "Notiz 2", autoTitled: true, text: "" });
     await render();
     await request("close");
     expect(api.deleteNote).toHaveBeenCalledWith(GENERAL, ID);
+    expect(api.closeNote).not.toHaveBeenCalled();
+  });
+
+  /** ADR 0012, R1: after a restart the backend takes an empty new note up again as provisional. */
+  it("deletes an empty new note reopened after a restart when it is closed with only spaces", async () => {
+    api.getSticky.mockResolvedValue({
+      ...note,
+      title: "Notiz 1",
+      autoTitled: true,
+      onDesktop: true,
+      text: "",
+    });
+    await render();
+    await type("   ");
+    await request("close");
+    expect(api.deleteNote).toHaveBeenCalledWith(GENERAL, ID);
+    expect(api.renameNote).not.toHaveBeenCalled();
     expect(api.closeNote).not.toHaveBeenCalled();
   });
 

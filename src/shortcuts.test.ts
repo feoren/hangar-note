@@ -14,6 +14,8 @@ import {
   matchNoteShortcut,
   matchRowShortcut,
   matchSidebarShortcut,
+  NEW_NOTE_SHORTCUTS,
+  newNoteShortcutLabel,
   platformOf,
   radioTarget,
   shortcutLabel,
@@ -392,5 +394,32 @@ describe("look switch keys", () => {
     const key = (k: string) => press({ key: k });
     expect(radioTarget(key("ArrowLeft"), 0, 3, true)).toBe(1);
     expect(radioTarget(key("ArrowRight"), 0, 3, true)).toBe(2);
+  });
+});
+
+describe("the key combination for a new note anywhere (ADR 0012)", () => {
+  const de = createTranslator("de");
+  const en = createTranslator("en");
+
+  it("is offered as Win+Alt+N first, Win+Shift+Alt+N and off", () => {
+    expect(NEW_NOTE_SHORTCUTS).toEqual(["win-alt-n", "win-shift-alt-n", "off"]);
+  });
+
+  it("names its keys per platform, the Windows key as Cmd on macOS", () => {
+    expect(newNoteShortcutLabel("win-alt-n", "windows", en)).toBe("Win+Alt+N");
+    expect(newNoteShortcutLabel("win-shift-alt-n", "windows", de)).toBe("Win+Umschalt+Alt+N");
+    expect(newNoteShortcutLabel("win-alt-n", "linux", en)).toBe("Super+Alt+N");
+    expect(newNoteShortcutLabel("win-alt-n", "mac", en)).toBe("⌥⌘N");
+    expect(newNoteShortcutLabel("win-shift-alt-n", "mac", en)).toBe("⌥⇧⌘N");
+    for (const platform of ["windows", "mac", "linux"] as const) {
+      expect(newNoteShortcutLabel("off", platform, en)).toBeNull();
+    }
+  });
+
+  /** Ctrl+Alt is AltGr on Windows: no choice may be named with Ctrl, so none can swallow "ń". */
+  it("never names Ctrl, which with Alt would be AltGr", () => {
+    for (const choice of NEW_NOTE_SHORTCUTS) {
+      expect(newNoteShortcutLabel(choice, "windows", en) ?? "").not.toContain("Ctrl");
+    }
   });
 });

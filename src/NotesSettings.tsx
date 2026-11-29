@@ -1,12 +1,20 @@
 // The settings of the notes area: language, theme, the look (ADR 0004), the color of new notes,
-// the person's own names of the eight colors (ADR 0002, "Color categories") and "Start with the
-// system". A change is saved at once and takes effect at once in every window. At the end, where
+// the person's own names of the eight colors (ADR 0002, "Color categories"), the key combination
+// for a new note anywhere in the system (ADR 0012) and "Start with the system". A change is saved
+// at once and takes effect at once in every window. At the end, where
 // syncing through Hangar Drive stands: shown only, since it is confirmed and turned off in Hangar
 // Drive.
 
 import { useEffect, useId, useState } from "react";
 
-import { setAutostart, setSettings, type Settings, type ThemeSetting } from "./api";
+import {
+  setAutostart,
+  setNewNoteShortcut,
+  setSettings,
+  type NewNoteShortcut,
+  type Settings,
+  type ThemeSetting,
+} from "./api";
 import { settingsWith, type AppSettings } from "./appSettings";
 import { errorMessage } from "./errors";
 import {
@@ -23,6 +31,9 @@ import { relativeTime } from "./format";
 import { LANGUAGE_NAMES, LANGUAGES, useT, type Language, type MessageKey } from "./i18n";
 import { AlertIcon, BackIcon, CheckIcon, CloudCheckIcon, InfoIcon } from "./icons";
 import { LOOK_HINTS, LOOK_NAMES, LOOKS, type Look } from "./looks";
+import { currentPlatform, NEW_NOTE_SHORTCUTS, newNoteShortcutLabel } from "./shortcuts";
+
+const PLATFORM = currentPlatform();
 
 const THEMES: readonly { value: ThemeSetting; label: MessageKey }[] = [
   { value: "system", label: "settings.themeSystem" },
@@ -41,7 +52,9 @@ export function NotesSettings({ app, onBack }: { app: AppSettings; onBack: () =>
   /** The sentence of the last failed change, `null` while everything worked. */
   const [failed, setFailed] = useState<MessageKey | null>(null);
   const hintId = useId();
-  const { settings, applySaved, applyAutostart } = app;
+  const shortcutHintId = useId();
+  const shortcutLabelId = useId();
+  const { settings, applySaved, applyAutostart, applyShortcut } = app;
   if (!settings) return null;
 
   const save = (change: Partial<Settings>) => {
@@ -200,6 +213,42 @@ export function NotesSettings({ app, onBack }: { app: AppSettings; onBack: () =>
             ))}
           </div>
         </fieldset>
+
+        {settings.newNoteShortcut !== undefined && (
+          <label className="field">
+            <span id={shortcutLabelId}>{t("settings.newNoteShortcut")}</span>
+            {/* Named by the title alone: the hint inside the label is its description. */}
+            <select
+              value={settings.newNoteShortcut}
+              aria-labelledby={shortcutLabelId}
+              aria-describedby={shortcutHintId}
+              onChange={(event) => {
+                const choice = NEW_NOTE_SHORTCUTS.find((value) => value === event.target.value);
+                if (choice === undefined) return;
+                setNewNoteShortcut(choice)
+                  .then((view) => {
+                    applyShortcut(view);
+                    setFailed(null);
+                  })
+                  .catch((e: unknown) => {
+                    setFailed(settingsError(e));
+                  });
+              }}
+            >
+              {NEW_NOTE_SHORTCUTS.map((choice: NewNoteShortcut) => (
+                <option key={choice} value={choice}>
+                  {newNoteShortcutLabel(choice, PLATFORM, t) ?? t("settings.newNoteShortcutOff")}
+                </option>
+              ))}
+            </select>
+            {/* Taken by another program: said calmly in place of the hint, never as an error. */}
+            <span className="field-hint" id={shortcutHintId} role="status">
+              {settings.newNoteShortcutState === "taken"
+                ? t("settings.newNoteShortcutTaken")
+                : t("settings.newNoteShortcutHint")}
+            </span>
+          </label>
+        )}
 
         <label className="check-field">
           <input

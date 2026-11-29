@@ -253,5 +253,11 @@
   "categories.limit": "There are 50 categories already. Delete one to make room.",
   "categories.readOnly": "The notes are read only right now, so categories cannot be changed.",
   "categories.of": "Categories: {names}",
-  "notes.noFilterMatches": "No note matches the chosen filter."
+  "notes.noFilterMatches": "No note matches the chosen filter.",
+  "key.alt": "Alt",
+  "key.win": "Win",
+  "settings.newNoteShortcut": "Key combination for a new note",
+  "settings.newNoteShortcutHint": "Opens a new sticky note from anywhere, even while you work in another program.",
+  "settings.newNoteShortcutOff": "Off",
+  "settings.newNoteShortcutTaken": "Another program already uses this combination. Choose another one."
 }

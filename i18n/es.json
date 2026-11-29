@@ -253,5 +253,11 @@
   "categories.limit": "Ya hay 50 categorías. Elimina una para hacer sitio.",
   "categories.readOnly": "Las notas son de solo lectura ahora, así que no puedes cambiar las categorías.",
   "categories.of": "Categorías: {names}",
-  "notes.noFilterMatches": "Ninguna nota coincide con el filtro elegido."
+  "notes.noFilterMatches": "Ninguna nota coincide con el filtro elegido.",
+  "key.alt": "Alt",
+  "key.win": "Win",
+  "settings.newNoteShortcut": "Combinación de teclas para una nota nueva",
+  "settings.newNoteShortcutHint": "Abre una nota adhesiva nueva desde cualquier lugar, aunque estés en otro programa.",
+  "settings.newNoteShortcutOff": "Desactivada",
+  "settings.newNoteShortcutTaken": "Otro programa ya usa esta combinación. Elige otra."
 }

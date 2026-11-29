@@ -253,5 +253,11 @@
   "categories.limit": "Jest już 50 kategorii. Usuń jedną, aby zrobić miejsce.",
   "categories.readOnly": "Notatki są teraz tylko do odczytu, więc nie możesz zmieniać kategorii.",
   "categories.of": "Kategorie: {names}",
-  "notes.noFilterMatches": "Żadna notatka nie pasuje do wybranego filtra."
+  "notes.noFilterMatches": "Żadna notatka nie pasuje do wybranego filtra.",
+  "key.alt": "Alt",
+  "key.win": "Win",
+  "settings.newNoteShortcut": "Skrót klawiszowy nowej notatki",
+  "settings.newNoteShortcutHint": "Otwiera nową karteczkę z dowolnego miejsca, także gdy pracujesz w innym programie.",
+  "settings.newNoteShortcutOff": "Wyłączony",
+  "settings.newNoteShortcutTaken": "Inny program używa już tego skrótu. Wybierz inny."
 }
