@@ -1,0 +1,128 @@
+# The check suite from CONTRIBUTING.md on Windows, macOS and Linux.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# The check suite only reads, so a pull request from a fork gets no write access and no job
+# needs a secret.
+permissions:
+  contents: read
+
+# A newer push to the same ref makes an older run that is still going pointless: it is
+# cancelled, so its runners do not hold up the run that counts.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    strategy:
+      # A failure on one platform must not hide the result of the others.
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    # A hung test or install must not hold a runner for the default six hours.
+    timeout-minutes: 60
+    # No debug info and no incremental state: CI never debugs, and both make the build folders
+    # several times larger, too large to keep between runs (the cache below).
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      # Third-party actions are pinned to a full commit, because a tag can be moved.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No later step pushes; the token must not stay in .git/config for the build scripts
+          # and test programs that run after it.
+          persist-credentials: false
+
+      # Without a `version` input the action installs the pnpm that `packageManager` in
+      # package.json names, so that field stays the only source.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      # package.json names no Node version (no `engines`); 24 is an LTS line that satisfies
+      # every `engines` range in pnpm-lock.yaml and is the version the Hangar apps build with.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # The repository pins no toolchain (no rust-toolchain.toml), so CI checks with the
+      # current stable, as a fresh local setup would.
+      - id: toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+
+      # The crates and both build folders from the last run with the same lock files, so a run
+      # does not compile the whole dependency tree on three platforms. The official action
+      # (MIT). `cachekey` is a hash of the installed rustc version: a new stable starts from an
+      # empty build folder instead of one the new compiler would rebuild anyway.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            crates/hangar-note-core/target/
+            src-tauri/target/
+          key: cargo-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-${{ steps.toolchain.outputs.cachekey }}-
+
+      # Per the Tauri 2 prerequisites for Debian and Ubuntu: WebKitGTK 4.1 and its companion
+      # libraries (https://v2.tauri.app/start/prerequisites/).
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - run: pnpm install --frozen-lockfile
+
+      # bash, not the Windows default pwsh: pwsh only reports the exit code of the last line, so
+      # a failing format check, lint or test would pass the step as long as the build succeeds.
+      - name: Frontend
+        shell: bash
+        run: |
+          pnpm format:check
+          pnpm lint
+          pnpm test
+          pnpm build
+
+      # --locked: the build uses exactly Cargo.lock and fails if it would have to change it.
+      # --no-fail-fast: a failing test binary must not hide the binaries after it. On Linux and
+      # macOS this runs the POSIX local time test in src/capture.rs.
+      - name: Core crate
+        shell: bash
+        run: |
+          cargo fmt --manifest-path crates/hangar-note-core/Cargo.toml --check
+          cargo clippy --manifest-path crates/hangar-note-core/Cargo.toml --all-targets --locked -- -D warnings
+          cargo test --manifest-path crates/hangar-note-core/Cargo.toml --locked --no-fail-fast
+
+      # After the frontend build, because tauri::generate_context! expects the dist/ folder.
+      - name: App
+        shell: bash
+        run: |
+          cargo fmt --manifest-path src-tauri/Cargo.toml --check
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+          cargo test --manifest-path src-tauri/Cargo.toml --locked --no-fail-fast
+
+      # The Python tools are Windows tools (the release script, the memory and new note probes)
+      # and their tests expect Windows paths, links and system programs; five of them fail on
+      # Linux by design. So they run on Windows only.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: runner.os == 'Windows'
+        with:
+          python-version: "3.14"
+
+      - name: Python tools
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python -m unittest discover tools

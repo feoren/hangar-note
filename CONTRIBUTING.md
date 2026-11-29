@@ -31,6 +31,10 @@ cargo test --manifest-path src-tauri/Cargo.toml
 pnpm format:check && pnpm lint && pnpm test && pnpm build
 ```
 
+GitHub Actions runs the same suite on Windows, macOS and Linux for every push to `main` and every
+pull request (`.github/workflows/ci.yml`); the Python tool tests (`python -m unittest discover tools`)
+run on Windows only, because the tools are Windows tools.
+
 `pnpm tauri build` builds an installer.
 
 ## Releases (maintainers)
