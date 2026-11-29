@@ -596,3 +596,6 @@ Own reading of the updater plugin, semver and the CLI's signer and NSIS template
 
 ## [2026-11-29] ingest | Pinned notes, the note of today and templates
 New decision [[0015-pin-today-templates]] (pins and the record of today's note in `marks.json`, own templates in `templates.json`, the note of today found by record then exact title and opened as a draft in the notes area, `todayTemplate`, eight hub commands). Review findings M1, N1, N2 and the quit rule for an empty note of today folded in. [[local-channel]]: "Command line" gains `today` (additive). Checked in the README harness (hangar and paper, 1296 and 760 px, light and dark, German).
+
+## [2026-11-29] ingest | ADR 0016: open tasks and links between notes
+Filed [[0016-open-tasks-and-links]]: the page of open tasks (core `tasks.rs`, `set_task_done` against the version read), links `[[Title]]` with their resolving rule, one click to follow, completion, "Create note", sticky notes through `follow_link` with a rate limit, and links rewritten only on a rename by the person in the notes area. Hangar's preview and editor read: no `[[` rule. Review findings folded in. Checked in the README harness (check scenes `tasks` and `links`). Pages changed: decisions/0016-open-tasks-and-links.md (new), index.md.
