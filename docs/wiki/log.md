@@ -493,3 +493,8 @@ On the owner's request to tighten the instruction files, the lint workflow in `C
 wiki now reports its findings, fixes them and names the fixes in the report, in line with the
 project's rule to work autonomously. Changes to a decision's status or to `raw/` stay out of a
 lint fix. Pages changed: `CLAUDE.md` (schema).
+
+## [2026-11-29] query | search hits carry categories
+Answering Hangar's question on the next phase 2 step: the channel's `search` hits carry
+`categories` since ADR 0011 (unreleased after 0.2.0); [[local-channel]] now names the field and
+that clients ignore unknown fields. Pages changed: `pages/syntheses/local-channel.md`.

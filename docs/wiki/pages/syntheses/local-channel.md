@@ -4,7 +4,7 @@ type: synthesis
 tags: [contract, ipc, cli, security]
 sources: []
 created: 2026-11-26
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # Local channel and command line
@@ -160,7 +160,7 @@ and body `{"version":1,"error":"read-only"}` give
 | `quick` | `folder?` | `{ ok: true }` |
 | `capture` | `folder`, `text` | `{ ok: true, id }` once the note is on disk; `read-only` (409) while read only, and no file is written |
 | `create` | `folder?`, `title`, `text?` | `{ id }` |
-| `search` | `query` | `{ hits: [{ folderKey, path, id, title, excerpt, updatedAt, color, onDesktop }] }` |
+| `search` | `query` | `{ hits: [{ folderKey, path, id, title, excerpt, updatedAt, color, onDesktop, categories }] }`; `categories` (ids, [[0011-categories]]) added after 0.2.0, so a client ignores fields it does not know |
 | `excerpts` | `folder?`, `limit?` | `{ notes: [{ id, title, excerpt, updatedAt }] }`, newest first, at most 200 |
 | `flush` | none | `{ saved }`: every editor was asked to save, `true` once all answered saved |
 | `team/...` | | none in phase 1; takes `teamToken` only |
