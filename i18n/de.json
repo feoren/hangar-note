@@ -340,5 +340,20 @@
   "tasks.noText": "(ohne Text)",
   "tasks.readOnly": "Die Notizen sind gerade schreibgeschützt, darum lassen sich Aufgaben hier nicht abhaken.",
   "tasks.count": "{count} offen",
-  "keys.followLink": "Verknüpfte Notiz öffnen"
+  "keys.followLink": "Verknüpfte Notiz öffnen",
+  "notes.clipboardSource": "Zwischenablage",
+  "settings.quickSearchShortcut": "Tastenkombination für die Schnellsuche",
+  "settings.quickSearchShortcutHint": "Öffnet über jedem Programm ein kleines Suchfeld: tippen, Eingabe drücken, und die Notiz ist offen.",
+  "settings.clipboardNoteShortcut": "Tastenkombination für eine Notiz aus der Zwischenablage",
+  "settings.clipboardNoteShortcutHint": "Macht den kopierten Text sofort zu einer neuen Notiz, mit Programm und Uhrzeit. Die Notiz zeigt sich kurz und wartet dann in der Liste.",
+  "keys.quickSearch": "Notizen suchen, aus jedem Programm",
+  "keys.clipboardNote": "Notiz aus der Zwischenablage, aus jedem Programm",
+  "key.escape": "Esc",
+  "search.label": "Notizen suchen",
+  "search.recent": "Zuletzt geändert",
+  "search.results": "Gefundene Notizen",
+  "search.none": "Keine Notiz gefunden.",
+  "search.empty": "Noch keine Notizen.",
+  "search.failed": "Die Suche hat nicht geklappt. Versuch es noch einmal.",
+  "search.hint": "{enter} öffnet · {escape} schließt"
 }

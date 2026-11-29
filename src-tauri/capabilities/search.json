@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "search",
+  "description": "The quick search over every program (label search, ADR 0017): its look (language, theme and look of the settings, nothing else), searching the notes of every scope or listing the ones changed last (title, scope, excerpt, color, on the desktop; never a path), opening the one note a row names, which closes the search, closing itself, and showing itself once loaded. No event, window, clipboard or any other permission.",
+  "windows": ["search"],
+  "permissions": [
+    "allow-search-settings",
+    "allow-quick-search",
+    "allow-open-search-hit",
+    "allow-close-search",
+    "allow-window-ready"
+  ]
+}

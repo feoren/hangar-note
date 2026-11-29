@@ -340,5 +340,20 @@
   "tasks.noText": "(no text)",
   "tasks.readOnly": "The notes are read only right now, so tasks cannot be ticked off here.",
   "tasks.count": "{count} open",
-  "keys.followLink": "Open a linked note"
+  "keys.followLink": "Open a linked note",
+  "notes.clipboardSource": "Clipboard",
+  "settings.quickSearchShortcut": "Key combination for the quick search",
+  "settings.quickSearchShortcutHint": "Opens a small search field over any program: type, press Enter, and the note is open.",
+  "settings.clipboardNoteShortcut": "Key combination for a note from the clipboard",
+  "settings.clipboardNoteShortcutHint": "Turns the copied text into a new note at once, with the program and the time. It shows for a moment, then waits in the list.",
+  "keys.quickSearch": "Search notes, from any program",
+  "keys.clipboardNote": "Note from the clipboard, from any program",
+  "key.escape": "Esc",
+  "search.label": "Search notes",
+  "search.recent": "Changed last",
+  "search.results": "Notes found",
+  "search.none": "No note found.",
+  "search.empty": "No notes yet.",
+  "search.failed": "The search did not work. Try again.",
+  "search.hint": "{enter} opens · {escape} closes"
 }

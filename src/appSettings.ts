@@ -10,6 +10,8 @@ import {
   setTrayLabels,
   type Settings,
   type SettingsView,
+  type ClipboardNoteShortcutView,
+  type QuickSearchShortcutView,
   type ShortcutView,
   type ThemeSetting,
   type TrayLabels,
@@ -92,8 +94,8 @@ export interface AppSettings {
   /** The settings as the backend saved them, after a change in this window. */
   applySaved: (saved: Settings) => void;
   applyAutostart: (enabled: boolean) => void;
-  /** The key combination for a new note as the backend stored and registered it. */
-  applyShortcut: (view: ShortcutView) => void;
+  /** A key combination for the whole system as the backend stored and registered it. */
+  applyShortcut: (view: ShortcutView | QuickSearchShortcutView | ClipboardNoteShortcutView) => void;
   /** The automatic update check as the backend stored it. */
   applyUpdateChecks: (enabled: boolean) => void;
 }
@@ -182,9 +184,12 @@ export function useAppSettings(): AppSettings {
     setSettingsState((current) => (current ? { ...current, autostart: enabled } : current));
   }, []);
 
-  const applyShortcut = useCallback((view: ShortcutView) => {
-    setSettingsState((current) => (current ? { ...current, ...view } : current));
-  }, []);
+  const applyShortcut = useCallback(
+    (view: ShortcutView | QuickSearchShortcutView | ClipboardNoteShortcutView) => {
+      setSettingsState((current) => (current ? { ...current, ...view } : current));
+    },
+    [],
+  );
 
   const applyUpdateChecks = useCallback((enabled: boolean) => {
     setSettingsState((current) => (current ? { ...current, updateChecks: enabled } : current));

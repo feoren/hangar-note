@@ -1,6 +1,6 @@
 // The app commands are registered here explicitly. Tauri then generates one permission per
 // command (allow-<command>), and each window may only call what its capability grants
-// (capabilities/hub.json, capabilities/note.json).
+// (capabilities/hub.json, capabilities/note.json, capabilities/search.json).
 const COMMANDS: &[&str] = &[
     "get_status",
     "take_hub_requests",
@@ -63,6 +63,12 @@ const COMMANDS: &[&str] = &[
     "create_linked_note",
     "follow_link",
     "set_new_note_shortcut",
+    "set_quick_search_shortcut",
+    "set_clipboard_note_shortcut",
+    "search_settings",
+    "quick_search",
+    "open_search_hit",
+    "close_search",
     "family_apps",
     "open_family_app",
     "open_family_page",

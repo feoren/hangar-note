@@ -133,6 +133,7 @@ import {
   appendCapture,
   checklistProgress,
   noteExcerpt,
+  plainExcerpt,
   toggleTaskAtLine,
   type ChecklistProgress,
 } from "./noteText";
@@ -1216,7 +1217,7 @@ export function useNotesArea(app: AppSettings) {
               onDesktop: hit.onDesktop,
               categories: hit.categories ?? [],
               pinned: hit.pinned ?? false,
-              excerpt: hit.excerpt,
+              excerpt: plainExcerpt(hit.excerpt, hit.title),
               progress: null,
               preview: null,
             })),
@@ -3538,6 +3539,11 @@ export function useNotesArea(app: AppSettings) {
     newNoteShortcut: settings?.newNoteShortcut,
     /** Whether the system took that combination ("taken": another program holds it). */
     newNoteShortcutState: settings?.newNoteShortcutState,
+    /** The quick search's and the clipboard note's combinations (ADR 0017), as above. */
+    quickSearchShortcut: settings?.quickSearchShortcut,
+    quickSearchShortcutState: settings?.quickSearchShortcutState,
+    clipboardNoteShortcut: settings?.clipboardNoteShortcut,
+    clipboardNoteShortcutState: settings?.clipboardNoteShortcutState,
     // Actions
     openNote,
     newNote,

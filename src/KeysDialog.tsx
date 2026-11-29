@@ -6,10 +6,13 @@
 import { useEffect, useRef } from "react";
 
 import { CloseIcon } from "./icons";
+import type { ShortcutState } from "./api";
 import {
+  clipboardNoteShortcutLabel,
   followLinkLabels,
   levelShortcutLabel,
   newNoteShortcutLabel,
+  quickSearchShortcutLabel,
   shortcutLabel,
   sidebarShortcutLabel,
 } from "./shortcuts";
@@ -25,23 +28,51 @@ export interface KeyEntry {
   state?: string | undefined;
 }
 
+/**
+ * A combination for the whole system as the settings have it: none where the backend has none,
+ * "Off" while off, and why it does not work while another program holds it.
+ */
+function anywhereEntry(
+  keys: string | null | undefined,
+  state: ShortcutState | undefined,
+  label: string,
+  taken: string,
+): KeyEntry[] {
+  if (keys === undefined) return [];
+  return [{ keys, label, state: keys !== null && state === "taken" ? taken : undefined }];
+}
+
 /** The keys and what they do, in the order they matter to someone new. */
 export function keyList(m: NotesModel): KeyEntry[] {
   const { t } = m;
-  // The new note anywhere (ADR 0012) as the settings have it, left out where the backend has none.
-  const anywhere: KeyEntry[] =
-    m.newNoteShortcut === undefined
-      ? []
-      : [
-          {
-            keys: newNoteShortcutLabel(m.newNoteShortcut, PLATFORM, t),
-            label: t("keys.newAnywhere"),
-            state:
-              m.newNoteShortcut !== "off" && m.newNoteShortcutState === "taken"
-                ? t("keys.newAnywhereTaken")
-                : undefined,
-          },
-        ];
+  const taken = t("keys.newAnywhereTaken");
+  // The new note, the quick search and the note from the clipboard anywhere (ADR 0012, ADR 0017).
+  const anywhere: KeyEntry[] = [
+    ...anywhereEntry(
+      m.newNoteShortcut === undefined
+        ? undefined
+        : newNoteShortcutLabel(m.newNoteShortcut, PLATFORM, t),
+      m.newNoteShortcutState,
+      t("keys.newAnywhere"),
+      taken,
+    ),
+    ...anywhereEntry(
+      m.quickSearchShortcut === undefined
+        ? undefined
+        : quickSearchShortcutLabel(m.quickSearchShortcut, PLATFORM, t),
+      m.quickSearchShortcutState,
+      t("keys.quickSearch"),
+      taken,
+    ),
+    ...anywhereEntry(
+      m.clipboardNoteShortcut === undefined
+        ? undefined
+        : clipboardNoteShortcutLabel(m.clipboardNoteShortcut, PLATFORM, t),
+      m.clipboardNoteShortcutState,
+      t("keys.clipboardNote"),
+      taken,
+    ),
+  ];
   const fixed = (keys: string, label: string): KeyEntry => ({ keys, label });
   const follow = followLinkLabels(PLATFORM, t);
   return [

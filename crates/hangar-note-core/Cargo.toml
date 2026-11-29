@@ -59,6 +59,15 @@ zeroize = "1"
 # gives `CoInitializeEx`, which Microsoft asks for before `ShellExecuteW`. Bindings only.
 # `Win32_System_Environment` gives `CreateEnvironmentBlock`, the person's own environment for a
 # started sister app (`family::sister_environment`, ADR 0013); bindings only.
+# For a note from the clipboard (ADR 0017): `GetForegroundWindow`, `OpenProcess` and
+# `QueryFullProcessImageNameW` with the version API of `Win32_Storage_FileSystem` name the program
+# in front (`foreground.rs`), `ShowWindow` shows the new note without the focus, and
+# `Win32_System_Diagnostics_Debug` gives `MessageBeep`, the quiet sound for a clipboard without
+# text (`desktop::quiet_signal`). `Win32_System_DataExchange` and `Win32_System_Memory` read the
+# privacy marks a password manager puts on the clipboard (`clip_note::clipboard_privacy`):
+# `GetClipboardSequenceNumber`, `RegisterClipboardFormatW`, `IsClipboardFormatAvailable`,
+# `OpenClipboard`, `GetClipboardData`,
+# `GlobalLock`. The three new features are bindings only.
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Networking_WinSock",
@@ -66,7 +75,10 @@ windows-sys = { version = "0.61", features = [
   "Win32_Security_Authorization",
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
+  "Win32_System_DataExchange",
+  "Win32_System_Diagnostics_Debug",
   "Win32_System_Environment",
+  "Win32_System_Memory",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
   "Win32_System_WindowsProgramming",

@@ -10,11 +10,49 @@ import {
   isTaskLine,
   EXCERPT_ITEM_SEPARATOR,
   noteExcerpt,
+  plainExcerpt,
   taskMarkOffset,
   toggleLinePrefix,
   toggleTaskAtLine,
   toggleWrap,
 } from "./noteText";
+
+describe("plainExcerpt (ADR 0017)", () => {
+  it("reads a search hit's excerpt without Markdown and without the repeated title", () => {
+    expect(
+      plainExcerpt(
+        "# Deploy steps 1. `pnpm build` on a clean checkout 2. Upload the bundle to staging 3. Smoke test the check…",
+        "Deploy steps",
+      ),
+    ).toBe(
+      "1. pnpm build on a clean checkout 2. Upload the bundle to staging 3. Smoke test the check…",
+    );
+    expect(
+      plainExcerpt(
+        "# Release checklist Version **2.4.0** of atlas-web, planned for Friday morning. ## Before the release - [x] Fre…",
+        "Release checklist",
+      ),
+    ).toBe("Version 2.4.0 of atlas-web, planned for Friday morning. Before the release Fre…");
+  });
+
+  it("drops marks anywhere in the line and keeps words, links and ellipses", () => {
+    expect(plainExcerpt("…the end ### Next - [ ] buy milk * [X] call 1. [ ] one", "Plan")).toBe(
+      "…the end Next buy milk call one",
+    );
+    // A number stays: in one line a list number and a date read alike ("am 3. Dezember").
+    expect(plainExcerpt("Termin am 3. Dezember 1) vorher", "x")).toBe(
+      "Termin am 3. Dezember 1) vorher",
+    );
+    expect(plainExcerpt("see [[Deploy steps]] and ~~old~~ _new_ archived_at > quoted", "x")).toBe(
+      "see Deploy steps and old new archived_at quoted",
+    );
+    // A title only drops as a whole word at the very start, never inside or after an ellipsis.
+    expect(plainExcerpt("Planning ahead", "Plan")).toBe("Planning ahead");
+    expect(plainExcerpt("…Plan b", "Plan")).toBe("…Plan b");
+    expect(plainExcerpt("# Plan", "plan")).toBe("");
+    expect(plainExcerpt("", "Plan")).toBe("");
+  });
+});
 
 describe("checklists", () => {
   const text = "# Plan\n- [x] one\n- [ ] two\n  * [X] nested\n1. [ ] numbered\n- [] no\n";

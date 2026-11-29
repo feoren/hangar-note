@@ -1,6 +1,7 @@
 //! Hangar Note: Hangar's notes area as an app of its own, with sticky notes on the desktop
 //! (ADR 0001, ADR 0002 in `docs/wiki/pages/decisions/`).
 
+pub mod clip_note;
 pub mod commands;
 pub mod jumplist;
 pub mod shortcut;
@@ -15,6 +16,7 @@ use std::sync::Arc;
 use hangar_note_core::access::{self, Access, AccessGate, RootKind};
 use hangar_note_core::channel::{self, Actions, Channel};
 use hangar_note_core::cli::{self, CliCommand};
+use hangar_note_core::hotkey::GlobalAction;
 use hangar_note_core::notes::{NoteFolder, NotesError, NotesStore};
 use hangar_note_core::replies::{QuitMemory, Replies};
 use hangar_note_core::requests::{self, Requests};
@@ -319,10 +321,25 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
 
             app.manage(gate);
             let settings = SettingsStore::open(&data_dir);
-            let new_note_shortcut = settings.get().new_note_shortcut;
+            let stored = settings.get();
             app.manage(settings);
             app.manage(shortcut::ShortcutStatus::default());
-            shortcut::apply(app.handle(), new_note_shortcut);
+            // The quick search and the note from the clipboard (ADR 0017) before their keys can
+            // fire.
+            app.manage(windows::SearchLife::default());
+            app.manage(windows::Peeks::default());
+            app.manage(hangar_note_core::clip_note::ClipGate::default());
+            shortcut::apply(app.handle(), GlobalAction::NewNote, stored.new_note_shortcut);
+            shortcut::apply(
+                app.handle(),
+                GlobalAction::QuickSearch,
+                stored.quick_search_shortcut,
+            );
+            shortcut::apply(
+                app.handle(),
+                GlobalAction::ClipboardNote,
+                stored.clipboard_note_shortcut,
+            );
             app.manage(jumplist::JumpList::default());
             app.manage(BoundsSaver::start(service.clone()));
             app.manage(service.clone());
@@ -467,6 +484,12 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::create_linked_note,
             commands::follow_link,
             commands::set_new_note_shortcut,
+            commands::set_quick_search_shortcut,
+            commands::set_clipboard_note_shortcut,
+            commands::search_settings,
+            commands::quick_search,
+            commands::open_search_hit,
+            commands::close_search,
             commands::family_apps,
             commands::open_family_app,
             commands::open_family_page,

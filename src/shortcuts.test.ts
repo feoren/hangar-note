@@ -19,6 +19,11 @@ import {
   matchSidebarShortcut,
   NEW_NOTE_SHORTCUTS,
   newNoteShortcutLabel,
+  CLIPBOARD_NOTE_SHORTCUTS,
+  clipboardNoteShortcutLabel,
+  matchSearchKey,
+  QUICK_SEARCH_SHORTCUTS,
+  quickSearchShortcutLabel,
   platformOf,
   radioTarget,
   shortcutLabel,
@@ -477,6 +482,56 @@ describe("the key combination for a new note anywhere (ADR 0012)", () => {
     for (const choice of NEW_NOTE_SHORTCUTS) {
       expect(newNoteShortcutLabel(choice, "windows", en) ?? "").not.toContain("Ctrl");
     }
+  });
+});
+
+describe("the quick search and the note from the clipboard (ADR 0017)", () => {
+  const de = createTranslator("de");
+  const en = createTranslator("en");
+
+  it("are offered with Win+Alt first, then with Shift, then off", () => {
+    expect(QUICK_SEARCH_SHORTCUTS).toEqual(["win-alt-f", "win-shift-alt-f", "off"]);
+    expect(CLIPBOARD_NOTE_SHORTCUTS).toEqual(["win-alt-v", "win-shift-alt-v", "off"]);
+  });
+
+  it("name their keys per platform", () => {
+    expect(quickSearchShortcutLabel("win-alt-f", "windows", en)).toBe("Win+Alt+F");
+    expect(quickSearchShortcutLabel("win-shift-alt-f", "windows", de)).toBe("Win+Umschalt+Alt+F");
+    expect(quickSearchShortcutLabel("win-alt-f", "linux", en)).toBe("Super+Alt+F");
+    expect(quickSearchShortcutLabel("win-shift-alt-f", "mac", en)).toBe("⌥⇧⌘F");
+    expect(clipboardNoteShortcutLabel("win-alt-v", "windows", en)).toBe("Win+Alt+V");
+    expect(clipboardNoteShortcutLabel("win-shift-alt-v", "windows", en)).toBe("Win+Shift+Alt+V");
+    expect(clipboardNoteShortcutLabel("win-alt-v", "mac", en)).toBe("⌥⌘V");
+    expect(quickSearchShortcutLabel("off", "windows", en)).toBeNull();
+    expect(clipboardNoteShortcutLabel("off", "linux", en)).toBeNull();
+  });
+
+  it("never share a key with each other or with the new note, and never name Ctrl", () => {
+    const labels = [
+      ...NEW_NOTE_SHORTCUTS.map((choice) => newNoteShortcutLabel(choice, "windows", en)),
+      ...QUICK_SEARCH_SHORTCUTS.map((choice) => quickSearchShortcutLabel(choice, "windows", en)),
+      ...CLIPBOARD_NOTE_SHORTCUTS.map((choice) =>
+        clipboardNoteShortcutLabel(choice, "windows", en),
+      ),
+    ].filter((label): label is string => label !== null);
+    expect(labels).toHaveLength(6);
+    expect(new Set(labels).size).toBe(6);
+    for (const label of labels) {
+      expect(label).not.toContain("Ctrl");
+      expect(label.startsWith("Win+")).toBe(true);
+    }
+  });
+
+  it("choose with Up and Down, open with Enter and close with Escape, plain keys only", () => {
+    expect(matchSearchKey(press({ key: "ArrowUp" }))).toBe("up");
+    expect(matchSearchKey(press({ key: "ArrowDown" }))).toBe("down");
+    expect(matchSearchKey(press({ key: "Enter" }))).toBe("open");
+    expect(matchSearchKey(press({ key: "Escape" }))).toBe("close");
+    expect(matchSearchKey(press({ key: "Enter", alt: true }))).toBeNull();
+    expect(matchSearchKey(press({ key: "ArrowDown", shift: true }))).toBeNull();
+    expect(matchSearchKey(press({ key: "Escape", ctrl: true }))).toBeNull();
+    expect(matchSearchKey(press({ key: "a" }))).toBeNull();
+    expect(matchSearchKey(press({ key: "Home" }))).toBeNull();
   });
 });
 

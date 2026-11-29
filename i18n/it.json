@@ -340,5 +340,20 @@
   "tasks.noText": "(senza testo)",
   "tasks.readOnly": "Le note sono di sola lettura in questo momento, quindi qui non si possono spuntare attività.",
   "tasks.count": "{count} aperte",
-  "keys.followLink": "Apri una nota collegata"
+  "keys.followLink": "Apri una nota collegata",
+  "notes.clipboardSource": "Appunti",
+  "settings.quickSearchShortcut": "Combinazione di tasti per la ricerca rapida",
+  "settings.quickSearchShortcutHint": "Apre un piccolo campo di ricerca sopra qualsiasi programma: scrivi, premi Invio e la nota è aperta.",
+  "settings.clipboardNoteShortcut": "Combinazione di tasti per una nota dagli appunti",
+  "settings.clipboardNoteShortcutHint": "Trasforma subito il testo copiato in una nuova nota, con il programma e l’ora. Si mostra un attimo, poi aspetta nell’elenco.",
+  "keys.quickSearch": "Cerca note, da qualsiasi programma",
+  "keys.clipboardNote": "Nota dagli appunti, da qualsiasi programma",
+  "key.escape": "Esc",
+  "search.label": "Cerca note",
+  "search.recent": "Modificate di recente",
+  "search.results": "Note trovate",
+  "search.none": "Nessuna nota trovata.",
+  "search.empty": "Ancora nessuna nota.",
+  "search.failed": "La ricerca non è riuscita. Riprova.",
+  "search.hint": "{enter} apre · {escape} chiude"
 }

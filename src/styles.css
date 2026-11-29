@@ -4639,3 +4639,165 @@ kbd {
   gap: 8px;
   margin: 0;
 }
+
+/* ---- The quick search (ADR 0017) ---- */
+
+/* A frameless window of its own: the box fills it, its edge and corners drawn here, since the
+   window has no frame. */
+:root[data-window="search"] body {
+  background: var(--panel-raised);
+}
+
+.quick-search {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--panel-raised);
+  color: var(--text);
+}
+
+.quick-search-field {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  height: 56px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.quick-search-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 17px;
+}
+
+.quick-search-field input::placeholder {
+  color: var(--muted);
+}
+
+.quick-search-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 0;
+}
+
+.quick-search-heading {
+  padding: 6px 16px 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.quick-search-list {
+  margin: 0;
+  padding: 0 var(--row-inset);
+  list-style: none;
+}
+
+.quick-search-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: var(--row-radius);
+  cursor: pointer;
+}
+
+.quick-search-row[aria-selected="true"] {
+  background: var(--selected);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.quick-search-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-top: 4px;
+  border: 1px solid var(--swatch-border);
+  border-radius: 50%;
+}
+
+.quick-search-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.quick-search-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.quick-search-title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-search-level {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-search-desk {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+  color: var(--muted);
+}
+
+.quick-search-excerpt {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-search-note {
+  margin: 0;
+  padding: 18px 16px;
+  color: var(--muted);
+}
+
+.quick-search-note.is-error {
+  color: var(--error);
+}
+
+.quick-search-foot {
+  flex: none;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* The paper look keeps its softer corners on the chosen row. */
+.quick-search[data-look="paper"] .quick-search-row {
+  border-radius: var(--radius);
+}
+
+.quick-search[data-look="paper"] .quick-search-row[aria-selected="true"] {
+  box-shadow: none;
+}

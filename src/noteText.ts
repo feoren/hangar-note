@@ -152,6 +152,32 @@ export function noteExcerpt(text: string, title: string): string {
     : joined;
 }
 
+/**
+ * A search hit's excerpt as plain text (ADR 0017). The backend's excerpt is already one line, so
+ * Markdown sits in the middle of it: headings (`#` to `######`), list and task marks (`-`, `*`,
+ * `+`, `[ ]`, `[x]`), quotes, emphasis (`**`, `*`, `_` at a word's edge, `` ` ``, `~~`) go
+ * wherever they stand as marks, `[[Link]]` reads `Link`. A number goes only with a task box: in
+ * one line a list number reads like a date ("am 3. Dezember"), so it stays. A leading title the
+ * note repeats is dropped; the ellipses of a cut excerpt stay.
+ */
+export function plainExcerpt(excerpt: string, title: string): string {
+  const plain = excerpt
+    .replace(NOTE_LINK, "$1")
+    .replace(/(^|\s)#{1,6}(?=\s|$)/g, "$1")
+    .replace(/(^|\s)(?:[-*+]|\d{1,3}[.)])\s+\[[ xX]\](?=\s|$)/g, "$1")
+    .replace(/(^|\s)[-*+>](?=\s)/g, "$1")
+    .replace(/~~|\*+|`+/g, "")
+    .replace(/_+/g, keepIntrawordUnderscores)
+    .replace(/\s+/g, " ")
+    .trim();
+  const name = title.trim();
+  if (name !== "" && plain.toLowerCase().startsWith(name.toLowerCase())) {
+    const rest = plain.slice(name.length);
+    if (rest === "" || rest.startsWith(" ")) return rest.trim();
+  }
+  return plain;
+}
+
 /** A code fence that does not occur in `text`, so the captured output cannot end it early. */
 function fenceFor(text: string): string {
   let fence = "```";

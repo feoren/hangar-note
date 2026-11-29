@@ -15,9 +15,11 @@ import type {
   NoteRow,
   OpenedNote,
   OpenTasks,
+  QuickHit,
   Settings,
   SettingsView,
   ShortcutView,
+  SearchLook,
   Status,
   Template,
 } from "../../src/api";
@@ -507,8 +509,50 @@ const settings: SettingsView = {
   lastProject: null,
   newNoteShortcut: "win-alt-n",
   newNoteShortcutState: "active",
+  // The quick search and the note from the clipboard (ADR 0017), both on.
+  quickSearchShortcut: "win-alt-f",
+  quickSearchShortcutState: "active",
+  clipboardNoteShortcut: "win-alt-v",
+  clipboardNoteShortcutState: "active",
   updateChecks: true,
 };
+
+// ---- The quick search (ADR 0017) ---------------------------------------------------------------
+
+/** The start of a note's text on one line, as the backend's excerpt reads. */
+function excerptOf(text: string): string {
+  const flat = text.replace(/\s+/gu, " ").trim();
+  return flat.length > 120 ? `${flat.slice(0, 120)}…` : flat;
+}
+
+/** The rows of the quick search: the notes changed last, or the ones the text is in. */
+function quickHits(query: string): QuickHit[] {
+  const all = [null, ATLAS_WEB, ATLAS_API, ORBIT_DOCS].flatMap((path) =>
+    notesOf(path).map((note) => ({ path, note })),
+  );
+  const wanted = query.trim().toLowerCase();
+  const found =
+    wanted === ""
+      ? [...all].sort((a, b) => b.note.updatedAt - a.note.updatedAt)
+      : all
+          .filter(({ note }) => `${note.title}\n${note.text}`.toLowerCase().includes(wanted))
+          .sort(
+            (a, b) =>
+              Number(b.note.title.toLowerCase().includes(wanted)) -
+                Number(a.note.title.toLowerCase().includes(wanted)) ||
+              b.note.updatedAt - a.note.updatedAt,
+          );
+  return found.slice(0, 8).map(({ path, note }) => ({
+    folderKey: folderKeyOf(path),
+    id: note.id,
+    title: note.title,
+    project: path === null ? null : (path.split("\\").pop() ?? path),
+    excerpt: excerptOf(note.text),
+    updatedAt: note.updatedAt,
+    color: note.color,
+    onDesktop: note.onDesktop === true,
+  }));
+}
 
 const status: Status = { access: { state: "writable" }, rootKind: "hangar", project: null };
 
@@ -585,6 +629,40 @@ const handlers: Record<string, (args: Args) => unknown> = {
   set_tray_labels: () => null,
   set_note_on_top: (args) => args.onTop === true,
   window_ready: () => null,
+  search_settings: () => {
+    const look: SearchLook = {
+      language: settings.language,
+      theme: settings.theme,
+      look: settings.look,
+    };
+    return look;
+  },
+  quick_search: (args) => quickHits(typeof args.query === "string" ? args.query : ""),
+  // Opening or closing changes nothing here: the scene shows the window as it stands.
+  open_search_hit: () => null,
+  close_search: () => null,
+  set_quick_search_shortcut: (args) => {
+    const choice = args.choice;
+    if (choice === "off" || choice === "win-alt-f" || choice === "win-shift-alt-f") {
+      settings.quickSearchShortcut = choice;
+      settings.quickSearchShortcutState = choice === "off" ? "off" : "active";
+    }
+    return {
+      quickSearchShortcut: settings.quickSearchShortcut ?? "win-alt-f",
+      quickSearchShortcutState: settings.quickSearchShortcutState ?? "active",
+    };
+  },
+  set_clipboard_note_shortcut: (args) => {
+    const choice = args.choice;
+    if (choice === "off" || choice === "win-alt-v" || choice === "win-shift-alt-v") {
+      settings.clipboardNoteShortcut = choice;
+      settings.clipboardNoteShortcutState = choice === "off" ? "off" : "active";
+    }
+    return {
+      clipboardNoteShortcut: settings.clipboardNoteShortcut ?? "win-alt-v",
+      clipboardNoteShortcutState: settings.clipboardNoteShortcutState ?? "active",
+    };
+  },
   set_new_note_shortcut: (args) => {
     const choice = args.choice;
     if (choice === "off" || choice === "win-alt-n" || choice === "win-shift-alt-n") {

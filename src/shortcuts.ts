@@ -41,8 +41,14 @@
 // default, Win+Shift+Alt+N or off in the settings. The backend registers it (`hotkey.rs` of the core
 // holds the choices and why none is Ctrl+Alt: that is AltGr, which types "ń" with N on the Polish
 // layout); here are only the choices and their names.
+//
+// Two more work the same way (ADR 0017): the quick search over every program, Win+Alt+F by
+// default (F as in find), and a note from the clipboard, Win+Alt+V by default (V as in paste),
+// each with Win+Shift+Alt and off. Win+Alt+Space was left out: PowerToys' Command Palette opens
+// with it. Inside the quick search, Up and Down choose a row, Enter opens it and Escape closes the
+// search; none of them types a character.
 
-import type { NewNoteShortcut } from "./api";
+import type { ClipboardNoteShortcut, NewNoteShortcut, QuickSearchShortcut } from "./api";
 import type { Translate } from "./i18n";
 
 export type Platform = "windows" | "mac" | "linux";
@@ -337,6 +343,13 @@ export const NEW_NOTE_SHORTCUTS: readonly NewNoteShortcut[] = [
   "off",
 ];
 
+/** "Win+Alt+F", "⌥⌘F" or "Super+Alt+F" for the Windows key, Alt, Shift or not, and `key`. */
+function globalLabel(key: string, shift: boolean, platform: Platform, t: Translate): string {
+  if (platform === "mac") return `⌥${shift ? "⇧" : ""}⌘${key}`;
+  const win = platform === "windows" ? t("key.win") : "Super";
+  return [win, ...(shift ? [t("key.shift")] : []), t("key.alt"), key].join("+");
+}
+
 /**
  * "Win+Alt+N", "⌥⌘N" on macOS (the Windows key is Cmd there) or "Super+Alt+N" on Linux; `null`
  * for off.
@@ -347,8 +360,59 @@ export function newNoteShortcutLabel(
   t: Translate,
 ): string | null {
   if (choice === "off") return null;
-  const shift = choice === "win-shift-alt-n";
-  if (platform === "mac") return `⌥${shift ? "⇧" : ""}⌘N`;
-  const win = platform === "windows" ? t("key.win") : "Super";
-  return [win, ...(shift ? [t("key.shift")] : []), t("key.alt"), "N"].join("+");
+  return globalLabel("N", choice === "win-shift-alt-n", platform, t);
+}
+
+/** The choices of the quick search (ADR 0017), in the order the settings offer them. */
+export const QUICK_SEARCH_SHORTCUTS: readonly QuickSearchShortcut[] = [
+  "win-alt-f",
+  "win-shift-alt-f",
+  "off",
+];
+
+/** The choices of a note from the clipboard (ADR 0017), in the order the settings offer them. */
+export const CLIPBOARD_NOTE_SHORTCUTS: readonly ClipboardNoteShortcut[] = [
+  "win-alt-v",
+  "win-shift-alt-v",
+  "off",
+];
+
+/** "Win+Alt+F" and its forms, `null` for off. */
+export function quickSearchShortcutLabel(
+  choice: QuickSearchShortcut,
+  platform: Platform,
+  t: Translate,
+): string | null {
+  if (choice === "off") return null;
+  return globalLabel("F", choice === "win-shift-alt-f", platform, t);
+}
+
+/** "Win+Alt+V" and its forms, `null` for off. */
+export function clipboardNoteShortcutLabel(
+  choice: ClipboardNoteShortcut,
+  platform: Platform,
+  t: Translate,
+): string | null {
+  if (choice === "off") return null;
+  return globalLabel("V", choice === "win-shift-alt-v", platform, t);
+}
+
+export type SearchKey = "up" | "down" | "open" | "close";
+
+/** The quick search's keys (ADR 0017): Up and Down choose, Enter opens, Escape closes. */
+export function matchSearchKey(event: KeyInfo): SearchKey | null {
+  const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+  if (!plain) return null;
+  switch (event.key) {
+    case "ArrowUp":
+      return "up";
+    case "ArrowDown":
+      return "down";
+    case "Enter":
+      return "open";
+    case "Escape":
+      return "close";
+    default:
+      return null;
+  }
 }

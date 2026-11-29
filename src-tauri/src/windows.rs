@@ -6,7 +6,12 @@
 //!   its WebView frees its memory (`ui::hub_life` of the core), and the next "All notes" builds
 //!   it anew.
 //! - `note-<scope>-<id>`: a sticky note on the desktop, one frameless window per note. While it
-//!   exists it is the note's only editor; the notes area shows "On the desktop" instead.
+//!   exists it is the note's only editor; the notes area shows "On the desktop" instead. A note
+//!   made from the clipboard peeks (ADR 0017): shown without the focus, it goes back into the
+//!   list after `ui::peek::PEEK_FOR` unless the person touched it.
+//! - `search`: the quick search over every program (ADR 0017), small, frameless and always on
+//!   top. Built when its key combination is pressed, destroyed when it closes (Escape, the focus
+//!   elsewhere, a note opened), so no hidden WebView keeps WebView2 alive (ADR 0010).
 //!
 //! Windows open hidden and show themselves once their view has rendered (`window_ready`), so no
 //! empty white frame flashes up; a fallback shows them after a few seconds in any case.
@@ -47,11 +52,17 @@ use hangar_note_core::ui::hub_life::{GoneStep, HubPhase, SavedStep, ShowStep};
 pub use hangar_note_core::ui::hub_life::{HubLife, HubTimer, HUB_CLOSE_AFTER};
 pub use hangar_note_core::ui::new_note::NewNoteGate;
 use hangar_note_core::ui::new_note::{new_note_step, NewNoteStep};
+pub use hangar_note_core::ui::peek::Peeks;
+use hangar_note_core::ui::peek::PEEK_FOR;
 pub use hangar_note_core::ui::presence::Presences;
 use hangar_note_core::ui::presence::{sighting_of, Sighting};
+pub use hangar_note_core::ui::quick_search::SearchLife;
+use hangar_note_core::ui::quick_search::SearchStep;
 use hangar_note_core::update::UpdateCode;
 
 pub const HUB_LABEL: &str = "hub";
+/// The quick search window (ADR 0017).
+pub const SEARCH_LABEL: &str = "search";
 pub const NOTE_PREFIX: &str = "note-";
 /// The one app URL; `src/main.tsx` picks the view by the window's label.
 const APP_URL: &str = "index.html";
@@ -601,6 +612,34 @@ pub fn show_and_focus<R: Runtime>(window: &WebviewWindow<R>) {
     let _ = window.set_focus();
 }
 
+/// Shows a window without making it the active one: a sticky note that peeks (ADR 0017), so the
+/// person keeps typing where they were. Elsewhere than on Windows a plain show.
+fn show_quietly<R: Runtime>(window: &WebviewWindow<R>) {
+    sight(window, Sighting::Shown);
+    #[cfg(windows)]
+    match window.hwnd() {
+        Ok(hwnd) => hangar_note_core::desktop::show_without_focus(hwnd.0 as isize),
+        Err(_) => {
+            let _ = window.show();
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = window.show();
+}
+
+/// The window's view has rendered (`window_ready`): it shows, in front with the focus, or
+/// quietly while it peeks.
+pub fn show_ready<R: Runtime>(window: &WebviewWindow<R>) {
+    let peeking = window
+        .try_state::<Peeks>()
+        .is_some_and(|peeks| peeks.is_peeking(window.label()));
+    if peeking {
+        show_quietly(window);
+    } else {
+        show_and_focus(window);
+    }
+}
+
 /// Shows a hidden window after [`SHOW_FALLBACK`] in case its view never reported ready; not a
 /// notes area that was closed meanwhile.
 fn show_later<R: Runtime>(window: WebviewWindow<R>) {
@@ -613,8 +652,15 @@ fn show_later<R: Runtime>(window: WebviewWindow<R>) {
         if closed_meanwhile || window.is_visible().unwrap_or(true) {
             return;
         }
-        sight(&window, Sighting::Shown);
-        let _ = window.show();
+        let peeking = window
+            .try_state::<Peeks>()
+            .is_some_and(|peeks| peeks.is_peeking(window.label()));
+        if peeking {
+            show_quietly(&window);
+        } else {
+            sight(&window, Sighting::Shown);
+            let _ = window.show();
+        }
     });
 }
 
@@ -784,11 +830,14 @@ pub fn retitle_stickies<R: Runtime>(app: &AppHandle<R>, service: &NotesService) 
     }
 }
 
+/// Builds a sticky note's window, hidden until its view has rendered. `focus`: it takes the focus
+/// once shown; a note that peeks does not (ADR 0017), so not even its WebView asks for it.
 fn build_sticky<R: Runtime>(
     app: &AppHandle<R>,
     look: &NoteLook,
     label: &str,
     title: &str,
+    focus: bool,
 ) -> Result<(), AppError> {
     let (all, primary) = monitors(app);
     let placement = bounds::place(look.bounds, &all, primary);
@@ -803,6 +852,7 @@ fn build_sticky<R: Runtime>(
         .min_inner_size(bounds::MIN_WIDTH, bounds::MIN_HEIGHT)
         .always_on_top(look.on_top)
         .theme(current_theme(app))
+        .focused(focus)
         .visible(false);
     if let Some((x, y)) = placement.position {
         builder = builder.position(x, y);
@@ -830,19 +880,34 @@ pub fn open_sticky<R: Runtime>(
     folder: &NoteFolder,
     id: &str,
 ) -> Result<(), AppError> {
+    open_sticky_with(app, service, folder, id, true)
+}
+
+/// [`open_sticky`]; `focus` false builds a window that never asks for the focus (a peek).
+fn open_sticky_with<R: Runtime>(
+    app: &AppHandle<R>,
+    service: &NotesService,
+    folder: &NoteFolder,
+    id: &str,
+    focus: bool,
+) -> Result<(), AppError> {
     let key = NotesService::key(folder, id)?;
     // Only a note that exists goes onto the desktop.
     let title = service.store().title(folder, &key.id)?;
     let label = sticky_label(&key);
     if let Some(window) = app.get_webview_window(&label) {
-        show_and_focus(&window);
+        if focus {
+            show_and_focus(&window);
+        } else {
+            show_quietly(&window);
+        }
         return Ok(());
     }
     // On the desktop before the window exists (B2): from here on the notes area's writes are
     // refused, so none lands after the sticky note read the text. Undone if the window fails.
     let was_open = service.meta().get(&key.scope, &key.id).open;
     let look = service.set_open(&key, true)?;
-    if let Err(error) = build_sticky(app, &look, &label, &title) {
+    if let Err(error) = build_sticky(app, &look, &label, &title, focus) {
         // Only while no window carries the label: a second call may have built it meanwhile,
         // and that sticky note is then the note's editor. Not covered by a test: it needs a
         // window that fails to build next to one that exists, which only a real `AppHandle`
@@ -887,7 +952,7 @@ pub fn create_sticky<R: Runtime>(
         |look| look.bounds = near.map(|b| bounds::cascade(b, &all)),
     )?;
     let key = NotesService::key(&folder, &note.id)?;
-    build_sticky(app, &look, &sticky_label(&key), &note.title)?;
+    build_sticky(app, &look, &sticky_label(&key), &note.title, true)?;
     notify_hub(app);
     Ok(note)
 }
@@ -932,6 +997,166 @@ pub fn new_sticky<R: Runtime>(app: &AppHandle<R>) -> Result<(), AppError> {
         }
     }
     made
+}
+
+/// A note made from the clipboard peeks (ADR 0017): it comes onto the desktop without the focus
+/// and goes back into the list after [`PEEK_FOR`], saved first as "Back into the list" saves,
+/// unless the person touched it meanwhile (it got the focus) or it was already on the desktop.
+pub fn peek_sticky<R: Runtime>(
+    app: &AppHandle<R>,
+    folder: &NoteFolder,
+    id: &str,
+) -> Result<(), AppError> {
+    let service = app.state::<Arc<NotesService>>().inner().clone();
+    let key = NotesService::key(folder, id)?;
+    let label = sticky_label(&key);
+    if service.is_on_desktop(folder, &key.id) {
+        // Already a sticky note of its own: it stays as it is.
+        return Ok(());
+    }
+    let token = app.state::<Peeks>().start(&label);
+    if let Err(error) = open_sticky_with(app, &service, folder, &key.id, false) {
+        app.state::<Peeks>().touched(&label);
+        return Err(error);
+    }
+    let app = app.clone();
+    let started = std::thread::Builder::new()
+        .name("note-peek".into())
+        .spawn(move || {
+            std::thread::sleep(PEEK_FOR);
+            if !app.state::<Peeks>().due(&label, token) {
+                return;
+            }
+            let returned = return_sticky(
+                &app,
+                &service,
+                &app.state::<BoundsSaver>(),
+                &app.state::<Replies>(),
+                &key,
+            );
+            if let Err(error) = returned {
+                eprintln!("hangar-note: the note from the clipboard stays on the desktop: {error}");
+            }
+        });
+    if let Err(error) = started {
+        // Without its timer the note simply stays on the desktop, as any sticky note does.
+        eprintln!("hangar-note: the note from the clipboard stays on the desktop: {error}");
+    }
+    Ok(())
+}
+
+/// The quick search's key combination was pressed (ADR 0017): it opens the window, or closes the
+/// open one.
+pub fn toggle_quick_search<R: Runtime>(app: &AppHandle<R>) {
+    let Some(life) = app.try_state::<SearchLife>() else {
+        return;
+    };
+    match life.pressed(Instant::now()) {
+        SearchStep::Ignore => {}
+        SearchStep::Close => close_quick_search(app),
+        SearchStep::Open => {
+            if let Err(error) = build_quick_search(app) {
+                eprintln!("hangar-note: quick search not opened: {error}");
+                life.closed();
+            }
+        }
+    }
+}
+
+/// The work area of the monitor under the pointer, else the primary one, in logical pixels.
+fn pointer_area<R: Runtime>(app: &AppHandle<R>) -> Option<Area> {
+    let under_pointer = app
+        .cursor_position()
+        .ok()
+        .and_then(|at| app.monitor_from_point(at.x, at.y).ok().flatten());
+    under_pointer
+        .or_else(|| app.primary_monitor().ok().flatten())
+        .as_ref()
+        .map(area_of)
+}
+
+fn build_quick_search<R: Runtime>(app: &AppHandle<R>) -> Result<(), AppError> {
+    use hangar_note_core::quick_search::{place, SEARCH_HEIGHT, SEARCH_WIDTH};
+    if let Some(window) = app.get_webview_window(SEARCH_LABEL) {
+        show_and_focus(&window);
+        return Ok(());
+    }
+    let builder = WebviewWindowBuilder::new(app, SEARCH_LABEL, WebviewUrl::App(APP_URL.into()));
+    let builder = with_data_directory(app, builder);
+    let mut builder = with_navigation_filter(app, builder)
+        .title(TITLE)
+        .decorations(false)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .inner_size(SEARCH_WIDTH, SEARCH_HEIGHT)
+        .theme(current_theme(app))
+        .visible(false);
+    builder = match pointer_area(app) {
+        Some(area) => {
+            let (x, y) = place(area, SEARCH_WIDTH, SEARCH_HEIGHT);
+            builder.position(x, y)
+        }
+        None => builder.center(),
+    };
+    let window = builder.build()?;
+    show_later(window);
+    Ok(())
+}
+
+/// Closes the quick search: its window goes for good. Its end is reported by
+/// `WindowEvent::Destroyed`; without a window there is nothing to wait for.
+pub fn close_quick_search<R: Runtime>(app: &AppHandle<R>) {
+    match app.get_webview_window(SEARCH_LABEL) {
+        Some(window) => {
+            if let Err(error) = window.destroy() {
+                eprintln!("hangar-note: quick search not closed: {error}");
+            }
+        }
+        None => {
+            if let Some(life) = app.try_state::<SearchLife>() {
+                life.closed();
+            }
+        }
+    }
+}
+
+/// A row of the quick search was chosen: the note comes to the front, its sticky note when it
+/// sits on the desktop, else the notes area with the note open; then the search closes. The
+/// folder key and ID come from the window and are checked against the store first; each window
+/// opens one note at most (`SearchLife::take_open`), so a view that calls in a loop brings
+/// nothing to the front again and again.
+pub fn open_search_hit<R: Runtime>(
+    app: &AppHandle<R>,
+    service: &NotesService,
+    folder_key: &str,
+    id: &str,
+) -> Result<(), AppError> {
+    let (folder, key) = hangar_note_core::quick_search::target(service, folder_key, id)?;
+    let admitted = app
+        .try_state::<SearchLife>()
+        .is_some_and(|life| life.take_open());
+    if !admitted {
+        return Err(AppError::NotAllowed);
+    }
+    let opened = if service.is_on_desktop(&folder, &key.id) {
+        open_sticky(app, service, &folder, &key.id)
+    } else {
+        deliver(
+            app,
+            &app.state::<Requests>(),
+            None,
+            vec![HubRequest::OpenNote {
+                folder: folder.path,
+                id: key.id,
+            }],
+        );
+        Ok(())
+    };
+    close_quick_search(app);
+    opened
 }
 
 /// Takes a note off the desktop: its window goes, the notes area edits it again.
@@ -1205,7 +1430,7 @@ pub fn restore<R: Runtime>(
         };
         // An empty new note from before a crash stays one: closed empty, it goes (ADR 0012).
         service.readopt_blank(&key);
-        match build_sticky(app, &look, &sticky_label(&key), &title) {
+        match build_sticky(app, &look, &sticky_label(&key), &title, true) {
             Ok(()) => opened += 1,
             Err(error) => eprintln!("hangar-note: sticky note not reopened: {error}"),
         }
@@ -1248,13 +1473,33 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
                 sight_window(window);
             }
         }
-        WindowEvent::Focused(true) if cfg!(windows) => sight_window(window),
+        WindowEvent::Focused(true) => {
+            // A note that peeks and is touched stays (ADR 0017).
+            if let Some(peeks) = window.try_state::<Peeks>() {
+                peeks.touched(label);
+            }
+            if cfg!(windows) {
+                sight_window(window);
+            }
+        }
+        // The quick search closes once the focus is elsewhere (ADR 0017).
+        WindowEvent::Focused(false) if label == SEARCH_LABEL => {
+            close_quick_search(window.app_handle());
+        }
         WindowEvent::Destroyed => {
             if let Some(presences) = window.try_state::<Presences>() {
                 presences.forget(label);
             }
+            if let Some(peeks) = window.try_state::<Peeks>() {
+                peeks.touched(label);
+            }
             if label == HUB_LABEL {
                 hub_gone(window.app_handle());
+            }
+            if label == SEARCH_LABEL {
+                if let Some(life) = window.try_state::<SearchLife>() {
+                    life.closed();
+                }
             }
         }
         WindowEvent::CloseRequested { api, .. } => {

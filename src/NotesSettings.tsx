@@ -1,6 +1,7 @@
 // The settings of the notes area: language, theme, the look (ADR 0004), the color of new notes,
-// the person's own names of the eight colors (ADR 0002, "Color categories"), the key combination
-// for a new note anywhere in the system (ADR 0012), the templates (TemplatesSection.tsx, ADR 0015)
+// the person's own names of the eight colors (ADR 0002, "Color categories"), the key combinations
+// for a new note, the quick search and a note from the clipboard anywhere in the system (ADR 0012,
+// ADR 0017), the templates (TemplatesSection.tsx, ADR 0015)
 // and "Start with the system". A change is saved
 // at once and takes effect at once in every window. Then the app's own updates (UpdateSection.tsx,
 // ADR 0014), and where syncing through Hangar Drive
@@ -11,10 +12,12 @@ import { useEffect, useId, useState } from "react";
 
 import {
   setAutostart,
+  setClipboardNoteShortcut,
   setNewNoteShortcut,
+  setQuickSearchShortcut,
   setSettings,
-  type NewNoteShortcut,
   type Settings,
+  type ShortcutState,
   type ThemeSetting,
 } from "./api";
 import { settingsWith, type AppSettings } from "./appSettings";
@@ -31,10 +34,26 @@ import {
 } from "./colors";
 import { driveSyncText, driveSyncTone, useDriveSync, type DriveSyncTone } from "./driveSync";
 import { relativeTime } from "./format";
-import { LANGUAGE_NAMES, LANGUAGES, useT, type Language, type MessageKey } from "./i18n";
+import {
+  LANGUAGE_NAMES,
+  LANGUAGES,
+  useT,
+  type Language,
+  type MessageKey,
+  type Translate,
+} from "./i18n";
 import { AlertIcon, BackIcon, CheckIcon, CloudCheckIcon, InfoIcon } from "./icons";
 import { LOOK_HINTS, LOOK_NAMES, LOOKS, type Look } from "./looks";
-import { currentPlatform, NEW_NOTE_SHORTCUTS, newNoteShortcutLabel } from "./shortcuts";
+import {
+  CLIPBOARD_NOTE_SHORTCUTS,
+  clipboardNoteShortcutLabel,
+  currentPlatform,
+  NEW_NOTE_SHORTCUTS,
+  newNoteShortcutLabel,
+  QUICK_SEARCH_SHORTCUTS,
+  quickSearchShortcutLabel,
+  type Platform,
+} from "./shortcuts";
 import { TemplatesSection } from "./TemplatesSection";
 import { UpdateSection } from "./UpdateSection";
 
@@ -45,6 +64,57 @@ const THEMES: readonly { value: ThemeSetting; label: MessageKey }[] = [
   { value: "light", label: "settings.themeLight" },
   { value: "dark", label: "settings.themeDark" },
 ];
+
+/**
+ * One key combination for the whole system: a choice of fixed combinations and "Off", its hint
+ * below, or in its place the calm sentence that another program holds it (ADR 0012, ADR 0017).
+ */
+function GlobalShortcutField<C extends string>({
+  title,
+  hint,
+  choices,
+  value,
+  state,
+  labelOf,
+  onChoose,
+}: {
+  title: string;
+  hint: string;
+  choices: readonly C[];
+  value: C;
+  state: ShortcutState | undefined;
+  labelOf: (choice: C, platform: Platform, t: Translate) => string | null;
+  onChoose: (choice: C) => void;
+}) {
+  const t = useT();
+  const hintId = useId();
+  const labelId = useId();
+  return (
+    <label className="field">
+      <span id={labelId}>{title}</span>
+      {/* Named by the title alone: the hint inside the label is its description. */}
+      <select
+        value={value}
+        aria-labelledby={labelId}
+        aria-describedby={hintId}
+        onChange={(event) => {
+          const choice = choices.find((each) => each === event.target.value);
+          if (choice !== undefined) onChoose(choice);
+        }}
+      >
+        {choices.map((choice) => (
+          <option key={choice} value={choice}>
+            {labelOf(choice, PLATFORM, t) ?? t("settings.newNoteShortcutOff")}
+          </option>
+        ))}
+      </select>
+      {/* Taken by another program: said calmly in place of the hint, never as an error. */}
+      <span className="field-hint" id={hintId} role="status">
+        {state === "taken" ? t("settings.newNoteShortcutTaken") : hint}
+      </span>
+    </label>
+  );
+}
 
 /** The sentence for a failed change: the code's own one (errors.ts), else the general one. */
 export function settingsError(error: unknown): MessageKey {
@@ -57,8 +127,6 @@ export function NotesSettings({ app, onBack }: { app: AppSettings; onBack: () =>
   /** The sentence of the last failed change, `null` while everything worked. */
   const [failed, setFailed] = useState<MessageKey | null>(null);
   const hintId = useId();
-  const shortcutHintId = useId();
-  const shortcutLabelId = useId();
   const { settings, applySaved, applyAutostart, applyShortcut, applyUpdateChecks } = app;
   if (!settings) return null;
 
@@ -220,39 +288,66 @@ export function NotesSettings({ app, onBack }: { app: AppSettings; onBack: () =>
         </fieldset>
 
         {settings.newNoteShortcut !== undefined && (
-          <label className="field">
-            <span id={shortcutLabelId}>{t("settings.newNoteShortcut")}</span>
-            {/* Named by the title alone: the hint inside the label is its description. */}
-            <select
-              value={settings.newNoteShortcut}
-              aria-labelledby={shortcutLabelId}
-              aria-describedby={shortcutHintId}
-              onChange={(event) => {
-                const choice = NEW_NOTE_SHORTCUTS.find((value) => value === event.target.value);
-                if (choice === undefined) return;
-                setNewNoteShortcut(choice)
-                  .then((view) => {
-                    applyShortcut(view);
-                    setFailed(null);
-                  })
-                  .catch((e: unknown) => {
-                    setFailed(settingsError(e));
-                  });
-              }}
-            >
-              {NEW_NOTE_SHORTCUTS.map((choice: NewNoteShortcut) => (
-                <option key={choice} value={choice}>
-                  {newNoteShortcutLabel(choice, PLATFORM, t) ?? t("settings.newNoteShortcutOff")}
-                </option>
-              ))}
-            </select>
-            {/* Taken by another program: said calmly in place of the hint, never as an error. */}
-            <span className="field-hint" id={shortcutHintId} role="status">
-              {settings.newNoteShortcutState === "taken"
-                ? t("settings.newNoteShortcutTaken")
-                : t("settings.newNoteShortcutHint")}
-            </span>
-          </label>
+          <GlobalShortcutField
+            title={t("settings.newNoteShortcut")}
+            hint={t("settings.newNoteShortcutHint")}
+            choices={NEW_NOTE_SHORTCUTS}
+            value={settings.newNoteShortcut}
+            state={settings.newNoteShortcutState}
+            labelOf={newNoteShortcutLabel}
+            onChoose={(choice) => {
+              setNewNoteShortcut(choice)
+                .then((view) => {
+                  applyShortcut(view);
+                  setFailed(null);
+                })
+                .catch((e: unknown) => {
+                  setFailed(settingsError(e));
+                });
+            }}
+          />
+        )}
+
+        {settings.quickSearchShortcut !== undefined && (
+          <GlobalShortcutField
+            title={t("settings.quickSearchShortcut")}
+            hint={t("settings.quickSearchShortcutHint")}
+            choices={QUICK_SEARCH_SHORTCUTS}
+            value={settings.quickSearchShortcut}
+            state={settings.quickSearchShortcutState}
+            labelOf={quickSearchShortcutLabel}
+            onChoose={(choice) => {
+              setQuickSearchShortcut(choice)
+                .then((view) => {
+                  applyShortcut(view);
+                  setFailed(null);
+                })
+                .catch((e: unknown) => {
+                  setFailed(settingsError(e));
+                });
+            }}
+          />
+        )}
+
+        {settings.clipboardNoteShortcut !== undefined && (
+          <GlobalShortcutField
+            title={t("settings.clipboardNoteShortcut")}
+            hint={t("settings.clipboardNoteShortcutHint")}
+            choices={CLIPBOARD_NOTE_SHORTCUTS}
+            value={settings.clipboardNoteShortcut}
+            state={settings.clipboardNoteShortcutState}
+            labelOf={clipboardNoteShortcutLabel}
+            onChoose={(choice) => {
+              setClipboardNoteShortcut(choice)
+                .then((view) => {
+                  applyShortcut(view);
+                  setFailed(null);
+                })
+                .catch((e: unknown) => {
+                  setFailed(settingsError(e));
+                });
+            }}
+          />
         )}
 
         <TemplatesSection

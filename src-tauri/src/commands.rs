@@ -15,28 +15,33 @@ use tauri_plugin_clipboard_manager::ClipboardExt as _;
 use crate::shortcut::{self, ShortcutStatus};
 use crate::tray::{self, TrayLabels};
 use crate::updates;
-use crate::windows::{self, checked_key, notify_hub, AppError, BoundsSaver, HUB_LABEL};
+use crate::windows::{
+    self, checked_key, notify_hub, AppError, BoundsSaver, HUB_LABEL, SEARCH_LABEL,
+};
 use hangar_note_core::access::{Access, AccessGate, RootKind};
 use hangar_note_core::categories::{Category, DeletedCategory};
 use hangar_note_core::export::{self, ExportError};
 use hangar_note_core::family::{self, FamilyApp, FamilyAppView, FamilyGate};
-use hangar_note_core::hotkey::{NewNoteShortcut, ShortcutState};
+use hangar_note_core::hotkey::{
+    ClipboardNoteShortcut, GlobalAction, NewNoteShortcut, QuickSearchShortcut, ShortcutState,
+};
 use hangar_note_core::meta::NoteColor;
 use hangar_note_core::notes::{FolderInfo, NoteFolder};
+use hangar_note_core::quick_search::QuickHit;
 use hangar_note_core::replies::{NoteReply, Replies};
 use hangar_note_core::requests::{HubRequest, LinkGate, Requests};
 use hangar_note_core::service::{
     Editor, HitRow, LinkTarget, LinkedNote, NoteRow, NotesService, OpenTasks, OpenedNote, Renamed,
     TodayCreated, TodayNote, TrashRow,
 };
-use hangar_note_core::settings::{Settings, SettingsStore};
+use hangar_note_core::settings::{Look, Settings, SettingsStore, Theme};
 use hangar_note_core::templates::{DeletedTemplateRef, TemplateView};
 use hangar_note_core::update::UpdateView;
 
 type Service<'a> = State<'a, Arc<NotesService>>;
 
 /// The settings plus "Start with the system", which is the OS state, not a stored value, and
-/// whether the key combination for a new note is registered (ADR 0012).
+/// whether the key combinations for the whole system are registered (ADR 0012, ADR 0017).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsView {
@@ -44,6 +49,34 @@ pub struct SettingsView {
     pub settings: Settings,
     pub autostart: bool,
     pub new_note_shortcut_state: ShortcutState,
+    pub quick_search_shortcut_state: ShortcutState,
+    pub clipboard_note_shortcut_state: ShortcutState,
+}
+
+/// The stored key combination of the quick search and whether it is registered.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickSearchShortcutView {
+    pub quick_search_shortcut: QuickSearchShortcut,
+    pub quick_search_shortcut_state: ShortcutState,
+}
+
+/// The stored key combination of a note from the clipboard and whether it is registered.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardNoteShortcutView {
+    pub clipboard_note_shortcut: ClipboardNoteShortcut,
+    pub clipboard_note_shortcut_state: ShortcutState,
+}
+
+/// What the quick search window needs to look right (ADR 0017): language, theme and look, and
+/// nothing else of the settings (no paths, no names of colors).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchLookView {
+    pub language: Option<String>,
+    pub theme: Theme,
+    pub look: Look,
 }
 
 /// The stored key combination for a new note and whether it is registered.
@@ -70,6 +103,73 @@ fn hub_only(window: &WebviewWindow) -> Result<(), AppError> {
     } else {
         Err(AppError::NotAllowed)
     }
+}
+
+/// The commands of the quick search answer its window only (its capability grants nothing else).
+fn search_only(window: &WebviewWindow) -> Result<(), AppError> {
+    if window.label() == SEARCH_LABEL {
+        Ok(())
+    } else {
+        Err(AppError::NotAllowed)
+    }
+}
+
+/// The quick search's look: the theme, the look and the language of the settings.
+#[tauri::command]
+pub async fn search_settings(
+    window: WebviewWindow,
+    settings: State<'_, SettingsStore>,
+) -> Result<SearchLookView, AppError> {
+    search_only(&window)?;
+    let Settings {
+        language,
+        theme,
+        look,
+        ..
+    } = settings.get();
+    Ok(SearchLookView {
+        language,
+        theme,
+        look,
+    })
+}
+
+/// The hits of `query` in every scope, or the notes changed last for an empty one (ADR 0017).
+/// Read on a blocking thread, as a search reads many files.
+#[tauri::command]
+pub async fn quick_search(
+    window: WebviewWindow,
+    service: Service<'_>,
+    query: String,
+) -> Result<Vec<QuickHit>, AppError> {
+    search_only(&window)?;
+    let worker = Arc::clone(service.inner());
+    Ok(tauri::async_runtime::spawn_blocking(move || {
+        hangar_note_core::quick_search::quick_search(&worker, &query)
+    })
+    .await
+    .map_err(|error| AppError::Task(error.to_string()))??)
+}
+
+/// Opens the note a row names and closes the search; once per search window.
+#[tauri::command]
+pub async fn open_search_hit(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    folder_key: String,
+    id: String,
+) -> Result<(), AppError> {
+    search_only(&window)?;
+    windows::open_search_hit(&app, &service, &folder_key, &id)
+}
+
+/// Escape in the search: its window goes.
+#[tauri::command]
+pub async fn close_search(app: AppHandle, window: WebviewWindow) -> Result<(), AppError> {
+    search_only(&window)?;
+    windows::close_quick_search(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -516,7 +616,9 @@ pub async fn get_settings(
     Ok(SettingsView {
         settings: settings.get(),
         autostart,
-        new_note_shortcut_state: status.state(),
+        new_note_shortcut_state: status.state(GlobalAction::NewNote),
+        quick_search_shortcut_state: status.state(GlobalAction::QuickSearch),
+        clipboard_note_shortcut_state: status.state(GlobalAction::ClipboardNote),
     })
 }
 
@@ -531,11 +633,53 @@ pub async fn set_new_note_shortcut(
 ) -> Result<ShortcutView, AppError> {
     hub_only(&window)?;
     let saved = settings.set_new_note_shortcut(choice)?;
-    let state = shortcut::apply(&app, saved.new_note_shortcut);
+    let state = shortcut::apply(&app, GlobalAction::NewNote, saved.new_note_shortcut);
     let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
     Ok(ShortcutView {
         new_note_shortcut: saved.new_note_shortcut,
         new_note_shortcut_state: state,
+    })
+}
+
+/// The key combination of the quick search (ADR 0017), stored and registered as the one for a
+/// new note is.
+#[tauri::command]
+pub async fn set_quick_search_shortcut(
+    app: AppHandle,
+    window: WebviewWindow,
+    settings: State<'_, SettingsStore>,
+    choice: QuickSearchShortcut,
+) -> Result<QuickSearchShortcutView, AppError> {
+    hub_only(&window)?;
+    let saved = settings.set_quick_search_shortcut(choice)?;
+    let state = shortcut::apply(&app, GlobalAction::QuickSearch, saved.quick_search_shortcut);
+    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    Ok(QuickSearchShortcutView {
+        quick_search_shortcut: saved.quick_search_shortcut,
+        quick_search_shortcut_state: state,
+    })
+}
+
+/// The key combination of a note from the clipboard (ADR 0017), stored and registered as the one
+/// for a new note is.
+#[tauri::command]
+pub async fn set_clipboard_note_shortcut(
+    app: AppHandle,
+    window: WebviewWindow,
+    settings: State<'_, SettingsStore>,
+    choice: ClipboardNoteShortcut,
+) -> Result<ClipboardNoteShortcutView, AppError> {
+    hub_only(&window)?;
+    let saved = settings.set_clipboard_note_shortcut(choice)?;
+    let state = shortcut::apply(
+        &app,
+        GlobalAction::ClipboardNote,
+        saved.clipboard_note_shortcut,
+    );
+    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    Ok(ClipboardNoteShortcutView {
+        clipboard_note_shortcut: saved.clipboard_note_shortcut,
+        clipboard_note_shortcut_state: state,
     })
 }
 
@@ -667,10 +811,10 @@ pub async fn set_tray_labels(
     Ok(())
 }
 
-/// The calling window has rendered its view: show it.
+/// The calling window has rendered its view: show it (quietly while it peeks, ADR 0017).
 #[tauri::command]
 pub async fn window_ready(window: WebviewWindow) -> Result<(), AppError> {
-    windows::show_and_focus(&window);
+    windows::show_ready(&window);
     Ok(())
 }
 

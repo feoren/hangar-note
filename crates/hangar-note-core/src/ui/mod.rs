@@ -3,5 +3,7 @@
 
 pub mod hub_life;
 pub mod new_note;
+pub mod peek;
 pub mod presence;
+pub mod quick_search;
 pub mod titles;

@@ -189,6 +189,12 @@
           "markdownDescription": "Enables the close_note command without any pre-configured scope."
         },
         {
+          "description": "Enables the close_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-close-search",
+          "markdownDescription": "Enables the close_search command without any pre-configured scope."
+        },
+        {
           "description": "Enables the copy_note command without any pre-configured scope.",
           "type": "string",
           "const": "allow-copy-note",
@@ -381,10 +387,22 @@
           "markdownDescription": "Enables the open_hub command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_search_hit command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-search-hit",
+          "markdownDescription": "Enables the open_search_hit command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_tasks command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-tasks",
           "markdownDescription": "Enables the open_tasks command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the quick_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-quick-search",
+          "markdownDescription": "Enables the quick_search command without any pre-configured scope."
         },
         {
           "description": "Enables the read_note command without any pre-configured scope.",
@@ -453,10 +471,22 @@
           "markdownDescription": "Enables the search_notes command without any pre-configured scope."
         },
         {
+          "description": "Enables the search_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-search-settings",
+          "markdownDescription": "Enables the search_settings command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_autostart command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-autostart",
           "markdownDescription": "Enables the set_autostart command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_clipboard_note_shortcut command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-clipboard-note-shortcut",
+          "markdownDescription": "Enables the set_clipboard_note_shortcut command without any pre-configured scope."
         },
         {
           "description": "Enables the set_hub_on_top command without any pre-configured scope.",
@@ -505,6 +535,12 @@
           "type": "string",
           "const": "allow-set-note-pinned",
           "markdownDescription": "Enables the set_note_pinned command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_quick_search_shortcut command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-quick-search-shortcut",
+          "markdownDescription": "Enables the set_quick_search_shortcut command without any pre-configured scope."
         },
         {
           "description": "Enables the set_settings command without any pre-configured scope.",
@@ -595,6 +631,12 @@
           "type": "string",
           "const": "deny-close-note",
           "markdownDescription": "Denies the close_note command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the close_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-close-search",
+          "markdownDescription": "Denies the close_search command without any pre-configured scope."
         },
         {
           "description": "Denies the copy_note command without any pre-configured scope.",
@@ -789,10 +831,22 @@
           "markdownDescription": "Denies the open_hub command without any pre-configured scope."
         },
         {
+          "description": "Denies the open_search_hit command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-search-hit",
+          "markdownDescription": "Denies the open_search_hit command without any pre-configured scope."
+        },
+        {
           "description": "Denies the open_tasks command without any pre-configured scope.",
           "type": "string",
           "const": "deny-open-tasks",
           "markdownDescription": "Denies the open_tasks command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the quick_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-quick-search",
+          "markdownDescription": "Denies the quick_search command without any pre-configured scope."
         },
         {
           "description": "Denies the read_note command without any pre-configured scope.",
@@ -861,10 +915,22 @@
           "markdownDescription": "Denies the search_notes command without any pre-configured scope."
         },
         {
+          "description": "Denies the search_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-search-settings",
+          "markdownDescription": "Denies the search_settings command without any pre-configured scope."
+        },
+        {
           "description": "Denies the set_autostart command without any pre-configured scope.",
           "type": "string",
           "const": "deny-set-autostart",
           "markdownDescription": "Denies the set_autostart command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_clipboard_note_shortcut command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-clipboard-note-shortcut",
+          "markdownDescription": "Denies the set_clipboard_note_shortcut command without any pre-configured scope."
         },
         {
           "description": "Denies the set_hub_on_top command without any pre-configured scope.",
@@ -913,6 +979,12 @@
           "type": "string",
           "const": "deny-set-note-pinned",
           "markdownDescription": "Denies the set_note_pinned command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_quick_search_shortcut command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-quick-search-shortcut",
+          "markdownDescription": "Denies the set_quick_search_shortcut command without any pre-configured scope."
         },
         {
           "description": "Denies the set_settings command without any pre-configured scope.",

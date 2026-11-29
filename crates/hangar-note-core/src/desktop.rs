@@ -221,6 +221,30 @@ pub fn open_folder(folder: &Path) -> io::Result<()> {
     spawn(folder_command(folder))
 }
 
+/// Shows the window `hwnd` without making it the active window (ADR 0017, a note from the
+/// clipboard peeks): the person keeps typing where they were. Windows only; `hwnd` is the
+/// handle of one of this app's own windows, as a number.
+#[cfg(windows)]
+pub fn show_without_focus(hwnd: isize) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
+    // SAFETY: `ShowWindow` takes a window handle by value and reads no memory through it; a
+    // handle that names no window (any longer) makes the call fail harmlessly. It only changes
+    // the window's visibility and returns whether it was visible before; nothing to free.
+    unsafe { ShowWindow(hwnd as *mut std::ffi::c_void, SW_SHOWNOACTIVATE) };
+}
+
+/// The system's quiet "asterisk" sound (ADR 0017): the clipboard held nothing a note could be
+/// made of. No window, no focus taken; a person who turned the system sounds off hears nothing.
+pub fn quiet_signal() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
+        use windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONASTERISK;
+        // SAFETY: plays a system sound asynchronously; no pointers, nothing to free.
+        unsafe { MessageBeep(MB_ICONASTERISK) };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

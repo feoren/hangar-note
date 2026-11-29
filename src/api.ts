@@ -5,7 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-import type { NoteColor } from "./colors";
+import { isNoteColor, type NoteColor } from "./colors";
 import type { Language, MessageKey } from "./i18n";
 import type { Look } from "./looks";
 
@@ -210,6 +210,43 @@ export interface ShortcutView {
   newNoteShortcutState: ShortcutState;
 }
 
+/** The key combination of the quick search over every program (ADR 0017). */
+export type QuickSearchShortcut = "off" | "win-alt-f" | "win-shift-alt-f";
+/** The key combination of a note from the clipboard (ADR 0017). */
+export type ClipboardNoteShortcut = "off" | "win-alt-v" | "win-shift-alt-v";
+
+/** As `set_quick_search_shortcut` answers. */
+export interface QuickSearchShortcutView {
+  quickSearchShortcut: QuickSearchShortcut;
+  quickSearchShortcutState: ShortcutState;
+}
+
+/** As `set_clipboard_note_shortcut` answers. */
+export interface ClipboardNoteShortcutView {
+  clipboardNoteShortcut: ClipboardNoteShortcut;
+  clipboardNoteShortcutState: ShortcutState;
+}
+
+/** What the quick search window learns of the settings: its look, nothing else. */
+export interface SearchLook {
+  language: Language | null;
+  theme: ThemeSetting;
+  look: Look;
+}
+
+/** One row of the quick search (`QuickHit` in quick_search.rs); it carries no path. */
+export interface QuickHit {
+  folderKey: string;
+  id: string;
+  title: string;
+  /** The last part of the project's folder, `null` for a private note. */
+  project: string | null;
+  excerpt: string;
+  updatedAt: number | null;
+  color: NoteColor;
+  onDesktop: boolean;
+}
+
 export interface Settings {
   /** `null` follows the system language. */
   language: Language | null;
@@ -254,6 +291,11 @@ export interface SettingsView extends Settings {
   /** The key combination for a new note; left out by an older backend, which has none. */
   newNoteShortcut?: NewNoteShortcut;
   newNoteShortcutState?: ShortcutState;
+  /** The quick search's and the clipboard note's combinations (ADR 0017); left out by an older backend. */
+  quickSearchShortcut?: QuickSearchShortcut;
+  quickSearchShortcutState?: ShortcutState;
+  clipboardNoteShortcut?: ClipboardNoteShortcut;
+  clipboardNoteShortcutState?: ShortcutState;
   /** Whether the app looks for updates by itself (ADR 0014); left out by an older backend. */
   updateChecks?: boolean;
 }
@@ -681,6 +723,50 @@ export const openFamilyPage = (app: FamilyApp) => invoke<null>("open_family_page
 /** Stores and registers the key combination for a new note; answers whether it is registered. */
 export const setNewNoteShortcut = (choice: NewNoteShortcut) =>
   invoke<ShortcutView>("set_new_note_shortcut", { choice });
+/** The same for the quick search (ADR 0017). */
+export const setQuickSearchShortcut = (choice: QuickSearchShortcut) =>
+  invoke<QuickSearchShortcutView>("set_quick_search_shortcut", { choice });
+/** The same for a note from the clipboard (ADR 0017). */
+export const setClipboardNoteShortcut = (choice: ClipboardNoteShortcut) =>
+  invoke<ClipboardNoteShortcutView>("set_clipboard_note_shortcut", { choice });
+
+/**
+ * The rows of the quick search as the window keeps them: each field checked, a row that lacks
+ * one left out, nothing else of the answer kept.
+ */
+export function parseQuickHits(value: unknown): QuickHit[] {
+  const items = Array.isArray(value) ? value.filter(isRecord) : [];
+  const rows: QuickHit[] = [];
+  for (const item of items) {
+    const { folderKey, id, title, project, excerpt, updatedAt, color, onDesktop } = item;
+    if (typeof folderKey !== "string" || typeof id !== "string" || typeof title !== "string") {
+      continue;
+    }
+    if (!isNoteColor(color)) continue;
+    rows.push({
+      folderKey,
+      id,
+      title,
+      project: typeof project === "string" ? project : null,
+      excerpt: typeof excerpt === "string" ? excerpt : "",
+      updatedAt: typeof updatedAt === "number" && Number.isFinite(updatedAt) ? updatedAt : null,
+      color,
+      onDesktop: onDesktop === true,
+    });
+  }
+  return rows;
+}
+
+/** The quick search's look (its window only). */
+export const getSearchLook = () => invoke<SearchLook>("search_settings");
+/** The hits of `query` in every scope, or the notes changed last for an empty one. */
+export const quickSearch = (query: string) =>
+  invoke<unknown>("quick_search", { query }).then(parseQuickHits);
+/** Opens the note a row names and closes the search; once per search window. */
+export const openSearchHit = (folderKey: string, id: string) =>
+  invoke<null>("open_search_hit", { folderKey, id });
+/** Closes the quick search. */
+export const closeSearch = () => invoke<null>("close_search");
 /** The state of the app's own updates (ADR 0014); rejects without a backend that knows them. */
 export const getUpdateStatus = () => invoke<unknown>("update_status").then(parseUpdateView);
 /** Looks for an update now; answers the state after it (a failure is part of it). */

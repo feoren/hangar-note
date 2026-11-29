@@ -340,5 +340,20 @@
   "tasks.noText": "(metin yok)",
   "tasks.readOnly": "Notlar şu anda salt okunur, bu yüzden görevler burada işaretlenemez.",
   "tasks.count": "{count} açık",
-  "keys.followLink": "Bağlantılı notu aç"
+  "keys.followLink": "Bağlantılı notu aç",
+  "notes.clipboardSource": "Pano",
+  "settings.quickSearchShortcut": "Hızlı arama için tuş kombinasyonu",
+  "settings.quickSearchShortcutHint": "Her programın üstünde küçük bir arama alanı açar: yaz, Enter’a bas, not açılır.",
+  "settings.clipboardNoteShortcut": "Panodan not için tuş kombinasyonu",
+  "settings.clipboardNoteShortcutHint": "Kopyalanan metni program adı ve saatle hemen yeni bir nota dönüştürür. Not kısa bir süre görünür, sonra listede bekler.",
+  "keys.quickSearch": "Notlarda ara, her programdan",
+  "keys.clipboardNote": "Panodan not, her programdan",
+  "key.escape": "Esc",
+  "search.label": "Notlarda ara",
+  "search.recent": "Son değiştirilenler",
+  "search.results": "Bulunan notlar",
+  "search.none": "Not bulunamadı.",
+  "search.empty": "Henüz not yok.",
+  "search.failed": "Arama olmadı. Yeniden dene.",
+  "search.hint": "{enter} açar · {escape} kapatır"
 }

@@ -148,3 +148,42 @@ describe("the updater", () => {
     }
   });
 });
+
+/** ADR 0017: the quick search window may search, open one note, close itself and show itself. */
+describe("the quick search window's capability", () => {
+  it("grants only its own commands, and only to the window labelled search", () => {
+    const capability = readConfig("capabilities/search.json");
+    expect(field(capability, "windows")).toEqual(["search"]);
+    expect(field(capability, "permissions")).toEqual([
+      "allow-search-settings",
+      "allow-quick-search",
+      "allow-open-search-hit",
+      "allow-close-search",
+      "allow-window-ready",
+    ]);
+  });
+
+  it("leaves the other windows without the search's commands and every window without the clipboard", () => {
+    for (const name of ["capabilities/hub.json", "capabilities/note.json"]) {
+      const permissions = field(readConfig(name), "permissions");
+      if (!Array.isArray(permissions)) throw new Error(`${name} has no permissions`);
+      for (const command of [
+        "quick-search",
+        "open-search-hit",
+        "close-search",
+        "search-settings",
+      ]) {
+        expect(permissions, name).not.toContain(`allow-${command}`);
+      }
+    }
+    for (const name of [
+      "capabilities/hub.json",
+      "capabilities/note.json",
+      "capabilities/search.json",
+    ]) {
+      expect(JSON.stringify(field(readConfig(name), "permissions")), name).not.toMatch(
+        /clipboard-manager:|global-shortcut:/u,
+      );
+    }
+  });
+});

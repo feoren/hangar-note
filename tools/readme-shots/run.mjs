@@ -6,7 +6,7 @@
 // Usage: pnpm readme:shots [--scene <name>]... [--look hangar|paper] [--width <px>]
 //                          [--lang <code>] [--out <dir>]
 //   --scene  only these scenes (default: every scene of the README; the check scenes, such as
-//            tasks and links, run only when named and only with --out)
+//            tasks, links and search, run only when named and only with --out)
 //   --look   every chosen scene in this look instead of its own
 //   --width  the window's width in px, 760 to 2560 (default 1296; the height stays). Below 760
 //            the sidebar opens over the notes and is folded at the start (src/looks.ts
@@ -98,6 +98,12 @@ const HUB_BOOT = `(() => {
     doc.querySelector(".nav .brand-version") !== null &&
     doc.querySelectorAll(".note-row, .paper-card, .card").length > 0
   );
+})()`;
+
+/** The quick search window is up with the notes changed last (ADR 0017). */
+const SEARCH_BOOT = `(() => {
+  const doc = ${DOC};
+  return doc.querySelectorAll(".quick-search-row").length >= 3;
 })()`;
 
 /** The sticky note is up with its text. */
@@ -282,6 +288,33 @@ const SCENES = [
       },
       { ready: shows(".cm-tooltip-autocomplete", "Deploy steps"), timeout: 3000 },
     ],
+  },
+  {
+    // Check only (ADR 0017): the quick search over a calm desktop, first with the notes changed
+    // last, then with "deploy" typed: the hits of two projects, the second one chosen.
+    name: "search",
+    file: "hangar-note-search",
+    check: true,
+    maxBytes: 300 * KB,
+    page: "search.html",
+    look: "hangar",
+    boot: SEARCH_BOOT,
+    steps: [
+      // Language neutral (the note titles are the mock's), so the scene runs with --lang as well.
+      { ready: `(${shows(".quick-search-heading")} && ${shows(".quick-search-row")})` },
+      {
+        run: `(() => {
+          window.__firstHeading = ${DOC}.querySelector(".quick-search-heading").textContent;
+          const input = ${DOC}.querySelector(".quick-search-field input");
+          input.focus();
+          ${DOC}.execCommand("insertText", false, "deploy");
+          return true;
+        })()`,
+        ready: `(${DOC}.querySelector(".quick-search-heading")?.textContent !== window.__firstHeading && ${shows(".quick-search-title", "Deploy steps")})`,
+      },
+    ],
+    keys: ["ArrowDown"],
+    ready: `(${DOC}.querySelectorAll('.quick-search-row[aria-selected="true"]').length === 1)`,
   },
 ];
 

@@ -340,5 +340,20 @@
   "tasks.noText": "(без текста)",
   "tasks.readOnly": "Сейчас заметки доступны только для чтения, поэтому отмечать задачи здесь нельзя.",
   "tasks.count": "открыто: {count}",
-  "keys.followLink": "Открыть связанную заметку"
+  "keys.followLink": "Открыть связанную заметку",
+  "notes.clipboardSource": "Буфер обмена",
+  "settings.quickSearchShortcut": "Сочетание клавиш для быстрого поиска",
+  "settings.quickSearchShortcutHint": "Открывает маленькое поле поиска поверх любой программы: набери текст, нажми Enter, и заметка открыта.",
+  "settings.clipboardNoteShortcut": "Сочетание клавиш для заметки из буфера обмена",
+  "settings.clipboardNoteShortcutHint": "Сразу превращает скопированный текст в новую заметку, с программой и временем. Она ненадолго появляется, а потом ждёт в списке.",
+  "keys.quickSearch": "Поиск заметок, из любой программы",
+  "keys.clipboardNote": "Заметка из буфера обмена, из любой программы",
+  "key.escape": "Esc",
+  "search.label": "Поиск заметок",
+  "search.recent": "Недавно изменённые",
+  "search.results": "Найденные заметки",
+  "search.none": "Заметки не найдены.",
+  "search.empty": "Заметок пока нет.",
+  "search.failed": "Поиск не удался. Попробуй ещё раз.",
+  "search.hint": "{enter} открывает · {escape} закрывает"
 }

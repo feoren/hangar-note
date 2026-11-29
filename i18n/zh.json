@@ -340,5 +340,20 @@
   "tasks.noText": "（无文字）",
   "tasks.readOnly": "笔记目前为只读，因此无法在这里勾选任务。",
   "tasks.count": "{count} 项未完成",
-  "keys.followLink": "打开链接的笔记"
+  "keys.followLink": "打开链接的笔记",
+  "notes.clipboardSource": "剪贴板",
+  "settings.quickSearchShortcut": "快速搜索的组合键",
+  "settings.quickSearchShortcutHint": "在任何程序上方打开一个小搜索框：输入，按 Enter，笔记就打开了。",
+  "settings.clipboardNoteShortcut": "从剪贴板新建笔记的组合键",
+  "settings.clipboardNoteShortcutHint": "立即把复制的文本变成新笔记，并附上程序名和时间。它会短暂显示，然后留在列表中。",
+  "keys.quickSearch": "搜索笔记，可在任何程序中使用",
+  "keys.clipboardNote": "从剪贴板新建笔记，可在任何程序中使用",
+  "key.escape": "Esc",
+  "search.label": "搜索笔记",
+  "search.recent": "最近修改",
+  "search.results": "找到的笔记",
+  "search.none": "没有找到笔记。",
+  "search.empty": "还没有笔记。",
+  "search.failed": "搜索失败。请再试一次。",
+  "search.hint": "{enter} 打开 · {escape} 关闭"
 }

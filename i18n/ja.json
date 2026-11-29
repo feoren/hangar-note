@@ -340,5 +340,20 @@
   "tasks.noText": "（テキストなし）",
   "tasks.readOnly": "現在メモは読み取り専用のため、ここではタスクにチェックを付けられません。",
   "tasks.count": "未完了 {count}",
-  "keys.followLink": "リンク先のメモを開く"
+  "keys.followLink": "リンク先のメモを開く",
+  "notes.clipboardSource": "クリップボード",
+  "settings.quickSearchShortcut": "クイック検索のキーの組み合わせ",
+  "settings.quickSearchShortcutHint": "どのプログラムの上にも小さな検索欄を開きます。入力して Enter を押すと、メモが開きます。",
+  "settings.clipboardNoteShortcut": "クリップボードからメモを作るキーの組み合わせ",
+  "settings.clipboardNoteShortcutHint": "コピーしたテキストをすぐに新しいメモにします。プログラム名と時刻付きです。少しの間表示され、その後は一覧で待機します。",
+  "keys.quickSearch": "メモを検索 (どのプログラムからでも)",
+  "keys.clipboardNote": "クリップボードからメモ (どのプログラムからでも)",
+  "key.escape": "Esc",
+  "search.label": "メモを検索",
+  "search.recent": "最近変更したメモ",
+  "search.results": "見つかったメモ",
+  "search.none": "メモが見つかりません。",
+  "search.empty": "まだメモがありません。",
+  "search.failed": "検索できませんでした。もう一度お試しください。",
+  "search.hint": "{enter} で開く · {escape} で閉じる"
 }

@@ -86,6 +86,34 @@
         "ru": "Связывай заметки: [[Заголовок]] ведёт к другой заметке, один щелчок открывает её. [[ подсказывает заголовки, переименование обновляет ссылки.",
         "tr": "Notları bağla: [[Başlık]] başka bir nota işaret eder, tek tıklama onu açar. [[ yazınca başlıklar önerilir, yeniden adlandırma bağlantıları günceller.",
         "zh": "链接笔记：[[标题]] 指向另一条笔记，单击即可打开。输入 [[ 会提示标题，重命名笔记时链接也会随之更新。"
+      },
+      {
+        "de": "Schnellsuche überall: Win+Alt+F öffnet über jedem Programm ein kleines Suchfeld. Tippen, Eingabe drücken, und die Notiz ist offen.",
+        "en": "Quick search anywhere: Win+Alt+F opens a small search field over any program. Type, press Enter, and the note is open.",
+        "el": "Γρήγορη αναζήτηση παντού: το Win+Alt+F ανοίγει ένα μικρό πεδίο αναζήτησης πάνω από κάθε πρόγραμμα. Γράψε, πάτα Enter και η σημείωση ανοίγει.",
+        "es": "Búsqueda rápida en todas partes: Win+Alt+F abre un pequeño campo de búsqueda sobre cualquier programa. Escribe, pulsa Intro y la nota se abre.",
+        "fr": "Recherche rapide partout : Win+Alt+F ouvre un petit champ de recherche par-dessus tout programme. Tape, appuie sur Entrée, et la note s’ouvre.",
+        "it": "Ricerca rapida ovunque: Win+Alt+F apre un piccolo campo di ricerca sopra qualsiasi programma. Scrivi, premi Invio e la nota è aperta.",
+        "ja": "どこでもクイック検索: Win+Alt+F で、どのプログラムの上にも小さな検索欄が開きます。入力して Enter を押すとメモが開きます。",
+        "pl": "Szybkie wyszukiwanie wszędzie: Win+Alt+F otwiera małe pole wyszukiwania nad każdym programem. Wpisz, naciśnij Enter i notatka jest otwarta.",
+        "pt": "Pesquisa rápida em qualquer lugar: Win+Alt+F abre um pequeno campo de pesquisa sobre qualquer programa. Digite, pressione Enter e a nota se abre.",
+        "ru": "Быстрый поиск везде: Win+Alt+F открывает маленькое поле поиска поверх любой программы. Набери текст, нажми Enter, и заметка открыта.",
+        "tr": "Her yerde hızlı arama: Win+Alt+F her programın üstünde küçük bir arama alanı açar. Yaz, Enter’a bas, not açılır.",
+        "zh": "随处快速搜索：Win+Alt+F 会在任何程序上方打开一个小搜索框。输入，按 Enter，笔记就打开了。"
+      },
+      {
+        "de": "Notiz aus der Zwischenablage: Win+Alt+V macht den kopierten Text sofort zu einer Notiz, mit Programm und Uhrzeit. Kein Öffnen, Einfügen, Benennen.",
+        "en": "Note from the clipboard: Win+Alt+V turns the copied text into a note at once, with the program and the time. No opening, pasting or naming.",
+        "el": "Σημείωση από το πρόχειρο: το Win+Alt+V κάνει αμέσως το αντιγραμμένο κείμενο σημείωση, με πρόγραμμα και ώρα. Χωρίς άνοιγμα, επικόλληση, όνομα.",
+        "es": "Nota del portapapeles: Win+Alt+V convierte al momento el texto copiado en una nota, con el programa y la hora. Sin abrir, pegar ni poner nombre.",
+        "fr": "Note depuis le presse-papiers : Win+Alt+V fait aussitôt du texte copié une note, avec le programme et l’heure. Sans ouvrir, coller ni nommer.",
+        "it": "Nota dagli appunti: Win+Alt+V trasforma subito il testo copiato in una nota, con programma e ora. Senza aprire, incollare o dare un nome.",
+        "ja": "クリップボードからメモ: Win+Alt+V で、コピーしたテキストがプログラム名と時刻付きのメモにすぐなります。開く、貼り付ける、名前を付ける手間は不要です。",
+        "pl": "Notatka ze schowka: Win+Alt+V od razu zamienia skopiowany tekst w notatkę, z programem i godziną. Bez otwierania, wklejania i nazywania.",
+        "pt": "Nota da área de transferência: Win+Alt+V transforma na hora o texto copiado numa nota, com programa e horário. Sem abrir, colar ou dar nome.",
+        "ru": "Заметка из буфера обмена: Win+Alt+V сразу делает скопированный текст заметкой, с программой и временем. Без открытия, вставки и названия.",
+        "tr": "Panodan not: Win+Alt+V kopyalanan metni program adı ve saatle hemen nota dönüştürür. Açmak, yapıştırmak, ad vermek yok.",
+        "zh": "从剪贴板新建笔记：Win+Alt+V 立即把复制的文本变成笔记，并附上程序名和时间。无需打开、粘贴或命名。"
       }
     ]
   },

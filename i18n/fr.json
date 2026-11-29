@@ -340,5 +340,20 @@
   "tasks.noText": "(sans texte)",
   "tasks.readOnly": "Les notes sont en lecture seule pour le moment : impossible de cocher des tâches ici.",
   "tasks.count": "{count} ouvertes",
-  "keys.followLink": "Ouvrir une note liée"
+  "keys.followLink": "Ouvrir une note liée",
+  "notes.clipboardSource": "Presse-papiers",
+  "settings.quickSearchShortcut": "Raccourci clavier pour la recherche rapide",
+  "settings.quickSearchShortcutHint": "Ouvre un petit champ de recherche par-dessus n’importe quel programme : tape, appuie sur Entrée, et la note s’ouvre.",
+  "settings.clipboardNoteShortcut": "Raccourci clavier pour une note depuis le presse-papiers",
+  "settings.clipboardNoteShortcutHint": "Transforme aussitôt le texte copié en nouvelle note, avec le programme et l’heure. Elle s’affiche un instant, puis attend dans la liste.",
+  "keys.quickSearch": "Chercher des notes, depuis n’importe quel programme",
+  "keys.clipboardNote": "Note depuis le presse-papiers, depuis n’importe quel programme",
+  "key.escape": "Échap",
+  "search.label": "Chercher des notes",
+  "search.recent": "Modifiées récemment",
+  "search.results": "Notes trouvées",
+  "search.none": "Aucune note trouvée.",
+  "search.empty": "Pas encore de notes.",
+  "search.failed": "La recherche n’a pas marché. Réessaie.",
+  "search.hint": "{enter} ouvre · {escape} ferme"
 }

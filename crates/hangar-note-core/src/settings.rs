@@ -4,7 +4,8 @@
 //! restarts: whether its sidebar is open, the widths of its sidebar and its note list, and the
 //! project its "Project" level showed last, the key combination for a new note anywhere in
 //! the system (ADR 0012), and whether the app looks for updates by itself and when it last did
-//! (ADR 0014).
+//! (ADR 0014), and the key combinations of the quick search and of a note from the clipboard
+//! (ADR 0017).
 //! "Start with the system" is not stored here: it is the OS state itself (autostart plugin).
 //!
 //! More than one process may keep the same file, each with its own copy in memory (a read-only
@@ -22,7 +23,7 @@ use std::time::Duration;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::fsio::{lock, lock_path_beside, read_capped, take_lock, write_atomic, StorageCode};
-use crate::hotkey::NewNoteShortcut;
+use crate::hotkey::{ClipboardNoteShortcut, NewNoteShortcut, QuickSearchShortcut};
 use crate::meta::NoteColor;
 
 pub const SETTINGS_FILE: &str = "settings.json";
@@ -151,6 +152,15 @@ pub struct Settings {
     /// default applies again.
     #[serde(default, deserialize_with = "crate::hotkey::tolerant")]
     pub new_note_shortcut: NewNoteShortcut,
+    /// The key combination of the quick search (ADR 0017), on by default. Changed only through
+    /// `set_quick_search_shortcut`, kept by [`SettingsStore::set`]; an unknown value reads as the
+    /// default.
+    #[serde(default, deserialize_with = "crate::hotkey::tolerant_choice")]
+    pub quick_search_shortcut: QuickSearchShortcut,
+    /// The key combination of a note from the clipboard (ADR 0017), on by default. Changed only
+    /// through `set_clipboard_note_shortcut`, kept by [`SettingsStore::set`].
+    #[serde(default, deserialize_with = "crate::hotkey::tolerant_choice")]
+    pub clipboard_note_shortcut: ClipboardNoteShortcut,
     /// The app looks for updates by itself, once a day (ADR 0014); on by default, and a file
     /// without the field or with a value that is no switch gives on. Changed only through
     /// `set_update_checks`, kept by [`SettingsStore::set`].
@@ -233,6 +243,8 @@ impl Default for Settings {
             list_width: None,
             last_project: None,
             new_note_shortcut: NewNoteShortcut::default(),
+            quick_search_shortcut: QuickSearchShortcut::default(),
+            clipboard_note_shortcut: ClipboardNoteShortcut::default(),
             update_checks: true,
             last_update_check: None,
             today_template: TodayTemplate::Blank,
@@ -420,6 +432,7 @@ impl SettingsStore {
     /// Everything but what the notes area changes through its own commands
     /// ([`Settings::hub_on_top`], [`Settings::sidebar_open`], [`Settings::sidebar_width`],
     /// [`Settings::list_width`], [`Settings::last_project`], [`Settings::new_note_shortcut`],
+    /// [`Settings::quick_search_shortcut`], [`Settings::clipboard_note_shortcut`],
     /// [`Settings::update_checks`], [`Settings::last_update_check`]):
     /// those keep their stored values, since the settings page sends its settings without them.
     /// The fields are named one by one, so a new field has to be sorted to one side or the other.
@@ -436,6 +449,8 @@ impl SettingsStore {
             list_width: _,
             last_project: _,
             new_note_shortcut: _,
+            quick_search_shortcut: _,
+            clipboard_note_shortcut: _,
             update_checks: _,
             last_update_check: _,
             today_template,
@@ -505,6 +520,22 @@ impl SettingsStore {
         self.update(|settings| settings.new_note_shortcut = shortcut)
     }
 
+    /// Stores the key combination of the quick search; the caller registers it.
+    pub fn set_quick_search_shortcut(
+        &self,
+        shortcut: QuickSearchShortcut,
+    ) -> Result<Settings, SettingsError> {
+        self.update(|settings| settings.quick_search_shortcut = shortcut)
+    }
+
+    /// Stores the key combination of a note from the clipboard; the caller registers it.
+    pub fn set_clipboard_note_shortcut(
+        &self,
+        shortcut: ClipboardNoteShortcut,
+    ) -> Result<Settings, SettingsError> {
+        self.update(|settings| settings.clipboard_note_shortcut = shortcut)
+    }
+
     /// Switches the automatic check for updates on or off and stores it.
     pub fn set_update_checks(&self, enabled: bool) -> Result<Settings, SettingsError> {
         self.update(|settings| settings.update_checks = enabled)
@@ -543,6 +574,8 @@ mod tests {
             list_width: None,
             last_project: None,
             new_note_shortcut: NewNoteShortcut::WinAltN,
+            quick_search_shortcut: QuickSearchShortcut::WinAltF,
+            clipboard_note_shortcut: ClipboardNoteShortcut::WinAltV,
             update_checks: true,
             last_update_check: None,
             today_template: TodayTemplate::DayPlan,
@@ -557,7 +590,9 @@ mod tests {
                 "version": 1, "language": "pl", "theme": "dark", "newNoteColor": "mint",
                 "colorNames": { "sky": "Arbeit" }, "hubOnTop": false, "look": "paper",
                 "sidebarOpen": true, "sidebarWidth": 248, "listWidth": null,
-                "lastProject": null, "newNoteShortcut": "win-alt-n", "updateChecks": true,
+                "lastProject": null, "newNoteShortcut": "win-alt-n",
+                "quickSearchShortcut": "win-alt-f", "clipboardNoteShortcut": "win-alt-v",
+                "updateChecks": true,
                 "lastUpdateCheck": null, "todayTemplate": "day-plan"
             })
         );
@@ -628,6 +663,46 @@ mod tests {
         assert_eq!(
             (loaded.theme, loaded.new_note_shortcut),
             (Theme::Dark, NewNoteShortcut::WinAltN)
+        );
+    }
+
+    /// ADR 0017: both new key combinations have their own command and a default; the settings
+    /// page's save keeps them, an unknown stored value reads as the default.
+    #[test]
+    fn the_quick_search_and_clipboard_shortcuts_have_their_own_commands() {
+        let dir = TempDir::new("settings-more-shortcuts");
+        let store = SettingsStore::open(dir.path());
+        let shown = store.get();
+        assert_eq!(shown.quick_search_shortcut, QuickSearchShortcut::WinAltF);
+        assert_eq!(
+            shown.clipboard_note_shortcut,
+            ClipboardNoteShortcut::WinAltV
+        );
+        store
+            .set_quick_search_shortcut(QuickSearchShortcut::Off)
+            .unwrap();
+        let saved = store
+            .set_clipboard_note_shortcut(ClipboardNoteShortcut::WinShiftAltV)
+            .unwrap();
+        assert_eq!(saved.quick_search_shortcut, QuickSearchShortcut::Off);
+        let sent: Settings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        let kept = store.set(sent).unwrap();
+        assert_eq!(kept.quick_search_shortcut, QuickSearchShortcut::Off);
+        assert_eq!(
+            kept.clipboard_note_shortcut,
+            ClipboardNoteShortcut::WinShiftAltV
+        );
+        fs::write(
+            store.path(),
+            r#"{"version":1,"theme":"dark","quickSearchShortcut":"win-alt-space","clipboardNoteShortcut":7}"#,
+        )
+        .unwrap();
+        let loaded = load(store.path());
+        assert_eq!(loaded.theme, Theme::Dark);
+        assert_eq!(loaded.quick_search_shortcut, QuickSearchShortcut::WinAltF);
+        assert_eq!(
+            loaded.clipboard_note_shortcut,
+            ClipboardNoteShortcut::WinAltV
         );
     }
 

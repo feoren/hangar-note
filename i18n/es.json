@@ -340,5 +340,20 @@
   "tasks.noText": "(sin texto)",
   "tasks.readOnly": "Las notas son de solo lectura ahora mismo, así que aquí no se pueden marcar tareas.",
   "tasks.count": "{count} pendientes",
-  "keys.followLink": "Abrir una nota enlazada"
+  "keys.followLink": "Abrir una nota enlazada",
+  "notes.clipboardSource": "Portapapeles",
+  "settings.quickSearchShortcut": "Combinación de teclas para la búsqueda rápida",
+  "settings.quickSearchShortcutHint": "Abre un pequeño campo de búsqueda sobre cualquier programa: escribe, pulsa Intro y la nota se abre.",
+  "settings.clipboardNoteShortcut": "Combinación de teclas para una nota del portapapeles",
+  "settings.clipboardNoteShortcutHint": "Convierte al momento el texto copiado en una nota nueva, con el programa y la hora. Se muestra un instante y luego espera en la lista.",
+  "keys.quickSearch": "Buscar notas, desde cualquier programa",
+  "keys.clipboardNote": "Nota del portapapeles, desde cualquier programa",
+  "key.escape": "Esc",
+  "search.label": "Buscar notas",
+  "search.recent": "Cambiadas hace poco",
+  "search.results": "Notas encontradas",
+  "search.none": "No se encontró ninguna nota.",
+  "search.empty": "Todavía no hay notas.",
+  "search.failed": "La búsqueda no ha funcionado. Inténtalo de nuevo.",
+  "search.hint": "{enter} abre · {escape} cierra"
 }

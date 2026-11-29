@@ -23,6 +23,7 @@ import {
   matchLevelShortcut,
   matchSidebarShortcut,
   newNoteShortcutLabel,
+  quickSearchShortcutLabel,
 } from "./shortcuts";
 
 const A = "1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5";
@@ -83,6 +84,8 @@ const api = vi.hoisted(() => ({
   setSettings: vi.fn(),
   setAutostart: vi.fn(),
   setNewNoteShortcut: vi.fn(),
+  setQuickSearchShortcut: vi.fn(),
+  setClipboardNoteShortcut: vi.fn(),
   setSidebarOpen: vi.fn(),
   setSidebarWidth: vi.fn(),
   setListWidth: vi.fn(),
@@ -171,6 +174,8 @@ vi.mock("./api", async (importOriginal) => ({
   setSettings: api.setSettings,
   setAutostart: api.setAutostart,
   setNewNoteShortcut: api.setNewNoteShortcut,
+  setQuickSearchShortcut: api.setQuickSearchShortcut,
+  setClipboardNoteShortcut: api.setClipboardNoteShortcut,
   setHubOnTop: api.setHubOnTop,
   setSidebarOpen: api.setSidebarOpen,
   setSidebarWidth: api.setSidebarWidth,
@@ -2229,6 +2234,74 @@ describe("notes area: small fixes", () => {
     await render();
     await click(navItem(t("notes.settings")));
     expect(container.textContent).not.toContain(t("settings.newNoteShortcut"));
+    expect(container.textContent).not.toContain(t("settings.quickSearchShortcut"));
+    expect(container.textContent).not.toContain(t("settings.clipboardNoteShortcut"));
+  });
+
+  /** ADR 0017: the quick search and the note from the clipboard have choices of their own. */
+  it("offers the combinations of the quick search and of a note from the clipboard", async () => {
+    stored = {
+      quickSearchShortcut: "win-alt-f",
+      quickSearchShortcutState: "active",
+      clipboardNoteShortcut: "win-alt-v",
+      clipboardNoteShortcutState: "taken",
+    };
+    const applyShortcut = vi.fn();
+    api.setQuickSearchShortcut.mockResolvedValue({
+      quickSearchShortcut: "off",
+      quickSearchShortcutState: "off",
+    });
+    api.setClipboardNoteShortcut.mockResolvedValue({
+      clipboardNoteShortcut: "win-shift-alt-v",
+      clipboardNoteShortcutState: "active",
+    });
+    await render("hangarNarrow", { applyShortcut });
+    await click(navItem(t("notes.settings")));
+    const fieldOf = (title: string) => {
+      const label = Array.from(container.querySelectorAll<HTMLLabelElement>("label")).find(
+        (each) => each.querySelector("span")?.textContent === title,
+      );
+      const select = label?.querySelector("select");
+      if (!label || !select) throw new Error(`${title} missing`);
+      return { label, select };
+    };
+    const search = fieldOf(t("settings.quickSearchShortcut"));
+    expect(Array.from(search.select.options, (option) => option.value)).toEqual([
+      "win-alt-f",
+      "win-shift-alt-f",
+      "off",
+    ]);
+    expect(search.label.textContent).toContain(t("settings.quickSearchShortcutHint"));
+    const clip = fieldOf(t("settings.clipboardNoteShortcut"));
+    expect(Array.from(clip.select.options, (option) => option.value)).toEqual([
+      "win-alt-v",
+      "win-shift-alt-v",
+      "off",
+    ]);
+    // Held by another program: the calm sentence instead of the hint.
+    expect(clip.label.textContent).toContain(t("settings.newNoteShortcutTaken"));
+    expect(clip.label.textContent).not.toContain(t("settings.clipboardNoteShortcutHint"));
+    const choose = async (select: HTMLSelectElement, value: string) => {
+      await act(async () => {
+        select.value = value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+        await Promise.resolve();
+      });
+      await settle();
+    };
+    await choose(search.select, "off");
+    expect(api.setQuickSearchShortcut).toHaveBeenCalledWith("off");
+    await choose(clip.select, "win-shift-alt-v");
+    expect(api.setClipboardNoteShortcut).toHaveBeenCalledWith("win-shift-alt-v");
+    expect(applyShortcut).toHaveBeenCalledWith({
+      quickSearchShortcut: "off",
+      quickSearchShortcutState: "off",
+    });
+    expect(applyShortcut).toHaveBeenCalledWith({
+      clipboardNoteShortcut: "win-shift-alt-v",
+      clipboardNoteShortcutState: "active",
+    });
+    expect(container.querySelector(".error-text")).toBeNull();
   });
 });
 
@@ -3648,6 +3721,37 @@ describe("notes area: the app menu", () => {
     );
     expect(term?.querySelector("dd")?.textContent).toContain(t("keys.newAnywhereTaken"));
     expect(term?.querySelector("kbd")).toBeNull();
+  });
+
+  /** ADR 0017: the quick search and the note from the clipboard among the keyboard shortcuts. */
+  it("lists the quick search and the note from the clipboard as the settings have them", async () => {
+    stored = {
+      newNoteShortcut: "win-alt-n",
+      newNoteShortcutState: "active",
+      quickSearchShortcut: "win-alt-f",
+      quickSearchShortcutState: "active",
+      clipboardNoteShortcut: "off",
+      clipboardNoteShortcutState: "off",
+    };
+    await render();
+    await openAppMenu(t("menu.help"));
+    await click(appMenuItem(t("menu.keys")));
+    const entries = Array.from(container.querySelectorAll(".keys-dialog .keys-list > div"));
+    const term = (label: string) =>
+      entries.find((entry) => entry.querySelector("dd")?.textContent === label);
+    expect(term(t("keys.quickSearch"))?.querySelector("kbd")?.textContent).toBe(
+      quickSearchShortcutLabel("win-alt-f", currentPlatform(), t),
+    );
+    expect(term(t("keys.clipboardNote"))?.querySelector("dt")?.textContent).toBe(
+      t("settings.newNoteShortcutOff"),
+    );
+    const labels = entries.map((entry) => entry.querySelector("dd")?.textContent);
+    expect(labels.slice(0, 4)).toEqual([
+      t("notes.new"),
+      t("keys.newAnywhere"),
+      t("keys.quickSearch"),
+      t("keys.clipboardNote"),
+    ]);
   });
 
   it("leaves the combination for a new note anywhere out with a backend that has none", async () => {
