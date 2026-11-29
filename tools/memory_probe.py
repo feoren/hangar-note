@@ -46,6 +46,16 @@ TEST_DATA_MARKER = ".hangar-note-test-data"
 METRICS = ("working_set", "private_bytes", "private_working_set")
 
 
+def system_program(*parts: str) -> str:
+    """A program of Windows itself by its full path under `%SystemRoot%/System32`, never looked
+    up through PATH or the working folder, where a file of the same name could stand."""
+    root = os.environ.get("SystemRoot") or r"C:\Windows"
+    return str(Path(root, "System32", *parts))
+
+
+POWERSHELL_EXE = ("WindowsPowerShell", "v1.0", "powershell.exe")
+
+
 @dataclass
 class Process:
     pid: int
@@ -182,15 +192,25 @@ public static class ProbeWindows {
 """
 
 
+def decode_output(raw: bytes) -> str:
+    """PowerShell's output as text. Asked for UTF-8, but a machine may still answer in its console
+    code page; a byte that is not UTF-8 becomes U+FFFD instead of an error. Decoding strictly in
+    `subprocess` itself would fail in its reader thread and leave the output empty without raising
+    anything here."""
+    return raw.decode("utf-8", errors="replace")
+
+
 def powershell(script: str, values: dict[str, str] | None = None) -> str:
     """Runs `script`. Values reach it as environment variables (`$env:NAME`), never on the command
     line: everything after `-Command` is joined into the script and would run as code."""
     env = dict(os.environ)
     env.update(values or {})
-    return subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-        check=True, capture_output=True, text=True, encoding="utf-8", env=env,
-    ).stdout
+    utf8 = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n"
+    return decode_output(subprocess.run(
+        [system_program(*POWERSHELL_EXE), "-NoProfile", "-NonInteractive", "-Command",
+         utf8 + script],
+        check=True, capture_output=True, env=env,
+    ).stdout)
 
 
 def close_hub_values(pid: int, title: str) -> dict[str, str]:
@@ -206,9 +226,37 @@ def valid_label(label: str) -> bool:
     return LABEL.fullmatch(label) is not None
 
 
+class SnapshotError(RuntimeError):
+    """The process list could not be read; no run may start on it."""
+
+
+def parse_snapshot(raw: str, own_pid: int) -> list[Process]:
+    """The processes in the snapshot's JSON. Anything else is a [`SnapshotError`]: empty output,
+    rows of the wrong shape, or a list without `own_pid`, which no complete list can lack. The
+    list decides whether a run may start beside the person's own app, so in doubt it refuses."""
+    try:
+        rows = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise SnapshotError(f"process list unreadable: {error}") from None
+    if isinstance(rows, dict):
+        rows = [rows]
+    if not isinstance(rows, list) or not rows:
+        raise SnapshotError("no processes listed")
+    try:
+        processes = [Process(**row) for row in rows]
+    except TypeError as error:
+        raise SnapshotError(f"process list in an unknown form: {error}") from None
+    if own_pid not in {process.pid for process in processes}:
+        raise SnapshotError(f"process list incomplete: this process ({own_pid}) is missing")
+    return processes
+
+
 def snapshot() -> list[Process]:
-    rows = json.loads(powershell(POWERSHELL_SNAPSHOT) or "[]")
-    return [Process(**row) for row in (rows if isinstance(rows, list) else [rows])]
+    try:
+        raw = powershell(POWERSHELL_SNAPSHOT)
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise SnapshotError(f"process list not taken: {error}") from None
+    return parse_snapshot(raw, os.getpid())
 
 
 def running_apps(processes: list[Process]) -> list[Process]:
@@ -270,7 +318,8 @@ def run(exe: Path, scenario: Scenario, label: str, settle: int) -> dict:
         # Forced: the app would otherwise stay in the tray; its data is the isolated test data.
         # Only while it still runs: an ended process's number may belong to another one by now.
         if app.poll() is None:
-            subprocess.run(["taskkill", "/PID", str(app.pid), "/T", "/F"], capture_output=True)
+            subprocess.run([system_program("taskkill.exe"), "/PID", str(app.pid), "/T", "/F"],
+                           capture_output=True)
         app.wait(timeout=30)
     return {"scenario": scenario.name, "label": label, "work": str(work.relative_to(ROOT)),
             **measured}
@@ -293,7 +342,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     results = []
     for name in options.scenarios.split(","):
-        reason = refusal(snapshot())
+        try:
+            reason = refusal(snapshot())
+        except SnapshotError as error:
+            reason = f"not starting: {error}"
         if reason is not None:
             print(reason, file=sys.stderr)
             return 3

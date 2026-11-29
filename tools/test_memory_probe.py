@@ -6,6 +6,7 @@ Run: py -3 -m unittest discover tools
 import contextlib
 import io
 import json
+import os
 import shutil
 import sys
 import unittest
@@ -111,6 +112,55 @@ class RefusalTest(unittest.TestCase):
         reason = probe.refusal([proc(1, 0), proc(42, 0, "Hangar-Note.EXE")])
         self.assertIsNotNone(reason)
         self.assertIn("42", reason)
+
+
+class SnapshotTest(unittest.TestCase):
+    """The snapshot is the safety net for the person's own data: whatever it cannot read is a
+    refusal, never an empty list that lets a run start beside a running app."""
+
+    def row(self, pid, name="hangar-note.exe", command=""):
+        return {"pid": pid, "parent": 0, "name": name, "command": command, "working_set": 1,
+                "private_bytes": 1, "private_working_set": 1}
+
+    def test_output_in_another_code_page_is_read_leniently(self):
+        # A user folder with "ü" as code page 850 writes it (0x81): not UTF-8.
+        raw = json.dumps([self.row(7, "python.exe", "C:/Users/Jrgen"), self.row(42)])
+        raw = raw.encode("ascii").replace(b"Jrgen", b"J\x81rgen")
+        with self.assertRaises(UnicodeDecodeError):
+            raw.decode("utf-8")
+        processes = probe.parse_snapshot(probe.decode_output(raw), own_pid=7)
+        self.assertEqual([p.pid for p in processes], [7, 42])
+        self.assertIn("rgen", processes[0].command)
+        self.assertIsNotNone(probe.refusal(processes))
+
+    def test_a_single_process_arrives_as_a_list(self):
+        raw = json.dumps(self.row(7, "python.exe"))
+        self.assertEqual([p.pid for p in probe.parse_snapshot(raw, own_pid=7)], [7])
+
+    def test_what_cannot_be_read_is_an_error_not_an_empty_list(self):
+        for raw in ["", "   ", "[]", "null", "not json", '{"pid": 1}', '"text"', "[1]",
+                    json.dumps([self.row(8, "python.exe")])]:
+            with self.assertRaises(probe.SnapshotError, msg=raw):
+                probe.parse_snapshot(raw, own_pid=7)
+
+    def test_main_refuses_when_the_snapshot_fails(self):
+        def failing():
+            raise probe.SnapshotError("no processes listed")
+
+        stderr = io.StringIO()
+        original = probe.snapshot
+        probe.snapshot = failing
+        try:
+            with contextlib.redirect_stderr(stderr):
+                code = probe.main(["--exe", "missing.exe", "--label", "x", "--scenarios", "S2"])
+        finally:
+            probe.snapshot = original
+        self.assertEqual(code, 3)
+        self.assertIn("no processes listed", stderr.getvalue())
+
+    @unittest.skipUnless(sys.platform == "win32", "PowerShell on Windows")
+    def test_the_real_snapshot_lists_this_process(self):
+        self.assertIn(os.getpid(), [p.pid for p in probe.snapshot()])
 
 
 class PowerShellValuesTest(unittest.TestCase):
