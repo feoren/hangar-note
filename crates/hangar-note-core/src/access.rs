@@ -105,6 +105,136 @@ pub fn resolve_root(
     })
 }
 
+/// The environment variable of the development data folder; read only in debug builds.
+pub const DATA_ENV: &str = "HANGAR_NOTE_DATA_DIR";
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum DataDirError {
+    #[error("{DATA_ENV} must be an absolute path")]
+    Relative,
+    #[error("{DATA_ENV} must be a folder on this computer, not a network or device path")]
+    Network,
+    #[error("{DATA_ENV} names Hangar's or Hangar Note's own data folder")]
+    RealData,
+    #[error("{DATA_ENV} needs a development root ({ROOT_ENV}) as well")]
+    NeedsDevelopmentRoot,
+    #[error(
+        "{DATA_ENV} names a folder with other content; use an empty folder or one that holds \
+         {TEST_DATA_MARKER}"
+    )]
+    NotTestData,
+    #[error("{DATA_ENV} cannot be used: {0:?}")]
+    Unusable(std::io::ErrorKind),
+    #[error("The local data folder of this user is unknown")]
+    NoDataFolder,
+}
+
+/// The file that marks a folder as test data for [`DATA_ENV`]: written into an empty folder on its
+/// first use, required in a folder that is not empty.
+pub const TEST_DATA_MARKER: &str = ".hangar-note-test-data";
+
+/// Hangar Note's data folder (`settings.json`, `install.json`, `endpoint.json`, and the WebView2
+/// data folder beside them). `env` is the value of [`DATA_ENV`], honored only when `debug` is true,
+/// so a release build always uses `<local data>/`[`crate::IDENTIFIER`]. `root` is the notes root
+/// of the same start.
+///
+/// The variable exists for isolated checks (measurements, probes): a debug start with a
+/// development root alone still reads and writes the person's real settings and WebView2 profile.
+/// Unlike a refused development root, a refused data folder is an error, never a quiet fallback to
+/// the real one, since a check that believes itself isolated would otherwise change real data. It
+/// is refused when it lies in Hangar's data folder or in Hangar Note's own (spelled differently,
+/// through `..` or through a link, as [`resolve_root`] checks), on a share or a mapped network
+/// drive, when relative, and unless the notes root is a development root: a test data folder
+/// beside the real notes would mix test places and categories with them.
+///
+/// Above all, only a folder that is test data is taken: a missing or empty one (created and marked
+/// with [`TEST_DATA_MARKER`] here), or one that holds the marker. Any other folder with content
+/// (the local data folder itself, another app's data, a project) is refused, whatever its path.
+pub fn resolve_data_dir(
+    env: Option<OsString>,
+    debug: bool,
+    data_local: Option<PathBuf>,
+    root: RootKind,
+) -> Result<PathBuf, DataDirError> {
+    let base = data_local.ok_or(DataDirError::NoDataFolder)?;
+    let own = base.join(crate::IDENTIFIER);
+    let Some(value) = env.filter(|value| debug && !value.is_empty()) else {
+        return Ok(own);
+    };
+    let path = PathBuf::from(value);
+    if is_network_or_device(&path) || on_network_drive(&path) {
+        return Err(DataDirError::Network);
+    }
+    if !path.is_absolute() {
+        return Err(DataDirError::Relative);
+    }
+    if within_folder(&path, &base.join(HANGAR_IDENTIFIER)) || within_folder(&path, &own) {
+        return Err(DataDirError::RealData);
+    }
+    if root != RootKind::Development {
+        return Err(DataDirError::NeedsDevelopmentRoot);
+    }
+    claim_test_data(&path)?;
+    Ok(path)
+}
+
+/// Takes `path` as test data (see [`resolve_data_dir`]): marked already, or missing or empty and
+/// marked now.
+fn claim_test_data(path: &Path) -> Result<(), DataDirError> {
+    let marker = path.join(TEST_DATA_MARKER);
+    match std::fs::read_dir(path) {
+        Ok(mut entries) => {
+            // The marker itself, never a link to some other file.
+            if std::fs::symlink_metadata(&marker).is_ok_and(|meta| meta.is_file()) {
+                return Ok(());
+            }
+            if entries.next().is_some() {
+                return Err(DataDirError::NotTestData);
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            create_private_dir(path).map_err(|error| DataDirError::Unusable(error.kind()))?;
+        }
+        Err(error) => return Err(DataDirError::Unusable(error.kind())),
+    }
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&marker)
+        .map(drop)
+        .map_err(|error| DataDirError::Unusable(error.kind()))
+}
+
+/// A path on a drive letter mapped to a share (`net use Z: \\server\share`), which its spelling
+/// does not show. Windows only.
+fn on_network_drive(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt as _;
+        use std::path::Prefix;
+        let Some(Component::Prefix(prefix)) = path.components().next() else {
+            return false;
+        };
+        let letter = match prefix.kind() {
+            Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => letter,
+            _ => return false,
+        };
+        let root: Vec<u16> = std::ffi::OsStr::new(&format!("{}:\\", char::from(letter)))
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        // SAFETY: `root` is a NUL-terminated UTF-16 string that lives across the call;
+        // GetDriveTypeW only reads it and returns a number.
+        let kind = unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr()) };
+        kind == windows_sys::Win32::System::WindowsProgramming::DRIVE_REMOTE
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 /// A path on a share (`\\server\share`, `\\?\UNC\server\share`) or in the device namespace
 /// (`\\.\`). Windows only: on a share the writer lock and the atomic rename are only as reliable
 /// as the server, and another machine would hold the notes. Unix paths have no such prefix.
@@ -446,6 +576,171 @@ mod tests {
             let root = resolve_root(Some(other.clone().into()), true, Some(data.clone())).unwrap();
             assert_eq!(root.kind, RootKind::Development, "{}", other.display());
         }
+    }
+
+    #[test]
+    fn release_builds_always_use_the_real_data_folder() {
+        let dir = TempDir::new("access-data-release");
+        let data = dir.path().join("local");
+        let own = data.join(crate::IDENTIFIER);
+        let elsewhere = OsString::from(dir.path().join("checks").join("data"));
+        let resolve = |env: Option<OsString>, debug: bool, root: RootKind| {
+            resolve_data_dir(env, debug, Some(data.clone()), root)
+        };
+        assert_eq!(
+            resolve(Some(elsewhere.clone()), false, RootKind::Development),
+            Ok(own.clone())
+        );
+        assert_eq!(resolve(None, true, RootKind::Hangar), Ok(own.clone()));
+        assert_eq!(
+            resolve(Some(OsString::new()), true, RootKind::Development),
+            Ok(own.clone())
+        );
+        assert_eq!(
+            resolve(Some(elsewhere.clone()), true, RootKind::Development),
+            Ok(PathBuf::from(&elsewhere))
+        );
+        assert_eq!(
+            resolve(Some("relative".into()), true, RootKind::Development),
+            Err(DataDirError::Relative)
+        );
+        // Never beside the real notes: the data folder holds places and categories of the notes.
+        assert_eq!(
+            resolve(Some(elsewhere), true, RootKind::Hangar),
+            Err(DataDirError::NeedsDevelopmentRoot)
+        );
+        assert_eq!(
+            resolve_data_dir(None, true, None, RootKind::Hangar),
+            Err(DataDirError::NoDataFolder)
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_network_path_is_no_data_folder() {
+        for path in [
+            r"\\server\share\data",
+            r"\\?\UNC\server\share\data",
+            r"\\.\pipe\data",
+        ] {
+            assert_eq!(
+                resolve_data_dir(
+                    Some(path.into()),
+                    true,
+                    Some(PathBuf::from(r"C:\data")),
+                    RootKind::Development
+                ),
+                Err(DataDirError::Network),
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_data_folder_in_the_real_data_folders_is_refused() {
+        let dir = TempDir::new("access-data-real");
+        let data = dir.path().to_path_buf();
+        let own = data.join(crate::IDENTIFIER);
+        let hangar = data.join(HANGAR_IDENTIFIER);
+        fs::create_dir_all(own.join("EBWebView")).unwrap();
+        fs::create_dir_all(hangar.join(NOTES_DIR)).unwrap();
+        let mut spellings = vec![
+            own.clone(),
+            own.join("."),
+            own.join("EBWebView"),
+            own.join("EBWebView").join(".."),
+            own.join("not there yet"),
+            data.join("other").join("..").join(crate::IDENTIFIER),
+            hangar.clone(),
+            hangar.join(NOTES_DIR),
+        ];
+        if cfg!(windows) {
+            spellings.push(PathBuf::from(own.to_string_lossy().to_uppercase()));
+            spellings.push(PathBuf::from(own.to_string_lossy().replace('\\', "/")));
+        }
+        let link = data.join("link to own data");
+        if crate::test_support::make_dir_link(&own, &link) {
+            spellings.push(link.clone());
+            spellings.push(link.join("EBWebView"));
+        }
+        for spelling in spellings {
+            assert_eq!(
+                resolve_data_dir(
+                    Some(spelling.clone().into()),
+                    true,
+                    Some(data.clone()),
+                    RootKind::Development
+                ),
+                Err(DataDirError::RealData),
+                "{}",
+                spelling.display()
+            );
+        }
+        // Folders that only share the start of the name are test folders (created and marked).
+        for other in [
+            data.join(format!("{}-check", crate::IDENTIFIER)),
+            data.join("checks").join(crate::IDENTIFIER),
+        ] {
+            assert!(!other.exists());
+            assert_eq!(
+                resolve_data_dir(
+                    Some(other.clone().into()),
+                    true,
+                    Some(data.clone()),
+                    RootKind::Development
+                ),
+                Ok(other.clone()),
+                "{}",
+                other.display()
+            );
+        }
+    }
+
+    /// Security review N3: only a folder that is test data is taken, whatever its path.
+    #[test]
+    fn a_data_folder_must_be_empty_or_marked_as_test_data() {
+        let dir = TempDir::new("access-data-marker");
+        let data = dir.path().join("local");
+        let resolve = |path: &Path| {
+            resolve_data_dir(
+                Some(path.into()),
+                true,
+                Some(data.clone()),
+                RootKind::Development,
+            )
+        };
+        // Missing: created and marked.
+        let missing = dir.path().join("missing");
+        assert_eq!(resolve(&missing), Ok(missing.clone()));
+        assert!(missing.join(TEST_DATA_MARKER).is_file());
+        // Empty: marked; used again later with what the app wrote into it.
+        let empty = dir.path().join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        assert_eq!(resolve(&empty), Ok(empty.clone()));
+        assert!(empty.join(TEST_DATA_MARKER).is_file());
+        fs::write(empty.join("settings.json"), "{}").unwrap();
+        assert_eq!(resolve(&empty), Ok(empty.clone()));
+        // Someone else's folder with content: refused and left as it was.
+        let foreign = dir.path().join("foreign");
+        fs::create_dir_all(foreign.join("EBWebView")).unwrap();
+        fs::write(foreign.join("settings.json"), "marker-foreign-4d1").unwrap();
+        assert_eq!(resolve(&foreign), Err(DataDirError::NotTestData));
+        assert!(!foreign.join(TEST_DATA_MARKER).exists());
+        assert_eq!(
+            fs::read_to_string(foreign.join("settings.json")).unwrap(),
+            "marker-foreign-4d1"
+        );
+        // A folder that holds the marker.
+        fs::write(foreign.join(TEST_DATA_MARKER), "").unwrap();
+        assert_eq!(resolve(&foreign), Ok(foreign.clone()));
+        // A marker that is a folder marks nothing.
+        let odd = dir.path().join("odd");
+        fs::create_dir_all(odd.join(TEST_DATA_MARKER)).unwrap();
+        assert_eq!(resolve(&odd), Err(DataDirError::NotTestData));
+        // A file in place of the folder.
+        let file = dir.path().join("a file");
+        fs::write(&file, "x").unwrap();
+        assert!(matches!(resolve(&file), Err(DataDirError::Unusable(_))));
     }
 
     /// Contract "notes-shared 1" (ADR 0005): Hangar's own folder is writable at once, without any

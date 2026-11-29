@@ -17,6 +17,9 @@ use crate::fsio::lock;
 /// requests without content go (`open`, `quick`, `openNote`, all of whose notes are on disk); a
 /// capture's text is never dropped (security review B1).
 const MAX_PENDING: usize = 32;
+/// The most the notes area may leave in [`Requests::remember`]: its level, project, filters and
+/// open note fit in far less; anything longer is a mistake and is not kept.
+pub const MAX_MEMORY_BYTES: usize = 16 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
@@ -91,7 +94,13 @@ pub fn plan(command: CliCommand, text: Option<String>) -> (Option<PathBuf>, Vec<
 pub struct Requests {
     pending: Mutex<VecDeque<HubRequest>>,
     project: Mutex<Option<PathBuf>>,
+    memory: Mutex<Option<String>>,
 }
+
+/// The notes area's memory was longer than [`MAX_MEMORY_BYTES`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("The notes area's memory is longer than {MAX_MEMORY_BYTES} bytes")]
+pub struct MemoryTooLarge;
 
 impl Requests {
     pub fn push(&self, request: HubRequest) {
@@ -114,6 +123,22 @@ impl Requests {
 
     pub fn project(&self) -> Option<PathBuf> {
         lock(&self.project).clone()
+    }
+
+    /// What the notes area keeps while the app runs (its level, project, filters and open note),
+    /// so a notes area that closed after a while hidden opens as it was. Only in memory, never on
+    /// disk; opaque here, the notes area reads it back and checks it itself.
+    pub fn remember(&self, memory: String) -> Result<(), MemoryTooLarge> {
+        if memory.len() > MAX_MEMORY_BYTES {
+            return Err(MemoryTooLarge);
+        }
+        *lock(&self.memory) = Some(memory);
+        Ok(())
+    }
+
+    /// What the notes area left with [`Requests::remember`], `None` before it left anything.
+    pub fn memory(&self) -> Option<String> {
+        lock(&self.memory).clone()
     }
 
     /// Returns whether it changed.
@@ -203,6 +228,24 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&open).unwrap(),
             serde_json::json!({ "kind": "openNote", "folder": abs(), "id": "x" })
+        );
+    }
+
+    #[test]
+    fn the_notes_areas_memory_is_kept_up_to_its_limit() {
+        let requests = Requests::default();
+        assert_eq!(requests.memory(), None);
+        requests.remember("{\"scope\":\"all\"}".into()).unwrap();
+        assert_eq!(requests.memory().as_deref(), Some("{\"scope\":\"all\"}"));
+        requests.remember("x".repeat(MAX_MEMORY_BYTES)).unwrap();
+        assert_eq!(
+            requests.remember("x".repeat(MAX_MEMORY_BYTES + 1)),
+            Err(MemoryTooLarge)
+        );
+        // A refused memory leaves the last one.
+        assert_eq!(
+            requests.memory().map(|text| text.len()),
+            Some(MAX_MEMORY_BYTES)
         );
     }
 

@@ -51,7 +51,9 @@ zeroize = "1"
 # through tauri, socket2, the single-instance plugin and others (MIT/Apache-2.0, Microsoft). The one
 # feature not enabled elsewhere is `Win32_Security_Authorization` (SDDL conversion), again bindings
 # only. `Win32_System_SystemInformation` gives `GetLocalTime` for the time of a captured text
-# (`capture.rs`), bindings as well.
+# (`capture.rs`), bindings as well. `Win32_System_WindowsProgramming` gives `DRIVE_REMOTE`, so a
+# test data folder on a mapped network drive is refused (`access::resolve_data_dir`); constants
+# only.
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Networking_WinSock",
@@ -60,6 +62,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_Storage_FileSystem",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
+  "Win32_System_WindowsProgramming",
 ] }
 # Creates the channel's socket so `SO_EXCLUSIVEADDRUSE` can be set before `bind`, which std's
 # `TcpListener::bind` does in one step (H3). Already in the tree at this version through tokio, so it

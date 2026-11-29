@@ -48,9 +48,17 @@ const DEV_META_FILE: &str = ".hangar-note-meta.json";
 /// `categories.json` of a development root, inside that root for the same reason (ADR 0011).
 const DEV_CATEGORIES_FILE: &str = ".hangar-note-categories.json";
 
-/// Hangar Note's local data folder, without Tauri (for the `capture` client).
+/// Hangar Note's local data folder, without Tauri (for the `capture` client): the one the app's
+/// setup resolves, so a debug client with [`access::DATA_ENV`] talks to the isolated app only.
 pub fn data_dir() -> Option<PathBuf> {
-    dirs::data_local_dir().map(|dir| dir.join(IDENTIFIER))
+    let root = start_root().ok()?;
+    access::resolve_data_dir(
+        std::env::var_os(access::DATA_ENV),
+        cfg!(debug_assertions),
+        dirs::data_local_dir(),
+        root.kind,
+    )
+    .ok()
 }
 
 /// The notes root a start would use, without Tauri: what the app's setup resolves, from the same
