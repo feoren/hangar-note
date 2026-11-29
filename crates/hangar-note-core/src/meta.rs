@@ -11,14 +11,15 @@
 //! apply, so a broken `meta.json` costs colors and places, never a note. An entry of a note that
 //! was deleted stays, so a restored note keeps its color.
 //!
-//! Whether the store writes at all is fixed when it opens ([`MetaWrites`]): an app whose notes
-//! are read only leaves an unreadable file where it is, because the writer of the notes most
-//! likely holds the same `meta.json` (ADR 0009, read-only).
+//! How the store treats an unreadable file is fixed when it opens ([`MetaWrites`]): while the
+//! notes are read only it leaves such a file where it is until its first change, because the
+//! writer of the notes most likely holds the same `meta.json` (ADR 0009, read-only).
 //!
-//! The Tauri app and the native app keep the same file, each with its own copy in memory. So
-//! every change reads the file anew under `.meta.json.lock` beside it, a short OS lock both apps
-//! take, and replaces only the one entry it changes, with the fields the change sets: neither app
-//! writes back the colors, places or flags the other changed meanwhile.
+//! More than one process may keep the same file, each with its own copy in memory (a read-only
+//! start beside the writer, a build of another version). So every change reads the file anew
+//! under `.meta.json.lock` beside it, a short OS lock every writer takes, and replaces only the
+//! one entry it changes, with the fields the change sets: no process writes back the colors,
+//! places or flags another one changed meanwhile.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -118,35 +119,24 @@ impl Default for MetaFile {
     }
 }
 
-/// What a store may write, decided once when it opens.
+/// How a store treats an unreadable file, decided once when it opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MetaWrites {
     /// The notes are writable: an unreadable file is set aside at once.
     Allowed,
-    /// The notes are read only, but the app keeps its own places and desktop flags (the Tauri
-    /// app): an unreadable file stays until a change finds it, which sets it aside before writing.
+    /// The notes are read only, but places and desktop flags are the app's own data and keep
+    /// being written: an unreadable file stays until a change finds it, which sets it aside
+    /// before writing.
     Deferred,
-    /// The notes are read only and the app writes nothing (the native app, ADR 0009): an
-    /// unreadable file stays as it is, the defaults apply in memory, and every change is refused.
-    Refused,
-}
-
-/// What an app does with `meta.json` while its notes are read only.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WhileReadOnly {
-    /// The Tauri app: places and desktop flags are its own data and keep being written.
-    KeepPlaces,
-    /// The native app: nothing is written, so the writer of the notes keeps its `meta.json`.
-    WriteNothing,
 }
 
 impl MetaWrites {
     /// The writes of a store whose notes are `writable` or not.
-    pub fn for_access(writable: bool, while_read_only: WhileReadOnly) -> Self {
-        match (writable, while_read_only) {
-            (true, _) => Self::Allowed,
-            (false, WhileReadOnly::KeepPlaces) => Self::Deferred,
-            (false, WhileReadOnly::WriteNothing) => Self::Refused,
+    pub fn for_access(writable: bool) -> Self {
+        if writable {
+            Self::Allowed
+        } else {
+            Self::Deferred
         }
     }
 }
@@ -155,9 +145,6 @@ impl MetaWrites {
 pub enum MetaError {
     #[error("Invalid window bounds")]
     InvalidBounds,
-    /// The store was opened with [`MetaWrites::Refused`].
-    #[error("{}", crate::notes::READ_ONLY_CODE)]
-    ReadOnly,
     /// Shown and logged without the path (security review B3).
     #[error("{}", crate::fsio::storage_log_io(path, source))]
     Io {
@@ -172,7 +159,7 @@ impl MetaError {
     pub fn storage_code(&self) -> Option<StorageCode> {
         match self {
             Self::Io { source, .. } => Some(StorageCode::of(source)),
-            Self::InvalidBounds | Self::ReadOnly => None,
+            Self::InvalidBounds => None,
         }
     }
 
@@ -181,7 +168,6 @@ impl MetaError {
         match self {
             Self::Io { source, .. } => StorageCode::of(source).as_str(),
             Self::InvalidBounds => crate::notes::INVALID_CODE,
-            Self::ReadOnly => crate::notes::READ_ONLY_CODE,
         }
     }
 }
@@ -199,14 +185,8 @@ pub struct MetaStore {
     /// `.meta.json.lock`: held across each read-modify-write, so the other app's change cannot
     /// fall between the read and the write.
     lock_path: PathBuf,
-    state: Mutex<Loaded>,
-}
-
-#[derive(Debug)]
-struct Loaded {
-    /// What the store may write; changes only through [`MetaStore::allow_writes`].
-    writes: MetaWrites,
-    file: MetaFile,
+    /// The entries as last read or written.
+    entries: Mutex<MetaFile>,
 }
 
 /// What a read of `meta.json` found.
@@ -271,13 +251,13 @@ impl MetaStore {
         Self {
             path: path.to_path_buf(),
             lock_path: lock_path_beside(path),
-            state: Mutex::new(Self::read(path, writes)),
+            entries: Mutex::new(Self::read(path, writes)),
         }
     }
 
     /// The file as it is on disk, read for a store that `writes` as given.
-    fn read(path: &Path, writes: MetaWrites) -> Loaded {
-        let file = match read_disk(path) {
+    fn read(path: &Path, writes: MetaWrites) -> MetaFile {
+        match read_disk(path) {
             OnDisk::Valid(file) => file,
             OnDisk::Unreadable => {
                 if writes == MetaWrites::Allowed {
@@ -288,26 +268,7 @@ impl MetaStore {
                 MetaFile::default()
             }
             OnDisk::Missing | OnDisk::Failed => MetaFile::default(),
-        };
-        Loaded { writes, file }
-    }
-
-    pub fn writes(&self) -> MetaWrites {
-        lock(&self.state).writes
-    }
-
-    /// The notes became writable while the app runs (the other writer ended and its lock is
-    /// free): from now on the store writes as one opened writable would. The file is read anew
-    /// first, since the other writer most likely changed it meanwhile and the entries in memory
-    /// are those of the start; an unreadable file is set aside now, as at a writable start.
-    /// `true` when the store wrote nothing before.
-    pub fn allow_writes(&self) -> bool {
-        let mut state = lock(&self.state);
-        if state.writes == MetaWrites::Allowed {
-            return false;
         }
-        *state = Self::read(&self.path, MetaWrites::Allowed);
-        true
     }
 
     pub fn path(&self) -> &Path {
@@ -316,8 +277,7 @@ impl MetaStore {
 
     /// The entry of a note; the defaults for a note without one.
     pub fn get(&self, scope: &str, id: &str) -> NoteLook {
-        lock(&self.state)
-            .file
+        lock(&self.entries)
             .notes
             .get(scope)
             .and_then(|notes| notes.get(id))
@@ -327,17 +287,14 @@ impl MetaStore {
 
     /// Whether the note has an entry (a color of its own).
     pub fn known(&self, scope: &str, id: &str) -> bool {
-        lock(&self.state)
-            .file
+        lock(&self.entries)
             .notes
             .get(scope)
             .is_some_and(|notes| notes.contains_key(id))
     }
 
     /// Changes one entry and writes the file when something changed; a failed write changes
-    /// nothing in memory either. A store opened with [`MetaWrites::Refused`] answers every change
-    /// with [`MetaError::ReadOnly`]; this one check covers every path that writes `meta.json`
-    /// (desktop flags, places, colors, renames), not only the callers that remember to ask.
+    /// nothing in memory either.
     ///
     /// The change applies to the entry as the file holds it now, read under the lock file, so only
     /// the fields it sets are replaced and every other entry stays as the other app wrote it.
@@ -364,51 +321,30 @@ impl MetaStore {
         change: impl FnOnce(&MetaFile, &mut NoteLook),
     ) -> Result<NoteLook, MetaError> {
         // The lock file before the mutex: a reader of the entries in memory (`get`, on a UI
-        // thread) never waits for the other app's write. A refused store takes no lock.
-        let mut held = None;
-        let state = loop {
-            let state = lock(&self.state);
-            if state.writes == MetaWrites::Refused || held.is_some() {
-                break state;
-            }
-            drop(state);
-            held = Some(
-                take_lock(&self.lock_path, META_LOCK_WAIT, META_LOCK_RETRY).map_err(|source| {
-                    MetaError::Io {
-                        path: self.lock_path.clone(),
-                        source,
-                    }
-                })?,
-            );
-        };
-        let mut state = state;
-        if state.writes == MetaWrites::Refused {
-            // Nothing is written, so there is nothing to read first either.
-            let had = entry(&state.file, scope, id);
-            let mut look = had.unwrap_or_default();
-            change(&state.file, &mut look);
-            check(&look)?;
-            return if had == Some(look) {
-                Ok(look)
-            } else {
-                Err(MetaError::ReadOnly)
-            };
-        }
+        // thread) never waits for the other app's write.
+        let _held =
+            take_lock(&self.lock_path, META_LOCK_WAIT, META_LOCK_RETRY).map_err(|source| {
+                MetaError::Io {
+                    path: self.lock_path.clone(),
+                    source,
+                }
+            })?;
+        let mut entries = lock(&self.entries);
         let io_error = |path: &Path, source| MetaError::Io {
             path: path.to_path_buf(),
             source,
         };
         let (mut next, unreadable) = match read_disk(&self.path) {
             OnDisk::Valid(file) => (file, false),
-            OnDisk::Missing | OnDisk::Failed => (state.file.clone(), false),
-            OnDisk::Unreadable => (state.file.clone(), true),
+            OnDisk::Missing | OnDisk::Failed => (entries.clone(), false),
+            OnDisk::Unreadable => (entries.clone(), true),
         };
         let had = entry(&next, scope, id);
         let mut look = had.unwrap_or_default();
         change(&next, &mut look);
         check(&look)?;
         if had == Some(look) {
-            state.file = next;
+            *entries = next;
             return Ok(look);
         }
         if unreadable {
@@ -419,7 +355,7 @@ impl MetaStore {
             .or_default()
             .insert(id.to_owned(), look);
         self.write(&next)?;
-        state.file = next;
+        *entries = next;
         Ok(look)
     }
 
@@ -437,8 +373,7 @@ impl MetaStore {
 
     /// Every note on the desktop: scope key, ID and entry.
     pub fn open_notes(&self) -> Vec<(String, String, NoteLook)> {
-        lock(&self.state)
-            .file
+        lock(&self.entries)
             .notes
             .iter()
             .flat_map(|(scope, notes)| {
@@ -566,68 +501,6 @@ mod tests {
             .count()
     }
 
-    /// ADR 0009, read-only: an app whose notes are read only leaves an unreadable `meta.json`
-    /// exactly as it is, also a newer or an oversized one, and refuses every change.
-    #[test]
-    fn a_read_only_store_leaves_a_broken_file_byte_for_byte() {
-        let dir = TempDir::new("meta-read-only");
-        let path = dir.path().join(META_FILE);
-        let mut oversized = b"{\"version\":1,\"notes\":{},\"pad\":\"".to_vec();
-        oversized.resize(MAX_META_BYTES + 1, b'x');
-        let contents: [&[u8]; 3] = [
-            b"{ broken marker-meta-4a7",
-            br#"{"version":9,"notes":{"general":{}}}"#,
-            &oversized,
-        ];
-        for bytes in contents {
-            fs::write(&path, bytes).unwrap();
-            let meta = MetaStore::open(&path, MetaWrites::Refused);
-            assert_eq!(meta.writes(), MetaWrites::Refused);
-            assert_eq!(meta.get("general", ID), NoteLook::default());
-            assert!(meta.open_notes().is_empty());
-            let refused = meta.update("general", ID, |look| look.open = true);
-            assert!(matches!(refused, Err(MetaError::ReadOnly)), "{refused:?}");
-            assert_eq!(MetaError::ReadOnly.code(), "read-only");
-            assert!(meta.rename("general", ID, "b").is_err());
-            assert_eq!(fs::read(&path).unwrap(), bytes);
-            assert_eq!(broken_files(&dir), 0);
-        }
-    }
-
-    /// The store guards itself: a read-only store writes no place and no desktop flag, also over
-    /// a readable file, so no caller has to remember the access state.
-    #[test]
-    fn a_read_only_store_refuses_places_and_desktop_flags() {
-        let dir = TempDir::new("meta-read-only-good");
-        let path = dir.path().join(META_FILE);
-        MetaStore::open(&path, MetaWrites::Allowed)
-            .update("general", ID, |look| look.color = NoteColor::Mint)
-            .unwrap();
-        let before = fs::read(&path).unwrap();
-        let meta = MetaStore::open(&path, MetaWrites::Refused);
-        assert_eq!(meta.get("general", ID).color, NoteColor::Mint);
-        let place = Bounds {
-            x: 1.0,
-            y: 2.0,
-            width: 300.0,
-            height: 200.0,
-        };
-        assert!(matches!(
-            meta.update("general", ID, |look| look.bounds = Some(place)),
-            Err(MetaError::ReadOnly)
-        ));
-        assert!(matches!(
-            meta.update("general", ID, |look| look.open = true),
-            Err(MetaError::ReadOnly)
-        ));
-        // A change that changes nothing is no write and no error.
-        assert!(meta.update("general", ID, |_| {}).is_ok());
-        // Memory stays as the file is.
-        assert_eq!(meta.get("general", ID).bounds, None);
-        assert!(!meta.get("general", ID).open);
-        assert_eq!(fs::read(&path).unwrap(), before);
-    }
-
     /// The Tauri app keeps its places while the notes are read only: the unreadable file stays
     /// until its first change, which sets it aside before writing, so it is never lost.
     #[test]
@@ -646,48 +519,6 @@ mod tests {
         let again = MetaStore::open(&path, MetaWrites::Allowed);
         let look = again.get("general", ID);
         assert!(look.open && look.on_top);
-    }
-
-    /// The other writer ended while the native app ran read only: the store reads what that
-    /// writer left on disk and writes from then on.
-    #[test]
-    fn a_refused_store_reads_the_file_anew_once_it_may_write() {
-        let dir = TempDir::new("meta-allow");
-        let path = dir.path().join(META_FILE);
-        let meta = MetaStore::open(&path, MetaWrites::Refused);
-        // The writer changes the file after the read-only store opened it.
-        MetaStore::open(&path, MetaWrites::Allowed)
-            .update("general", ID, |look| look.color = NoteColor::Sky)
-            .unwrap();
-        assert_eq!(meta.get("general", ID).color, NoteColor::Lemon);
-        assert!(meta.allow_writes());
-        assert_eq!(meta.writes(), MetaWrites::Allowed);
-        assert_eq!(meta.get("general", ID).color, NoteColor::Sky);
-        meta.update("general", ID, |look| look.on_top = true)
-            .unwrap();
-        let again = MetaStore::open(&path, MetaWrites::Refused).get("general", ID);
-        assert_eq!((again.color, again.on_top), (NoteColor::Sky, true));
-        // Once writable, a second call changes nothing.
-        assert!(!meta.allow_writes());
-        assert!(meta.get("general", ID).on_top);
-    }
-
-    /// An unreadable file the read-only store left in place is set aside when it may write.
-    #[test]
-    fn a_broken_file_is_set_aside_once_the_store_may_write() {
-        let dir = TempDir::new("meta-allow-broken");
-        let path = dir.path().join(META_FILE);
-        fs::write(&path, b"{ broken marker-meta-6d2").unwrap();
-        let meta = MetaStore::open(&path, MetaWrites::Refused);
-        assert_eq!(broken_files(&dir), 0);
-        assert!(meta.allow_writes());
-        assert_eq!(broken_files(&dir), 1);
-        meta.update("general", ID, |look| look.open = true).unwrap();
-        assert!(
-            MetaStore::open(&path, MetaWrites::Refused)
-                .get("general", ID)
-                .open
-        );
     }
 
     const OTHER: &str = "2d3e4f5a-6b7c-4d8e-9fa0-b1c2d3e4f5a6";
@@ -720,14 +551,14 @@ mod tests {
             "the entry as the file holds it"
         );
         b.update("general", OTHER, |look| look.open = true).unwrap();
-        let on_disk = MetaStore::open(&path, MetaWrites::Refused);
+        let on_disk = MetaStore::open(&path, MetaWrites::Deferred);
         let x = on_disk.get("general", ID);
         assert_eq!((x.color, x.bounds), (NoteColor::Mint, Some(place())));
         assert!(on_disk.get("general", OTHER).open);
         // Memory holds what was written; the other way round, A keeps all of B's changes too.
         assert_eq!(b.get("general", ID), x);
         a.update("general", ID, |look| look.on_top = true).unwrap();
-        let x = MetaStore::open(&path, MetaWrites::Refused).get("general", ID);
+        let x = MetaStore::open(&path, MetaWrites::Deferred).get("general", ID);
         assert_eq!(
             (x.color, x.bounds, x.on_top),
             (NoteColor::Mint, Some(place()), true)
@@ -737,7 +568,7 @@ mod tests {
     }
 
     /// The Tauri app while read only: its copy is that of its start, and its places do not carry
-    /// that stale copy over a color the native app set meanwhile.
+    /// that stale copy over a color another process set meanwhile.
     #[test]
     fn a_deferred_store_with_a_stale_copy_keeps_a_newer_color() {
         let dir = TempDir::new("meta-deferred-stale");
@@ -758,7 +589,7 @@ mod tests {
             .update("general", ID, |look| look.bounds = Some(place()))
             .unwrap();
         assert_eq!(saved.color, NoteColor::Rose);
-        let on_disk = MetaStore::open(&path, MetaWrites::Refused);
+        let on_disk = MetaStore::open(&path, MetaWrites::Deferred);
         assert_eq!(on_disk.get("general", ID).color, NoteColor::Rose);
         assert_eq!(on_disk.get("general", ID).bounds, Some(place()));
         assert_eq!(on_disk.get("general", OTHER).color, NoteColor::Lilac);
@@ -775,7 +606,7 @@ mod tests {
         b.update("general", "a", |look| look.color = NoteColor::Slate)
             .unwrap();
         a.rename("general", "a", "b").unwrap();
-        let on_disk = MetaStore::open(&path, MetaWrites::Refused);
+        let on_disk = MetaStore::open(&path, MetaWrites::Deferred);
         assert_eq!(on_disk.get("general", "b").color, NoteColor::Slate);
         assert_eq!(on_disk.get("general", "a").color, NoteColor::Slate);
     }
@@ -792,12 +623,12 @@ mod tests {
         fs::write(&path, b"{ broken marker-meta-7e3").unwrap();
         meta.update("general", ID, |look| look.open = true).unwrap();
         assert_eq!(broken_files(&dir), 1);
-        let look = MetaStore::open(&path, MetaWrites::Refused).get("general", ID);
+        let look = MetaStore::open(&path, MetaWrites::Deferred).get("general", ID);
         assert_eq!((look.color, look.open), (NoteColor::Peach, true));
         fs::remove_file(&path).unwrap();
         meta.update("general", ID, |look| look.on_top = true)
             .unwrap();
-        let look = MetaStore::open(&path, MetaWrites::Refused).get("general", ID);
+        let look = MetaStore::open(&path, MetaWrites::Deferred).get("general", ID);
         assert_eq!(
             (look.color, look.open, look.on_top),
             (NoteColor::Peach, true, true)
@@ -806,22 +637,7 @@ mod tests {
 
     #[test]
     fn the_writes_follow_the_access() {
-        use WhileReadOnly::{KeepPlaces, WriteNothing};
-        assert_eq!(
-            MetaWrites::for_access(true, KeepPlaces),
-            MetaWrites::Allowed
-        );
-        assert_eq!(
-            MetaWrites::for_access(true, WriteNothing),
-            MetaWrites::Allowed
-        );
-        assert_eq!(
-            MetaWrites::for_access(false, KeepPlaces),
-            MetaWrites::Deferred
-        );
-        assert_eq!(
-            MetaWrites::for_access(false, WriteNothing),
-            MetaWrites::Refused
-        );
+        assert_eq!(MetaWrites::for_access(true), MetaWrites::Allowed);
+        assert_eq!(MetaWrites::for_access(false), MetaWrites::Deferred);
     }
 }

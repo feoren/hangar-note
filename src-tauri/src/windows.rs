@@ -560,7 +560,7 @@ pub fn sticky_note(service: &NotesService, label: &str) -> Result<OpenedNote, Ap
 }
 
 /// The title of a sticky window, for the taskbar and Alt+Tab: "<title> · Hangar Note"
-/// (`ui::titles::sticky_window_title` of the core, which the native app uses as well).
+/// (`ui::titles::sticky_window_title` of the core, where its cases are tested).
 pub fn sticky_title(title: &str, untitled: &str) -> String {
     hangar_note_core::ui::titles::sticky_window_title(title, untitled)
 }
@@ -1189,7 +1189,6 @@ mod tests {
                 source: io(),
             }),
             AppError::Service(ServiceError::Meta(MetaError::InvalidBounds)),
-            AppError::Service(ServiceError::Meta(MetaError::ReadOnly)),
             AppError::Service(ServiceError::Meta(MetaError::Io {
                 path: path(),
                 source: io(),
@@ -1238,9 +1237,7 @@ mod tests {
             AppError::Service(service) => match service {
                 ServiceError::OnDesktop
                 | ServiceError::NotOpen
-                | ServiceError::Meta(
-                    MetaError::InvalidBounds | MetaError::ReadOnly | MetaError::Io { .. },
-                ) => {}
+                | ServiceError::Meta(MetaError::InvalidBounds | MetaError::Io { .. }) => {}
                 ServiceError::Notes(notes) => match notes {
                     NotesError::InvalidTitle(_)
                     | NotesError::InvalidId
@@ -1278,7 +1275,6 @@ mod tests {
             "changed",
             "io",
             "invalid",
-            "read-only",
             "io",
             "on-desktop",
             "not-open",

@@ -1,8 +1,8 @@
 // UI texts. The dictionaries live in `i18n/<language>.json` at the repository root, one flat
-// object per language, so the native app's core (`crates/hangar-note-core/src/i18n.rs`) reads the
-// same files (ADR 0007). English defines the keys; every other dictionary is typed as
-// `Record<MessageKey, string>`, so a missing key is a type error, and i18n.test.ts checks that no
-// language has extra keys. Same twelve languages as Hangar. Placeholders: `{name}`, identical in
+// object per language, so the Rust core (`crates/hangar-note-core/src/i18n.rs`, for the heading
+// of a captured text) reads the same files. English defines the keys; every other dictionary is
+// typed as `Record<MessageKey, string>`, so a missing key is a type error, and i18n.test.ts checks
+// that no language has extra keys. Same twelve languages as Hangar. Placeholders: `{name}`, identical in
 // all languages (checked by i18n.test.ts).
 //
 // Form of address: informal "you" wherever software in that language uses it (de "du", en, es,

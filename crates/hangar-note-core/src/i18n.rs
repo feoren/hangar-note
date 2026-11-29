@@ -1,5 +1,6 @@
-//! The UI texts in Hangar's twelve languages for a native interface (ADR 0007). The dictionaries
-//! are `i18n/<language>.json` at the repository root, the same files the TypeScript app imports
+//! The UI texts in Hangar's twelve languages for the Rust side, today the heading of a captured
+//! text (`capture.rs`), so it never drifts from the frontend's wording. The dictionaries are
+//! `i18n/<language>.json` at the repository root, the same files the TypeScript app imports
 //! (`src/i18n.ts`); they are embedded at compile time and parsed once per language on first use.
 //!
 //! Keys are the generated enum [`Key`] (from `i18n/en.json`, see `build.rs`), not strings: a key
@@ -75,69 +76,12 @@ impl Language {
             .find(|language| language.code() == code)
     }
 
-    /// The language's own name, the same in every UI, so you can find your own.
-    pub const fn native_name(self) -> &'static str {
-        match self {
-            Language::De => "Deutsch",
-            Language::En => "English",
-            Language::El => "Ελληνικά",
-            Language::Es => "Español",
-            Language::Fr => "Français",
-            Language::It => "Italiano",
-            Language::Ja => "日本語",
-            Language::Pl => "Polski",
-            Language::Pt => "Português",
-            Language::Ru => "Русский",
-            Language::Tr => "Türkçe",
-            Language::Zh => "简体中文",
-        }
-    }
-
     const fn index(self) -> usize {
         self as usize
     }
 }
 
-/// The language of a BCP 47 tag such as `de-AT` or `zh-Hant-TW`: only the primary subtag counts.
-/// Chinese in any variant maps to Simplified Chinese; unknown languages map to English.
-pub fn detect_language(tag: Option<&str>) -> Language {
-    tag.and_then(|tag| {
-        let primary = tag.trim().split(['-', '_']).next().unwrap_or_default();
-        Language::from_code(&primary.to_ascii_lowercase())
-    })
-    .unwrap_or(Language::En)
-}
-
-/// The language a window shows: the setting (`language` of `settings.json`) when it names one of
-/// the twelve, otherwise the system's language `system_tag` (`null` follows the system).
-pub fn resolve_language(setting: Option<&str>, system_tag: Option<&str>) -> Language {
-    setting
-        .and_then(Language::from_code)
-        .unwrap_or_else(|| detect_language(system_tag))
-}
-
-/// Whether `count` takes the "one" form in `language` (CLDR cardinal rules for whole numbers, as
-/// `Intl.PluralRules` gives them): 1 in most languages, 0 and 1 in French and Brazilian
-/// Portuguese, every number ending in 1 but not 11 in Russian, never in Japanese and Chinese.
-/// Polish and Russian have more forms; their pairs are worded so that "other" reads right for
-/// every other count.
-fn takes_one(language: Language, count: usize) -> bool {
-    match language {
-        Language::De
-        | Language::En
-        | Language::El
-        | Language::Es
-        | Language::It
-        | Language::Pl
-        | Language::Tr => count == 1,
-        Language::Fr | Language::Pt => count <= 1,
-        Language::Ru => count % 10 == 1 && count % 100 != 11,
-        Language::Ja | Language::Zh => false,
-    }
-}
-
-/// The texts of one language for the windows: `t`, `t_with` and `plural` as `t` and `pluralKey`
-/// of the TypeScript app.
+/// The texts of one language: `t` and `t_with` as `t` of the TypeScript app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Translator {
     language: Language,
@@ -146,10 +90,6 @@ pub struct Translator {
 impl Translator {
     pub const fn new(language: Language) -> Self {
         Self { language }
-    }
-
-    pub const fn language(self) -> Language {
-        self.language
     }
 
     /// The text of `key`, placeholders left as they are.
@@ -161,15 +101,6 @@ impl Translator {
     /// without a value stays as it is.
     pub fn t_with(self, key: Key, params: &[(&str, &dyn Display)]) -> String {
         fill(self.t(key), params)
-    }
-
-    /// The key of `base` in the form `count` takes in this language.
-    pub fn plural(self, base: Plural, count: usize) -> Key {
-        if takes_one(self.language, count) {
-            base.one()
-        } else {
-            base.other()
-        }
     }
 }
 
@@ -229,7 +160,7 @@ fn pick<'a>(own: &'a Table, english: &'a Table, key: Key) -> &'a str {
 }
 
 /// The text of `key` in `language`, placeholders left as they are.
-pub fn text(language: Language, key: Key) -> &'static str {
+fn text(language: Language, key: Key) -> &'static str {
     pick(table(language), table(Language::En), key)
 }
 
@@ -256,7 +187,7 @@ fn placeholder_spans(text: &str) -> Vec<(usize, usize, &str)> {
 }
 
 /// `text` with its placeholders filled from `params`; one without a value stays as it is.
-pub fn fill(text: &str, params: &[(&str, &dyn Display)]) -> String {
+fn fill(text: &str, params: &[(&str, &dyn Display)]) -> String {
     let mut out = String::with_capacity(text.len());
     let mut copied = 0;
     for (start, end, name) in placeholder_spans(text) {
@@ -269,16 +200,6 @@ pub fn fill(text: &str, params: &[(&str, &dyn Display)]) -> String {
     }
     out.push_str(&text[copied..]);
     out
-}
-
-/// The placeholder names of a text, sorted (for the completeness check).
-pub fn placeholders(text: &str) -> Vec<&str> {
-    let mut names: Vec<&str> = placeholder_spans(text)
-        .into_iter()
-        .map(|(_, _, name)| name)
-        .collect();
-    names.sort_unstable();
-    names
 }
 
 impl Display for Language {
@@ -296,6 +217,16 @@ mod tests {
     fn dictionary(language: Language) -> HashMap<String, String> {
         parse(SOURCES[language.index()])
             .unwrap_or_else(|error| panic!("{language}.json does not parse: {error}"))
+    }
+
+    /// The placeholder names of a text, sorted (for the completeness check).
+    fn placeholders(text: &str) -> Vec<&str> {
+        let mut names: Vec<&str> = placeholder_spans(text)
+            .into_iter()
+            .map(|(_, _, name)| name)
+            .collect();
+        names.sort_unstable();
+        names
     }
 
     fn english_keys() -> BTreeSet<String> {
@@ -359,21 +290,13 @@ mod tests {
     #[test]
     fn every_counted_text_is_a_complete_pair() {
         let keys = english_keys();
-        let pairs: BTreeSet<&str> = Plural::ALL.iter().map(|p| p.one().as_str()).collect();
         for key in &keys {
             if let Some(base) = key.strip_suffix(".one") {
                 assert!(keys.contains(&format!("{base}.other")), "{key}");
-                assert!(pairs.contains(key.as_str()), "{key}");
             }
             if let Some(base) = key.strip_suffix(".other") {
                 assert!(keys.contains(&format!("{base}.one")), "{key}");
             }
-        }
-        assert!(!Plural::ALL.is_empty());
-        for plural in Plural::ALL {
-            let one = plural.one().as_str();
-            let other = plural.other().as_str();
-            assert_eq!(one.strip_suffix(".one"), other.strip_suffix(".other"));
         }
     }
 
@@ -416,39 +339,5 @@ mod tests {
         assert_eq!(pick(&own, &english, Key::AppName), "Eigen");
         assert_eq!(pick(&own, &english, Key::NoteNew), "New note");
         assert_eq!(pick(&empty, &empty, Key::NoteNew), "note.new");
-    }
-
-    #[test]
-    fn the_language_follows_the_setting_then_the_system() {
-        assert_eq!(detect_language(Some("de-AT")), Language::De);
-        assert_eq!(detect_language(Some("pt-BR")), Language::Pt);
-        assert_eq!(detect_language(Some("zh-Hant-TW")), Language::Zh);
-        assert_eq!(detect_language(Some(" PL_pl ")), Language::Pl);
-        assert_eq!(detect_language(Some("nl")), Language::En);
-        assert_eq!(detect_language(Some("")), Language::En);
-        assert_eq!(detect_language(None), Language::En);
-        assert_eq!(resolve_language(Some("ja"), Some("de-DE")), Language::Ja);
-        assert_eq!(resolve_language(Some("xx"), Some("de-DE")), Language::De);
-        assert_eq!(resolve_language(None, Some("fr-CA")), Language::Fr);
-        assert_eq!(resolve_language(None, None), Language::En);
-    }
-
-    #[test]
-    fn a_count_picks_the_form_it_takes_in_each_language() {
-        let chars = Plural::FooterChars;
-        let pick = |language, count| Translator::new(language).plural(chars, count);
-        assert_eq!(pick(Language::En, 1), Key::FooterCharsOne);
-        assert_eq!(pick(Language::En, 0), Key::FooterCharsOther);
-        assert_eq!(pick(Language::En, 2), Key::FooterCharsOther);
-        // French and Brazilian Portuguese use the singular for zero as well.
-        assert_eq!(pick(Language::Fr, 0), Key::FooterCharsOne);
-        assert_eq!(pick(Language::Pt, 0), Key::FooterCharsOne);
-        assert_eq!(pick(Language::Fr, 2), Key::FooterCharsOther);
-        // Russian "one" also covers 21, not 11; the pair is worded so that both forms read right.
-        assert_eq!(pick(Language::Ru, 21), Key::FooterCharsOne);
-        assert_eq!(pick(Language::Ru, 11), Key::FooterCharsOther);
-        assert_eq!(pick(Language::Pl, 21), Key::FooterCharsOther);
-        assert_eq!(pick(Language::Ja, 1), Key::FooterCharsOther);
-        assert_eq!(pick(Language::Zh, 1), Key::FooterCharsOther);
     }
 }

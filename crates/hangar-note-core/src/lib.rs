@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 
 use crate::access::{Access, AccessGate, NotesRoot, RootKind};
 use crate::channel::ClientError;
-use crate::meta::{MetaStore, MetaWrites, WhileReadOnly};
+use crate::meta::{MetaStore, MetaWrites};
 use crate::notes::{NoteFolder, NotesStore};
 use crate::service::{NotesService, ServiceError};
 
@@ -55,9 +55,8 @@ fn start_root() -> Result<NotesRoot, access::RootError> {
     resolve_start_root(cfg!(debug_assertions))
 }
 
-/// The notes root of a start, honoring [`access::ROOT_ENV`] only when `honor_env` (a debug build,
-/// or the native app built for checks against a test folder).
-pub fn resolve_start_root(honor_env: bool) -> Result<NotesRoot, access::RootError> {
+/// The notes root of a start, honoring [`access::ROOT_ENV`] only when `honor_env` (a debug build).
+fn resolve_start_root(honor_env: bool) -> Result<NotesRoot, access::RootError> {
     access::resolve_root(
         std::env::var_os(access::ROOT_ENV),
         honor_env,
@@ -73,28 +72,19 @@ pub fn notes_writable_at_start() -> bool {
     start_root().is_ok()
 }
 
-/// [`open_notes_with`] for an app that writes nothing while its notes are read only, `meta.json`
-/// included ([`WhileReadOnly::WriteNothing`]).
-pub fn open_notes(root: &NotesRoot, data_dir: &Path) -> (AccessGate, NotesService) {
-    open_notes_with(root, data_dir, WhileReadOnly::WriteNothing)
-}
-
 /// The notes of `root` as the running app uses them: the writer gate, and the store (its legacy
 /// layout migrated) with the colors and places of `meta.json`. Hangar's own folder keeps
 /// `meta.json` in Hangar Note's local data folder `data_dir`, a development root inside itself.
-/// Whether `meta.json` is written follows the gate at this moment and `while_read_only`
-/// ([`MetaWrites::for_access`]).
-pub fn open_notes_with(
-    root: &NotesRoot,
-    data_dir: &Path,
-    while_read_only: WhileReadOnly,
-) -> (AccessGate, NotesService) {
+/// How an unreadable `meta.json` is treated follows the gate at this moment
+/// ([`MetaWrites::for_access`]): while read only, places and desktop flags keep being written, and
+/// such a file is set aside only on the first change.
+pub fn open_notes(root: &NotesRoot, data_dir: &Path) -> (AccessGate, NotesService) {
     let meta_path = match root.kind {
         RootKind::Hangar => data_dir.join(meta::META_FILE),
         RootKind::Development => root.path.join(DEV_META_FILE),
     };
     let gate = AccessGate::open(root.clone());
-    let writes = MetaWrites::for_access(gate.current() == Access::Writable, while_read_only);
+    let writes = MetaWrites::for_access(gate.current() == Access::Writable);
     let store = NotesStore::new(&root.path, gate.writable_flag());
     store.migrate_legacy_layout();
     (
@@ -310,9 +300,9 @@ mod tests {
         assert_eq!(actions.requests.take().len(), 32);
     }
 
-    /// ADR 0009, read-only: a second app on a development root another one writes leaves the
-    /// unreadable `meta.json` of that root as it is and writes no desktop flag; the Tauri app's
-    /// way keeps its places and sets the file aside only when it writes.
+    /// ADR 0009, read-only: a second start on a development root another one writes leaves the
+    /// unreadable `meta.json` of that root as it is until its first change, which sets the file
+    /// aside before it writes, so the start keeps its places.
     #[test]
     fn a_read_only_start_leaves_meta_json_alone() {
         let dir = TempDir::new("lib-open-read-only");
@@ -338,22 +328,12 @@ mod tests {
 
         let (gate, service) = open_notes(&root, dir.path());
         assert_ne!(gate.current(), Access::Writable);
-        assert_eq!(service.meta().writes(), MetaWrites::Refused);
-        let refused = service.set_open(&key, true);
-        assert_eq!(refused.map_err(|e| e.code()), Err("read-only"));
         assert_eq!(
             std::fs::read(&meta_path).unwrap(),
             b"{ broken marker-meta-7d2"
         );
         assert_eq!(broken(), 0);
-
-        let (_, tauri) = open_notes_with(&root, dir.path(), WhileReadOnly::KeepPlaces);
-        assert_eq!(tauri.meta().writes(), MetaWrites::Deferred);
-        assert_eq!(
-            std::fs::read(&meta_path).unwrap(),
-            b"{ broken marker-meta-7d2"
-        );
-        tauri.set_open(&key, true).unwrap();
+        service.set_open(&key, true).unwrap();
         assert_eq!(broken(), 1);
         drop(writer);
     }

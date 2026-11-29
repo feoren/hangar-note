@@ -43,26 +43,6 @@ dirs = "7"
 # dependencies of its own with the default features; the crate Hangar uses for the same purpose.
 # The alternative, a hand-written volatile wipe, is the code this crate already maintains.
 zeroize = "1"
-# `\p{L}` and `\p{M}` for the excerpt's underscore rule (`ui::unicode_class`): the standard
-# library names neither the General_Category Letter nor Mark, and a letter with a combining accent
-# must end a word. Only the parser and the General_Category tables, no regex engine. Already in the
-# tree at this version through regex (tauri's dependencies); MIT/Apache-2.0, rust-lang, maintained.
-# The alternatives: the whole `regex` crate (an engine for one character test), or own generated
-# tables that would need their own generator and updates.
-regex-syntax = { version = "0.8", default-features = false, features = ["std", "unicode-gencat"] }
-# Grapheme clusters for the status line's character count (`ui::cursor_stats`), as the frontend's
-# `Intl.Segmenter` counts them; Windows has no API for it. Already in the tree at this version
-# through tao; MIT/Apache-2.0, unicode-rs, maintained, no dependencies of its own.
-unicode-segmentation = "1"
-# The Markdown parser behind the native editor's live styling (`ui::markdown_style`, ADR 0007):
-# CommonMark with the GFM strikethrough and task lists, the dialect the Tauri editor's lezer
-# parser reads, and source ranges for every element (`into_offset_iter`), so the editor styles the
-# text in place. Without the default features: no HTML renderer, no command line. The native
-# preview (M3b) needs the same parser. MIT, pulldown-cmark project, maintained; adds `unicase`
-# (MIT/Apache-2.0, no dependencies) to the tree, `bitflags` and `memchr` are there already. The
-# alternative, an own CommonMark parser, would have to get emphasis, code spans and links right
-# by hand, which is the larger and riskier code.
-pulldown-cmark = { version = "0.13", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # `endpoint.json` is created with an explicit protected DACL for the user and SYSTEM only
@@ -96,6 +76,6 @@ socket2 = "0.6"
 libc = "0.2"
 
 [build-dependencies]
-# `build.rs` reads the English dictionary `i18n/en.json` to generate the text keys of `i18n.rs`
-# (ADR 0007). The same crate and version as above, so it adds nothing new to the tree.
+# `build.rs` reads the English dictionary `i18n/en.json` to generate the text keys of `i18n.rs`.
+# The same crate and version as above, so it adds nothing new to the tree.
 serde_json = "1"

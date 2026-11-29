@@ -5,10 +5,11 @@
 //! project its "Project" level showed last.
 //! "Start with the system" is not stored here: it is the OS state itself (autostart plugin).
 //!
-//! The Tauri app and the native app keep the same file, each with its own copy in memory. So
-//! every change reads the file anew and applies only its own fields to what is on disk now
-//! (read, modify, write), under `.settings.json.lock` beside it, a short OS lock both apps take
-//! (ADR 0009, read-only): neither app writes back what the other changed meanwhile.
+//! More than one process may keep the same file, each with its own copy in memory (a read-only
+//! start beside the writer, a build of another version). So every change reads the file anew and
+//! applies only its own fields to what is on disk now (read, modify, write), under
+//! `.settings.json.lock` beside it, a short OS lock every writer takes (ADR 0009, read-only): no
+//! process writes back what another one changed meanwhile.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -120,20 +121,6 @@ pub struct Settings {
     /// that is no valid project path reads as none.
     #[serde(default)]
     pub last_project: Option<PathBuf>,
-    /// The sticky notes show line numbers, one choice for all of them (off by default: a small
-    /// note has little width to spare). The native app keeps it here; the Tauri app keeps its own
-    /// in the webview's storage and never sends this field, so [`SettingsStore::set`] keeps the
-    /// stored value. Changed only through `set_sticky_line_numbers`; a file without the field, or
-    /// with a value that is no boolean, reads as off.
-    #[serde(default, deserialize_with = "tolerant_flag")]
-    pub sticky_line_numbers: bool,
-}
-
-/// A stored switch as `true` only for a JSON `true`: a hand-edited value of another type is off
-/// instead of throwing away the whole file.
-fn tolerant_flag<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
-    let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(value.as_bool().unwrap_or(false))
 }
 
 fn open_by_default() -> bool {
@@ -188,7 +175,6 @@ impl Default for Settings {
             sidebar_width: SIDEBAR_WIDTH_DEFAULT,
             list_width: None,
             last_project: None,
-            sticky_line_numbers: false,
         }
     }
 }
@@ -370,9 +356,9 @@ impl SettingsStore {
         lock(&self.current).clone()
     }
 
-    /// Everything but what the notes area and the sticky notes change through their own commands
+    /// Everything but what the notes area changes through its own commands
     /// ([`Settings::hub_on_top`], [`Settings::sidebar_open`], [`Settings::sidebar_width`],
-    /// [`Settings::list_width`], [`Settings::last_project`], [`Settings::sticky_line_numbers`]):
+    /// [`Settings::list_width`], [`Settings::last_project`]):
     /// those keep their stored values, since the settings page sends its settings without them.
     /// The fields are named one by one, so a new field has to be sorted to one side or the other.
     pub fn set(&self, settings: Settings) -> Result<Settings, SettingsError> {
@@ -387,7 +373,6 @@ impl SettingsStore {
             sidebar_width: _,
             list_width: _,
             last_project: _,
-            sticky_line_numbers: _,
         } = tidy(settings);
         self.update(|stored| {
             stored.language = language;
@@ -445,20 +430,6 @@ impl SettingsStore {
         self.update(|settings| settings.last_project = project)
     }
 
-    /// Switches the line numbers of every sticky note and stores it.
-    pub fn set_sticky_line_numbers(&self, on: bool) -> Result<Settings, SettingsError> {
-        self.update(|settings| settings.sticky_line_numbers = on)
-    }
-
-    /// Reads the file again, for an app that shows changes another program made to it (the
-    /// Tauri app beside the native one). Writing does not need it: every change reads the file
-    /// anew anyway.
-    pub fn reload(&self) -> Settings {
-        let fresh = load(&self.path);
-        *lock(&self.current) = fresh.clone();
-        fresh
-    }
-
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -486,7 +457,6 @@ mod tests {
             sidebar_width: SIDEBAR_WIDTH_DEFAULT,
             list_width: None,
             last_project: None,
-            sticky_line_numbers: false,
         };
         store.set(changed.clone()).unwrap();
         assert_eq!(SettingsStore::open(dir.path()).get(), changed);
@@ -498,7 +468,7 @@ mod tests {
                 "version": 1, "language": "pl", "theme": "dark", "newNoteColor": "mint",
                 "colorNames": { "sky": "Arbeit" }, "hubOnTop": false, "look": "paper",
                 "sidebarOpen": true, "sidebarWidth": 248, "listWidth": null,
-                "lastProject": null, "stickyLineNumbers": false
+                "lastProject": null
             })
         );
     }
@@ -524,6 +494,27 @@ mod tests {
         assert!(store.set(sent).unwrap().hub_on_top);
         assert!(!store.set_hub_on_top(false).unwrap().hub_on_top);
         assert_eq!(load(store.path()).theme, Theme::Dark);
+    }
+
+    /// A file of the removed native app still carries `stickyLineNumbers` (ADR 0010): it loads
+    /// with all its other fields, and the next write drops the field.
+    #[test]
+    fn a_file_with_the_old_line_numbers_field_still_loads() {
+        let dir = TempDir::new("settings-old-field");
+        let store = SettingsStore::open(dir.path());
+        fs::write(
+            store.path(),
+            r#"{"version":1,"theme":"dark","look":"paper","stickyLineNumbers":true}"#,
+        )
+        .unwrap();
+        let loaded = load(store.path());
+        assert_eq!((loaded.theme, loaded.look), (Theme::Dark, Look::Paper));
+        let store = SettingsStore::open(dir.path());
+        assert_eq!(store.set_hub_on_top(true).unwrap().theme, Theme::Dark);
+        let raw: serde_json::Value =
+            serde_json::from_slice(&fs::read(store.path()).unwrap()).unwrap();
+        assert!(raw.get("stickyLineNumbers").is_none());
+        assert_eq!(raw["theme"], "dark");
     }
 
     #[test]
@@ -797,89 +788,15 @@ b"
         assert_eq!(loaded.theme, Theme::Dark);
     }
 
-    #[test]
-    fn sticky_line_numbers_are_off_by_default_and_survive_the_tauri_app() {
-        let dir = TempDir::new("settings-line-numbers");
-        let store = SettingsStore::open(dir.path());
-        assert!(!store.get().sticky_line_numbers);
-        assert!(
-            store
-                .set_sticky_line_numbers(true)
-                .unwrap()
-                .sticky_line_numbers
-        );
-        assert!(SettingsStore::open(dir.path()).get().sticky_line_numbers);
-        // The Tauri app's settings page sends its settings without the field (`set_settings`
-        // deserializes them like this): the stored choice stays, on disk too.
-        let sent: Settings =
-            serde_json::from_str(r#"{"language":"de","theme":"dark","look":"paper"}"#).unwrap();
-        assert!(!sent.sticky_line_numbers);
-        let saved = store.set(sent).unwrap();
-        assert!(saved.sticky_line_numbers);
-        assert_eq!(saved.theme, Theme::Dark);
-        let raw: serde_json::Value =
-            serde_json::from_slice(&fs::read(store.path()).unwrap()).unwrap();
-        assert_eq!(raw["stickyLineNumbers"], true);
-        // The other own switches keep it as well.
-        assert!(store.set_hub_on_top(true).unwrap().sticky_line_numbers);
-        assert!(store.set_sidebar_width(300).unwrap().sticky_line_numbers);
-        assert!(
-            !store
-                .set_sticky_line_numbers(false)
-                .unwrap()
-                .sticky_line_numbers
-        );
-        // Files written before the field existed, or with a value that is no switch, read as off
-        // and keep the rest.
-        for text in [
-            r#"{"version":1,"theme":"dark"}"#,
-            r#"{"version":1,"theme":"dark","stickyLineNumbers":"yes"}"#,
-            r#"{"version":1,"theme":"dark","stickyLineNumbers":1}"#,
-            r#"{"version":1,"theme":"dark","stickyLineNumbers":null}"#,
-        ] {
-            fs::write(store.path(), text).unwrap();
-            let loaded = load(store.path());
-            assert!(!loaded.sticky_line_numbers, "{text}");
-            assert_eq!(loaded.theme, Theme::Dark, "{text}");
-        }
-        fs::write(
-            store.path(),
-            r#"{"version":1,"theme":"dark","stickyLineNumbers":true}"#,
-        )
-        .unwrap();
-        assert!(load(store.path()).sticky_line_numbers);
-    }
-
-    #[test]
-    fn reload_follows_a_change_another_program_made() {
-        let dir = TempDir::new("settings-reload");
-        let store = SettingsStore::open(dir.path());
-        // Another program (the Tauri app) writes a new theme into the file.
-        let other = SettingsStore::open(dir.path());
-        other
-            .set(Settings {
-                theme: Theme::Light,
-                ..Settings::default()
-            })
-            .unwrap();
-        assert_eq!(store.get().theme, Theme::System);
-        assert_eq!(store.reload().theme, Theme::Light);
-        // A switch changed after the reload keeps that theme on disk.
-        store.set_sticky_line_numbers(true).unwrap();
-        let loaded = load(store.path());
-        assert_eq!(loaded.theme, Theme::Light);
-        assert!(loaded.sticky_line_numbers);
-    }
-
-    /// Two apps on the same file, each with its own copy in memory (the Tauri app and the native
-    /// one): no change of one writes back the other's field from its stale copy.
+    /// Two processes on the same file, each with its own copy in memory: no change of one writes
+    /// back the other's field from its stale copy.
     #[test]
     fn each_change_keeps_what_the_other_app_wrote_meanwhile() {
         let dir = TempDir::new("settings-two-apps");
-        let native = SettingsStore::open(dir.path());
+        let other = SettingsStore::open(dir.path());
         let tauri = SettingsStore::open(dir.path());
-        native.set_sticky_line_numbers(true).unwrap();
-        let path = native.path().to_path_buf();
+        other.set_sidebar_open(false).unwrap();
+        let path = other.path().to_path_buf();
         type Change<'a> = &'a dyn Fn() -> Result<Settings, SettingsError>;
         let changes: [(&str, Change); 5] = [
             ("set", &|| {
@@ -893,11 +810,11 @@ b"
             }),
         ];
         for (name, change) in changes {
-            assert!(change().unwrap().sticky_line_numbers, "{name}");
-            assert!(load(&path).sticky_line_numbers, "{name}");
+            assert!(!change().unwrap().sidebar_open, "{name}");
+            assert!(!load(&path).sidebar_open, "{name}");
         }
-        // The other way round: the native app's next change keeps all of the Tauri app's fields.
-        let saved = native.set_sticky_line_numbers(false).unwrap();
+        // The other way round: the other store's next change keeps all of the app's fields.
+        let saved = other.set_sidebar_open(true).unwrap();
         let expected = Settings {
             theme: Theme::Dark,
             look: Look::Paper,
@@ -909,14 +826,14 @@ b"
         };
         assert_eq!(saved, expected);
         assert_eq!(load(&path), expected);
-        assert_eq!(native.get(), expected, "memory holds what was written");
-        // The settings page's own fields follow the same rule against the native app's switch.
-        native.set_sticky_line_numbers(true).unwrap();
+        assert_eq!(other.get(), expected, "memory holds what was written");
+        // The settings page's own fields follow the same rule against the other store's switch.
+        other.set_sidebar_open(false).unwrap();
         let sent: Settings = serde_json::from_str(r#"{"language":"fr"}"#).unwrap();
         let saved = tauri.set(sent).unwrap();
-        assert!(saved.sticky_line_numbers && saved.hub_on_top);
+        assert!(!saved.sidebar_open && saved.hub_on_top);
         assert_eq!(saved.language.as_deref(), Some("fr"));
-        // The lock file beside it is a plain hidden file both apps share.
+        // The lock file beside it is a plain hidden file both stores share.
         assert!(dir.path().join(".settings.json.lock").is_file());
     }
 
@@ -945,14 +862,9 @@ b"
             std::thread::sleep(Duration::from_millis(100));
             drop(held);
         });
-        assert!(
-            store
-                .set_sticky_line_numbers(true)
-                .unwrap()
-                .sticky_line_numbers
-        );
+        assert!(!store.set_sidebar_open(false).unwrap().sidebar_open);
         release.join().unwrap();
-        assert!(load(store.path()).sticky_line_numbers);
+        assert!(!load(store.path()).sidebar_open);
     }
 
     #[test]
