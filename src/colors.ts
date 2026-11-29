@@ -126,6 +126,14 @@ export function swatchColor(color: NoteColor): string {
   return NOTE_TONES.light[color].header;
 }
 
+/**
+ * A small color mark (a category's dot, the sidebar's square) as CSS custom properties: the
+ * swatch tone inside, the note's stronger edge tone around it, so it reads on every surface.
+ */
+export function swatchVariables(color: NoteColor, theme: Theme): Record<string, string> {
+  return { "--dot": swatchColor(color), "--edge": noteTone(color, theme).edge };
+}
+
 /** The tone as CSS custom properties for the note window's root. */
 export function toneVariables(tone: NoteTone): Record<string, string> {
   return {

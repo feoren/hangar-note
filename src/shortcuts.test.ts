@@ -8,6 +8,7 @@ import {
   letterOf,
   levelShortcutLabel,
   matchHubShortcut,
+  matchCategoryShortcut,
   matchColorRowShortcut,
   matchLevelShortcut,
   matchNoteShortcut,
@@ -263,6 +264,16 @@ describe("color row shortcuts", () => {
     expect(matchColorRowShortcut(press({ key: "Delete", code: "Delete" }))).toBeNull();
     expect(matchColorRowShortcut(press({ key: "F2", code: "F2", ctrl: true }))).toBeNull();
     expect(matchColorRowShortcut(press({ key: "Enter", code: "Enter" }))).toBeNull();
+  });
+});
+
+describe("category shortcuts", () => {
+  it("are those of a color row: F2 renames, the menu keys open its menu, no Ctrl+letter", () => {
+    expect(matchCategoryShortcut(press({ key: "F2", code: "F2" }))).toBe("rename");
+    expect(matchCategoryShortcut(press({ key: "ContextMenu", code: "ContextMenu" }))).toBe("menu");
+    expect(matchCategoryShortcut(press({ key: "F10", code: "F10", shift: true }))).toBe("menu");
+    expect(matchCategoryShortcut(press({ key: "k", code: "KeyK", ctrl: true }))).toBeNull();
+    expect(matchCategoryShortcut(press({ key: "Delete", code: "Delete" }))).toBeNull();
   });
 });
 

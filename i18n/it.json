@@ -236,5 +236,22 @@
   "nav.hide": "Nascondi barra laterale",
   "nav.show": "Mostra barra laterale",
   "nav.resize": "Larghezza della barra laterale",
-  "nav.resizeHint": "Trascina per cambiare la larghezza, doppio clic per ripristinarla."
+  "nav.resizeHint": "Trascina per cambiare la larghezza, doppio clic per ripristinarla.",
+  "categories.heading": "Categorie",
+  "categories.new": "Nuova categoria",
+  "categories.newName": "Nome della nuova categoria",
+  "categories.nameOf": "Nuovo nome per {name}",
+  "categories.empty": "Crea una categoria e trascinaci dentro le note.",
+  "categories.hint": "Fai clic per filtrare, trascina qui le note. F2 rinomina.",
+  "categories.moveLeft": "Sposta a sinistra",
+  "categories.moveRight": "Sposta a destra",
+  "categories.delete": "Elimina categoria",
+  "categories.deleted": "Categoria «{name}» eliminata. Le sue note restano.",
+  "categories.added": "«{title}» ora è in «{name}».",
+  "categories.already": "«{title}» è già in «{name}».",
+  "categories.exists": "Esiste già una categoria con questo nome.",
+  "categories.limit": "Ci sono già 50 categorie. Eliminane una per fare spazio.",
+  "categories.readOnly": "Le note sono di sola lettura in questo momento, quindi non puoi modificare le categorie.",
+  "categories.of": "Categorie: {names}",
+  "notes.noFilterMatches": "Nessuna nota corrisponde al filtro scelto."
 }

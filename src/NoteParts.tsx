@@ -4,7 +4,15 @@
 
 import { useId, useLayoutEffect, useRef, useState } from "react";
 
-import { noteTone, rowToneVariables, toneVariables, type NoteColor, type Theme } from "./colors";
+import { rowCategories, rowDots } from "./categories";
+import {
+  noteTone,
+  rowToneVariables,
+  swatchVariables,
+  toneVariables,
+  type NoteColor,
+  type Theme,
+} from "./colors";
 import { CursorFooter } from "./CursorFooter";
 import { useNoteSynced } from "./driveSync";
 import { relativeTime } from "./format";
@@ -111,10 +119,21 @@ export function ListMessages({ m }: { m: NotesModel }) {
       )}
       {allRows.length > 0 && visible.length === 0 && (
         <div className="notes-empty">
-          <p>{t("notes.noColorMatches")}</p>
-          <button type="button" className="secondary-button" onClick={m.clearColors}>
-            {t("notes.colorFilterClear")}
-          </button>
+          {m.chosenCategories.size === 0 ? (
+            <>
+              <p>{t("notes.noColorMatches")}</p>
+              <button type="button" className="secondary-button" onClick={m.clearColors}>
+                {t("notes.colorFilterClear")}
+              </button>
+            </>
+          ) : (
+            <>
+              <p>{t("notes.noFilterMatches")}</p>
+              <button type="button" className="secondary-button" onClick={m.clearFilters}>
+                {t("nav.colorsClear")}
+              </button>
+            </>
+          )}
         </div>
       )}
     </>
@@ -270,9 +289,39 @@ export function RowMeta({
         </span>
       )}
       {progress !== null && <Progress m={m} done={progress.done} total={progress.total} />}
+      <CategoryDots m={m} row={row} />
       <SyncedMark m={m} row={row} />
       {time !== "" && <span className="note-row-time">{time}</span>}
     </>
+  );
+}
+
+/**
+ * A row's categories, quiet: up to three small dots in their colors and "+n" for more, named in
+ * full in the tooltip and for screen readers (ADR 0011). Nothing for a note without one.
+ */
+function CategoryDots({ m, row }: { m: NotesModel; row: Row }) {
+  const shown = rowCategories(row, m.categories);
+  if (shown.length === 0) return null;
+  const { dots, more } = rowDots(shown);
+  const names = m.t("categories.of", { names: shown.map((category) => category.name).join(", ") });
+  return (
+    <span className="note-row-cats" title={names}>
+      {dots.map((category) => (
+        <span
+          key={category.id}
+          className="note-row-cat"
+          style={swatchVariables(category.color, m.theme)}
+          aria-hidden="true"
+        />
+      ))}
+      {more > 0 && (
+        <span className="note-row-cat-more" aria-hidden="true">
+          +{more}
+        </span>
+      )}
+      <span className="sr-only">{names}</span>
+    </span>
   );
 }
 
@@ -319,6 +368,7 @@ export function NoteRowItem({
       onContextMenu={(event) => {
         m.onRowContextMenu(row, event);
       }}
+      {...m.rowDragProps(row)}
     >
       <button
         type="button"

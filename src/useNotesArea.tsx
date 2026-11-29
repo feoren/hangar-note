@@ -11,13 +11,16 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 
 import {
   copyNote,
+  createCategory,
   createNote,
+  deleteCategory,
   deleteNote,
   exportNote,
   fromDesktop,
   getStatus,
   isChanged,
   isReadOnly,
+  listCategories,
   listNoteFolders,
   listNotes,
   MAX_NOTE_BYTES,
@@ -25,21 +28,26 @@ import {
   onFlushRequested,
   onHubRequests,
   onNotesChanged,
+  moveCategory,
   readNote,
   renameNote,
+  restoreCategory,
   restoreNote,
   revealNote,
   revealNotesFolder,
   searchNotes,
   setHubOnTop,
   setLastProject,
+  setNoteCategory,
   setNoteColor,
   setSettings,
   takeHubRequests,
   toDesktop,
+  updateCategory,
   utf8Bytes,
   windowReady,
   writeNote,
+  type Category,
   type FolderInfo,
   type HubRequest,
   type NoteFolder,
@@ -47,8 +55,23 @@ import {
   type Status,
 } from "./api";
 import { settingsWith, toggledTheme, type AppSettings } from "./appSettings";
+import {
+  categoryCounts,
+  filterByCategories,
+  liveChoice,
+  movedTo,
+  withMembership,
+} from "./categories";
+import { dragsWith, dropTargetOf, ghostPlace, passedThreshold, type Point } from "./categoryDrag";
 import { copyText } from "./clipboard";
-import { colorName, NOTE_COLORS, swatchColor, withColorName, type NoteColor } from "./colors";
+import {
+  colorName,
+  NOTE_COLORS,
+  swatchColor,
+  swatchVariables,
+  withColorName,
+  type NoteColor,
+} from "./colors";
 import { createCursorStore } from "./cursorStats";
 import { createNoteEditor, type EditCommand, type NoteEditor } from "./editor";
 import { errorActionLabel, errorMessage, type ErrorAction, type ErrorMessage } from "./errors";
@@ -124,6 +147,8 @@ let lastScope: NotesScope | null = null;
 /** The project chosen by hand (the project menu, the sidebar), until Hangar names another. */
 let lastChosen: string | null = null;
 let lastColors: ReadonlySet<NoteColor> = new Set();
+/** The chosen categories of the filter (ADR 0011), remembered as the colors are. */
+let lastCategories: ReadonlySet<string> = new Set();
 /** Notes shown as preview. */
 const previewNotes = new Set<string>();
 
@@ -135,6 +160,7 @@ export function forgetSession(): void {
   lastScope = null;
   lastChosen = null;
   lastColors = new Set();
+  lastCategories = new Set();
   previewNotes.clear();
   forgetColorSection();
 }
@@ -166,6 +192,8 @@ export interface Row extends NoteRef {
   updatedAt: number | null;
   color: NoteColor;
   onDesktop: boolean;
+  /** The IDs of its categories, in their order (ADR 0011). */
+  categories: string[];
   excerpt: string;
   progress: ChecklistProgress | null;
   /** The start of the content for a card; `null` for a search hit, which has only its excerpt. */
@@ -178,7 +206,8 @@ export type View = "browse" | "trash" | "settings";
  * The open menu: the project tab's project switch ("project"), the open note's "…" with or
  * without its colors ("note", "noteActions"), the open note's colors alone ("noteColor"),
  * a row's color tool, a row's context menu (right click, the menu key or Shift+F10), or the
- * context menu of a color in the sidebar ("navColor": rename it).
+ * context menu of a color in the sidebar ("navColor": rename it), or of a category in the sidebar
+ * ("navCategory": its color, name, place and delete).
  */
 export type MenuState =
   | {
@@ -186,7 +215,8 @@ export type MenuState =
       anchor: HTMLElement;
     }
   | { kind: "row" | "rowColor"; anchor: HTMLElement; row: Row; at?: { x: number; y: number } }
-  | { kind: "navColor"; anchor: HTMLElement; color: NoteColor; at?: { x: number; y: number } };
+  | { kind: "navColor"; anchor: HTMLElement; color: NoteColor; at?: { x: number; y: number } }
+  | { kind: "navCategory"; anchor: HTMLElement; id: string; at?: { x: number; y: number } };
 
 export type MenuKind = MenuState["kind"];
 
@@ -259,6 +289,12 @@ export function useNotesArea(app: AppSettings) {
   const [scope, setScope] = useState<NotesScope | null>(lastScope);
   const [chosen, setChosen] = useState<string | null>(lastChosen);
   const [colors, setColors] = useState<ReadonlySet<NoteColor>>(lastColors);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [chosenCategories, setChosenCategories] = useState<ReadonlySet<string>>(lastCategories);
+  /** The category whose name is edited in place, `"new"` for the field of a new one. */
+  const [editingCategory, setEditingCategory] = useState<string | null>(null);
+  /** A row dragged onto the categories: where the pointer is and the category under it. */
+  const [drag, setDrag] = useState<{ row: Row; at: Point; over: string | null } | null>(null);
   const [view, setView] = useState<View>("browse");
   const [pane, setPane] = useState<"list" | "note">("list");
   const [list, setList] = useState<Row[] | null>(null);
@@ -391,7 +427,8 @@ export function useNotesArea(app: AppSettings) {
     lastScope = scope;
     lastChosen = chosen;
     lastColors = colors;
-  }, [scope, chosen, colors]);
+    lastCategories = chosenCategories;
+  }, [scope, chosen, colors, chosenCategories]);
 
   /** The project last sent to `settings.json`, so the same one is not written again. */
   const rememberedProject = useRef<string | null | undefined>(undefined);
@@ -469,6 +506,15 @@ export function useNotesArea(app: AppSettings) {
       .finally(() => {
         setStatusAsked(true);
       });
+  }, []);
+
+  /** The categories as the backend reads them now; an older backend has none. */
+  const reloadCategories = useCallback(() => {
+    void listCategories()
+      .then((list) => {
+        setCategories(Array.isArray(list) ? list : []);
+      })
+      .catch(() => null);
   }, []);
 
   const reloadFolders = useCallback(() => {
@@ -821,6 +867,7 @@ export function useNotesArea(app: AppSettings) {
           updatedAt: row.updatedAt,
           color: row.color,
           onDesktop: row.onDesktop,
+          categories: row.categories ?? [],
           excerpt: noteExcerpt(row.preview, row.title),
           progress: checklistProgress(row.preview),
           preview: row.preview,
@@ -902,12 +949,16 @@ export function useNotesArea(app: AppSettings) {
   useEffect(() => {
     loadStatus();
     reloadFolders();
+    reloadCategories();
+    // Another Hangar Note may have changed the categories meanwhile (ADR 0011).
     const onFocus = () => {
       loadStatus();
+      reloadCategories();
     };
     window.addEventListener("focus", onFocus);
     const unlisten = onNotesChanged(() => {
       reloadFolders();
+      reloadCategories();
       void reloadRef.current();
       void refreshRef.current();
     }).catch(() => null);
@@ -919,7 +970,7 @@ export function useNotesArea(app: AppSettings) {
       window.clearInterval(tick);
       void unlisten.then((stop) => stop?.());
     };
-  }, [loadStatus, reloadFolders]);
+  }, [loadStatus, reloadFolders, reloadCategories]);
 
   // Search across all notes, shortly after the last keystroke.
   useEffect(() => {
@@ -940,6 +991,7 @@ export function useNotesArea(app: AppSettings) {
               updatedAt: hit.updatedAt,
               color: hit.color,
               onDesktop: hit.onDesktop,
+              categories: hit.categories ?? [],
               excerpt: hit.excerpt,
               progress: null,
               preview: null,
@@ -1639,8 +1691,13 @@ export function useNotesArea(app: AppSettings) {
   const searching = query.trim() !== "";
   const shownHits = searching && hits?.query === query.trim() ? hits.rows : null;
   const allRows = shownHits ?? (searching ? [] : (list ?? []));
-  const visible = filterByColors(allRows, colors);
-  const counts = colorCounts(allRows);
+  /** The chosen categories that still exist. */
+  const shownCategories = liveChoice(chosenCategories, categories);
+  // Any chosen color and any chosen category; each count says what a click on it would show.
+  const visible = filterByCategories(filterByColors(allRows, colors), shownCategories);
+  const counts = colorCounts(filterByCategories(allRows, shownCategories));
+  const categoryNotes = categoryCounts(filterByColors(allRows, colors));
+  const filtered = colors.size > 0 || shownCategories.size > 0;
   /** Rows name their project only where notes of several projects meet: All, and the search. */
   const showProject = shownScope.kind === "all" || searching;
 
@@ -1660,7 +1717,7 @@ export function useNotesArea(app: AppSettings) {
   const emptyMode =
     view === "browse" &&
     !searching &&
-    colors.size === 0 &&
+    !filtered &&
     !listFailed &&
     list !== null &&
     list.length === 0 &&
@@ -1881,7 +1938,7 @@ export function useNotesArea(app: AppSettings) {
 
   /** Opens a menu at its button, or closes it when that one is open already. */
   const toggleMenu = (
-    kind: Exclude<MenuKind, "row" | "rowColor" | "navColor">,
+    kind: Exclude<MenuKind, "row" | "rowColor" | "navColor" | "navCategory">,
     event: React.MouseEvent<HTMLElement>,
   ) => {
     const anchor = event.currentTarget;
@@ -1890,7 +1947,7 @@ export function useNotesArea(app: AppSettings) {
 
   /** Opens a menu at `anchor` from the keyboard (the project tab's Down and Enter). */
   const openMenu = (
-    kind: Exclude<MenuKind, "row" | "rowColor" | "navColor">,
+    kind: Exclude<MenuKind, "row" | "rowColor" | "navColor" | "navCategory">,
     anchor: HTMLElement,
   ) => {
     setMenu({ kind, anchor });
@@ -2050,6 +2107,12 @@ export function useNotesArea(app: AppSettings) {
       ? []
       : [{ type: "custom", key: "colors", content: swatchGroup(note.color, pickOpenColor) }];
 
+  /** The open note's row, for its categories. */
+  const openRow = (): Row | undefined =>
+    note?.id == null
+      ? undefined
+      : allRows.find((row) => sameNote(row, { folder: note.folder, id: note.id ?? "" }));
+
   const noteMenu = (withColors: boolean): MenuItem[] =>
     note?.id == null
       ? []
@@ -2057,6 +2120,7 @@ export function useNotesArea(app: AppSettings) {
           ...(withColors
             ? [...openColorItems(), { type: "separator" as const, key: "sep-colors" }]
             : []),
+          ...(withColors ? categoryItems(openRow()) : []),
           ...(writable && !note.onDesktop
             ? [
                 {
@@ -2083,6 +2147,7 @@ export function useNotesArea(app: AppSettings) {
       }),
     },
     { type: "separator", key: "sep-colors" },
+    ...categoryItems(row),
     {
       type: "action",
       key: "desktop",
@@ -2110,6 +2175,349 @@ export function useNotesArea(app: AppSettings) {
       void deleteRef(row, row.title);
     }),
   ];
+
+  // ---- Categories (ADR 0011) -------------------------------------------------------------------
+
+  /** Says why categories cannot change right now. */
+  const categoriesReadOnly = () => {
+    inform({ message: t("categories.readOnly") });
+  };
+
+  /**
+   * Files a row's note in a category or takes it out. `announce`: a drop, which says what
+   * happened (and that nothing did when the note was in it already); the menu shows its check.
+   */
+  const setRowCategory = (row: Row, id: string, member: boolean, announce: boolean) => {
+    const category = categories.find((each) => each.id === id);
+    if (category === undefined) return;
+    if (!writableRef.current) {
+      categoriesReadOnly();
+      return;
+    }
+    if (announce && member && row.categories.includes(id)) {
+      inform({ message: t("categories.already", { title: row.title, name: category.name }) });
+      return;
+    }
+    const same = (other: Row) => sameNote(other, row);
+    const shown = (ids: string[]) => (other: Row) =>
+      same(other) ? { ...other, categories: ids } : other;
+    // Shown at once, so the menu's check follows the click; the answer brings the stored state.
+    const expected = withMembership(row.categories, id, member, categories);
+    setList((old) => old?.map(shown(expected)) ?? old);
+    setHits((old) => (old === null ? old : { ...old, rows: old.rows.map(shown(expected)) }));
+    void setNoteCategory(row.folder, row.id, id, member)
+      .then((ids) => {
+        setList((old) => old?.map(shown(ids)) ?? old);
+        setHits((old) => (old === null ? old : { ...old, rows: old.rows.map(shown(ids)) }));
+        if (announce) {
+          inform({ message: t("categories.added", { title: row.title, name: category.name }) });
+        }
+      })
+      .catch((e: unknown) => {
+        fail(e);
+        void reloadRef.current();
+      });
+  };
+
+  /** The categories as check boxes in a note's menu: the keyboard's way to file a note. */
+  const categoryItems = (row: Row | undefined): MenuItem[] =>
+    row === undefined || categories.length === 0
+      ? []
+      : [
+          {
+            type: "custom",
+            key: "categories-heading",
+            content: (
+              <p className="menu-heading" aria-hidden="true">
+                {t("categories.heading")}
+              </p>
+            ),
+          },
+          ...categories.map((category): MenuItem => {
+            const member = row.categories.includes(category.id);
+            return {
+              type: "action",
+              key: `category:${category.id}`,
+              label: category.name,
+              ariaLabel: t("categories.of", { names: category.name }),
+              checked: member,
+              keepOpen: true,
+              disabled: !writable,
+              title: writable ? undefined : t("categories.readOnly"),
+              leading: (
+                <span
+                  className="menu-dot"
+                  style={swatchVariables(category.color, theme)}
+                  aria-hidden="true"
+                />
+              ),
+              run: () => {
+                setRowCategory(row, category.id, !member, false);
+              },
+            };
+          }),
+          { type: "separator", key: "sep-categories" },
+        ];
+
+  const toggleCategory = (id: string) => {
+    setChosenCategories((old) => {
+      const next = new Set(liveChoice(old, categories));
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const clearCategories = () => {
+    setChosenCategories(new Set());
+  };
+  /** Both filters off ("No note matches the chosen filter"). */
+  const clearFilters = () => {
+    setColors(new Set());
+    setChosenCategories(new Set());
+  };
+
+  /** The "+" of the categories: the field for a new one, or why there is none while read only. */
+  const startNewCategory = () => {
+    if (!writable) categoriesReadOnly();
+    else setEditingCategory("new");
+  };
+  const startRenameCategory = (id: string) => {
+    if (!writable) categoriesReadOnly();
+    else setEditingCategory(id);
+  };
+
+  /** A new category under `name`, in the next free color. */
+  const addCategory = (name: string) => {
+    void createCategory(name)
+      .then((category) => {
+        setCategories((old) => [...old.filter((each) => each.id !== category.id), category]);
+      })
+      .catch(fail);
+  };
+
+  /** Replaces a category in the list with the backend's answer. */
+  const putCategory = (category: Category) => {
+    setCategories((old) => old.map((each) => (each.id === category.id ? category : each)));
+  };
+
+  const renameCategory = (id: string, name: string) => {
+    const old = categories.find((each) => each.id === id);
+    if (old === undefined || old.name === name.trim()) return;
+    void updateCategory(id, name, null).then(putCategory).catch(fail);
+  };
+
+  const recolorCategory = (id: string, color: NoteColor) => {
+    void updateCategory(id, null, color).then(putCategory).catch(fail);
+  };
+
+  const moveCategoryTo = (id: string, to: number) => {
+    void moveCategory(id, to).then(setCategories).catch(fail);
+  };
+
+  /** Deletes a category, never a note; the notice offers to undo it. */
+  const removeCategory = (id: string) => {
+    const category = categories.find((each) => each.id === id);
+    if (category === undefined) return;
+    void deleteCategory(id)
+      .then((deleted) => {
+        setCategories((old) => old.filter((each) => each.id !== id));
+        void reloadRef.current();
+        inform({
+          message: t("categories.deleted", { name: category.name }),
+          action: {
+            label: t("notes.undo"),
+            run: () => {
+              void restoreCategory(deleted)
+                .then(() => {
+                  reloadCategories();
+                  void reloadRef.current();
+                })
+                .catch(fail);
+            },
+          },
+        });
+      })
+      .catch(fail);
+  };
+
+  /** A category's menu: at the pointer for a right click, else below its pill. */
+  const openCategoryMenu = (id: string, anchor: HTMLElement, at?: { x: number; y: number }) => {
+    if (!writable) {
+      categoriesReadOnly();
+      return;
+    }
+    setMenu({ kind: "navCategory", anchor, id, ...(at === undefined ? {} : { at }) });
+  };
+
+  const categoryMenu = (id: string): MenuItem[] => {
+    const category = categories.find((each) => each.id === id);
+    if (category === undefined) return [];
+    const left = movedTo(categories, id, -1);
+    const right = movedTo(categories, id, 1);
+    return [
+      {
+        type: "custom",
+        key: "colors",
+        content: swatchGroup(category.color, (color) => {
+          recolorCategory(id, color);
+        }),
+      },
+      { type: "separator", key: "sep-colors" },
+      {
+        type: "action",
+        key: "rename",
+        label: t("notes.rename"),
+        shortcut: "F2",
+        run: () => {
+          setEditingCategory(id);
+        },
+      },
+      {
+        type: "action",
+        key: "left",
+        label: t("categories.moveLeft"),
+        disabled: left === null,
+        run: () => {
+          if (left !== null) moveCategoryTo(id, left);
+        },
+      },
+      {
+        type: "action",
+        key: "right",
+        label: t("categories.moveRight"),
+        disabled: right === null,
+        run: () => {
+          if (right !== null) moveCategoryTo(id, right);
+        },
+      },
+      { type: "separator", key: "sep-delete" },
+      {
+        type: "action",
+        key: "delete",
+        label: t("categories.delete"),
+        danger: true,
+        run: () => {
+          removeCategory(id);
+        },
+      },
+    ];
+  };
+
+  // Dragging a row onto a category. The press listens on the window until the button is released;
+  // only a move past the threshold makes it a drag, and the click after a drag opens nothing.
+  const dragEnd = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      dragEnd.current?.();
+    },
+    [],
+  );
+  const dropRef = useRef<(row: Row, id: string) => void>(() => undefined);
+  useEffect(() => {
+    dropRef.current = (row, id) => {
+      setRowCategory(row, id, true, true);
+    };
+  });
+  const refusedRef = useRef(categoriesReadOnly);
+  useEffect(() => {
+    refusedRef.current = categoriesReadOnly;
+  });
+
+  const startRowDrag = (row: Row, event: React.PointerEvent<HTMLElement>) => {
+    if (!dragsWith(event.pointerType, event.button) || dragEnd.current !== null) return;
+    if (categories.length === 0) return;
+    const start: Point = { x: event.clientX, y: event.clientY };
+    const pointer = event.pointerId;
+    let moved = false;
+    let dragging = false;
+    const root = document.documentElement;
+    const under = (at: Point) =>
+      typeof document.elementFromPoint === "function"
+        ? dropTargetOf(document.elementFromPoint(at.x, at.y))
+        : null;
+    function swallowClick(click: MouseEvent) {
+      click.preventDefault();
+      click.stopPropagation();
+    }
+    function end() {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", end);
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("blur", end);
+      root.classList.remove("row-dragging");
+      dragEnd.current = null;
+      setDrag(null);
+      if (moved) {
+        // The click that follows the release would open the note.
+        window.addEventListener("click", swallowClick, { capture: true, once: true });
+        window.setTimeout(() => {
+          window.removeEventListener("click", swallowClick, true);
+        }, 0);
+      }
+    }
+    function move(next: PointerEvent) {
+      if (next.pointerId !== pointer) return;
+      const at = { x: next.clientX, y: next.clientY };
+      if (!dragging) {
+        if (!passedThreshold(start, at)) return;
+        moved = true;
+        if (!writableRef.current) {
+          refusedRef.current();
+          end();
+          return;
+        }
+        dragging = true;
+        root.classList.add("row-dragging");
+      }
+      setDrag({ row, at, over: under(at) });
+    }
+    function up(next: PointerEvent) {
+      if (next.pointerId !== pointer) return;
+      const target = dragging ? under({ x: next.clientX, y: next.clientY }) : null;
+      end();
+      if (target !== null) dropRef.current(row, target);
+    }
+    function key(next: KeyboardEvent) {
+      if (next.key !== "Escape" || !dragging) return;
+      next.preventDefault();
+      next.stopPropagation();
+      end();
+    }
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", end);
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("blur", end);
+    dragEnd.current = end;
+  };
+
+  /** What a row or a card passes on, so it can be dragged onto a category. */
+  const rowDragProps = (row: Row) => ({
+    onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+      startRowDrag(row, event);
+    },
+  });
+
+  /** The note's title beside the pointer while it is dragged. */
+  const dragGhost: ReactNode =
+    drag === null ? null : (
+      <div
+        className={drag.over === null ? "drag-ghost" : "drag-ghost over"}
+        aria-hidden="true"
+        style={(() => {
+          const place = ghostPlace(
+            drag.at,
+            { x: 240, y: 32 },
+            { x: window.innerWidth, y: window.innerHeight },
+          );
+          return { left: `${String(place.x)}px`, top: `${String(place.y)}px` };
+        })()}
+      >
+        <span className="drag-ghost-dot" style={swatchVariables(drag.row.color, theme)} />
+        <span className="drag-ghost-title">{drag.row.title}</span>
+      </div>
+    );
 
   const onTop = onTopSet ?? settings?.hubOnTop ?? false;
   const toggleOnTop = () => {
@@ -2361,9 +2769,12 @@ export function useNotesArea(app: AppSettings) {
           },
         ];
       case "row":
-        return rowMenu(open.row);
+        // The row as the list holds it now: a category ticked in the open menu shows its check.
+        return rowMenu(allRows.find((row) => sameNote(row, open.row)) ?? open.row);
       case "navColor":
         return colorMenu(open.color);
+      case "navCategory":
+        return categoryMenu(open.id);
     }
   };
 
@@ -2381,6 +2792,8 @@ export function useNotesArea(app: AppSettings) {
         return t("notes.actionsFor", { title: open.row.title });
       case "navColor":
         return colorName(open.color, colorNames, t);
+      case "navCategory":
+        return categories.find((each) => each.id === open.id)?.name ?? t("categories.heading");
     }
   };
 
@@ -2392,11 +2805,18 @@ export function useNotesArea(app: AppSettings) {
         label={menuLabel(menu)}
         anchor={menu.anchor}
         align={
-          menu.kind === "row" || menu.kind === "project" || menu.kind === "navColor"
+          menu.kind === "row" ||
+          menu.kind === "project" ||
+          menu.kind === "navColor" ||
+          menu.kind === "navCategory"
             ? "start"
             : "end"
         }
-        at={menu.kind === "row" || menu.kind === "navColor" ? menu.at : undefined}
+        at={
+          menu.kind === "row" || menu.kind === "navColor" || menu.kind === "navCategory"
+            ? menu.at
+            : undefined
+        }
         onClose={closeMenu}
       />
     ) : null;
@@ -2467,6 +2887,24 @@ export function useNotesArea(app: AppSettings) {
     counts,
     toggleColor,
     clearColors,
+    clearFilters,
+    filtered,
+    // Categories (ADR 0011)
+    categories,
+    chosenCategories: shownCategories,
+    categoryNotes,
+    toggleCategory,
+    clearCategories,
+    editingCategory,
+    setEditingCategory,
+    startNewCategory,
+    startRenameCategory,
+    addCategory,
+    renameCategory,
+    openCategoryMenu,
+    rowDragProps,
+    drag,
+    dragGhost,
     renamingColor,
     setRenamingColor,
     renameColor,

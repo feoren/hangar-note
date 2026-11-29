@@ -236,5 +236,22 @@
   "nav.hide": "Скрыть боковую панель",
   "nav.show": "Показать боковую панель",
   "nav.resize": "Ширина боковой панели",
-  "nav.resizeHint": "Перетащи, чтобы изменить ширину; двойной щелчок вернёт её."
+  "nav.resizeHint": "Перетащи, чтобы изменить ширину; двойной щелчок вернёт её.",
+  "categories.heading": "Категории",
+  "categories.new": "Новая категория",
+  "categories.newName": "Название новой категории",
+  "categories.nameOf": "Новое название для {name}",
+  "categories.empty": "Создай категорию и перетащи в неё заметки.",
+  "categories.hint": "Нажми, чтобы отфильтровать, перетащи сюда заметки. F2 переименовывает.",
+  "categories.moveLeft": "Переместить влево",
+  "categories.moveRight": "Переместить вправо",
+  "categories.delete": "Удалить категорию",
+  "categories.deleted": "Категория «{name}» удалена. Её заметки остаются.",
+  "categories.added": "«{title}» теперь в «{name}».",
+  "categories.already": "«{title}» уже в «{name}».",
+  "categories.exists": "Категория с таким названием уже есть.",
+  "categories.limit": "Категорий уже 50. Удали одну, чтобы освободить место.",
+  "categories.readOnly": "Заметки сейчас доступны только для чтения, поэтому категории изменить нельзя.",
+  "categories.of": "Категории: {names}",
+  "notes.noFilterMatches": "Ни одна заметка не подходит под выбранный фильтр."
 }

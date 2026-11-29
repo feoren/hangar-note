@@ -20,7 +20,9 @@
 //
 // A row of the notes list has two more: Delete puts the note into the trash, and the context menu
 // key or Shift+F10 opens the row's menu, the keyboard's way to what a right click shows. A color
-// of the sidebar has the same menu keys, and F2 renames it in place, as F2 renames a note.
+// of the sidebar has the same menu keys, and F2 renames it in place, as F2 renames a note. A
+// category of the sidebar (ADR 0011) has the same two; a note is filed in one from its row's menu,
+// so filing needs no key of its own.
 //
 // The app menu only names the editor's own keys (Ctrl+Z, Ctrl+Y, Ctrl+A; CodeMirror binds them),
 // it binds nothing itself.
@@ -229,6 +231,11 @@ export function matchColorRowShortcut(event: KeyInfo): ColorRowAction | null {
   const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
   if (event.key === "F2" && plain) return "rename";
   return matchRowShortcut(event) === "menu" ? "menu" : null;
+}
+
+/** The action for a key press on a category of the sidebar: the keys of a color row. */
+export function matchCategoryShortcut(event: KeyInfo): ColorRowAction | null {
+  return matchColorRowShortcut(event);
 }
 
 /** The editor's undo, redo and select all, as the app menu names them. */

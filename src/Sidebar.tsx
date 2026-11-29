@@ -3,8 +3,9 @@
 // whole sidebar below. Where that line meets the sidebar's right edge sits Hangar's round button
 // that folds the sidebar away and back (Ctrl+Shift+S, EdgeToggle below; NotesArea.tsx places it). Under it the three levels ("Private", "Project", "Team", LevelBar.tsx), then "All notes",
 // the project folders by their name (choosing one shows it in the "Project" level; the section is
-// called "Project folders" so it never reads as a second "Project"), the colors as
-// a category list (sidebarColors.ts), and fixed at the bottom, behind a line, one row of icon buttons
+// called "Project folders" so it never reads as a second "Project"), the person's own categories as
+// pills (ADR 0011: a click filters, a note row dropped on one files it there, "+" adds one), the
+// colors as a category list (sidebarColors.ts), and fixed at the bottom, behind a line, one row of icon buttons
 // without text (the name is their label and tooltip): "Recently deleted", "Settings" and the switch
 // between light and dark (on is dark; it saves the opposite of the shown theme outright, the
 // settings page keeps "Same as system"). The current place is marked (`aria-current`). The arrow
@@ -16,12 +17,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { AppMenu, type AppMenuGroup } from "./AppMenu";
+import { categoryNameProblem, MAX_CATEGORY_NAME_LENGTH, type NameProblem } from "./categories";
 import {
   colorLabelKey,
   colorName,
   MAX_COLOR_NAME_LENGTH,
   noteTone,
   swatchColor,
+  swatchVariables,
   type NoteColor,
 } from "./colors";
 import {
@@ -31,11 +34,17 @@ import {
   GearIcon,
   MoonIcon,
   NotesIcon,
+  PlusIcon,
   SunIcon,
   TrashIcon,
 } from "./icons";
 import { LevelBar } from "./LevelBar";
-import { matchColorRowShortcut, sidebarShortcutLabel, sidebarTarget } from "./shortcuts";
+import {
+  matchCategoryShortcut,
+  matchColorRowShortcut,
+  sidebarShortcutLabel,
+  sidebarTarget,
+} from "./shortcuts";
 import {
   colorRows,
   hasHiddenColors,
@@ -121,8 +130,13 @@ export function Sidebar({
   /** The entry that takes the sidebar's one Tab stop: the last focused, else the current one. */
   const [tabKey, setTabKey] = useState<string | null>(null);
   const colors = useColorSection(m);
+  const categoriesShown = !m.emptyMode;
+  const categoryKeys = categoriesShown
+    ? ["categories-new", ...m.categories.map((category) => `category:${category.id}`)]
+    : [];
   const keys = [
     ...m.scopeEntries.map((entry) => entry.key),
+    ...categoryKeys,
     ...colors.keys,
     "trash",
     "settings",
@@ -231,6 +245,8 @@ export function Sidebar({
             </ul>
           </>
         )}
+
+        {categoriesShown && <CategoryList m={m} entryProps={entryProps} list={list} />}
 
         {colors.shown && <ColorList m={m} colors={colors} entryProps={entryProps} list={list} />}
       </div>
@@ -565,5 +581,270 @@ function ColorRename({
         }}
       />
     </div>
+  );
+}
+
+type EntryProps = (key: string) => {
+  "data-nav": string;
+  tabIndex: number;
+  onFocus: () => void;
+};
+
+/**
+ * The categories (ADR 0011): a heading with "Clear filter" and "+", then one pill per category in
+ * its order. A click filters, a note row dropped on a pill files the note there (each pill is a
+ * drop target, outlined while a row is dragged), a double click or F2 renames it in place, a right
+ * click or the menu keys open its menu. While the notes are read only, everything stays visible
+ * and every change says why it cannot happen.
+ */
+function CategoryList({
+  m,
+  entryProps,
+  list,
+}: {
+  m: NotesModel;
+  entryProps: EntryProps;
+  list: React.RefObject<HTMLElement | null>;
+}) {
+  const { t } = m;
+  const dragging = m.drag !== null;
+
+  /** Back onto a pill (or the "+") after its field closed with the keyboard. */
+  const focusEntry = (key: string) => {
+    requestAnimationFrame(() => {
+      list.current?.querySelector<HTMLElement>(`[data-nav="${key}"]`)?.focus();
+    });
+  };
+
+  return (
+    <>
+      <div className="nav-section-row">
+        <p className="nav-section" id="nav-categories">
+          <span className="nav-section-label">{t("categories.heading")}</span>
+        </p>
+        <span className="nav-section-tools">
+          {/* Only while a category is chosen: the "+" stays at the end either way. */}
+          {m.chosenCategories.size > 0 && (
+            <button
+              type="button"
+              className="link-button nav-clear"
+              aria-describedby="nav-categories"
+              onClick={m.clearCategories}
+            >
+              {t("nav.colorsClear")}
+            </button>
+          )}
+          <button
+            type="button"
+            className="icon-button nav-add"
+            aria-label={t("categories.new")}
+            title={m.writable ? t("categories.new") : t("categories.readOnly")}
+            aria-disabled={m.writable ? undefined : true}
+            {...entryProps("categories-new")}
+            onClick={m.startNewCategory}
+          >
+            <PlusIcon size={14} />
+          </button>
+        </span>
+      </div>
+      {m.categories.length === 0 && m.editingCategory !== "new" && (
+        <p className="nav-hint">{t("categories.empty")}</p>
+      )}
+      {(m.categories.length > 0 || m.editingCategory === "new") && (
+        <ul className="nav-pills" aria-labelledby="nav-categories">
+          {m.categories.map((category) => {
+            const key = `category:${category.id}`;
+            if (m.editingCategory === category.id) {
+              return (
+                <li key={category.id}>
+                  <CategoryField
+                    m={m}
+                    except={category.id}
+                    initial={category.name}
+                    label={t("categories.nameOf", { name: category.name })}
+                    color={category.color}
+                    onDone={(value, refocus) => {
+                      m.setEditingCategory(null);
+                      if (value !== null) m.renameCategory(category.id, value);
+                      if (refocus) focusEntry(key);
+                    }}
+                  />
+                </li>
+              );
+            }
+            const on = m.chosenCategories.has(category.id);
+            const count = m.categoryNotes.get(category.id) ?? 0;
+            const label = [
+              t("nav.colorNotes", { name: category.name, count }),
+              ...(on ? [t("nav.colorFilterOn")] : []),
+            ].join(", ");
+            const over = m.drag?.over === category.id;
+            const className = [
+              "nav-pill",
+              ...(dragging ? ["drop-ready"] : []),
+              ...(over ? ["drop-over"] : []),
+            ].join(" ");
+            return (
+              <li key={category.id}>
+                <button
+                  type="button"
+                  className={className}
+                  aria-pressed={on}
+                  aria-label={label}
+                  title={`${category.name}\n${t("categories.hint")}`}
+                  data-category-drop={category.id}
+                  {...entryProps(key)}
+                  onClick={() => {
+                    m.toggleCategory(category.id);
+                    // A category filters the notes: from the trash or the settings, it leads back.
+                    if (m.place !== null) m.goTo(m.shownScope);
+                  }}
+                  onDoubleClick={() => {
+                    m.startRenameCategory(category.id);
+                  }}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    m.openCategoryMenu(category.id, event.currentTarget, {
+                      x: event.clientX,
+                      y: event.clientY,
+                    });
+                  }}
+                  onKeyDown={(event) => {
+                    const action = matchCategoryShortcut(event);
+                    if (action === null) return;
+                    event.preventDefault();
+                    if (action === "rename") m.startRenameCategory(category.id);
+                    else m.openCategoryMenu(category.id, event.currentTarget);
+                  }}
+                >
+                  <span
+                    className="nav-pill-dot"
+                    style={swatchVariables(category.color, m.theme)}
+                    aria-hidden="true"
+                  />
+                  <span className="nav-pill-label">{category.name}</span>
+                  {count > 0 && (
+                    <span className="nav-pill-count" aria-hidden="true">
+                      {count}
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+          {m.editingCategory === "new" && (
+            <li>
+              <CategoryField
+                m={m}
+                except={null}
+                initial=""
+                label={t("categories.newName")}
+                color={null}
+                onDone={(value, refocus) => {
+                  m.setEditingCategory(null);
+                  if (value !== null) m.addCategory(value);
+                  if (refocus) focusEntry("categories-new");
+                }}
+              />
+            </li>
+          )}
+        </ul>
+      )}
+    </>
+  );
+}
+
+/** The sentence for a name the backend would refuse. */
+function problemText(m: NotesModel, problem: NameProblem): string {
+  return problem === "exists" ? m.t("categories.exists") : m.t("notes.invalidTitle");
+}
+
+/**
+ * A category's name typed in place, shaped like a pill: Enter saves, Escape keeps what was there,
+ * leaving the field saves a usable name and drops anything else. A name in use stays in the field
+ * on Enter with one sentence below it; an empty one closes the field and changes nothing.
+ */
+function CategoryField({
+  m,
+  except,
+  initial,
+  label,
+  color,
+  onDone,
+}: {
+  m: NotesModel;
+  /** The category being renamed, `null` for a new one. */
+  except: string | null;
+  initial: string;
+  label: string;
+  color: NoteColor | null;
+  /** `value`: the name to save, `null` for none; `refocus`: finished with the keyboard. */
+  onDone: (value: string | null, refocus: boolean) => void;
+}) {
+  const done = useRef(false);
+  const [problem, setProblem] = useState<NameProblem | null>(null);
+  const errorId = `category-field-error-${except ?? "new"}`;
+
+  const finish = (value: string | null, refocus: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(value, refocus);
+  };
+
+  return (
+    <span className="nav-pill-edit">
+      <span className="nav-pill nav-pill-field">
+        {color !== null && (
+          <span
+            className="nav-pill-dot"
+            style={swatchVariables(color, m.theme)}
+            aria-hidden="true"
+          />
+        )}
+        <input
+          className="nav-pill-input"
+          type="text"
+          defaultValue={initial}
+          placeholder={m.t("categories.new")}
+          aria-label={label}
+          aria-invalid={problem !== null && problem !== "empty"}
+          aria-describedby={problem !== null && problem !== "empty" ? errorId : undefined}
+          maxLength={MAX_CATEGORY_NAME_LENGTH}
+          autoComplete="off"
+          spellCheck={false}
+          // The field replaces the "+" or the pill the person just chose.
+          autoFocus
+          onFocus={(event) => {
+            event.currentTarget.select();
+          }}
+          onChange={() => {
+            setProblem(null);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              const value = event.currentTarget.value;
+              const found = categoryNameProblem(value, m.categories, except);
+              if (found === "empty") finish(null, true);
+              else if (found !== null) setProblem(found);
+              else finish(value, true);
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              finish(null, true);
+            }
+          }}
+          onBlur={(event) => {
+            const value = event.currentTarget.value;
+            finish(categoryNameProblem(value, m.categories, except) === null ? value : null, false);
+          }}
+        />
+      </span>
+      {problem !== null && problem !== "empty" && (
+        <span className="nav-field-error" id={errorId} role="alert">
+          {problemText(m, problem)}
+        </span>
+      )}
+    </span>
   );
 }

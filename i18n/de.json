@@ -236,5 +236,22 @@
   "nav.hide": "Seitenleiste ausblenden",
   "nav.show": "Seitenleiste einblenden",
   "nav.resize": "Breite der Seitenleiste",
-  "nav.resizeHint": "Ziehen ändert die Breite, ein Doppelklick setzt sie zurück."
+  "nav.resizeHint": "Ziehen ändert die Breite, ein Doppelklick setzt sie zurück.",
+  "categories.heading": "Kategorien",
+  "categories.new": "Neue Kategorie",
+  "categories.newName": "Name der neuen Kategorie",
+  "categories.nameOf": "Neuer Name für {name}",
+  "categories.empty": "Leg eine Kategorie an und zieh Notizen hinein.",
+  "categories.hint": "Klick filtert, zieh Notizen hierher. F2 benennt um.",
+  "categories.moveLeft": "Nach links",
+  "categories.moveRight": "Nach rechts",
+  "categories.delete": "Kategorie löschen",
+  "categories.deleted": "Kategorie „{name}“ gelöscht. Die Notizen darin bleiben.",
+  "categories.added": "„{title}“ ist jetzt in „{name}“.",
+  "categories.already": "„{title}“ ist schon in „{name}“.",
+  "categories.exists": "Eine Kategorie mit diesem Namen gibt es schon.",
+  "categories.limit": "Es gibt schon 50 Kategorien. Lösch eine, um Platz zu schaffen.",
+  "categories.readOnly": "Die Notizen sind gerade nur lesbar, darum kannst du Kategorien nicht ändern.",
+  "categories.of": "Kategorien: {names}",
+  "notes.noFilterMatches": "Keine Notiz passt zum gewählten Filter."
 }

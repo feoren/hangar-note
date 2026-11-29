@@ -33,6 +33,8 @@ export interface NoteRow {
   order: number;
   color: NoteColor;
   onDesktop: boolean;
+  /** The IDs of its categories in their order (ADR 0011); left out by an older backend. */
+  categories?: string[];
   /** The start of the content (at most 16 KiB). */
   preview: string;
 }
@@ -46,6 +48,8 @@ export interface SearchHit {
   updatedAt: number | null;
   color: NoteColor;
   onDesktop: boolean;
+  /** As in `NoteRow`. */
+  categories?: string[];
 }
 
 /** A note with everything an editor needs (`OpenedNote` in service.rs). */
@@ -74,6 +78,20 @@ export interface TrashRow {
   title: string;
   deletedAt: number | null;
   color: NoteColor;
+}
+
+/** One of the person's categories (`Category` in categories.rs, ADR 0011). */
+export interface Category {
+  id: string;
+  name: string;
+  color: NoteColor;
+}
+
+/** What deleting a category took away; handed back as it is to undo it. */
+export interface DeletedCategory {
+  category: Category;
+  position: number;
+  members: { scope: string; note: string }[];
 }
 
 export type Access =
@@ -277,6 +295,8 @@ export const COMMAND_ERRORS = [
   "not-open",
   "not-allowed",
   "invalid",
+  "category-exists",
+  "category-limit",
 ] as const;
 export type CommandError = (typeof COMMAND_ERRORS)[number];
 
@@ -400,6 +420,26 @@ export const setLastProject = (folder: string | null) =>
   invoke<string | null>("set_last_project", { folder });
 export const setAutostart = (enabled: boolean) => invoke<boolean>("set_autostart", { enabled });
 export const setTrayLabels = (labels: TrayLabels) => invoke<null>("set_tray_labels", { labels });
+export const listCategories = () => invoke<Category[]>("list_categories");
+/** A new category at the end; without `color` in the next free one. */
+export const createCategory = (name: string, color: NoteColor | null = null) =>
+  invoke<Category>("create_category", { name, color });
+/** A new name and or a new color (`null` keeps it). */
+export const updateCategory = (id: string, name: string | null, color: NoteColor | null) =>
+  invoke<Category>("update_category", { id, name, color });
+/** Moves a category to `to`; answers all of them in their new order. */
+export const moveCategory = (id: string, to: number) =>
+  invoke<Category[]>("move_category", { id, to });
+export const deleteCategory = (id: string) => invoke<DeletedCategory>("delete_category", { id });
+export const restoreCategory = (deleted: DeletedCategory) =>
+  invoke<Category>("restore_category", { deleted });
+/** Files a note in a category or takes it out; answers the note's categories. */
+export const setNoteCategory = (
+  folder: NoteFolder,
+  id: string,
+  category: string,
+  member: boolean,
+) => invoke<string[]>("set_note_category", { folder, id, category, member });
 export const windowReady = () => invoke<null>("window_ready");
 /** An editor's answer to a delete or flush request: whether everything typed is on disk. */
 export const noteFlushed = (saved: boolean) => invoke<null>("note_flushed", { saved });

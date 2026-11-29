@@ -236,5 +236,22 @@
   "nav.hide": "Ukryj pasek boczny",
   "nav.show": "Pokaż pasek boczny",
   "nav.resize": "Szerokość paska bocznego",
-  "nav.resizeHint": "Przeciągnij, aby zmienić szerokość; kliknij dwukrotnie, aby ją przywrócić."
+  "nav.resizeHint": "Przeciągnij, aby zmienić szerokość; kliknij dwukrotnie, aby ją przywrócić.",
+  "categories.heading": "Kategorie",
+  "categories.new": "Nowa kategoria",
+  "categories.newName": "Nazwa nowej kategorii",
+  "categories.nameOf": "Nowa nazwa dla {name}",
+  "categories.empty": "Utwórz kategorię i przeciągnij do niej notatki.",
+  "categories.hint": "Kliknij, aby filtrować, przeciągnij tu notatki. F2 zmienia nazwę.",
+  "categories.moveLeft": "Przesuń w lewo",
+  "categories.moveRight": "Przesuń w prawo",
+  "categories.delete": "Usuń kategorię",
+  "categories.deleted": "Usunięto kategorię „{name}”. Jej notatki zostają.",
+  "categories.added": "„{title}” jest teraz w „{name}”.",
+  "categories.already": "„{title}” jest już w „{name}”.",
+  "categories.exists": "Kategoria o tej nazwie już istnieje.",
+  "categories.limit": "Jest już 50 kategorii. Usuń jedną, aby zrobić miejsce.",
+  "categories.readOnly": "Notatki są teraz tylko do odczytu, więc nie możesz zmieniać kategorii.",
+  "categories.of": "Kategorie: {names}",
+  "notes.noFilterMatches": "Żadna notatka nie pasuje do wybranego filtra."
 }

@@ -71,6 +71,13 @@ const api = vi.hoisted(() => ({
   setListWidth: vi.fn(),
   setLastProject: vi.fn(),
   getDriveSyncStatus: vi.fn(),
+  listCategories: vi.fn(),
+  createCategory: vi.fn(),
+  updateCategory: vi.fn(),
+  moveCategory: vi.fn(),
+  deleteCategory: vi.fn(),
+  restoreCategory: vi.fn(),
+  setNoteCategory: vi.fn(),
 }));
 
 /** The handler the notes area gave for the `drive-sync-changed` event. */
@@ -126,6 +133,13 @@ vi.mock("./api", async (importOriginal) => ({
   setListWidth: api.setListWidth,
   setLastProject: api.setLastProject,
   getDriveSyncStatus: api.getDriveSyncStatus,
+  listCategories: api.listCategories,
+  createCategory: api.createCategory,
+  updateCategory: api.updateCategory,
+  moveCategory: api.moveCategory,
+  deleteCategory: api.deleteCategory,
+  restoreCategory: api.restoreCategory,
+  setNoteCategory: api.setNoteCategory,
   onDriveSyncChanged: vi.fn((handler: (view: DriveSyncView) => void) => {
     drive.handler = handler;
     return Promise.resolve(() => undefined);
@@ -398,6 +412,7 @@ beforeEach(() => {
   api.setListWidth.mockImplementation((width: number | null) => Promise.resolve(width));
   api.setLastProject.mockImplementation((folder: string | null) => Promise.resolve(folder));
   api.getDriveSyncStatus.mockResolvedValue({ phase: "absent", synced: {} });
+  api.listCategories.mockResolvedValue([]);
   drive.handler = null;
   stored = {};
   forgetSession();
@@ -1857,7 +1872,7 @@ describe("notes area: the sidebar's sections", () => {
     const labels = Array.from(container.querySelectorAll(".nav-section .nav-section-label")).map(
       (label) => label.textContent,
     );
-    expect(labels).toEqual([t("nav.projects"), t("notes.colors")]);
+    expect(labels).toEqual([t("nav.projects"), t("categories.heading"), t("notes.colors")]);
     // Each level tab shows its mark beside its name.
     for (const tab of container.querySelectorAll('[role="tab"]')) {
       expect(tab.querySelector("svg")).not.toBeNull();
@@ -2827,6 +2842,7 @@ describe("notes area: the sidebar's colors", () => {
       );
     expect(order()).toEqual([
       "all",
+      "categories-new",
       "colors",
       "color:mint",
       "color:sky",
@@ -2836,6 +2852,10 @@ describe("notes area: the sidebar's colors", () => {
       "theme",
     ]);
     await press(navItem(t("note.allNotes")), "ArrowDown");
+    const add = container.querySelector<HTMLElement>('[data-nav="categories-new"]');
+    expect(document.activeElement).toBe(add);
+    if (!add) throw new Error("new category button missing");
+    await press(add, "ArrowDown");
     const heading = container.querySelector(".nav-section-toggle");
     expect(document.activeElement).toBe(heading);
     if (!heading) throw new Error("colors heading missing");
@@ -3230,5 +3250,200 @@ describe("notes area: notes synced through Hangar Drive", () => {
     expect(container.querySelector('.drive-sync [role="status"]')?.textContent).toBe(
       t("drive.asked"),
     );
+  });
+});
+
+describe("notes area: categories (ADR 0011)", () => {
+  const WORK = { id: "c-work", name: "Beruf", color: "sky" as const };
+  const HOME = { id: "c-home", name: "Zuhause", color: "mint" as const };
+
+  function withCategories() {
+    api.listCategories.mockResolvedValue([WORK, HOME]);
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint", { categories: [HOME.id] }),
+      row(B, "Projekt", "sky", { categories: [WORK.id, HOME.id] }),
+    ]);
+  }
+
+  /** A menu item by its role and accessible name (its `aria-label`, else its text). */
+  function byRole(role: string, name: string): HTMLButtonElement {
+    const found = Array.from(
+      container.ownerDocument.querySelectorAll<HTMLButtonElement>(`[role="${role}"]`),
+    ).find((element) => (element.getAttribute("aria-label") ?? element.textContent) === name);
+    if (!found) throw new Error(`${role} ${name} missing`);
+    return found;
+  }
+
+  function pill(name: string): HTMLButtonElement {
+    const found = Array.from(container.querySelectorAll<HTMLButtonElement>(".nav-pill")).find(
+      (element) => element.querySelector(".nav-pill-label")?.textContent === name,
+    );
+    if (!found) throw new Error(`category ${name} missing`);
+    return found;
+  }
+
+  async function rightClick(element: Element) {
+    await act(async () => {
+      element.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    await settle();
+  }
+
+  it("shows the categories above the colors, filters by them and combines with the colors", async () => {
+    withCategories();
+    await render("hangar");
+    const labels = Array.from(container.querySelectorAll(".nav-section-label")).map(
+      (element) => element.textContent,
+    );
+    expect(labels.indexOf(t("categories.heading"))).toBeLessThan(labels.indexOf(t("notes.colors")));
+    expect(pill("Beruf").querySelector(".nav-pill-count")?.textContent).toBe("1");
+    expect(pill("Zuhause").querySelector(".nav-pill-count")?.textContent).toBe("2");
+    // The rows show their categories quietly, named in full.
+    const dots = rowButton("Projekt").querySelector(".note-row-cats");
+    expect(dots?.querySelectorAll(".note-row-cat")).toHaveLength(2);
+    expect(dots?.getAttribute("title")).toBe(t("categories.of", { names: "Beruf, Zuhause" }));
+
+    await click(pill("Beruf"));
+    expect(pill("Beruf").getAttribute("aria-pressed")).toBe("true");
+    expect(titles()).toEqual(["Projekt"]);
+    // Any chosen category.
+    await click(pill("Zuhause"));
+    expect(titles().sort()).toEqual(["Einkaufen", "Projekt"]);
+    // And a color on top: both have to fit.
+    await click(navColor(t("color.mint")));
+    expect(titles()).toEqual(["Einkaufen"]);
+    await click(pill("Zuhause"));
+    expect(titles()).toEqual([]);
+    expect(container.textContent).toContain(t("notes.noFilterMatches"));
+    const clear = container.querySelector<HTMLButtonElement>(".notes-empty button");
+    if (!clear) throw new Error("clear filter missing");
+    expect(clear.textContent).toBe(t("nav.colorsClear"));
+    await click(clear);
+    expect(titles().sort()).toEqual(["Einkaufen", "Projekt"]);
+  });
+
+  it("files a note from its menu without a mouse, and takes it out again", async () => {
+    withCategories();
+    api.setNoteCategory.mockResolvedValueOnce([WORK.id, HOME.id]);
+    await render();
+    const item = rowButton("Einkaufen").closest("li");
+    if (!item) throw new Error("row item missing");
+    await rightClick(item);
+    // A screen reader hears what the item is, not the name alone (the heading is hidden).
+    const work = byRole("menuitemcheckbox", t("categories.of", { names: "Beruf" }));
+    expect(work.getAttribute("aria-checked")).toBe("false");
+    expect(menuItem("Zuhause").getAttribute("aria-checked")).toBe("true");
+    await click(work);
+    expect(api.setNoteCategory).toHaveBeenCalledWith(GENERAL, A, WORK.id, true);
+    // The menu stays open for the next one and shows the check at once.
+    expect(menuItem("Beruf").getAttribute("aria-checked")).toBe("true");
+    api.setNoteCategory.mockResolvedValueOnce([WORK.id]);
+    await click(menuItem("Zuhause"));
+    expect(api.setNoteCategory).toHaveBeenLastCalledWith(GENERAL, A, HOME.id, false);
+    expect(menuItem("Zuhause").getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("files a note by dragging its row onto a category", async () => {
+    withCategories();
+    api.setNoteCategory.mockResolvedValue([WORK.id, HOME.id]);
+    await render("hangar");
+    const item = rowButton("Einkaufen").closest("li");
+    if (!item) throw new Error("row item missing");
+    const target = pill("Beruf");
+    const fromPoint = vi.fn((): Element => target);
+    Reflect.set(document, "elementFromPoint", fromPoint);
+    const pointer = (type: string, x: number, on: EventTarget = window) =>
+      act(async () => {
+        on.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            pointerId: 1,
+            pointerType: "mouse",
+            button: 0,
+            clientX: x,
+            clientY: 10,
+          }),
+        );
+        await Promise.resolve();
+      });
+    await pointer("pointerdown", 10, item);
+    await pointer("pointermove", 12);
+    // A wobble is still a click: nothing shows yet.
+    expect(container.ownerDocument.querySelector(".drag-ghost")).toBeNull();
+    await pointer("pointermove", 60);
+    expect(container.ownerDocument.querySelector(".drag-ghost")?.textContent).toBe("Einkaufen");
+    expect(pill("Beruf").classList.contains("drop-over")).toBe(true);
+    expect(pill("Zuhause").classList.contains("drop-ready")).toBe(true);
+    await pointer("pointerup", 60);
+    await settle();
+    expect(api.setNoteCategory).toHaveBeenCalledWith(GENERAL, A, WORK.id, true);
+    expect(container.ownerDocument.querySelector(".drag-ghost")).toBeNull();
+    expect(container.textContent).toContain(
+      t("categories.added", { title: "Einkaufen", name: "Beruf" }),
+    );
+    Reflect.deleteProperty(document, "elementFromPoint");
+  });
+
+  it("creates a category from the +, and keeps a name in use in the field", async () => {
+    withCategories();
+    api.createCategory.mockResolvedValue({ id: "c-new", name: "Reisen", color: "lilac" });
+    await render();
+    await click(button(t("categories.new")));
+    const field = container.querySelector<HTMLInputElement>(".nav-pill-input");
+    if (!field) throw new Error("name field missing");
+    expect(document.activeElement).toBe(field);
+    field.value = "beruf";
+    await press(field, "Enter");
+    expect(api.createCategory).not.toHaveBeenCalled();
+    expect(container.querySelector(".nav-field-error")?.textContent).toBe(t("categories.exists"));
+    field.value = "Reisen";
+    await press(field, "Enter");
+    expect(api.createCategory).toHaveBeenCalledWith("Reisen");
+    expect(pill("Reisen")).toBeTruthy();
+  });
+
+  it("deletes a category with notes and brings it back on Undo", async () => {
+    withCategories();
+    const deleted = {
+      category: WORK,
+      position: 0,
+      members: [{ scope: "general", note: B }],
+    };
+    api.deleteCategory.mockResolvedValue(deleted);
+    api.restoreCategory.mockResolvedValue(WORK);
+    await render();
+    await rightClick(pill("Beruf"));
+    await click(menuItem(t("categories.delete")));
+    expect(api.deleteCategory).toHaveBeenCalledWith(WORK.id);
+    expect(container.querySelectorAll(".nav-pill")).toHaveLength(1);
+    expect(container.textContent).toContain(t("categories.deleted", { name: "Beruf" }));
+    await click(button(t("notes.undo")));
+    expect(api.restoreCategory).toHaveBeenCalledWith(deleted);
+    expect(api.listCategories.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it("shows everything but changes nothing while read only, and says why", async () => {
+    withCategories();
+    api.getStatus.mockResolvedValue(readOnly);
+    await render();
+    const add = button(t("categories.new"));
+    expect(add.getAttribute("aria-disabled")).toBe("true");
+    expect(add.title).toBe(t("categories.readOnly"));
+    await click(add);
+    expect(container.querySelector(".nav-pill-input")).toBeNull();
+    expect(container.textContent).toContain(t("categories.readOnly"));
+    // The pill opens no menu; the row's menu shows the checks, disabled.
+    await rightClick(pill("Beruf"));
+    expect(container.ownerDocument.querySelector(".popup-menu")).toBeNull();
+    const item = rowButton("Projekt").closest("li");
+    if (!item) throw new Error("row item missing");
+    await rightClick(item);
+    expect(menuItem("Beruf").disabled).toBe(true);
+    expect(menuItem("Beruf").getAttribute("aria-checked")).toBe("true");
+    expect(api.setNoteCategory).not.toHaveBeenCalled();
+    // Filtering still works.
+    await click(pill("Beruf"));
+    expect(titles()).toEqual(["Projekt"]);
   });
 });

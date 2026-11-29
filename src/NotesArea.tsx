@@ -313,6 +313,7 @@ export function NotesArea({ app }: { app: AppSettings }) {
         />
       )}
       {m.popup}
+      {m.dragGhost}
     </div>
   );
 }

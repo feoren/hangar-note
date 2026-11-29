@@ -6,6 +6,7 @@
 // every name in it is made up.
 
 import type {
+  Category,
   DriveSyncView,
   FolderInfo,
   NoteRow,
@@ -301,6 +302,27 @@ const PROJECT_NOTES: Readonly<Record<string, MockNote[]>> = {
 /** The sticky note on the desktop: the trip with its checklist. */
 const STICKY_NOTE = PRIVATE.find((note) => note.onDesktop === true);
 
+// ---- Categories (ADR 0011) ---------------------------------------------------------------------
+
+const CATEGORIES: Category[] = [
+  { id: "c1a2b3c4-0000-4000-8000-000000000001", name: "Release", color: "lemon" },
+  { id: "c1a2b3c4-0000-4000-8000-000000000002", name: "Ideas", color: "sky" },
+  { id: "c1a2b3c4-0000-4000-8000-000000000003", name: "Home", color: "mint" },
+];
+const [RELEASE, IDEAS, HOME] = CATEGORIES.map((category) => category.id);
+
+/** The categories of each note by its ID; the rest have none. */
+const MEMBERS: Readonly<Record<string, readonly (string | undefined)[]>> = {
+  a1b2c3d4e5f6: [RELEASE],
+  b2c3d4e5f6a1: [IDEAS, RELEASE],
+  c3d4e5f6a1b2: [HOME],
+  aa11bb22cc33: [RELEASE],
+};
+
+function categoriesOf(id: string): string[] {
+  return (MEMBERS[id] ?? []).filter((each): each is string => each !== undefined);
+}
+
 function folderKeyOf(path: string | null): string {
   return path === null ? GENERAL_KEY : (FOLDER_KEYS[path] ?? GENERAL_KEY);
 }
@@ -326,6 +348,7 @@ function row(path: string | null, note: MockNote, order: number): NoteRow {
     order,
     color: note.color,
     onDesktop: note.onDesktop === true,
+    categories: categoriesOf(note.id),
     preview: note.text,
   };
 }
@@ -447,6 +470,9 @@ const handlers: Record<string, (args: Args) => unknown> = {
   set_tray_labels: () => null,
   set_note_on_top: (args) => args.onTop === true,
   window_ready: () => null,
+  list_categories: () => CATEGORIES,
+  // Nothing is ever stored: a note keeps the categories the mock gives it.
+  set_note_category: (args) => (typeof args.id === "string" ? categoriesOf(args.id) : []),
   note_flushed: () => null,
   drive_sync_status: () => {
     // Without Hangar Drive, as an older backend answers: the frontend shows nothing of it.

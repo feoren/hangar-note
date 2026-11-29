@@ -247,6 +247,7 @@ function Card({ m, row, index }: { m: NotesModel; row: Row; index: number }) {
       onContextMenu={(event) => {
         m.onRowContextMenu(row, event);
       }}
+      {...m.rowDragProps(row)}
     >
       <h2 className="card-title">
         <button

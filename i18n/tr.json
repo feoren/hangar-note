@@ -236,5 +236,22 @@
   "nav.hide": "Kenar çubuğunu gizle",
   "nav.show": "Kenar çubuğunu göster",
   "nav.resize": "Kenar çubuğu genişliği",
-  "nav.resizeHint": "Genişliği değiştirmek için sürükle, sıfırlamak için çift tıkla."
+  "nav.resizeHint": "Genişliği değiştirmek için sürükle, sıfırlamak için çift tıkla.",
+  "categories.heading": "Kategoriler",
+  "categories.new": "Yeni kategori",
+  "categories.newName": "Yeni kategorinin adı",
+  "categories.nameOf": "{name} için yeni ad",
+  "categories.empty": "Bir kategori oluştur, sonra notları üzerine sürükle.",
+  "categories.hint": "Filtrelemek için tıkla, notları buraya sürükle. F2 yeniden adlandırır.",
+  "categories.moveLeft": "Sola taşı",
+  "categories.moveRight": "Sağa taşı",
+  "categories.delete": "Kategoriyi sil",
+  "categories.deleted": "“{name}” kategorisi silindi. Notları kalıyor.",
+  "categories.added": "“{title}” artık “{name}” içinde.",
+  "categories.already": "“{title}” zaten “{name}” içinde.",
+  "categories.exists": "Bu adda bir kategori zaten var.",
+  "categories.limit": "Zaten 50 kategori var. Yer açmak için birini sil.",
+  "categories.readOnly": "Notlar şu anda salt okunur, bu yüzden kategorileri değiştiremezsin.",
+  "categories.of": "Kategoriler: {names}",
+  "notes.noFilterMatches": "Seçilen filtreye uyan not yok."
 }

@@ -4,6 +4,20 @@
     "date": null,
     "items": [
       {
+        "de": "Eigene Kategorien in deinen Farben: Leg sie in der Seitenleiste an, zieh Notizen hinein und filtere mit einem Klick. Eine Notiz kann in mehreren sein.",
+        "en": "Categories of your own, in your colors: create them in the sidebar, drag notes onto them and filter with one click. A note can be in several.",
+        "el": "Δικές σου κατηγορίες στα χρώματά σου: φτιάξ’ τες στην πλαϊνή στήλη, σύρε σημειώσεις μέσα και φίλτραρε με ένα κλικ. Μια σημείωση χωρά σε πολλές.",
+        "es": "Categorías propias en tus colores: créalas en la barra lateral, arrastra notas a ellas y filtra con un clic. Una nota puede estar en varias.",
+        "fr": "Tes propres catégories, dans tes couleurs : crée-les dans la barre latérale, glisses-y des notes et filtre d’un clic. Une note peut être dans plusieurs.",
+        "it": "Categorie tue, nei tuoi colori: creale nella barra laterale, trascinaci le note e filtra con un clic. Una nota può stare in più categorie.",
+        "ja": "自分の色で独自のカテゴリーを作れます。サイドバーで作成し、メモをドラッグして、クリック一つで絞り込めます。1 つのメモを複数のカテゴリーに入れられます。",
+        "pl": "Własne kategorie w twoich kolorach: utwórz je na pasku bocznym, przeciągnij do nich notatki i filtruj jednym kliknięciem. Notatka może być w kilku.",
+        "pt": "Categorias suas, nas suas cores: crie-as na barra lateral, arraste notas para elas e filtre com um clique. Uma nota pode estar em várias.",
+        "ru": "Свои категории в твоих цветах: создай их на боковой панели, перетащи в них заметки и фильтруй одним щелчком. Заметка может быть в нескольких.",
+        "tr": "Kendi renklerinle kendi kategorilerin: kenar çubuğunda oluştur, notları üzerlerine sürükle ve tek tıkla filtrele. Bir not birden fazlasında olabilir.",
+        "zh": "使用你的颜色创建自己的分类：在侧栏中新建，把笔记拖进去，一键即可筛选。一条笔记可以属于多个分类。"
+      },
+      {
         "de": "Oben rechts und in jeder Haftnotiz zeigt das Logo von Hangar Drive, ob deine Notizen auf deinem Server sind. Laufen Punkte hinein, wird noch gesichert.",
         "en": "At the top right and in every sticky note, Hangar Drive's logo shows whether your notes are on your server. Dots running into it mean notes are still syncing.",
         "el": "Πάνω δεξιά και σε κάθε αυτοκόλλητο, το λογότυπο του Hangar Drive δείχνει αν οι σημειώσεις σου είναι στον διακομιστή σου. Οι τελείες σημαίνουν συγχρονισμό.",

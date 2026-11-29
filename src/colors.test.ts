@@ -10,6 +10,8 @@ import {
   NOTE_COLORS,
   NOTE_TONES,
   rowToneVariables,
+  swatchColor,
+  swatchVariables,
 } from "./colors";
 import { DICTIONARIES } from "./i18n";
 
@@ -243,5 +245,15 @@ describe.each(["light", "dark"] as const)("the surfaces of the three looks, %s",
         `${theme} ${color} link in the sheet's footer`,
       ).toBeGreaterThanOrEqual(4.5);
     }
+  });
+});
+
+describe("small color marks", () => {
+  it("fill with the swatch tone and ring with the note's edge of the shown theme", () => {
+    expect(swatchVariables("sky", "dark")).toEqual({
+      "--dot": swatchColor("sky"),
+      "--edge": NOTE_TONES.dark.sky.edge,
+    });
+    expect(swatchVariables("sky", "light")["--edge"]).toBe(NOTE_TONES.light.sky.edge);
   });
 });

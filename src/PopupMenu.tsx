@@ -24,6 +24,11 @@ export type MenuItem =
       /** Shown before the label, e.g. a color dot. */
       leading?: ReactNode | undefined;
       title?: string | undefined;
+      /**
+       * The name a screen reader hears instead of the label, where the label alone does not say
+       * what the item is (a category's name under a heading only the eye sees).
+       */
+      ariaLabel?: string | undefined;
       danger?: boolean | undefined;
       disabled?: boolean | undefined;
       /**
@@ -137,6 +142,7 @@ export function PopupMenu({ items: given, label, anchor, align = "end", at, onCl
             type="button"
             role={role}
             aria-checked={item.checked}
+            aria-label={item.ariaLabel}
             className={item.danger === true ? "menu-item danger" : "menu-item"}
             disabled={item.disabled}
             title={item.title}

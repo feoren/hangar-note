@@ -236,5 +236,22 @@
   "nav.hide": "Hide sidebar",
   "nav.show": "Show sidebar",
   "nav.resize": "Sidebar width",
-  "nav.resizeHint": "Drag to change the width, double click to reset it."
+  "nav.resizeHint": "Drag to change the width, double click to reset it.",
+  "categories.heading": "Categories",
+  "categories.new": "New category",
+  "categories.newName": "Name of the new category",
+  "categories.nameOf": "New name for {name}",
+  "categories.empty": "Create a category, then drag notes onto it.",
+  "categories.hint": "Click to filter, drag notes here. F2 renames.",
+  "categories.moveLeft": "Move left",
+  "categories.moveRight": "Move right",
+  "categories.delete": "Delete category",
+  "categories.deleted": "Category “{name}” deleted. Its notes stay.",
+  "categories.added": "“{title}” is now in “{name}”.",
+  "categories.already": "“{title}” is already in “{name}”.",
+  "categories.exists": "A category with this name exists already.",
+  "categories.limit": "There are 50 categories already. Delete one to make room.",
+  "categories.readOnly": "The notes are read only right now, so categories cannot be changed.",
+  "categories.of": "Categories: {names}",
+  "notes.noFilterMatches": "No note matches the chosen filter."
 }

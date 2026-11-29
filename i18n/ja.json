@@ -236,5 +236,22 @@
   "nav.hide": "サイドバーを隠す",
   "nav.show": "サイドバーを表示",
   "nav.resize": "サイドバーの幅",
-  "nav.resizeHint": "ドラッグで幅を変更、ダブルクリックで元に戻します。"
+  "nav.resizeHint": "ドラッグで幅を変更、ダブルクリックで元に戻します。",
+  "categories.heading": "カテゴリー",
+  "categories.new": "新しいカテゴリー",
+  "categories.newName": "新しいカテゴリーの名前",
+  "categories.nameOf": "{name} の新しい名前",
+  "categories.empty": "カテゴリーを作成して、メモをドラッグしてください。",
+  "categories.hint": "クリックで絞り込み、ここにメモをドラッグします。F2 で名前を変更します。",
+  "categories.moveLeft": "左へ移動",
+  "categories.moveRight": "右へ移動",
+  "categories.delete": "カテゴリーを削除",
+  "categories.deleted": "カテゴリー「{name}」を削除しました。メモはそのまま残ります。",
+  "categories.added": "「{title}」を「{name}」に追加しました。",
+  "categories.already": "「{title}」はすでに「{name}」にあります。",
+  "categories.exists": "この名前のカテゴリーはすでにあります。",
+  "categories.limit": "カテゴリーはすでに 50 個あります。1 つ削除してください。",
+  "categories.readOnly": "メモは現在読み取り専用のため、カテゴリーは変更できません。",
+  "categories.of": "カテゴリー: {names}",
+  "notes.noFilterMatches": "選択したフィルターに一致するメモはありません。"
 }
