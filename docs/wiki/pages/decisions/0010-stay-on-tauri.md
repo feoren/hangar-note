@@ -4,7 +4,7 @@ type: decision
 status: accepted
 superseded_by:
 tags: [ui, architecture, tauri, webview2, performance, native]
-sources: ["[[native-ui-measurement]]", "[[native-sticky-finish-measurement]]", "[[webview2-memory-code-reading]]"]
+sources: ["[[native-ui-measurement]]", "[[native-sticky-finish-measurement]]", "[[webview2-memory-code-reading]]", "[[webview2-memory-measurement]]"]
 created: 2026-11-29
 updated: 2026-11-29
 ---
@@ -95,6 +95,8 @@ names it. All functions of the Tauri app stay as they are.
   that stays.
 - [[native-sticky-finish-measurement]] (raw: `raw/2026-11-28-native-sticky-finish-measurement.md`):
   the state the native app reached.
+- [[webview2-memory-measurement]] (raw: `raw/2026-11-29-webview2-memory-measurement.md`): the
+  memory saved by the addendum, debug builds.
 - Code: `crates/hangar-note-core/src/ui/titles.rs`, `meta.rs`, `settings.rs`, `fsio.rs`,
   `access.rs`, `lib.rs` (`open_notes`), `i18n.rs`, `capture.rs`.
 
@@ -141,9 +143,31 @@ the other levers are built, without changing the looks or any function:
   `HANGAR_NOTE_HUB_CLOSE_AFTER_SECS` shortens the five minutes in a debug build.
   `tools/memory_probe.py` measures the scenarios in such an environment.
 
-> [!question] Unverified
-> The memory saved is not measured yet: on 2026-11-29 an installed Hangar Note was running, whose
-> single instance lock would have taken over every start. The probe and both builds (before with
-> only the isolation, after) are ready for the measurement. Expected, not measured: the hidden
-> notes area alone frees its renderer's share, and with no WebView left the whole WebView2 block
-> of browser, GPU and utility processes ends.
+**Measured (debug build).** `tools/memory_probe.py` on Windows 11 Pro 10.0.26300 with WebView2
+158.0.4370.x, before (commit 2056498 with only the isolation) against after (f30d4ed), both
+debug builds, one run per scenario ([[webview2-memory-measurement]]). Totals in MB, working set /
+private bytes / private working set:
+
+| Scenario | before | after |
+| --- | --- | --- |
+| S2 notes area + 1 sticky note | 453.7 / 238.5 / 116.4 | 453.6 / 231.2 / 114.9 |
+| S3 1 sticky note, notes area hidden | 477.9 / 239.3 / 122.8 | 405.8 / 226.7 / 101.0 |
+| S7 tray only, wait run out | 404.3 / 213.9 / 105.3 (7 processes) | 37.4 / 6.8 / 4.8 (1 process) |
+| S5 5 sticky notes | 682.0 / 339.6 / 194.4 (11 processes) | 676.2 / 329.4 / 187.4 (11 processes) |
+
+- With no WebView left the whole WebView2 block ends, as expected: tray only falls from
+  404.3 MB working set and 213.9 MB private bytes to the Rust process alone.
+- A hidden notes area that has not closed yet costs less with its WebView invisible and low:
+  72.1 MB working set and 12.6 MB private bytes less in total, mostly in the renderers.
+- With visible windows only the smaller bundle acts: 7.3 MB (S2) and 10.1 MB (S5) private bytes
+  less, within what a single run can tell apart.
+- The figures are from debug builds, whose Rust process is larger than a release build's; a
+  release build is not measured.
+
+> [!question] Open: one renderer per window
+> The measurement counts one renderer per live window (S2 two, S3 two, S5 five, S7 before one
+> for the hidden notes area), about 74 MB working set and 33 MB private bytes for every window
+> more, while [[webview2-memory-code-reading]] expected one shared renderer and the 0.2.0
+> release build showed one renderer for two windows ([[native-ui-measurement]]). Open: why the
+> windows do not share a renderer here, whether a release build behaves like 0.2.0, and whether
+> Tauri or WebView2 lets several windows of the same origin share one.

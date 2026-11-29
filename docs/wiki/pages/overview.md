@@ -2,7 +2,7 @@
 title: Overview
 type: overview
 tags: [overview]
-sources: ["[[llm-wiki-pattern]]", "[[version-number-wikipedia]]", "[[native-ui-measurement]]", "[[native-editor-measurement]]", "[[native-sticky-measurement]]", "[[native-sticky-finish-measurement]]"]
+sources: ["[[llm-wiki-pattern]]", "[[version-number-wikipedia]]", "[[native-ui-measurement]]", "[[native-editor-measurement]]", "[[native-sticky-measurement]]", "[[native-sticky-finish-measurement]]", "[[webview2-memory-code-reading]]", "[[webview2-memory-measurement]]"]
 created: 2026-11-25
 updated: 2026-11-29
 ---
@@ -35,11 +35,14 @@ updated: 2026-11-29
 - Whether the updater and the NSIS bundler treat `X.Y.Z+B` in Hangar Note's own build as in
   Hangar's (comparison by `X.Y.Z`, Windows file version `X.Y.Z.B`), unmeasured until the first
   release build.
-- Memory use with many open note windows (one WebView each): two windows of 0.2.0 measured at
-  386 MB working set and 211 MB private bytes ([[native-ui-measurement]]), more windows unmeasured;
-  how far it can be cut inside Tauri is open ([[0010-stay-on-tauri]]). The levers found by
-  [[webview2-memory-code-reading]] are built (addendum 2026-11-29 of [[0010-stay-on-tauri]]);
-  their saving is unmeasured until `tools/memory_probe.py` runs without an installed app.
+- Memory use with many open note windows: the levers found by [[webview2-memory-code-reading]]
+  are built and measured in debug builds ([[webview2-memory-measurement]], addendum 2026-11-29 of
+  [[0010-stay-on-tauri]]). Tray only falls from 404 MB working set and 214 MB private bytes to
+  37 MB and 7 MB, a hidden notes area costs 72 MB working set less; visible windows stay as they
+  were. Every live window has a renderer of its own, about 74 MB working set and 33 MB private
+  bytes each, against the one shared renderer the code reading expected and 0.2.0 showed
+  ([[native-ui-measurement]]). Open: why, how a release build behaves, and whether windows can
+  share one.
 - Frameless windows on Linux compositors, unmeasured.
 - macOS keychain access to `hangar-notes` entries from a second app, unmeasured.
 - Whether a GUI-subsystem release build reads a piped stdin for `capture` on Windows, unmeasured

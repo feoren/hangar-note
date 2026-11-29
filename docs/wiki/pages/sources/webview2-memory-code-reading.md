@@ -2,7 +2,7 @@
 title: "Code reading: WebView2 memory levers in Tauri 2.12"
 type: source
 tags: [performance, memory, webview2, tauri, windows]
-sources: []
+sources: ["[[webview2-memory-measurement]]"]
 raw: raw/2026-11-29-webview2-memory-code-reading.md
 url:
 retrieved: 2026-11-29
@@ -18,6 +18,14 @@ Windows 11 (WebView2 runtime 158.0.4370.45). No measurement.
 ## Key points
 - All of Hangar Note's windows already share one WebView2 environment (same options, same data
   folder), so there is one browser and one renderer process; nothing to gain there.
+
+  > [!warning] Contradiction
+  > This reading: with one environment and the same origin, all windows share one renderer
+  > process. [[webview2-memory-measurement]] (debug builds, WebView2 158.0.4370.x): one browser
+  > process indeed, but one renderer per live window: two for the notes area and one sticky note,
+  > five for five sticky notes. The shared browser, GPU and utility processes hold; the shared
+  > renderer does not in that measurement. Open which one a release build follows
+  > ([[native-ui-measurement]] counted one renderer for two windows of 0.2.0).
 - Without its own `data_directory`, a webview on Windows uses the app's local data folder, so a
   debug start with only a development notes root still uses the person's real WebView2 profile.
 - `Window::hide()` and minimizing leave WebView2's `IsVisible` true. Tauri's `Webview::hide()`

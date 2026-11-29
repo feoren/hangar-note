@@ -498,3 +498,14 @@ lint fix. Pages changed: `CLAUDE.md` (schema).
 Answering Hangar's question on the next phase 2 step: the channel's `search` hits carry
 `categories` since ADR 0011 (unreleased after 0.2.0); [[local-channel]] now names the field and
 that clients ignore unknown fields. Pages changed: `pages/syntheses/local-channel.md`.
+
+## [2026-11-29] ingest | WebView2 memory measurement
+Measured the levers of the addendum "2026-11-29" of pages/decisions/0010-stay-on-tauri.md with
+`tools/memory_probe.py` in debug builds, before (2056498 with only the isolation) and after
+(f30d4ed); filed raw/2026-11-29-webview2-memory-measurement.md with both JSON results and
+pages/sources/webview2-memory-measurement.md. Tray only falls from 404.3 MB working set to
+37.4 MB, a hidden notes area costs 72.1 MB less, visible windows barely change. Finding: one
+renderer per live window, against the one shared renderer of
+pages/sources/webview2-memory-code-reading.md, marked there as a contradiction. Replaced the
+unverified saving in the ADR with the measured values and added the renderers as an open question.
+Updated pages/overview.md and index.md.
