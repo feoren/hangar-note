@@ -13,6 +13,7 @@ pub mod desktop;
 pub mod drive;
 pub mod export;
 pub mod fsio;
+pub mod hotkey;
 pub mod i18n;
 pub mod install;
 pub mod meta;

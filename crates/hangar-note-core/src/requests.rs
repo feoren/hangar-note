@@ -57,10 +57,32 @@ impl std::fmt::Display for HubRequest {
     }
 }
 
+/// Whether the notes area opens when the app starts with `command`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HubAtStart {
+    /// The command asks something of the notes area.
+    Always,
+    /// A plain start: the notes area opens only when no sticky note came back.
+    WithoutStickies,
+    /// `new` (ADR 0012): only the new sticky note shows, beside the ones that came back.
+    Never,
+}
+
+pub fn hub_at_start(command: &CliCommand) -> HubAtStart {
+    match command {
+        CliCommand::Start => HubAtStart::WithoutStickies,
+        CliCommand::New => HubAtStart::Never,
+        CliCommand::Open { .. } | CliCommand::Quick { .. } | CliCommand::Capture { .. } => {
+            HubAtStart::Always
+        }
+    }
+}
+
 /// What a command does: the new "This project" folder (if it names one) and the requests.
+/// `new` asks nothing of the notes area: the app makes its sticky note itself (`lib.rs`).
 pub fn plan(command: CliCommand, text: Option<String>) -> (Option<PathBuf>, Vec<HubRequest>) {
     match command {
-        CliCommand::Start => (None, Vec::new()),
+        CliCommand::Start | CliCommand::New => (None, Vec::new()),
         CliCommand::Open {
             folder,
             shared,
@@ -226,6 +248,31 @@ mod tests {
             plan(capture(None, None), None),
             (None, vec![HubRequest::ShowProject])
         );
+    }
+
+    /// ADR 0012: `new` neither opens the notes area at the start nor sends it a request.
+    #[test]
+    fn new_leaves_the_notes_area_alone() {
+        assert_eq!(plan(CliCommand::New, None), (None, vec![]));
+        assert_eq!(hub_at_start(&CliCommand::New), HubAtStart::Never);
+        assert_eq!(
+            hub_at_start(&CliCommand::Start),
+            HubAtStart::WithoutStickies
+        );
+        for command in [
+            CliCommand::Open {
+                folder: None,
+                shared: false,
+                note: None,
+            },
+            CliCommand::Quick { folder: None },
+            CliCommand::Capture {
+                folder: None,
+                source: None,
+            },
+        ] {
+            assert_eq!(hub_at_start(&command), HubAtStart::Always, "{command:?}");
+        }
     }
 
     #[test]

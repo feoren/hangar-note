@@ -2,7 +2,8 @@
 //! notes, the personal names of the colors (ADR 0002, "Color categories"), "Always on top" of
 //! the notes area, the look of the windows (ADR 0004), and what the notes area remembers across
 //! restarts: whether its sidebar is open, the widths of its sidebar and its note list, and the
-//! project its "Project" level showed last.
+//! project its "Project" level showed last, and the key combination for a new note anywhere in
+//! the system (ADR 0012).
 //! "Start with the system" is not stored here: it is the OS state itself (autostart plugin).
 //!
 //! More than one process may keep the same file, each with its own copy in memory (a read-only
@@ -20,6 +21,7 @@ use std::time::Duration;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::fsio::{lock, lock_path_beside, read_capped, take_lock, write_atomic, StorageCode};
+use crate::hotkey::NewNoteShortcut;
 use crate::meta::NoteColor;
 
 pub const SETTINGS_FILE: &str = "settings.json";
@@ -121,6 +123,12 @@ pub struct Settings {
     /// that is no valid project path reads as none.
     #[serde(default)]
     pub last_project: Option<PathBuf>,
+    /// The key combination for a new note anywhere in the system (ADR 0012), on by default.
+    /// Changed only through `set_new_note_shortcut`, which registers it; kept by
+    /// [`SettingsStore::set`]. An older build drops the field when it writes the file, and the
+    /// default applies again.
+    #[serde(default, deserialize_with = "crate::hotkey::tolerant")]
+    pub new_note_shortcut: NewNoteShortcut,
 }
 
 fn open_by_default() -> bool {
@@ -175,6 +183,7 @@ impl Default for Settings {
             sidebar_width: SIDEBAR_WIDTH_DEFAULT,
             list_width: None,
             last_project: None,
+            new_note_shortcut: NewNoteShortcut::default(),
         }
     }
 }
@@ -358,7 +367,7 @@ impl SettingsStore {
 
     /// Everything but what the notes area changes through its own commands
     /// ([`Settings::hub_on_top`], [`Settings::sidebar_open`], [`Settings::sidebar_width`],
-    /// [`Settings::list_width`], [`Settings::last_project`]):
+    /// [`Settings::list_width`], [`Settings::last_project`], [`Settings::new_note_shortcut`]):
     /// those keep their stored values, since the settings page sends its settings without them.
     /// The fields are named one by one, so a new field has to be sorted to one side or the other.
     pub fn set(&self, settings: Settings) -> Result<Settings, SettingsError> {
@@ -373,6 +382,7 @@ impl SettingsStore {
             sidebar_width: _,
             list_width: _,
             last_project: _,
+            new_note_shortcut: _,
         } = tidy(settings);
         self.update(|stored| {
             stored.language = language;
@@ -430,6 +440,14 @@ impl SettingsStore {
         self.update(|settings| settings.last_project = project)
     }
 
+    /// Stores the key combination for a new note; the caller registers it.
+    pub fn set_new_note_shortcut(
+        &self,
+        shortcut: NewNoteShortcut,
+    ) -> Result<Settings, SettingsError> {
+        self.update(|settings| settings.new_note_shortcut = shortcut)
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -457,6 +475,7 @@ mod tests {
             sidebar_width: SIDEBAR_WIDTH_DEFAULT,
             list_width: None,
             last_project: None,
+            new_note_shortcut: NewNoteShortcut::WinAltN,
         };
         store.set(changed.clone()).unwrap();
         assert_eq!(SettingsStore::open(dir.path()).get(), changed);
@@ -468,7 +487,7 @@ mod tests {
                 "version": 1, "language": "pl", "theme": "dark", "newNoteColor": "mint",
                 "colorNames": { "sky": "Arbeit" }, "hubOnTop": false, "look": "paper",
                 "sidebarOpen": true, "sidebarWidth": 248, "listWidth": null,
-                "lastProject": null
+                "lastProject": null, "newNoteShortcut": "win-alt-n"
             })
         );
     }
@@ -494,6 +513,33 @@ mod tests {
         assert!(store.set(sent).unwrap().hub_on_top);
         assert!(!store.set_hub_on_top(false).unwrap().hub_on_top);
         assert_eq!(load(store.path()).theme, Theme::Dark);
+    }
+
+    /// ADR 0012: the key combination has its own command; the settings page's save keeps it, a
+    /// file without it (or with a value this build does not know) gives Win+Alt+N.
+    #[test]
+    fn the_new_note_shortcut_has_its_own_command_and_a_default() {
+        let dir = TempDir::new("settings-shortcut");
+        let store = SettingsStore::open(dir.path());
+        assert_eq!(store.get().new_note_shortcut, NewNoteShortcut::WinAltN);
+        let saved = store.set_new_note_shortcut(NewNoteShortcut::Off).unwrap();
+        assert_eq!(saved.new_note_shortcut, NewNoteShortcut::Off);
+        let sent: Settings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert_eq!(
+            store.set(sent).unwrap().new_note_shortcut,
+            NewNoteShortcut::Off
+        );
+        assert_eq!(load(store.path()).new_note_shortcut, NewNoteShortcut::Off);
+        fs::write(
+            store.path(),
+            r#"{"version":1,"theme":"dark","newNoteShortcut":"hyper-n"}"#,
+        )
+        .unwrap();
+        let loaded = load(store.path());
+        assert_eq!(
+            (loaded.theme, loaded.new_note_shortcut),
+            (Theme::Dark, NewNoteShortcut::WinAltN)
+        );
     }
 
     /// A file of the removed native app still carries `stickyLineNumbers` (ADR 0010): it loads

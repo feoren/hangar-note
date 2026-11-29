@@ -2,5 +2,6 @@
 //! is tested without Tauri.
 
 pub mod hub_life;
+pub mod new_note;
 pub mod presence;
 pub mod titles;

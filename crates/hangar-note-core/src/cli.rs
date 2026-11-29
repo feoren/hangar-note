@@ -5,6 +5,7 @@
 //! hangar-note open [--folder <path>] [--shared] [--note <id>]
 //! hangar-note quick [--folder <path>]
 //! hangar-note capture [--folder <path>] [--source <name>]   text on stdin, at most 1 MiB
+//! hangar-note new                               a new, empty sticky note in General (ADR 0012)
 //! ```
 //!
 //! Pure parsing; `main.rs` and the single-instance handler act on the result. `--shared` is
@@ -83,6 +84,10 @@ pub enum CliCommand {
     Quick {
         folder: Option<PathBuf>,
     },
+    /// A new, empty sticky note in General, in front with the cursor in it (ADR 0012): what the
+    /// "New note" shortcut, the jump list and the global shortcut start. The notes area stays as
+    /// it is.
+    New,
     /// Text on stdin; without `folder` it lands in General. `source`, checked by
     /// [`crate::capture::validate_source`], names its origin in the heading instead of the folder.
     Capture {
@@ -93,7 +98,7 @@ pub enum CliCommand {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CliError {
-    #[error("Unknown command {0:?}; expected open, quick or capture")]
+    #[error("Unknown command {0:?}; expected open, quick, capture or new")]
     UnknownCommand(String),
     #[error("Unknown option {0:?}")]
     UnknownOption(String),
@@ -129,7 +134,7 @@ impl CliError {
         };
         match self {
             Self::UnknownCommand(arg) => format!(
-                "Unknown command {}; expected open, quick or capture",
+                "Unknown command {}; expected open, quick, capture or new",
                 shortened(arg)
             ),
             Self::UnknownOption(arg) => format!("Unknown option {}", shortened(arg)),
@@ -156,6 +161,7 @@ pub fn parse(args: &[OsString]) -> Result<CliCommand, CliError> {
         "open" => &["--folder", "--shared", "--note"],
         "quick" => &["--folder"],
         "capture" => &["--folder", "--source"],
+        "new" => &[],
         other => return Err(CliError::UnknownCommand(other.to_owned())),
     };
     let mut options = Options::default();
@@ -211,6 +217,7 @@ pub fn parse(args: &[OsString]) -> Result<CliCommand, CliError> {
         "quick" => CliCommand::Quick {
             folder: options.folder,
         },
+        "new" => CliCommand::New,
         _ => CliCommand::Capture {
             folder: options.folder,
             source: options.source,
@@ -432,6 +439,26 @@ mod tests {
                 source: None
             })
         );
+    }
+
+    /// ADR 0012: `new` takes no option, and a second start forwards it like the others.
+    #[test]
+    fn new_takes_no_options() {
+        assert_eq!(parse(&args(&["new"])), Ok(CliCommand::New));
+        for option in ["--folder", "--note", "--source", "--shared"] {
+            assert_eq!(
+                parse(&args(&["new", option, abs()])),
+                Err(CliError::UnknownOption(option.into()))
+            );
+        }
+        let argv = vec![
+            r"C:\Program Files\Hangar Note\hangar-note.exe".to_owned(),
+            "new".to_owned(),
+        ];
+        assert_eq!(parse_forwarded(&argv), Ok(CliCommand::New));
+        assert!(CliError::UnknownCommand("x".into())
+            .to_string()
+            .ends_with("expected open, quick, capture or new"));
     }
 
     #[test]

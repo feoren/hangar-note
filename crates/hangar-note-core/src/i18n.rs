@@ -76,9 +76,49 @@ impl Language {
             .find(|language| language.code() == code)
     }
 
+    /// The language of a Windows language identifier (`LANGID`, as `GetUserDefaultUILanguage`
+    /// answers it), by its primary language, the low ten bits: every German, Portuguese or Chinese
+    /// variant maps to the one this app has. `None` for a language the app does not speak.
+    pub const fn from_windows_langid(langid: u16) -> Option<Language> {
+        Some(match langid & 0x03ff {
+            0x07 => Language::De,
+            0x09 => Language::En,
+            0x08 => Language::El,
+            0x0a => Language::Es,
+            0x0c => Language::Fr,
+            0x10 => Language::It,
+            0x11 => Language::Ja,
+            0x15 => Language::Pl,
+            0x16 => Language::Pt,
+            0x19 => Language::Ru,
+            0x1f => Language::Tr,
+            0x04 => Language::Zh,
+            _ => return None,
+        })
+    }
+
     const fn index(self) -> usize {
         self as usize
     }
+}
+
+/// Whether `title` is a provisional title ("Note 3", "Notiz 1", in any of the twelve languages):
+/// the word `notes.untitled`, one space and a number, as `notes::untitled_title` makes it.
+/// Compared without case, as `untitled_title` compares.
+pub fn is_untitled_title(title: &str) -> bool {
+    let Some((base, number)) = title.trim().rsplit_once(' ') else {
+        return false;
+    };
+    if number.is_empty() || !number.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    let base = base.trim().to_lowercase();
+    Language::ALL.into_iter().any(|language| {
+        Translator::new(language)
+            .t(Key::NotesUntitled)
+            .to_lowercase()
+            == base
+    })
 }
 
 /// The texts of one language: `t` and `t_with` as `t` of the TypeScript app.
@@ -210,6 +250,64 @@ impl Display for Language {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn provisional_titles_are_recognized_in_every_language() {
+        for language in Language::ALL {
+            let base = Translator::new(language).t(Key::NotesUntitled);
+            assert!(is_untitled_title(&format!("{base} 1")), "{base}");
+            assert!(is_untitled_title(&format!("{base} 27")), "{base}");
+            assert!(!is_untitled_title(base), "{base}");
+            assert!(!is_untitled_title(&format!("{base} 1a")), "{base}");
+            assert!(!is_untitled_title(&format!("{base}s 1")), "{base}");
+        }
+        assert!(is_untitled_title("NOTIZ 3"));
+        assert!(!is_untitled_title("Einkaufen 2"));
+        assert!(!is_untitled_title(""));
+    }
+
+    /// R2: the Windows UI language picks the title of a new note when the settings follow the
+    /// system. LANGIDs from Microsoft's language identifier constants.
+    #[test]
+    fn windows_language_ids_map_by_their_primary_language() {
+        for (langid, language) in [
+            (0x0407, Language::De), // de-DE
+            (0x0807, Language::De), // de-CH
+            (0x0c07, Language::De), // de-AT
+            (0x0409, Language::En), // en-US
+            (0x0809, Language::En), // en-GB
+            (0x0408, Language::El),
+            (0x0c0a, Language::Es), // es-ES modern sort
+            (0x080a, Language::Es), // es-MX
+            (0x040c, Language::Fr),
+            (0x0410, Language::It),
+            (0x0411, Language::Ja),
+            (0x0415, Language::Pl),
+            (0x0416, Language::Pt), // pt-BR
+            (0x0816, Language::Pt), // pt-PT
+            (0x0419, Language::Ru),
+            (0x041f, Language::Tr),
+            (0x0804, Language::Zh), // zh-CN
+            (0x0404, Language::Zh), // zh-TW
+        ] {
+            assert_eq!(
+                Language::from_windows_langid(langid),
+                Some(language),
+                "{langid:#06x}"
+            );
+        }
+        for unknown in [
+            0x0000, 0x0413, /* nl-NL */
+            0x041d, /* sv-SE */
+            0x0412, /* ko-KR */
+        ] {
+            assert_eq!(
+                Language::from_windows_langid(unknown),
+                None,
+                "{unknown:#06x}"
+            );
+        }
+    }
+
     use std::collections::BTreeSet;
 
     use super::*;

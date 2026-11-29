@@ -174,6 +174,10 @@ pub struct NotesService {
     meta: MetaStore,
     categories: CategoryStore,
     auto_titled: Mutex<HashSet<NoteKey>>,
+    /// New notes nothing was ever written into (ADR 0012): deleted, they go without the trash.
+    /// Never wider than [`Self::auto_titled`]; in memory, and found again by [`Self::readopt_blank`]
+    /// after a restart.
+    blank: Mutex<HashSet<NoteKey>>,
     /// "One editor per note" made atomic (security review B2): writing a note's text and checking
     /// or changing whether it is on the desktop happen under this one lock, so no write of the
     /// notes area lands after its note went onto the desktop, and none of a sticky note after it
@@ -193,6 +197,7 @@ impl NotesService {
             meta,
             categories,
             auto_titled: Mutex::default(),
+            blank: Mutex::default(),
             editors: Mutex::default(),
             #[cfg(test)]
             after_hub_check: None,
@@ -416,9 +421,13 @@ impl NotesService {
                 (hook.0)();
             }
         }
-        Ok(self
+        let version = self
             .store
-            .write_note_checked(folder, &key.id, text, expected)?)
+            .write_note_checked(folder, &key.id, text, expected)?;
+        if !text.is_empty() {
+            lock(&self.blank).remove(&key);
+        }
+        Ok(version)
     }
 
     /// Puts a note onto the desktop or takes it off, under the editor lock (B2): once this
@@ -468,7 +477,8 @@ impl NotesService {
         let key = Self::key(folder, &id)?;
         self.meta
             .update(&key.scope, &key.id, |look| look.color = color)?;
-        lock(&self.auto_titled).insert(key);
+        lock(&self.auto_titled).insert(key.clone());
+        lock(&self.blank).insert(key);
         self.open_note(folder, &id)
     }
 
@@ -525,22 +535,97 @@ impl NotesService {
         self.store.rename_note(folder, &key.id, title)?;
         if by_person {
             lock(&self.auto_titled).remove(&key);
+            lock(&self.blank).remove(&key);
         }
         Ok(())
     }
 
-    /// Into the trash. The sticky window, if any, is the caller's to close; its entry no longer
-    /// counts as on the desktop.
+    /// Into the trash; a new note nothing was ever written into is removed without it (ADR 0012:
+    /// nothing to lose, and the trash stays free of empty notes). The sticky window, if any, is
+    /// the caller's to close; its entry no longer counts as on the desktop.
     pub fn delete(&self, folder: &NoteFolder, id: &str) -> Result<(), ServiceError> {
         let key = Self::key(folder, id)?;
         let _editors = lock(&self.editors);
-        self.store.delete_note(folder, &key.id)?;
-        lock(&self.auto_titled).remove(&key);
+        self.delete_held(folder, &key)
+    }
+
+    /// [`Self::delete`] for a caller that holds the editor lock.
+    fn delete_held(&self, folder: &NoteFolder, key: &NoteKey) -> Result<(), ServiceError> {
+        let blank = lock(&self.blank).contains(key);
+        if !(blank && self.store.discard_empty_note(folder, &key.id)?) {
+            self.store.delete_note(folder, &key.id)?;
+        }
+        lock(&self.blank).remove(key);
+        lock(&self.auto_titled).remove(key);
         if self.meta.get(&key.scope, &key.id).open {
             self.meta
                 .update(&key.scope, &key.id, |look| look.open = false)?;
         }
         Ok(())
+    }
+
+    /// After a restart (or a crash): a note on the desktop whose file is empty and whose title is
+    /// still provisional is a new note nobody wrote in, so its title follows the first line again
+    /// and, closed or quit empty, it goes as in the run that made it. `auto_titled` and `blank`
+    /// live only in memory. Returns whether it was taken up again.
+    pub fn readopt_blank(&self, key: &NoteKey) -> bool {
+        let Some(folder) = self.store.folder_for_key(&key.scope) else {
+            return false;
+        };
+        let (Ok(title), Ok((text, _))) = (
+            self.store.title(&folder, &key.id),
+            self.store.read_note_versioned(&folder, &key.id),
+        ) else {
+            return false;
+        };
+        if !text.is_empty() || !crate::i18n::is_untitled_title(&title) {
+            return false;
+        }
+        lock(&self.auto_titled).insert(key.clone());
+        lock(&self.blank).insert(key.clone());
+        true
+    }
+
+    /// A new note on the desktop nobody has written in yet (ADR 0012, L1): `new` brings it to the
+    /// front instead of making another. Its file is read, so a text Hangar saved into it counts.
+    pub fn blank_on_desktop(&self) -> Option<NoteKey> {
+        let candidates: Vec<NoteKey> = lock(&self.blank).iter().cloned().collect();
+        candidates.into_iter().find(|key| {
+            self.meta.get(&key.scope, &key.id).open
+                && self.store.folder_for_key(&key.scope).is_some_and(|folder| {
+                    self.store
+                        .read_note_versioned(&folder, &key.id)
+                        .is_ok_and(|(text, _)| text.is_empty())
+                })
+        })
+    }
+
+    /// On quit, once every editor saved (ADR 0012, R1): notes with a provisional title and no text
+    /// go, as closing them empty would, so a one-click note left empty does not stay for good.
+    /// Returns how many went; a note that cannot be deleted is logged and kept.
+    pub fn remove_empty_new_notes(&self) -> usize {
+        let keys: Vec<NoteKey> = lock(&self.auto_titled).iter().cloned().collect();
+        let mut removed = 0;
+        for key in keys {
+            let Some(folder) = self.store.folder_for_key(&key.scope) else {
+                continue;
+            };
+            // Checked under the editor lock: a sticky note that saves a last word while the app
+            // quits either lands before the check (and its note stays) or after the note went.
+            let _editors = lock(&self.editors);
+            let empty = self
+                .store
+                .read_note_versioned(&folder, &key.id)
+                .is_ok_and(|(text, _)| text.trim().is_empty());
+            if !empty {
+                continue;
+            }
+            match self.delete_held(&folder, &key) {
+                Ok(()) => removed += 1,
+                Err(error) => eprintln!("hangar-note: empty new note kept: {error}"),
+            }
+        }
+        removed
     }
 
     pub fn list_trash(&self, folder: &NoteFolder) -> Result<Vec<TrashRow>, ServiceError> {
@@ -623,6 +708,91 @@ mod tests {
         let categories =
             CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Allowed);
         NotesService::new(store, meta, categories)
+    }
+
+    /// ADR 0012, R3: a new note nothing was written into goes without the trash; one that ever
+    /// had text goes into the trash as always, also once it is empty again.
+    #[test]
+    fn a_never_written_new_note_goes_without_the_trash() {
+        let dir = TempDir::new("service-blank-delete");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let blank = service
+            .create_untitled(&folder, "Notiz", NoteColor::Lemon)
+            .unwrap();
+        service.delete(&folder, &blank.id).unwrap();
+        assert!(service.list_notes(&folder).unwrap().is_empty());
+        assert!(service.list_trash(&folder).unwrap().is_empty());
+        let general = dir.path().join("notes/general");
+        let files: Vec<_> = std::fs::read_dir(&general)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "md"))
+            .collect();
+        assert!(files.is_empty(), "{files:?}");
+
+        let typed = service
+            .create_untitled(&folder, "Notiz", NoteColor::Lemon)
+            .unwrap();
+        service
+            .write(Editor::Hub, &folder, &typed.id, "Einkaufen", None)
+            .unwrap();
+        service
+            .write(Editor::Hub, &folder, &typed.id, "", None)
+            .unwrap();
+        service.delete(&folder, &typed.id).unwrap();
+        assert_eq!(service.list_trash(&folder).unwrap().len(), 1);
+    }
+
+    /// ADR 0012, R1: an empty one-click note survives neither quitting nor a crash. On quit it
+    /// goes; after a restart (a new service over the same files) it is taken up again as a new,
+    /// provisional note, so closing or quitting removes it as in the run that made it.
+    #[test]
+    fn an_empty_new_note_goes_on_quit_and_after_a_restart() {
+        let dir = TempDir::new("service-blank-restart");
+        let folder = NoteFolder::general();
+        let first = service(&dir);
+        let (empty, _) = first
+            .create_untitled_on_desktop(&folder, "Notiz", NoteColor::Lemon, |_| {})
+            .unwrap();
+        let (written, _) = first
+            .create_untitled_on_desktop(&folder, "Notiz", NoteColor::Lemon, |_| {})
+            .unwrap();
+        first
+            .write(Editor::Sticky, &folder, &written.id, "Einkaufen", None)
+            .unwrap();
+        // Quit: only the empty one goes, and it is no longer on the desktop.
+        assert_eq!(first.remove_empty_new_notes(), 1);
+        let ids: Vec<String> = first
+            .list_notes(&folder)
+            .unwrap()
+            .into_iter()
+            .map(|row| row.id)
+            .collect();
+        assert_eq!(ids, vec![written.id.clone()]);
+        assert!(first.list_trash(&folder).unwrap().is_empty());
+        assert!(first
+            .meta()
+            .open_notes()
+            .iter()
+            .all(|(_, id, _)| *id != empty.id));
+
+        // A crash instead: the empty note is still on the desktop, the new service knows nothing.
+        let (left, _) = first
+            .create_untitled_on_desktop(&folder, "Notiz", NoteColor::Lemon, |_| {})
+            .unwrap();
+        drop(first);
+        let second = service(&dir);
+        let key = |id: &str| NotesService::key(&folder, id).unwrap();
+        assert!(!second.open_note(&folder, &left.id).unwrap().auto_titled);
+        assert!(second.readopt_blank(&key(&left.id)));
+        // Written notes and real titles are not taken up.
+        assert!(!second.readopt_blank(&key(&written.id)));
+        assert!(second.open_note(&folder, &left.id).unwrap().auto_titled);
+        assert_eq!(second.blank_on_desktop(), Some(key(&left.id)));
+        assert_eq!(second.remove_empty_new_notes(), 1);
+        assert_eq!(second.list_notes(&folder).unwrap().len(), 1);
+        assert!(second.list_trash(&folder).unwrap().is_empty());
     }
 
     #[test]

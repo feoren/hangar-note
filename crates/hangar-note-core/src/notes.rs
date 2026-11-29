@@ -2142,7 +2142,35 @@ impl NotesStore {
         Ok(())
     }
 
-    /// Moves the file to `.trash/`; nothing is ever deleted for good.
+    /// Removes a note that was never written to, file and entry, without the trash (ADR 0012): a
+    /// new note closed before a word was typed leaves nothing behind. Only while its file is still
+    /// empty, checked under the scope lock, so a text another writer saved a moment ago is never
+    /// lost; `Ok(false)` then, and nothing changed (the caller uses [`Self::delete_note`]).
+    pub fn discard_empty_note(&self, folder: &NoteFolder, id: &str) -> Result<bool, NotesError> {
+        self.check_writable()?;
+        let _guard = lock(&self.guard);
+        let mut opened = self.opened_for_change(folder)?;
+        let entry = opened.entry(id)?.clone();
+        let path = opened.file(&entry);
+        let empty = fs::symlink_metadata(&path)
+            .is_ok_and(|meta| meta.is_file() && !is_link_meta(&meta) && meta.len() == 0);
+        if !empty {
+            return Ok(false);
+        }
+        opened.meta.notes.retain(|n| n.id != entry.id);
+        opened.save()?;
+        // The entry is gone; an empty file left behind would come back as an adopted note.
+        if let Err(error) = fs::remove_file(&path) {
+            eprintln!(
+                "hangar-note: empty note file left: {}",
+                crate::fsio::storage_log_io(&path, &error)
+            );
+        }
+        self.own(&[&path, &opened.dir.join(META_FILE)]);
+        Ok(true)
+    }
+
+    /// Moves the file to `.trash/`; nothing that was ever written to is deleted for good.
     pub fn delete_note(&self, folder: &NoteFolder, id: &str) -> Result<(), NotesError> {
         self.check_writable()?;
         let _guard = lock(&self.guard);
