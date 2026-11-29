@@ -254,6 +254,60 @@ on that path too; its exit 0 is delivered, 1, 2 and 3 mean nothing was written, 
 note may be on disk. Should the app have quit since the hello, the command starts it and stays
 running as the app, so Hangar must not wait for it to end.
 
+## Hangar's side (phase 2)
+Hangar's proposal of 2026-11-29 for its own server in contract 1, confirmed by Hangar Note with
+the changes marked "changed"; Hangar builds it after this text. Not built on either side yet.
+Hangar Note is the client here; every rule of "HTTP" and "Server proof" applies with the roles
+swapped, except where this section says otherwise.
+
+**Files and detection**
+- `endpoint.json` `{ version: 1, port, pid, token, teamToken }` in Hangar's local data folder
+  (`com.feoren.hangar`), owner only with the same descriptor and label as Hangar Note's.
+- `install.json` `{ version: 1, exe, appVersion }` there tells "installed" ([[0013-hangar-family]]);
+  `endpoint.json` with a proven hello tells "running with a channel". Hangar Note never infers one
+  from the other.
+- Release builds only; a debug Hangar serves no channel without an opt-in of its own.
+
+**Proof** (changed): the same construction as "Server proof", but with the label
+`hangar-app-channel-server` in place of `hangar-channel-server`, so an answer of one app's server
+can never pass as the other's, even with equal tokens. The hello's body is exactly
+`{"version":1}`. Known answers are pinned in both repositories before either side ships.
+
+**HTTP:** the same checks, order, codes, body limits (64 KiB for every route here) and slots;
+`team/...` answers `unknown-route` (404) with `teamToken` and `unauthorized` (401) with `token`.
+
+**Routes**
+
+| Route | Body | Answer |
+|---|---|---|
+| `v1/hello` | none | `{"version":1}` with the proof |
+| `sessions` | `{ version }` | `{ version, instance, sessions: [{ id, title, folder, program, kind, state, active }] }` |
+| `send` | `{ version, instance, session, text, source? }` | `{ version, ok: true, id, waiting: true }` |
+| `events` | `{ version, cursor, waitMs }` | `{ version, cursor, events: [...] }` or `{ version, reset: true }` |
+
+- `sessions`: running sessions only, at most 200, never screen content. `instance` is 16
+  lowercase hex digits, new for each run of Hangar. `kind` is `agent` or `shell`; `state` one of
+  `working`, `waiting`, `idle`, `starting`; `active` a boolean. Hangar Note refuses the whole
+  answer (as `invalid`) when it holds more than 200 sessions or a field outside these values.
+  `folder` is an absolute path on a local drive (Hangar sends no share, device or WSL path);
+  Hangar Note still checks it as it checks `--folder` before using it as a project folder.
+  `title` and `program` are shown as plain text only.
+- `send`: the text **always** becomes a waiting card in Hangar that the person pastes with one
+  click; never Enter, never an automatic paste (any process of the same user can read
+  `endpoint.json`, so a direct paste would bypass Hangar's rule of no input without a click).
+  `text` holds at most 8000 characters after Hangar's cleaning; Hangar Note never cuts a longer
+  note, it shows "too long" instead (changed: no silent shortening). `source` follows the title
+  rule of `capture`. Errors: `unknown-session` (404, also for an `instance` of an earlier run),
+  `ended` (409), `too-large` (413), `invalid` (400), `queue-full` (429: 5 per session, 20 in all),
+  `busy` (503: more than 10 sends a minute).
+- `events`: a long poll, not server-sent events (the proof covers the whole body, so the answer
+  needs a `Content-Length`). `cursor` is `null` the first time, then the last answer's value;
+  `waitMs` at most 25000. Kinds: `sessions-changed` without data, and (changed: added)
+  `send-settled` with `id` and `outcome` `pasted` or `discarded`, so Hangar Note can clear its
+  "waiting in Hangar". `reset: true` means: drop the cursor, read `sessions` again.
+- Hangar Note polls `events` only while the notes area is shown or a send of its own waits, and
+  after a failed poll waits at least 5 s before the next.
+
 ## Verified
 - Tests in `crates/hangar-note-core/src/channel/` (2026-11-26, Windows 11): RFC 4231 vectors and the known
   answer above; the server's checks (wrong or missing token, foreign host, browser origin, 415,

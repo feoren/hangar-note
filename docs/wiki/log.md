@@ -583,3 +583,7 @@ Updated: `pages/syntheses/release-process.md` (new section Continuous integratio
 ## [2026-11-29] ingest | ADR 0006 amended by ADR 0013
 - [[0006-sync-through-hangar-drive]]: "What Hangar Note never does" now says the sync never starts Drive; a dated amendment notes that only the settings' Hangar family row starts it, on the person's click, without arguments.
 - Pages changed: `pages/decisions/0006-sync-through-hangar-drive.md`, `index.md`.
+
+## [2026-11-29] query | Hangar's side of the local channel (phase 2)
+- [[local-channel]]: new section "Hangar's side (phase 2)" with Hangar's proposal for its own server (endpoint.json, `sessions`, `send` as a waiting card only, `events` as a long poll), confirmed with three changes: its own proof label `hangar-app-channel-server`, no silent shortening past 8000 characters, and the event `send-settled` with `id` and `outcome`. Not built on either side yet.
+- Pages changed: `pages/syntheses/local-channel.md`, `index.md`.
