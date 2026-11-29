@@ -8,8 +8,8 @@ import type { AppMenuGroup, AppMenuItem } from "./AppMenu";
 import { LOOK_NAMES, LOOKS, type Look } from "./looks";
 import {
   editShortcutLabel,
+  hubShortcutLabel,
   levelShortcutLabel,
-  shortcutLabel,
   sidebarShortcutLabel,
 } from "./shortcuts";
 import { PLATFORM, type NotesModel } from "./useNotesArea";
@@ -34,7 +34,8 @@ export function appMenuGroups(
     {
       type: "action",
       label: t("notes.new"),
-      shortcut: shortcutLabel("newNote", PLATFORM, t),
+      // The notes area's quick note; Ctrl+N alone is a note window's key.
+      shortcut: hubShortcutLabel("quickNote", PLATFORM, t),
       disabled: !m.canCreate,
       run: m.newNote,
     },

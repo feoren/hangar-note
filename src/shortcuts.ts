@@ -24,8 +24,12 @@
 // category of the sidebar (ADR 0011) has the same two; a note is filed in one from its row's menu,
 // so filing needs no key of its own.
 //
-// The app menu only names the editor's own keys (Ctrl+Z, Ctrl+Y, Ctrl+A; CodeMirror binds them),
-// it binds nothing itself.
+// The app menu binds nothing itself: it names the notes area's keys, and beside them the editor's
+// own (Ctrl+Z, Ctrl+Y, Ctrl+A; CodeMirror binds them).
+//
+// Every Ctrl (Cmd) combination of a note and the notes area is one `Chord` below; the matching and
+// the label of tooltips and menus both read it, so a key that is shown is always the key that
+// works.
 //
 // One combination works anywhere in the system: a new sticky note (ADR 0012), Win+Alt+N by
 // default, Win+Shift+Alt+N or off in the settings. The backend registers it (`hotkey.rs` of the core
@@ -37,7 +41,12 @@ import type { Translate } from "./i18n";
 
 export type Platform = "windows" | "mac" | "linux";
 
-export type NoteAction = "newNote" | "bold" | "italic" | "strike" | "bullet" | "task" | "leave";
+/** A note's actions on a Ctrl (Cmd) combination, in the order they are matched. */
+const CHORD_ACTIONS = ["newNote", "bold", "italic", "strike", "bullet", "task"] as const;
+
+type ChordAction = (typeof CHORD_ACTIONS)[number];
+
+export type NoteAction = ChordAction | "leave";
 
 type KeyInfo = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey">;
 
@@ -68,32 +77,50 @@ function commandKey(event: KeyInfo, platform: Platform): boolean {
   return platform === "mac" ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 }
 
+/** Ctrl (Cmd on macOS), Shift or not, and a Latin letter or a digit, written in uppercase. */
+interface Chord {
+  shift: boolean;
+  key: string;
+}
+
+/** Whether a key press is the chord: letters by `letterOf`, digits by position. */
+function pressed(event: KeyInfo, chord: Chord, platform: Platform): boolean {
+  if (!commandKey(event, platform) || event.shiftKey !== chord.shift) return false;
+  if (/^[0-9]$/.test(chord.key)) return digitOf(event) === chord.key;
+  return letterOf(event) === chord.key.toLowerCase();
+}
+
+/** "Strg+Umschalt+X" in the UI language, or "⇧⌘X" on macOS. */
+function chordLabel(chord: Chord, platform: Platform, t: Translate): string {
+  if (platform === "mac") return `${chord.shift ? "⇧" : ""}⌘${chord.key}`;
+  return [t("key.ctrl"), ...(chord.shift ? [t("key.shift")] : []), chord.key].join("+");
+}
+
+/** The chords of a note window. */
+const NOTE_KEYS: Record<ChordAction, Chord> = {
+  newNote: { shift: false, key: "N" },
+  bold: { shift: false, key: "B" },
+  italic: { shift: false, key: "I" },
+  strike: { shift: true, key: "X" },
+  bullet: { shift: true, key: "8" },
+  task: { shift: true, key: "9" },
+};
+
+/** The notes area's quick note: never Ctrl+N alone, which the search field and the editor see. */
+const QUICK_NOTE: Chord = { shift: true, key: "N" };
+
+const SIDEBAR: Chord = { shift: true, key: "S" };
+
+/** The chord of a level, 1 to 3. */
+function levelChord(position: number): Chord {
+  return { shift: false, key: String(position) };
+}
+
 /** The action for a key press in a note, or `null` when the key belongs to the editor. */
 export function matchNoteShortcut(event: KeyInfo, platform: Platform): NoteAction | null {
   const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
   if (event.key === "Escape" && plain) return "leave";
-  if (!commandKey(event, platform)) return null;
-  if (event.shiftKey) {
-    if (letterOf(event) === "x") return "strike";
-    switch (digitOf(event)) {
-      case "8":
-        return "bullet";
-      case "9":
-        return "task";
-      default:
-        return null;
-    }
-  }
-  switch (letterOf(event)) {
-    case "n":
-      return "newNote";
-    case "b":
-      return "bold";
-    case "i":
-      return "italic";
-    default:
-      return null;
-  }
+  return CHORD_ACTIONS.find((action) => pressed(event, NOTE_KEYS[action], platform)) ?? null;
 }
 
 export type HubAction = "quickNote" | "rename";
@@ -102,8 +129,7 @@ export type HubAction = "quickNote" | "rename";
 export function matchHubShortcut(event: KeyInfo, platform: Platform): HubAction | null {
   const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
   if (event.key === "F2" && plain) return "rename";
-  if (commandKey(event, platform) && event.shiftKey && letterOf(event) === "n") return "quickNote";
-  return null;
+  return pressed(event, QUICK_NOTE, platform) ? "quickNote" : null;
 }
 
 /** How many levels Ctrl+digit chooses ("Private", "Project", "Team"). */
@@ -111,26 +137,25 @@ export const LEVEL_KEYS = 3;
 
 /** The level (1 to 3, in the order the tabs show them) a key press chooses, or `null`. */
 export function matchLevelShortcut(event: KeyInfo, platform: Platform): number | null {
-  if (!commandKey(event, platform) || event.shiftKey) return null;
-  const digit = Number(digitOf(event));
-  return digit >= 1 && digit <= LEVEL_KEYS ? digit : null;
+  for (let position = 1; position <= LEVEL_KEYS; position++) {
+    if (pressed(event, levelChord(position), platform)) return position;
+  }
+  return null;
 }
 
 /** "Strg+3" or "⌘3", for the level tabs' tooltips. */
 export function levelShortcutLabel(position: number, platform: Platform, t: Translate): string {
-  if (platform === "mac") return `⌘${String(position)}`;
-  return `${t("key.ctrl")}+${String(position)}`;
+  return chordLabel(levelChord(position), platform, t);
 }
 
 /** Ctrl+Shift+S (Shift+Cmd+S on macOS): show or fold away the sidebar. */
 export function matchSidebarShortcut(event: KeyInfo, platform: Platform): boolean {
-  return commandKey(event, platform) && event.shiftKey && letterOf(event) === "s";
+  return pressed(event, SIDEBAR, platform);
 }
 
 /** "Strg+Umschalt+S" or "⇧⌘S", for the sidebar button's tooltip. */
 export function sidebarShortcutLabel(platform: Platform, t: Translate): string {
-  if (platform === "mac") return "⇧⌘S";
-  return [t("key.ctrl"), t("key.shift"), "S"].join("+");
+  return chordLabel(SIDEBAR, platform, t);
 }
 
 /**
@@ -257,8 +282,7 @@ export function editShortcutLabel(
 /** "Strg+Umschalt+N" or "⇧⌘N", for tooltips and hints. */
 export function hubShortcutLabel(action: HubAction, platform: Platform, t: Translate): string {
   if (action === "rename") return "F2";
-  if (platform === "mac") return "⇧⌘N";
-  return [t("key.ctrl"), t("key.shift"), "N"].join("+");
+  return chordLabel(QUICK_NOTE, platform, t);
 }
 
 /**
@@ -273,24 +297,9 @@ export function isBrowserKey(event: KeyInfo, platform: Platform): boolean {
   return letter === "r" || letter === "p" || letter === "f";
 }
 
-const KEYS: Record<Exclude<NoteAction, "leave">, { shift: boolean; key: string }> = {
-  newNote: { shift: false, key: "N" },
-  bold: { shift: false, key: "B" },
-  italic: { shift: false, key: "I" },
-  strike: { shift: true, key: "X" },
-  bullet: { shift: true, key: "8" },
-  task: { shift: true, key: "9" },
-};
-
 /** "Strg+Umschalt+X" or "⇧⌘X", for tooltips. */
-export function shortcutLabel(
-  action: Exclude<NoteAction, "leave">,
-  platform: Platform,
-  t: Translate,
-): string {
-  const { shift, key } = KEYS[action];
-  if (platform === "mac") return `${shift ? "⇧" : ""}⌘${key}`;
-  return [t("key.ctrl"), ...(shift ? [t("key.shift")] : []), key].join("+");
+export function shortcutLabel(action: ChordAction, platform: Platform, t: Translate): string {
+  return chordLabel(NOTE_KEYS[action], platform, t);
 }
 
 /** The choices for a new note anywhere in the system, in the order the settings offer them. */

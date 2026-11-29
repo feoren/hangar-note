@@ -259,5 +259,7 @@
   "settings.newNoteShortcut": "Skrót klawiszowy nowej notatki",
   "settings.newNoteShortcutHint": "Otwiera nową karteczkę z dowolnego miejsca, także gdy pracujesz w innym programie.",
   "settings.newNoteShortcutOff": "Wyłączony",
-  "settings.newNoteShortcutTaken": "Inny program używa już tego skrótu. Wybierz inny."
+  "settings.newNoteShortcutTaken": "Inny program używa już tego skrótu. Wybierz inny.",
+  "keys.newAnywhere": "Nowa karteczka, z dowolnego programu",
+  "keys.newAnywhereTaken": "Zajęty przez inny program"
 }

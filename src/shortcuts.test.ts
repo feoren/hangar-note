@@ -201,6 +201,59 @@ describe("shortcutLabel", () => {
   });
 });
 
+/**
+ * The key press a label names, read back from it: "Strg+Umschalt+N" (or "⇧⌘N" on macOS) is Ctrl
+ * (Cmd), Shift and N.
+ */
+function pressOf(label: string, platform: Platform, t: ReturnType<typeof createTranslator>) {
+  const mac = platform === "mac";
+  // The macOS symbols stand one per character before the key, without a separator.
+  const parts = mac ? (label.match(/./gu) ?? []) : label.split("+");
+  const key = parts.at(-1) ?? "";
+  const shift = parts.includes(mac ? "⇧" : t("key.shift"));
+  const command = parts.includes(mac ? "⌘" : t("key.ctrl"));
+  return press({
+    key: shift ? key.toUpperCase() : key.toLowerCase(),
+    code: /^[0-9]$/.test(key) ? `Digit${key}` : `Key${key}`,
+    ctrl: command && !mac,
+    meta: command && mac,
+    shift,
+  });
+}
+
+describe("labels and bindings", () => {
+  const platforms: Platform[] = ["windows", "mac", "linux"];
+  const de = createTranslator("de");
+
+  it("name exactly the key press that triggers the action", () => {
+    for (const platform of platforms) {
+      for (const action of ["newNote", "bold", "italic", "strike", "bullet", "task"] as const) {
+        const keys = pressOf(shortcutLabel(action, platform, de), platform, de);
+        expect(matchNoteShortcut(keys, platform), `${platform} ${action}`).toBe(action);
+      }
+      const quick = pressOf(hubShortcutLabel("quickNote", platform, de), platform, de);
+      expect(matchHubShortcut(quick, platform), platform).toBe("quickNote");
+      const sidebar = pressOf(sidebarShortcutLabel(platform, de), platform, de);
+      expect(matchSidebarShortcut(sidebar, platform), platform).toBe(true);
+      for (const position of [1, 2, 3]) {
+        const level = pressOf(levelShortcutLabel(position, platform, de), platform, de);
+        expect(matchLevelShortcut(level, platform), `${platform} ${String(position)}`).toBe(
+          position,
+        );
+      }
+    }
+  });
+
+  it("never name Ctrl and a letter alone for the notes area", () => {
+    for (const platform of platforms) {
+      expect(hubShortcutLabel("quickNote", platform, de)).toMatch(/Umschalt|⇧/);
+      expect(sidebarShortcutLabel(platform, de)).toMatch(/Umschalt|⇧/);
+    }
+    expect(hubShortcutLabel("quickNote", "windows", de)).toBe("Strg+Umschalt+N");
+    expect(hubShortcutLabel("quickNote", "mac", de)).toBe("⇧⌘N");
+  });
+});
+
 describe("notes area shortcuts", () => {
   it("start a quick note with Ctrl+Shift+N and rename with F2", () => {
     expect(

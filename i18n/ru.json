@@ -259,5 +259,7 @@
   "settings.newNoteShortcut": "Сочетание клавиш для новой заметки",
   "settings.newNoteShortcutHint": "Открывает новый стикер откуда угодно, даже когда ты работаешь в другой программе.",
   "settings.newNoteShortcutOff": "Выключено",
-  "settings.newNoteShortcutTaken": "Это сочетание уже занято другой программой. Выбери другое."
+  "settings.newNoteShortcutTaken": "Это сочетание уже занято другой программой. Выбери другое.",
+  "keys.newAnywhere": "Новый стикер, из любой программы",
+  "keys.newAnywhereTaken": "Занято другой программой"
 }

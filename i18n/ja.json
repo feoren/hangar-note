@@ -259,5 +259,7 @@
   "settings.newNoteShortcut": "新しいメモのキーの組み合わせ",
   "settings.newNoteShortcutHint": "ほかのアプリを使っているときでも、どこからでも新しい付箋を開けます。",
   "settings.newNoteShortcutOff": "オフ",
-  "settings.newNoteShortcutTaken": "このキーの組み合わせはほかのアプリが使用しています。別の組み合わせを選んでください。"
+  "settings.newNoteShortcutTaken": "このキーの組み合わせはほかのアプリが使用しています。別の組み合わせを選んでください。",
+  "keys.newAnywhere": "新しい付箋（ほかのアプリからも）",
+  "keys.newAnywhereTaken": "ほかのアプリが使用中"
 }

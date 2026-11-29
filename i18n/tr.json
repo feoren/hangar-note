@@ -259,5 +259,7 @@
   "settings.newNoteShortcut": "Yeni not için tuş kombinasyonu",
   "settings.newNoteShortcutHint": "Başka bir programdayken bile her yerden yeni bir yapışkan not açar.",
   "settings.newNoteShortcutOff": "Kapalı",
-  "settings.newNoteShortcutTaken": "Bu kombinasyonu başka bir program kullanıyor. Başka birini seç."
+  "settings.newNoteShortcutTaken": "Bu kombinasyonu başka bir program kullanıyor. Başka birini seç.",
+  "keys.newAnywhere": "Yeni yapışkan not, herhangi bir programdan",
+  "keys.newAnywhereTaken": "Başka bir program kullanıyor"
 }

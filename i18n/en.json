@@ -259,5 +259,7 @@
   "settings.newNoteShortcut": "Key combination for a new note",
   "settings.newNoteShortcutHint": "Opens a new sticky note from anywhere, even while you work in another program.",
   "settings.newNoteShortcutOff": "Off",
-  "settings.newNoteShortcutTaken": "Another program already uses this combination. Choose another one."
+  "settings.newNoteShortcutTaken": "Another program already uses this combination. Choose another one.",
+  "keys.newAnywhere": "New sticky note, from any program",
+  "keys.newAnywhereTaken": "Taken by another program"
 }

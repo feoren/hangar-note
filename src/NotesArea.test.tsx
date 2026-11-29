@@ -9,6 +9,13 @@ import { NOTE_TONES } from "./colors";
 import type { EditorOptions } from "./editor";
 import { HANGAR_MIN_WIDTH, type Look } from "./looks";
 import { createTranslator, I18nContext } from "./i18n";
+import {
+  currentPlatform,
+  matchHubShortcut,
+  matchLevelShortcut,
+  matchSidebarShortcut,
+  newNoteShortcutLabel,
+} from "./shortcuts";
 
 const A = "1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5";
 const B = "0b7f6a0e-3c1d-4c5e-9a8b-1f2e3d4c5b6a";
@@ -3089,6 +3096,112 @@ describe("notes area: the app menu", () => {
     if (!close) throw new Error("close button missing");
     await click(close);
     expect(container.querySelector(".keys-dialog")).toBeNull();
+  });
+
+  /**
+   * A combination the menu names is one the notes area answers to: "Strg+N" beside "New note"
+   * while only Ctrl+Shift+N starts one promised a key that does nothing. Undo, redo and select
+   * all are the editor's own keys (CodeMirror binds them), so they are left out.
+   */
+  it("names only combinations the notes area answers to", async () => {
+    withProjects();
+    await render();
+    const editorKeys = [t("menu.undo"), t("menu.redo"), t("menu.selectAll")];
+    const named: [string, string][] = [];
+    for (const group of [t("menu.file"), t("menu.edit"), t("menu.view"), t("menu.help")]) {
+      await openAppMenu(group);
+      for (const item of container.querySelectorAll(".menu-panel:not(.menu-root) .menu-item")) {
+        const label = item.querySelector(".menu-label")?.textContent ?? "";
+        const hint = item.querySelector(".menu-hint")?.textContent ?? "";
+        if (hint !== "" && !editorKeys.includes(label)) named.push([label, hint]);
+      }
+      await click(menuButton());
+    }
+    expect(named.map(([label]) => label)).toContain(t("notes.new"));
+    const platform = currentPlatform();
+    for (const [label, hint] of named) {
+      const parts = hint.split("+");
+      const key = parts.at(-1) ?? "";
+      const shift = parts.includes(t("key.shift"));
+      const event = {
+        key: shift ? key.toUpperCase() : key.toLowerCase(),
+        code: /^\d$/.test(key) ? `Digit${key}` : `Key${key.toUpperCase()}`,
+        ctrlKey: parts.includes(t("key.ctrl")),
+        shiftKey: shift,
+        altKey: false,
+        metaKey: false,
+      };
+      const answered =
+        matchHubShortcut(event, platform) !== null ||
+        matchLevelShortcut(event, platform) !== null ||
+        matchSidebarShortcut(event, platform);
+      expect(answered, `${label}: ${hint}`).toBe(true);
+    }
+    await openAppMenu(t("menu.file"));
+    expect(appMenuItem(t("notes.new")).querySelector(".menu-hint")?.textContent).toBe(
+      "Strg+Umschalt+N",
+    );
+  });
+
+  /** ADR 0012: the combination for a new sticky note anywhere, as the settings have it. */
+  it("lists the combination for a new note anywhere among the keyboard shortcuts", async () => {
+    stored = { newNoteShortcut: "win-shift-alt-n", newNoteShortcutState: "active" };
+    await render();
+    await openAppMenu(t("menu.help"));
+    await click(appMenuItem(t("menu.keys")));
+    const entry = (): string | null => {
+      const terms = Array.from(container.querySelectorAll(".keys-dialog .keys-list > div"));
+      const found = terms.find(
+        (term) => term.querySelector("dd")?.textContent === t("keys.newAnywhere"),
+      );
+      return found?.querySelector("dt")?.textContent ?? null;
+    };
+    expect(entry()).toBe(newNoteShortcutLabel("win-shift-alt-n", currentPlatform(), t));
+    // Right after the notes area's own "New note".
+    const labels = Array.from(
+      container.querySelectorAll(".keys-dialog dd"),
+      (dd) => dd.textContent,
+    );
+    expect(labels.slice(0, 2)).toEqual([t("notes.new"), t("keys.newAnywhere")]);
+  });
+
+  it("says the combination for a new note anywhere is off, without a key to press", async () => {
+    stored = { newNoteShortcut: "off", newNoteShortcutState: "active" };
+    await render();
+    await openAppMenu(t("menu.help"));
+    await click(appMenuItem(t("menu.keys")));
+    const term = Array.from(container.querySelectorAll(".keys-dialog .keys-list > div")).find(
+      (entry) => entry.querySelector("dd")?.textContent === t("keys.newAnywhere"),
+    );
+    expect(term?.querySelector("dt")?.textContent).toBe(t("settings.newNoteShortcutOff"));
+    expect(term?.querySelector("kbd")).toBeNull();
+  });
+
+  it("says the combination for a new note anywhere is taken, without a key to press", async () => {
+    stored = { newNoteShortcut: "win-alt-n", newNoteShortcutState: "taken" };
+    await render();
+    await openAppMenu(t("menu.help"));
+    await click(appMenuItem(t("menu.keys")));
+    const entries = Array.from(container.querySelectorAll(".keys-dialog .keys-list > div"));
+    const term = entries.find((entry) =>
+      entry.querySelector("dd")?.textContent.startsWith(t("keys.newAnywhere")),
+    );
+    // Still right after "New note", the combination named but as a state, not as a key.
+    expect(entries.indexOf(term ?? entries[0] ?? container)).toBe(1);
+    expect(term?.querySelector("dt")?.textContent).toBe(
+      newNoteShortcutLabel("win-alt-n", currentPlatform(), t),
+    );
+    expect(term?.querySelector("dd")?.textContent).toContain(t("keys.newAnywhereTaken"));
+    expect(term?.querySelector("kbd")).toBeNull();
+  });
+
+  it("leaves the combination for a new note anywhere out with a backend that has none", async () => {
+    await render();
+    await openAppMenu(t("menu.help"));
+    await click(appMenuItem(t("menu.keys")));
+    expect(container.querySelector(".keys-dialog")?.textContent).not.toContain(
+      t("keys.newAnywhere"),
+    );
   });
 
   it("undoes in the open note and starts a new note from its groups", async () => {

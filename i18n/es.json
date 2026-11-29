@@ -259,5 +259,7 @@
   "settings.newNoteShortcut": "Combinación de teclas para una nota nueva",
   "settings.newNoteShortcutHint": "Abre una nota adhesiva nueva desde cualquier lugar, aunque estés en otro programa.",
   "settings.newNoteShortcutOff": "Desactivada",
-  "settings.newNoteShortcutTaken": "Otro programa ya usa esta combinación. Elige otra."
+  "settings.newNoteShortcutTaken": "Otro programa ya usa esta combinación. Elige otra.",
+  "keys.newAnywhere": "Nota adhesiva nueva, desde cualquier programa",
+  "keys.newAnywhereTaken": "La usa otro programa"
 }

@@ -259,5 +259,7 @@
   "settings.newNoteShortcut": "新建便笺的快捷键",
   "settings.newNoteShortcutHint": "在任何地方都能打开新的便笺，即使你正在使用其他程序。",
   "settings.newNoteShortcutOff": "关闭",
-  "settings.newNoteShortcutTaken": "其他程序已在使用此快捷键。请选择其他快捷键。"
+  "settings.newNoteShortcutTaken": "其他程序已在使用此快捷键。请选择其他快捷键。",
+  "keys.newAnywhere": "新建便笺（在任何程序中）",
+  "keys.newAnywhereTaken": "已被其他程序占用"
 }

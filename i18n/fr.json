@@ -259,5 +259,7 @@
   "settings.newNoteShortcut": "Raccourci pour une nouvelle note",
   "settings.newNoteShortcutHint": "Ouvre un nouveau pense-bête de n’importe où, même quand tu es dans un autre programme.",
   "settings.newNoteShortcutOff": "Désactivé",
-  "settings.newNoteShortcutTaken": "Un autre programme utilise déjà ce raccourci. Choisis-en un autre."
+  "settings.newNoteShortcutTaken": "Un autre programme utilise déjà ce raccourci. Choisis-en un autre.",
+  "keys.newAnywhere": "Nouveau pense-bête, depuis n’importe quel programme",
+  "keys.newAnywhereTaken": "Utilisé par un autre programme"
 }

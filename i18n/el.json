@@ -259,5 +259,7 @@
   "settings.newNoteShortcut": "Συνδυασμός πλήκτρων για νέα σημείωση",
   "settings.newNoteShortcutHint": "Ανοίγει ένα νέο αυτοκόλλητο σημείωμα από παντού, ακόμη κι όταν δουλεύεις σε άλλο πρόγραμμα.",
   "settings.newNoteShortcutOff": "Ανενεργό",
-  "settings.newNoteShortcutTaken": "Ένα άλλο πρόγραμμα χρησιμοποιεί ήδη αυτόν τον συνδυασμό. Διάλεξε άλλον."
+  "settings.newNoteShortcutTaken": "Ένα άλλο πρόγραμμα χρησιμοποιεί ήδη αυτόν τον συνδυασμό. Διάλεξε άλλον.",
+  "keys.newAnywhere": "Νέο αυτοκόλλητο σημείωμα, από οποιοδήποτε πρόγραμμα",
+  "keys.newAnywhereTaken": "Τον χρησιμοποιεί άλλο πρόγραμμα"
 }

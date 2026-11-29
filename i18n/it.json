@@ -259,5 +259,7 @@
   "settings.newNoteShortcut": "Combinazione di tasti per una nuova nota",
   "settings.newNoteShortcutHint": "Apre un nuovo post-it da qualsiasi punto, anche mentre sei in un altro programma.",
   "settings.newNoteShortcutOff": "Disattivata",
-  "settings.newNoteShortcutTaken": "Un altro programma usa già questa combinazione. Scegline un’altra."
+  "settings.newNoteShortcutTaken": "Un altro programma usa già questa combinazione. Scegline un’altra.",
+  "keys.newAnywhere": "Nuovo post-it, da qualsiasi programma",
+  "keys.newAnywhereTaken": "Usata da un altro programma"
 }

@@ -259,5 +259,7 @@
   "settings.newNoteShortcut": "Tastenkombination für eine neue Notiz",
   "settings.newNoteShortcutHint": "Öffnet von überall eine neue Haftnotiz, auch wenn du gerade in einem anderen Programm bist.",
   "settings.newNoteShortcutOff": "Aus",
-  "settings.newNoteShortcutTaken": "Ein anderes Programm nutzt diese Kombination schon. Wähl eine andere."
+  "settings.newNoteShortcutTaken": "Ein anderes Programm nutzt diese Kombination schon. Wähl eine andere.",
+  "keys.newAnywhere": "Neue Haftnotiz, auch aus anderen Programmen",
+  "keys.newAnywhereTaken": "Von einem anderen Programm belegt"
 }

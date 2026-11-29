@@ -2986,6 +2986,10 @@ export function useNotesArea(app: AppSettings) {
     openText,
     progressText,
     quickKeys,
+    /** The combination for a new sticky note anywhere, `undefined` with a backend that has none. */
+    newNoteShortcut: settings?.newNoteShortcut,
+    /** Whether the system took that combination ("taken": another program holds it). */
+    newNoteShortcutState: settings?.newNoteShortcutState,
     // Actions
     openNote,
     newNote,

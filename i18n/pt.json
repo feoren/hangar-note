@@ -259,5 +259,7 @@
   "settings.newNoteShortcut": "Atalho de teclado para uma nota nova",
   "settings.newNoteShortcutHint": "Abre uma nova nota adesiva de qualquer lugar, mesmo quando você está em outro programa.",
   "settings.newNoteShortcutOff": "Desativado",
-  "settings.newNoteShortcutTaken": "Outro programa já usa este atalho. Escolha outro."
+  "settings.newNoteShortcutTaken": "Outro programa já usa este atalho. Escolha outro.",
+  "keys.newAnywhere": "Nova nota adesiva, de qualquer programa",
+  "keys.newAnywhereTaken": "Em uso por outro programa"
 }
