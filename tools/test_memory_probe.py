@@ -1,0 +1,162 @@
+"""Tests for the pure parts of tools/memory_probe.py: the process tree, the sums, the isolated
+environment and the test notes. Nothing is started.
+
+Run: py -3 -m unittest discover tools
+"""
+import contextlib
+import io
+import json
+import shutil
+import sys
+import unittest
+from pathlib import Path
+
+import memory_probe as probe
+
+
+def proc(pid, parent, name="msedgewebview2.exe", command="", ws=0, private=0, pws=0):
+    return probe.Process(pid, parent, name, command, ws, private, pws)
+
+
+class TreeTest(unittest.TestCase):
+    def test_takes_the_app_and_all_its_descendants_only(self):
+        processes = [
+            proc(1, 0, "explorer.exe"),
+            proc(10, 1, "hangar-note.exe"),
+            proc(11, 10),
+            proc(12, 11, command="x --type=renderer"),
+            proc(13, 11, command="x --type=gpu-process"),
+            proc(20, 1, "hangar-note.exe"),
+            proc(21, 20),
+        ]
+        self.assertEqual(sorted(p.pid for p in probe.tree(processes, 10)), [10, 11, 12, 13])
+        self.assertEqual(probe.tree(processes, 99), [])
+
+    def test_a_process_that_names_itself_as_parent_ends_the_walk(self):
+        processes = [proc(5, 5, "hangar-note.exe"), proc(6, 5)]
+        self.assertEqual(sorted(p.pid for p in probe.tree(processes, 5)), [5, 6])
+
+
+class SummaryTest(unittest.TestCase):
+    def test_sums_in_total_and_per_process_type(self):
+        processes = [
+            proc(10, 0, "hangar-note.exe", ws=10, private=5, pws=4),
+            proc(11, 10, command="msedgewebview2.exe --embedded-browser-webview=1", ws=100,
+                 private=50, pws=40),
+            proc(12, 11, command="msedgewebview2.exe --type=renderer --x", ws=200, private=80,
+                 pws=70),
+            proc(13, 11, command="msedgewebview2.exe --type=renderer", ws=20, private=8, pws=7),
+            proc(14, 11, command="--type=utility --utility-sub-type=network", ws=1, private=1,
+                 pws=1),
+        ]
+        summary = probe.summarize(processes)
+        self.assertEqual(summary["processes"], 5)
+        self.assertEqual(summary["total"],
+                         {"working_set": 331, "private_bytes": 144, "private_working_set": 122})
+        self.assertEqual(summary["by_type"]["renderer"],
+                         {"count": 2, "working_set": 220, "private_bytes": 88,
+                          "private_working_set": 77})
+        self.assertEqual(set(summary["by_type"]), {"app", "browser", "renderer", "utility"})
+
+
+class IsolationTest(unittest.TestCase):
+    def setUp(self):
+        self.work = probe.WORK / "unit-isolation"
+        shutil.rmtree(self.work, ignore_errors=True)
+
+    def tearDown(self):
+        shutil.rmtree(self.work, ignore_errors=True)
+
+    def test_every_folder_lies_in_the_test_folder(self):
+        env = probe.isolated_env({"PATH": "x", "HANGAR_NOTE_HUB_CLOSE_AFTER_SECS": "1"},
+                                 self.work, None)
+        self.assertEqual(Path(env["HANGAR_NOTE_NOTES_ROOT"]), self.work.resolve() / "notes")
+        self.assertEqual(Path(env["HANGAR_NOTE_DATA_DIR"]), self.work.resolve() / "data")
+        self.assertNotIn("HANGAR_NOTE_HUB_CLOSE_AFTER_SECS", env)
+        self.assertEqual(env["PATH"], "x")
+        env = probe.isolated_env({}, self.work, 10)
+        self.assertEqual(env["HANGAR_NOTE_HUB_CLOSE_AFTER_SECS"], "10")
+
+    def test_refuses_a_folder_outside_the_test_folder(self):
+        with self.assertRaises(ValueError):
+            probe.isolated_env({}, probe.ROOT / "elsewhere", None)
+        with self.assertRaises(ValueError):
+            probe.isolated_env({}, probe.WORK / ".." / ".." / "x", None)
+
+    def test_writes_notes_with_the_first_ones_on_the_desktop(self):
+        ids = probe.write_notes(self.work / "notes", 3, 2)
+        folder = json.loads((self.work / "notes" / "general" / "folder.json").read_text("utf-8"))
+        self.assertEqual([entry["id"] for entry in folder["notes"]], ids)
+        for entry in folder["notes"]:
+            self.assertTrue((self.work / "notes" / "general" / entry["file"]).is_file())
+        meta = json.loads((self.work / "notes" / ".hangar-note-meta.json").read_text("utf-8"))
+        self.assertEqual(sorted(meta["notes"]["general"]), sorted(ids[:2]))
+        self.assertTrue(all(look["open"] for look in meta["notes"]["general"].values()))
+
+
+class ScenarioTest(unittest.TestCase):
+    def test_the_four_scenarios_of_the_measurement(self):
+        self.assertEqual(list(probe.SCENARIOS), ["S2", "S3", "S7", "S5"])
+        self.assertEqual(probe.SCENARIOS["S5"].on_desktop, 5)
+        self.assertTrue(probe.SCENARIOS["S7"].close_hub)
+        self.assertGreater(probe.SCENARIOS["S7"].wait_after_close,
+                           probe.SCENARIOS["S7"].close_after)
+        # S3 measures the hidden notes area before its wait runs out.
+        self.assertGreater(probe.SCENARIOS["S3"].close_after, probe.SCENARIOS["S3"].wait_after_close)
+
+
+class RefusalTest(unittest.TestCase):
+    def test_refuses_while_any_hangar_note_runs(self):
+        self.assertIsNone(probe.refusal([proc(1, 0, "hangar.exe"), proc(2, 1)]))
+        reason = probe.refusal([proc(1, 0), proc(42, 0, "Hangar-Note.EXE")])
+        self.assertIsNotNone(reason)
+        self.assertIn("42", reason)
+
+
+class PowerShellValuesTest(unittest.TestCase):
+    def test_the_close_script_reads_its_values_from_the_environment_only(self):
+        self.assertIn("$env:PROBE_PID", probe.POWERSHELL_CLOSE_HUB)
+        self.assertIn("$env:PROBE_TITLE", probe.POWERSHELL_CLOSE_HUB)
+        self.assertNotIn("$args", probe.POWERSHELL_CLOSE_HUB)
+        self.assertEqual(probe.close_hub_values(42, "Hangar Note"),
+                         {"PROBE_PID": "42", "PROBE_TITLE": "Hangar Note"})
+
+    @unittest.skipUnless(sys.platform == "win32", "PowerShell on Windows")
+    def test_a_value_with_spaces_arrives_whole_and_never_runs(self):
+        for value in ["Hangar Note", "a; Write-Output marker-ran-7c1", "$(Write-Output x) 'q'"]:
+            out = probe.powershell("Write-Output $env:PROBE_TITLE", {"PROBE_TITLE": value})
+            self.assertEqual(out.strip(), value)
+
+
+class LabelTest(unittest.TestCase):
+    def test_only_plain_labels_name_files(self):
+        for good in ["before", "after", "run_2", "a-b", "x" * 40]:
+            self.assertTrue(probe.valid_label(good), good)
+        for bad in ["", "../x", "..", "a/b", "a\\b", "C:x", "a b", "x" * 41, "é"]:
+            self.assertFalse(probe.valid_label(bad), bad)
+
+    def test_a_label_that_leaves_the_test_folder_stops_before_anything_is_written(self):
+        outside = probe.WORK.parent / "x"
+        before = set(probe.WORK.parent.iterdir()) if probe.WORK.parent.exists() else set()
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = probe.main(["--exe", "missing.exe", "--label", "../x"])
+        self.assertEqual(code, 2)
+        self.assertIn("--label", stderr.getvalue())
+        self.assertFalse(outside.exists())
+        after = set(probe.WORK.parent.iterdir()) if probe.WORK.parent.exists() else set()
+        self.assertEqual(after, before)
+        with self.assertRaises(ValueError):
+            probe.run(Path("missing.exe"), probe.SCENARIOS["S2"], "../x", 0)
+        self.assertFalse(outside.exists())
+
+
+class MarkerTest(unittest.TestCase):
+    def test_the_marker_is_the_one_the_core_requires(self):
+        access = (probe.ROOT / "crates" / "hangar-note-core" / "src" / "access.rs").read_text(
+            "utf-8")
+        self.assertIn(f'pub const TEST_DATA_MARKER: &str = "{probe.TEST_DATA_MARKER}";', access)
+
+
+if __name__ == "__main__":
+    unittest.main()
