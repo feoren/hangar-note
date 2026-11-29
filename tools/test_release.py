@@ -746,5 +746,343 @@ class ProgramTest(unittest.TestCase):
         self.assertIn("pnpm install", release.cli_version_problem('{"version": "2.12.5"}', lock))
 
 
+# A throwaway key pair made for these tests only (`tauri signer generate` under tests/.tmp, then
+# discarded): its public key and the signature of a dummy file for version 0.4.0+60. Never the
+# release key.
+THROWAWAY_PUBKEY = (
+    "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQxQjQzRjJBNDQ5MzVCNDUKUldSRlc1TkVLaiswUVgz"
+    "YXhkRU9qTjNhQnJDZkd2Q3JRakJJcWgyV05vTElyK2JOL0xaVUxqUUMK"
+)
+THROWAWAY_SIGNATURE = (
+    "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSRlc1TkVLaiswUVJTUG5GOFph"
+    "WDd2aDFFc3dibEdPVDAwb01UMXNzdGp5Tkhqa3dZS01HbUhwdGxYdHdBUTVrV2xvWnFuT3hxTkhUYlJzVWkzaUMyWXJDU0NI"
+    "aDkzRFE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTYyNTcwCWZpbGU6ZHVtbXktc2V0dXAuZXhlCXZlcnNp"
+    "b246MC40LjArNjAKTkU4RnY0S3RPa1RzWk9lbCtaRzV4bUVSV05sODdKd09JVVcrRjkvOEhjaktnOGRLdFN6eU9PQUVHS2tD"
+    "azd3aE03VXozNGxkTmhqTDg3L29VOVBPQkE9PQo="
+)
+# The project's real public key (tauri.conf.json): a signature of the throwaway key fails against it.
+PROJECT_PUBKEY_ID = "B50B4B4E032A9BB8"
+FAKE_PASSWORD = "marker-password-9d2"
+
+
+class FakeCredentialApi:
+    """advapi32 as read_generic_credential uses it: CredReadW fills the pointer it is given."""
+
+    def __init__(self, blob=None):
+        self.blob = blob
+        self.freed = []
+        self.asked = []
+        if blob is not None:
+            self.buffer = (release.ctypes.c_ubyte * max(len(blob), 1)).from_buffer_copy(blob or b"\0")
+            self.credential = release.CREDENTIALW()
+            self.credential.Type = release.CRED_TYPE_GENERIC
+            self.credential.CredentialBlobSize = len(blob)
+            self.credential.CredentialBlob = release.ctypes.cast(
+                self.buffer, release.ctypes.POINTER(release.ctypes.c_ubyte)
+            )
+
+    def CredReadW(self, target, kind, flags, reference):
+        self.asked.append((target, kind, flags))
+        if self.blob is None:
+            return 0
+        # `reference` is ctypes.byref(pointer); its object is the pointer to fill.
+        reference._obj.contents = self.credential
+        return 1
+
+    def CredFree(self, pointer):
+        self.freed.append(pointer)
+
+
+class UpdaterKeyTest(unittest.TestCase):
+    def test_the_key_lies_in_the_user_profile(self):
+        path = release.updater_key_path({"USERPROFILE": "C:\\Users\\someone"})
+        self.assertEqual(path, Path("C:\\Users\\someone") / ".hangar-note-release" / "updater.key")
+        self.assertIsNone(release.updater_key_path({}))
+        self.assertIn("USERPROFILE", release.updater_key_problem(None))
+
+    def test_the_key_must_be_a_plain_file(self):
+        profile = fresh_folder("updater-key")
+        path = release.updater_key_path({"USERPROFILE": str(profile)})
+        self.assertIn("missing", release.updater_key_problem(path))
+        path.parent.mkdir()
+        path.mkdir()
+        self.assertIn("regular", release.updater_key_problem(path))
+        path.rmdir()
+        path.write_bytes(b"marker-key-file")
+        self.assertIsNone(release.updater_key_problem(path))
+
+
+class CredentialTest(unittest.TestCase):
+    def test_reads_the_generic_credential_and_frees_it(self):
+        api = FakeCredentialApi(FAKE_PASSWORD.encode("utf-16-le"))
+        self.assertEqual(release.read_generic_credential("hangar-note-updater", api), FAKE_PASSWORD)
+        self.assertEqual(api.asked, [("hangar-note-updater", release.CRED_TYPE_GENERIC, 0)])
+        self.assertEqual(len(api.freed), 1)
+
+    def test_a_missing_credential_is_none_and_nothing_is_freed(self):
+        api = FakeCredentialApi(None)
+        self.assertIsNone(release.read_generic_credential("hangar-note-updater", api))
+        self.assertEqual(api.freed, [])
+
+    def test_only_utf16_text_counts(self):
+        for blob, expected in [
+            ((FAKE_PASSWORD + "\0").encode("utf-16-le"), FAKE_PASSWORD),
+            ("éĉ-pass".encode("utf-16-le"), "éĉ-pass"),
+            (b"", None),
+            (b"abc", None),
+            ("\0\0".encode("utf-16-le"), None),
+            ("a\0b".encode("utf-16-le"), None),
+            (b"\x00\xd8", None),
+        ]:
+            api = FakeCredentialApi(blob)
+            self.assertEqual(release.read_generic_credential("x", api), expected, blob)
+            self.assertEqual(len(api.freed), 1)
+
+    def test_off_windows_there_is_no_credential(self):
+        with mock.patch.object(release, "credential_api", return_value=None):
+            self.assertIsNone(release.read_generic_credential("hangar-note-updater"))
+
+
+class UpdaterSigningTest(unittest.TestCase):
+    def setUp(self):
+        self.profile = fresh_folder("updater-signing")
+        self.key = self.profile / ".hangar-note-release" / "updater.key"
+        self.key.parent.mkdir()
+        self.key.write_bytes(b"marker-key-file")
+        self.env = {"USERPROFILE": str(self.profile)}
+
+    def test_key_and_password_are_found(self):
+        signing = release.updater_signing(self.env, lambda target: FAKE_PASSWORD if target == "hangar-note-updater" else None)
+        self.assertEqual(signing, release.UpdaterSigning(self.key, FAKE_PASSWORD))
+
+    def test_missing_pieces_abort_before_anything_changes(self):
+        output = quiet_fail(self, release.updater_signing, self.env, lambda target: None)
+        self.assertIn("hangar-note-updater", output)
+        self.assertIn("Nothing was changed", output)
+        self.key.unlink()
+        output = quiet_fail(self, release.updater_signing, self.env, lambda target: FAKE_PASSWORD)
+        self.assertIn("missing", output)
+        self.assertNotIn(FAKE_PASSWORD, output)
+
+    def test_a_password_in_the_shell_is_refused_without_naming_it(self):
+        env = dict(self.env, tauri_signing_private_key_password=FAKE_PASSWORD)
+        output = quiet_fail(self, release.updater_signing, env, lambda target: FAKE_PASSWORD)
+        self.assertIn("TAURI_SIGNING_PRIVATE_KEY_PASSWORD", output)
+        self.assertNotIn(FAKE_PASSWORD, output)
+
+    def test_only_the_signer_gets_the_key_and_its_password(self):
+        signing = release.UpdaterSigning(self.key, FAKE_PASSWORD)
+        environ = {
+            "PATH": "C:\\bin",
+            "FORGEJO_TOKEN": FAKE_TOKEN,
+            "TAURI_SIGNING_PRIVATE_KEY": "inline-key",
+            "NODE_OPTIONS": "--require x.js",
+            "npm_config_userconfig": "x",
+            "HANGAR_NOTE_CERT_THUMBPRINT": THUMB,
+        }
+        env = release.signer_environment(environ, signing)
+        self.assertEqual(
+            env,
+            {
+                "PATH": "C:\\bin",
+                "TAURI_SIGNING_PRIVATE_KEY_PATH": str(self.key),
+                "TAURI_SIGNING_PRIVATE_KEY_PASSWORD": FAKE_PASSWORD,
+            },
+        )
+        # The build never gets them.
+        build_env = release.without_secrets(dict(environ, **env))
+        self.assertFalse(any(name.startswith("TAURI_SIGNING") for name in build_env))
+
+
+class UpdateSignatureTest(unittest.TestCase):
+    def test_key_ids_and_the_signed_version_are_read(self):
+        self.assertEqual(release.minisign_key_id(THROWAWAY_PUBKEY), "41B43F2A44935B45")
+        self.assertEqual(release.minisign_key_id(THROWAWAY_SIGNATURE), "41B43F2A44935B45")
+        conf = json.loads((release.ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
+        self.assertEqual(release.minisign_key_id(conf["plugins"]["updater"]["pubkey"]), PROJECT_PUBKEY_ID)
+        self.assertEqual(release.signed_version(THROWAWAY_SIGNATURE), "0.4.0+60")
+        for broken in ["", "not base64!", "aGVsbG8="]:
+            self.assertIsNone(release.minisign_key_id(broken))
+            self.assertIsNone(release.signed_version(broken))
+
+    def test_installed_copies_would_take_only_the_trusted_key_and_version(self):
+        self.assertIsNone(release.update_signature_problem(THROWAWAY_SIGNATURE, THROWAWAY_PUBKEY, "0.4.0+60"))
+        conf = json.loads((release.ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
+        problem = release.update_signature_problem(THROWAWAY_SIGNATURE, conf["plugins"]["updater"]["pubkey"], "0.4.0+60")
+        self.assertIn("trusts only key " + PROJECT_PUBKEY_ID, problem)
+        self.assertIn("not bound", release.update_signature_problem(THROWAWAY_SIGNATURE, THROWAWAY_PUBKEY, "0.4.0+61"))
+        self.assertIn("cannot be read", release.update_signature_problem("x", THROWAWAY_PUBKEY, "0.4.0+60"))
+
+
+class SignUpdateTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = fresh_folder("sign-update")
+        self.setup = self.folder / "Hangar Note_0.4.0+60_x64-setup.exe"
+        self.setup.write_bytes(b"marker-installer-7f3")
+        self.sha = release.sha256_hex(self.setup)
+        self.key = self.folder / "updater.key"
+        self.signing = release.UpdaterSigning(self.key, FAKE_PASSWORD)
+        self.seen = []
+
+    def signer(self, signature=THROWAWAY_SIGNATURE, code=0):
+        def run(command, **kwargs):
+            self.seen.append((command, kwargs["env"]))
+            target = Path(command[-1])
+            target.with_name(target.name + ".sig").write_bytes(signature.encode("ascii"))
+            return mock.Mock(returncode=code)
+
+        return run
+
+    def sign(self, run, version="0.4.0+60"):
+        with mock.patch.object(release, "tauri_command", lambda *args: ["node.exe", "tauri.js", *args]), \
+                mock.patch.object(release, "updater_pubkey", return_value=THROWAWAY_PUBKEY), \
+                mock.patch.object(release.subprocess, "run", run):
+            return release.sign_update(self.signing, self.setup, version, self.sha)
+
+    def test_signs_with_the_version_and_only_the_signer_sees_the_password(self):
+        stale = self.setup.with_name(self.setup.name + ".sig")
+        stale.write_bytes(b"old")
+        self.assertEqual(self.sign(self.signer()), THROWAWAY_SIGNATURE)
+        command, env = self.seen[0]
+        self.assertEqual(command, ["node.exe", "tauri.js", "signer", "sign", "--app-version", "0.4.0+60", str(self.setup)])
+        self.assertNotIn(FAKE_PASSWORD, " ".join(command))
+        self.assertEqual(env["TAURI_SIGNING_PRIVATE_KEY_PATH"], str(self.key))
+        self.assertEqual(env["TAURI_SIGNING_PRIVATE_KEY_PASSWORD"], FAKE_PASSWORD)
+        self.assertNotIn(FAKE_PASSWORD, release.os.environ.values())
+
+    def test_a_failed_or_wrong_signature_aborts(self):
+        self.assertIn("exit code 1", quiet_fail(self, self.sign, self.signer(code=1)))
+        self.assertIn("not bound", quiet_fail(self, self.sign, self.signer(), "0.4.0+61"))
+        self.setup.write_bytes(b"changed")
+        self.assertIn("changed after", quiet_fail(self, self.sign, self.signer()))
+
+
+class LatestJsonTest(unittest.TestCase):
+    REPO = "owner-x/hangar-note"
+    INSTALLER = "Hangar-Note_0.4.0-60_x64-setup.exe"
+
+    def setUp(self):
+        self.folder = fresh_folder("latest-json")
+        self.url = release.download_url(self.REPO, "0.4.0", self.INSTALLER)
+        self.feed = release.latest_json("0.4.0+60", "- Updates in one click.", "2026-11-29T14:00:00Z", THROWAWAY_SIGNATURE, self.url)
+        (self.folder / (self.INSTALLER + ".sig")).write_bytes(THROWAWAY_SIGNATURE.encode("ascii"))
+        (self.folder / "latest.json").write_bytes(release.latest_json_bytes(self.feed))
+
+    def read(self, version="0.4.0+60"):
+        return release.read_updater_files(self.folder, self.INSTALLER, version, self.url, THROWAWAY_PUBKEY)
+
+    def test_the_feed_has_tauris_static_form(self):
+        self.assertEqual(
+            self.url, "https://github.com/owner-x/hangar-note/releases/download/v0.4.0/Hangar-Note_0.4.0-60_x64-setup.exe"
+        )
+        self.assertEqual(
+            json.loads(release.latest_json_bytes(self.feed)),
+            {
+                "version": "0.4.0+60",
+                "notes": "- Updates in one click.",
+                "pub_date": "2026-11-29T14:00:00Z",
+                "platforms": {"windows-x86_64": {"signature": THROWAWAY_SIGNATURE, "url": self.url}},
+            },
+        )
+        self.assertTrue(release.latest_json_bytes(self.feed).endswith(b"}\n"))
+        moment = release.datetime.datetime(2026, 11, 29, 15, 0, 5, tzinfo=release.datetime.timezone(release.datetime.timedelta(hours=1)))
+        self.assertEqual(release.utc_timestamp(moment), "2026-11-29T14:00:05Z")
+
+    def test_the_files_are_read_once_and_checked_against_each_other(self):
+        assets, problems = self.read()
+        self.assertEqual(problems, [])
+        self.assertEqual([asset.name for asset in assets], [self.INSTALLER + ".sig", "latest.json"])
+        self.assertEqual(assets[0].data, THROWAWAY_SIGNATURE.encode("ascii"))
+
+    def test_any_mismatch_is_refused(self):
+        _, problems = self.read("0.4.0+61")
+        self.assertTrue(any("does not announce" in problem for problem in problems), problems)
+        for change, expected in [
+            (lambda feed: feed["platforms"]["windows-x86_64"].update(url=self.url.replace("v0.4.0", "v0.3.0")), "another download"),
+            (lambda feed: feed["platforms"]["windows-x86_64"].update(signature="x"), "another signature"),
+            (lambda feed: feed["platforms"].update({"linux-x86_64": {}}), "exactly the platform"),
+        ]:
+            feed = json.loads(release.latest_json_bytes(self.feed))
+            change(feed)
+            (self.folder / "latest.json").write_bytes(release.latest_json_bytes(feed))
+            _, problems = self.read()
+            self.assertTrue(any(expected in problem for problem in problems), problems)
+        (self.folder / "latest.json").unlink()
+        _, problems = self.read()
+        self.assertTrue(any("latest.json is missing" in problem for problem in problems), problems)
+        self.assertIn("https", release.latest_json_problem(
+            release.latest_json_bytes(release.latest_json("0.4.0+60", "", "", "s", "http://x/y")), "0.4.0+60", "s", "http://x/y"))
+
+    def test_from_0_4_0_on_every_release_carries_them(self):
+        self.assertFalse(release.needs_updater_files("0.3.0"))
+        self.assertTrue(release.needs_updater_files("0.4.0"))
+        self.assertTrue(release.needs_updater_files("1.0.0"))
+
+
+class VerifierTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = fresh_folder("verifier")
+        self.exe = self.folder / "verify_update_sig.exe"
+        self.exe.write_bytes(b"marker-verifier-1")
+
+    def messages(self, executable):
+        artifact = {
+            "reason": "compiler-artifact",
+            "target": {"name": "verify_update_sig", "kind": ["example"]},
+            "executable": str(executable),
+        }
+        other = {"reason": "compiler-artifact", "target": {"name": "hangar-note", "kind": ["lib"]}, "executable": None}
+        return "\n".join(["not json", json.dumps(other), json.dumps(artifact), json.dumps({"reason": "build-finished"})])
+
+    def test_the_executable_comes_from_cargos_report(self):
+        self.assertEqual(release.verifier_from_messages(self.messages(self.exe)), self.exe)
+        self.assertIsNone(release.verifier_from_messages(""))
+        self.assertIsNone(release.verifier_from_messages(json.dumps({"reason": "compiler-artifact", "target": {"name": "x", "kind": ["example"]}, "executable": "x"})))
+
+    def test_build_runs_cargo_offline_without_secrets(self):
+        seen = []
+
+        def run(command, **kwargs):
+            seen.append((command, kwargs["env"]))
+            return mock.Mock(returncode=0, stdout=self.messages(self.exe))
+
+        with mock.patch.object(release, "resolve_tool", return_value="cargo.exe"), \
+                mock.patch.object(release.subprocess, "run", run), \
+                mock.patch.dict(release.os.environ, {"FORGEJO_TOKEN": FAKE_TOKEN}):
+            verifier = release.build_verifier()
+        command, env = seen[0]
+        self.assertEqual(command[:5], ["cargo.exe", "build", "--locked", "--offline", "--message-format=json"])
+        self.assertEqual(command[-2:], ["--example", "verify_update_sig"])
+        self.assertNotIn("FORGEJO_TOKEN", env)
+        self.assertEqual(verifier, release.Verifier(self.exe, release.sha256_hex(self.exe)))
+
+    def test_a_failed_build_aborts(self):
+        with mock.patch.object(release, "resolve_tool", return_value="cargo.exe"), \
+                mock.patch.object(release.subprocess, "run", return_value=mock.Mock(returncode=101, stdout="")):
+            self.assertIn("exit code 101", quiet_fail(self, release.build_verifier))
+
+    def test_the_check_runs_the_unchanged_verifier_with_the_trusted_key(self):
+        verifier = release.Verifier(self.exe, release.sha256_hex(self.exe))
+        seen = []
+
+        def run(command, **kwargs):
+            seen.append((command, kwargs["env"]))
+            return mock.Mock(returncode=0)
+
+        installer, signature = self.folder / "setup.exe", self.folder / "setup.exe.sig"
+        with mock.patch.object(release, "updater_pubkey", return_value=THROWAWAY_PUBKEY), \
+                mock.patch.object(release.subprocess, "run", run), \
+                mock.patch.dict(release.os.environ, {"TAURI_SIGNING_PRIVATE_KEY_PASSWORD": FAKE_PASSWORD}):
+            self.assertIsNone(release.verification_problem(verifier, installer, signature, "0.4.0+60"))
+            command, env = seen[0]
+            self.assertEqual(command, [str(self.exe), str(installer), str(signature), THROWAWAY_PUBKEY, "0.4.0+60"])
+            self.assertNotIn("TAURI_SIGNING_PRIVATE_KEY_PASSWORD", env)
+            with mock.patch.object(release.subprocess, "run", return_value=mock.Mock(returncode=1)):
+                self.assertIn("failed the verification", release.verification_problem(verifier, installer, signature, "0.4.0+60"))
+            self.exe.write_bytes(b"swapped")
+            self.assertIn("changed after it was built", release.verification_problem(verifier, installer, signature, "0.4.0+60"))
+        self.assertEqual(len(seen), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

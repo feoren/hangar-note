@@ -35,9 +35,20 @@ undated; it is refused while the current top entry is not released.
      ending in _TOKEN, a Tauri signing key variable or the HANGAR_NOTE_* signing settings; the
      Authenticode setting reaches Tauri as a --config file under release/, removed afterwards.
   4. With Authenticode set up (see below), checks the signature of the installer and the program.
-  5. Puts the files to upload under release/<X.Y.Z-B>/:
-       Hangar-Note_<X.Y.Z-B>_x64-setup.exe   the installer
-       SHA256SUMS.txt                        its SHA-256 (sha256sum format, LF)
+  5. Signs the installer for the updater (see "Updater signing" below) with
+     `tauri signer sign --app-version X.Y.Z+B`, the only process that gets the key's path and
+     password, and checks that the signature names the key the app trusts and that version. The
+     copy under release/ is then verified cryptographically, as installed copies do, by
+     src-tauri/examples/verify_update_sig.rs (built before anything changes, with its hash
+     checked before it runs); --publish verifies again before uploading.
+  6. Puts the files to upload under release/<X.Y.Z-B>/:
+       Hangar-Note_<X.Y.Z-B>_x64-setup.exe       the installer
+       Hangar-Note_<X.Y.Z-B>_x64-setup.exe.sig   its updater signature
+       SHA256SUMS.txt                            the installer's SHA-256 (sha256sum format, LF)
+       latest.json                               the update feed: version X.Y.Z+B, the English
+                                                 changelog items as notes, pub_date, and under
+                                                 windows-x86_64 the signature and the installer's
+                                                 GitHub download URL
      and BUILD_COMMIT, the id of the built commit, which is not uploaded.
 
 --publish forgejo (the default target, always first):
@@ -56,8 +67,10 @@ undated; it is refused while the current top entry is not released.
      token has no push permission for the repository,
   4. creates the tag, pushes main and the tag atomically to that fetch URL (never `git push
      origin`: origin also pushes to GitHub) and checks that git reports exactly that URL,
-  5. creates the release through the Forgejo API as a draft, uploads the installer and
-     SHA256SUMS.txt, and only then publishes it (unless --draft). --prerelease marks it as such.
+  5. creates the release through the Forgejo API as a draft, uploads the installer, its updater
+     signature, SHA256SUMS.txt and latest.json (from 0.4.0 on, checked against each other and
+     the public key first; older folders have only the first and third), and only then publishes
+     it (unless --draft). --prerelease marks it as such.
   FORGEJO_URL is the API root (environment, then the git-ignored .env in the repository root),
   else https://<host of origin>; https only. FORGEJO_TOKEN is the token (environment, then .env).
   .env is read as plain KEY=VALUE text, nothing in it runs. The token goes only into the
@@ -84,12 +97,25 @@ Authenticode code signing (optional through the environment):
   HANGAR_NOTE_SIGN_COMMAND      instead, a signing command as a JSON argv with "%1" for the file.
   The setting goes to `tauri build` as a --config file; tauri.conf.json stays unchanged.
 
+Updater signing (ADR 0014, required for --version):
+  The key is %USERPROFILE%\\.hangar-note-release\\updater.key (the script never reads it; the signer
+  gets its path as TAURI_SIGNING_PRIVATE_KEY_PATH), its password the generic credential
+  "hangar-note-updater" in the Windows Credential Manager (read with CredReadW, handed only to the
+  signer as TAURI_SIGNING_PRIVATE_KEY_PASSWORD, never printed or written). Missing key or password,
+  or the password variable set in the shell, abort before anything changes. `tauri build` itself
+  creates no updater artifacts and never sees the key: build scripts and dependencies run
+  third-party code. The public key lives only in tauri.conf.json (plugins.updater.pubkey).
+  Installed copies read latest.json from GitHub's latest release, so a pre-release is never
+  offered as an update.
+
 git, node, gh and PowerShell are taken only as absolute programs from PATH (on Windows only `.exe`),
 never from the repository or the working folder. No dependencies beyond Python 3 and the project
 toolchain. Never prints tokens, thumbprints or signing commands.
 """
 import argparse
+import base64
 import collections
+import ctypes
 import datetime
 import hashlib
 import http.client
@@ -962,6 +988,416 @@ def read_build_commit(target):
 
 
 # ---------------------------------------------------------------------------------------------
+# Updater (ADR 0014)
+
+# The updater key lives in the release machine's user profile, never in the repository or a synced
+# folder; its password in the Windows Credential Manager as a generic credential.
+UPDATER_KEY_FOLDER = ".hangar-note-release"
+UPDATER_KEY_NAME = "updater.key"
+CREDENTIAL_TARGET = "hangar-note-updater"
+# What `tauri signer sign` reads; the signer takes a path only through the _PATH variable
+# (TAURI_SIGNING_PRIVATE_KEY must hold the key itself, checked with Tauri CLI 2.12.6).
+KEY_PATH_VARIABLE = "TAURI_SIGNING_PRIVATE_KEY_PATH"
+KEY_PASSWORD_VARIABLE = "TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
+LATEST_NAME = "latest.json"
+SIGNATURE_SUFFIX = ".sig"
+# The updater looks up `{os}-{arch}-{bundle}` first, then `{os}-{arch}` (tauri-plugin-updater 2.14).
+UPDATER_PLATFORM = "windows-x86_64"
+# The first version installed copies update from; older release folders have no updater files.
+FIRST_UPDATER_VERSION = (0, 4, 0)
+CRED_TYPE_GENERIC = 1
+# Node reads these before it runs the CLI (`--require`, extra module folders); the signer, the only
+# process that sees the key's password, runs without them.
+NODE_SETTINGS = ("NODE_OPTIONS", "NODE_PATH", "NODE_EXTRA_CA_CERTS", "NODE_REPL_EXTERNAL_MODULE")
+
+
+def updater_key_path(environ):
+    """%USERPROFILE%\\.hangar-note-release\\updater.key, or None without a user profile."""
+    profile = environ.get("USERPROFILE", "").strip()
+    return Path(profile) / UPDATER_KEY_FOLDER / UPDATER_KEY_NAME if profile else None
+
+
+def updater_key_problem(path):
+    """Why the updater key cannot be used, or None. Only looked at, never read: the signer reads it."""
+    if path is None:
+        return "USERPROFILE is not set, so the updater key %s\\%s cannot be found" % (UPDATER_KEY_FOLDER, UPDATER_KEY_NAME)
+    try:
+        problem = plain_stat_problem(os.lstat(path))
+    except FileNotFoundError:
+        return "the updater key %s is missing" % path
+    except OSError as error:
+        return "the updater key %s is not readable: %s" % (path, error.strerror)
+    if problem:
+        return "the updater key %s %s" % (path, problem)
+    return None
+
+
+class CREDENTIALW(ctypes.Structure):
+    """CREDENTIALW of wincred.h; plain ctypes types, so the module also imports off Windows."""
+
+    _fields_ = [
+        ("Flags", ctypes.c_uint32),
+        ("Type", ctypes.c_uint32),
+        ("TargetName", ctypes.c_wchar_p),
+        ("Comment", ctypes.c_wchar_p),
+        ("LastWritten", ctypes.c_uint64),
+        ("CredentialBlobSize", ctypes.c_uint32),
+        ("CredentialBlob", ctypes.POINTER(ctypes.c_ubyte)),
+        ("Persist", ctypes.c_uint32),
+        ("AttributeCount", ctypes.c_uint32),
+        ("Attributes", ctypes.c_void_p),
+        ("TargetAlias", ctypes.c_wchar_p),
+        ("UserName", ctypes.c_wchar_p),
+    ]
+
+
+def credential_api():
+    """advapi32's CredReadW and CredFree with their signatures, or None off Windows."""
+    if os.name != "nt":
+        return None
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    advapi.CredReadW.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.POINTER(CREDENTIALW)),
+    ]
+    advapi.CredReadW.restype = ctypes.c_int
+    advapi.CredFree.argtypes = [ctypes.c_void_p]
+    advapi.CredFree.restype = None
+    return advapi
+
+
+def decode_credential_blob(blob):
+    """The password of a generic credential. cmdkey, the Credential Manager and keyring store it as
+    UTF-16LE; a trailing NUL some tools add is not part of it. None when it is no such text."""
+    if len(blob) % 2:
+        return None
+    try:
+        text = blob.decode("utf-16-le")
+    except UnicodeDecodeError:
+        return None
+    text = text.rstrip("\0")
+    return text if text and "\0" not in text else None
+
+
+def read_generic_credential(target, api=None):
+    """The secret of the generic credential `target` from the Windows Credential Manager, or None
+    when there is none (or this is not Windows). The value is never printed or written anywhere."""
+    api = credential_api() if api is None else api
+    if api is None:
+        return None
+    pointer = ctypes.POINTER(CREDENTIALW)()
+    if not api.CredReadW(target, CRED_TYPE_GENERIC, 0, ctypes.byref(pointer)):
+        return None
+    try:
+        credential = pointer.contents
+        size = credential.CredentialBlobSize
+        blob = ctypes.string_at(credential.CredentialBlob, size) if size and credential.CredentialBlob else b""
+        return decode_credential_blob(blob)
+    finally:
+        api.CredFree(pointer)
+
+
+UpdaterSigning = collections.namedtuple("UpdaterSigning", "key_path password")
+
+
+def password_variable_problem(environ):
+    """Why the key's password must not come from `environ`, or None: every program started from
+    that shell could read it. Names only the variable, never its value."""
+    if any(name.upper() == KEY_PASSWORD_VARIABLE for name in environ):
+        return (
+            "%s is set in the environment; remove it (PowerShell: Remove-Item Env:%s). The script takes "
+            "the password from the Windows Credential Manager (%s) only." % (KEY_PASSWORD_VARIABLE, KEY_PASSWORD_VARIABLE, CREDENTIAL_TARGET)
+        )
+    return None
+
+
+def updater_signing(environ, read_credential=read_generic_credential):
+    """The updater key's path and password, or abort before anything is built or published."""
+    problem = password_variable_problem(environ)
+    if problem:
+        fail(problem)
+    key_path = updater_key_path(environ)
+    problem = updater_key_problem(key_path)
+    if problem:
+        fail("%s. Updates must be signed (ADR 0014); nothing was changed." % problem)
+    password = read_credential(CREDENTIAL_TARGET)
+    if not password:
+        fail(
+            "no password for the updater key: store it in the Windows Credential Manager as a generic "
+            "credential named %s (cmdkey /generic:%s /user:release /pass), then run again. Nothing was "
+            "changed." % (CREDENTIAL_TARGET, CREDENTIAL_TARGET)
+        )
+    return UpdaterSigning(key_path, password)
+
+
+def signer_environment(environ, signing):
+    """The signer's environment: no tokens, no other signing settings, no Node settings that could
+    load code into it, and the key's path and password, which no other process gets."""
+    env = {
+        name: value
+        for name, value in without_secrets(environ).items()
+        if name.upper() not in NODE_SETTINGS and not name.upper().startswith("NPM_CONFIG_")
+    }
+    env[KEY_PATH_VARIABLE] = str(signing.key_path)
+    env[KEY_PASSWORD_VARIABLE] = signing.password
+    return env
+
+
+def minisign_lines(encoded):
+    """The lines of a Tauri updater signature or public key: base64 of minisign's text form."""
+    try:
+        return base64.b64decode(encoded.strip(), validate=True).decode("utf-8").splitlines()
+    except (ValueError, UnicodeDecodeError):
+        return None
+
+
+def minisign_key_id(encoded):
+    """The 8-byte key id of a signature or public key as hex, as minisign prints it (little-endian),
+    or None when the text has another shape."""
+    lines = minisign_lines(encoded)
+    try:
+        blob = base64.b64decode(lines[1].strip(), validate=True)
+    except (TypeError, IndexError, ValueError):
+        return None
+    if len(blob) < 10:
+        return None
+    return blob[2:10][::-1].hex().upper()
+
+
+def signed_version(signature_text):
+    """The `version:` field of a signature's trusted comment (`tauri signer sign --app-version`)."""
+    for line in minisign_lines(signature_text) or []:
+        if line.startswith("trusted comment: "):
+            for field in line[len("trusted comment: ") :].split("\t"):
+                if field.startswith("version:"):
+                    return field[len("version:") :]
+    return None
+
+
+def updater_pubkey():
+    """The public key installed copies check updates against (tauri.conf.json, plugins.updater)."""
+    try:
+        return read_json(TAURI_CONF)["plugins"]["updater"]["pubkey"]
+    except (KeyError, TypeError):
+        fail("tauri.conf.json has no plugins.updater.pubkey")
+
+
+def update_signature_problem(signature_text, pubkey, version):
+    """Why installed copies would refuse this signature, or None: it must come from the key whose
+    public half the app ships and carry the version latest.json announces (`requireSignedVersion`).
+    The cryptographic check itself is the plugin's, on every installed copy."""
+    signed = minisign_key_id(signature_text)
+    if signed is None:
+        return "the updater signature cannot be read"
+    shipped = minisign_key_id(pubkey)
+    if shipped is None:
+        return "the updater public key in tauri.conf.json cannot be read"
+    if signed != shipped:
+        return "the installer was signed with key %s, but the app trusts only key %s" % (signed, shipped)
+    if signed_version(signature_text) != version:
+        return "the updater signature is not bound to version %s" % version
+    return None
+
+
+def sign_update(signing, setup, version, expected_sha256):
+    """Signs the finished installer for the updater with `tauri signer sign --app-version` and
+    returns the signature text. Runs after the build (and after Authenticode, which changes the
+    file); the installer must keep the hash taken before."""
+    if sha256_hex(setup) != expected_sha256:
+        fail("%s changed after it was checked; nothing was signed" % setup.name)
+    signature = setup.with_name(setup.name + SIGNATURE_SUFFIX)
+    # Only a signature written by this run counts.
+    signature.unlink(missing_ok=True)
+    env = signer_environment(os.environ, signing)
+    command = tauri_command("signer", "sign", "--app-version", version, str(setup))
+    result = subprocess.run(command, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, check=False)
+    del env
+    if result.returncode != 0:
+        fail("tauri signer sign failed (exit code %d); check the key and its password" % result.returncode)
+    try:
+        text = read_plain_file(signature).decode("ascii").strip()
+    except (ValueError, OSError, UnicodeDecodeError) as error:
+        fail("updater signature %s %s" % (signature.name, error))
+    if sha256_hex(setup) != expected_sha256:
+        fail("%s changed while it was signed for the updater" % setup.name)
+    problem = update_signature_problem(text, updater_pubkey(), version)
+    if problem:
+        fail(problem)
+    return text
+
+
+VERIFIER_NAME = "verify_update_sig"
+# The signature verifier built before `tauri build`, and its SHA-256 at that point.
+Verifier = collections.namedtuple("Verifier", "path sha256")
+
+
+def verifier_from_messages(output):
+    """The example's executable from `cargo build --message-format=json` output, or None. The path
+    comes from Cargo's own report, so CARGO_TARGET_DIR or a profile setting cannot send the check
+    to another file."""
+    for line in (output or "").splitlines():
+        try:
+            message = json.loads(line)
+        except ValueError:
+            continue
+        target = message.get("target") if isinstance(message, dict) else None
+        if (
+            message.get("reason") == "compiler-artifact"
+            and isinstance(target, dict)
+            and target.get("name") == VERIFIER_NAME
+            and "example" in (target.get("kind") or [])
+            and isinstance(message.get("executable"), str)
+        ):
+            return Path(message["executable"])
+    return None
+
+
+def build_verifier():
+    """Builds src-tauri/examples/verify_update_sig.rs (minisign-verify, the crate and call of
+    tauri-plugin-updater) and returns it with its hash. Built before anything is signed or
+    uploaded, so no build script runs between the check and its use; never with the key."""
+    command = [
+        resolve_tool("cargo"),
+        "build",
+        "--locked",
+        "--offline",
+        "--message-format=json",
+        "--manifest-path",
+        str(CARGO_TOML),
+        "--example",
+        VERIFIER_NAME,
+    ]
+    result = subprocess.run(
+        command,
+        cwd=ROOT,
+        env=without_secrets(os.environ),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if result.returncode != 0:
+        fail("building the signature verifier failed (exit code %d)" % result.returncode)
+    executable = verifier_from_messages(result.stdout)
+    if executable is None or not executable.is_file():
+        fail("cargo built no %s example" % VERIFIER_NAME)
+    return Verifier(executable, sha256_hex(executable))
+
+
+def verification_problem(verifier, installer, signature, version):
+    """Checks the signature the way installed copies do: minisign's signature over the installer
+    and the global signature over the trusted comment, which must carry `version:<version>`.
+    The key id check only compares labels; this proves the signature. None when it holds."""
+    if not verifier.path.is_file() or sha256_hex(verifier.path) != verifier.sha256:
+        return "the signature verifier changed after it was built; nothing was verified"
+    command = [str(verifier.path), str(installer), str(signature), updater_pubkey(), version]
+    result = subprocess.run(
+        command, cwd=ROOT, env=without_secrets(os.environ), stdin=subprocess.DEVNULL, check=False
+    )
+    if result.returncode != 0:
+        return "the updater signature failed the verification installed copies run (reason above)"
+    return None
+
+
+def github_repository():
+    """owner/repository of the single push URL of the remote github (the update feed's home)."""
+    urls = [line for line in git("remote", "get-url", "--push", "--all", "github").splitlines() if line.strip()]
+    if len(urls) != 1:
+        fail("the remote github must have exactly one push URL, found: %d" % len(urls))
+    try:
+        remote = parse_remote_url(urls[0])
+    except ValueError as error:
+        fail("github: %s" % error)
+    if remote.host != GITHUB_HOST:
+        fail("the push URL of the remote github does not point at %s" % GITHUB_HOST)
+    return urls[0], "%s/%s" % (remote.owner, remote.repo)
+
+
+def download_url(repo, base_version, installer):
+    """Where the installer of a release lies on GitHub; latest.json names it for the updater."""
+    return "https://%s/%s/releases/download/%s/%s" % (GITHUB_HOST, repo, tag_name(base_version), installer)
+
+
+def utc_timestamp(moment):
+    """RFC 3339 in UTC, as the updater parses `pub_date`."""
+    return moment.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def latest_json(version, notes, pub_date, signature, url):
+    """The update feed (Tauri's static format): one platform, the installer and its signature."""
+    return {
+        "version": version,
+        "notes": notes,
+        "pub_date": pub_date,
+        "platforms": {UPDATER_PLATFORM: {"signature": signature, "url": url}},
+    }
+
+
+def latest_json_bytes(feed):
+    return (json.dumps(feed, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+def latest_json_problem(data, version, signature, url):
+    """Why latest.json does not announce exactly this build, or None."""
+    try:
+        feed = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return "%s is not JSON" % LATEST_NAME
+    if not isinstance(feed, dict) or feed.get("version") != version:
+        return "%s does not announce %s" % (LATEST_NAME, version)
+    platforms = feed.get("platforms")
+    if not isinstance(platforms, dict) or list(platforms) != [UPDATER_PLATFORM]:
+        return "%s must name exactly the platform %s" % (LATEST_NAME, UPDATER_PLATFORM)
+    entry = platforms[UPDATER_PLATFORM]
+    if not isinstance(entry, dict) or entry.get("url") != url:
+        return "%s names another download than %s" % (LATEST_NAME, url)
+    if not url.startswith("https://"):
+        return "%s must name an https download" % LATEST_NAME
+    if entry.get("signature") != signature:
+        return "%s carries another signature than the .sig beside it" % LATEST_NAME
+    return None
+
+
+def needs_updater_files(base_version):
+    """Whether a release must carry latest.json and the signature (every one since the updater)."""
+    return tuple(int(part) for part in base_version.split(".")) >= FIRST_UPDATER_VERSION
+
+
+def read_updater_files(target, installer, version, url, pubkey):
+    """([signature, latest.json] as Assets, problems): each read once, the signature from the key the
+    app trusts and bound to `version`, latest.json announcing exactly this build."""
+    sig_name = installer + SIGNATURE_SUFFIX
+    read = {}
+    for name in (sig_name, LATEST_NAME):
+        try:
+            read[name] = read_plain_file(Path(target) / name)
+        except (ValueError, OSError) as error:
+            return [], ["%s %s" % (name, error)]
+    sig_data, feed_data = read[sig_name], read[LATEST_NAME]
+    try:
+        signature = sig_data.decode("ascii").strip()
+    except UnicodeDecodeError:
+        return [], ["%s is not a signature" % sig_name]
+    problems = []
+    problem = update_signature_problem(signature, pubkey, version)
+    if problem:
+        problems.append(problem)
+    problem = latest_json_problem(feed_data, version, signature, url)
+    if problem:
+        problems.append(problem)
+    if problems:
+        return [], problems
+    return [
+        Asset(sig_name, sig_data, hashlib.sha256(sig_data).hexdigest()),
+        Asset(LATEST_NAME, feed_data, hashlib.sha256(feed_data).hexdigest()),
+    ], []
+
+
+# ---------------------------------------------------------------------------------------------
 # Building
 
 
@@ -1040,9 +1476,11 @@ def find_setup(built_after):
     return candidates[0]
 
 
-def collect(setup, expected_sha256, version, built_commit):
-    """Copies the installer under release/<X.Y.Z-B>/ and writes SHA256SUMS.txt and BUILD_COMMIT;
-    the copy must have the hash taken right after the signature check."""
+def collect(setup, expected_sha256, version, built_commit, signature, feed):
+    """Copies the installer under release/<X.Y.Z-B>/ and writes its updater signature,
+    SHA256SUMS.txt, latest.json and BUILD_COMMIT; the copy must have the hash taken right after the
+    signature checks. SHA256SUMS.txt lists the installer only: the signature and latest.json are
+    for the updater, which checks the installer against the signature itself."""
     target = RELEASE_DIR / display(version)
     target.mkdir(parents=True, exist_ok=False)
     name = installer_name(version)
@@ -1050,7 +1488,9 @@ def collect(setup, expected_sha256, version, built_commit):
     if sha256_hex(target / name) != expected_sha256:
         (target / name).unlink(missing_ok=True)
         fail("%s changed after it was checked; nothing was collected" % setup.name)
+    (target / (name + SIGNATURE_SUFFIX)).write_bytes(signature.encode("ascii"))
     write_checksums(target, [name])
+    (target / LATEST_NAME).write_bytes(latest_json_bytes(feed))
     (target / BUILD_COMMIT_NAME).write_bytes((built_commit + "\n").encode("ascii"))
     return target, name
 
@@ -1066,6 +1506,10 @@ def release(version, allow_unsigned, dry_run):
     problem = unsigned_build_problem(signing, allow_unsigned)
     if problem:
         fail(problem)
+    # The updater key and its password before anything changes: a release without them would
+    # leave every installed copy without the update.
+    updater = updater_signing(os.environ)
+    updater_pubkey()
     entries = read_changelog()
     problem = release_problem(version, current_version(), entries, RELEASE_DIR)
     if problem:
@@ -1081,11 +1525,18 @@ def release(version, allow_unsigned, dry_run):
 
     full = "%s+%d" % (version, build_number())
     built_commit = git("rev-parse", "HEAD")
+    _, repo = github_repository()
+    url = download_url(repo, version, installer_name(full))
     if dry_run:
         print("Dry run, nothing changed. A release would:")
         print("  date the changelog entry %s and set the version files to %s" % (version, full))
         print("  run: tauri build --bundles nsis%s" % ("" if signing is None else " --config <signing>"))
-        print("  write release/%s/%s, %s and %s" % (display(full), installer_name(full), CHECKSUMS_NAME, BUILD_COMMIT_NAME))
+        print("  sign the installer for the updater: tauri signer sign --app-version %s (key and password found)" % full)
+        print(
+            "  write release/%s/%s, its %s, %s, %s and %s"
+            % (display(full), installer_name(full), SIGNATURE_SUFFIX, CHECKSUMS_NAME, LATEST_NAME, BUILD_COMMIT_NAME)
+        )
+        print("  %s announcing %s at %s" % (LATEST_NAME, full, url))
         if signing is None:
             warn_unsigned("The installer")
         return
@@ -1094,6 +1545,8 @@ def release(version, allow_unsigned, dry_run):
         warn_unsigned("The installer")
     else:
         print("Authenticode code signing active (setting from the environment, values are not printed).")
+    # Before anything changes: no build script may run between signing and the check.
+    verifier = build_verifier()
     entry["date"] = datetime.date.today().isoformat()
     write_json(CHANGELOG_JSON, entries)
     set_version(full)
@@ -1111,9 +1564,16 @@ def release(version, allow_unsigned, dry_run):
                 fail("%s is not validly signed: %s" % (path.name, problem))
         if sha256_hex(setup) != checked_sha256:
             fail("%s changed while its signature was checked" % setup.name)
-    target, name = collect(setup, checked_sha256, full, built_commit)
+    signature = sign_update(updater, setup, full, checked_sha256)
+    del updater
+    published = utc_timestamp(datetime.datetime.now(datetime.timezone.utc))
+    feed = latest_json(full, changelog_notes(entry), published, signature, url)
+    target, name = collect(setup, checked_sha256, full, built_commit, signature, feed)
+    problem = verification_problem(verifier, target / name, target / (name + SIGNATURE_SUFFIX), full)
+    if problem:
+        fail("%s; delete %s and build again" % (problem, target))
     print()
-    print("Done: %s (%s, %s)" % (target, name, CHECKSUMS_NAME))
+    print("Done: %s (%s, %s%s, %s, %s)" % (target, name, name, SIGNATURE_SUFFIX, CHECKSUMS_NAME, LATEST_NAME))
     print_commit_hint(VERSION_FILES, "chore(release): %s" % display(full))
     print("Then publish on Forgejo:")
     print("  py -3 tools/release.py --publish forgejo%s" % (" --allow-unsigned" if signing is None else ""))
@@ -1553,8 +2013,25 @@ def resolve_release(explicit):
 
 
 def checked_files(rel):
-    """The installer and SHA256SUMS.txt as Assets, each read once and checked."""
-    assets, problems = read_release_files(rel.target, installer_name(rel.full), RELEASE_DIR)
+    """The files to upload as Assets, each read once and checked: the installer first, then (from
+    the first release with the updater on) its signature, SHA256SUMS.txt, and latest.json last, the
+    file that announces the update."""
+    installer = installer_name(rel.full)
+    assets, problems = read_release_files(rel.target, installer, RELEASE_DIR)
+    if not problems and needs_updater_files(rel.base):
+        _, repo = github_repository()
+        updater_assets, problems = read_updater_files(
+            rel.target, installer, rel.full, download_url(repo, rel.base, installer), updater_pubkey()
+        )
+        if not problems:
+            assets = [assets[0], updater_assets[0], assets[1], updater_assets[1]]
+            problem = verification_problem(
+                build_verifier(), rel.target / installer, rel.target / updater_assets[0].name, rel.full
+            )
+            if problem:
+                problems = [problem]
+            else:
+                recheck(rel, assets, "while its updater signature was verified")
     if problems:
         fail("release/%s is not intact:\n  %s" % (rel.target.name, "\n  ".join(problems)))
     return assets
@@ -1777,16 +2254,8 @@ def publish_github(rel, prerelease, draft, allow_unsigned, dry_run):
     if tagged != rel.full:
         fail("tag %s carries version %s, not the built %s" % (tag, tagged, rel.full))
 
-    urls = [line for line in git("remote", "get-url", "--push", "--all", "github").splitlines() if line.strip()]
-    if len(urls) != 1:
-        fail("the remote github must have exactly one push URL, found: %d" % len(urls))
-    try:
-        remote = parse_remote_url(urls[0])
-    except ValueError as error:
-        fail("github: %s" % error)
-    if remote.host != GITHUB_HOST:
-        fail("the push URL of the remote github does not point at %s" % GITHUB_HOST)
-    repo = "%s/%s" % (remote.owner, remote.repo)
+    push_url, repo = github_repository()
+    urls = [push_url]
     check_push_config(GITHUB_HOST, urls[0])
     gh = resolve_tool("gh")
     notes_file = rel.target / NOTES_NAME
