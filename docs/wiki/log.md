@@ -470,3 +470,20 @@ Owner request: categories of his own, a note in several, pills above the colors,
 dragging a row. Filed pages/decisions/0011-categories.md (storage in `categories.json`, read only,
 notes that change, scopes, order, names, filter, filing, commands) and built it. Updated
 pages/concepts/hangar-notes-format.md (Hangar Note's own data files) and index.md.
+
+## [2026-11-29] ingest | WebView2 memory levers inside Tauri
+Read where the WebView2 memory sits and what Tauri 2.12 lets the app change; filed
+raw/2026-11-29-webview2-memory-code-reading.md and pages/sources/webview2-memory-code-reading.md.
+Built the levers and wrote them down as the addendum "2026-11-29" of
+pages/decisions/0010-stay-on-tauri.md: the hidden notes area closes for real after five minutes,
+its memory in the backend, hidden or minimized windows make WebView2 invisible with the memory
+target low, one dictionary per window, `HANGAR_NOTE_DATA_DIR` and `tools/memory_probe.py` for
+isolated measurements. Not measured yet: an installed Hangar Note was running. Updated index.md.
+Updated pages/overview.md (open question on memory use).
+
+## [2026-11-29] query | Rework after the security review of the WebView2 levers
+`HANGAR_NOTE_DATA_DIR` takes only test data now: a missing or empty folder (created and marked
+with `.hangar-note-test-data`) or a marked one; mapped network drives are refused too. The hidden
+notes area's waits run on one thread (`HubTimer`) instead of one per hiding.
+`tools/memory_probe.py` hands values to PowerShell through the environment and checks `--label`
+before writing anything. Updated the addendum of pages/decisions/0010-stay-on-tauri.md.

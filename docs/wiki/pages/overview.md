@@ -37,7 +37,9 @@ updated: 2026-11-29
   release build.
 - Memory use with many open note windows (one WebView each): two windows of 0.2.0 measured at
   386 MB working set and 211 MB private bytes ([[native-ui-measurement]]), more windows unmeasured;
-  how far it can be cut inside Tauri is open ([[0010-stay-on-tauri]]).
+  how far it can be cut inside Tauri is open ([[0010-stay-on-tauri]]). The levers found by
+  [[webview2-memory-code-reading]] are built (addendum 2026-11-29 of [[0010-stay-on-tauri]]);
+  their saving is unmeasured until `tools/memory_probe.py` runs without an installed app.
 - Frameless windows on Linux compositors, unmeasured.
 - macOS keychain access to `hangar-notes` entries from a second app, unmeasured.
 - Whether a GUI-subsystem release build reads a piped stdin for `capture` on Windows, unmeasured

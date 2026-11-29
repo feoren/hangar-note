@@ -4,7 +4,7 @@ type: decision
 status: accepted
 superseded_by:
 tags: [ui, architecture, tauri, webview2, performance, native]
-sources: ["[[native-ui-measurement]]", "[[native-sticky-finish-measurement]]"]
+sources: ["[[native-ui-measurement]]", "[[native-sticky-finish-measurement]]", "[[webview2-memory-code-reading]]"]
 created: 2026-11-29
 updated: 2026-11-29
 ---
@@ -97,3 +97,53 @@ names it. All functions of the Tauri app stay as they are.
   the state the native app reached.
 - Code: `crates/hangar-note-core/src/ui/titles.rs`, `meta.rs`, `settings.rs`, `fsio.rs`,
   `access.rs`, `lib.rs` (`open_notes`), `i18n.rs`, `capture.rs`.
+
+## Addendum 2026-11-29: less WebView2 memory inside Tauri
+The candidates named under Consequences were checked in the code of tauri 2.12.7, wry 0.57.4 and
+webview2-com 0.39.1 ([[webview2-memory-code-reading]]). The shared environment already exists;
+the other levers are built, without changing the looks or any function:
+
+- **The hidden notes area closes for real.** Closing "All notes" hides it as before. Hidden for
+  five minutes, it is asked to save (`note-flush-requested`, as "Back into the list" asks a
+  sticky note) and its window is destroyed only on `saved` or when no window answers the ask;
+  on `not saved` or no answer it stays hidden and asks again after the next five minutes. Shown
+  again before, the wait ends. All waits run on one thread (`HubTimer`): a new hiding replaces
+  the pending wait, and showing leaves it to fire into nothing (its token is no longer due; a
+  cancel outside the cycle's lock could drop the wait of a hiding in between). A request for
+  "All notes" while the destroy is on its way waits and
+  builds a new notes area once the old one has gone; requests then wait in the queue for the new
+  one. The phases are the enum `HubPhase` with a token per hiding
+  (`crates/hangar-note-core/src/ui/hub_life.rs`, tested as pure logic); the window code is in
+  `src-tauri/src/windows.rs` (`hide_hub`, `close_hidden_hub`, `hub_gone`, `may_show`).
+- **What a new notes area finds.** Level, chosen project, color and category filters, previews
+  and the open note go to the backend's memory on every change (`remember_hub`, at most 16 KiB,
+  never on disk) and come back before the first render (`hub_memory`, `src/hubSession.ts`); the
+  open note reopens quietly unless a request says what to show. The search text, the trash or
+  settings page, a quick note without text and the cursor are not kept.
+- **Hidden or minimized means invisible and low (Windows only).** On hiding or minimizing a
+  window, Tauri's `Webview::hide()` makes WebView2 invisible and the memory target goes to low
+  (`ICoreWebView2_19::SetMemoryUsageTargetLevel`); on showing (`show_and_focus`, the fallback
+  show) or restoring (`Resized`, `Focused`) the target goes back to normal and the WebView is
+  shown. The steps come in pairs through `Presences` (`ui/presence.rs`, tested), since a shown
+  window with an invisible WebView would stay empty. Sticky notes that are visible but not
+  focused stay at normal. No browser arguments, no `TrySuspend`, no `--disable-gpu`.
+- **One dictionary per window.** English stays in the main bundle as the text of any key not yet
+  loaded; each other language is a chunk of its own, loaded once chosen (`loadDictionary`), and a
+  window renders only after its language has loaded. `UNTITLED_TITLES` keeps "Note" of every
+  language for the automatic titles without loading them.
+- **Isolated checks.** A debug build honors `HANGAR_NOTE_DATA_DIR` (`access::resolve_data_dir`)
+  for `settings.json`, `install.json`, `endpoint.json` and the WebView2 profile (`meta.json`
+  and `categories.json` of a development root lie in that root already). Refused with an error,
+  never a fallback: a relative path, a share or a mapped network drive, anything in Hangar's or
+  Hangar Note's own data folder, use without a development root, and any folder with content
+  that does not hold the marker `.hangar-note-test-data`; a missing or empty folder is created
+  and marked on first use (security review N3).
+  `HANGAR_NOTE_HUB_CLOSE_AFTER_SECS` shortens the five minutes in a debug build.
+  `tools/memory_probe.py` measures the scenarios in such an environment.
+
+> [!question] Unverified
+> The memory saved is not measured yet: on 2026-11-29 an installed Hangar Note was running, whose
+> single instance lock would have taken over every start. The probe and both builds (before with
+> only the isolation, after) are ready for the measurement. Expected, not measured: the hidden
+> notes area alone frees its renderer's share, and with no WebView left the whole WebView2 block
+> of browser, GPU and utility processes ends.
