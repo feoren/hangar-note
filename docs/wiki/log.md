@@ -593,3 +593,6 @@ Own reading of the updater plugin, semver and the CLI's signer and NSIS template
 
 ## [2026-11-29] ingest | ADR 0013 amended: AppImage, sync roots, fresh environment
 [[0013-hangar-family]]: on Linux an executable AppImage of either sister counts as its program; no sister is started and no own install.json written from a Hangar Drive sync root (agreed with Hangar Drive for all three apps); a started sister gets a fresh user environment. [[local-channel]]: install.json and debug builds in a synced checkout. Pages changed: those two plus index.md.
+
+## [2026-11-29] ingest | Pinned notes, the note of today and templates
+New decision [[0015-pin-today-templates]] (pins and the record of today's note in `marks.json`, own templates in `templates.json`, the note of today found by record then exact title and opened as a draft in the notes area, `todayTemplate`, eight hub commands). Review findings M1, N1, N2 and the quit rule for an empty note of today folded in. [[local-channel]]: "Command line" gains `today` (additive). Checked in the README harness (hangar and paper, 1296 and 760 px, light and dark, German).
