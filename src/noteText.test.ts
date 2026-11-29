@@ -55,6 +55,18 @@ describe("checklists", () => {
   });
 });
 
+describe("links to other notes in the list and on cards (ADR 0016)", () => {
+  it("show only their title", () => {
+    expect(noteExcerpt("# Plan\nsee [[Ideas 2026]] and [[x]]", "Plan")).toBe(
+      "see Ideas 2026 and x",
+    );
+    const lines = cardLines("# Plan\n- [ ] ask [[Anna]]\n- see [[Notes]]", "Plan");
+    expect(lines.map((line) => line.text)).toEqual(["ask Anna", "see Notes"]);
+    // Brackets that are no link stay.
+    expect(noteExcerpt("a [b] c", "x")).toBe("a [b] c");
+  });
+});
+
 describe("noteExcerpt", () => {
   it("skips the title line and Markdown characters", () => {
     expect(noteExcerpt("# Plan\n\n- [ ] write **tests**\n> quote", "Plan")).toBe(

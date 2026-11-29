@@ -68,3 +68,41 @@ describe("task items", () => {
     expect(renderMarkdown("[ ] not a list")).not.toContain("checkbox");
   });
 });
+
+describe("links to other notes (ADR 0016)", () => {
+  const links = {
+    exists: (title: string) => title !== "Missing",
+    hint: (title: string, exists: boolean | null) =>
+      `${exists === false ? "new" : "open"} ${title}`,
+  };
+
+  it("become spans that name their title as text, never an address", () => {
+    const html = renderMarkdown("See [[Plan B]] and [[Missing]].", false, links);
+    expect(html).toBe(
+      '<p>See <span class="md-note-link" role="link" tabindex="0" data-note-link="Plan B" title="open Plan B">Plan B</span>' +
+        ' and <span class="md-note-link md-note-link-missing" role="link" tabindex="0" data-note-link="Missing" title="new Missing">Missing</span>.</p>\n',
+    );
+    expect(html).not.toContain("href");
+  });
+
+  it("escape what the title holds", () => {
+    const html = renderMarkdown('[[<b onclick="x">&amp;</b>]]', false, links);
+    expect(html).not.toContain("<b");
+    // markdown-it reads the entity as "&"; the attribute holds it escaped again.
+    expect(html).toContain('data-note-link="&lt;b onclick=&quot;x&quot;&gt;&amp;&lt;/b&gt;"');
+  });
+
+  it("stay text in code and when broken", () => {
+    const html = renderMarkdown("`[[code]]`\n\n```\n[[fenced]]\n```\n\n[[a]b]]", false, links);
+    expect(html).not.toContain("md-note-link");
+    expect(html).toContain("[[code]]");
+    expect(html).toContain("[[fenced]]");
+  });
+
+  it("work in list items and task items, and without a list of notes", () => {
+    const html = renderMarkdown("- [ ] call [[Anna]]\n- see [[Plan]]");
+    expect(html).toContain('data-line="0"');
+    expect(html.match(/class="md-note-link"/g)).toHaveLength(2);
+    expect(html).toContain('title="Anna"');
+  });
+});

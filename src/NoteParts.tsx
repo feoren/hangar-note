@@ -570,8 +570,10 @@ export function NotePage({ m, heading = true }: { m: NotesModel; heading?: boole
           tabIndex={0}
           aria-label={t("notes.previewOf", { title: m.shownTitle })}
           onClick={m.onPreviewClick}
+          onKeyDown={m.onPreviewKeyDown}
           // Safe: markdownPreview.ts renders with html: false, without links or images; the
-          // only elements it adds are the task checkboxes.
+          // only elements it adds are the task checkboxes and the spans of links to other notes,
+          // whose titles it escapes.
           dangerouslySetInnerHTML={{ __html: m.previewHtml ?? "" }}
         />
       )}

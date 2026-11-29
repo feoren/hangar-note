@@ -86,6 +86,17 @@ export function CheckIcon(props: IconProps) {
   );
 }
 
+/** A ticked box with a line beside it: the open tasks (ADR 0016). */
+export function TasksIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="2" y="3" width="5" height="5" rx="1" />
+      <path d="M3.3 5.6l1 1 1.6-2" />
+      <path d="M9.5 5.5h4.5M2 11.5h5M9.5 11.5h4.5" />
+    </Svg>
+  );
+}
+
 export function BackIcon(props: IconProps) {
   return (
     <Svg {...props}>

@@ -38,6 +38,7 @@ import {
   NotesIcon,
   PlusIcon,
   SunIcon,
+  TasksIcon,
   TrashIcon,
 } from "./icons";
 import { LevelBar } from "./LevelBar";
@@ -140,6 +141,7 @@ export function Sidebar({
     ...m.scopeEntries.map((entry) => entry.key),
     ...categoryKeys,
     ...colors.keys,
+    "tasks",
     "trash",
     "settings",
     "theme",
@@ -235,7 +237,27 @@ export function Sidebar({
       </div>
 
       <div className="nav-scroll">
-        <ul className="nav-list">{main.map((entry) => area(entry, <NotesIcon size={16} />))}</ul>
+        <ul className="nav-list">
+          {main.map((entry) => area(entry, <NotesIcon size={16} />))}
+          {/* The open tasks of what the list shows (ADR 0016), a place like the trash. */}
+          <li>
+            <button
+              type="button"
+              className="nav-item"
+              data-focus-id="tasks"
+              aria-current={m.place === "tasks" ? "page" : undefined}
+              title={t("tasks.scope", { scope: m.shownScopeLabel })}
+              {...entryProps("tasks")}
+              onClick={() => {
+                m.openPlace("tasks");
+                close();
+              }}
+            >
+              <TasksIcon size={16} />
+              <span className="nav-label">{t("tasks.title")}</span>
+            </button>
+          </li>
+        </ul>
 
         {projects.length > 0 && (
           <>

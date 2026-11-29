@@ -350,6 +350,14 @@ pub fn may_touch(label: &str, key: &NoteKey) -> bool {
 }
 
 /// The key of `folder` and `id`, if the window `label` may act on that note.
+/// Whether a rename from the window `label` takes the links to the note along (ADR 0016): only a
+/// title the person chose in the notes area. A rename writes other notes then, which a sticky
+/// note must never cause (security review); a sticky note's rename by the person still ends its
+/// automatic title.
+pub fn relinks(label: &str, by_person: bool) -> bool {
+    by_person && label == HUB_LABEL
+}
+
 pub fn checked_key(label: &str, folder: &NoteFolder, id: &str) -> Result<NoteKey, AppError> {
     let key = NotesService::key(folder, id)?;
     if may_touch(label, &key) {
@@ -1590,6 +1598,7 @@ mod tests {
             })),
             AppError::Service(ServiceError::OnDesktop),
             AppError::Service(ServiceError::NotOpen),
+            AppError::Service(ServiceError::NotATask),
             categories(CategoryError::InvalidName("too long")),
             categories(CategoryError::Exists),
             categories(CategoryError::Limit),
@@ -1676,6 +1685,7 @@ mod tests {
             | AppError::Tauri(_) => {}
             AppError::Service(service) => match service {
                 ServiceError::OnDesktop
+                | ServiceError::NotATask
                 | ServiceError::NotOpen
                 | ServiceError::Meta(MetaError::InvalidBounds | MetaError::Io { .. })
                 | ServiceError::Categories(
@@ -1715,6 +1725,16 @@ mod tests {
         }
     }
 
+    /// ADR 0016, security review: only the notes area's rename by the person rewrites links.
+    #[test]
+    fn only_the_notes_area_takes_links_along() {
+        assert!(relinks(HUB_LABEL, true));
+        assert!(!relinks(HUB_LABEL, false));
+        let sticky = format!("{NOTE_PREFIX}general-1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5");
+        assert!(!relinks(&sticky, true));
+        assert!(!relinks("other", true));
+    }
+
     /// Security review B4: every error goes over IPC as one fixed code, never as text; no value
     /// holds a path separator or anything of the inner text.
     #[test]
@@ -1738,6 +1758,7 @@ mod tests {
             "io",
             "on-desktop",
             "not-open",
+            "invalid",
             "invalid-title",
             "category-exists",
             "category-limit",

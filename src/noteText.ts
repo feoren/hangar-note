@@ -85,6 +85,9 @@ export function isListLine(line: string): boolean {
   return LIST_LINE.test(line);
 }
 
+/** A link to another note (`[[Title]]`, ADR 0016): the list and the cards show only its title. */
+const NOTE_LINK = /\[\[([^[\]\n]+)\]\]/g;
+
 // An alternation, not a class: V8 misses a letter outside the BMP for /[\p{L}]$/u (Node 26).
 const WORD_END = /(?:\p{L}|\p{N}|\p{M})$/u;
 const WORD_START = /^[\p{L}\p{N}]/u;
@@ -123,6 +126,7 @@ export function noteExcerpt(text: string, title: string): string {
       text: raw
         .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)*/, "")
         .replace(/^(`{3,}|~{3,}).*$/, "")
+        .replace(NOTE_LINK, "$1")
         .replace(/[*`~]+/g, "")
         .replace(/_+/g, keepIntrawordUnderscores)
         .replace(/\s+/g, " ")
@@ -267,6 +271,7 @@ export type CardLine =
 /** Markdown marks off a line's text, as the excerpt does. */
 function plainText(text: string): string {
   return text
+    .replace(NOTE_LINK, "$1")
     .replace(/[*_`~]+/g, "")
     .replace(/\s+/g, " ")
     .trim();

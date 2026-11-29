@@ -7,6 +7,7 @@ import { useEffect, useRef } from "react";
 
 import { CloseIcon } from "./icons";
 import {
+  followLinkLabels,
   levelShortcutLabel,
   newNoteShortcutLabel,
   shortcutLabel,
@@ -42,6 +43,7 @@ export function keyList(m: NotesModel): KeyEntry[] {
           },
         ];
   const fixed = (keys: string, label: string): KeyEntry => ({ keys, label });
+  const follow = followLinkLabels(PLATFORM, t);
   return [
     fixed(m.quickKeys, t("notes.new")),
     ...anywhere,
@@ -57,6 +59,8 @@ export function keyList(m: NotesModel): KeyEntry[] {
     fixed(shortcutLabel("strike", PLATFORM, t), t("format.strike")),
     fixed(shortcutLabel("bullet", PLATFORM, t), t("format.bullet")),
     fixed(shortcutLabel("task", PLATFORM, t), t("format.task")),
+    // A link `[[Title]]` to another note (ADR 0016).
+    fixed(t("links.keys", follow), t("keys.followLink")),
   ];
 }
 

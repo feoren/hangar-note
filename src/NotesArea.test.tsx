@@ -3,7 +3,15 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { DriveSyncView, HubRequest, NoteRow, OpenedNote, Status, UpdateView } from "./api";
+import type {
+  DriveSyncView,
+  HubRequest,
+  NoteRow,
+  OpenedNote,
+  OpenTasks,
+  Status,
+  UpdateView,
+} from "./api";
 import type { AppSettings } from "./appSettings";
 import { NOTE_TONES } from "./colors";
 import type { EditorOptions } from "./editor";
@@ -99,6 +107,10 @@ const api = vi.hoisted(() => ({
   createTodayNote: vi.fn(),
   listTemplates: vi.fn(),
   saveTemplate: vi.fn(),
+  noteTitles: vi.fn(),
+  openTasks: vi.fn(),
+  setTaskDone: vi.fn(),
+  createLinkedNote: vi.fn(),
 }));
 
 /** A build that does not update itself, as most tests have it. */
@@ -184,6 +196,10 @@ vi.mock("./api", async (importOriginal) => ({
   createTodayNote: api.createTodayNote,
   listTemplates: api.listTemplates,
   saveTemplate: api.saveTemplate,
+  noteTitles: api.noteTitles,
+  openTasks: api.openTasks,
+  setTaskDone: api.setTaskDone,
+  createLinkedNote: api.createLinkedNote,
   onUpdateChanged: vi.fn((handler: (view: UpdateView) => void) => {
     updates.handler = handler;
     return Promise.resolve(() => undefined);
@@ -196,10 +212,13 @@ vi.mock("./api", async (importOriginal) => ({
 
 vi.mock("./clipboard", () => ({ copyText: api.copyText }));
 
-const editor = vi.hoisted((): { options: EditorOptions | null; text: string } => ({
-  options: null,
-  text: "",
-}));
+const editor = vi.hoisted(
+  (): { options: EditorOptions | null; text: string; revealed: number | null } => ({
+    options: null,
+    text: "",
+    revealed: null,
+  }),
+);
 
 vi.mock("./editor", () => ({
   createNoteEditor: (parent: HTMLElement, options: EditorOptions) => {
@@ -220,6 +239,10 @@ vi.mock("./editor", () => ({
       toggleTask: vi.fn(),
       setReadOnly: vi.fn(),
       setLineNumbers: vi.fn(),
+      refreshLinks: vi.fn(),
+      revealLine: (line: number) => {
+        editor.revealed = line;
+      },
       destroy: () => {
         content.remove();
       },
@@ -485,6 +508,16 @@ beforeEach(() => {
   );
   api.listTemplates.mockResolvedValue([]);
   api.saveTemplate.mockResolvedValue({ id: "t1", name: "Einkaufen", text: "x" });
+  api.noteTitles.mockResolvedValue([
+    { folderKey: "general", path: null, id: A, title: "Einkaufen", updatedAt: 1 },
+    { folderKey: "general", path: null, id: B, title: "Projekt", updatedAt: 1 },
+  ]);
+  api.openTasks.mockResolvedValue({ notes: [], cut: false } satisfies OpenTasks);
+  api.setTaskDone.mockResolvedValue("v-ticked");
+  api.createLinkedNote.mockImplementation((_folder: unknown, title: string) =>
+    Promise.resolve({ note: opened(B, title, { text: "" }), existed: false }),
+  );
+  editor.revealed = null;
   drive.handler = null;
   updates.handler = null;
   stored = {};
@@ -2457,6 +2490,8 @@ describe.each(ALL_LOOKS)("notes area, the sidebar in the look %s", (look) => {
       ]),
     ).toEqual([
       [t("note.allNotes"), "3"],
+      // The open tasks of what the list shows (ADR 0016), a place without a count.
+      [t("tasks.title"), null],
       ["shop", "1"],
     ]);
     // The tooltip names the full path.
@@ -2482,6 +2517,8 @@ describe.each(ALL_LOOKS)("notes area, the sidebar in the look %s", (look) => {
     );
     expect(stops).toEqual([navItem(t("note.allNotes"))]);
     await press(navItem(t("note.allNotes")), "ArrowDown");
+    expect(document.activeElement).toBe(navItem(t("tasks.title")));
+    await press(navItem(t("tasks.title")), "ArrowDown");
     expect(document.activeElement).toBe(navItem("shop"));
     await press(navItem("shop"), "End");
     expect(document.activeElement).toBe(navItem(t("nav.darkTheme")));
@@ -3406,6 +3443,7 @@ describe("notes area: the sidebar's colors", () => {
       );
     expect(order()).toEqual([
       "all",
+      "tasks",
       "categories-new",
       "colors",
       "color:mint",
@@ -3416,6 +3454,8 @@ describe("notes area: the sidebar's colors", () => {
       "theme",
     ]);
     await press(navItem(t("note.allNotes")), "ArrowDown");
+    expect(document.activeElement).toBe(navItem(t("tasks.title")));
+    await press(navItem(t("tasks.title")), "ArrowDown");
     const add = container.querySelector<HTMLElement>('[data-nav="categories-new"]');
     expect(document.activeElement).toBe(add);
     if (!add) throw new Error("new category button missing");
@@ -4115,5 +4155,222 @@ describe("notes area: categories (ADR 0011)", () => {
     // Filtering still works.
     await click(pill("Beruf"));
     expect(titles()).toEqual(["Projekt"]);
+  });
+});
+
+describe("notes area: open tasks and links between notes (ADR 0016)", () => {
+  const tasks = (extra: Partial<OpenTasks["notes"][number]> = {}): OpenTasks => ({
+    cut: false,
+    notes: [
+      {
+        folderKey: "general",
+        path: null,
+        id: A,
+        title: "Einkaufen",
+        version: "v-read",
+        updatedAt: 1,
+        color: "mint",
+        onDesktop: false,
+        tasks: [{ line: 2, text: "**zwei** mit [[Projekt]]" }],
+        ...extra,
+      },
+    ],
+  });
+
+  function taskBox(): HTMLInputElement {
+    const box = container.querySelector<HTMLInputElement>(".task-box");
+    if (!box) throw new Error("task box missing");
+    return box;
+  }
+
+  it("lists the open tasks of the shown level and ticks one against the version read", async () => {
+    api.openTasks.mockResolvedValue(tasks());
+    await render("hangar");
+    await click(navItem(t("tasks.title")));
+    expect(api.openTasks).toHaveBeenCalledWith([GENERAL]);
+    expect(currentPlaces()).toEqual([t("tasks.title")]);
+    expect(container.querySelector(".pane-head h1")?.textContent).toBe(t("tasks.title"));
+    expect(container.querySelector(".task-note")?.textContent).toBe("Einkaufen");
+    // Plain words, never Markdown or brackets.
+    expect(container.querySelector(".task-text")?.textContent).toBe("zwei mit Projekt");
+    await click(taskBox());
+    expect(api.setTaskDone).toHaveBeenCalledWith(GENERAL, A, 2, true, "v-read");
+    expect(taskBox().checked).toBe(true);
+    expect(container.querySelector(".task-item.is-done")).not.toBeNull();
+    // A second click undoes it, with the version the first tick brought back.
+    await click(taskBox());
+    expect(api.setTaskDone).toHaveBeenLastCalledWith(GENERAL, A, 2, false, "v-ticked");
+  });
+
+  it("writes nothing over a note changed meanwhile: it says so and loads again", async () => {
+    api.openTasks.mockResolvedValue(tasks());
+    api.setTaskDone.mockRejectedValue("changed");
+    await render("hangar");
+    await click(navItem(t("tasks.title")));
+    expect(api.openTasks).toHaveBeenCalledTimes(1);
+    await click(taskBox());
+    expect(container.querySelector(".notice-float")?.textContent).toContain(
+      t("tasks.changed", { title: "Einkaufen" }),
+    );
+    expect(api.openTasks).toHaveBeenCalledTimes(2);
+    expect(api.writeNote).not.toHaveBeenCalled();
+  });
+
+  it("leaves a note on the desktop and read only notes to be ticked elsewhere", async () => {
+    api.openTasks.mockResolvedValue(tasks({ onDesktop: true }));
+    await render("hangar");
+    await click(navItem(t("tasks.title")));
+    expect(taskBox().disabled).toBe(true);
+    expect(container.textContent).toContain(t("tasks.onDesktop"));
+    await click(taskBox());
+    expect(api.setTaskDone).not.toHaveBeenCalled();
+  });
+
+  it("opens a task's note with the cursor on its line", async () => {
+    api.openTasks.mockResolvedValue(tasks());
+    await render("hangar");
+    await click(navItem(t("tasks.title")));
+    const text = container.querySelector<HTMLButtonElement>(".task-text");
+    if (!text) throw new Error("task text missing");
+    await click(text);
+    await frames();
+    expect(api.readNote).toHaveBeenLastCalledWith(GENERAL, A);
+    expect(container.querySelector(".note-pane")?.getAttribute("aria-label")).toBe("Einkaufen");
+    expect(editor.revealed).toBe(2);
+  });
+
+  it("says when there are no open tasks, and goes back with Escape", async () => {
+    await render("hangar");
+    await click(navItem(t("tasks.title")));
+    expect(container.textContent).toContain(t("tasks.empty"));
+    await pressWindow("Escape");
+    expect(currentPlaces()).toEqual([]);
+  });
+
+  it("follows a link to the note it names and marks and completes titles", async () => {
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    const links = editor.options?.links;
+    if (!links) throw new Error("the editor has no links");
+    expect(links.exists("projekt")).toBe(true);
+    expect(links.exists("Gibt es nicht")).toBe(false);
+    expect(links.suggest?.("Pro")).toEqual(["Projekt"]);
+    expect(links.hint("Projekt", true)).toContain(t("links.open", { title: "Projekt" }));
+    await act(async () => {
+      links.follow("projekt");
+      await Promise.resolve();
+    });
+    await settle();
+    expect(api.readNote).toHaveBeenLastCalledWith(GENERAL, B);
+    expect(container.querySelector(".note-pane")?.getAttribute("aria-label")).toBe("Projekt");
+  });
+
+  it("offers to create the note a link names when there is none", async () => {
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    await act(async () => {
+      editor.options?.links?.follow("Neue Idee");
+      await Promise.resolve();
+    });
+    await settle();
+    expect(container.querySelector(".notice-float")?.textContent).toContain(
+      t("links.notFound", { title: "Neue Idee" }),
+    );
+    expect(api.createLinkedNote).not.toHaveBeenCalled();
+    await click(button(t("links.create")));
+    expect(api.createLinkedNote).toHaveBeenCalledWith(GENERAL, "Neue Idee");
+    expect(api.readNote).toHaveBeenLastCalledWith(GENERAL, B);
+  });
+
+  it("never drops unsaved text when links are clicked while saving fails", async () => {
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    api.writeNote.mockRejectedValue("disk-full");
+    await type("Einkaufen\nungespeichert");
+    const reads = api.readNote.mock.calls.length;
+    for (let i = 0; i < 2; i++) {
+      await act(async () => {
+        editor.options?.links?.follow("Projekt");
+        await Promise.resolve();
+      });
+      await settle();
+    }
+    // Still the same note, its text kept, the target never read; the warning says why.
+    expect(api.readNote.mock.calls.length).toBe(reads);
+    expect(container.querySelector(".note-pane")?.getAttribute("aria-label")).toBe("Einkaufen");
+    expect(editor.text).not.toBe("");
+    expect(container.querySelector(".notice-float")?.textContent).toContain(
+      t("notes.leaveUnsaved"),
+    );
+    const last = api.writeNote.mock.calls.at(-1);
+    expect(last?.[2]).toBe("Einkaufen\nungespeichert");
+  });
+
+  it("follows a link a sticky note sent, from that note's scope", async () => {
+    api.takeHubRequests.mockResolvedValue([{ kind: "link", folder: null, title: "Projekt" }]);
+    await render("hangar");
+    expect(api.readNote).toHaveBeenCalledWith(GENERAL, B);
+  });
+
+  it("says why links kept the old title when the new one has brackets", async () => {
+    api.renameNote.mockResolvedValue({ relinked: 0, skipped: 2 });
+    await render();
+    await click(rowButton("Einkaufen"));
+    await press(document.body, "F2");
+    const field = container.querySelector<HTMLInputElement>(".note-rename");
+    if (!field) throw new Error("rename field missing");
+    field.value = "Plan [x]";
+    await press(field, "Enter");
+    expect(api.renameNote).toHaveBeenCalledWith(GENERAL, A, "Plan [x]", true);
+    const shown = container.querySelector(".notice-float")?.textContent ?? "";
+    expect(shown).toContain(t("links.relinkUnlinkable", { count: 2 }));
+    expect(shown).not.toContain(t("links.relinkSkipped", { count: 2 }));
+  });
+
+  it("takes the open note anew after its links were rewritten, so the next save fits", async () => {
+    api.renameNote.mockResolvedValue({ relinked: 1, skipped: 0 });
+    await render();
+    await click(rowButton("Einkaufen"));
+    api.readNote.mockResolvedValue(
+      opened(A, "Wocheneinkauf", { text: "Siehe [[Wocheneinkauf]]", version: "v-relinked" }),
+    );
+    await press(document.body, "F2");
+    const field = container.querySelector<HTMLInputElement>(".note-rename");
+    if (!field) throw new Error("rename field missing");
+    field.value = "Wocheneinkauf";
+    await press(field, "Enter");
+    expect(editor.text).toBe("Siehe [[Wocheneinkauf]]");
+    await type("Siehe [[Wocheneinkauf]] und mehr");
+    await act(async () => {
+      api.handlers.get("flush:hub")?.();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(api.writeNote).toHaveBeenLastCalledWith(
+      GENERAL,
+      A,
+      "Siehe [[Wocheneinkauf]] und mehr",
+      "v-relinked",
+    );
+  });
+
+  it("saves before a rename and says when links kept the old title", async () => {
+    api.renameNote.mockResolvedValue({ relinked: 1, skipped: 2 });
+    await render();
+    await click(rowButton("Einkaufen"));
+    await type("Einkaufen\nneu");
+    await press(document.body, "F2");
+    const field = container.querySelector<HTMLInputElement>(".note-rename");
+    if (!field) throw new Error("rename field missing");
+    field.value = "Wocheneinkauf";
+    await press(field, "Enter");
+    expect(api.renameNote).toHaveBeenCalledWith(GENERAL, A, "Wocheneinkauf", true);
+    // Saved first, so the rewrite of links works on what was typed.
+    const saved = api.writeNote.mock.invocationCallOrder.at(-1) ?? Infinity;
+    const renamed = api.renameNote.mock.invocationCallOrder.at(-1) ?? -Infinity;
+    expect(saved).toBeLessThan(renamed);
+    expect(container.querySelector(".notice-float")?.textContent).toContain(
+      t("links.relinkSkipped", { count: 2 }),
+    );
   });
 });

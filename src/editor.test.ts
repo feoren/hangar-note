@@ -2,7 +2,7 @@
 import { undo } from "@codemirror/commands";
 import { EditorSelection } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cursorStats, type CursorStats } from "./cursorStats";
 import { createNoteEditor, styleNonce } from "./editor";
@@ -195,5 +195,107 @@ describe("createNoteEditor", () => {
     editor.destroy();
     parent.remove();
     meta.remove();
+  });
+});
+
+describe("one click on a link (ADR 0016)", () => {
+  // happy-dom announces a selection change in the middle of the editor's own update when the
+  // editor writes the DOM selection after a press; without a DOM selection it writes none.
+  beforeEach(() => {
+    vi.spyOn(document, "getSelection").mockReturnValue(null);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("follows it on every click, the cursor put back where it was", async () => {
+    vi.useFakeTimers();
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const follow = vi.fn<(title: string) => void>();
+    const editor = createNoteEditor(parent, {
+      ...options,
+      text: "see [[Plan]] here",
+      links: {
+        exists: () => true,
+        follow,
+        hint: (title) => title,
+        platform: "windows",
+      },
+    });
+    const content = parent.querySelector(".cm-content");
+    if (!(content instanceof HTMLElement)) throw new Error("no editor");
+    const view = EditorView.findFromDOM(content);
+    if (!view) throw new Error("no view");
+    view.dispatch({ selection: EditorSelection.cursor(0) });
+    // Inside "Plan": "see [[" is six characters.
+    const at = vi.spyOn(view, "posAtCoords").mockReturnValue(8);
+    const clickOnce = async () => {
+      const title = parent.querySelector(".cm-note-link");
+      if (!(title instanceof HTMLElement)) throw new Error("no link");
+      const init = {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        detail: 1,
+        clientX: 5,
+        clientY: 5,
+      };
+      title.dispatchEvent(new MouseEvent("mousedown", init));
+      // As the editor does on a press: the cursor lands in the link.
+      view.dispatch({ selection: EditorSelection.cursor(8) });
+      // The press redrew the link (the cursor stands in it now): release on what is there now.
+      parent.querySelector(".cm-note-link")?.dispatchEvent(new MouseEvent("mouseup", init));
+      await vi.advanceTimersByTimeAsync(300);
+    };
+    await clickOnce();
+    expect(follow).toHaveBeenCalledTimes(1);
+    expect(follow).toHaveBeenLastCalledWith("Plan");
+    expect(view.state.selection.main.head).toBe(0);
+    expect(parent.querySelector(".cm-note-link-editing")).toBeNull();
+    await clickOnce();
+    expect(follow).toHaveBeenCalledTimes(2);
+    at.mockRestore();
+    editor.destroy();
+    parent.remove();
+    vi.useRealTimers();
+  });
+
+  it("leaves a cursor the person moved meanwhile, and follows nothing once the editor is gone", async () => {
+    vi.useFakeTimers();
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const follow = vi.fn<(title: string) => void>();
+    const editor = createNoteEditor(parent, {
+      ...options,
+      text: "see [[Plan]] here",
+      links: { exists: () => true, follow, hint: (title) => title, platform: "windows" },
+    });
+    const content = parent.querySelector(".cm-content");
+    if (!(content instanceof HTMLElement)) throw new Error("no editor");
+    const view = EditorView.findFromDOM(content);
+    if (!view) throw new Error("no view");
+    view.dispatch({ selection: EditorSelection.cursor(0) });
+    vi.spyOn(view, "posAtCoords").mockReturnValue(8);
+    const title = parent.querySelector(".cm-note-link");
+    if (!(title instanceof HTMLElement)) throw new Error("no link");
+    const init = { bubbles: true, cancelable: true, button: 0, detail: 1, clientX: 5, clientY: 5 };
+    title.dispatchEvent(new MouseEvent("mousedown", init));
+    view.dispatch({ selection: EditorSelection.cursor(8) });
+    // The press redrew the link (the cursor stands in it now): release on what is there now.
+    parent.querySelector(".cm-note-link")?.dispatchEvent(new MouseEvent("mouseup", init));
+    view.dispatch({ selection: EditorSelection.cursor(15) });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(view.state.selection.main.head).toBe(15);
+    expect(follow).toHaveBeenCalledTimes(1);
+    // A click whose editor goes before the double-click pause ends follows nothing.
+    parent.querySelector(".cm-note-link")?.dispatchEvent(new MouseEvent("mousedown", init));
+    // The press redrew the link (the cursor stands in it now): release on what is there now.
+    parent.querySelector(".cm-note-link")?.dispatchEvent(new MouseEvent("mouseup", init));
+    editor.destroy();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(follow).toHaveBeenCalledTimes(1);
+    parent.remove();
+    vi.useRealTimers();
   });
 });

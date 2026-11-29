@@ -3,10 +3,17 @@
 // but quiet, so the content stays plain Markdown. Task boxes (`- [ ]`) show as checkboxes you can
 // click. Tab indents list items only; elsewhere it leaves the editor like any input field.
 //
+// Links to other notes (`[[Title]]`, ADR 0016) show as links, a missing target quieter and dotted.
+// One click on a link's title follows it, unless the cursor stands in that link (then it is being
+// edited) or the press selects (`plainClickOpens` in links.ts); Ctrl+click (Cmd+click) and Alt+Enter
+// at the cursor follow it as well. Typing `[[` offers titles where the window knows them (the notes
+// area; a sticky note learns nothing about other notes).
+//
 // The note's shortcuts (Ctrl+B and friends) are not bound here: they live in shortcuts.ts and the
 // windows call the formatting functions below. The same editor serves the sticky notes and the
 // notes area; `load` puts another note in, `setReadOnly` locks it while the notes are read only.
 
+import { autocompletion, type CompletionContext } from "@codemirror/autocomplete";
 import {
   defaultKeymap,
   history,
@@ -23,6 +30,7 @@ import {
   Compartment,
   EditorSelection,
   EditorState,
+  StateEffect,
   type Extension,
   type Range,
   type Text,
@@ -42,7 +50,17 @@ import {
 import { tags } from "@lezer/highlight";
 
 import { countChars, countLines, type CursorStats } from "./cursorStats";
+import {
+  LINK_DOUBLE_CLICK_MS,
+  linkAt,
+  lineLinks,
+  plainClickOpens,
+  restoreAfterFollow,
+  typedLink,
+  type LinkSpan,
+} from "./links";
 import { editorText, taskMarkOffset, toggleLinePrefix, toggleWrap } from "./noteText";
+import { isFollowClick, matchFollowLinkShortcut, type Platform } from "./shortcuts";
 
 /**
  * The style nonce Tauri put into index.html for this load, `null` without one (the dev server
@@ -72,7 +90,24 @@ export interface NoteEditor {
   edit: (command: EditCommand) => void;
   /** Shows or hides the line numbers in place: text, cursor, selection and history stay. */
   setLineNumbers: (on: boolean) => void;
+  /** Draws the links again, after the notes they can name changed (ADR 0016). */
+  refreshLinks: () => void;
+  /** Puts the cursor on line `index` (0-based; after a task's box) and scrolls it into view. */
+  revealLine: (index: number) => void;
   destroy: () => void;
+}
+
+/** What the editor needs for links to other notes (ADR 0016). */
+export interface EditorLinks {
+  /** Whether a note of that title exists; `null` where the window cannot know (a sticky note). */
+  exists: (title: string) => boolean | null;
+  /** A click, Ctrl+click or Alt+Enter on a link. */
+  follow: (title: string) => void;
+  /** Titles to offer after `[[`; without it nothing is offered. */
+  suggest?: (typed: string) => string[];
+  /** A link's tooltip. */
+  hint: (title: string, exists: boolean | null) => string;
+  platform: Platform;
 }
 
 export type EditCommand = "undo" | "redo" | "selectAll";
@@ -100,6 +135,8 @@ export interface EditorOptions {
    * changes; a long text is recounted only after typing pauses (`RECOUNT_DELAY_MS`).
    */
   onCursor?: (stats: CursorStats) => void;
+  /** Links to other notes; without it `[[...]]` is plain text. */
+  links?: EditorLinks;
 }
 
 /** Texts up to this many UTF-16 units are recounted at once; longer ones after a pause. */
@@ -284,6 +321,246 @@ function taskPlugin(label: string) {
   );
 }
 
+/** The links changed their targets (another note was made, renamed or deleted). */
+const linksChanged = StateEffect.define();
+
+/** Syntax nodes that hold code, where nothing is a link. */
+const CODE_NODES = new Set(["InlineCode", "FencedCode", "CodeBlock", "CodeText"]);
+
+type TreeNode = ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]>;
+
+function inCode(state: EditorState, pos: number): boolean {
+  for (
+    let node: TreeNode | null = syntaxTree(state).resolveInner(pos, 1);
+    node !== null;
+    node = node.parent
+  ) {
+    if (CODE_NODES.has(node.name)) return true;
+  }
+  return false;
+}
+
+/** Whether `head` stands in the link of `line` (from the line's start `at`), brackets included. */
+function headIn(link: LinkSpan, at: number, head: number): boolean {
+  return head >= at + link.from - 2 && head <= at + link.to + 2;
+}
+
+function linkDecorations(view: EditorView, links: EditorLinks): DecorationSet {
+  const ranges: Range<Decoration>[] = [];
+  const quiet = Decoration.mark({ class: "cm-note-link-mark" });
+  const head = view.state.selection.main.head;
+  for (const { from, to } of view.visibleRanges) {
+    let pos = from;
+    while (pos <= to) {
+      const line = view.state.doc.lineAt(pos);
+      for (const link of lineLinks(line.text)) {
+        const start = line.from + link.from;
+        const end = line.from + link.to;
+        if (inCode(view.state, start)) continue;
+        const exists = links.exists(link.target);
+        ranges.push(quiet.range(start - 2, start));
+        // The link the cursor stands in is being edited: a click there places the cursor.
+        const classes = [
+          "cm-note-link",
+          ...(exists === false ? ["cm-note-link-missing"] : []),
+          ...(headIn(link, line.from, head) ? ["cm-note-link-editing"] : []),
+        ];
+        ranges.push(
+          Decoration.mark({
+            class: classes.join(" "),
+            attributes: { title: links.hint(link.target, exists) },
+          }).range(start, end),
+        );
+        ranges.push(quiet.range(end, end + 2));
+      }
+      pos = line.to + 1;
+    }
+  }
+  return Decoration.set(ranges, true);
+}
+
+/** The link at `pos` outside code, `null` without one. */
+function linkAtPos(state: EditorState, pos: number): string | null {
+  const line = state.doc.lineAt(pos);
+  const link = linkAt(line.text, pos - line.from);
+  if (link === null || inCode(state, line.from + link.from)) return null;
+  return link.target;
+}
+
+/** A press on a link's line, waiting for its release to tell a click from a selection. */
+interface LinkPress {
+  x: number;
+  y: number;
+  target: string;
+  button: number;
+  shift: boolean;
+  alt: boolean;
+  ctrl: boolean;
+  meta: boolean;
+  clicks: number;
+  onTitle: boolean;
+  cursorInLink: boolean;
+  /** The selection before the press, put back once the click follows the link. */
+  before: EditorSelection;
+}
+
+function linkPlugin(links: EditorLinks) {
+  return ViewPlugin.fromClass(
+    class {
+      decorations: DecorationSet;
+      press: LinkPress | null = null;
+      timer: ReturnType<typeof setTimeout> | null = null;
+      constructor(view: EditorView) {
+        this.decorations = linkDecorations(view, links);
+      }
+      /** A follow waiting out a double click is dropped (another press, the editor gone). */
+      cancel() {
+        if (this.timer !== null) clearTimeout(this.timer);
+        this.timer = null;
+      }
+      destroy() {
+        this.cancel();
+      }
+      update(update: ViewUpdate) {
+        if (
+          update.docChanged ||
+          update.selectionSet ||
+          update.viewportChanged ||
+          syntaxTree(update.startState) !== syntaxTree(update.state) ||
+          update.transactions.some((tr) => tr.effects.some((effect) => effect.is(linksChanged)))
+        ) {
+          this.decorations = linkDecorations(update.view, links);
+        }
+      }
+    },
+    {
+      decorations: (plugin) => plugin.decorations,
+      eventHandlers: {
+        mousedown(event, view) {
+          this.cancel();
+          this.press = null;
+          const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+          const target = pos === null ? null : linkAtPos(view.state, pos);
+          if (target === null || pos === null) return false;
+          if (isFollowClick(event, links.platform)) {
+            event.preventDefault();
+            links.follow(target);
+            return true;
+          }
+          // Read before the editor moves the cursor: was the person editing this link?
+          const line = view.state.doc.lineAt(pos);
+          const link = linkAt(line.text, pos - line.from);
+          const head = view.state.selection.main.head;
+          this.press = {
+            x: event.clientX,
+            y: event.clientY,
+            target,
+            button: event.button,
+            shift: event.shiftKey,
+            alt: event.altKey,
+            ctrl: event.ctrlKey,
+            meta: event.metaKey,
+            clicks: event.detail,
+            onTitle:
+              event.target instanceof Element && event.target.closest(".cm-note-link") !== null,
+            cursorInLink: link !== null && headIn(link, line.from, head),
+            before: view.state.selection,
+          };
+          return false;
+        },
+        keydown: (event, view) => {
+          if (!matchFollowLinkShortcut(event)) return false;
+          const target = linkAtPos(view.state, view.state.selection.main.head);
+          if (target === null) return false;
+          event.preventDefault();
+          links.follow(target);
+          return true;
+        },
+      },
+      // An observer, not a handler: the editor's own mouse selection marks the release as handled,
+      // and a handler would then never see it.
+      eventObservers: {
+        mouseup(event, view) {
+          const press = this.press;
+          this.press = null;
+          if (press === null) return;
+          const opens = plainClickOpens({
+            ...press,
+            moved: Math.hypot(event.clientX - press.x, event.clientY - press.y),
+            selectionEmpty: view.state.selection.main.empty,
+          });
+          if (!opens) return;
+          // The cursor the press put into the link goes back before the follow: left there, the
+          // next click on the same link would count as editing it (a sticky note, a missing link).
+          const placed = view.state.selection;
+          this.timer = setTimeout(() => {
+            this.timer = null;
+            const back = restoreAfterFollow(press.before, placed, view.state.selection, (a, b) =>
+              a.eq(b),
+            );
+            if (back !== null) view.dispatch({ selection: back });
+            links.follow(press.target);
+          }, LINK_DOUBLE_CLICK_MS);
+        },
+      },
+    },
+  );
+}
+
+// The suggestions in the note's tones, as the rest of the editor.
+const completionTheme = EditorView.theme({
+  ".cm-tooltip.cm-tooltip-autocomplete": {
+    backgroundColor: "var(--note-bg)",
+    color: "var(--note-text)",
+    border: "1px solid color-mix(in srgb, var(--note-muted) 30%, transparent)",
+    borderRadius: "6px",
+    boxShadow: "0 6px 18px rgb(0 0 0 / 0.18)",
+    padding: "4px 0",
+  },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul": {
+    fontFamily: "inherit",
+    maxHeight: "16em",
+  },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li": {
+    padding: "3px 12px",
+  },
+  ".cm-tooltip-autocomplete ul li[aria-selected]": {
+    backgroundColor: "var(--note-selection)",
+    color: "var(--note-text)",
+  },
+});
+
+/** Offers titles after `[[` and closes the link with `]]` once one is chosen. */
+function linkCompletion(suggest: (typed: string) => string[]): Extension {
+  const source = (context: CompletionContext) => {
+    const line = context.state.doc.lineAt(context.pos);
+    const typed = typedLink(context.state.sliceDoc(line.from, context.pos));
+    if (typed === null || inCode(context.state, context.pos)) return null;
+    const titles = suggest(typed);
+    if (titles.length === 0) return null;
+    return {
+      from: context.pos - typed.length,
+      to: context.pos,
+      filter: false,
+      options: titles.map((title) => ({
+        label: title,
+        apply: (view: EditorView, _completion: unknown, from: number, to: number) => {
+          const close = view.state.sliceDoc(to, to + 2) === "]]" ? "" : "]]";
+          view.dispatch({
+            changes: { from, to, insert: `${title}${close}` },
+            selection: EditorSelection.cursor(from + title.length + 2),
+            userEvent: "input.complete",
+          });
+        },
+      })),
+    };
+  };
+  return [
+    autocompletion({ override: [source], icons: false, activateOnTyping: true }),
+    completionTheme,
+  ];
+}
+
 function isListLine(line: string): boolean {
   return /^\s*(?:[-*+]|\d+[.)])(?:\s|$)/.test(line);
 }
@@ -410,6 +687,8 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
         markdown({ base: markdownLanguage }),
         syntaxHighlighting(highlight),
         taskPlugin(options.taskLabel),
+        options.links === undefined ? [] : linkPlugin(options.links),
+        options.links?.suggest === undefined ? [] : linkCompletion(options.links.suggest),
         EditorView.lineWrapping,
         placeholder(options.placeholder),
         numbers.of(lineNumberColumn(numbered)),
@@ -457,6 +736,21 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
       if (on === numbered) return;
       numbered = on;
       view.dispatch({ effects: numbers.reconfigure(lineNumberColumn(on)) });
+    },
+    refreshLinks: () => {
+      view.dispatch({ effects: linksChanged.of(null) });
+    },
+    revealLine: (index) => {
+      const number = Math.min(Math.max(index + 1, 1), view.state.doc.lines);
+      const line = view.state.doc.line(number);
+      const offset = taskMarkOffset(line.text);
+      // After a task's "] ", where its text starts; else the start of the line.
+      const at = offset === null ? line.from : Math.min(line.to, line.from + offset + 3);
+      view.dispatch({
+        selection: EditorSelection.cursor(at),
+        effects: EditorView.scrollIntoView(at, { y: "center" }),
+      });
+      view.focus();
     },
     destroy: () => {
       cursor.stop();

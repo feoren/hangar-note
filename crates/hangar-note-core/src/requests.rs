@@ -4,9 +4,10 @@
 //!
 //! Pure: [`plan`] turns a command into requests, so the start logic is testable without windows.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -32,6 +33,13 @@ pub enum HubRequest {
     Quick,
     /// Open the note of today (ADR 0015), or start it.
     Today,
+    /// A link followed in a sticky note (ADR 0016): the notes area resolves `title` from the
+    /// sticky note's scope (`folder`, `None` is General) and opens the note it names, or offers to
+    /// create it. The title is checked like a note's before it is held here.
+    Link {
+        folder: Option<PathBuf>,
+        title: String,
+    },
     /// A captured text that could not become a note in the backend (a capture that started the
     /// app while the notes stayed read only): the notes area holds it in a draft to copy. A
     /// capture over the local channel is on disk first and arrives as [`HubRequest::OpenNote`].
@@ -53,6 +61,7 @@ impl std::fmt::Display for HubRequest {
             Self::OpenNote { .. } => "open note",
             Self::Quick => "quick note",
             Self::Today => "note of today",
+            Self::Link { .. } => "link",
             Self::Capture { .. } => "capture",
             Self::SharedUnavailable => "shared unavailable",
         };
@@ -120,6 +129,30 @@ pub fn plan(command: CliCommand, text: Option<String>) -> (Option<PathBuf>, Vec<
             };
             (folder, requests)
         }
+    }
+}
+
+/// The shortest pause between two links a window may follow (ADR 0016, security review N1).
+pub const LINK_PAUSE: Duration = Duration::from_millis(250);
+
+/// When each window last followed a link: a sticky note that calls `follow_link` in a loop opens
+/// the notes area at most every [`LINK_PAUSE`]. Entries older than the pause go on every call, so
+/// the map holds only windows that followed a link a moment ago.
+#[derive(Debug, Default)]
+pub struct LinkGate {
+    last: Mutex<HashMap<String, Instant>>,
+}
+
+impl LinkGate {
+    /// Whether the window `label` may follow a link at `now`; a yes counts as its last one.
+    pub fn admit(&self, label: &str, now: Instant) -> bool {
+        let mut last = lock(&self.last);
+        last.retain(|_, at| now.saturating_duration_since(*at) < LINK_PAUSE);
+        if last.contains_key(label) {
+            return false;
+        }
+        last.insert(label.to_owned(), now);
+        true
     }
 }
 
@@ -266,6 +299,37 @@ mod tests {
         assert_eq!(
             serde_json::to_value(HubRequest::Today).unwrap(),
             serde_json::json!({ "kind": "today" })
+        );
+    }
+
+    /// ADR 0016, security review N1: a window follows a link at most every `LINK_PAUSE`, each
+    /// window on its own; a call too soon is refused and does not move the pause.
+    #[test]
+    fn links_are_followed_at_most_every_pause_per_window() {
+        let gate = LinkGate::default();
+        let start = Instant::now();
+        assert!(gate.admit("note-a", start));
+        assert!(!gate.admit("note-a", start + LINK_PAUSE / 2));
+        assert!(gate.admit("note-b", start + LINK_PAUSE / 2));
+        assert!(gate.admit("note-a", start + LINK_PAUSE));
+        assert!(!gate.admit("note-a", start + LINK_PAUSE + LINK_PAUSE / 2));
+        // Old entries go: the map holds only recent windows.
+        assert!(gate.admit("note-c", start + LINK_PAUSE * 10));
+        assert_eq!(lock(&gate.last).len(), 1);
+    }
+
+    /// ADR 0016: a link from a sticky note reaches the notes area with its scope and title; the
+    /// log names the kind only.
+    #[test]
+    fn a_link_names_its_scope_and_title() {
+        let link = HubRequest::Link {
+            folder: Some(abs()),
+            title: "marker-title-3f1".into(),
+        };
+        assert_eq!(link.to_string(), "link");
+        assert_eq!(
+            serde_json::to_value(&link).unwrap(),
+            serde_json::json!({ "kind": "link", "folder": abs(), "title": "marker-title-3f1" })
         );
     }
 

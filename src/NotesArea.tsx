@@ -1,7 +1,7 @@
 // The notes area (ADR 0002, phase 1) in the look the settings name (ADR 0004). Its logic lives
 // once in useNotesArea.tsx; this file lays out the one sidebar (Sidebar.tsx: the app menu, the
 // levels "Private", "Project", "Team", the places and the colors) beside the view (notes, team,
-// trash, settings) in the layout of the look: hangar (HangarLayout, or HangarNarrowLayout where
+// trash, settings, open tasks) in the layout of the look: hangar (HangarLayout, or HangarNarrowLayout where
 // its two columns do not fit) or paper (PaperLayout). Each layout
 // shows the look switch (LookSwitch.tsx) at the top right of the notes. Beside the
 // sidebar there is no bar: the notes and the note, nothing else; notices float at the bottom. The
@@ -35,6 +35,7 @@ import { NotesSettings } from "./NotesSettings";
 import { PaperLayout } from "./PaperLayout";
 import { matchSidebarShortcut, sidebarShortcutLabel } from "./shortcuts";
 import { EdgeToggle, Sidebar } from "./Sidebar";
+import { TasksPage } from "./TasksPage";
 import { Trash } from "./Trash";
 import { PLATFORM, useNotesArea, type NotesModel } from "./useNotesArea";
 
@@ -319,8 +320,8 @@ export function NotesArea({ app }: { app: AppSettings }) {
 }
 
 /**
- * The notes in the look's layout, the team level, or the trash or the settings in their place.
- * Those two keep their "Back" in a narrow window, where the sidebar is folded away.
+ * The notes in the look's layout, the team level, or the trash, the settings or the open tasks in
+ * their place. Those keep their "Back" in a narrow window, where the sidebar is folded away.
  */
 function View({
   m,
@@ -336,12 +337,25 @@ function View({
   /** The list's edge in hangar's two columns; the other layouts have no such edge. */
   listResize: ReactNode;
 }) {
-  if (m.view === "settings" || m.view === "trash") {
+  if (m.view === "settings" || m.view === "trash" || m.view === "tasks") {
     return (
       <div className={layout === "paper" ? "notes-area single on-table" : "notes-area single"}>
         <div className="single-main">
           {m.view === "settings" ? (
             <NotesSettings app={app} onBack={m.backToNotes} />
+          ) : m.view === "tasks" ? (
+            <TasksPage
+              folders={m.listFolders}
+              scopeLabel={m.shownScopeLabel}
+              mixed={m.mixed}
+              theme={m.theme}
+              writable={m.writable}
+              refresh={m.outsideChanges}
+              projectLabel={m.projectLabel}
+              onOpen={m.openNoteAt}
+              onTick={m.tickTask}
+              onBack={m.backToNotes}
+            />
           ) : (
             <Trash
               folders={m.listFolders}

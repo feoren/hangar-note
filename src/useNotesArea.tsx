@@ -6,12 +6,17 @@
 //
 // One editor per note: a note on the desktop is edited in its sticky note; here it shows
 // "On the desktop" with "Bring to front" and "Edit here".
+//
+// Links between notes and the open tasks (ADR 0016): the notes area holds every note's title
+// (`noteTitles`) to mark, complete and follow `[[Title]]`; a link without its note offers
+// "Create note". The page of open tasks ticks through the backend against the version it read.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
   copyNote,
   createCategory,
+  createLinkedNote,
   createNote,
   createTodayNote,
   deleteCategory,
@@ -33,6 +38,7 @@ import {
   onHubRequests,
   onNotesChanged,
   moveCategory,
+  noteTitles,
   readNote,
   renameNote,
   restoreCategory,
@@ -47,6 +53,7 @@ import {
   setNoteColor,
   setNotePinned,
   setSettings,
+  setTaskDone,
   takeHubRequests,
   toDesktop,
   updateCategory,
@@ -56,6 +63,7 @@ import {
   type Category,
   type FolderInfo,
   type HubRequest,
+  type LinkTarget,
   type NoteFolder,
   type OpenedNote,
   type Status,
@@ -87,6 +95,7 @@ import { captureStamp } from "./format";
 import { UNTITLED_TITLES, useT, type MessageKey } from "./i18n";
 import { CheckIcon, DesktopIcon, GearIcon, PinIcon, TemplateIcon } from "./icons";
 import { createLeaveAnyway } from "./leaveAnyway";
+import { linkable, linkSuggestions, normalizeTitle, resolveLink } from "./links";
 import {
   byLastChange,
   cleanTitle,
@@ -128,6 +137,7 @@ import {
   type ChecklistProgress,
 } from "./noteText";
 import type { Look } from "./looks";
+import type { TaskGroup } from "./openTasks";
 import { lookToHold, opensOnlyByChoice } from "./paperSheet";
 import { PopupMenu, type MenuItem } from "./PopupMenu";
 import { rememberSession, resetSession, session } from "./hubSession";
@@ -142,6 +152,7 @@ import {
   type TemplateChoice,
 } from "./templates";
 import { noticeKey, updateNotice, useUpdate } from "./update";
+import type { TickResult } from "./TasksPage";
 import {
   currentPlatform,
   hubShortcutLabel,
@@ -223,7 +234,7 @@ export interface Row extends NoteRef {
   preview: string | null;
 }
 
-export type View = "browse" | "trash" | "settings";
+export type View = "browse" | "trash" | "settings" | "tasks";
 
 /**
  * The open menu: the project tab's project switch ("project"), the open note's "…" with or
@@ -243,8 +254,8 @@ export type MenuState =
 
 export type MenuKind = MenuState["kind"];
 
-/** Where the focus goes back to after the trash or the settings (`data-focus-id`). */
-export type ReturnFocus = "trash" | "settings";
+/** Where the focus goes back to after the trash, the settings or the open tasks (`data-focus-id`). */
+export type ReturnFocus = "trash" | "settings" | "tasks";
 
 /** An entry of the sidebar: "All notes" or one project (which the "Project" level then shows). */
 export interface ScopeEntry {
@@ -278,7 +289,7 @@ export interface LevelTab {
 export type TeamState = { kind: "needsHangar" };
 
 /** The sidebar entry shown as the current place besides the areas. */
-export type Place = "trash" | "settings" | null;
+export type Place = "trash" | "settings" | "tasks" | null;
 
 function current(note: OpenedNote): Current {
   return {
@@ -315,6 +326,13 @@ export function useNotesArea(app: AppSettings) {
   const [categories, setCategories] = useState<Category[]>([]);
   /** The person's own templates (ADR 0015), read on start, on focus and after a change. */
   const [templates, setTemplates] = useState<Template[]>([]);
+  /**
+   * Every note's title for links (ADR 0016), `null` until the first answer: before it no link is
+   * marked as missing.
+   */
+  const [targets, setTargets] = useState<LinkTarget[] | null>(null);
+  /** Counts changes from outside, so the page of open tasks loads again. */
+  const [outsideChanges, setOutsideChanges] = useState(0);
   const [chosenCategories, setChosenCategories] = useState<ReadonlySet<string>>(session.categories);
   /** The category whose name is edited in place, `"new"` for the field of a new one. */
   const [editingCategory, setEditingCategory] = useState<string | null>(null);
@@ -416,6 +434,18 @@ export function useNotesArea(app: AppSettings) {
   });
   /** The notice for a note changed outside; filled once the actions below exist. */
   const changedNotice = useRef<() => Notice>(() => ({ message: "" }));
+  /** The titles for links as the editor's callbacks read them (ADR 0016). */
+  const targetsRef = useRef<LinkTarget[] | null>(null);
+  /** Follows a link; filled once the actions below exist, read by the editor. */
+  const followLinkRef = useRef<(title: string) => void>(() => undefined);
+  /** Follows a link from a given folder (a sticky note's request); filled below. */
+  const followLinkFromRef = useRef<
+    (title: string, from: NoteFolder, byPerson: boolean) => Promise<void>
+  >(() => Promise.resolve());
+  /** The translation the editor's link tooltips use, current after a change of language. */
+  const tRef = useRef(t);
+  /** A line to show once the note opened from the open tasks is in the editor. */
+  const pendingLine = useRef<{ key: string; line: number } | null>(null);
 
   const writable = status?.access.state === "writable";
   const writableRef = useRef(writable);
@@ -604,6 +634,38 @@ export function useNotesArea(app: AppSettings) {
       .then(setFolders)
       .catch(() => null);
   }, []);
+
+  /** Every note's title, for links; an older backend has none and links stay unmarked. */
+  const reloadTargets = useCallback(() => {
+    void noteTitles()
+      .then((list) => {
+        const next = Array.isArray(list) ? list : [];
+        targetsRef.current = next;
+        setTargets(next);
+      })
+      .catch(() => null);
+  }, []);
+
+  useEffect(() => {
+    tRef.current = t;
+    editor.current?.refreshLinks();
+  }, [t, targets]);
+
+  const foldersSeen = useRef(folders);
+  useEffect(() => {
+    foldersSeen.current = folders;
+  });
+  /** The backend's key of a folder as the folders list names it, `null` before it is known. */
+  const keyOfFolder = useCallback((folder: NoteFolder): string | null => {
+    if (folder.path === null) return "general";
+    return foldersSeen.current.find((info) => info.path === folder.path)?.folderKey ?? null;
+  }, []);
+  /** The scope a link in the open note is seen from. */
+  const linkScope = useCallback((): string | null => {
+    const open = noteRef.current;
+    if (open === null) return null;
+    return open.folderKey ?? keyOfFolder(open.folder);
+  }, [keyOfFolder]);
 
   const computeStats = useCallback((content: string, open: Current | null) => {
     setStats({
@@ -809,6 +871,33 @@ export function useNotesArea(app: AppSettings) {
    * try within 10 s leaves it without the unsaved text (leaveAnyway.ts). Requests from the
    * command line or Hangar use `leave` and never drop text.
    */
+  /** The open note cannot be saved: it stays, with a warning and "Copy as Markdown". */
+  const warnUnsaved = useCallback(() => {
+    const warning: Notice = {
+      message: t("notes.leaveUnsaved"),
+      action: {
+        label: t("notes.copyMarkdown"),
+        run: () => {
+          // The result shows inside the warning itself; an info would wait behind it.
+          void copyText(textRef.current).then((copied) => {
+            setNotices((slots) =>
+              slots.unsaved === null
+                ? slots
+                : {
+                    ...slots,
+                    unsaved: {
+                      ...slots.unsaved,
+                      detail: t(copied ? "notes.copied" : "notes.copyFailed"),
+                    },
+                  },
+            );
+          });
+        },
+      },
+    };
+    setNotices((slots) => putNotice(slots, "unsaved", warning));
+  }, [t]);
+
   const leaveByPerson = useCallback(async (): Promise<boolean> => {
     if (await leave()) {
       leaveAnyway.current.reset();
@@ -816,29 +905,7 @@ export function useNotesArea(app: AppSettings) {
       return true;
     }
     if (!leaveAnyway.current.refused()) {
-      const warning: Notice = {
-        message: t("notes.leaveUnsaved"),
-        action: {
-          label: t("notes.copyMarkdown"),
-          run: () => {
-            // The result shows inside the warning itself; an info would wait behind it.
-            void copyText(textRef.current).then((copied) => {
-              setNotices((slots) =>
-                slots.unsaved === null
-                  ? slots
-                  : {
-                      ...slots,
-                      unsaved: {
-                        ...slots.unsaved,
-                        detail: t(copied ? "notes.copied" : "notes.copyFailed"),
-                      },
-                    },
-              );
-            });
-          },
-        },
-      };
-      setNotices((slots) => putNotice(slots, "unsaved", warning));
+      warnUnsaved();
       return false;
     }
     if (saveTimer.current !== null) {
@@ -853,7 +920,7 @@ export function useNotesArea(app: AppSettings) {
     setDirty(false);
     setNotices((slots) => clearNotice(clearNotice(slots, "unsaved"), "error"));
     return true;
-  }, [leave, t]);
+  }, [leave, warnUnsaved]);
 
   // ---- The editor ------------------------------------------------------------------------------
 
@@ -909,9 +976,24 @@ export function useNotesArea(app: AppSettings) {
         editorFocused.current = has;
         if (!has) void flush();
       },
+      links: {
+        exists: (title) => {
+          const known = targetsRef.current;
+          if (known === null) return null;
+          const wanted = normalizeTitle(title);
+          return known.some((target) => normalizeTitle(target.title) === wanted);
+        },
+        follow: (title) => {
+          followLinkRef.current(title);
+        },
+        suggest: (typed) => linkSuggestions(targetsRef.current ?? [], typed, linkScope()),
+        hint: (title, exists) =>
+          tRef.current(exists === false ? "links.missing" : "links.open", { title }),
+        platform: PLATFORM,
+      },
     });
     return editor.current;
-  }, [flush, t, cursor]);
+  }, [flush, t, cursor, linkScope]);
 
   useEffect(
     () => () => {
@@ -962,13 +1044,26 @@ export function useNotesArea(app: AppSettings) {
     if (view !== "browse") return;
     const open = noteRef.current;
     if (open === null || open.onDesktop) return;
-    if (editor.current && editorOn.current === editorHost.current) return;
+    /** A task's line from the open tasks, once its note is in the editor (ADR 0016). */
+    const revealPending = () => {
+      const wanted = pendingLine.current;
+      if (wanted === null || !editor.current) return;
+      pendingLine.current = null;
+      if (open.id !== null && wanted.key === noteKey({ folder: open.folder, id: open.id })) {
+        editor.current.revealLine(wanted.line);
+      }
+    };
+    if (editor.current && editorOn.current === editorHost.current) {
+      revealPending();
+      return;
+    }
     const focused = editorFocused.current || focusWanted.current;
     focusWanted.current = false;
     const fresh = ensureEditor();
     fresh?.load(textRef.current);
     fresh?.setReadOnly(!writableRef.current);
     if (focused) fresh?.focus();
+    revealPending();
   });
 
   // ---- Loading ---------------------------------------------------------------------------------
@@ -997,6 +1092,8 @@ export function useNotesArea(app: AppSettings) {
       );
       setList(next);
       setListFailed(false);
+      // The titles for links follow every list (ADR 0016): made, renamed, deleted notes.
+      reloadTargets();
       // The open note's sticky note was closed elsewhere: edit it here again, fresh from disk.
       const open = noteRef.current;
       if (open?.id != null) {
@@ -1022,7 +1119,7 @@ export function useNotesArea(app: AppSettings) {
     }
     // `listKey` names the folders; the array itself is rebuilt on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listKey, fail, remember, show]);
+  }, [listKey, fail, remember, show, reloadTargets]);
 
   useEffect(() => {
     reloadRef.current = reloadList;
@@ -1084,6 +1181,7 @@ export function useNotesArea(app: AppSettings) {
     const unlisten = onNotesChanged(() => {
       reloadFolders();
       reloadCategories();
+      setOutsideChanges((n) => n + 1);
       void reloadRef.current();
       void refreshRef.current();
     }).catch(() => null);
@@ -1383,6 +1481,11 @@ export function useNotesArea(app: AppSettings) {
             if (opensOnlyByChoice(lookRef.current)) await closeForList(false);
             await openTodayRef.current(false);
             break;
+          case "link":
+            // A link followed in a sticky note: resolved from that note's scope (ADR 0016).
+            setQuery("");
+            await followLinkFromRef.current(request.title, { path: request.folder }, false);
+            break;
           case "capture": {
             // A text the backend could not store (read only): never created here, only held in
             // a draft with "Copy as Markdown", so it is not lost. The heading names the source,
@@ -1504,7 +1607,18 @@ export function useNotesArea(app: AppSettings) {
     let live = true;
     import("./markdownPreview")
       .then(({ renderMarkdown }) => {
-        if (live) setPreviewHtml(renderMarkdown(textRef.current, !writable));
+        if (!live) return;
+        const known = targetsRef.current;
+        setPreviewHtml(
+          renderMarkdown(textRef.current, !writable, {
+            exists: (title) =>
+              known === null
+                ? null
+                : known.some((target) => normalizeTitle(target.title) === normalizeTitle(title)),
+            hint: (title, exists) =>
+              t(exists === false ? "links.missing" : "links.open", { title }),
+          }),
+        );
       })
       .catch(() => {
         if (live) report({ message: t("notes.editorFailed") });
@@ -1512,7 +1626,7 @@ export function useNotesArea(app: AppSettings) {
     return () => {
       live = false;
     };
-  }, [preview, previewTick, note, writable, report, t]);
+  }, [preview, previewTick, note, writable, report, t, targets]);
 
   // ---- Actions on the open note ----------------------------------------------------------------
 
@@ -1526,12 +1640,24 @@ export function useNotesArea(app: AppSettings) {
       return;
     }
     try {
-      await renameNote(open.folder, open.id, title, true);
+      // Saved first: following the links may rewrite this note too, against its saved version.
+      // Unsaved, the note keeps its title; the failed save says why.
+      if (!(await flush())) return;
+      const relinked = await renameNote(open.folder, open.id, title, true);
       const renamed = { ...open, title, autoTitled: false };
       noteRef.current = renamed;
       setNote(renamed);
       computeStats(textRef.current, renamed);
       void reloadRef.current();
+      // Links were rewritten, maybe a link to itself (security review N2): the editor takes the
+      // note as it is now, text and version, while nothing typed waits, so the next save after F2
+      // is no needless conflict.
+      if (relinked !== null && relinked.relinked > 0) await refreshRef.current();
+      if (relinked !== null && relinked.skipped > 0) {
+        // A title with brackets cannot stand in a link: that, not a change, is why.
+        const key = linkable(title) ? "links.relinkSkipped" : "links.relinkUnlinkable";
+        inform({ message: t(key, { count: relinked.skipped }) });
+      }
     } catch (e) {
       fail(e);
     }
@@ -1700,8 +1826,30 @@ export function useNotesArea(app: AppSettings) {
     setPreviewTick((tick) => tick + 1);
   };
 
+  /** The link of the preview an event landed on (ADR 0016), `null` for anything else. */
+  const previewLink = (target: EventTarget): string | null => {
+    if (!(target instanceof Element)) return null;
+    const link = target.closest<HTMLElement>(".md-note-link");
+    return link?.dataset["noteLink"] ?? null;
+  };
+
+  /** Enter or Space on a link of the preview follows it, as a click does. */
+  const onPreviewKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const title = previewLink(event.target);
+    if (title === null) return;
+    event.preventDefault();
+    followLinkRef.current(title);
+  };
+
   /** A click on a checkbox in the preview ticks the task in the text, through the editor. */
   const onPreviewClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const title = previewLink(event.target);
+    if (title !== null) {
+      event.preventDefault();
+      followLinkRef.current(title);
+      return;
+    }
     const target = event.target;
     if (!(target instanceof HTMLInputElement) || !target.classList.contains("md-task")) return;
     const line = Number(target.dataset["line"]);
@@ -1766,6 +1914,115 @@ export function useNotesArea(app: AppSettings) {
         await reloadRef.current();
       }
     });
+  };
+
+  // ---- Links and open tasks (ADR 0016) ------------------------------------------------------
+
+  /** The note a link's "Create note" made (or found), opened in its level. */
+  const createLinked = async (folder: NoteFolder, title: string) => {
+    try {
+      const made = await createLinkedNote(folder, title);
+      reloadFolders();
+      await openNote({ folder: { path: made.note.path }, id: made.note.id }, true);
+      void reloadRef.current();
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  /**
+   * Follows a link from a note in `from`: the note it names opens in its level (the list of all
+   * notes stays as it is), with the titles read anew so a note made a moment ago elsewhere counts.
+   * Without one, a calm notice offers "Create note" in the linking note's folder; read only it only
+   * says so. `byPerson`: a click here, which may leave unsaved text as `leaveByPerson` does.
+   */
+  const followLinkFrom = async (title: string, from: NoteFolder, byPerson: boolean) => {
+    let known = targetsRef.current ?? [];
+    try {
+      const fresh = await noteTitles();
+      if (Array.isArray(fresh)) {
+        known = fresh;
+        targetsRef.current = fresh;
+        setTargets(fresh);
+      }
+    } catch {
+      // The list held here still answers.
+    }
+    const found = resolveLink(known, keyOfFolder(from), title);
+    if (found !== null) {
+      if (shownScope.kind !== "all") {
+        if (found.path === null) {
+          setScope({ kind: "general" });
+        } else {
+          setChosen(found.path);
+          rememberProject(found.path);
+          setScope({ kind: "project" });
+        }
+      }
+      await openNote({ folder: { path: found.path }, id: found.id }, true, byPerson);
+      return;
+    }
+    if (!writableRef.current || !linkable(title)) {
+      inform({ message: t("links.notFound", { title }) });
+      return;
+    }
+    const notice: Notice = {
+      message: t("links.notFound", { title }),
+      action: {
+        label: t("links.create"),
+        run: () => {
+          setNotices((slots) => clearNotice(slots, "info", notice));
+          void createLinked(from, title);
+        },
+      },
+    };
+    inform(notice);
+  };
+  useEffect(() => {
+    followLinkFromRef.current = followLinkFrom;
+    followLinkRef.current = (title) => {
+      const open = noteRef.current;
+      const from = open?.folder ?? newFolder ?? GENERAL_FOLDER;
+      // A link is followed the way that never drops text (security review N1): a click on a link
+      // never counts as the second try of "leave anyway", so two clicks while saving fails keep
+      // the note open with its text; the warning with "Copy as Markdown" still says why.
+      void (async () => {
+        if (!(await leave())) {
+          warnUnsaved();
+          return;
+        }
+        await followLinkFrom(title, from, false);
+      })();
+    };
+  });
+
+  /** A task's text in the open tasks: its note opens with the cursor on that line. */
+  const openNoteAt = (ref: NoteRef, line: number) => {
+    pendingLine.current = { key: noteKey(ref), line };
+    void openNote(ref, true);
+  };
+
+  /**
+   * A tick in the open tasks: written by the backend only while the note is at the version the
+   * page read (ADR 0016). A note changed meanwhile says so calmly and the page loads again; the
+   * open note, saved before the page opened, shows the new text at once.
+   */
+  const tickTask = async (group: TaskGroup, line: number, done: boolean): Promise<TickResult> => {
+    const ref: NoteRef = { folder: { path: group.path }, id: group.id };
+    try {
+      const version = await setTaskDone(ref.folder, ref.id, line, done, group.version);
+      if (isOpen(ref)) void refreshRef.current();
+      return { kind: "done", version };
+    } catch (e) {
+      if (isChanged(e)) {
+        inform({ message: t("tasks.changed", { title: group.title }) });
+        return { kind: "changed" };
+      }
+      const message = errorMessage(e, "action");
+      if (message === null) fail(e);
+      else report(toNotice(message));
+      return { kind: "failed" };
+    }
   };
 
   // Shortcuts: Ctrl+Shift+N quick note, F2 rename, and the formatting keys inside the editor.
@@ -2880,7 +3137,7 @@ export function useNotesArea(app: AppSettings) {
     void reloadRef.current();
   };
 
-  /** Back from the trash or the settings: the focus goes where they were opened from. */
+  /** Back from the trash, the settings or the open tasks: the focus goes where they were opened from. */
   const backToNotes = () => {
     setView("browse");
     void reloadRef.current();
@@ -2952,7 +3209,7 @@ export function useNotesArea(app: AppSettings) {
     };
   }, []);
 
-  /** The trash or the settings, from the sidebar; the focus comes back to that entry. */
+  /** The trash, the settings or the open tasks, from the sidebar; the focus comes back to that entry. */
   const openPlace = (next: Exclude<View, "browse">) => {
     if (view !== next) leaveFor(next, next);
   };
@@ -3265,6 +3522,7 @@ export function useNotesArea(app: AppSettings) {
     preview,
     previewHtml,
     onPreviewClick,
+    onPreviewKeyDown,
     togglePreview,
     attachEditorHost,
     focusEditor,
@@ -3291,6 +3549,10 @@ export function useNotesArea(app: AppSettings) {
     todayLabel: todayTitle(new Date(now), language),
     setRowPinned,
     saveAsTemplate,
+    // Links and open tasks (ADR 0016)
+    outsideChanges,
+    openNoteAt,
+    tickTask,
     backToList,
     putOnDesktop,
     bringToFront,

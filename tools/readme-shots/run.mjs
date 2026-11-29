@@ -5,7 +5,8 @@
 //
 // Usage: pnpm readme:shots [--scene <name>]... [--look hangar|paper] [--width <px>]
 //                          [--lang <code>] [--out <dir>]
-//   --scene  only these scenes (default: every scene)
+//   --scene  only these scenes (default: every scene of the README; the check scenes, such as
+//            tasks and links, run only when named and only with --out)
 //   --look   every chosen scene in this look instead of its own
 //   --width  the window's width in px, 760 to 2560 (default 1296; the height stays). Below 760
 //            the sidebar opens over the notes and is folded at the start (src/looks.ts
@@ -116,7 +117,8 @@ const STICKY_BOOT = `(() => {
  * and moved onto `to` (each `{ selector, text }`), the pointer left there for the screenshot;
  * `ready`: what must show once the keys and the drag are done; `closeUp`: the element whose left
  * edge starts a close-up, the window from there to its right edge enlarged to the full image
- * (default: the whole window). The mock reads the scene's name too (mock.ts `SCENE`).
+ * (default: the whole window); `check`: a scene for looking at a change, not a README image, run
+ * only when named and only with `--out`. The mock reads the scene's name too (mock.ts `SCENE`).
  */
 const SCENES = [
   {
@@ -154,7 +156,7 @@ const SCENES = [
     look: "hangar",
     steps: [
       { ready: count(".note-row", 7) },
-      { run: click(".nav-item", "All notes"), ready: count(".note-row", 12) },
+      { run: click('.nav-item[data-nav="all"]'), ready: count(".note-row", 12) },
       { ready: count(".note-row-synced", 10) },
       ...openNote("Deploy steps"),
       { ready: shows(".cursor-synced", "On your server") },
@@ -234,6 +236,51 @@ const SCENES = [
         ready: `(${shows('.nav-item[aria-current="page"]', "atlas-web")} && ${shows(".note-row", "Bug triage")})`,
       },
       ...openNote("Deploy steps"),
+    ],
+  },
+  {
+    // Check only (ADR 0016): the open tasks of "All notes", grouped by note in their colors, one
+    // of them ticked and struck through.
+    name: "tasks",
+    file: "hangar-note-tasks",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click('.nav-item[data-nav="all"]'), ready: count(".note-row", 12) },
+      { run: click('[data-focus-id="tasks"]'), ready: count(".task-group", 4) },
+      { run: click(".task-box"), ready: shows(".task-item.is-done") },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Check only (ADR 0016): a link to a note that does not exist, dotted, then the titles offered
+    // after typing "[[" at the end of the note. The release checklist links to a note that does.
+    name: "links",
+    file: "hangar-note-links",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("API ideas"),
+      { ready: shows(".cm-note-link-missing", "Webhook design") },
+      {
+        run: `(() => {
+          const content = ${DOC}.querySelector(".note-body .cm-content");
+          content.focus();
+          ${DOC}.execCommand("insertText", false, "[[De");
+          return true;
+        })()`,
+        ready: shows(".cm-tooltip-autocomplete", "Deploy steps"),
+      },
+      // Still open a moment later: nothing the notes area does after a keystroke closes it.
+      {
+        run: "window.__waited = performance.now(); true",
+        ready: "performance.now() - window.__waited > 1000",
+      },
+      { ready: shows(".cm-tooltip-autocomplete", "Deploy steps"), timeout: 3000 },
     ],
   },
 ];
@@ -496,7 +543,14 @@ function options(argv) {
   if (unknown.length > 0) {
     throw new Error(`Unknown scene ${unknown.join(", ")}. Known: ${known.join(", ")}.`);
   }
-  const scenes = names.length === 0 ? SCENES : SCENES.filter((scene) => names.includes(scene.name));
+  const scenes =
+    names.length === 0
+      ? SCENES.filter((scene) => scene.check !== true)
+      : SCENES.filter((scene) => names.includes(scene.name));
+  // A check scene is no README image: it never writes into docs/images.
+  if (out === null && scenes.some((scene) => scene.check === true)) {
+    throw new Error(`The check scenes only together with --out. ${USAGE}`);
+  }
   return { scenes, look, width, lang, out };
 }
 

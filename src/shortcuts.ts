@@ -24,6 +24,12 @@
 // category of the sidebar (ADR 0011) has the same two; a note is filed in one from its row's menu,
 // so filing needs no key of its own.
 //
+// A link to another note (`[[Title]]`, ADR 0016) opens with one click on its title (the rule is
+// `plainClickOpens` in links.ts: not while the cursor stands in it, not on a selection), and also
+// with Ctrl+click (Cmd+click on macOS). Alt+Enter opens the link at the cursor from the keyboard;
+// CodeMirror binds Ctrl+Enter itself (a blank line below), and no layout types a character with
+// Alt+Enter.
+//
 // The app menu binds nothing itself: it names the notes area's keys, and beside them the editor's
 // own (Ctrl+Z, Ctrl+Y, Ctrl+A; CodeMirror binds them).
 //
@@ -130,6 +136,28 @@ export function matchHubShortcut(event: KeyInfo, platform: Platform): HubAction 
   const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
   if (event.key === "F2" && plain) return "rename";
   return pressed(event, QUICK_NOTE, platform) ? "quickNote" : null;
+}
+
+/** Ctrl+click (Cmd+click on macOS) opens a link to another note (ADR 0016). */
+export function isFollowClick(
+  event: Pick<MouseEvent, "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "button">,
+  platform: Platform,
+): boolean {
+  if (event.button !== 0 || event.altKey || event.shiftKey) return false;
+  return platform === "mac" ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+}
+
+/** Alt+Enter opens the link at the cursor (ADR 0016). */
+export function matchFollowLinkShortcut(event: KeyInfo): boolean {
+  return (
+    event.key === "Enter" && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+  );
+}
+
+/** "Klick" and "Alt+Eingabe" or "⌥↩", for the keys dialog. */
+export function followLinkLabels(platform: Platform, t: Translate): { click: string; key: string } {
+  const key = platform === "mac" ? "⌥↩" : `${t("key.alt")}+${t("key.enter")}`;
+  return { click: t("links.click"), key };
 }
 
 /** How many levels Ctrl+digit chooses ("Private", "Project", "Team"). */

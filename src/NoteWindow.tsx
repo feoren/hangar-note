@@ -19,6 +19,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   closeNote,
   deleteNote,
+  followLink,
   getStatus,
   getSticky,
   isChanged,
@@ -239,6 +240,20 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
           },
           onFocus: (has) => {
             if (!has) void saver.flush().then(retitle);
+          },
+          // Links to other notes (ADR 0016): this window knows no other note, so every link looks
+          // alike; following one saves first and leaves the rest to the notes area, which opens
+          // the note or offers to create it.
+          links: {
+            exists: () => null,
+            follow: (title) => {
+              void saver
+                .flush()
+                .then(() => followLink(title))
+                .catch(() => null);
+            },
+            hint: (title) => latest.current.t("links.open", { title }),
+            platform: PLATFORM,
           },
         });
         // An empty note is there to be written in.

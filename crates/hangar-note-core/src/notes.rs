@@ -174,6 +174,26 @@ pub struct NoteFile {
     pub file: String,
 }
 
+/// A listed note as [`NotesStore::note_titles`] and [`NotesStore::scan_texts`] see it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedNote {
+    /// The folder key, as in [`FolderInfo`].
+    pub scope: String,
+    /// The scope's working folder, `None` for the General area.
+    pub path: Option<PathBuf>,
+    pub id: String,
+    pub title: String,
+    pub updated_at: Option<u64>,
+}
+
+/// A scope with its listed notes, read only.
+struct ListedScope {
+    key: String,
+    dir: PathBuf,
+    path: Option<PathBuf>,
+    notes: Vec<NoteEntry>,
+}
+
 /// A hit of [`NotesStore::search`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2573,6 +2593,107 @@ impl NotesStore {
             }));
         }
         files
+    }
+
+    /// The scopes with their listed notes, read only as [`NotesStore::search`] reads: every
+    /// listed scope, or only those of `only`. A scope whose index names a working folder of
+    /// another key, or none outside General, is left out: a window could not address its notes.
+    /// The lock is held only while the indexes are read.
+    fn listed_scopes(&self, only: Option<&[String]>) -> Result<Vec<ListedScope>, NotesError> {
+        let _guard = lock(&self.guard);
+        let keys = match scope_keys(&self.root) {
+            Ok(keys) => keys,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(io_error(&self.root)(error)),
+        };
+        Ok(keys
+            .into_iter()
+            .filter(|key| only.is_none_or(|wanted| wanted.iter().any(|w| w == key)))
+            .filter_map(|key| {
+                let dir = self.root.join(&key);
+                if !is_plain_dir(&dir) {
+                    return None;
+                }
+                let (path, notes) = self.scope_notes(&key, &dir)?;
+                let path = if key == GENERAL_KEY {
+                    None
+                } else {
+                    let path = path?;
+                    if folder_key(&NoteFolder::at(path.clone())).ok()? != key {
+                        return None;
+                    }
+                    Some(path)
+                };
+                Some(ListedScope {
+                    key,
+                    dir,
+                    path,
+                    notes,
+                })
+            })
+            .collect())
+    }
+
+    /// Every listed note of every scope by title, for links (ADR 0016): indexes and file times
+    /// only, no content, at most `max` notes.
+    pub fn note_titles(&self, max: usize) -> Result<Vec<ListedNote>, NotesError> {
+        let mut titles = Vec::new();
+        for scope in self.listed_scopes(None)? {
+            for note in scope.notes {
+                if titles.len() >= max {
+                    return Ok(titles);
+                }
+                titles.push(ListedNote {
+                    updated_at: modified(&scope.dir.join(&note.file)),
+                    scope: scope.key.clone(),
+                    path: scope.path.clone(),
+                    id: note.id,
+                    title: note.title,
+                });
+            }
+        }
+        Ok(titles)
+    }
+
+    /// Reads the listed notes of `only` (or of every scope) one after the other, outside the lock,
+    /// as the search does, and hands each one's text and [`content_version`] to `visit` until it
+    /// answers `false`. At most as many files and bytes as a search reads; files above
+    /// [`MAX_NOTE_BYTES`] or not UTF-8 are skipped. Answers whether every note was read.
+    pub fn scan_texts(
+        &self,
+        only: Option<&[String]>,
+        mut visit: impl FnMut(&ListedNote, &str, String) -> bool,
+    ) -> Result<bool, NotesError> {
+        let mut files = 0usize;
+        let mut budget = MAX_SEARCH_BYTES;
+        for scope in self.listed_scopes(only)? {
+            for note in scope.notes {
+                if files >= MAX_SEARCH_FILES || budget == 0 {
+                    return Ok(false);
+                }
+                files += 1;
+                let file = scope.dir.join(&note.file);
+                let Ok(Some(bytes)) = read_capped(&file, MAX_NOTE_BYTES.min(budget)) else {
+                    continue;
+                };
+                budget -= bytes.len();
+                let version = content_version(&bytes);
+                let Ok(text) = String::from_utf8(bytes) else {
+                    continue;
+                };
+                let listed = ListedNote {
+                    updated_at: modified(&file),
+                    scope: scope.key.clone(),
+                    path: scope.path.clone(),
+                    id: note.id,
+                    title: note.title,
+                };
+                if !visit(&listed, &text, version) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(true)
     }
 
     /// Case-insensitive substring search in titles and contents of all scopes, read only (no

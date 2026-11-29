@@ -14,8 +14,11 @@
 //! - Pins and the note of the day come from `marks.json`, the person's templates from
 //!   `templates.json` (ADR 0015): Hangar Note's own files, changed by the same rules as the
 //!   categories.
+//! - Open tasks and links between notes (ADR 0016) live in the notes' own text: ticking a task
+//!   and rewriting a link after a rename go through [`NotesService::write`] with the version the
+//!   text was read with, so nothing is ever written over a change made meanwhile.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -23,12 +26,14 @@ use serde::{Serialize, Serializer};
 
 use crate::categories::{Category, CategoryError, CategoryStore, DeletedCategory};
 use crate::fsio::lock;
+use crate::links::{self, Candidate};
 use crate::marks::{valid_day, MarkError, MarkStore};
 use crate::meta::{MetaError, MetaStore, NoteColor, NoteLook};
 use crate::notes::{
     check_id, excerpt, folder_key, validate_title, FolderInfo, NoteFolder, NotesError, NotesStore,
-    SearchHit, GENERAL_KEY, MAX_NOTE_BYTES,
+    SearchHit, GENERAL_KEY, MAX_NOTE_BYTES, MAX_SCOPES,
 };
+use crate::tasks;
 use crate::templates::{
     name_from_title, DeletedTemplate, DeletedTemplateRef, TemplateError, TemplateStore,
     TemplateView, MAX_TEMPLATE_BYTES,
@@ -41,6 +46,13 @@ const MAX_DELETED_TEMPLATES: usize = 20;
 pub const PREVIEW_BYTES: usize = 16 * 1024;
 /// At most this many notes per `excerpts` answer.
 pub const MAX_EXCERPTS: usize = 200;
+
+/// At most this many open tasks in one answer of [`NotesService::open_tasks`] (ADR 0016).
+pub const MAX_OPEN_TASKS: usize = 1000;
+/// At most this many open tasks of one note in that answer.
+pub const MAX_TASKS_PER_NOTE: usize = 200;
+/// At most this many notes in [`NotesService::note_titles`]: four full scopes and more.
+pub const MAX_LINK_TARGETS: usize = 20_000;
 
 /// What the notes area receives when it tries to write a note that sits on the desktop.
 pub const ON_DESKTOP_CODE: &str = "on-desktop";
@@ -65,6 +77,9 @@ pub enum ServiceError {
     /// A sticky note wrote after it was taken off the desktop.
     #[error("The note is no longer on the desktop")]
     NotOpen,
+    /// The line to tick is no task of the note as it was read (ADR 0016).
+    #[error("The line is no task")]
+    NotATask,
 }
 
 impl ServiceError {
@@ -78,6 +93,7 @@ impl ServiceError {
             Self::Templates(error) => error.code(),
             Self::OnDesktop => ON_DESKTOP_CODE,
             Self::NotOpen => NOT_OPEN_CODE,
+            Self::NotATask => crate::notes::INVALID_CODE,
         }
     }
 }
@@ -176,6 +192,70 @@ pub struct TrashRow {
     pub title: String,
     pub deleted_at: Option<u64>,
     pub color: NoteColor,
+}
+
+/// An open task of a note (ADR 0016).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskRow {
+    /// The 0-based line in the note's text as it was read.
+    pub line: usize,
+    pub text: String,
+}
+
+/// A note with its open tasks, as the list of open tasks groups them.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskNote {
+    pub folder_key: String,
+    pub path: Option<PathBuf>,
+    pub id: String,
+    pub title: String,
+    /// The version of the text the tasks were found in; a tick hands it back (`expected`).
+    pub version: String,
+    pub updated_at: Option<u64>,
+    pub color: NoteColor,
+    pub on_desktop: bool,
+    pub tasks: Vec<TaskRow>,
+}
+
+/// The open tasks of some scopes, newest note first.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenTasks {
+    pub notes: Vec<TaskNote>,
+    /// Not every note or task is in it: the limits of one answer were reached.
+    pub cut: bool,
+}
+
+/// A note a link can name (ADR 0016): the fields the notes area needs to resolve and complete a
+/// link, nothing else.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkTarget {
+    pub folder_key: String,
+    pub path: Option<PathBuf>,
+    pub id: String,
+    pub title: String,
+    pub updated_at: Option<u64>,
+}
+
+/// What a rename did to the links in other notes (ADR 0016): how many notes now name the new
+/// title, and how many still name the old one because they could not be written (changed
+/// meanwhile, on the desktop, or a title that cannot stand in a link).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Renamed {
+    pub relinked: usize,
+    pub skipped: usize,
+}
+
+/// What `create_linked` answers: the note, and whether one of that title was there already.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkedNote {
+    pub note: OpenedNote,
+    pub existed: bool,
 }
 
 /// A note's start for Hangar (`excerpts` route).
@@ -605,6 +685,7 @@ impl NotesService {
     }
 
     /// A new title. `by_person`: the person chose it, so it no longer follows the first line.
+    /// Links in other notes are left as they are; [`Self::rename_relinking`] takes them along.
     pub fn rename(
         &self,
         folder: &NoteFolder,
@@ -615,11 +696,102 @@ impl NotesService {
         let key = Self::key(folder, id)?;
         self.store.rename_note(folder, &key.id, title)?;
         if by_person {
-            lock(&self.auto_titled).remove(&key);
-            lock(&self.blank).remove(&key);
-            lock(&self.new_today).remove(&key);
+            self.end_auto_title(&key);
         }
         Ok(())
+    }
+
+    /// A title the person chose in the notes area (ADR 0016): as [`Self::rename`] by the person,
+    /// and the links that named the note by its old title name the new one ([`Self::relink`]).
+    /// Only the notes area asks for this: it writes other notes, which a sticky note never may
+    /// cause (security review). A title that follows the first line changes with every pause while
+    /// typing and never comes here.
+    pub fn rename_relinking(
+        &self,
+        folder: &NoteFolder,
+        id: &str,
+        title: &str,
+    ) -> Result<Renamed, ServiceError> {
+        let key = Self::key(folder, id)?;
+        let old = self.store.title(folder, &key.id)?;
+        let candidates = self.link_candidates()?;
+        self.store.rename_note(folder, &key.id, title)?;
+        self.end_auto_title(&key);
+        let new = self.store.title(folder, &key.id)?;
+        Ok(self.relink(&key, &old, &new, &candidates))
+    }
+
+    /// The person named the note: its title no longer follows the first line.
+    fn end_auto_title(&self, key: &NoteKey) {
+        lock(&self.auto_titled).remove(key);
+        lock(&self.blank).remove(key);
+        lock(&self.new_today).remove(key);
+    }
+
+    /// Every listed note as a link target, with the title it has now.
+    fn link_candidates(&self) -> Result<Vec<Candidate>, ServiceError> {
+        Ok(self
+            .store
+            .note_titles(MAX_LINK_TARGETS)?
+            .into_iter()
+            .map(|note| Candidate {
+                scope: note.scope,
+                id: note.id,
+                title: note.title,
+                updated_at: note.updated_at,
+            })
+            .collect())
+    }
+
+    /// After the note `key` was renamed from `old` to `new`: every note in which `[[old]]` named
+    /// that note (by the rule of `links::resolve`, on the notes as they were before the rename)
+    /// is written with `[[new]]` instead. Each write goes the notes area's way with the version
+    /// the text was read with, so a note changed meanwhile or on the desktop (its sticky note is
+    /// its only editor) is left alone and counted as skipped; so is every such note when `new`
+    /// cannot stand in a link. Read as a search reads: bounded, outside the lock.
+    fn relink(&self, key: &NoteKey, old: &str, new: &str, candidates: &[Candidate]) -> Renamed {
+        if links::normalize(old) == links::normalize(new) {
+            return Renamed::default();
+        }
+        let mut named_from: HashMap<String, bool> = HashMap::new();
+        let mut changes: Vec<(NoteFolder, String, String, String)> = Vec::new();
+        let scanned = self.store.scan_texts(None, |note, text, version| {
+            if !text.contains("[[") {
+                return true;
+            }
+            let named = *named_from.entry(note.scope.clone()).or_insert_with(|| {
+                links::resolve(old, &note.scope, candidates)
+                    .is_some_and(|found| found.scope == key.scope && found.id == key.id)
+            });
+            if named {
+                if let Some(next) = links::relink(text, old, new) {
+                    let folder = NoteFolder {
+                        path: note.path.clone(),
+                    };
+                    changes.push((folder, note.id.clone(), next, version));
+                }
+            }
+            true
+        });
+        if let Err(error) = scanned {
+            eprintln!("hangar-note: links not followed through a rename: {error}");
+        }
+        let mut renamed = Renamed::default();
+        let fits = links::linkable(new);
+        for (folder, id, next, version) in changes {
+            if !fits {
+                renamed.skipped += 1;
+                continue;
+            }
+            match self.write(Editor::Hub, &folder, &id, &next, Some(&version)) {
+                Ok(_) => renamed.relinked += 1,
+                Err(error) => {
+                    eprintln!("hangar-note: a link kept its old title: {}", error.code());
+                    renamed.skipped += 1;
+                }
+            }
+        }
+        renamed
     }
 
     /// Into the trash; a new note nothing was ever written into is removed without it (ADR 0012:
@@ -933,6 +1105,151 @@ impl NotesService {
         let restored = self.templates.change(|data| data.restore(&deleted))?;
         lock(&self.deleted_templates).retain(|other| other.template.id() != id);
         Ok(TemplateView::from(&restored))
+    }
+
+    // ---- Open tasks and links (ADR 0016) ------------------------------------------------------
+
+    /// The open tasks of the notes in `folders` (the scopes the list shows), grouped by note,
+    /// newest note first. Read as a search reads (bounded, outside the lock); at most
+    /// [`MAX_OPEN_TASKS`] tasks and [`MAX_TASKS_PER_NOTE`] of one note, `cut` says when more were
+    /// left out.
+    pub fn open_tasks(&self, folders: &[NoteFolder]) -> Result<OpenTasks, ServiceError> {
+        let mut keys: Vec<String> = Vec::new();
+        for folder in folders.iter().take(MAX_SCOPES) {
+            let key = folder_key(folder)?;
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+        let mut notes = Vec::new();
+        let mut count = 0usize;
+        let mut cut = false;
+        let complete = self.store.scan_texts(Some(&keys), |note, text, version| {
+            let found = tasks::open_tasks(text);
+            if found.is_empty() {
+                return true;
+            }
+            if count >= MAX_OPEN_TASKS {
+                cut = true;
+                return false;
+            }
+            let room = (MAX_OPEN_TASKS - count).min(MAX_TASKS_PER_NOTE);
+            if found.len() > room {
+                cut = true;
+            }
+            let rows: Vec<TaskRow> = found
+                .into_iter()
+                .take(room)
+                .map(|task| TaskRow {
+                    line: task.line,
+                    text: task.text,
+                })
+                .collect();
+            count += rows.len();
+            let look = self.meta.get(&note.scope, &note.id);
+            notes.push(TaskNote {
+                folder_key: note.scope.clone(),
+                path: note.path.clone(),
+                id: note.id.clone(),
+                title: note.title.clone(),
+                version,
+                updated_at: note.updated_at,
+                color: look.color,
+                on_desktop: look.open,
+                tasks: rows,
+            });
+            true
+        })?;
+        notes.sort_by(|a, b| {
+            b.updated_at
+                .cmp(&a.updated_at)
+                .then_with(|| a.title.cmp(&b.title))
+        });
+        Ok(OpenTasks {
+            notes,
+            cut: cut || !complete,
+        })
+    }
+
+    /// Ticks (`done`) or unticks the task on line `line` of a note, from the list of open tasks.
+    /// `expected` is the version the list read the note with: a note changed since is `changed`
+    /// and nothing is written; else the text is written the notes area's way, with that version
+    /// checked again under the scope lock ([`Self::write`]), so a note on the desktop is
+    /// `on-desktop`. A line that is no task is `invalid`. A note that cannot be read ends it with
+    /// that error: nothing is ever written from a copy. Returns the note's new version.
+    pub fn set_task_done(
+        &self,
+        folder: &NoteFolder,
+        id: &str,
+        line: usize,
+        done: bool,
+        expected: &str,
+    ) -> Result<String, ServiceError> {
+        self.check_writable()?;
+        let key = Self::key(folder, id)?;
+        let (text, version) = self.store.read_note_versioned(folder, &key.id)?;
+        if version != expected {
+            return Err(NotesError::Changed.into());
+        }
+        let next = tasks::set_done(&text, line, done).ok_or(ServiceError::NotATask)?;
+        if next == text {
+            return Ok(version);
+        }
+        self.write(Editor::Hub, folder, &key.id, &next, Some(&version))
+    }
+
+    /// Every listed note's title, for resolving and completing links in the notes area.
+    pub fn note_titles(&self) -> Result<Vec<LinkTarget>, ServiceError> {
+        Ok(self
+            .store
+            .note_titles(MAX_LINK_TARGETS)?
+            .into_iter()
+            .map(|note| LinkTarget {
+                folder_key: note.scope,
+                path: note.path,
+                id: note.id,
+                title: note.title,
+                updated_at: note.updated_at,
+            })
+            .collect())
+    }
+
+    /// "Create note" for a link without a target: an empty note titled `title` in `folder`, in
+    /// `color`. A note of that title in that folder made meanwhile is answered instead
+    /// (`existed`), so a second click never makes a second one and nothing is written over it.
+    /// The note is the person's choice, kept also while empty: it is a link's target.
+    pub fn create_linked(
+        &self,
+        folder: &NoteFolder,
+        title: &str,
+        color: NoteColor,
+    ) -> Result<LinkedNote, ServiceError> {
+        self.check_writable()?;
+        let title = validate_title(title)?;
+        if !links::linkable(&title) {
+            return Err(NotesError::InvalidTitle("cannot stand in a link").into());
+        }
+        let wanted = links::normalize(&title);
+        let found = self
+            .store
+            .list_notes(folder)?
+            .into_iter()
+            .filter(|note| links::normalize(&note.title) == wanted)
+            .max_by_key(|note| note.updated_at);
+        if let Some(found) = found {
+            return Ok(LinkedNote {
+                note: self.open_note(folder, &found.id)?,
+                existed: true,
+            });
+        }
+        let id = self.store.create_note(folder, &title)?;
+        let key = Self::key(folder, &id)?;
+        self.meta
+            .update(&key.scope, &key.id, |look| look.color = color)?;
+        Ok(LinkedNote {
+            note: self.open_note(folder, &id)?,
+            existed: false,
+        })
     }
 
     /// The notes of a scope with a plain start of their content, newest first, at most `limit`.
@@ -1956,5 +2273,318 @@ mod tests {
             service.categories().of(GENERAL_KEY, &trashed),
             std::slice::from_ref(&work.id)
         );
+    }
+
+    fn text_of(service: &NotesService, folder: &NoteFolder, id: &str) -> String {
+        service.open_note(folder, id).unwrap().text
+    }
+
+    /// ADR 0016: the open tasks of the scopes asked for, grouped by note with the version they
+    /// were read in; ticked tasks, tasks in code and other scopes are not in it.
+    #[test]
+    fn open_tasks_come_grouped_by_note() {
+        let dir = TempDir::new("service-tasks");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        let project = NoteFolder::at(dir.path().join("work"));
+        let a = service
+            .create_with_text(
+                &general,
+                "Shopping",
+                "# Shopping\n- [ ] milk\n- [x] bread\n```\n- [ ] code\n```\n  * [ ] eggs\n",
+                NoteColor::Mint,
+            )
+            .unwrap();
+        service
+            .create_with_text(&general, "Done", "- [X] all done", NoteColor::Lemon)
+            .unwrap();
+        let p = service
+            .create_with_text(&project, "Work", "+ [ ] report", NoteColor::Sky)
+            .unwrap();
+
+        let found = service.open_tasks(std::slice::from_ref(&general)).unwrap();
+        assert!(!found.cut);
+        assert_eq!(found.notes.len(), 1);
+        let note = &found.notes[0];
+        assert_eq!(
+            (note.id.as_str(), note.title.as_str()),
+            (a.as_str(), "Shopping")
+        );
+        assert_eq!(note.color, NoteColor::Mint);
+        assert_eq!(
+            note.version,
+            service.open_note(&general, &a).unwrap().version
+        );
+        let lines: Vec<(usize, &str)> = note
+            .tasks
+            .iter()
+            .map(|task| (task.line, task.text.as_str()))
+            .collect();
+        assert_eq!(lines, vec![(1, "milk"), (6, "eggs")]);
+
+        let both = service
+            .open_tasks(&[general.clone(), project.clone()])
+            .unwrap();
+        let ids: HashSet<&str> = both.notes.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(ids, HashSet::from([a.as_str(), p.as_str()]));
+        assert!(service.open_tasks(&[]).unwrap().notes.is_empty());
+    }
+
+    /// ADR 0016: a tick writes only with the version the list read; a note changed since is
+    /// `changed` and keeps its text, a line that is no task is `invalid`, and unticking works.
+    #[test]
+    fn a_task_is_ticked_only_against_the_version_read() {
+        let dir = TempDir::new("service-tick");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let id = service
+            .create_with_text(
+                &folder,
+                "List",
+                "- [ ] one\r\n- [ ] two\r\n",
+                NoteColor::Lemon,
+            )
+            .unwrap();
+        let read = service.open_note(&folder, &id).unwrap().version;
+        let version = service.set_task_done(&folder, &id, 1, true, &read).unwrap();
+        assert_eq!(
+            text_of(&service, &folder, &id),
+            "- [ ] one\r\n- [x] two\r\n"
+        );
+        assert_eq!(version, service.open_note(&folder, &id).unwrap().version);
+
+        // The old version no longer counts: nothing is written.
+        let stale = service.set_task_done(&folder, &id, 0, true, &read);
+        assert_eq!(stale.unwrap_err().code(), "changed");
+        assert_eq!(
+            text_of(&service, &folder, &id),
+            "- [ ] one\r\n- [x] two\r\n"
+        );
+
+        // Another program changed the file: the version the list holds is refused.
+        let path = service.store().note_path(&folder, &id).unwrap();
+        std::fs::write(&path, "- [ ] one\r\n- [x] two\r\nmore").unwrap();
+        let outside = service.set_task_done(&folder, &id, 0, true, &version);
+        assert_eq!(outside.unwrap_err().code(), "changed");
+        assert_eq!(
+            text_of(&service, &folder, &id),
+            "- [ ] one\r\n- [x] two\r\nmore"
+        );
+
+        let fresh = service.open_note(&folder, &id).unwrap().version;
+        let invalid = service.set_task_done(&folder, &id, 2, true, &fresh);
+        assert_eq!(invalid.unwrap_err().code(), "invalid");
+        let back = service
+            .set_task_done(&folder, &id, 1, false, &fresh)
+            .unwrap();
+        assert_eq!(
+            text_of(&service, &folder, &id),
+            "- [ ] one\r\n- [ ] two\r\nmore"
+        );
+        // The same state again writes nothing and keeps the version.
+        assert_eq!(
+            service
+                .set_task_done(&folder, &id, 1, false, &back)
+                .unwrap(),
+            back
+        );
+    }
+
+    /// ADR 0016: a note on the desktop belongs to its sticky note; read only writes nothing.
+    #[test]
+    fn a_task_on_the_desktop_or_read_only_is_not_ticked() {
+        let dir = TempDir::new("service-tick-refused");
+        let writable = Arc::new(AtomicBool::new(true));
+        let store = NotesStore::new(&dir.path().join("notes"), writable.clone());
+        let meta = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Allowed);
+        let categories =
+            CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Allowed);
+        let (marks, templates) = crate::test_support::own_stores(dir.path());
+        let service = NotesService::new(store, meta, categories, marks, templates);
+        let folder = NoteFolder::general();
+        let id = service
+            .create_with_text(&folder, "Desk", "- [ ] a", NoteColor::Lemon)
+            .unwrap();
+        let version = service.open_note(&folder, &id).unwrap().version;
+        let key = NotesService::key(&folder, &id).unwrap();
+        service.set_open(&key, true).unwrap();
+        let desk = service.set_task_done(&folder, &id, 0, true, &version);
+        assert_eq!(desk.unwrap_err().code(), ON_DESKTOP_CODE);
+        service.set_open(&key, false).unwrap();
+        writable.store(false, std::sync::atomic::Ordering::SeqCst);
+        let read_only = service.set_task_done(&folder, &id, 0, true, &version);
+        assert_eq!(read_only.unwrap_err().code(), "read-only");
+        assert_eq!(text_of(&service, &folder, &id), "- [ ] a");
+    }
+
+    /// ADR 0016: the limits of one answer hold, and `cut` says so.
+    #[test]
+    fn open_tasks_are_bounded() {
+        let dir = TempDir::new("service-tasks-bounded");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let many: String = (0..MAX_TASKS_PER_NOTE + 5)
+            .map(|n| format!("- [ ] task {n}\n"))
+            .collect();
+        service
+            .create_with_text(&folder, "Many", &many, NoteColor::Lemon)
+            .unwrap();
+        let found = service.open_tasks(std::slice::from_ref(&folder)).unwrap();
+        assert!(found.cut);
+        assert_eq!(found.notes[0].tasks.len(), MAX_TASKS_PER_NOTE);
+    }
+
+    /// ADR 0016: the titles for links carry scope, ID, title and time, nothing else.
+    #[test]
+    fn note_titles_list_every_scope() {
+        let dir = TempDir::new("service-titles");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        let project = NoteFolder::at(dir.path().join("work"));
+        let a = service
+            .create_with_text(&general, "Ideas", "x", NoteColor::Lemon)
+            .unwrap();
+        let b = service
+            .create_with_text(&project, "Plan", "y", NoteColor::Lemon)
+            .unwrap();
+        let mut seen: Vec<(String, String, Option<PathBuf>)> = service
+            .note_titles()
+            .unwrap()
+            .into_iter()
+            .map(|t| (t.id, t.title, t.path))
+            .collect();
+        seen.sort();
+        let mut wanted = vec![
+            (a, "Ideas".to_owned(), None),
+            (b, "Plan".to_owned(), project.path.clone()),
+        ];
+        wanted.sort();
+        assert_eq!(seen, wanted);
+        let json = serde_json::to_value(&service.note_titles().unwrap()[0]).unwrap();
+        let mut fields: Vec<&str> = json
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        fields.sort_unstable();
+        assert_eq!(fields, ["folderKey", "id", "path", "title", "updatedAt"]);
+    }
+
+    /// ADR 0016: a rename by the person rewrites the links that named the note, in every scope
+    /// whose links resolved to it, and leaves alone links to another note of the same title,
+    /// notes on the desktop and links in code.
+    #[test]
+    fn a_rename_takes_its_links_along() {
+        let dir = TempDir::new("service-relink");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        let project = NoteFolder::at(dir.path().join("work"));
+        let target = service
+            .create_with_text(&general, "Ideas", "the ideas", NoteColor::Lemon)
+            .unwrap();
+        // The project has an "Ideas" of its own: its links name that one.
+        service
+            .create_with_text(&project, "Ideas", "project ideas", NoteColor::Lemon)
+            .unwrap();
+        let from_general = service
+            .create_with_text(
+                &general,
+                "Index",
+                "See [[ideas]] and `[[Ideas]]`.",
+                NoteColor::Lemon,
+            )
+            .unwrap();
+        let from_project = service
+            .create_with_text(&project, "Work", "Mine: [[Ideas]]", NoteColor::Lemon)
+            .unwrap();
+        let on_desk = service
+            .create_with_text(&general, "Desk", "[[Ideas]]", NoteColor::Lemon)
+            .unwrap();
+        service
+            .set_open(&NotesService::key(&general, &on_desk).unwrap(), true)
+            .unwrap();
+
+        let renamed = service
+            .rename_relinking(&general, &target, "Ideas 2026")
+            .unwrap();
+        assert_eq!(
+            renamed,
+            Renamed {
+                relinked: 1,
+                skipped: 1
+            }
+        );
+        assert_eq!(
+            text_of(&service, &general, &from_general),
+            "See [[Ideas 2026]] and `[[Ideas]]`."
+        );
+        assert_eq!(
+            text_of(&service, &project, &from_project),
+            "Mine: [[Ideas]]"
+        );
+        assert_eq!(text_of(&service, &general, &on_desk), "[[Ideas]]");
+    }
+
+    /// ADR 0016: a title that follows the first line, a plain rename (a sticky note's), or one
+    /// only cased otherwise keeps every link as it is; a title that cannot stand in a link counts
+    /// its links as skipped.
+    #[test]
+    fn links_change_only_with_a_new_title_by_the_person() {
+        let dir = TempDir::new("service-relink-kept");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let target = service
+            .create_with_text(&folder, "Plan", "p", NoteColor::Lemon)
+            .unwrap();
+        let from = service
+            .create_with_text(&folder, "From", "[[Plan]]", NoteColor::Lemon)
+            .unwrap();
+        service.rename(&folder, &target, "Plan B", false).unwrap();
+        assert_eq!(text_of(&service, &folder, &from), "[[Plan]]");
+        service.rename_relinking(&folder, &target, "Plan").unwrap();
+        // By the person, but without taking the links along: they keep the old title.
+        service.rename(&folder, &target, "Plan C", true).unwrap();
+        assert_eq!(text_of(&service, &folder, &from), "[[Plan]]");
+        service.rename(&folder, &target, "Plan", true).unwrap();
+        assert_eq!(
+            service.rename_relinking(&folder, &target, "PLAN").unwrap(),
+            Renamed::default()
+        );
+        assert_eq!(text_of(&service, &folder, &from), "[[Plan]]");
+        let unfit = service
+            .rename_relinking(&folder, &target, "Plan [draft]")
+            .unwrap();
+        assert_eq!(
+            unfit,
+            Renamed {
+                relinked: 0,
+                skipped: 1
+            }
+        );
+        assert_eq!(text_of(&service, &folder, &from), "[[Plan]]");
+    }
+
+    /// ADR 0016: "Create note" for a link makes the titled note once; a second call finds it.
+    #[test]
+    fn a_linked_note_is_made_once() {
+        let dir = TempDir::new("service-linked");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let made = service
+            .create_linked(&folder, "New idea", NoteColor::Peach)
+            .unwrap();
+        assert!(!made.existed);
+        assert_eq!(made.note.title, "New idea");
+        assert_eq!(made.note.color, NoteColor::Peach);
+        assert!(!made.note.auto_titled);
+        let again = service
+            .create_linked(&folder, "new IDEA", NoteColor::Peach)
+            .unwrap();
+        assert!(again.existed);
+        assert_eq!(again.note.id, made.note.id);
+        assert_eq!(service.list_notes(&folder).unwrap().len(), 1);
+        let bad = service.create_linked(&folder, "a [b]", NoteColor::Lemon);
+        assert_eq!(bad.unwrap_err().code(), "invalid-title");
     }
 }

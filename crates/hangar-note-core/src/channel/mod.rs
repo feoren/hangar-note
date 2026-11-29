@@ -204,10 +204,12 @@ impl From<&ServiceError> for ErrorCode {
             ServiceError::Categories(_) | ServiceError::Marks(_) | ServiceError::Templates(_) => {
                 Self::Internal
             }
-            // Editor rules of the windows; no route writes an open note.
+            // Editor rules of the windows; no route writes an open note or ticks a task
+            // (ADR 0016).
             ServiceError::Notes(NotesError::Changed)
             | ServiceError::OnDesktop
-            | ServiceError::NotOpen => Self::Internal,
+            | ServiceError::NotOpen
+            | ServiceError::NotATask => Self::Internal,
         }
     }
 }

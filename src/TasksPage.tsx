@@ -1,0 +1,245 @@
+// "Open tasks" (ADR 0016): every unticked task of the notes the list shows, grouped by note,
+// newest note first. A click on a task's text opens its note at that line; its box ticks it in the
+// note through the backend, against the version the list read, so a note changed meanwhile is never
+// written over: the notes area says so calmly and the list loads again. A ticked task stays,
+// struck through, until the list loads again, so a second click undoes it. A note on the desktop
+// is ticked in its sticky note, read only nothing is ticked; both say why. Escape goes back,
+// wherever the focus is, as in the trash.
+
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+
+import { openTasks, type NoteFolder } from "./api";
+import type { AppSettings } from "./appSettings";
+import { noteTone } from "./colors";
+import { useT } from "./i18n";
+import { BackIcon } from "./icons";
+import type { NoteRef } from "./notes";
+import {
+  groupKey,
+  openCount,
+  readyFrom,
+  taskLabel,
+  withTask,
+  withVersion,
+  type TaskGroup,
+  type TaskItem,
+  type TasksLoad,
+} from "./openTasks";
+
+/** What a tick came to: written with the new version, refused as changed, or failed otherwise. */
+export type TickResult =
+  { kind: "done"; version: string } | { kind: "changed" } | { kind: "failed" };
+
+export interface TasksPageProps {
+  folders: readonly NoteFolder[];
+  /** What the list shows ("Private", a project, "All notes"). */
+  scopeLabel: string;
+  mixed: boolean;
+  theme: AppSettings["theme"];
+  writable: boolean;
+  /** Changes when notes changed outside: the list loads again. */
+  refresh: number;
+  projectLabel: (folder: NoteFolder) => string;
+  onOpen: (ref: NoteRef, line: number) => void;
+  onTick: (group: TaskGroup, line: number, done: boolean) => Promise<TickResult>;
+  onBack: () => void;
+}
+
+export function TasksPage(props: TasksPageProps) {
+  const { folders, scopeLabel, mixed, theme, writable, refresh, projectLabel } = props;
+  const { onOpen, onTick, onBack } = props;
+  const t = useT();
+  const ids = useId();
+  const [load, setLoad] = useState<TasksLoad>({ state: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const loadRef = useRef(load);
+  useEffect(() => {
+    loadRef.current = load;
+  });
+  /** Ticks one after the other, so each sends the version the one before it brought back. */
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const back = useRef<HTMLButtonElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const key = folders.map((folder) => folder.path ?? "").join("|");
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      onBack();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [onBack]);
+
+  useEffect(() => {
+    let live = true;
+    openTasks([...folders])
+      .then((answer) => {
+        if (live) setLoad(readyFrom(answer));
+      })
+      .catch(() => {
+        if (live) setLoad({ state: "failed" });
+      });
+    return () => {
+      live = false;
+    };
+    // `key` names the folders.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, attempt, refresh]);
+
+  useEffect(() => {
+    back.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (load.state === "failed") retryButton.current?.focus();
+  }, [load.state]);
+
+  const retry = useCallback(() => {
+    setLoad({ state: "loading" });
+    setAttempt((n) => n + 1);
+  }, []);
+
+  const tick = (group: TaskGroup, task: TaskItem) => {
+    const noteKey = groupKey(group);
+    const done = !task.done;
+    setLoad((old) => withTask(old, noteKey, task.line, { busy: true }));
+    queue.current = queue.current.then(async () => {
+      // The version as it is now: a tick before this one on the same note brought a new one.
+      const now = loadRef.current;
+      const latest =
+        now.state === "ready" ? now.groups.find((each) => groupKey(each) === noteKey) : undefined;
+      const result = await onTick(latest ?? group, task.line, done);
+      if (result.kind === "done") {
+        setLoad((old) =>
+          withVersion(
+            withTask(old, noteKey, task.line, { busy: false, done }),
+            noteKey,
+            result.version,
+          ),
+        );
+      } else if (result.kind === "changed") {
+        // Changed meanwhile: the list shows the note as it is now.
+        setAttempt((n) => n + 1);
+      } else {
+        setLoad((old) => withTask(old, noteKey, task.line, { busy: false }));
+      }
+    });
+  };
+
+  const groups = load.state === "ready" ? load.groups : [];
+
+  return (
+    <>
+      <header className="pane-head">
+        <button
+          ref={back}
+          type="button"
+          className="icon-button"
+          aria-label={t("notes.back")}
+          title={t("notes.back")}
+          onClick={onBack}
+        >
+          <BackIcon />
+        </button>
+        <h1>{t("tasks.title")}</h1>
+      </header>
+      <div className="list-wrap single-wrap tasks-wrap" aria-busy={load.state === "loading"}>
+        <p className="tasks-scope">{t("tasks.scope", { scope: scopeLabel })}</p>
+        {!writable && groups.length > 0 && <p className="notes-message">{t("tasks.readOnly")}</p>}
+        {load.state === "ready" && load.cut && <p className="notes-message">{t("tasks.cut")}</p>}
+        {load.state === "failed" && (
+          <div className="notes-empty" role="alert">
+            <p>{t("tasks.failed")}</p>
+            <button ref={retryButton} type="button" className="secondary-button" onClick={retry}>
+              {t("notes.retry")}
+            </button>
+          </div>
+        )}
+        {load.state === "ready" && groups.length === 0 && (
+          <div className="notes-empty">
+            <p>{t("tasks.empty")}</p>
+            <button type="button" className="secondary-button" onClick={onBack}>
+              {t("notes.backToNotes")}
+            </button>
+          </div>
+        )}
+        <ul className="task-groups">
+          {groups.map((group, groupIndex) => {
+            const ref: NoteRef = { folder: { path: group.path }, id: group.id };
+            // The note's color as the same 3 px edge its row has in the list.
+            const edge: Record<string, string> = {
+              "--note-edge": noteTone(group.color, theme).edge,
+            };
+            const headId = `${ids}-g${String(groupIndex)}`;
+            const blocked = !writable || group.onDesktop;
+            return (
+              <li
+                key={groupKey(group)}
+                className="task-group"
+                style={edge}
+                aria-labelledby={headId}
+              >
+                <div className="task-group-head">
+                  <button
+                    type="button"
+                    id={headId}
+                    className="task-note"
+                    title={t("links.open", { title: group.title })}
+                    onClick={() => {
+                      onOpen(ref, group.tasks[0]?.line ?? 0);
+                    }}
+                  >
+                    {group.title}
+                  </button>
+                  <span className="note-row-meta">
+                    {mixed && (
+                      <span className="note-row-project">{projectLabel({ path: group.path })}</span>
+                    )}
+                    <span>{t("tasks.count", { count: String(openCount(group)) })}</span>
+                  </span>
+                </div>
+                <ul className="task-items">
+                  {group.tasks.map((task) => {
+                    const textId = `${headId}-t${String(task.line)}`;
+                    const label = taskLabel(task.text);
+                    return (
+                      <li key={task.line} className={task.done ? "task-item is-done" : "task-item"}>
+                        <input
+                          type="checkbox"
+                          className="task-box"
+                          checked={task.done}
+                          disabled={blocked || task.busy}
+                          aria-labelledby={textId}
+                          title={group.onDesktop ? t("tasks.onDesktop") : undefined}
+                          onChange={() => {
+                            tick(group, task);
+                          }}
+                        />
+                        <button
+                          type="button"
+                          id={textId}
+                          className="task-text"
+                          title={t("tasks.openIn", { title: group.title })}
+                          onClick={() => {
+                            onOpen(ref, task.line);
+                          }}
+                        >
+                          {label === "" ? t("tasks.noText") : label}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {group.onDesktop && writable && <p className="task-hint">{t("tasks.onDesktop")}</p>}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </>
+  );
+}

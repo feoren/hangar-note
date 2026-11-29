@@ -24,9 +24,10 @@ use hangar_note_core::hotkey::{NewNoteShortcut, ShortcutState};
 use hangar_note_core::meta::NoteColor;
 use hangar_note_core::notes::{FolderInfo, NoteFolder};
 use hangar_note_core::replies::{NoteReply, Replies};
-use hangar_note_core::requests::{HubRequest, Requests};
+use hangar_note_core::requests::{HubRequest, LinkGate, Requests};
 use hangar_note_core::service::{
-    Editor, HitRow, NoteRow, NotesService, OpenedNote, TodayCreated, TodayNote, TrashRow,
+    Editor, HitRow, LinkTarget, LinkedNote, NoteRow, NotesService, OpenTasks, OpenedNote, Renamed,
+    TodayCreated, TodayNote, TrashRow,
 };
 use hangar_note_core::settings::{Settings, SettingsStore};
 use hangar_note_core::templates::{DeletedTemplateRef, TemplateView};
@@ -240,7 +241,11 @@ pub async fn new_sticky(
     windows::create_sticky(&app, &service, &settings, from.as_deref(), &base)
 }
 
-/// `byPerson`: the person chose the title (F2), else it follows the first line.
+/// `byPerson`: the person chose the title (F2), else it follows the first line. A title the
+/// person chose in the notes area takes the links to the note along (ADR 0016,
+/// `windows::relinks`); the answer counts the notes whose links were rewritten and those left as
+/// they were. A sticky note's rename never rewrites other notes. Run on a blocking thread, since
+/// following the links reads the notes as a search does.
 #[tauri::command]
 pub async fn rename_note(
     app: AppHandle,
@@ -250,13 +255,25 @@ pub async fn rename_note(
     id: String,
     title: String,
     by_person: bool,
-) -> Result<(), AppError> {
+) -> Result<Renamed, AppError> {
     let key = checked_key(window.label(), &folder, &id)?;
-    service.rename(&folder, &id, &title, by_person)?;
+    let worker = Arc::clone(service.inner());
+    let relink = windows::relinks(window.label(), by_person);
+    let renamed = tauri::async_runtime::spawn_blocking(move || {
+        if relink {
+            worker.rename_relinking(&folder, &id, &title)
+        } else {
+            worker
+                .rename(&folder, &id, &title, by_person)
+                .map(|()| Renamed::default())
+        }
+    })
+    .await
+    .map_err(|error| AppError::Task(error.to_string()))??;
     // The sticky window's title follows, also when the title follows the first line.
     windows::retitle_sticky(&app, &service, &key);
     notify_hub(&app);
-    Ok(())
+    Ok(renamed)
 }
 
 #[tauri::command]
@@ -861,6 +878,101 @@ pub async fn restore_template(
 ) -> Result<TemplateView, AppError> {
     hub_only(&window)?;
     Ok(service.restore_template(&id)?)
+}
+
+/// The open tasks of the notes in `folders`, the scopes the list shows (ADR 0016). Read on a
+/// blocking thread: a large notes folder never holds up another command.
+#[tauri::command]
+pub async fn open_tasks(
+    window: WebviewWindow,
+    service: Service<'_>,
+    folders: Vec<NoteFolder>,
+) -> Result<OpenTasks, AppError> {
+    hub_only(&window)?;
+    let worker = Arc::clone(service.inner());
+    Ok(
+        tauri::async_runtime::spawn_blocking(move || worker.open_tasks(&folders))
+            .await
+            .map_err(|error| AppError::Task(error.to_string()))??,
+    )
+}
+
+/// Ticks or unticks the task on `line` of a note from the list of open tasks, only while the note
+/// is still at `expected`, the version the list read (ADR 0016); returns the new version.
+#[tauri::command]
+pub async fn set_task_done(
+    window: WebviewWindow,
+    service: Service<'_>,
+    folder: NoteFolder,
+    id: String,
+    line: usize,
+    done: bool,
+    expected: String,
+) -> Result<String, AppError> {
+    hub_only(&window)?;
+    Ok(service.set_task_done(&folder, &id, line, done, &expected)?)
+}
+
+/// Every note's title, scope and last change, for links in the notes area (ADR 0016).
+#[tauri::command]
+pub async fn note_titles(
+    window: WebviewWindow,
+    service: Service<'_>,
+) -> Result<Vec<LinkTarget>, AppError> {
+    hub_only(&window)?;
+    let worker = Arc::clone(service.inner());
+    Ok(
+        tauri::async_runtime::spawn_blocking(move || worker.note_titles())
+            .await
+            .map_err(|error| AppError::Task(error.to_string()))??,
+    )
+}
+
+/// "Create note" for a link without a target (ADR 0016): the note titled `title` in `folder`,
+/// made in the color of new notes unless one of that title is there already.
+#[tauri::command]
+pub async fn create_linked_note(
+    window: WebviewWindow,
+    service: Service<'_>,
+    settings: State<'_, SettingsStore>,
+    folder: NoteFolder,
+    title: String,
+) -> Result<LinkedNote, AppError> {
+    hub_only(&window)?;
+    Ok(service.create_linked(&folder, &title, settings.get().new_note_color)?)
+}
+
+/// A link followed in a sticky note (ADR 0016): the notes area opens and resolves `title` from
+/// the sticky note's own scope, which the backend takes from the window, never from the window's
+/// word. The sticky note learns nothing about other notes.
+#[tauri::command]
+pub async fn follow_link(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    requests: State<'_, Requests>,
+    gate: State<'_, LinkGate>,
+    title: String,
+) -> Result<(), AppError> {
+    let key = windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
+    // Security review N1: a window that calls in a loop opens the notes area at most this often;
+    // a call too soon after the last is dropped without an answer of its own.
+    if !gate.admit(window.label(), Instant::now()) {
+        return Ok(());
+    }
+    let folder = windows::folder_of(&service, &key)?;
+    let title = hangar_note_core::notes::validate_title(&title)
+        .map_err(hangar_note_core::service::ServiceError::from)?;
+    windows::deliver(
+        &app,
+        &requests,
+        None,
+        vec![HubRequest::Link {
+            folder: folder.path,
+            title,
+        }],
+    );
+    Ok(())
 }
 
 /// Whether Hangar and Hangar Drive are installed (ADR 0013), looked at anew: only a yes or no per

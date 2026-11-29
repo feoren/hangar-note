@@ -328,6 +328,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             app.manage(service.clone());
             app.manage(Replies::default());
             app.manage(hangar_note_core::family::FamilyGate::default());
+            app.manage(hangar_note_core::requests::LinkGate::default());
             app.manage(QuitMemory::default());
             app.manage(Requests::default());
             app.manage(tray::CurrentLabels::default());
@@ -460,6 +461,11 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::rename_template,
             commands::delete_template,
             commands::restore_template,
+            commands::open_tasks,
+            commands::set_task_done,
+            commands::note_titles,
+            commands::create_linked_note,
+            commands::follow_link,
             commands::set_new_note_shortcut,
             commands::family_apps,
             commands::open_family_app,

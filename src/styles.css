@@ -735,6 +735,38 @@ kbd {
   text-decoration: line-through;
 }
 
+/* Links to other notes (ADR 0016): the title in the note's accent, the brackets quiet; a title
+   without a note dotted and muted, so it reads as "not there yet" without shouting. The Markdown
+   parser may read "[Title]" as a link of its own and style a span inside the mark; the selectors
+   reach into it and outweigh the highlighter's one class. */
+.cm-content .cm-note-link,
+.cm-content .cm-note-link * {
+  color: var(--note-accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* The link the cursor stands in is being edited: a click places the cursor there. */
+.cm-content .cm-note-link-editing,
+.cm-content .cm-note-link-editing * {
+  cursor: text;
+}
+
+.cm-content .cm-note-link-missing,
+.cm-content .cm-note-link-missing * {
+  color: var(--note-muted);
+  text-decoration-style: dotted;
+}
+
+.cm-content .cm-note-link-mark,
+.cm-content .cm-note-link-mark * {
+  color: var(--note-muted);
+  text-decoration: none;
+  opacity: 0.7;
+}
+
 /* ---- The window: the one sidebar beside the notes, in every look ---- */
 
 /* `--side-width` is the sidebar's width as dragged (NotesArea.tsx); folding it away slides it shut
@@ -2684,6 +2716,25 @@ kbd {
   text-decoration: underline;
 }
 
+/* A link to another note in the preview: a plain click opens it (ADR 0016). */
+.note-preview .md-note-link {
+  color: var(--note-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.note-preview .md-note-link:focus-visible {
+  outline: 2px solid var(--note-accent);
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+
+.note-preview .md-note-link-missing {
+  color: var(--note-muted);
+  text-decoration-style: dotted;
+}
+
 .md-task {
   width: 14px;
   height: 14px;
@@ -3031,6 +3082,130 @@ kbd {
   align-items: baseline;
   gap: 8px;
   min-width: 0;
+}
+
+/* ---- Open tasks (ADR 0016): one group per note, its color as the list's 3 px edge ---- */
+
+.tasks-scope {
+  margin: 0 8px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.task-groups,
+.task-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.task-group {
+  position: relative;
+  padding: 6px 10px 8px 16px;
+  border-radius: var(--radius);
+}
+
+.task-group::before {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 6px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--note-edge);
+  content: "";
+}
+
+.task-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.task-note {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.task-note:hover {
+  text-decoration: underline;
+}
+
+.task-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 3px 0;
+}
+
+.task-box {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  transform: translateY(2px);
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.task-box:disabled {
+  cursor: default;
+}
+
+.task-text {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.45;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.task-text:hover {
+  text-decoration: underline;
+}
+
+.task-note:focus-visible,
+.task-text:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.task-item.is-done .task-text {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.task-hint {
+  margin: 4px 0 0 22px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .settings {

@@ -58,6 +58,34 @@
         "ru": "Шаблоны: стрелка рядом с «+» начинает чек-лист, встречу или план на день. Свои шаблоны сохраняй из любой заметки.",
         "tr": "Şablonlar: “+” yanındaki ok bir kontrol listesi, toplantı ya da günlük plan başlatır. Kendi şablonlarını her nottan kaydet.",
         "zh": "模板：点“+”旁的箭头即可新建清单、会议或当日计划。你也可以把任意笔记另存为自己的模板。"
+      },
+      {
+        "de": "Offene Aufgaben auf einen Blick: alle nicht abgehakten Punkte deiner Notizen in einer Liste. Abhaken wirkt direkt in der Notiz, ein Klick springt hin.",
+        "en": "All open tasks at a glance: every unticked item of your notes in one list. Ticking one there ticks it in its note; a click jumps to it.",
+        "el": "Όλες οι ανοιχτές εργασίες με μια ματιά: κάθε ατσεκάριστο στοιχείο των σημειώσεών σου σε μία λίστα. Τσεκάρεις εκεί, αλλάζει και η σημείωση.",
+        "es": "Todas las tareas pendientes de un vistazo: cada punto sin marcar de tus notas en una lista. Al marcarlo allí, se marca en su nota.",
+        "fr": "Toutes les tâches ouvertes d’un coup d’œil : chaque point non coché de tes notes dans une liste. Le cocher là le coche dans sa note.",
+        "it": "Tutte le attività aperte a colpo d’occhio: ogni voce non spuntata delle tue note in un elenco. Spuntarla lì la spunta nella sua nota.",
+        "ja": "未完了のタスクをひと目で: すべてのメモのチェックされていない項目を 1 つの一覧に表示。そこでチェックするとメモにも反映されます。",
+        "pl": "Wszystkie otwarte zadania w jednym miejscu: każdy nieodhaczony punkt twoich notatek na jednej liście. Odhaczenie tam zmienia notatkę.",
+        "pt": "Todas as tarefas abertas num relance: cada item não marcado das suas notas em uma lista. Marcar ali marca na própria nota.",
+        "ru": "Все открытые задачи сразу: каждый неотмеченный пункт твоих заметок в одном списке. Отметка там сразу ставится и в заметке.",
+        "tr": "Tüm açık görevler tek bakışta: notlarındaki işaretlenmemiş her madde tek listede. Orada işaretlemek notta da işaretler.",
+        "zh": "一眼看到所有未完成任务：所有笔记中未勾选的事项汇成一个列表。在列表中勾选，笔记里也会同步勾选。"
+      },
+      {
+        "de": "Notizen verknüpfen: [[Titel]] verweist auf eine andere Notiz, ein Klick öffnet sie. [[ schlägt Titel vor, Umbenennen passt die Links an.",
+        "en": "Link notes: [[Title]] points to another note, one click opens it. Typing [[ suggests titles, and renaming a note updates its links.",
+        "el": "Σύνδεσε σημειώσεις: το [[Τίτλος]] παραπέμπει σε άλλη σημείωση, ένα κλικ την ανοίγει. Το [[ προτείνει τίτλους, η μετονομασία ενημερώνει τους συνδέσμους.",
+        "es": "Enlaza notas: [[Título]] apunta a otra nota y un clic la abre. Al escribir [[ se sugieren títulos, y renombrar actualiza los enlaces.",
+        "fr": "Relie tes notes : [[Titre]] renvoie à une autre note, un clic l’ouvre. Taper [[ propose des titres, et renommer met les liens à jour.",
+        "it": "Collega le note: [[Titolo]] rimanda a un’altra nota, un clic la apre. Scrivendo [[ arrivano i titoli, e rinominare aggiorna i link.",
+        "ja": "メモをリンク: [[タイトル]] で別のメモを参照し、クリック 1 回で開きます。[[ と入力するとタイトル候補が表示され、名前を変えるとリンクも更新されます。",
+        "pl": "Łącz notatki: [[Tytuł]] wskazuje inną notatkę, jedno kliknięcie ją otwiera. Wpisanie [[ podpowiada tytuły, a zmiana nazwy poprawia linki.",
+        "pt": "Ligue notas: [[Título]] aponta para outra nota, e um clique a abre. Digitar [[ sugere títulos, e renomear atualiza os links.",
+        "ru": "Связывай заметки: [[Заголовок]] ведёт к другой заметке, один щелчок открывает её. [[ подсказывает заголовки, переименование обновляет ссылки.",
+        "tr": "Notları bağla: [[Başlık]] başka bir nota işaret eder, tek tıklama onu açar. [[ yazınca başlıklar önerilir, yeniden adlandırma bağlantıları günceller.",
+        "zh": "链接笔记：[[标题]] 指向另一条笔记，单击即可打开。输入 [[ 会提示标题，重命名笔记时链接也会随之更新。"
       }
     ]
   },

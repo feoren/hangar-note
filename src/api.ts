@@ -74,6 +74,54 @@ export interface OpenedNote {
   version: string;
 }
 
+/** An open task of a note (`TaskRow` in service.rs, ADR 0016). */
+export interface TaskRow {
+  /** The 0-based line in the note's text as it was read. */
+  line: number;
+  text: string;
+}
+
+/** A note with its open tasks (`TaskNote`). */
+export interface TaskNote {
+  folderKey: string;
+  path: string | null;
+  id: string;
+  title: string;
+  /** The version the tasks were found in; a tick sends it back as `expected`. */
+  version: string;
+  updatedAt: number | null;
+  color: NoteColor;
+  onDesktop: boolean;
+  tasks: TaskRow[];
+}
+
+/** The open tasks of some scopes, newest note first; `cut` when the limits left some out. */
+export interface OpenTasks {
+  notes: TaskNote[];
+  cut: boolean;
+}
+
+/** A note a link can name (`LinkTarget`, ADR 0016). */
+export interface LinkTarget {
+  folderKey: string;
+  path: string | null;
+  id: string;
+  title: string;
+  updatedAt: number | null;
+}
+
+/** What a rename by the person did to the links naming the note (`Renamed`). */
+export interface Renamed {
+  relinked: number;
+  skipped: number;
+}
+
+/** The note a link's "Create note" made, or the one of that title that was there already. */
+export interface LinkedNote {
+  note: OpenedNote;
+  existed: boolean;
+}
+
 export interface TrashRow {
   folderKey: string;
   path: string | null;
@@ -144,6 +192,8 @@ export type HubRequest =
   | { kind: "openNote"; folder: string | null; id: string }
   | { kind: "quick" }
   | { kind: "today" }
+  /** A link followed in a sticky note (ADR 0016), to resolve from that note's scope. */
+  | { kind: "link"; folder: string | null; title: string }
   | { kind: "capture"; folder: string | null; source: string | null; text: string }
   | { kind: "sharedUnavailable" };
 
@@ -547,10 +597,34 @@ export const writeSticky = (text: string, expected?: string) =>
 export const createNote = (folder: NoteFolder, base: string) =>
   invoke<OpenedNote>("create_note", { folder, base });
 export const newSticky = (base: string) => invoke<OpenedNote>("new_sticky", { base });
+/**
+ * A new title. `byPerson`: the person chose it; the links naming the note then name the new title
+ * (ADR 0016), and the answer counts the notes rewritten and those left as they were.
+ */
 export const renameNote = (folder: NoteFolder, id: string, title: string, byPerson: boolean) =>
-  invoke<null>("rename_note", { folder, id, title, byPerson });
+  invoke<Renamed | null>("rename_note", { folder, id, title, byPerson });
 export const deleteNote = (folder: NoteFolder, id: string) =>
   invoke<null>("delete_note", { folder, id });
+/** The open tasks of the notes in `folders` (ADR 0016). */
+export const openTasks = (folders: NoteFolder[]) => invoke<OpenTasks>("open_tasks", { folders });
+/**
+ * Ticks (`done`) or unticks the task on `line`, only while the note is still at `expected`;
+ * answers the new version, `changed` when the note changed since it was read.
+ */
+export const setTaskDone = (
+  folder: NoteFolder,
+  id: string,
+  line: number,
+  done: boolean,
+  expected: string,
+) => invoke<string>("set_task_done", { folder, id, line, done, expected });
+/** Every note's title for links (ADR 0016). */
+export const noteTitles = () => invoke<LinkTarget[]>("note_titles");
+/** The note titled `title` in `folder` for a link without a target, made unless it exists. */
+export const createLinkedNote = (folder: NoteFolder, title: string) =>
+  invoke<LinkedNote>("create_linked_note", { folder, title });
+/** A sticky note's link: the notes area opens the note it names, or offers to create it. */
+export const followLink = (title: string) => invoke<null>("follow_link", { title });
 export const listTrash = (folder: NoteFolder) => invoke<TrashRow[]>("list_trash", { folder });
 export const restoreNote = (folder: NoteFolder, id: string) =>
   invoke<string>("restore_note", { folder, id });

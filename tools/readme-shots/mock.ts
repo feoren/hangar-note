@@ -11,8 +11,10 @@ import type {
   DeletedTemplate,
   DriveSyncView,
   FolderInfo,
+  LinkTarget,
   NoteRow,
   OpenedNote,
+  OpenTasks,
   Settings,
   SettingsView,
   ShortcutView,
@@ -115,7 +117,7 @@ const RELEASE_CHECKLIST = lines(
   "- [x] Freeze the main branch",
   "- [x] Update the changelog",
   "- [x] Run the full test suite",
-  "- [ ] Check the staging deploy",
+  "- [ ] Check the staging deploy, step by step in [[Deploy steps]]",
   "- [ ] Tag the release",
   "",
   "## After the release",
@@ -145,7 +147,7 @@ const PRIVATE: MockNote[] = [
       "",
       "- Cursor based paging for `/v2/orders`",
       "- A `dryRun` flag on every write",
-      "- Webhooks with signed payloads",
+      "- Webhooks with signed payloads, see [[Webhook design]]",
       "- Rate limits per token, not per address",
     ),
   },
@@ -426,6 +428,57 @@ function newNote(path: string | null): OpenedNote {
   });
 }
 
+// ---- Open tasks and links between notes (ADR 0016) ---------------------------------------------
+
+/** Every note with its folder, for the titles of links and the open tasks. */
+function allNotes(): { path: string | null; note: MockNote }[] {
+  return [
+    ...PRIVATE.map((note) => ({ path: null, note })),
+    ...Object.entries(PROJECT_NOTES).flatMap(([path, notes]) =>
+      notes.map((note) => ({ path, note })),
+    ),
+  ];
+}
+
+function linkTargets(): LinkTarget[] {
+  return allNotes().map(({ path, note }) => ({
+    folderKey: folderKeyOf(path),
+    path,
+    id: note.id,
+    title: note.title,
+    updatedAt: note.updatedAt,
+  }));
+}
+
+/** The open tasks as the backend finds them: unticked boxes outside fenced code, newest first. */
+function openTasksOf(paths: (string | null)[]): OpenTasks {
+  const wanted = new Set(paths);
+  const notes = allNotes()
+    .filter(({ path }) => wanted.has(path))
+    .map(({ path, note }) => {
+      let fence = false;
+      const tasks = note.text.split("\n").flatMap((line, index) => {
+        if (/^\s*(`{3,}|~{3,})/.test(line)) fence = !fence;
+        const open = fence ? null : /^\s*(?:[-*+]|\d+[.)])\s+\[ \](?=\s|$)(.*)$/.exec(line);
+        return open === null ? [] : [{ line: index, text: (open[1] ?? "").trim() }];
+      });
+      return {
+        folderKey: folderKeyOf(path),
+        path,
+        id: note.id,
+        title: note.title,
+        version: "v1",
+        updatedAt: note.updatedAt,
+        color: note.color,
+        onDesktop: note.onDesktop === true,
+        tasks,
+      };
+    })
+    .filter((note) => note.tasks.length > 0)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  return { notes, cut: false };
+}
+
 function folderInfo(path: string | null): FolderInfo {
   const notes = notesOf(path);
   return {
@@ -648,8 +701,25 @@ const handlers: Record<string, (args: Args) => unknown> = {
     TEMPLATES.splice(kept.position, 0, kept.template);
     return kept.template;
   },
+  note_titles: () => linkTargets(),
+  open_tasks: (args) => {
+    const folders = Array.isArray(args.folders) ? args.folders : [];
+    return openTasksOf(folders.map((folder) => folderPath({ folder })));
+  },
+  // A tick answers a new version and changes nothing: the scene shows the box ticked in the list.
+  set_task_done: () => "v2",
+  create_linked_note: (args) => ({
+    existed: false,
+    note: opened(folderPath(args), {
+      id: "e9e8e7e6e5e4",
+      title: typeof args.title === "string" ? args.title : "New note",
+      color: settings.newNoteColor,
+      updatedAt: SHOT_TIME,
+      text: "",
+    }),
+  }),
   // Writes that no scene makes: they answer as the backend would and change nothing.
-  rename_note: () => null,
+  rename_note: () => ({ relinked: 0, skipped: 0 }),
   delete_note: () => null,
   restore_note: () => "v1",
   to_desktop: () => null,

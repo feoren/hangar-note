@@ -3,13 +3,16 @@ import { describe, expect, it } from "vitest";
 import { createTranslator } from "./i18n";
 import {
   editShortcutLabel,
+  followLinkLabels,
   hubShortcutLabel,
   isBrowserKey,
+  isFollowClick,
   letterOf,
   levelShortcutLabel,
   matchHubShortcut,
   matchCategoryShortcut,
   matchColorRowShortcut,
+  matchFollowLinkShortcut,
   matchLevelShortcut,
   matchNoteShortcut,
   matchRowShortcut,
@@ -474,5 +477,55 @@ describe("the key combination for a new note anywhere (ADR 0012)", () => {
     for (const choice of NEW_NOTE_SHORTCUTS) {
       expect(newNoteShortcutLabel(choice, "windows", en) ?? "").not.toContain("Ctrl");
     }
+  });
+});
+
+describe("following a link to another note (ADR 0016)", () => {
+  const click = (p: {
+    ctrl?: boolean;
+    meta?: boolean;
+    alt?: boolean;
+    shift?: boolean;
+    button?: number;
+  }) => ({
+    ctrlKey: p.ctrl ?? false,
+    metaKey: p.meta ?? false,
+    altKey: p.alt ?? false,
+    shiftKey: p.shift ?? false,
+    button: p.button ?? 0,
+  });
+
+  it("opens with Ctrl+click, Cmd+click on macOS, never a plain click", () => {
+    expect(isFollowClick(click({ ctrl: true }), "windows")).toBe(true);
+    expect(isFollowClick(click({ ctrl: true }), "linux")).toBe(true);
+    expect(isFollowClick(click({ meta: true }), "mac")).toBe(true);
+    expect(isFollowClick(click({}), "windows")).toBe(false);
+    expect(isFollowClick(click({ meta: true }), "windows")).toBe(false);
+    expect(isFollowClick(click({ ctrl: true }), "mac")).toBe(false);
+    // AltGr is Ctrl+Alt on Windows; Shift extends a selection; the right button opens menus.
+    expect(isFollowClick(click({ ctrl: true, alt: true }), "windows")).toBe(false);
+    expect(isFollowClick(click({ ctrl: true, shift: true }), "windows")).toBe(false);
+    expect(isFollowClick(click({ ctrl: true, button: 2 }), "windows")).toBe(false);
+  });
+
+  it("opens from the keyboard with Alt+Enter only, never Ctrl+letter", () => {
+    expect(matchFollowLinkShortcut(press({ key: "Enter", alt: true }))).toBe(true);
+    expect(matchFollowLinkShortcut(press({ key: "Enter" }))).toBe(false);
+    // Ctrl+Enter is CodeMirror's blank line below; AltGr+Enter is not Alt+Enter.
+    expect(matchFollowLinkShortcut(press({ key: "Enter", ctrl: true }))).toBe(false);
+    expect(matchFollowLinkShortcut(press({ key: "Enter", ctrl: true, alt: true }))).toBe(false);
+    expect(matchFollowLinkShortcut(press({ key: "Enter", alt: true, shift: true }))).toBe(false);
+    expect(matchFollowLinkShortcut(press({ key: "o", alt: true }))).toBe(false);
+  });
+
+  it("names the keys per platform and language", () => {
+    expect(followLinkLabels("windows", createTranslator("de"))).toEqual({
+      click: "Klick",
+      key: "Alt+Eingabe",
+    });
+    expect(followLinkLabels("mac", createTranslator("en"))).toEqual({
+      click: "Click",
+      key: "⌥↩",
+    });
   });
 });
