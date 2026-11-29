@@ -13,8 +13,17 @@ credit to you unless you prefer otherwise.
 
 ## Supported versions
 
-There is no release yet. Once there is, only the latest release receives security fixes, and updates
-are signed and verified before they are installed.
+Only the latest release receives security fixes. From 0.4.0 on, Hangar Note updates itself: updates
+are signed with the release key and verified, together with the version they were signed for,
+before they are installed, and only after you click.
+
+## Network access
+
+Hangar Note itself makes one kind of request: ten seconds after the start and then once a day (an
+hour later if it could not get through) it fetches `latest.json` of the latest release from `github.com` over HTTPS only (GitHub
+redirects to its download host), and the installer from there when you choose to install. GitHub
+sees your IP address, the time and the user agent `tauri-plugin-updater/<version>`; no note, file
+name or setting is sent. Turn the automatic check off under _Settings > Updates_.
 
 ## Scope
 

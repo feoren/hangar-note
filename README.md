@@ -108,6 +108,9 @@ is built and what is planned is listed below.
   _All notes_, _New note_, _Show all notes_ (brings every sticky note to the front) and _Quit_.
 - **Light on memory.** A closed main window gives its memory back after five minutes, hidden
   windows save memory, and each window loads only your language.
+- **Updates in one click.** Hangar Note looks for a new version once a day and offers it in the
+  notes area, the settings and the tray menu. It installs only when you click, after every open
+  note is saved, and only an update signed with the release key.
 - **One instance.** Starting Hangar Note a second time brings the running app to the front.
 - **Start with the system**, if you like, and keep the notes area on top.
 - **Twelve languages.** English, German, Greek, Spanish, French, Italian, Japanese, Polish,
@@ -393,6 +396,13 @@ number is the commit count of the built state. The upcoming version and its chan
   The app proves itself to a client before any content flows, and browser requests are refused.
 - **No notes in logs.** A note's text never reaches a log. Storage errors are logged with the kind
   of file and the error number only, and the window shows a fixed error code as a plain sentence.
+- **One network request, and you can turn it off.** Ten seconds after the start and then once a
+  day (an hour later if it could not get through), Hangar Note asks `github.com` over HTTPS for
+  `latest.json` of its latest release (GitHub redirects to its download host). GitHub sees your IP address, the time and the user
+  agent `tauri-plugin-updater/<version>`; nothing about your notes is sent. Switch it off in
+  _Settings > Updates > Look for updates automatically_; _Check for updates_ then asks only when
+  you click. An update is installed only after its signature and the version it was signed for
+  check out against the key built into the app.
 - **Checked dependencies.** [`src-tauri/deny.toml`](src-tauri/deny.toml) keeps the license
   allowlist for every crate of the build and checks the RustSec advisories with `cargo deny`.
 
