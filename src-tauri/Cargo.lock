@@ -1590,7 +1590,7 @@ dependencies = [
 
 [[package]]
 name = "hangar-note"
-version = "0.3.0"
+version = "0.3.0+108"
 dependencies = [
  "hangar-note-core",
  "serde",
