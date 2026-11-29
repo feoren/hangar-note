@@ -4,9 +4,9 @@ type: decision
 status: accepted
 superseded_by:
 tags: [release, version, changelog, updater, windows]
-sources: ["[[version-number-wikipedia]]"]
+sources: ["[[version-number-wikipedia]]", "[[updater-code-reading]]"]
 created: 2026-11-26
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # ADR 0003: Version scheme Major.Minor.Revision-Build
@@ -160,6 +160,28 @@ rest of this decision stands.
   publish unless `--allow-unsigned` is given; it then warns and adds a line to the release notes
   asking users to check the installer against `SHA256SUMS.txt`. The owner decided that the first
   release, 0.1.0, ships unsigned as a pre-release.
+
+## Addendum 2026-11-29: the updater is in (ADR 0014)
+[[0014-updater]] adds the updater from 0.4.0 on. What changes here:
+- **Build metadata does count.** The plugin (tauri-plugin-updater 2.14.1) compares
+  `semver::Version` with `>`, and `semver` 1.0.28 derives `Ord` over the build metadata too,
+  numerically ([[updater-code-reading]]). So "the updater ignores build metadata" above holds for
+  SemVer precedence, not for the plugin: `0.4.0+61` is offered to `0.4.0+60`. The app compares
+  with its own tested rule (`update::is_newer`, the same order). The rule "every release raises
+  X, Y or Z" stays, because tags and releases are named `vX.Y.Z`; a rebuild of a published
+  version is no longer silently skipped by installed copies, it simply never gets published.
+- **`latest.json`** is written by `tools/release.py` as planned: `X.Y.Z+B`, but with the English
+  changelog items as notes (the addendum of 2026-11-27), `pub_date` in UTC and only
+  `windows-x86_64`. It is an asset of the GitHub release; the endpoint is GitHub's
+  `releases/latest/download/latest.json`.
+- **Updater rules, as built:** signed updates only, with `requireSignedVersion`; the public key
+  only in `tauri.conf.json`; the private key and its password outside the repository and any
+  synced folder (a folder in the release machine's user profile and the Windows Credential
+  Manager); HTTPS endpoint and download; no `updater:*` permission in any capability.
+- **Authenticode is postponed** (owner's decision of 2026-11-29): the rule "Authenticode on
+  Windows" above is not met yet. Updates are protected by the updater signature alone; a first
+  download by hand still meets SmartScreen's warning without a publisher, and the release notes
+  keep the `SHA256SUMS.txt` hint.
 
 ## Evidence
 - [[version-number-wikipedia]] (parts, build number from version control, never reset, major 0).

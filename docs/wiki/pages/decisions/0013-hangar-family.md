@@ -87,7 +87,12 @@ Hangar Drive (`com.feoren.hangar-drive`) Hangar Note reads
   limit `drive::discovery` uses for the same file); a larger one is not read.
 - It parses, `version` is exactly 1, and `exe` is an absolute path whose file name is `hangar.exe`
   or `hangar-drive.exe` (the sisters' Cargo package names), compared without case on Windows. On
-  macOS and Linux the name is `hangar` or `hangar-drive`, compared exactly.
+  macOS and Linux the name is `hangar` or `hangar-drive`, compared exactly. Amendment
+  2026-11-29: on Linux either sister may also name its AppImage (both write `$APPIMAGE` there),
+  any file name ending in `.AppImage` (exactly that case, with something before it), which must
+  then also be an executable regular file; a `.deb` or `.rpm` install keeps exactly `hangar` or
+  `hangar-drive` (`family::names_program`, tests `on_linux_an_appimage_is_a_sisters_program` and,
+  on Linux only, `an_appimage_is_installed_only_when_executable`).
 - On Windows `exe` starts with a drive letter (`C:\`, `\\?\C:\`): a share (`\\server\share`,
   `\\?\UNC\...`), the device namespace (`\\.\`) and every other prefix are refused, by an
   allowlist (`access::on_local_disk`). A drive letter mapped to a share, which the text does not
@@ -151,6 +156,41 @@ Hangar Drive (`com.feoren.hangar-drive`) Hangar Note reads
 > - That `CreateProcess` fails with access denied when the job forbids breakaway: Microsoft's
 >   page on the flag only says the job must set `JOB_OBJECT_LIMIT_BREAKAWAY_OK`. The retry covers
 >   exactly that error; any other error is the answer.
+
+## Addendum 2026-11-29: no programs from synced folders, a fresh environment
+Raised by Hangar Drive and agreed for all three apps:
+- **No sister from a sync root.** A folder Hangar Drive syncs can be changed from another
+  computer, so a program there is never started. `sync_root::in_sync_root` resolves the program's
+  path (`canonicalize`), then looks at its folder and every folder above it up to the drive's
+  root; one that holds a *folder* (or a link) named `.hangar-drive` is a sync root, a file of that
+  name is not. Whatever cannot be checked counts as a sync root. Such a sister counts as not
+  installed (`family::installed_program`), so its row shows "Learn more".
+- **Our own `install.json` is not written from a sync root** either (`install::write` answers
+  `InSyncRoot` and leaves an older file as it is), since Hangar would start what it names. This
+  includes a debug build in a synced checkout ([[local-channel]]). An older file is not deleted
+  either: a debug start without its own data folder shares the installed app's, and deleting
+  would remove the installed app's entry.
+- **A fresh environment for the sister.** It starts with the person's own environment, not Hangar
+  Note's (which may carry a terminal's or debugger's variables, Hangar Note's debug variables or a
+  token): on Windows a block from `CreateEnvironmentBlock(token, FALSE)` of the own process's
+  token (`OpenProcessToken`, `DestroyEnvironmentBlock` afterwards) replaces the inherited one
+  (`env_clear`); entries with a leading `=` (the per-drive folders `=C:=C:\`) are left out
+  (`parse_environment_block`). Should Windows refuse, the inherited one without every
+  `HANGAR_NOTE_…` variable (`own_variables`) is used. Unix has no such call: there only the variables of a desktop
+  session are kept (`HOME`, `USER`, `LOGNAME`, `SHELL`, `PATH`, `LANG`, `LANGUAGE`, `LC_*`, `TZ`,
+  `TMPDIR`, `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`, `XDG_*`, `DBUS_SESSION_BUS_ADDRESS`).
+- Tests: `sync_root.rs` (marker folder above, in the own folder and at the top, a marker file,
+  an unresolvable path, `..` and a folder link), `family.rs`
+  (`a_program_in_a_sync_root_counts_as_not_installed`, `a_sister_starts_with_a_fresh_environment`
+  with a marker variable set in the test process that does not arrive,
+  `on_unix_only_the_sessions_variables_are_kept`), `install.rs`
+  (`a_program_in_a_sync_root_is_not_named`). Test folders lie in a synced checkout here, so each
+  `test_support::TempDir` stops the walk of its test thread at its own folder.
+
+> [!question] Unverified
+> That `CreateEnvironmentBlock` with `bInherit` false yields the user's variables from the profile
+> and the registry (Microsoft Learn, "CreateEnvironmentBlock") is checked here only by the test on
+> this machine (`SystemRoot`, `Path`, `USERPROFILE` present, the marker absent).
 
 ## Evidence
 - `crates/hangar-note-core/src/family.rs`: tests for the enum's words, the folders, the program

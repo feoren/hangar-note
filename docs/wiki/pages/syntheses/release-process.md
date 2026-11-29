@@ -2,18 +2,18 @@
 title: Release process (tools/release.py)
 type: synthesis
 tags: [release, version, git-server, github, signing, checksums]
-sources: ["[[linux-ci-dry-run]]"]
+sources: ["[[linux-ci-dry-run]]", "[[updater-code-reading]]"]
 created: 2026-11-27
 updated: 2026-11-29
 ---
 
 # Release process
 
-Decision: [[0003-version-scheme]] (version scheme, changelog rules, release script). Code:
-`tools/release.py`, tests `tools/test_release.py`. Modeled on Hangar's release script, without
-the updater parts: Hangar Note has no auto-updater yet (no `tauri-plugin-updater` in
-`src-tauri/Cargo.toml`, no `plugins.updater` in `src-tauri/tauri.conf.json`), so there is no
-`latest.json` and no updater signature.
+Decision: [[0003-version-scheme]] (version scheme, changelog rules, release script) and
+[[0014-updater]] (updates, from 0.4.0 on). Code: `tools/release.py`, tests
+`tools/test_release.py`. Modeled on Hangar's release script; the updater signature is made the
+same way (`tauri signer sign --app-version` after the build), with the password from the Windows
+Credential Manager instead of a prompt.
 
 ## Steps
 
@@ -22,9 +22,10 @@ Three separate steps; the script never commits and prints the files to commit.
 1. `py -3 tools/release.py --version X.Y.Z [--allow-unsigned] [--dry-run]` (Windows): checks the
    version rules of [[0003-version-scheme]], a clean working tree and build inputs Git does not
    see, dates the changelog entry, writes `X.Y.Z+B` (B = `git rev-list --count HEAD`, no base)
-   into the four version files and runs `tauri build --bundles nsis`. The result goes to
-   `release/X.Y.Z-B/`: `Hangar-Note_X.Y.Z-B_x64-setup.exe`, `SHA256SUMS.txt` and `BUILD_COMMIT`
-   (the id of the built commit, not uploaded).
+   into the four version files and runs `tauri build --bundles nsis`. Then it signs the installer
+   for the updater (see "Updater signing" below). The result goes to `release/X.Y.Z-B/`:
+   `Hangar-Note_X.Y.Z-B_x64-setup.exe`, its `.sig`, `SHA256SUMS.txt` (the installer only),
+   `latest.json` and `BUILD_COMMIT` (the id of the built commit, not uploaded).
 2. Commit the release state as one commit that changes only the version files and the changelog.
 3. `py -3 tools/release.py --publish forgejo [--prerelease] [--draft] [--allow-unsigned]`: tags
    `vX.Y.Z`, pushes main and the tag to the project's own Git server and creates the release
@@ -43,6 +44,35 @@ Three separate steps; the script never commits and prints the files to commit.
    `--allow-unsigned` flags, so a pre-release never becomes GitHub's latest release.
 5. `py -3 tools/release.py --next X.Y.Z` starts the upcoming version (files without B, empty
    undated changelog entry).
+
+## Updater signing
+
+- **Before anything changes**, `--version` (also with `--dry-run`) needs the updater key file in
+  the release machine's user profile (the path is in `tools/release.py`; the script only looks
+  at it, a link or folder is refused) and its password as the generic credential
+  `hangar-note-updater` in the Windows Credential Manager (`cmdkey /generic:hangar-note-updater
+  /user:release /pass` asks for it). It refuses `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` in the
+  shell's environment. Missing pieces abort with nothing changed.
+- `tauri build` never sees the key (build scripts and dependencies run third-party code) and
+  creates no updater artifacts. Afterwards `tauri signer sign --app-version X.Y.Z+B` gets the key
+  as `TAURI_SIGNING_PRIVATE_KEY_PATH` (the signer takes no path in `TAURI_SIGNING_PRIVATE_KEY`,
+  [[updater-code-reading]]) and the password, without Node settings such as `NODE_OPTIONS`; no
+  other process gets either. The installer's hash must hold before and after.
+- The signature must name the key id of `plugins.updater.pubkey` and carry `version:X.Y.Z+B` in
+  its trusted comment; otherwise nothing is collected. Then the copy under `release/` is verified
+  cryptographically as installed copies do it: `src-tauri/examples/verify_update_sig.rs`
+  (minisign-verify, the plugin's crate and call; taken over from Hangar) is built with
+  `cargo build --locked --offline --example verify_update_sig` before anything changes, its path
+  taken from Cargo's JSON report, and run only while its hash is unchanged, without any secret in
+  its environment. `--publish` builds and runs it again before uploading.
+- `latest.json`: `version` `X.Y.Z+B`, `notes` the English changelog items, `pub_date` in UTC,
+  `platforms.windows-x86_64` with the signature and
+  `https://github.com/<owner>/<repo>/releases/download/vX.Y.Z/<installer>` (owner and repository
+  from the remote `github`).
+- **Publishing** (both targets) uploads installer, `.sig`, `SHA256SUMS.txt` and `latest.json`,
+  read once and checked against each other and the public key; releases before 0.4.0 have
+  neither file. Installed copies read only GitHub's latest regular release, so a pre-release is
+  never offered as an update.
 
 ## Continuous integration
 
@@ -161,10 +191,12 @@ to the public repository.
 > [!note] Deviations from ADR 0003
 > Recorded in the addendum of 2026-11-27 in [[0003-version-scheme]]: the installer is published
 > as `Hangar-Note_X.Y.Z-B_x64-setup.exe` (hyphen instead of Tauri's space, which becomes `%20` in
-> download links), no `latest.json` (no updater yet), English release notes, and an unsigned
-> build only with `--allow-unsigned`.
+> download links), English release notes, and an unsigned build only with `--allow-unsigned`.
+> `latest.json` and the updater signature exist since 0.4.0 ([[0014-updater]]).
 
 > [!question] Unverified
+> - No release with `.sig` and `latest.json` has been built or published yet; the signer was run
+>   only with a throwaway key ([[updater-code-reading]]).
 > - The release asset API (`attachment` form field, `name` query) was read from the instance's own
 >   API description on 2026-11-27; no release has been created with it yet.
 > - `tauri build --bundles nsis` and the installer name `Hangar Note_<version>_x64-setup.exe` are

@@ -587,3 +587,9 @@ Updated: `pages/syntheses/release-process.md` (new section Continuous integratio
 ## [2026-11-29] query | Hangar's side of the local channel (phase 2)
 - [[local-channel]]: new section "Hangar's side (phase 2)" with Hangar's proposal for its own server (endpoint.json, `sessions`, `send` as a waiting card only, `events` as a long poll), confirmed with three changes: its own proof label `hangar-app-channel-server`, no silent shortening past 8000 characters, and the event `send-settled` with `id` and `outcome`. Not built on either side yet.
 - Pages changed: `pages/syntheses/local-channel.md`, `index.md`.
+
+## [2026-11-29] ingest | ADR 0014: updates of the app
+Own reading of the updater plugin, semver and the CLI's signer and NSIS template filed as `raw/2026-11-29-updater-code-reading.md` with `pages/sources/updater-code-reading.md`. New decision [[0014-updater]], amended after the acceptance and security review: HTTPS only with redirects, download capped at 200 MiB, old installer folders removed, "Last checked", relaunch without arguments, cryptographic verification of the signature in the release script, the deny.toml exception for `webpki-root-certs` (wasm32 only). [[0003-version-scheme]]: addendum (build metadata counts in the plugin, the updater as built, Authenticode postponed). [[release-process]]: section "Updater signing" with the verifier. Pages changed: those plus index.md.
+
+## [2026-11-29] ingest | ADR 0013 amended: AppImage, sync roots, fresh environment
+[[0013-hangar-family]]: on Linux an executable AppImage of either sister counts as its program; no sister is started and no own install.json written from a Hangar Drive sync root (agreed with Hangar Drive for all three apps); a started sister gets a fresh user environment. [[local-channel]]: install.json and debug builds in a synced checkout. Pages changed: those two plus index.md.

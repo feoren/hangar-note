@@ -16,7 +16,12 @@ and `SO_EXCLUSIVEADDRUSE`), `crates/hangar-note-core/src/cli.rs`, `crates/hangar
 
 ## Files in Hangar Note's local data folder (`com.feoren.hangar-note`)
 - `install.json` `{ version: 1, contract: 1, exe, appVersion, notesRoot }`, written atomically on
-  every start (a debug start writes the debug executable). `notesRoot` (`"hangar"` or
+  every start, except when the program lies in a folder Hangar Drive syncs (a folder
+  `.hangar-drive` in its folder or any folder above it, or a path that cannot be checked;
+  [[0013-hangar-family]], amendment of 2026-11-29): then nothing is written and an older file
+  stays as it is. A debug start writes its debug executable only when the checkout does not lie in
+  such a folder; in a synced checkout a debug start writes no `install.json`, so Hangar finds the
+  installed app's (or none) and never starts a debug build from there. `notesRoot` (`"hangar"` or
   `"development"`, see "Additions after 0.2.0") is for detection only; Hangar routes by the proven
   hello, never by this file.
 - `endpoint.json` `{ version: 1, port, pid, token, teamToken }`, written atomically on every
