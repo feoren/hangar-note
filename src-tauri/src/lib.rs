@@ -48,6 +48,17 @@ fn watch_outside_changes(app: AppHandle, service: Arc<NotesService>, drive: Arc<
     }
 }
 
+/// The limits of the earlier versions and the versions of notes gone for good (ADR 0019), once at
+/// the start. The thread ends when it is done; a failure is logged, the next start tries again.
+fn clean_up_versions(service: Arc<NotesService>) {
+    let started = std::thread::Builder::new()
+        .name("versions-clean-up".into())
+        .spawn(move || service.clean_up_versions());
+    if let Err(error) = started {
+        eprintln!("hangar-note: earlier versions are cleaned up on the next start: {error}");
+    }
+}
+
 /// The windows get every new Hangar Drive view as [`windows::DRIVE_SYNC_CHANGED_EVENT`].
 struct DriveEvents(AppHandle);
 
@@ -323,6 +334,10 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             let settings = SettingsStore::open(&data_dir);
             let stored = settings.get();
             app.manage(settings);
+            // Earlier versions (ADR 0019): the person's switch, then the start's clean up on a
+            // thread of its own, so a large tree never holds up the first window.
+            service.history().set_enabled(stored.keep_versions);
+            clean_up_versions(service.clone());
             app.manage(shortcut::ShortcutStatus::default());
             // The quick search and the note from the clipboard (ADR 0017) before their keys can
             // fire.
@@ -499,6 +514,13 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::check_update,
             commands::install_update,
             commands::set_update_checks,
+            commands::list_versions,
+            commands::read_version,
+            commands::restore_version,
+            commands::delete_versions,
+            commands::versions_summary,
+            commands::set_keep_versions,
+            commands::show_versions,
         ])
         .build(tauri::generate_context!())?;
 

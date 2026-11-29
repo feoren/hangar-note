@@ -25,6 +25,7 @@ import type {
 } from "../../src/api";
 import { isNoteColor, type NoteColor } from "../../src/colors";
 import { LANGUAGES } from "../../src/i18n";
+import type { NoteVersions, VersionRow } from "../../src/versions";
 
 interface ReadmeShotsControl {
   /** Set by the driver right before the screenshot: the clock stands still. */
@@ -517,7 +518,97 @@ const settings: SettingsView = {
   clipboardNoteShortcut: "win-alt-v",
   clipboardNoteShortcutState: "active",
   updateChecks: true,
+  keepVersions: true,
 };
+
+// ---- Earlier versions (ADR 0019) ---------------------------------------------------------------
+
+/**
+ * The release checklist as it was: 25 minutes ago with a step struck from the list since and the
+ * old date, two hours ago before a larger deletion took the notes on the rollback, yesterday as
+ * Hangar wrote it. Only that note has versions; the others have none yet.
+ */
+const RELEASE_VERSIONS: { row: VersionRow; text: string }[] = [
+  {
+    row: {
+      id: `${String(ago(25 * MINUTE))}-e`,
+      at: ago(25 * MINUTE),
+      kind: "edit",
+      bytes: 0,
+      preview: "# Release checklist",
+      same: false,
+    },
+    text: RELEASE_CHECKLIST.replace("Friday morning", "Thursday evening").replace(
+      "- [ ] Tag the release",
+      lines("- [ ] Ask QA for a last look", "- [ ] Tag the release"),
+    ),
+  },
+  {
+    row: {
+      id: `${String(ago(2 * HOUR))}-c`,
+      at: ago(2 * HOUR),
+      kind: "cut",
+      bytes: 0,
+      preview: "# Release checklist",
+      same: false,
+    },
+    text: lines(
+      RELEASE_CHECKLIST,
+      "",
+      "## Rollback notes",
+      "",
+      "- Keep the last two images on the registry",
+      "- The database migration of 2.4.0 is reversible",
+    ),
+  },
+  {
+    row: {
+      id: `${String(ago(DAY + 3 * HOUR))}-o`,
+      at: ago(DAY + 3 * HOUR),
+      kind: "outside",
+      bytes: 0,
+      preview: "# Release checklist",
+      same: false,
+    },
+    text: lines(
+      "# Release checklist",
+      "",
+      "- [ ] Freeze the main branch",
+      "- [ ] Update the changelog",
+    ),
+  },
+];
+
+/** As the backend's `history::distinct_line`: a version's first line the note lacks now. */
+function distinctLine(version: string, now: string): string {
+  const present = new Set(now.split("\n").map((line) => line.trim()));
+  const rows = version
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  return rows.find((line) => !present.has(line)) ?? rows[0] ?? "";
+}
+
+function versionsOf(args: Args): NoteVersions {
+  const note = notesOf(folderPath(args)).find((each) => each.id === args.id);
+  if (!note) throw new Error("not-found");
+  const versions =
+    note.id === "a1b2c3d4e5f6"
+      ? RELEASE_VERSIONS.map(({ row, text }) => ({
+          ...row,
+          bytes: text.length,
+          preview: distinctLine(text, note.text),
+        }))
+      : [];
+  return {
+    title: note.title,
+    text: note.text,
+    version: "v1",
+    onDesktop: note.onDesktop === true,
+    enabled: true,
+    versions,
+  };
+}
 
 // ---- The quick search (ADR 0017) ---------------------------------------------------------------
 
@@ -800,7 +891,23 @@ const handlers: Record<string, (args: Args) => unknown> = {
       text: "",
     }),
   }),
+  list_versions: (args) => versionsOf(args),
+  read_version: (args) => {
+    const found = RELEASE_VERSIONS.find(({ row }) => row.id === args.version);
+    if (!found) throw new Error("not-found");
+    return found.text;
+  },
+  versions_summary: () => ({ count: RELEASE_VERSIONS.length, bytes: 2_400 }),
+  set_keep_versions: (args) => {
+    settings.keepVersions = args.enabled !== false;
+    return settings.keepVersions;
+  },
   // Writes that no scene makes: they answer as the backend would and change nothing.
+  restore_version: () => {
+    throw new Error("changed");
+  },
+  delete_versions: () => 0,
+  show_versions: () => null,
   rename_note: () => ({ relinked: 0, skipped: 0 }),
   delete_note: () => null,
   restore_note: () => "v1",

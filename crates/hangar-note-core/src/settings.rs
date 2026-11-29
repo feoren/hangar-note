@@ -175,6 +175,12 @@ pub struct Settings {
     /// notes. An older build drops the field when it writes the file, and the default applies.
     #[serde(default)]
     pub today_template: TodayTemplate,
+    /// Hangar Note keeps earlier versions of the notes (ADR 0019); on by default, and a file
+    /// without the field or with a value that is no switch gives on. Changed only through
+    /// `set_keep_versions`, kept by [`SettingsStore::set`]: a window that sends its settings
+    /// without the field never switches it.
+    #[serde(default = "open_by_default", deserialize_with = "tolerant_on")]
+    pub keep_versions: bool,
 }
 
 fn open_by_default() -> bool {
@@ -248,6 +254,7 @@ impl Default for Settings {
             update_checks: true,
             last_update_check: None,
             today_template: TodayTemplate::Blank,
+            keep_versions: true,
         }
     }
 }
@@ -433,7 +440,7 @@ impl SettingsStore {
     /// ([`Settings::hub_on_top`], [`Settings::sidebar_open`], [`Settings::sidebar_width`],
     /// [`Settings::list_width`], [`Settings::last_project`], [`Settings::new_note_shortcut`],
     /// [`Settings::quick_search_shortcut`], [`Settings::clipboard_note_shortcut`],
-    /// [`Settings::update_checks`], [`Settings::last_update_check`]):
+    /// [`Settings::update_checks`], [`Settings::last_update_check`], [`Settings::keep_versions`]):
     /// those keep their stored values, since the settings page sends its settings without them.
     /// The fields are named one by one, so a new field has to be sorted to one side or the other.
     pub fn set(&self, settings: Settings) -> Result<Settings, SettingsError> {
@@ -454,6 +461,7 @@ impl SettingsStore {
             update_checks: _,
             last_update_check: _,
             today_template,
+            keep_versions: _,
         } = tidy(settings);
         self.update(|stored| {
             stored.language = language;
@@ -541,6 +549,11 @@ impl SettingsStore {
         self.update(|settings| settings.update_checks = enabled)
     }
 
+    /// Switches keeping earlier versions on or off (ADR 0019); the versions kept stay either way.
+    pub fn set_keep_versions(&self, enabled: bool) -> Result<Settings, SettingsError> {
+        self.update(|settings| settings.keep_versions = enabled)
+    }
+
     /// Remembers when the last background check for updates went through.
     pub fn set_last_update_check(&self, seconds: u64) -> Result<Settings, SettingsError> {
         self.update(|settings| settings.last_update_check = Some(seconds))
@@ -579,6 +592,7 @@ mod tests {
             update_checks: true,
             last_update_check: None,
             today_template: TodayTemplate::DayPlan,
+            keep_versions: true,
         };
         store.set(changed.clone()).unwrap();
         assert_eq!(SettingsStore::open(dir.path()).get(), changed);
@@ -593,7 +607,8 @@ mod tests {
                 "lastProject": null, "newNoteShortcut": "win-alt-n",
                 "quickSearchShortcut": "win-alt-f", "clipboardNoteShortcut": "win-alt-v",
                 "updateChecks": true,
-                "lastUpdateCheck": null, "todayTemplate": "day-plan"
+                "lastUpdateCheck": null, "todayTemplate": "day-plan",
+                "keepVersions": true
             })
         );
     }
@@ -614,6 +629,31 @@ mod tests {
         );
         assert_eq!(read(r#"{"todayTemplate":"weekly"}"#), TodayTemplate::Blank);
         assert_eq!(read(r#"{"todayTemplate":3}"#), TodayTemplate::Blank);
+    }
+
+    /// ADR 0019: keeping earlier versions is on unless the file says `false`, and only its own
+    /// switch changes it; the settings page's save keeps it.
+    #[test]
+    fn keeping_versions_has_its_own_switch_and_is_on_by_default() {
+        let read = |json: &str| {
+            serde_json::from_str::<Settings>(json)
+                .unwrap()
+                .keep_versions
+        };
+        assert!(read("{}"));
+        assert!(read(r#"{"keepVersions":"no"}"#));
+        assert!(!read(r#"{"keepVersions":false}"#));
+        let dir = TempDir::new("settings-versions");
+        let store = SettingsStore::open(dir.path());
+        assert!(!store.set_keep_versions(false).unwrap().keep_versions);
+        let saved = store
+            .set(Settings {
+                keep_versions: true,
+                ..Settings::default()
+            })
+            .unwrap();
+        assert!(!saved.keep_versions);
+        assert!(!SettingsStore::open(dir.path()).get().keep_versions);
     }
 
     #[test]

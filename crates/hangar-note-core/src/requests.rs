@@ -40,6 +40,9 @@ pub enum HubRequest {
         folder: Option<PathBuf>,
         title: String,
     },
+    /// "Earlier versions" chosen in a sticky note (ADR 0019): the notes area shows the earlier
+    /// versions of that note. The note comes from the sticky window's label, never from its word.
+    Versions { folder: Option<PathBuf>, id: String },
     /// A captured text that could not become a note in the backend (a capture that started the
     /// app while the notes stayed read only): the notes area holds it in a draft to copy. A
     /// capture over the local channel is on disk first and arrives as [`HubRequest::OpenNote`].
@@ -62,6 +65,7 @@ impl std::fmt::Display for HubRequest {
             Self::Quick => "quick note",
             Self::Today => "note of today",
             Self::Link { .. } => "link",
+            Self::Versions { .. } => "earlier versions",
             Self::Capture { .. } => "capture",
             Self::SharedUnavailable => "shared unavailable",
         };

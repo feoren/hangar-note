@@ -50,6 +50,7 @@ export const COMMAND_ERROR_TEXTS: Readonly<Record<CommandError, MessageKey>> = {
   "update-signature": "update.signature",
   "update-none": "update.none",
   "update-off": "update.off",
+  "versions-off": "versions.offError",
 };
 
 /** The sentence (and the helpful button) for `error`; `null` for "read-only". */

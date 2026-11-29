@@ -16,6 +16,7 @@ import type { AppSettings } from "./appSettings";
 import { NOTE_TONES } from "./colors";
 import type { EditorOptions } from "./editor";
 import { HANGAR_MIN_WIDTH, type Look } from "./looks";
+import { versionStamp } from "./versions";
 import { createTranslator, I18nContext } from "./i18n";
 import {
   currentPlatform,
@@ -115,6 +116,9 @@ const api = vi.hoisted(() => ({
   openTasks: vi.fn(),
   setTaskDone: vi.fn(),
   createLinkedNote: vi.fn(),
+  listVersions: vi.fn(),
+  readVersion: vi.fn(),
+  restoreVersion: vi.fn(),
 }));
 
 /** A build that does not update itself, as most tests have it. */
@@ -207,6 +211,9 @@ vi.mock("./api", async (importOriginal) => ({
   openTasks: api.openTasks,
   setTaskDone: api.setTaskDone,
   createLinkedNote: api.createLinkedNote,
+  listVersions: api.listVersions,
+  readVersion: api.readVersion,
+  restoreVersion: api.restoreVersion,
   onUpdateChanged: vi.fn((handler: (view: UpdateView) => void) => {
     updates.handler = handler;
     return Promise.resolve(() => undefined);
@@ -281,6 +288,7 @@ const baseApp: AppSettings = {
   applyAutostart: () => undefined,
   applyShortcut: () => undefined,
   applyUpdateChecks: () => undefined,
+  applyKeepVersions: () => undefined,
 };
 
 let app: AppSettings = baseApp;
@@ -524,6 +532,27 @@ beforeEach(() => {
   api.setTaskDone.mockResolvedValue("v-ticked");
   api.createLinkedNote.mockImplementation((_folder: unknown, title: string) =>
     Promise.resolve({ note: opened(B, title, { text: "" }), existed: false }),
+  );
+  api.listVersions.mockResolvedValue({
+    title: "Einkaufen",
+    text: "Einkaufen\nText",
+    version: "v-page",
+    onDesktop: false,
+    enabled: true,
+    versions: [
+      {
+        id: "1764400000000-c",
+        at: 1_764_400_000_000,
+        kind: "cut",
+        bytes: 30,
+        preview: "Einkaufen",
+        same: false,
+      },
+    ],
+  });
+  api.readVersion.mockResolvedValue("Einkaufen\nText\nMilch und Eier");
+  api.restoreVersion.mockResolvedValue(
+    opened(A, "Einkaufen", { text: "Einkaufen\nText\nMilch und Eier", version: "v-restored" }),
   );
   editor.revealed = null;
   drive.handler = null;
@@ -4487,5 +4516,59 @@ describe("notes area: open tasks and links between notes (ADR 0016)", () => {
     expect(container.querySelector(".notice-float")?.textContent).toContain(
       t("links.relinkSkipped", { count: 2 }),
     );
+  });
+});
+
+describe("notes area: earlier versions (ADR 0019)", () => {
+  async function openVersions() {
+    await click(rowButton("Einkaufen"));
+    await click(button(t("notes.more")));
+    await click(menuItem(t("versions.open")));
+    await frames();
+  }
+
+  it("opens a note's earlier versions from its menu, the note saved first", async () => {
+    await render("hangar");
+    await openVersions();
+    expect(container.querySelector(".pane-head h1")?.textContent).toBe(t("versions.title"));
+    expect(api.listVersions).toHaveBeenCalledWith(GENERAL, A);
+    expect(container.querySelector("ins.diff-back")?.textContent).toBe("Milch und Eier");
+    // Escape goes back to the note.
+    await pressWindow("Escape");
+    expect(container.querySelector(".pane-head h1")).toBeNull();
+  });
+
+  it("restores a version against the page's version and opens the note with that text", async () => {
+    await render("hangar");
+    await openVersions();
+    await click(button(t("versions.restore")));
+    await frames();
+    expect(api.restoreVersion).toHaveBeenCalledWith(GENERAL, A, "1764400000000-c", "v-page");
+    expect(api.writeNote).not.toHaveBeenCalled();
+    expect(editor.text).toBe("Einkaufen\nText\nMilch und Eier");
+    expect(container.querySelector(".notice-float")?.textContent).toContain(
+      t("versions.restored", { time: versionStamp(1_764_400_000_000, "de") }),
+    );
+    // The next save carries the version the restore brought back.
+    await type("!");
+    await flushHub();
+    expect(api.writeNote).toHaveBeenLastCalledWith(GENERAL, A, expect.any(String), "v-restored");
+  });
+
+  it("says calmly when the note changed meanwhile and loads the page again", async () => {
+    api.restoreVersion.mockRejectedValue("changed");
+    await render("hangar");
+    await openVersions();
+    await click(button(t("versions.restore")));
+    expect(container.querySelector(".notice-float")?.textContent).toContain(t("versions.changed"));
+    expect(api.listVersions).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows a sticky note's versions on its request", async () => {
+    api.takeHubRequests.mockResolvedValue([{ kind: "versions", folder: null, id: A }]);
+    await render("hangar");
+    await frames();
+    expect(api.listVersions).toHaveBeenCalledWith(GENERAL, A);
+    expect(container.querySelector(".pane-head h1")?.textContent).toBe(t("versions.title"));
   });
 });

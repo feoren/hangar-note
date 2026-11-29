@@ -1,0 +1,1518 @@
+//! Earlier versions of a note (ADR 0019): copies of a note's text that Hangar Note keeps in its own
+//! local data folder, never in Hangar's notes folder and never in a folder Hangar Drive syncs.
+//!
+//! ```text
+//! <data folder>/history/                  (a development root: history-dev-<16 hex>/)
+//!   .lock                                 held around every change of the tree
+//!   <scope key>/<note id>/<millis>-<k>.txt one earlier version, the note's bytes as they were
+//! ```
+//!
+//! Each version is a file of its own, written once atomically (`fsio::write_atomic`) and never
+//! changed again, so a reader needs no lock; creating and removing versions happens under
+//! `.lock`, held for one note folder at a time and never taken while a lock of the notes is held
+//! (security review M1). `<k>` names why it was kept ([`VersionKind`]). Nothing here holds a title or a path:
+//! the folder names are the scope key and the note's ID, both checked before they become a path.
+//!
+//! The folder is Hangar Note's own, yet treated as untrusted: names that are not exactly a version
+//! are never read or removed, links are never followed, at most [`MAX_ENTRIES_READ`] entries of a
+//! folder are looked at, and no file over the note limit is read.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+
+use crate::fsio::{
+    create_private_dir, is_link_meta, lock, read_capped, storage_log_io, take_lock, write_atomic,
+    StorageCode,
+};
+use crate::notes::{check_id, content_version, GENERAL_KEY, MAX_NOTE_BYTES};
+
+/// The folder in Hangar Note's data folder.
+pub const HISTORY_DIR: &str = "history";
+/// A new version from saving at most this often per note: a session of typing leaves one
+/// version per ten minutes, not one per pause.
+pub const KEEP_EVERY_MS: u64 = 10 * 60 * 1000;
+/// At most this many versions per note; the oldest go first.
+pub const MAX_PER_NOTE: usize = 50;
+/// Versions older than this go.
+pub const MAX_AGE_MS: u64 = 60 * 24 * 60 * 60 * 1000;
+/// At most this many bytes of versions per note (sixteen notes at the note limit).
+pub const MAX_NOTE_HISTORY_BYTES: u64 = 16 * 1024 * 1024;
+/// At most this many bytes of versions in all; the oldest of every note go first.
+pub const MAX_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
+/// A change that removes at least this many bytes is a large deletion, kept at once.
+pub const BIG_CUT_BYTES: usize = 1000;
+/// A change that removes at least this many bytes and half of the note is a large deletion too.
+pub const BIG_CUT_MIN_BYTES: usize = 100;
+/// At most this many entries of one folder are looked at.
+pub const MAX_ENTRIES_READ: usize = 2000;
+/// At most this many note folders per sweep.
+const MAX_NOTES_SWEPT: usize = 20_000;
+/// The characters of a version's preview line.
+pub const PREVIEW_CHARS: usize = 120;
+/// As every own data file: a change takes milliseconds, so running out means a hang.
+const LOCK_WAIT: Duration = Duration::from_secs(2);
+const LOCK_RETRY: Duration = Duration::from_millis(5);
+/// How long a version before a large deletion waits for the tree's lock after its save; every
+/// change of the tree holds it for one note folder only, a few milliseconds.
+const SHORT_WAIT: Duration = Duration::from_millis(50);
+/// A scope's orphaned versions are looked for at most this often.
+const PRUNE_EVERY: Duration = Duration::from_secs(60);
+/// After this many new versions the limits of the whole tree are enforced again.
+const SWEEP_EVERY: usize = 50;
+/// At most this many notes are remembered as seen in this run.
+const MAX_SEEN: usize = 10_000;
+const EXTENSION: &str = "txt";
+const LOCK_FILE: &str = ".lock";
+
+/// Why a version was kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum VersionKind {
+    /// The text before a save, at most every [`KEEP_EVERY_MS`].
+    Edit,
+    /// The text before a save that removed much of it.
+    Cut,
+    /// The text before an earlier version was brought back, so that can be undone.
+    Restore,
+    /// A text another program (Hangar, a sync) wrote, as Hangar Note read it.
+    Outside,
+}
+
+impl VersionKind {
+    const ALL: [Self; 4] = [Self::Edit, Self::Cut, Self::Restore, Self::Outside];
+
+    const fn letter(self) -> char {
+        match self {
+            Self::Edit => 'e',
+            Self::Cut => 'c',
+            Self::Restore => 'r',
+            Self::Outside => 'o',
+        }
+    }
+
+    fn from_letter(letter: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|kind| letter.len() == 1 && letter.starts_with(kind.letter()))
+    }
+}
+
+/// A version's name: when it was kept, in milliseconds since the epoch, and why. It is all a window
+/// learns of where a version lies (`<at>-<k>`, the file name without its extension).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct VersionId {
+    pub at: u64,
+    pub kind: VersionKind,
+}
+
+impl VersionId {
+    /// Exactly `<digits>-<letter>`: 1 to 20 ASCII digits that fit a `u64`, a dash, one known letter.
+    pub fn parse(text: &str) -> Option<Self> {
+        let (at, letter) = text.split_once('-')?;
+        if at.is_empty() || at.len() > 20 || !at.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        Some(Self {
+            at: at.parse().ok()?,
+            kind: VersionKind::from_letter(letter)?,
+        })
+    }
+
+    fn from_file_name(name: &str) -> Option<Self> {
+        let stem = name.strip_suffix(EXTENSION)?.strip_suffix('.')?;
+        Self::parse(stem)
+    }
+
+    fn file_name(self) -> String {
+        format!("{self}.{EXTENSION}")
+    }
+}
+
+impl std::fmt::Display for VersionId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}-{}", self.at, self.kind.letter())
+    }
+}
+
+/// A version as the list shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionRow {
+    pub id: String,
+    pub at: u64,
+    pub kind: VersionKind,
+    pub bytes: u64,
+    /// The first line with text, at most [`PREVIEW_CHARS`] characters.
+    pub preview: String,
+    /// The version holds exactly the note's text as it is now.
+    pub same: bool,
+}
+
+/// How many versions are kept and how large they are, for the settings.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistorySummary {
+    pub count: usize,
+    pub bytes: u64,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum HistoryError {
+    /// Shown and logged without the path (security review B3).
+    #[error("{}", storage_log_io(path, source))]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    /// No such version (gone with the limits, or never there).
+    #[error("No such earlier version")]
+    Unknown,
+    /// Not a version's name, or not a note's.
+    #[error("Not an earlier version")]
+    InvalidId,
+    /// The version is no text Hangar Note could show.
+    #[error("The earlier version is no text")]
+    NotText,
+    /// Keeping earlier versions is switched off, or not possible in this data folder.
+    #[error("Earlier versions are off")]
+    Off,
+}
+
+/// Restoring while keeping versions is off: nothing can be kept before the note is written.
+pub const VERSIONS_OFF_CODE: &str = "versions-off";
+
+impl HistoryError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Io { source, .. } => StorageCode::of(source).as_str(),
+            Self::Unknown => StorageCode::NotFound.as_str(),
+            Self::InvalidId => crate::notes::INVALID_ID_CODE,
+            Self::NotText => crate::notes::INVALID_CODE,
+            Self::Off => VERSIONS_OFF_CODE,
+        }
+    }
+}
+
+fn io_error(path: &Path) -> impl FnOnce(io::Error) -> HistoryError + '_ {
+    move |source| HistoryError::Io {
+        path: path.to_path_buf(),
+        source,
+    }
+}
+
+/// Whether a save that replaces `old` with `new` removes much of the note: the bytes between the
+/// common start and the common end that are gone, at least [`BIG_CUT_BYTES`], or at least
+/// [`BIG_CUT_MIN_BYTES`] and half of `old`. A rewrite counts as well: it removes the old text.
+pub fn big_cut(old: &str, new: &str) -> bool {
+    let (old, new) = (old.as_bytes(), new.as_bytes());
+    let start = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let room = old.len().min(new.len()) - start;
+    let end = old
+        .iter()
+        .rev()
+        .zip(new.iter().rev())
+        .take(room)
+        .take_while(|(a, b)| a == b)
+        .count();
+    let removed = old.len() - start - end;
+    removed >= BIG_CUT_BYTES || (removed >= BIG_CUT_MIN_BYTES && removed * 2 >= old.len())
+}
+
+/// Whether a save that replaces `old` with `new` at `now` keeps `old` as a version, and why;
+/// `newest` is when the newest version of the note was kept. Nothing for a blank `old`; a large
+/// deletion always; else once [`KEEP_EVERY_MS`] passed since the newest (or the clock went back).
+pub fn plan(newest: Option<u64>, now: u64, old: &str, new: &str) -> Option<VersionKind> {
+    if old.trim().is_empty() || old == new {
+        return None;
+    }
+    if big_cut(old, new) {
+        return Some(VersionKind::Cut);
+    }
+    due(newest, now).then_some(VersionKind::Edit)
+}
+
+/// Whether [`KEEP_EVERY_MS`] passed since `newest` (or there is none, or the clock went back).
+fn due(newest: Option<u64>, now: u64) -> bool {
+    newest.is_none_or(|at| at > now || now - at >= KEEP_EVERY_MS)
+}
+
+/// The first line with text of `text`, at most [`PREVIEW_CHARS`] characters, white space made
+/// plain spaces.
+pub fn preview_line(text: &str) -> String {
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty());
+    line.unwrap_or("")
+        .chars()
+        .map(|c| {
+            if c.is_whitespace() || c.is_control() {
+                ' '
+            } else {
+                c
+            }
+        })
+        .take(PREVIEW_CHARS)
+        .collect()
+}
+
+/// The line a version is told apart by in the list: its first line with text that the note's
+/// text now lacks (a note's versions mostly share their first line, the title), else its first
+/// line with text; as [`preview_line`].
+pub fn distinct_line(version: &str, current: &str) -> String {
+    let now: HashSet<&str> = current.lines().map(str::trim).collect();
+    let mut lines = version
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty());
+    let first = lines.clone().next().unwrap_or("");
+    preview_line(lines.find(|line| !now.contains(line)).unwrap_or(first))
+}
+
+/// Whether `scope` names a scope folder: `general` or 32 lowercase hex digits, as
+/// `notes::folder_key` makes them.
+fn is_scope_name(scope: &str) -> bool {
+    scope == GENERAL_KEY
+        || (scope.len() == 32
+            && scope
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+}
+
+/// Whether `id` is a note ID in its canonical lowercase form.
+fn is_note_name(id: &str) -> bool {
+    check_id(id).is_ok_and(|checked| checked == id)
+}
+
+/// A version file found on disk.
+#[derive(Debug, Clone)]
+struct Entry {
+    id: VersionId,
+    path: PathBuf,
+    bytes: u64,
+}
+
+/// The versions in `dir`, newest first: only names that are exactly a version and only plain
+/// files, at most [`MAX_ENTRIES_READ`] entries looked at. A missing folder has none; a link or a
+/// file in its place is an error.
+fn entries(dir: &Path) -> io::Result<Vec<Entry>> {
+    match fs::symlink_metadata(dir) {
+        Ok(meta) if meta.is_dir() && !is_link_meta(&meta) => {}
+        Ok(_) => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "not a plain folder",
+            ))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    }
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir)?.take(MAX_ENTRIES_READ) {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(id) = name.to_str().and_then(VersionId::from_file_name) else {
+            continue;
+        };
+        let path = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !meta.is_file() || is_link_meta(&meta) {
+            continue;
+        }
+        found.push(Entry {
+            id,
+            path,
+            bytes: meta.len(),
+        });
+    }
+    found.sort_by(|a, b| b.id.at.cmp(&a.id.at).then(b.path.cmp(&a.path)));
+    Ok(found)
+}
+
+/// The plain subfolders of `dir` whose names pass `valid`, at most [`MAX_ENTRIES_READ`].
+fn subfolders(dir: &Path, valid: fn(&str) -> bool) -> io::Result<Vec<(String, PathBuf)>> {
+    match fs::symlink_metadata(dir) {
+        Ok(meta) if meta.is_dir() && !is_link_meta(&meta) => {}
+        Ok(_) => return Ok(Vec::new()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    }
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir)?.take(MAX_ENTRIES_READ) {
+        let entry = entry?;
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        if !valid(&name) {
+            continue;
+        }
+        let path = entry.path();
+        if fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_dir() && !is_link_meta(&meta)) {
+            found.push((name, path));
+        }
+    }
+    Ok(found)
+}
+
+/// Removes one version file; a file that is gone already is fine.
+fn remove(entry: &Entry) -> io::Result<()> {
+    match fs::remove_file(&entry.path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Removes a folder once it is empty; one that still holds anything stays.
+fn remove_if_empty(dir: &Path) {
+    let _ = fs::remove_dir(dir);
+}
+
+/// Whether `path` is a plain folder (`true`), missing (`false`), or something else: a link, a
+/// junction or reparse point, a file (an error, never followed).
+fn plain_dir(path: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() && !is_link_meta(&meta) => Ok(true),
+        Ok(_) => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a plain folder",
+        )),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// `path` as a plain folder, made when missing (one level, its parent checked before), and
+/// looked at again afterwards, so a link put in its place is refused rather than written through.
+fn ensure_plain_dir(path: &Path) -> io::Result<()> {
+    if plain_dir(path)? {
+        return Ok(());
+    }
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    match builder.create(path) {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
+        _ => {}
+    }
+    if plain_dir(path)? {
+        Ok(())
+    } else {
+        Err(io::Error::new(io::ErrorKind::NotFound, "folder vanished"))
+    }
+}
+
+/// A note named by scope key and ID, as the maps of this run hold it.
+type Key = (String, String);
+
+fn key(scope: &str, id: &str) -> Key {
+    (scope.to_owned(), id.to_owned())
+}
+
+/// How long a change waits for `history/.lock` (security review M1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wait {
+    /// One try: a version from saving is skipped while another change holds the tree.
+    None,
+    /// [`SHORT_WAIT`]: a version before a large deletion, which is worth a moment.
+    Short,
+    /// [`LOCK_WAIT`]: restoring, clean ups and "Delete all", none of them under a lock of the notes.
+    Full,
+}
+
+impl Wait {
+    fn duration(self) -> Duration {
+        match self {
+            Self::None => Duration::ZERO,
+            Self::Short => SHORT_WAIT,
+            Self::Full => LOCK_WAIT,
+        }
+    }
+}
+
+/// The tree of versions on disk, shared with the thread that cleans it up.
+#[derive(Debug)]
+struct Tree {
+    root: PathBuf,
+    /// When the newest version of each note was kept and its content version, in this run, so a
+    /// save does not list the note's folder every time.
+    newest: Mutex<HashMap<Key, Option<(u64, String)>>>,
+    /// [`MAX_TOTAL_BYTES`], smaller in tests.
+    max_total: u64,
+    /// A clean up runs on its thread; a second one is not started meanwhile.
+    sweeping: AtomicBool,
+}
+
+impl Tree {
+    /// `.lock` of the tree, the folder made again first if someone removed it while the app ran.
+    fn take_lock(&self, wait: Wait) -> Result<crate::fsio::HeldLock, HistoryError> {
+        ensure_plain_dir(&self.root).map_err(io_error(&self.root))?;
+        let path = self.root.join(LOCK_FILE);
+        take_lock(&path, wait.duration(), LOCK_RETRY).map_err(io_error(&path))
+    }
+
+    /// The folder of one note's versions: its names checked, and the scope's folder and its own
+    /// plain folders or missing, never a link (security review N1).
+    fn note_dir(&self, scope: &str, id: &str) -> Result<PathBuf, HistoryError> {
+        if !is_scope_name(scope) || !is_note_name(id) {
+            return Err(HistoryError::InvalidId);
+        }
+        let scope_dir = self.root.join(scope);
+        let dir = scope_dir.join(id);
+        if plain_dir(&scope_dir).map_err(io_error(&scope_dir))? {
+            plain_dir(&dir).map_err(io_error(&dir))?;
+        }
+        Ok(dir)
+    }
+
+    /// [`Self::note_dir`], made as plain folders, for a version to be written into it.
+    fn made_note_dir(&self, scope: &str, id: &str) -> Result<PathBuf, HistoryError> {
+        let dir = self.note_dir(scope, id)?;
+        ensure_plain_dir(&self.root).map_err(io_error(&self.root))?;
+        let scope_dir = self.root.join(scope);
+        ensure_plain_dir(&scope_dir).map_err(io_error(&scope_dir))?;
+        ensure_plain_dir(&dir).map_err(io_error(&dir))?;
+        Ok(dir)
+    }
+
+    /// The newest version of a note: from this run's memory, else from its folder.
+    fn newest(&self, scope: &str, id: &str) -> Result<Option<(u64, String)>, HistoryError> {
+        if let Some(known) = lock(&self.newest).get(&key(scope, id)) {
+            return Ok(known.clone());
+        }
+        let dir = self.note_dir(scope, id)?;
+        let found = entries(&dir).map_err(io_error(&dir))?;
+        let newest = found.first().map(|entry| {
+            let version = read_capped(&entry.path, MAX_NOTE_BYTES)
+                .ok()
+                .flatten()
+                .map(|bytes| content_version(&bytes))
+                .unwrap_or_default();
+            (entry.id.at, version)
+        });
+        lock(&self.newest).insert(key(scope, id), newest.clone());
+        Ok(newest)
+    }
+
+    /// The versions of one note folder, without their folder once empty, all under one hold of the
+    /// lock; the lock is taken anew for each folder, so a long clean up never holds the tree.
+    fn forget_note_dir(&self, dir: &Path) -> Result<usize, HistoryError> {
+        let _held = self.take_lock(Wait::Full)?;
+        forget_dir(dir).map_err(io_error(dir))
+    }
+
+    /// The limits of the whole tree at `now` (see [`HistoryStore::sweep`]); the lock is taken for
+    /// each note folder and for each version the size limit removes, never for the whole run.
+    fn sweep(&self, now: u64) {
+        let mut left: Vec<Entry> = Vec::new();
+        let mut notes = 0usize;
+        'scopes: for (_, scope_dir) in subfolders(&self.root, is_scope_name).unwrap_or_default() {
+            for (_, note_dir) in subfolders(&scope_dir, is_note_name).unwrap_or_default() {
+                notes += 1;
+                if notes > MAX_NOTES_SWEPT {
+                    break 'scopes;
+                }
+                let held = match self.take_lock(Wait::Full) {
+                    Ok(held) => held,
+                    Err(error) => {
+                        eprintln!("hangar-note: earlier versions not cleaned up: {error}");
+                        continue;
+                    }
+                };
+                if let Ok(found) = entries(&note_dir) {
+                    left.extend(trim_note(&found, now));
+                }
+                remove_if_empty(&note_dir);
+                drop(held);
+            }
+            remove_if_empty(&scope_dir);
+        }
+        let mut total: u64 = left.iter().map(|entry| entry.bytes).sum();
+        if total > self.max_total {
+            left.sort_by_key(|entry| entry.id.at);
+            for entry in &left {
+                if total <= self.max_total {
+                    break;
+                }
+                let Ok(_held) = self.take_lock(Wait::Full) else {
+                    break;
+                };
+                if remove(entry).is_ok() {
+                    total -= entry.bytes;
+                }
+            }
+        }
+        lock(&self.newest).clear();
+    }
+}
+
+/// The earlier versions of every note. Without a folder (`off`, or a data folder inside a folder
+/// Hangar Drive syncs) it keeps nothing and lists nothing.
+#[derive(Debug)]
+pub struct HistoryStore {
+    tree: Option<Arc<Tree>>,
+    /// The person's setting (on by default); a store without a folder is off whatever it says.
+    enabled: AtomicBool,
+    /// The content version this app last read or wrote for each note in this run: a read that
+    /// finds another one saw a change from outside.
+    seen: Mutex<HashMap<Key, String>>,
+    /// When each scope was last looked at for orphaned versions.
+    pruned: Mutex<HashMap<String, Instant>>,
+    /// New versions since the last clean up of the whole tree.
+    kept: AtomicUsize,
+}
+
+impl HistoryStore {
+    /// The versions in `root` (created if missing). A `root` that lies in a folder Hangar Drive
+    /// syncs, that is a link, or that cannot be made, keeps nothing: versions are note contents
+    /// and never travel.
+    pub fn open(root: &Path) -> Self {
+        let made = create_private_dir(root).and_then(|()| {
+            if plain_dir(root)? {
+                Ok(())
+            } else {
+                Err(io::Error::new(io::ErrorKind::NotFound, "folder vanished"))
+            }
+        });
+        let usable = match made {
+            // The walk starts at the folder that holds `root`, which is the data folder.
+            Ok(()) if crate::sync_root::in_sync_root(root) => {
+                eprintln!(
+                    "hangar-note: earlier versions are off: the data folder lies in a folder Hangar Drive syncs"
+                );
+                false
+            }
+            Ok(()) => true,
+            Err(error) => {
+                eprintln!(
+                    "hangar-note: earlier versions are off: {}",
+                    storage_log_io(root, &error)
+                );
+                false
+            }
+        };
+        Self::with_root(usable.then(|| root.to_path_buf()), MAX_TOTAL_BYTES)
+    }
+
+    /// A store that keeps nothing.
+    pub fn off() -> Self {
+        Self::with_root(None, MAX_TOTAL_BYTES)
+    }
+
+    fn with_root(root: Option<PathBuf>, max_total: u64) -> Self {
+        Self {
+            tree: root.map(|root| {
+                Arc::new(Tree {
+                    root,
+                    newest: Mutex::default(),
+                    max_total,
+                    sweeping: AtomicBool::new(false),
+                })
+            }),
+            enabled: AtomicBool::new(true),
+            seen: Mutex::default(),
+            pruned: Mutex::default(),
+            kept: AtomicUsize::new(0),
+        }
+    }
+
+    /// The person's setting.
+    pub fn set_enabled(&self, enabled: bool) {
+        self.enabled.store(enabled, Ordering::SeqCst);
+    }
+
+    /// Whether new versions are kept.
+    pub fn enabled(&self) -> bool {
+        self.tree.is_some() && self.enabled.load(Ordering::SeqCst)
+    }
+
+    fn tree(&self) -> Result<&Arc<Tree>, HistoryError> {
+        self.tree.as_ref().ok_or(HistoryError::Off)
+    }
+
+    /// The versions of a note, newest first, at most [`MAX_PER_NOTE`]; `current` is the note's
+    /// text now, to mark the versions that hold exactly it. A store without a folder has none.
+    pub fn list(
+        &self,
+        scope: &str,
+        id: &str,
+        current: &str,
+    ) -> Result<Vec<VersionRow>, HistoryError> {
+        let Ok(tree) = self.tree() else {
+            return Ok(Vec::new());
+        };
+        let dir = tree.note_dir(scope, id)?;
+        let found = entries(&dir).map_err(io_error(&dir))?;
+        let mut rows = Vec::new();
+        for entry in found.into_iter().take(MAX_PER_NOTE) {
+            if entry.bytes > MAX_NOTE_BYTES as u64 {
+                continue;
+            }
+            let Ok(Some(bytes)) = read_capped(&entry.path, MAX_NOTE_BYTES) else {
+                continue;
+            };
+            let text = String::from_utf8_lossy(&bytes);
+            rows.push(VersionRow {
+                id: entry.id.to_string(),
+                at: entry.id.at,
+                kind: entry.id.kind,
+                bytes: entry.bytes,
+                preview: distinct_line(&text, current),
+                same: bytes == current.as_bytes(),
+            });
+        }
+        Ok(rows)
+    }
+
+    /// One version's text.
+    pub fn read(&self, scope: &str, id: &str, version: &str) -> Result<String, HistoryError> {
+        let version = VersionId::parse(version).ok_or(HistoryError::InvalidId)?;
+        let path = self.tree()?.note_dir(scope, id)?.join(version.file_name());
+        let bytes = match read_capped(&path, MAX_NOTE_BYTES) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return Err(HistoryError::NotText),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Err(HistoryError::Unknown)
+            }
+            Err(error) => return Err(io_error(&path)(error)),
+        };
+        String::from_utf8(bytes).map_err(|_| HistoryError::NotText)
+    }
+
+    /// Keeps `text` as a version of the note at `now`, for `kind`, unless it is blank, larger than a
+    /// note may be, or exactly the newest version already. Answers the new version's ID. Only
+    /// while keeping versions is on ([`HistoryError::Off`] otherwise). Waits for the tree's lock
+    /// as long as any change of it ([`LOCK_WAIT`]); the caller holds no lock of the notes.
+    pub fn keep(
+        &self,
+        scope: &str,
+        id: &str,
+        text: &str,
+        kind: VersionKind,
+        now: u64,
+    ) -> Result<Option<String>, HistoryError> {
+        self.keep_waiting(scope, id, text, kind, now, Wait::Full)
+    }
+
+    fn keep_waiting(
+        &self,
+        scope: &str,
+        id: &str,
+        text: &str,
+        kind: VersionKind,
+        now: u64,
+        wait: Wait,
+    ) -> Result<Option<String>, HistoryError> {
+        if !self.enabled() {
+            return Err(HistoryError::Off);
+        }
+        if text.trim().is_empty() || text.len() > MAX_NOTE_BYTES {
+            return Ok(None);
+        }
+        let tree = self.tree()?;
+        tree.note_dir(scope, id)?;
+        let held = tree.take_lock(wait)?;
+        let version = content_version(text.as_bytes());
+        if tree
+            .newest(scope, id)?
+            .is_some_and(|(_, newest)| newest == version)
+        {
+            return Ok(None);
+        }
+        let dir = tree.made_note_dir(scope, id)?;
+        let found = entries(&dir).map_err(io_error(&dir))?;
+        let mut at = now;
+        while found.iter().any(|entry| entry.id.at == at) {
+            at += 1;
+        }
+        let made = VersionId { at, kind };
+        let path = dir.join(made.file_name());
+        write_atomic(&path, text.as_bytes()).map_err(io_error(&path))?;
+        lock(&tree.newest).insert(key(scope, id), Some((at, version)));
+        let mut all = found;
+        all.insert(
+            0,
+            Entry {
+                id: made,
+                path,
+                bytes: text.len() as u64,
+            },
+        );
+        trim_note(&all, now);
+        drop(held);
+        if self.kept.fetch_add(1, Ordering::SeqCst) + 1 >= SWEEP_EVERY {
+            self.kept.store(0, Ordering::SeqCst);
+            self.sweep_in_background(now);
+        }
+        Ok(Some(made.to_string()))
+    }
+
+    /// The limits of the whole tree on a thread of its own, which holds only the tree's lock and
+    /// that for one note folder at a time (security review M1). One at a time.
+    fn sweep_in_background(&self, now: u64) {
+        let Ok(tree) = self.tree() else {
+            return;
+        };
+        if tree.sweeping.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let worker = Arc::clone(tree);
+        let started = std::thread::Builder::new()
+            .name("versions-sweep".into())
+            .spawn(move || {
+                worker.sweep(now);
+                worker.sweeping.store(false, Ordering::SeqCst);
+            });
+        if let Err(error) = started {
+            tree.sweeping.store(false, Ordering::SeqCst);
+            eprintln!("hangar-note: earlier versions are cleaned up later: {error}");
+        }
+    }
+
+    /// After a save replaced `old` with `new`: keeps `old` when [`plan`] says so. Off, it keeps
+    /// nothing and answers `None`. It never waits for the tree's lock while saving: a version from
+    /// typing is skipped (and logged) while another change holds the tree, one before a large
+    /// deletion waits [`SHORT_WAIT`] at most. The caller holds no lock of the notes.
+    pub fn before_save(
+        &self,
+        scope: &str,
+        id: &str,
+        old: &str,
+        new: &str,
+        now: u64,
+    ) -> Result<Option<String>, HistoryError> {
+        if !self.enabled() {
+            return Ok(None);
+        }
+        let newest = self.tree()?.newest(scope, id)?.map(|(at, _)| at);
+        let Some(kind) = plan(newest, now, old, new) else {
+            return Ok(None);
+        };
+        let wait = if kind == VersionKind::Cut {
+            Wait::Short
+        } else {
+            Wait::None
+        };
+        self.keep_skipping(scope, id, old, kind, now, wait)
+    }
+
+    /// [`Self::keep_waiting`] that answers `None` when the tree's lock stays taken.
+    fn keep_skipping(
+        &self,
+        scope: &str,
+        id: &str,
+        text: &str,
+        kind: VersionKind,
+        now: u64,
+        wait: Wait,
+    ) -> Result<Option<String>, HistoryError> {
+        match self.keep_waiting(scope, id, text, kind, now, wait) {
+            Err(HistoryError::Io { source, .. }) if source.kind() == io::ErrorKind::TimedOut => {
+                eprintln!("hangar-note: an earlier version was skipped: the history was busy");
+                Ok(None)
+            }
+            other => other,
+        }
+    }
+
+    /// This app wrote the note with `version` (its content version): a later read that finds
+    /// another one saw a change from outside.
+    pub fn wrote(&self, scope: &str, id: &str, version: &str) {
+        let mut seen = lock(&self.seen);
+        if seen.len() >= MAX_SEEN && !seen.contains_key(&key(scope, id)) {
+            seen.clear();
+        }
+        seen.insert(key(scope, id), version.to_owned());
+    }
+
+    /// This app read `text` at `version`. When it last read or wrote another version of the note in
+    /// this run, another program changed it: the text is kept as [`VersionKind::Outside`], at
+    /// most every [`KEEP_EVERY_MS`], without waiting for the tree's lock. Answers the new
+    /// version's ID, if one was kept.
+    pub fn read_note(
+        &self,
+        scope: &str,
+        id: &str,
+        text: &str,
+        version: &str,
+        now: u64,
+    ) -> Result<Option<String>, HistoryError> {
+        let before = lock(&self.seen).get(&key(scope, id)).cloned();
+        self.wrote(scope, id, version);
+        if !self.enabled() || before.is_none_or(|before| before == version) {
+            return Ok(None);
+        }
+        let newest = self.tree()?.newest(scope, id)?.map(|(at, _)| at);
+        if !due(newest, now) {
+            return Ok(None);
+        }
+        self.keep_skipping(scope, id, text, VersionKind::Outside, now, Wait::None)
+    }
+
+    /// A note restored from the trash under a new ID keeps its versions.
+    pub fn carry_over(&self, scope: &str, from: &str, to: &str) -> Result<(), HistoryError> {
+        let Ok(tree) = self.tree() else {
+            return Ok(());
+        };
+        if from == to {
+            return Ok(());
+        }
+        let source = tree.note_dir(scope, from)?;
+        tree.note_dir(scope, to)?;
+        let _held = tree.take_lock(Wait::Full)?;
+        let found = entries(&source).map_err(io_error(&source))?;
+        if found.is_empty() {
+            return Ok(());
+        }
+        let target = tree.made_note_dir(scope, to)?;
+        let taken: HashSet<u64> = entries(&target)
+            .map_err(io_error(&target))?
+            .iter()
+            .map(|entry| entry.id.at)
+            .collect();
+        for entry in &found {
+            if taken.contains(&entry.id.at) {
+                continue;
+            }
+            let path = target.join(entry.id.file_name());
+            // Never over a file there: a name taken meanwhile keeps the one in place.
+            if let Err(error) = crate::fsio::rename_no_replace(&entry.path, &path) {
+                if error.kind() != io::ErrorKind::AlreadyExists {
+                    return Err(io_error(&path)(error));
+                }
+            }
+        }
+        remove_if_empty(&source);
+        let mut newest = lock(&tree.newest);
+        newest.remove(&key(scope, from));
+        newest.remove(&key(scope, to));
+        Ok(())
+    }
+
+    /// Removes every version of a note; answers how many went.
+    pub fn forget(&self, scope: &str, id: &str) -> Result<usize, HistoryError> {
+        let Ok(tree) = self.tree() else {
+            return Ok(0);
+        };
+        let dir = tree.note_dir(scope, id)?;
+        let removed = tree.forget_note_dir(&dir)?;
+        lock(&tree.newest).insert(key(scope, id), None);
+        Ok(removed)
+    }
+
+    /// Whether the scope holds versions of a note not among `shown` (the notes its list shows), at
+    /// most every [`PRUNE_EVERY`] per scope; then [`Self::prune`] has work to do.
+    pub fn has_others(&self, scope: &str, shown: &HashSet<&str>, now: Instant) -> bool {
+        let Ok(tree) = self.tree() else {
+            return false;
+        };
+        if !is_scope_name(scope) {
+            return false;
+        }
+        {
+            let mut pruned = lock(&self.pruned);
+            if pruned
+                .get(scope)
+                .is_some_and(|at| now.saturating_duration_since(*at) < PRUNE_EVERY)
+            {
+                return false;
+            }
+            pruned.insert(scope.to_owned(), now);
+        }
+        subfolders(&tree.root.join(scope), is_note_name)
+            .is_ok_and(|notes| notes.iter().any(|(id, _)| !shown.contains(id.as_str())))
+    }
+
+    /// Removes the versions of every note of `scope` not in `kept` (its notes and its deleted
+    /// notes): a note gone for good takes its versions along. The tree's lock is taken for each
+    /// note folder, not for the whole scope. Answers how many went.
+    pub fn prune(&self, scope: &str, kept: &BTreeSet<String>) -> Result<usize, HistoryError> {
+        let tree = self.tree()?;
+        if !is_scope_name(scope) {
+            return Err(HistoryError::InvalidId);
+        }
+        let dir = tree.root.join(scope);
+        let mut removed = 0;
+        // A link in place of the scope's folder lists nothing (`subfolders`), so nothing is
+        // removed through it.
+        for (id, path) in subfolders(&dir, is_note_name).map_err(io_error(&dir))? {
+            if kept.contains(&id) {
+                continue;
+            }
+            removed += tree.forget_note_dir(&path)?;
+            lock(&tree.newest).insert(key(scope, &id), None);
+        }
+        remove_if_empty(&dir);
+        Ok(removed)
+    }
+
+    /// The scopes that hold versions, for the start's clean up.
+    pub fn scopes(&self) -> Vec<String> {
+        let Ok(tree) = self.tree() else {
+            return Vec::new();
+        };
+        subfolders(&tree.root, is_scope_name)
+            .map(|found| found.into_iter().map(|(name, _)| name).collect())
+            .unwrap_or_default()
+    }
+
+    /// Enforces the limits of the whole tree at `now`: per note [`MAX_AGE_MS`], [`MAX_PER_NOTE`] and
+    /// [`MAX_NOTE_HISTORY_BYTES`], then [`MAX_TOTAL_BYTES`] over all, the oldest first. The tree's
+    /// lock is taken for each note folder, never for the whole run. A failure is logged; the next
+    /// sweep tries again.
+    pub fn sweep(&self, now: u64) {
+        if let Ok(tree) = self.tree() {
+            tree.sweep(now);
+        }
+    }
+
+    /// Removes every version of every note (the settings' "Delete all"); answers how many went.
+    /// Also while keeping versions is off. The tree's lock is taken for each note folder.
+    pub fn delete_all(&self) -> Result<usize, HistoryError> {
+        let Ok(tree) = self.tree() else {
+            return Ok(0);
+        };
+        let mut removed = 0;
+        for (_, scope_dir) in subfolders(&tree.root, is_scope_name).map_err(io_error(&tree.root))? {
+            for (_, note_dir) in
+                subfolders(&scope_dir, is_note_name).map_err(io_error(&scope_dir))?
+            {
+                removed += tree.forget_note_dir(&note_dir)?;
+            }
+            remove_if_empty(&scope_dir);
+        }
+        lock(&tree.newest).clear();
+        Ok(removed)
+    }
+
+    /// How many versions are kept and their size, over at most [`MAX_NOTES_SWEPT`] note folders
+    /// as a sweep looks at.
+    pub fn summary(&self) -> HistorySummary {
+        let Ok(tree) = self.tree() else {
+            return HistorySummary::default();
+        };
+        let mut summary = HistorySummary::default();
+        let mut notes = 0usize;
+        'scopes: for (_, scope_dir) in subfolders(&tree.root, is_scope_name).unwrap_or_default() {
+            for (_, note_dir) in subfolders(&scope_dir, is_note_name).unwrap_or_default() {
+                notes += 1;
+                if notes > MAX_NOTES_SWEPT {
+                    break 'scopes;
+                }
+                for entry in entries(&note_dir).unwrap_or_default() {
+                    summary.count += 1;
+                    summary.bytes += entry.bytes;
+                }
+            }
+        }
+        summary
+    }
+
+    /// The tree's lock, for tests that hold it from another thread.
+    #[cfg(test)]
+    pub(crate) fn hold_lock(&self) -> crate::fsio::HeldLock {
+        self.tree()
+            .and_then(|tree| tree.take_lock(Wait::Full))
+            .expect("history lock")
+    }
+}
+
+/// Removes the versions of one note that break its limits (older than [`MAX_AGE_MS`], past
+/// [`MAX_PER_NOTE`] or [`MAX_NOTE_HISTORY_BYTES`]); `found` is newest first. The newest version
+/// always stays. Answers the ones left.
+fn trim_note(found: &[Entry], now: u64) -> Vec<Entry> {
+    let mut left = Vec::new();
+    let mut bytes = 0u64;
+    for (index, entry) in found.iter().enumerate() {
+        let old = now.saturating_sub(entry.id.at) > MAX_AGE_MS;
+        let over = index >= MAX_PER_NOTE
+            || entry.bytes > MAX_NOTE_BYTES as u64
+            || bytes + entry.bytes > MAX_NOTE_HISTORY_BYTES;
+        if index > 0 && (old || over) {
+            if let Err(error) = remove(entry) {
+                eprintln!(
+                    "hangar-note: an earlier version stays: {}",
+                    storage_log_io(&entry.path, &error)
+                );
+                left.push(entry.clone());
+            }
+            continue;
+        }
+        if index == 0 && old {
+            // Even the newest version expires: nothing of the note is older than the limit.
+            if remove(entry).is_ok() {
+                continue;
+            }
+        }
+        bytes += entry.bytes;
+        left.push(entry.clone());
+    }
+    left
+}
+
+/// Removes the version files of one note folder and the folder once empty; other files stay.
+fn forget_dir(dir: &Path) -> io::Result<usize> {
+    let mut removed = 0;
+    loop {
+        let found = entries(dir)?;
+        if found.is_empty() {
+            break;
+        }
+        for entry in &found {
+            remove(entry)?;
+            removed += 1;
+        }
+        if found.len() < MAX_ENTRIES_READ {
+            break;
+        }
+    }
+    remove_if_empty(dir);
+    Ok(removed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::TempDir;
+
+    const SCOPE: &str = GENERAL_KEY;
+    const ID: &str = "0b4a8f2e-3c1d-4e5f-8a9b-1c2d3e4f5a6b";
+    const OTHER: &str = "1c5b9f3e-4d2e-4f60-9bac-2d3e4f5a6b7c";
+    const DAY: u64 = 24 * 60 * 60 * 1000;
+    const T0: u64 = 1_764_400_000_000;
+
+    fn store(dir: &TempDir) -> HistoryStore {
+        HistoryStore::open(&dir.path().join(HISTORY_DIR))
+    }
+
+    fn version_files(dir: &TempDir, id: &str) -> Vec<String> {
+        let mut names: Vec<String> =
+            fs::read_dir(dir.path().join(HISTORY_DIR).join(SCOPE).join(id))
+                .map(|read| {
+                    read.flatten()
+                        .map(|e| e.file_name().to_string_lossy().into_owned())
+                        .collect()
+                })
+                .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn version_ids_parse_only_their_own_form() {
+        let id = VersionId::parse("1764400000000-e").unwrap();
+        assert_eq!(id.at, 1_764_400_000_000);
+        assert_eq!(id.kind, VersionKind::Edit);
+        assert_eq!(id.to_string(), "1764400000000-e");
+        for bad in [
+            "",
+            "-e",
+            "12-",
+            "12-x",
+            "12-ee",
+            "a12-e",
+            "12-e.txt",
+            "../12-e",
+            "99999999999999999999-e",
+            "123456789012345678901-e",
+            " 12-e",
+        ] {
+            assert_eq!(VersionId::parse(bad), None, "{bad}");
+        }
+        assert_eq!(
+            VersionId::from_file_name("5-r.txt").map(|id| id.kind),
+            Some(VersionKind::Restore)
+        );
+        assert_eq!(VersionId::from_file_name("5-r.md"), None);
+        assert_eq!(VersionId::from_file_name(".5-r.txt.1.2.tmp"), None);
+    }
+
+    #[test]
+    fn a_large_deletion_is_seen_and_typing_is_not() {
+        let long = "word ".repeat(400);
+        assert!(big_cut(&long, ""));
+        assert!(big_cut(&long, &long[..long.len() - BIG_CUT_BYTES]));
+        assert!(!big_cut(&long, &long[..long.len() - 5]));
+        assert!(!big_cut(&long, &format!("{long} more")));
+        // Half of a short note.
+        let short = "x".repeat(240);
+        assert!(big_cut(&short, &short[..120]));
+        assert!(!big_cut(&short, &short[..200]));
+        // A rewrite removes the old text, wherever it changes.
+        assert!(big_cut(&short, &"y".repeat(240)));
+        // Under the minimum, never.
+        assert!(!big_cut("a short note", ""));
+    }
+
+    #[test]
+    fn the_plan_keeps_at_most_every_ten_minutes_and_always_before_a_cut() {
+        let text = "Some text of a note.";
+        assert_eq!(plan(None, T0, text, "x"), Some(VersionKind::Edit));
+        assert_eq!(plan(Some(T0), T0 + 60_000, text, "x"), None);
+        assert_eq!(
+            plan(Some(T0), T0 + KEEP_EVERY_MS, text, "x"),
+            Some(VersionKind::Edit)
+        );
+        // The clock went back: kept again rather than never.
+        assert_eq!(plan(Some(T0), T0 - 1, text, "x"), Some(VersionKind::Edit));
+        let long = "line of text\n".repeat(200);
+        assert_eq!(plan(Some(T0), T0 + 1, &long, ""), Some(VersionKind::Cut));
+        assert_eq!(plan(None, T0, "  \n", "x"), None);
+        assert_eq!(plan(None, T0, text, text), None);
+    }
+
+    #[test]
+    fn previews_take_the_first_line_with_text() {
+        assert_eq!(preview_line("\n\n  # Plan\tB  \nmore"), "# Plan B");
+        assert_eq!(preview_line(""), "");
+        assert_eq!(
+            preview_line(&"é".repeat(300)).chars().count(),
+            PREVIEW_CHARS
+        );
+        assert_eq!(preview_line("a\u{7}b"), "a b");
+    }
+
+    #[test]
+    fn a_version_is_told_apart_by_a_line_the_note_lacks_now() {
+        let now = "# Plan\nmilk\nbread";
+        assert_eq!(distinct_line("# Plan\nmilk\n  eggs  \nbread", now), "eggs");
+        // Only lines the note has now: its first line.
+        assert_eq!(distinct_line("\n# Plan\nmilk", now), "# Plan");
+        assert_eq!(distinct_line("", now), "");
+    }
+
+    #[test]
+    fn a_version_is_kept_listed_and_read() {
+        let dir = TempDir::new("history-keep");
+        let history = store(&dir);
+        let kept = history
+            .keep(
+                SCOPE,
+                ID,
+                "marker-history-1a\nsecond",
+                VersionKind::Edit,
+                T0,
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(kept, format!("{T0}-e"));
+        assert_eq!(version_files(&dir, ID), [format!("{T0}-e.txt")]);
+        // The same text again is no second version.
+        assert_eq!(
+            history
+                .keep(
+                    SCOPE,
+                    ID,
+                    "marker-history-1a\nsecond",
+                    VersionKind::Cut,
+                    T0 + 5
+                )
+                .unwrap(),
+            None
+        );
+        history
+            .keep(SCOPE, ID, "marker-history-1b", VersionKind::Restore, T0)
+            .unwrap();
+        let rows = history.list(SCOPE, ID, "marker-history-1b").unwrap();
+        assert_eq!(rows.len(), 2);
+        // Same time: the next millisecond.
+        assert_eq!(rows[0].id, format!("{}-r", T0 + 1));
+        assert!(rows[0].same);
+        assert_eq!(rows[1].preview, "marker-history-1a");
+        assert!(!rows[1].same);
+        assert_eq!(
+            history.read(SCOPE, ID, &rows[1].id).unwrap(),
+            "marker-history-1a\nsecond"
+        );
+        assert!(matches!(
+            history.read(SCOPE, ID, "1-e"),
+            Err(HistoryError::Unknown)
+        ));
+        assert!(matches!(
+            history.read(SCOPE, ID, "../x"),
+            Err(HistoryError::InvalidId)
+        ));
+        assert!(matches!(
+            history.read("../general", ID, &rows[1].id),
+            Err(HistoryError::InvalidId)
+        ));
+        assert!(matches!(
+            history.read(SCOPE, &ID.to_uppercase(), &rows[1].id),
+            Err(HistoryError::InvalidId)
+        ));
+    }
+
+    #[test]
+    fn blank_text_is_never_kept_and_off_keeps_nothing() {
+        let dir = TempDir::new("history-off");
+        let history = store(&dir);
+        assert_eq!(
+            history
+                .keep(SCOPE, ID, " \n", VersionKind::Edit, T0)
+                .unwrap(),
+            None
+        );
+        history.set_enabled(false);
+        assert!(matches!(
+            history.keep(SCOPE, ID, "text", VersionKind::Edit, T0),
+            Err(HistoryError::Off)
+        ));
+        assert_eq!(
+            history.before_save(SCOPE, ID, "text", "", T0).unwrap(),
+            None
+        );
+        assert!(version_files(&dir, ID).is_empty());
+        let none = HistoryStore::off();
+        assert!(!none.enabled());
+        assert!(none.list(SCOPE, ID, "").unwrap().is_empty());
+    }
+
+    #[test]
+    fn saving_keeps_the_old_text_at_most_every_ten_minutes() {
+        let dir = TempDir::new("history-save");
+        let history = store(&dir);
+        assert!(history
+            .before_save(SCOPE, ID, "one", "one two", T0)
+            .unwrap()
+            .is_some());
+        assert!(history
+            .before_save(SCOPE, ID, "one two", "one two three", T0 + 1000)
+            .unwrap()
+            .is_none());
+        assert!(history
+            .before_save(SCOPE, ID, "one two three", "x", T0 + KEEP_EVERY_MS)
+            .unwrap()
+            .is_some());
+        // A fresh store (a restart) finds the newest on disk.
+        let again = store(&dir);
+        assert!(again
+            .before_save(SCOPE, ID, "x", "x y", T0 + KEEP_EVERY_MS + 1000)
+            .unwrap()
+            .is_none());
+        assert_eq!(version_files(&dir, ID).len(), 2);
+    }
+
+    #[test]
+    fn a_change_from_outside_is_kept_when_read() {
+        let dir = TempDir::new("history-outside");
+        let history = store(&dir);
+        // The first read of a run only takes note.
+        assert_eq!(
+            history.read_note(SCOPE, ID, "mine", "v1", T0).unwrap(),
+            None
+        );
+        assert_eq!(
+            history.read_note(SCOPE, ID, "mine", "v1", T0).unwrap(),
+            None
+        );
+        history.wrote(SCOPE, ID, "v2");
+        assert_eq!(
+            history
+                .read_note(SCOPE, ID, "from Hangar", "v3", T0 + 1)
+                .unwrap(),
+            Some(format!("{}-o", T0 + 1))
+        );
+        // At most every ten minutes.
+        assert_eq!(
+            history
+                .read_note(SCOPE, ID, "from Hangar again", "v4", T0 + 2)
+                .unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn the_limits_of_a_note_hold() {
+        let dir = TempDir::new("history-limits");
+        let history = store(&dir);
+        for n in 0..(MAX_PER_NOTE as u64 + 5) {
+            history
+                .keep(SCOPE, ID, &format!("text {n}"), VersionKind::Edit, T0 + n)
+                .unwrap();
+        }
+        let files = version_files(&dir, ID);
+        assert_eq!(files.len(), MAX_PER_NOTE);
+        assert!(!files.contains(&format!("{T0}-e.txt")));
+        // Sixty days later the old ones go, the one kept then stays.
+        history
+            .keep(SCOPE, ID, "late", VersionKind::Edit, T0 + 61 * DAY)
+            .unwrap();
+        assert_eq!(
+            version_files(&dir, ID),
+            [format!("{}-e.txt", T0 + 61 * DAY)]
+        );
+        // A sweep after a long pause removes even the newest.
+        history.sweep(T0 + 200 * DAY);
+        assert!(version_files(&dir, ID).is_empty());
+    }
+
+    #[test]
+    fn foreign_files_are_never_read_or_removed() {
+        let dir = TempDir::new("history-foreign");
+        let history = store(&dir);
+        history
+            .keep(SCOPE, ID, "mine", VersionKind::Edit, T0)
+            .unwrap();
+        let note = dir.path().join(HISTORY_DIR).join(SCOPE).join(ID);
+        fs::write(note.join("notes.md"), b"marker-foreign-9c2").unwrap();
+        fs::create_dir(note.join("5-e.txt.d")).unwrap();
+        assert_eq!(history.list(SCOPE, ID, "").unwrap().len(), 1);
+        assert_eq!(history.forget(SCOPE, ID).unwrap(), 1);
+        assert_eq!(
+            fs::read(note.join("notes.md")).unwrap(),
+            b"marker-foreign-9c2"
+        );
+        // A file in place of the note's folder is refused, never followed.
+        fs::write(
+            dir.path().join(HISTORY_DIR).join(SCOPE).join(OTHER),
+            b"marker-foreign-9c3",
+        )
+        .unwrap();
+        assert!(matches!(
+            history.keep(SCOPE, OTHER, "text", VersionKind::Edit, T0),
+            Err(HistoryError::Io { .. })
+        ));
+    }
+
+    #[test]
+    fn versions_follow_a_new_id_and_go_with_their_note() {
+        let dir = TempDir::new("history-follow");
+        let history = store(&dir);
+        history
+            .keep(SCOPE, ID, "first", VersionKind::Edit, T0)
+            .unwrap();
+        history
+            .keep(SCOPE, OTHER, "other", VersionKind::Edit, T0)
+            .unwrap();
+        let moved = "2d6ca04f-5e3f-4071-acbd-3e4f5a6b7c8d";
+        history.carry_over(SCOPE, ID, moved).unwrap();
+        assert!(version_files(&dir, ID).is_empty());
+        assert_eq!(
+            history.read(SCOPE, moved, &format!("{T0}-e")).unwrap(),
+            "first"
+        );
+        // A scope's notes as they are now: the one not among them loses its versions.
+        let shown: HashSet<&str> = [moved].into_iter().collect();
+        assert!(history.has_others(SCOPE, &shown, Instant::now()));
+        let kept: BTreeSet<String> = [moved.to_owned()].into_iter().collect();
+        assert_eq!(history.prune(SCOPE, &kept).unwrap(), 1);
+        assert!(version_files(&dir, OTHER).is_empty());
+        assert_eq!(history.summary().count, 1);
+        assert_eq!(history.delete_all().unwrap(), 1);
+        assert_eq!(history.summary(), HistorySummary::default());
+    }
+
+    #[test]
+    fn the_whole_tree_stays_below_its_size_oldest_first() {
+        let dir = TempDir::new("history-total");
+        let history = HistoryStore::with_root(Some(dir.path().join(HISTORY_DIR)), 10);
+        history
+            .keep(SCOPE, ID, "oldest", VersionKind::Edit, T0)
+            .unwrap();
+        history
+            .keep(SCOPE, OTHER, "middle", VersionKind::Edit, T0 + 1)
+            .unwrap();
+        history
+            .keep(SCOPE, ID, "newer", VersionKind::Edit, T0 + 2)
+            .unwrap();
+        assert_eq!(
+            history.summary(),
+            HistorySummary {
+                count: 3,
+                bytes: 17
+            }
+        );
+        history.sweep(T0 + 3);
+        // 17 bytes over 10: the oldest of all goes first, then the next, until it fits.
+        assert_eq!(version_files(&dir, ID), [format!("{}-e.txt", T0 + 2)]);
+        assert!(version_files(&dir, OTHER).is_empty());
+    }
+
+    /// Security review M1: saving never waits for a held tree. A version from typing is skipped at
+    /// once, one before a large deletion after a short wait; restoring's `keep` waits its full time.
+    #[test]
+    fn saving_never_waits_long_for_a_held_history() {
+        let dir = TempDir::new("history-busy");
+        let history = store(&dir);
+        let held = history.hold_lock();
+        let started = std::time::Instant::now();
+        assert_eq!(
+            history
+                .before_save(SCOPE, ID, "typed text", "typed text!", T0)
+                .unwrap(),
+            None
+        );
+        assert!(
+            started.elapsed() < Duration::from_millis(30),
+            "{:?}",
+            started.elapsed()
+        );
+        let long = "line of text\n".repeat(200);
+        let started = std::time::Instant::now();
+        assert_eq!(history.before_save(SCOPE, ID, &long, "", T0).unwrap(), None);
+        let waited = started.elapsed();
+        assert!(
+            waited >= SHORT_WAIT && waited < Duration::from_millis(500),
+            "{waited:?}"
+        );
+        drop(held);
+        assert!(version_files(&dir, ID).is_empty());
+        // Free again: kept as before.
+        assert!(history
+            .before_save(SCOPE, ID, &long, "", T0)
+            .unwrap()
+            .is_some());
+    }
+
+    /// Security review N1: a link in place of a scope's folder is never written through, listed or
+    /// cleaned up through.
+    #[test]
+    fn a_link_in_place_of_a_scope_folder_is_refused() {
+        let dir = TempDir::new("history-junction");
+        let history = store(&dir);
+        let outside = dir.path().join("outside");
+        fs::create_dir_all(outside.join(ID)).unwrap();
+        fs::write(
+            outside.join(ID).join(format!("{T0}-e.txt")),
+            b"marker-outside-4d1",
+        )
+        .unwrap();
+        let scope_dir = dir.path().join(HISTORY_DIR).join(SCOPE);
+        // A junction on Windows (no rights needed), a symbolic link on Unix.
+        assert!(
+            crate::test_support::make_dir_link(&outside, &scope_dir),
+            "link not made"
+        );
+        assert!(matches!(
+            history.keep(SCOPE, OTHER, "text", VersionKind::Edit, T0),
+            Err(HistoryError::Io { .. })
+        ));
+        assert!(!outside.join(OTHER).exists());
+        assert!(matches!(
+            history.list(SCOPE, ID, ""),
+            Err(HistoryError::Io { .. })
+        ));
+        assert!(matches!(
+            history.read(SCOPE, ID, &format!("{T0}-e")),
+            Err(HistoryError::Io { .. })
+        ));
+        assert_eq!(history.prune(SCOPE, &BTreeSet::new()).unwrap(), 0);
+        assert_eq!(history.delete_all().unwrap(), 0);
+        history.sweep(T0 + 200 * DAY);
+        assert_eq!(
+            fs::read(outside.join(ID).join(format!("{T0}-e.txt"))).unwrap(),
+            b"marker-outside-4d1"
+        );
+        let _ = fs::remove_dir(&scope_dir);
+    }
+}

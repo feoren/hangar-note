@@ -78,6 +78,13 @@ const COMMANDS: &[&str] = &[
     "check_update",
     "install_update",
     "set_update_checks",
+    "list_versions",
+    "read_version",
+    "restore_version",
+    "delete_versions",
+    "versions_summary",
+    "set_keep_versions",
+    "show_versions",
 ];
 
 fn main() {

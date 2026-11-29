@@ -1697,6 +1697,7 @@ mod tests {
     use super::*;
     use hangar_note_core::categories::CategoryError;
     use hangar_note_core::docfile::DocIo;
+    use hangar_note_core::history::HistoryError;
     use hangar_note_core::marks::MarkError;
     use hangar_note_core::templates::TemplateError;
 
@@ -1976,6 +1977,14 @@ mod tests {
                 path: path(),
                 source: io(),
             })),
+            AppError::Service(ServiceError::History(HistoryError::Io {
+                path: path(),
+                source: io(),
+            })),
+            AppError::Service(ServiceError::History(HistoryError::Unknown)),
+            AppError::Service(ServiceError::History(HistoryError::InvalidId)),
+            AppError::Service(ServiceError::History(HistoryError::NotText)),
+            AppError::Service(ServiceError::History(HistoryError::Off)),
             AppError::Settings(SettingsError::UnknownLanguage),
             AppError::Settings(SettingsError::InvalidColorName),
             AppError::Settings(SettingsError::InvalidProject),
@@ -2059,6 +2068,13 @@ mod tests {
                     | TemplateError::Unknown
                     | TemplateError::InvalidId
                     | TemplateError::Io(_),
+                )
+                | ServiceError::History(
+                    HistoryError::Io { .. }
+                    | HistoryError::Unknown
+                    | HistoryError::InvalidId
+                    | HistoryError::NotText
+                    | HistoryError::Off,
                 ) => {}
                 ServiceError::Notes(notes) => match notes {
                     NotesError::InvalidTitle(_)
@@ -2127,6 +2143,11 @@ mod tests {
             "not-found",
             "invalid-id",
             "io",
+            "io",
+            "not-found",
+            "invalid-id",
+            "invalid",
+            "versions-off",
             "invalid",
             "invalid",
             "invalid",

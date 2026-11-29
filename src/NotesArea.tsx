@@ -37,6 +37,7 @@ import { matchSidebarShortcut, sidebarShortcutLabel } from "./shortcuts";
 import { EdgeToggle, Sidebar } from "./Sidebar";
 import { TasksPage } from "./TasksPage";
 import { Trash } from "./Trash";
+import { VersionsPage } from "./VersionsPage";
 import { PLATFORM, useNotesArea, type NotesModel } from "./useNotesArea";
 
 const SIDEBAR_ID = "notes-sidebar";
@@ -337,12 +338,26 @@ function View({
   /** The list's edge in hangar's two columns; the other layouts have no such edge. */
   listResize: ReactNode;
 }) {
-  if (m.view === "settings" || m.view === "trash" || m.view === "tasks") {
+  if (m.view === "settings" || m.view === "trash" || m.view === "tasks" || m.view === "versions") {
     return (
       <div className={layout === "paper" ? "notes-area single on-table" : "notes-area single"}>
         <div className="single-main">
           {m.view === "settings" ? (
             <NotesSettings app={app} onBack={m.backToNotes} />
+          ) : m.view === "versions" ? (
+            m.versionsOf !== null && (
+              <VersionsPage
+                key={`${m.versionsOf.folder.path ?? ""}
+${m.versionsOf.id}`}
+                target={m.versionsOf}
+                language={m.language}
+                now={m.now}
+                writable={m.writable}
+                onRestore={m.restoreVersionOf}
+                onFromDesktop={m.takeOffDesktop}
+                onBack={m.backToNotes}
+              />
+            )
           ) : m.view === "tasks" ? (
             <TasksPage
               folders={m.listFolders}

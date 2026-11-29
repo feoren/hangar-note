@@ -44,6 +44,7 @@ import {
   renameNote,
   restoreCategory,
   restoreNote,
+  restoreVersion,
   revealNote,
   revealNotesFolder,
   saveTemplate,
@@ -94,7 +95,7 @@ import { createNoteEditor, type EditCommand, type NoteEditor } from "./editor";
 import { errorActionLabel, errorMessage, type ErrorAction, type ErrorMessage } from "./errors";
 import { captureStamp } from "./format";
 import { UNTITLED_TITLES, useT, type MessageKey } from "./i18n";
-import { CheckIcon, DesktopIcon, GearIcon, PinIcon, TemplateIcon } from "./icons";
+import { CheckIcon, DesktopIcon, GearIcon, HistoryIcon, PinIcon, TemplateIcon } from "./icons";
 import { createLeaveAnyway } from "./leaveAnyway";
 import { linkable, linkSuggestions, normalizeTitle, resolveLink } from "./links";
 import {
@@ -155,6 +156,8 @@ import {
 } from "./templates";
 import { noticeKey, updateNotice, useUpdate } from "./update";
 import type { TickResult } from "./TasksPage";
+import type { RestoreResult } from "./VersionsPage";
+import { versionStamp, type VersionRow } from "./versions";
 import {
   currentPlatform,
   hubShortcutLabel,
@@ -236,7 +239,7 @@ export interface Row extends NoteRef {
   preview: string | null;
 }
 
-export type View = "browse" | "trash" | "settings" | "tasks";
+export type View = "browse" | "trash" | "settings" | "tasks" | "versions";
 
 /**
  * The open menu: the project tab's project switch ("project"), the open note's "…" with or
@@ -257,7 +260,7 @@ export type MenuState =
 export type MenuKind = MenuState["kind"];
 
 /** Where the focus goes back to after the trash, the settings or the open tasks (`data-focus-id`). */
-export type ReturnFocus = "trash" | "settings" | "tasks";
+export type ReturnFocus = "trash" | "settings" | "tasks" | "versions";
 
 /** An entry of the sidebar: "All notes" or one project (which the "Project" level then shows). */
 export interface ScopeEntry {
@@ -341,6 +344,8 @@ export function useNotesArea(app: AppSettings) {
   /** A row dragged onto the categories: where the pointer is and the category under it. */
   const [drag, setDrag] = useState<{ row: Row; at: Point; over: string | null } | null>(null);
   const [view, setView] = useState<View>("browse");
+  /** The note whose earlier versions the page shows (ADR 0019). */
+  const [versionsOf, setVersionsOf] = useState<NoteRef | null>(null);
   const [pane, setPane] = useState<"list" | "note">("list");
   const [list, setList] = useState<Row[] | null>(null);
   const [query, setQuery] = useState("");
@@ -444,6 +449,8 @@ export function useNotesArea(app: AppSettings) {
   const followLinkFromRef = useRef<
     (title: string, from: NoteFolder, byPerson: boolean) => Promise<void>
   >(() => Promise.resolve());
+  /** Shows a note's earlier versions (a sticky note's request); filled below. */
+  const openVersionsRef = useRef<(ref: NoteRef) => void>(() => undefined);
   /** The translation the editor's link tooltips use, current after a change of language. */
   const tRef = useRef(t);
   /** A line to show once the note opened from the open tasks is in the editor. */
@@ -1487,6 +1494,10 @@ export function useNotesArea(app: AppSettings) {
             // A link followed in a sticky note: resolved from that note's scope (ADR 0016).
             setQuery("");
             await followLinkFromRef.current(request.title, { path: request.folder }, false);
+            break;
+          case "versions":
+            // "Earlier versions" in a sticky note (ADR 0019): that note's page here.
+            openVersionsRef.current({ folder: { path: request.folder }, id: request.id });
             break;
           case "capture": {
             // A text the backend could not store (read only): never created here, only held in
@@ -2557,6 +2568,19 @@ export function useNotesArea(app: AppSettings) {
     });
   };
 
+  /** "Earlier versions" of a note (ADR 0019); also while read only, to look at them. */
+  const versionsItem = (ref: NoteRef): MenuItem[] => [
+    {
+      type: "action",
+      key: "versions",
+      label: t("versions.open"),
+      icon: <HistoryIcon size={14} />,
+      run: () => {
+        openVersions(ref);
+      },
+    },
+  ];
+
   const templateItem = (ref: NoteRef): MenuItem[] =>
     writable
       ? [
@@ -2698,6 +2722,7 @@ export function useNotesArea(app: AppSettings) {
                 },
               ]
             : []),
+          ...versionsItem({ folder: note.folder, id: note.id }),
           ...templateItem({ folder: note.folder, id: note.id }),
           ...fileItems({ folder: note.folder, id: note.id }),
           ...deleteItem(deleteCurrent),
@@ -3220,7 +3245,70 @@ export function useNotesArea(app: AppSettings) {
   const openPlace = (next: Exclude<View, "browse">) => {
     if (view !== next) leaveFor(next, next);
   };
-  const place: Place = view === "browse" ? null : view;
+  // The earlier versions belong to a note, not to a place of the sidebar.
+  const place: Place = view === "browse" || view === "versions" ? null : view;
+
+  // ---- Earlier versions (ADR 0019) -------------------------------------------------------------
+
+  /**
+   * The page of a note's earlier versions. The open note is saved first, as for the trash; one
+   * that cannot be saved keeps the window where it is. Already on the page, it shows that note.
+   */
+  const openVersions = (ref: NoteRef) => {
+    setVersionsOf(ref);
+    if (view !== "versions") leaveFor("versions", "versions");
+  };
+  useEffect(() => {
+    openVersionsRef.current = openVersions;
+  });
+
+  /**
+   * Brings a version back, against the version the page read: the backend keeps the text now as a
+   * version first. Done, the note opens with the text brought back and says how to undo it; a note
+   * changed meanwhile says so calmly and the page loads again.
+   */
+  const restoreVersionOf = async (
+    ref: NoteRef,
+    row: VersionRow,
+    expected: string,
+  ): Promise<RestoreResult> => {
+    try {
+      const fresh = await restoreVersion(ref.folder, ref.id, row.id, expected);
+      remember(fresh);
+      if (isOpen(ref)) {
+        show(current(fresh), fresh.text, true);
+        setPane("note");
+        setView("browse");
+      } else {
+        // Paper closed it for the page: opened again, as the backend has it now.
+        await openNote(ref, true);
+      }
+      void reloadRef.current();
+      inform({ message: t("versions.restored", { time: versionStamp(row.at, language) }) });
+      return "done";
+    } catch (e) {
+      if (isChanged(e)) {
+        inform({ message: t("versions.changed") });
+        return "changed";
+      }
+      const message = errorMessage(e, "action");
+      if (message === null) fail(e);
+      else report(toNotice(message));
+      return "failed";
+    }
+  };
+
+  /** Takes a note off the desktop from its versions' page, its sticky note saved first. */
+  const takeOffDesktop = async (ref: NoteRef): Promise<boolean> => {
+    try {
+      await fromDesktop(ref.folder, ref.id);
+      void reloadRef.current();
+      return true;
+    } catch (e) {
+      fail(e);
+      return false;
+    }
+  };
 
   /** "Open notes folder" from the app menu: the folder new notes go to. */
   const revealFolder = () => {
@@ -3566,6 +3654,10 @@ export function useNotesArea(app: AppSettings) {
     outsideChanges,
     openNoteAt,
     tickTask,
+    // Earlier versions (ADR 0019)
+    versionsOf,
+    restoreVersionOf,
+    takeOffDesktop,
     backToList,
     putOnDesktop,
     bringToFront,

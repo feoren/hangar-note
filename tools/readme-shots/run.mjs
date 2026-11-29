@@ -320,6 +320,30 @@ const SCENES = [
     ready: `(${DOC}.querySelectorAll('.quick-search-row[aria-selected="true"]').length === 1)`,
   },
   {
+    // Check only (ADR 0019): the earlier versions of the release checklist from its "…" menu, the
+    // newest chosen, its lines that would come back marked and the one that would go struck
+    // through, with the button that brings it back. Language neutral (the mock's texts and the
+    // menu item's key), so the scene runs with --lang as well.
+    name: "versions",
+    file: "hangar-note-versions",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("Release checklist"),
+      {
+        run: click('.hangar-head button[aria-haspopup="menu"]:has(svg)'),
+        ready: shows('.popup-menu [data-menu-key="versions"]'),
+      },
+      {
+        run: click('.popup-menu [data-menu-key="versions"]'),
+        ready: `(${count(".version-row", 3)} && ${shows(".diff-back", "Ask QA")} && ${shows(".diff-gone", "Friday")})`,
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
     // Check only (ADR 0018): a sticky note set to "See-through when not in use", the pointer
     // elsewhere and its window without the focus, over lines of text standing in for the window
     // behind it; it must read as faded, its own text still legible.

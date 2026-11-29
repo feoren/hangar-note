@@ -141,6 +141,7 @@ export function PopupMenu({ items: given, label, anchor, align = "end", at, onCl
             key={item.key}
             type="button"
             role={role}
+            data-menu-key={item.key}
             aria-checked={item.checked}
             aria-label={item.ariaLabel}
             className={item.danger === true ? "menu-item danger" : "menu-item"}

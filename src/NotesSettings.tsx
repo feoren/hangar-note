@@ -1,8 +1,8 @@
 // The settings of the notes area: language, theme, the look (ADR 0004), the color of new notes,
 // the person's own names of the eight colors (ADR 0002, "Color categories"), the key combinations
 // for a new note, the quick search and a note from the clipboard anywhere in the system (ADR 0012,
-// ADR 0017), the templates (TemplatesSection.tsx, ADR 0015)
-// and "Start with the system". A change is saved
+// ADR 0017), the templates (TemplatesSection.tsx, ADR 0015), earlier versions of the notes
+// (VersionsSection.tsx, ADR 0019) and "Start with the system". A change is saved
 // at once and takes effect at once in every window. Then the app's own updates (UpdateSection.tsx,
 // ADR 0014), and where syncing through Hangar Drive
 // stands: shown only, since it is confirmed and turned off in Hangar Drive. At the end the Hangar
@@ -56,6 +56,7 @@ import {
 } from "./shortcuts";
 import { TemplatesSection } from "./TemplatesSection";
 import { UpdateSection } from "./UpdateSection";
+import { VersionsSection } from "./VersionsSection";
 
 const PLATFORM = currentPlatform();
 
@@ -128,6 +129,7 @@ export function NotesSettings({ app, onBack }: { app: AppSettings; onBack: () =>
   const [failed, setFailed] = useState<MessageKey | null>(null);
   const hintId = useId();
   const { settings, applySaved, applyAutostart, applyShortcut, applyUpdateChecks } = app;
+  const { applyKeepVersions } = app;
   if (!settings) return null;
 
   const save = (change: Partial<Settings>) => {
@@ -354,6 +356,18 @@ export function NotesSettings({ app, onBack }: { app: AppSettings; onBack: () =>
           todayTemplate={settings.todayTemplate ?? "blank"}
           onTodayTemplate={(todayTemplate) => {
             save({ todayTemplate });
+          }}
+        />
+
+        <VersionsSection
+          keepVersions={settings.keepVersions}
+          language={app.language}
+          onKeepVersions={(enabled) => {
+            applyKeepVersions(enabled);
+            setFailed(null);
+          }}
+          onFailed={(e: unknown) => {
+            setFailed(settingsError(e));
           }}
         />
 

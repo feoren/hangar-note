@@ -22,6 +22,7 @@ use hangar_note_core::access::{Access, AccessGate, RootKind};
 use hangar_note_core::categories::{Category, DeletedCategory};
 use hangar_note_core::export::{self, ExportError};
 use hangar_note_core::family::{self, FamilyApp, FamilyAppView, FamilyGate};
+use hangar_note_core::history::HistorySummary;
 use hangar_note_core::hotkey::{
     ClipboardNoteShortcut, GlobalAction, NewNoteShortcut, QuickSearchShortcut, ShortcutState,
 };
@@ -31,8 +32,8 @@ use hangar_note_core::quick_search::QuickHit;
 use hangar_note_core::replies::{NoteReply, Replies};
 use hangar_note_core::requests::{HubRequest, LinkGate, Requests};
 use hangar_note_core::service::{
-    Editor, HitRow, LinkTarget, LinkedNote, NoteRow, NotesService, OpenTasks, OpenedNote, Renamed,
-    TodayCreated, TodayNote, TrashRow,
+    Editor, HitRow, LinkTarget, LinkedNote, NoteRow, NoteVersions, NotesService, OpenTasks,
+    OpenedNote, Renamed, TodayCreated, TodayNote, TrashRow,
 };
 use hangar_note_core::settings::{Look, Settings, SettingsStore, Theme};
 use hangar_note_core::templates::{DeletedTemplateRef, TemplateView};
@@ -1139,6 +1140,129 @@ pub async fn follow_link(
         vec![HubRequest::Link {
             folder: folder.path,
             title,
+        }],
+    );
+    Ok(())
+}
+
+// ---- Earlier versions (ADR 0019) ---------------------------------------------------------------
+
+/// A note's earlier versions with its text now (ADR 0019), for the notes area's page. Only names,
+/// times, sizes and a first line of each, never a path. Read on a blocking thread, as up to fifty
+/// files are looked at.
+#[tauri::command]
+pub async fn list_versions(
+    window: WebviewWindow,
+    service: Service<'_>,
+    folder: NoteFolder,
+    id: String,
+) -> Result<NoteVersions, AppError> {
+    hub_only(&window)?;
+    let worker = Arc::clone(service.inner());
+    Ok(
+        tauri::async_runtime::spawn_blocking(move || worker.list_versions(&folder, &id))
+            .await
+            .map_err(|error| AppError::Task(error.to_string()))??,
+    )
+}
+
+/// One earlier version's text, for its preview; `version` is checked to be a version's name.
+#[tauri::command]
+pub async fn read_version(
+    window: WebviewWindow,
+    service: Service<'_>,
+    folder: NoteFolder,
+    id: String,
+    version: String,
+) -> Result<String, AppError> {
+    hub_only(&window)?;
+    Ok(service.read_version(&folder, &id, &version)?)
+}
+
+/// Brings an earlier version back, only while the note is still at `expected`, the version the
+/// page showed (ADR 0019); the text before it is kept as a version first. Answers the note as it
+/// is afterwards. The notes area writes only notes that are not on the desktop (`on-desktop`).
+#[tauri::command]
+pub async fn restore_version(
+    window: WebviewWindow,
+    service: Service<'_>,
+    folder: NoteFolder,
+    id: String,
+    version: String,
+    expected: String,
+) -> Result<OpenedNote, AppError> {
+    hub_only(&window)?;
+    Ok(service.restore_version(&folder, &id, &version, &expected)?)
+}
+
+/// Removes every earlier version of every note; answers how many went.
+#[tauri::command]
+pub async fn delete_versions(
+    window: WebviewWindow,
+    service: Service<'_>,
+) -> Result<usize, AppError> {
+    hub_only(&window)?;
+    let worker = Arc::clone(service.inner());
+    Ok(
+        tauri::async_runtime::spawn_blocking(move || worker.delete_all_versions())
+            .await
+            .map_err(|error| AppError::Task(error.to_string()))??,
+    )
+}
+
+/// How many earlier versions are kept and their size, for the settings.
+#[tauri::command]
+pub async fn versions_summary(
+    window: WebviewWindow,
+    service: Service<'_>,
+) -> Result<HistorySummary, AppError> {
+    hub_only(&window)?;
+    let worker = Arc::clone(service.inner());
+    tauri::async_runtime::spawn_blocking(move || worker.versions_summary())
+        .await
+        .map_err(|error| AppError::Task(error.to_string()))
+}
+
+/// Switches keeping earlier versions on or off, stored in `settings.json` and applied at once;
+/// the versions kept stay. Answers the stored state; every window gets the new settings.
+#[tauri::command]
+pub async fn set_keep_versions(
+    app: AppHandle,
+    window: WebviewWindow,
+    settings: State<'_, SettingsStore>,
+    service: Service<'_>,
+    enabled: bool,
+) -> Result<bool, AppError> {
+    hub_only(&window)?;
+    let saved = settings.set_keep_versions(enabled)?;
+    service.history().set_enabled(saved.keep_versions);
+    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    Ok(saved.keep_versions)
+}
+
+/// "Earlier versions" in a sticky note (ADR 0019): the notes area opens the page of that note.
+/// The note comes from the window's label, never from the window's word; as for a link, a window
+/// raises the notes area at most every 250 ms (`LinkGate`, one gate for both requests).
+#[tauri::command]
+pub async fn show_versions(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    requests: State<'_, Requests>,
+    gate: State<'_, LinkGate>,
+) -> Result<(), AppError> {
+    let key = windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
+    if !gate.admit(window.label(), Instant::now()) {
+        return Ok(());
+    }
+    let folder = windows::folder_of(&service, &key)?;
+    windows::deliver(
+        &app,
+        &requests,
+        None,
+        vec![HubRequest::Versions {
+            folder: folder.path,
+            id: key.id,
         }],
     );
     Ok(())

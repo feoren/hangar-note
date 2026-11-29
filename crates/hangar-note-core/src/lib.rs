@@ -18,6 +18,7 @@ pub mod export;
 pub mod family;
 pub mod foreground;
 pub mod fsio;
+pub mod history;
 pub mod hotkey;
 pub mod i18n;
 pub mod install;
@@ -133,8 +134,24 @@ pub fn open_notes(root: &NotesRoot, data_dir: &Path) -> (AccessGate, NotesServic
             CategoryStore::open(&categories_path, writes),
             marks::MarkStore::open(&marks_path, writes),
             templates::TemplateStore::open(&templates_path, writes),
-        ),
+        )
+        .with_history(history::HistoryStore::open(&history_dir(root, data_dir))),
     )
+}
+
+/// Where the earlier versions of `root`'s notes live (ADR 0019): always in Hangar Note's own data
+/// folder, never beside the notes, so neither Hangar nor Hangar Drive ever sees them. A development
+/// root gets a folder of its own named after its path, so a test run never mixes its notes into
+/// the versions of Hangar's notes, nor cleans those up as orphans of its own scopes.
+pub fn history_dir(root: &NotesRoot, data_dir: &Path) -> PathBuf {
+    match root.kind {
+        RootKind::Hangar => data_dir.join(history::HISTORY_DIR),
+        RootKind::Development => {
+            let path = notes::normalize_path(&root.path);
+            let digest = notes::content_version(path.as_bytes());
+            data_dir.join(format!("{}-dev-{}", history::HISTORY_DIR, &digest[..16]))
+        }
+    }
 }
 
 /// `hangar-note capture`: hands the text to the running app over the local channel (never in

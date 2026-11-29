@@ -99,6 +99,8 @@ export interface AppSettings {
   applyShortcut: (view: ShortcutView | QuickSearchShortcutView | ClipboardNoteShortcutView) => void;
   /** The automatic update check as the backend stored it. */
   applyUpdateChecks: (enabled: boolean) => void;
+  /** Keeping earlier versions as the backend stored it (ADR 0019). */
+  applyKeepVersions: (enabled: boolean) => void;
 }
 
 export function useAppSettings(): AppSettings {
@@ -196,6 +198,10 @@ export function useAppSettings(): AppSettings {
     setSettingsState((current) => (current ? { ...current, updateChecks: enabled } : current));
   }, []);
 
+  const applyKeepVersions = useCallback((enabled: boolean) => {
+    setSettingsState((current) => (current ? { ...current, keepVersions: enabled } : current));
+  }, []);
+
   return {
     settings,
     ready,
@@ -207,5 +213,6 @@ export function useAppSettings(): AppSettings {
     applyAutostart,
     applyShortcut,
     applyUpdateChecks,
+    applyKeepVersions,
   };
 }

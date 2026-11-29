@@ -142,6 +142,20 @@
         "ru": "Упорядочить стикеры: одна команда в области уведомлений и в меню «Вид» выстраивает их все и возвращает потерянные на главный экран.",
         "tr": "Yapışkan notları düzenle: bildirim alanındaki ve Görünüm menüsündeki tek komut hepsini hizalar, kaybolanları ana ekrana geri getirir.",
         "zh": "整理便笺：通知区域和“视图”菜单中的一个命令即可整齐排列所有便笺，并把找不到的便笺移回主屏幕。"
+      },
+      {
+        "de": "Frühere Fassungen: Hangar Note behält die letzten Stände jeder Notiz auf diesem Computer. Aus Versehen gelöschter Text kommt mit einem Klick zurück.",
+        "en": "Earlier versions: Hangar Note keeps the last states of each note on this computer. Text you deleted by mistake comes back in one click.",
+        "el": "Προηγούμενες εκδοχές: το Hangar Note κρατά τις τελευταίες μορφές κάθε σημείωσης σε αυτόν τον υπολογιστή. Κείμενο που έσβησες κατά λάθος γυρίζει με ένα κλικ.",
+        "es": "Versiones anteriores: Hangar Note guarda los últimos estados de cada nota en este equipo. El texto borrado por error vuelve con un clic.",
+        "fr": "Versions précédentes : Hangar Note garde les derniers états de chaque note sur cet ordinateur. Un texte supprimé par erreur revient en un clic.",
+        "it": "Versioni precedenti: Hangar Note conserva gli ultimi stati di ogni nota su questo computer. Il testo cancellato per errore torna con un clic.",
+        "ja": "以前の版: Hangar Note は各メモの最近の状態をこのコンピューターに残します。誤って消したテキストもワンクリックで戻せます。",
+        "pl": "Wcześniejsze wersje: Hangar Note zachowuje ostatnie stany każdej notatki na tym komputerze. Tekst usunięty przez pomyłkę wraca jednym kliknięciem.",
+        "pt": "Versões anteriores: o Hangar Note guarda os últimos estados de cada nota neste computador. Um texto apagado por engano volta com um clique.",
+        "ru": "Прежние версии: Hangar Note хранит последние состояния каждой заметки на этом компьютере. Текст, удалённый по ошибке, возвращается в один клик.",
+        "tr": "Önceki sürümler: Hangar Note her notun son hâllerini bu bilgisayarda saklar. Yanlışlıkla silinen metin tek tıkla geri gelir.",
+        "zh": "早期版本：Hangar Note 在这台电脑上保留每条笔记最近的状态。误删的文字一键即可找回。"
       }
     ]
   },

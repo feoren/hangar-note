@@ -38,6 +38,7 @@ import {
   setNoteColor,
   setNoteOnTop,
   setNoteSeeThrough,
+  showVersions,
   storageError,
   utf8Bytes,
   windowReady,
@@ -709,6 +710,22 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
           >
             <span className="menu-check" />
             {t("note.allNotes")}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="menu-item"
+            onClick={() => {
+              setMenuOpen(false);
+              // Saved first, so the page compares with what was typed (ADR 0019).
+              void saver
+                .flush()
+                .then(() => showVersions())
+                .catch(() => null);
+            }}
+          >
+            <span className="menu-check" />
+            {t("versions.open")}
           </button>
           {writable && (
             <>

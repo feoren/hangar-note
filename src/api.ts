@@ -8,6 +8,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { isNoteColor, type NoteColor } from "./colors";
 import type { Language, MessageKey } from "./i18n";
 import type { Look } from "./looks";
+import type { NoteVersions, VersionsSummary } from "./versions";
 
 /** A scope: a working folder (absolute) or `null` for "General". */
 export interface NoteFolder {
@@ -196,6 +197,8 @@ export type HubRequest =
   | { kind: "today" }
   /** A link followed in a sticky note (ADR 0016), to resolve from that note's scope. */
   | { kind: "link"; folder: string | null; title: string }
+  /** "Earlier versions" chosen in a sticky note (ADR 0019): the page of that note. */
+  | { kind: "versions"; folder: string | null; id: string }
   | { kind: "capture"; folder: string | null; source: string | null; text: string }
   | { kind: "sharedUnavailable" };
 
@@ -300,6 +303,8 @@ export interface SettingsView extends Settings {
   clipboardNoteShortcutState?: ShortcutState;
   /** Whether the app looks for updates by itself (ADR 0014); left out by an older backend. */
   updateChecks?: boolean;
+  /** Whether earlier versions of the notes are kept (ADR 0019); left out by an older backend. */
+  keepVersions?: boolean;
 }
 
 export interface TrayLabels {
@@ -569,6 +574,7 @@ export const COMMAND_ERRORS = [
   "update-signature",
   "update-none",
   "update-off",
+  "versions-off",
 ] as const;
 export type CommandError = (typeof COMMAND_ERRORS)[number];
 
@@ -827,6 +833,27 @@ export const renameTemplate = (id: string, name: string) =>
 export const deleteTemplate = (id: string) => invoke<DeletedTemplate>("delete_template", { id });
 /** "Undo" of a delete in this run, by the template's ID. */
 export const restoreTemplate = (id: string) => invoke<Template>("restore_template", { id });
+/** A note's earlier versions with its text now (ADR 0019). */
+export const listVersions = (folder: NoteFolder, id: string) =>
+  invoke<NoteVersions>("list_versions", { folder, id });
+/** One earlier version's text, for its read-only preview. */
+export const readVersion = (folder: NoteFolder, id: string, version: string) =>
+  invoke<string>("read_version", { folder, id, version });
+/**
+ * Brings an earlier version back, only while the note is still at `expected` (the version the
+ * page showed); the text before it is kept as a version first. Answers the note afterwards.
+ */
+export const restoreVersion = (folder: NoteFolder, id: string, version: string, expected: string) =>
+  invoke<OpenedNote>("restore_version", { folder, id, version, expected });
+/** Removes every earlier version of every note; answers how many went. */
+export const deleteVersions = () => invoke<number>("delete_versions");
+/** How many earlier versions are kept and their size. */
+export const versionsSummary = () => invoke<VersionsSummary>("versions_summary");
+/** Switches keeping earlier versions on or off; answers the stored state. */
+export const setKeepVersions = (enabled: boolean) =>
+  invoke<boolean>("set_keep_versions", { enabled });
+/** A sticky note asks the notes area to show its earlier versions. */
+export const showVersions = () => invoke<null>("show_versions");
 export const windowReady = () => invoke<null>("window_ready");
 /** An editor's answer to a delete or flush request: whether everything typed is on disk. */
 export const noteFlushed = (saved: boolean) => invoke<null>("note_flushed", { saved });

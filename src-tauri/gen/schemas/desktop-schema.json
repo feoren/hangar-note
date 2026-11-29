@@ -255,6 +255,12 @@
           "markdownDescription": "Enables the delete_template command without any pre-configured scope."
         },
         {
+          "description": "Enables the delete_versions command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-versions",
+          "markdownDescription": "Enables the delete_versions command without any pre-configured scope."
+        },
+        {
           "description": "Enables the drive_sync_status command without any pre-configured scope.",
           "type": "string",
           "const": "allow-drive-sync-status",
@@ -351,6 +357,12 @@
           "markdownDescription": "Enables the list_trash command without any pre-configured scope."
         },
         {
+          "description": "Enables the list_versions command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-versions",
+          "markdownDescription": "Enables the list_versions command without any pre-configured scope."
+        },
+        {
           "description": "Enables the move_category command without any pre-configured scope.",
           "type": "string",
           "const": "allow-move-category",
@@ -417,6 +429,12 @@
           "markdownDescription": "Enables the read_note command without any pre-configured scope."
         },
         {
+          "description": "Enables the read_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-read-version",
+          "markdownDescription": "Enables the read_version command without any pre-configured scope."
+        },
+        {
           "description": "Enables the remember_hub command without any pre-configured scope.",
           "type": "string",
           "const": "allow-remember-hub",
@@ -451,6 +469,12 @@
           "type": "string",
           "const": "allow-restore-template",
           "markdownDescription": "Enables the restore_template command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the restore_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-restore-version",
+          "markdownDescription": "Enables the restore_version command without any pre-configured scope."
         },
         {
           "description": "Enables the reveal_note command without any pre-configured scope.",
@@ -499,6 +523,12 @@
           "type": "string",
           "const": "allow-set-hub-on-top",
           "markdownDescription": "Enables the set_hub_on_top command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_keep_versions command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-keep-versions",
+          "markdownDescription": "Enables the set_keep_versions command without any pre-configured scope."
         },
         {
           "description": "Enables the set_last_project command without any pre-configured scope.",
@@ -591,6 +621,12 @@
           "markdownDescription": "Enables the set_update_checks command without any pre-configured scope."
         },
         {
+          "description": "Enables the show_versions command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-show-versions",
+          "markdownDescription": "Enables the show_versions command without any pre-configured scope."
+        },
+        {
           "description": "Enables the take_hub_requests command without any pre-configured scope.",
           "type": "string",
           "const": "allow-take-hub-requests",
@@ -613,6 +649,12 @@
           "type": "string",
           "const": "allow-update-status",
           "markdownDescription": "Enables the update_status command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the versions_summary command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-versions-summary",
+          "markdownDescription": "Enables the versions_summary command without any pre-configured scope."
         },
         {
           "description": "Enables the window_ready command without any pre-configured scope.",
@@ -711,6 +753,12 @@
           "markdownDescription": "Denies the delete_template command without any pre-configured scope."
         },
         {
+          "description": "Denies the delete_versions command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-versions",
+          "markdownDescription": "Denies the delete_versions command without any pre-configured scope."
+        },
+        {
           "description": "Denies the drive_sync_status command without any pre-configured scope.",
           "type": "string",
           "const": "deny-drive-sync-status",
@@ -807,6 +855,12 @@
           "markdownDescription": "Denies the list_trash command without any pre-configured scope."
         },
         {
+          "description": "Denies the list_versions command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-versions",
+          "markdownDescription": "Denies the list_versions command without any pre-configured scope."
+        },
+        {
           "description": "Denies the move_category command without any pre-configured scope.",
           "type": "string",
           "const": "deny-move-category",
@@ -873,6 +927,12 @@
           "markdownDescription": "Denies the read_note command without any pre-configured scope."
         },
         {
+          "description": "Denies the read_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-read-version",
+          "markdownDescription": "Denies the read_version command without any pre-configured scope."
+        },
+        {
           "description": "Denies the remember_hub command without any pre-configured scope.",
           "type": "string",
           "const": "deny-remember-hub",
@@ -907,6 +967,12 @@
           "type": "string",
           "const": "deny-restore-template",
           "markdownDescription": "Denies the restore_template command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the restore_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-restore-version",
+          "markdownDescription": "Denies the restore_version command without any pre-configured scope."
         },
         {
           "description": "Denies the reveal_note command without any pre-configured scope.",
@@ -955,6 +1021,12 @@
           "type": "string",
           "const": "deny-set-hub-on-top",
           "markdownDescription": "Denies the set_hub_on_top command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_keep_versions command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-keep-versions",
+          "markdownDescription": "Denies the set_keep_versions command without any pre-configured scope."
         },
         {
           "description": "Denies the set_last_project command without any pre-configured scope.",
@@ -1047,6 +1119,12 @@
           "markdownDescription": "Denies the set_update_checks command without any pre-configured scope."
         },
         {
+          "description": "Denies the show_versions command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-show-versions",
+          "markdownDescription": "Denies the show_versions command without any pre-configured scope."
+        },
+        {
           "description": "Denies the take_hub_requests command without any pre-configured scope.",
           "type": "string",
           "const": "deny-take-hub-requests",
@@ -1069,6 +1147,12 @@
           "type": "string",
           "const": "deny-update-status",
           "markdownDescription": "Denies the update_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the versions_summary command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-versions-summary",
+          "markdownDescription": "Denies the versions_summary command without any pre-configured scope."
         },
         {
           "description": "Denies the window_ready command without any pre-configured scope.",

@@ -17,6 +17,9 @@
 //! - Open tasks and links between notes (ADR 0016) live in the notes' own text: ticking a task
 //!   and rewriting a link after a rename go through [`NotesService::write`] with the version the
 //!   text was read with, so nothing is ever written over a change made meanwhile.
+//! - Earlier versions of a note (ADR 0019) live in Hangar Note's data folder (`history.rs`): every
+//!   write keeps the text it replaces when the rules say so, a read keeps a change from outside,
+//!   and bringing one back is a write like any other, with the text before it kept first.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -25,7 +28,8 @@ use std::sync::Mutex;
 use serde::{Serialize, Serializer};
 
 use crate::categories::{Category, CategoryError, CategoryStore, DeletedCategory};
-use crate::fsio::lock;
+use crate::fsio::{lock, now_ms};
+use crate::history::{HistoryError, HistoryStore, HistorySummary, VersionKind, VersionRow};
 use crate::links::{self, Candidate};
 use crate::marks::{valid_day, MarkError, MarkStore};
 use crate::meta::{MetaError, MetaStore, NoteColor, NoteLook};
@@ -71,6 +75,8 @@ pub enum ServiceError {
     Marks(#[from] MarkError),
     #[error(transparent)]
     Templates(#[from] TemplateError),
+    #[error(transparent)]
+    History(#[from] HistoryError),
     /// The note sits on the desktop: its sticky note is its only editor.
     #[error("The note sits on the desktop; its sticky note is its editor")]
     OnDesktop,
@@ -91,6 +97,7 @@ impl ServiceError {
             Self::Categories(error) => error.code(),
             Self::Marks(error) => error.code(),
             Self::Templates(error) => error.code(),
+            Self::History(error) => error.code(),
             Self::OnDesktop => ON_DESKTOP_CODE,
             Self::NotOpen => NOT_OPEN_CODE,
             Self::NotATask => crate::notes::INVALID_CODE,
@@ -260,6 +267,22 @@ pub struct LinkedNote {
     pub existed: bool,
 }
 
+/// A note's earlier versions with its text as it is now (ADR 0019), for the notes area's page.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteVersions {
+    pub title: String,
+    /// The note's text now and its version: bringing a version back hands this one back as
+    /// `expected`, so a change made meanwhile is refused with `changed`.
+    pub text: String,
+    pub version: String,
+    pub on_desktop: bool,
+    /// New versions are kept (the setting, and a data folder that allows it).
+    pub enabled: bool,
+    /// Newest first; those that hold exactly the text now are marked `same`.
+    pub versions: Vec<VersionRow>,
+}
+
 /// A note's start for Hangar (`excerpts` route).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -295,6 +318,8 @@ pub struct NotesService {
     categories: CategoryStore,
     marks: MarkStore,
     templates: TemplateStore,
+    /// Earlier versions of the notes (ADR 0019); off unless [`Self::with_history`] gives a folder.
+    history: HistoryStore,
     auto_titled: Mutex<HashSet<NoteKey>>,
     /// New notes nothing was ever written into (ADR 0012): deleted, they go without the trash.
     /// Never wider than [`Self::auto_titled`]; in memory, and found again by [`Self::readopt_blank`]
@@ -332,6 +357,7 @@ impl NotesService {
             categories,
             marks,
             templates,
+            history: HistoryStore::off(),
             auto_titled: Mutex::default(),
             blank: Mutex::default(),
             new_today: Mutex::default(),
@@ -342,8 +368,19 @@ impl NotesService {
         }
     }
 
+    /// The service keeping earlier versions in `history` (ADR 0019).
+    #[must_use]
+    pub fn with_history(mut self, history: HistoryStore) -> Self {
+        self.history = history;
+        self
+    }
+
     pub fn store(&self) -> &NotesStore {
         &self.store
+    }
+
+    pub fn history(&self) -> &HistoryStore {
+        &self.history
     }
 
     pub fn meta(&self) -> &MetaStore {
@@ -409,7 +446,8 @@ impl NotesService {
             .collect())
     }
 
-    /// Drops the memberships (ADR 0011) and marks (ADR 0015) of notes the scope no longer has, in
+    /// Drops the memberships (ADR 0011), marks (ADR 0015) and earlier versions (ADR 0019, at most
+    /// once a minute per scope) of notes the scope no longer has, in
     /// its list or its trash. Only while the notes can be written and both indexes are usable;
     /// looked at closer only when an entry names a note the list does not show. A failure is
     /// logged, never the list's.
@@ -425,7 +463,10 @@ impl NotesService {
         let shown: HashSet<&str> = listed.iter().map(|(info, _)| info.id.as_str()).collect();
         let categories = self.categories.has_others(scope, &shown);
         let marks = self.marks.with(|marks| marks.has_others(scope, &shown));
-        if !categories && !marks {
+        let history = self
+            .history
+            .has_others(scope, &shown, std::time::Instant::now());
+        if !categories && !marks && !history {
             return;
         }
         let kept = match self.store.indexed_ids(folder) {
@@ -448,6 +489,12 @@ impl NotesService {
             });
             if let Err(error) = pruned {
                 eprintln!("hangar-note: marks not cleaned up: {error}");
+            }
+        }
+        if history {
+            // A note gone for good, out of the list and the trash, takes its versions along.
+            if let Err(error) = self.history.prune(scope, &kept) {
+                eprintln!("hangar-note: earlier versions not cleaned up: {error}");
             }
         }
     }
@@ -543,6 +590,7 @@ impl NotesService {
         let key = Self::key(folder, id)?;
         let (text, version) = self.store.read_note_versioned(folder, &key.id)?;
         let title = self.store.title(folder, &key.id)?;
+        self.noticed(&key, &text, &version);
         let look = self.meta.get(&key.scope, &key.id);
         Ok(OpenedNote {
             auto_titled: lock(&self.auto_titled).contains(&key),
@@ -572,7 +620,7 @@ impl NotesService {
         expected: Option<&str>,
     ) -> Result<String, ServiceError> {
         let key = Self::key(folder, id)?;
-        let _editors = lock(&self.editors);
+        let editors = lock(&self.editors);
         let open = self.meta.get(&key.scope, &key.id).open;
         match (editor, open) {
             (Editor::Hub, true) => return Err(ServiceError::OnDesktop),
@@ -585,11 +633,37 @@ impl NotesService {
                 (hook.0)();
             }
         }
-        let version = self
-            .store
-            .write_note_checked(folder, &key.id, text, expected)?;
+        // Under the scope lock the replaced bytes are only copied (ADR 0019, security review M1):
+        // the version is written after the note, once the scope lock, the store's mutex and the
+        // editor lock are free again, so Hangar never waits for Hangar Note's history.
+        let mut replaced: Option<Vec<u8>> = None;
+        let version = self.store.write_note_replacing(
+            folder,
+            &key.id,
+            text,
+            expected,
+            |old: Option<&[u8]>| -> Result<(), ServiceError> {
+                replaced = old.map(<[u8]>::to_vec);
+                Ok(())
+            },
+        )?;
+        drop(editors);
+        self.history.wrote(&key.scope, &key.id, &version);
         if !text.is_empty() {
             lock(&self.blank).remove(&key);
+        }
+        if let Some(old) = replaced
+            .as_deref()
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+        {
+            // Never waits long for `history/.lock`: a version that cannot be kept at once is
+            // skipped and logged, the save stands.
+            if let Err(error) = self
+                .history
+                .before_save(&key.scope, &key.id, old, text, now_ms())
+            {
+                eprintln!("hangar-note: earlier version not kept: {error}");
+            }
         }
         Ok(version)
     }
@@ -923,6 +997,7 @@ impl NotesService {
                 marks.carry_over(&key.scope, &key.id, &restored);
                 Ok::<_, MarkError>(())
             })?;
+            self.history.carry_over(&key.scope, &key.id, &restored)?;
         }
         Ok(restored)
     }
@@ -1254,6 +1329,126 @@ impl NotesService {
             note: self.open_note(folder, &id)?,
             existed: false,
         })
+    }
+
+    // ---- Earlier versions (ADR 0019) -----------------------------------------------------------
+
+    /// A read of a note: a change from outside since this app last read or wrote it is kept as an
+    /// earlier version. Only while the notes can be written; a failure is logged.
+    fn noticed(&self, key: &NoteKey, text: &str, version: &str) {
+        if !self.store.writable() {
+            return;
+        }
+        if let Err(error) = self
+            .history
+            .read_note(&key.scope, &key.id, text, version, now_ms())
+        {
+            eprintln!("hangar-note: earlier version not kept: {error}");
+        }
+    }
+
+    /// A note's earlier versions with its text now, for the page that shows them. Also while
+    /// read only and while keeping versions is off: what is kept can still be looked at.
+    pub fn list_versions(
+        &self,
+        folder: &NoteFolder,
+        id: &str,
+    ) -> Result<NoteVersions, ServiceError> {
+        let key = Self::key(folder, id)?;
+        let (text, version) = self.store.read_note_versioned(folder, &key.id)?;
+        let title = self.store.title(folder, &key.id)?;
+        let versions = self.history.list(&key.scope, &key.id, &text)?;
+        Ok(NoteVersions {
+            title,
+            on_desktop: self.meta.get(&key.scope, &key.id).open,
+            enabled: self.history.enabled(),
+            text,
+            version,
+            versions,
+        })
+    }
+
+    /// One earlier version's text, for its read-only preview.
+    pub fn read_version(
+        &self,
+        folder: &NoteFolder,
+        id: &str,
+        version: &str,
+    ) -> Result<String, ServiceError> {
+        let key = Self::key(folder, id)?;
+        // Only of a note that is listed: a note in the trash shows no versions.
+        self.store.title(folder, &key.id)?;
+        Ok(self.history.read(&key.scope, &key.id, version)?)
+    }
+
+    /// Brings an earlier version back (ADR 0019): written the notes area's way with `expected`,
+    /// the version the page showed, so a note changed meanwhile is `changed`, one on the desktop
+    /// `on-desktop`, and nothing is written while read only. The text now is read and checked
+    /// against `expected`, then kept as a version while no lock of the notes is held (security
+    /// review M1); when that fails, nothing is written. The write checks `expected` again under
+    /// the scope lock, so a change between the keeping and the write is `changed`, and what was
+    /// kept is exactly the text the write would have replaced. Bringing a version back can so
+    /// always be undone the same way. Answers the note as it is afterwards.
+    pub fn restore_version(
+        &self,
+        folder: &NoteFolder,
+        id: &str,
+        version: &str,
+        expected: &str,
+    ) -> Result<OpenedNote, ServiceError> {
+        self.check_writable()?;
+        if !self.history.enabled() {
+            return Err(HistoryError::Off.into());
+        }
+        let key = Self::key(folder, id)?;
+        self.store.title(folder, &key.id)?;
+        let text = self.history.read(&key.scope, &key.id, version)?;
+        if self.is_on_desktop(folder, &key.id) {
+            return Err(ServiceError::OnDesktop);
+        }
+        let (now, current) = self.store.read_note_versioned(folder, &key.id)?;
+        if current != expected {
+            return Err(NotesError::Changed.into());
+        }
+        self.history
+            .keep(&key.scope, &key.id, &now, VersionKind::Restore, now_ms())?;
+        self.write(Editor::Hub, folder, &key.id, &text, Some(expected))?;
+        self.open_note(folder, &key.id)
+    }
+
+    /// Removes every earlier version of every note (the settings' "Delete all"); answers how
+    /// many went. Also while keeping them is off.
+    pub fn delete_all_versions(&self) -> Result<usize, ServiceError> {
+        Ok(self.history.delete_all()?)
+    }
+
+    /// How many earlier versions are kept and their size, for the settings.
+    pub fn versions_summary(&self) -> HistorySummary {
+        self.history.summary()
+    }
+
+    /// The start's clean up of earlier versions (ADR 0019): the limits of the whole tree, and the
+    /// versions of notes gone for good from every scope this run can name. Only while the notes
+    /// can be written; a scope whose indexes cannot be used keeps everything.
+    pub fn clean_up_versions(&self) {
+        if !self.store.writable() {
+            return;
+        }
+        self.history.sweep(now_ms());
+        for scope in self.history.scopes() {
+            let Some(folder) = self.store.folder_for_key(&scope) else {
+                continue;
+            };
+            match self.store.indexed_ids(&folder) {
+                Ok(Some(kept)) => {
+                    if let Err(error) = self.history.prune(&scope, &kept) {
+                        eprintln!("hangar-note: earlier versions not cleaned up: {error}");
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => eprintln!("hangar-note: earlier versions not cleaned up: {error}"),
+            }
+        }
     }
 
     /// The notes of a scope with a plain start of their content, newest first, at most `limit`.
@@ -2590,5 +2785,278 @@ mod tests {
         assert_eq!(service.list_notes(&folder).unwrap().len(), 1);
         let bad = service.create_linked(&folder, "a [b]", NoteColor::Lemon);
         assert_eq!(bad.unwrap_err().code(), "invalid-title");
+    }
+
+    // ---- Earlier versions (ADR 0019) -----------------------------------------------------------
+
+    fn service_with_history(dir: &TempDir) -> NotesService {
+        service(dir).with_history(HistoryStore::open(&dir.path().join("data").join("history")))
+    }
+
+    fn version_count(service: &NotesService, folder: &NoteFolder, id: &str) -> usize {
+        service.list_versions(folder, id).unwrap().versions.len()
+    }
+
+    /// A save keeps the text it replaces in the data folder, never beside the notes; at most one
+    /// per ten minutes, and always before a large deletion.
+    #[test]
+    fn a_save_keeps_the_text_it_replaces_outside_the_notes_folder() {
+        let dir = TempDir::new("service-history-save");
+        let service = service_with_history(&dir);
+        let folder = NoteFolder::general();
+        let id = service
+            .create_with_text(&folder, "Plan", "", NoteColor::Sky)
+            .unwrap();
+        let opened = service.open_note(&folder, &id).unwrap();
+        let long = "marker-history-save-1 ".repeat(100);
+        let first = service
+            .write(Editor::Hub, &folder, &id, &long, Some(&opened.version))
+            .unwrap();
+        // The empty text before is no version.
+        assert_eq!(version_count(&service, &folder, &id), 0);
+        let second = service
+            .write(Editor::Hub, &folder, &id, &format!("{long}!"), Some(&first))
+            .unwrap();
+        assert_eq!(version_count(&service, &folder, &id), 1);
+        // Within ten minutes, typing keeps nothing more; a large deletion does.
+        let third = service
+            .write(
+                Editor::Hub,
+                &folder,
+                &id,
+                &format!("{long}!?"),
+                Some(&second),
+            )
+            .unwrap();
+        assert_eq!(version_count(&service, &folder, &id), 1);
+        service
+            .write(Editor::Hub, &folder, &id, "short", Some(&third))
+            .unwrap();
+        let listed = service.list_versions(&folder, &id).unwrap();
+        assert_eq!(listed.versions.len(), 2);
+        assert_eq!(listed.versions[0].kind, VersionKind::Cut);
+        assert_eq!(listed.text, "short");
+        assert!(listed.enabled);
+        // Nothing of it lies in the notes folder.
+        let in_notes = walk(&dir.path().join("notes"), &dir.path().join("notes"));
+        assert_eq!(
+            in_notes,
+            [
+                "general",
+                "general/.lock",
+                "general/Plan.md",
+                "general/folder.json"
+            ]
+        );
+        // A write that is refused keeps nothing.
+        let refused = service.write(Editor::Hub, &folder, &id, "", Some("stale"));
+        assert!(matches!(
+            refused,
+            Err(ServiceError::Notes(NotesError::Changed))
+        ));
+        assert_eq!(version_count(&service, &folder, &id), 2);
+    }
+
+    /// Every path below `dir`, relative to `top`, with `/`, sorted.
+    fn walk(top: &std::path::Path, dir: &std::path::Path) -> Vec<String> {
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            let relative = path.strip_prefix(top).unwrap().to_string_lossy();
+            found.push(relative.replace('\\', "/"));
+            if path.is_dir() {
+                found.extend(walk(top, &path));
+            }
+        }
+        found.sort();
+        found
+    }
+
+    /// Bringing a version back keeps the text before it first, writes against the version the
+    /// page read, and follows every editor rule.
+    #[test]
+    fn a_version_comes_back_the_normal_way_and_can_be_undone() {
+        let dir = TempDir::new("service-history-restore");
+        let service = service_with_history(&dir);
+        let folder = NoteFolder::general();
+        let id = service
+            .create_with_text(&folder, "Plan", "marker-restore-old", NoteColor::Sky)
+            .unwrap();
+        let opened = service.open_note(&folder, &id).unwrap();
+        service
+            .write(Editor::Hub, &folder, &id, "now", Some(&opened.version))
+            .unwrap();
+        let listed = service.list_versions(&folder, &id).unwrap();
+        let old = listed.versions[0].id.clone();
+        assert_eq!(
+            service.read_version(&folder, &id, &old).unwrap(),
+            "marker-restore-old"
+        );
+        // A stale version is `changed`, nothing written, nothing kept.
+        let stale = service.restore_version(&folder, &id, &old, &opened.version);
+        assert_eq!(stale.unwrap_err().code(), "changed");
+        assert_eq!(version_count(&service, &folder, &id), 1);
+        let restored = service
+            .restore_version(&folder, &id, &old, &listed.version)
+            .unwrap();
+        assert_eq!(restored.text, "marker-restore-old");
+        let after = service.list_versions(&folder, &id).unwrap();
+        assert_eq!(after.versions[0].kind, VersionKind::Restore);
+        assert!(!after.versions[0].same);
+        assert!(after.versions[1].same);
+        // Undone the same way.
+        let undone = service
+            .restore_version(&folder, &id, &after.versions[0].id, &after.version)
+            .unwrap();
+        assert_eq!(undone.text, "now");
+        // On the desktop its sticky note is its only editor.
+        let key = NotesService::key(&folder, &id).unwrap();
+        service.set_open(&key, true).unwrap();
+        let fresh = service.list_versions(&folder, &id).unwrap();
+        assert!(fresh.on_desktop);
+        let desk = service.restore_version(&folder, &id, &old, &fresh.version);
+        assert_eq!(desk.unwrap_err().code(), "on-desktop");
+        service.set_open(&key, false).unwrap();
+        // Off: nothing can be kept before the write, so nothing is written.
+        service.history().set_enabled(false);
+        let off = service.restore_version(&folder, &id, &old, &fresh.version);
+        assert_eq!(off.unwrap_err().code(), "versions-off");
+        assert!(!service.list_versions(&folder, &id).unwrap().enabled);
+        assert_eq!(
+            service
+                .read_version(&folder, &id, "1-e")
+                .unwrap_err()
+                .code(),
+            "not-found"
+        );
+        assert_eq!(
+            service.read_version(&folder, &id, "x").unwrap_err().code(),
+            "invalid-id"
+        );
+    }
+
+    /// Read only, nothing is kept and nothing comes back.
+    #[test]
+    fn read_only_versions_change_nothing() {
+        let dir = TempDir::new("service-history-readonly");
+        let writable = Arc::new(AtomicBool::new(true));
+        let store = NotesStore::new(&dir.path().join("notes"), writable.clone());
+        let meta = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Allowed);
+        let categories =
+            CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Allowed);
+        let (marks, templates) = crate::test_support::own_stores(dir.path());
+        let service = NotesService::new(store, meta, categories, marks, templates)
+            .with_history(HistoryStore::open(&dir.path().join("history")));
+        let folder = NoteFolder::general();
+        let id = service
+            .create_with_text(&folder, "Plan", "kept", NoteColor::Sky)
+            .unwrap();
+        let opened = service.open_note(&folder, &id).unwrap();
+        service
+            .write(Editor::Hub, &folder, &id, "now", Some(&opened.version))
+            .unwrap();
+        let listed = service.list_versions(&folder, &id).unwrap();
+        writable.store(false, std::sync::atomic::Ordering::SeqCst);
+        let refused =
+            service.restore_version(&folder, &id, &listed.versions[0].id, &listed.version);
+        assert_eq!(refused.unwrap_err().code(), "read-only");
+        assert_eq!(service.open_note(&folder, &id).unwrap().text, "now");
+    }
+
+    /// Hangar's change is kept as Hangar Note reads it, and a note gone for good, out of the list
+    /// and the trash, takes its versions along.
+    #[test]
+    fn changes_from_outside_are_kept_and_gone_notes_lose_their_versions() {
+        let dir = TempDir::new("service-history-outside");
+        let service = service_with_history(&dir);
+        let folder = NoteFolder::general();
+        let id = service
+            .create_with_text(&folder, "Plan", "mine", NoteColor::Sky)
+            .unwrap();
+        service.open_note(&folder, &id).unwrap();
+        let file = service.store().note_path(&folder, &id).unwrap();
+        std::fs::write(&file, "marker-from-hangar").unwrap();
+        service.open_note(&folder, &id).unwrap();
+        let listed = service.list_versions(&folder, &id).unwrap();
+        assert_eq!(listed.versions.len(), 1);
+        assert_eq!(listed.versions[0].kind, VersionKind::Outside);
+        assert!(listed.versions[0].same);
+        // In the trash the versions stay, so a restored note has them.
+        service.delete(&folder, &id).unwrap();
+        service.list_notes(&folder).unwrap();
+        assert_eq!(service.versions_summary().count, 1);
+        // Versions of a note the scope no longer has, in its list or its trash, go.
+        let gone = "3e7db15f-6f40-4182-bdce-4f5a6b7c8d9e";
+        service
+            .history()
+            .keep(GENERAL_KEY, gone, "orphan", VersionKind::Edit, 1)
+            .unwrap();
+        assert_eq!(service.versions_summary().count, 2);
+        service.clean_up_versions();
+        assert_eq!(service.versions_summary().count, 1);
+        assert_eq!(service.delete_all_versions().unwrap(), 1);
+        assert_eq!(service.versions_summary().count, 0);
+    }
+
+    /// Security review M1: while another thread holds `history/.lock`, a save writes the note at
+    /// once and the scope lock, which Hangar takes too, is free again while the version waits.
+    #[test]
+    fn a_held_history_never_holds_up_a_save_or_the_scope_lock() {
+        let dir = TempDir::new("service-history-busy");
+        let service = Arc::new(service_with_history(&dir));
+        let folder = NoteFolder::general();
+        let long = "marker-busy line\n".repeat(200);
+        let id = service
+            .create_with_text(&folder, "Plan", &long, NoteColor::Sky)
+            .unwrap();
+        let file = service.store().note_path(&folder, &id).unwrap();
+        let scope_lock = file.with_file_name(".lock");
+        let held = service.history().hold_lock();
+        // Typing: written and answered in far less than 100 ms.
+        let started = std::time::Instant::now();
+        service
+            .write(Editor::Hub, &folder, &id, &format!("{long}!"), None)
+            .unwrap();
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(100),
+            "{:?}",
+            started.elapsed()
+        );
+        // A large deletion waits a moment for its version, but only after the note is written and
+        // with the scope lock free.
+        let worker = Arc::clone(&service);
+        let saving_folder = folder.clone();
+        let saving_id = id.clone();
+        let started = std::time::Instant::now();
+        let saving = std::thread::spawn(move || {
+            worker
+                .write(Editor::Hub, &saving_folder, &saving_id, "short", None)
+                .unwrap();
+        });
+        while std::fs::read_to_string(&file).unwrap() != "short" {
+            assert!(started.elapsed() < std::time::Duration::from_millis(100));
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let hangar = crate::fsio::take_lock(
+            &scope_lock,
+            std::time::Duration::from_millis(20),
+            std::time::Duration::from_millis(1),
+        );
+        assert!(hangar.is_ok(), "the scope lock is still held");
+        drop(hangar);
+        saving.join().unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_millis(100));
+        drop(held);
+        // Skipped while the history was busy, never kept late under a lock of the notes.
+        assert_eq!(version_count(&service, &folder, &id), 0);
+    }
+
+    /// A data folder inside a folder Hangar Drive syncs keeps no versions: they never travel.
+    #[test]
+    fn no_versions_in_a_synced_folder() {
+        let dir = TempDir::new("service-history-synced");
+        std::fs::create_dir_all(dir.path().join(crate::sync_root::MARKER)).unwrap();
+        let history = HistoryStore::open(&dir.path().join("data").join("history"));
+        assert!(!history.enabled());
     }
 }

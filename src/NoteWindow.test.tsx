@@ -46,6 +46,7 @@ const api = vi.hoisted(() => {
     closeNote: vi.fn(),
     copyText: vi.fn(),
     setNoteSeeThrough: vi.fn(),
+    showVersions: vi.fn(() => Promise.resolve(null)),
     onCloseRequested: listener("close"),
     onDeleteRequested: listener("delete"),
     onFlushRequested: listener("flush"),
@@ -83,6 +84,7 @@ vi.mock("./api", async (importOriginal) => ({
   setNoteColor: vi.fn(),
   setNoteOnTop: vi.fn(),
   setNoteSeeThrough: api.setNoteSeeThrough,
+  showVersions: api.showVersions,
   windowReady: vi.fn(() => Promise.resolve(null)),
 }));
 
@@ -861,5 +863,26 @@ describe("sticky note: see-through when not in use (ADR 0018)", () => {
     // With the menu open the note stays solid, even without focus or pointer.
     await windowEvent("blur");
     expect(shown().classList.contains("faded")).toBe(false);
+  });
+});
+
+describe("sticky note: earlier versions (ADR 0019)", () => {
+  it("saves first, then asks the notes area to show the note's versions", async () => {
+    await render();
+    await act(async () => {
+      get("[aria-haspopup=menu]", HTMLButtonElement).click();
+      await Promise.resolve();
+    });
+    const item = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ).find((each) => each.textContent === t("versions.open"));
+    if (!item) throw new Error("versions item missing");
+    await act(async () => {
+      item.click();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(api.showVersions).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(".note-menu")).toBeNull();
   });
 });

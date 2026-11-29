@@ -211,3 +211,34 @@ describe("arranging and see-through sticky notes", () => {
     expect(windowPermissions).toEqual(["core:window:allow-start-dragging"]);
   });
 });
+
+/** ADR 0019: the notes area works with earlier versions; a sticky note may only ask to see its own. */
+describe("earlier versions", () => {
+  const permissionsOf = (name: string): unknown[] => {
+    const permissions = field(readConfig(name), "permissions");
+    if (!Array.isArray(permissions)) throw new Error(`${name} has no permissions`);
+    return permissions;
+  };
+  const hubOnly = [
+    "allow-list-versions",
+    "allow-read-version",
+    "allow-restore-version",
+    "allow-delete-versions",
+    "allow-versions-summary",
+    "allow-set-keep-versions",
+  ];
+
+  it("lets only the notes area list, read, restore and delete them", () => {
+    for (const permission of hubOnly) {
+      expect(permissionsOf("capabilities/hub.json")).toContain(permission);
+      expect(permissionsOf("capabilities/note.json")).not.toContain(permission);
+      expect(permissionsOf("capabilities/search.json")).not.toContain(permission);
+    }
+  });
+
+  it("lets only a sticky note ask the notes area to show its versions", () => {
+    expect(permissionsOf("capabilities/note.json")).toContain("allow-show-versions");
+    expect(permissionsOf("capabilities/hub.json")).not.toContain("allow-show-versions");
+    expect(permissionsOf("capabilities/search.json")).not.toContain("allow-show-versions");
+  });
+});

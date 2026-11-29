@@ -208,6 +208,15 @@ export function TemplateIcon(props: IconProps) {
   );
 }
 
+/** A clock with an arrow turning back: a note's earlier versions (ADR 0019). */
+export function HistoryIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M2.75 8a5.25 5.25 0 1 0 1.54-3.71M2.5 2.5v2.25h2.25M8 5v3.25l2 1.25" />
+    </Svg>
+  );
+}
+
 export function TrashIcon(props: IconProps) {
   return (
     <Svg {...props}>

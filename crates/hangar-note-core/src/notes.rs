@@ -2046,11 +2046,28 @@ impl NotesStore {
         content: &str,
         expected: Option<&str>,
     ) -> Result<String, NotesError> {
+        self.write_note_replacing(folder, id, content, expected, |_| Ok::<_, NotesError>(()))
+    }
+
+    /// [`Self::write_note_checked`] that hands the bytes it is about to replace to `before`, under
+    /// the scope lock and after the version check (ADR 0019: the earlier version of the note), so
+    /// they are exactly what the write replaces. `None` when they could not be read or are above
+    /// the note limit; without `expected` a failed read does not stop the write, as before. An
+    /// error of `before` ends the write, and nothing is written.
+    pub fn write_note_replacing<E: From<NotesError>>(
+        &self,
+        folder: &NoteFolder,
+        id: &str,
+        content: &str,
+        expected: Option<&str>,
+        before: impl FnOnce(Option<&[u8]>) -> Result<(), E>,
+    ) -> Result<String, E> {
         if content.len() > MAX_NOTE_BYTES {
             return Err(NotesError::TooLarge {
                 size: content.len(),
                 max: MAX_NOTE_BYTES,
-            });
+            }
+            .into());
         }
         self.check_writable()?;
         let _guard = lock(&self.guard);
@@ -2059,15 +2076,18 @@ impl NotesStore {
             .open(folder, false, Hold::ForText)?
             .ok_or(NotesError::UnknownNote)?;
         let path = opened.file(opened.entry(id)?);
-        if let Some(expected) = expected {
-            // A file above the limit was never read by an editor, so it is never at `expected`.
-            let current = read_capped(&path, MAX_NOTE_BYTES)
-                .map_err(io_error(&path))?
-                .map(|bytes| content_version(&bytes));
-            if current.as_deref() != Some(expected) {
-                return Err(NotesError::Changed);
+        let replaced = match expected {
+            Some(expected) => {
+                // A file above the limit was never read by an editor, so it is never at `expected`.
+                let current = read_capped(&path, MAX_NOTE_BYTES).map_err(io_error(&path))?;
+                if current.as_deref().map(content_version).as_deref() != Some(expected) {
+                    return Err(NotesError::Changed.into());
+                }
+                current
             }
-        }
+            None => read_capped(&path, MAX_NOTE_BYTES).ok().flatten(),
+        };
+        before(replaced.as_deref())?;
         let bytes = content.as_bytes();
         // For the poll only: the state comes from the written file's own handle, not from a look
         // at the path after the rename, which could already see a file Hangar saved in between.
