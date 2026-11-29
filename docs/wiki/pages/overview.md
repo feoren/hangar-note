@@ -2,7 +2,7 @@
 title: Overview
 type: overview
 tags: [overview]
-sources: ["[[llm-wiki-pattern]]", "[[version-number-wikipedia]]", "[[native-ui-measurement]]", "[[native-editor-measurement]]", "[[native-sticky-measurement]]", "[[native-sticky-finish-measurement]]", "[[webview2-memory-code-reading]]", "[[webview2-memory-measurement]]", "[[new-note-measurement]]", "[[onenote-shortcuts]]", "[[windows-shortcuts]]"]
+sources: ["[[llm-wiki-pattern]]", "[[version-number-wikipedia]]", "[[native-ui-measurement]]", "[[native-editor-measurement]]", "[[native-sticky-measurement]]", "[[native-sticky-finish-measurement]]", "[[webview2-memory-code-reading]]", "[[webview2-memory-measurement]]", "[[new-note-measurement]]", "[[onenote-shortcuts]]", "[[windows-shortcuts]]", "[[linux-ci-dry-run]]"]
 created: 2026-11-25
 updated: 2026-11-29
 ---
@@ -35,6 +35,8 @@ updated: 2026-11-29
   a left click on the tray icon. In a debug build the sticky note shows 0.5 s after the command
   with the app running and 0.7 s without, in front with the cursor in the editor
   ([[new-note-measurement]]).
+- GitHub Actions runs the check suite on Windows, macOS and Linux ([[release-process]], section
+  Continuous integration); the Linux job was run under WSL first ([[linux-ci-dry-run]]).
 
 ## Open questions
 - Whether the updater and the NSIS bundler treat `X.Y.Z+B` in Hangar Note's own build as in
@@ -52,6 +54,7 @@ updated: 2026-11-29
 - Whether the pinned "New note" shortcut, its jump list and Win+Alt+N behave on the installed app
   as built ([[0012-one-click-note]]): checked only by building the installer and by isolated debug
   runs, not by a click on the desktop.
+- Whether the CI workflow passes on macOS: no GitHub Actions run yet, and macOS was never built.
 - macOS keychain access to `hangar-notes` entries from a second app, unmeasured.
 - Whether a GUI-subsystem release build reads a piped stdin for `capture` on Windows, unmeasured
   (the debug build, a console program, was measured).

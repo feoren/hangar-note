@@ -567,3 +567,11 @@ deleted. The mock answers every command of `src/api.ts`. Updated index.md.
 pages/syntheses/release-process.md and index.md: the prose now says "the project's own Git
 server" instead of the product name. The flag `--publish forgejo` and the variables `FORGEJO_URL`
 and `FORGEJO_TOKEN` stay as written, because they are the interface of `tools/release.py`.
+
+## [2026-11-29] ingest | CI workflow and its Linux dry run
+New `.github/workflows/ci.yml` (check suite on Windows, macOS and Linux). Own measurement of the
+Linux job under WSL filed as `raw/2026-11-29-linux-ci-dry-run.md` with
+`pages/sources/linux-ci-dry-run.md`: core clippy fails on Linux with one `needless_bool` in
+`is_link_meta`, all Rust tests pass without a display, the Python tool tests are Windows only.
+Updated: `pages/syntheses/release-process.md` (new section Continuous integration), index.md,
+`pages/overview.md`. The clippy finding is fixed in commit 247d150; clippy under WSL is clean.

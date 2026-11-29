@@ -2,7 +2,7 @@
 title: Release process (tools/release.py)
 type: synthesis
 tags: [release, version, git-server, github, signing, checksums]
-sources: []
+sources: ["[[linux-ci-dry-run]]"]
 created: 2026-11-27
 updated: 2026-11-29
 ---
@@ -43,6 +43,44 @@ Three separate steps; the script never commits and prints the files to commit.
    `--allow-unsigned` flags, so a pre-release never becomes GitHub's latest release.
 5. `py -3 tools/release.py --next X.Y.Z` starts the upcoming version (files without B, empty
    undated changelog entry).
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs the check suite of `CONTRIBUTING.md` on `windows-latest`,
+`macos-latest` and `ubuntu-latest` for pushes to `main`, pull requests and by hand
+(`workflow_dispatch`). It is a check, not a release step: releases are still built locally with
+`tools/release.py`.
+
+- **Order:** frontend (`format:check`, `lint`, `test`, `build`) first, because
+  `tauri::generate_context!` in `src-tauri` needs `dist/`; then fmt, clippy `-D warnings` and test
+  for `crates/hangar-note-core` and `src-tauri`, with `--locked` and `--no-fail-fast`. On Linux and
+  macOS the core tests include the POSIX `localtime_r` path of `capture.rs`
+  (`the_local_time_is_a_valid_time`), which has no `#[ignore]` and no platform `cfg`.
+- **Python tools:** Windows only. Five tests of `tools/` expect Windows paths, links and system
+  programs and fail on Linux ([[linux-ci-dry-run]]).
+- **Linux packages:** the Debian/Ubuntu list of the Tauri 2 prerequisites
+  (https://v2.tauri.app/start/prerequisites/, read on 2026-11-29).
+- **Pinning:** every action is pinned to a full commit with the release in a comment; the
+  `actions/cache` commit was checked against the tag through the GitHub API. No
+  `Swatinem/rust-cache` (LGPL).
+- **Cache:** `actions/cache` over the Cargo registry and git database and both `target` folders,
+  keyed by OS, the rustc hash of `dtolnay/rust-toolchain` (`cachekey` output) and the hash of both
+  `Cargo.lock` files; `CARGO_INCREMENTAL=0` and `CARGO_PROFILE_DEV_DEBUG=0` keep the folders small.
+- **Rights:** `contents: read`, `persist-credentials: false`, no secrets; a newer run on the same
+  ref cancels the older one.
+- **Node:** `package.json` names no Node version, so the workflow uses Node 24 (LTS, satisfies
+  every `engines` range in `pnpm-lock.yaml`); pnpm comes from `packageManager`.
+
+> [!question] Unverified
+> - No GitHub Actions run has happened yet. Under WSL the core crate failed clippy on Linux
+>   (`needless_bool` in `is_link_meta`, [[linux-ci-dry-run]]), fixed in commit 247d150 and clean
+>   under WSL since then; macOS has not been checked at all.
+> - That `pnpm/action-setup` installs pnpm 12 from `packageManager` and that pnpm 12 works with
+>   `actions/setup-node`'s `cache: pnpm` is taken from the actions' `action.yml`, not from a run.
+
+To reproduce the Linux job locally, copy the repository into the WSL file system (for example
+with `rsync` to `~/ci/hangar-note`, without `target/` and `node_modules/`, never building under
+`/mnt/`) and run the suite there with `DISPLAY` and `WAYLAND_DISPLAY` unset, as on a runner.
 
 ## README screenshots
 
