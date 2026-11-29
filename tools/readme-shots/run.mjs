@@ -92,9 +92,11 @@ const STICKY_BOOT = `(() => {
  * app starts; `boot`: what must show for the app to count as started; `steps`: what to run once
  * the app is up, each followed by what must show before the next; `keys`: keys pressed into the
  * focused element at the end (CDP key names); `hover`: the element the pointer rests on for the
- * screenshot (default: none, the pointer leaves the window); `closeUp`: the element whose left edge
- * starts a close-up, the window from there to its right edge enlarged to the full image (default:
- * the whole window). The mock reads the scene's name too (mock.ts `SCENE`).
+ * screenshot (default: none, the pointer leaves the window); `drag`: a press on `from` held down
+ * and moved onto `to` (each `{ selector, text }`), the pointer left there for the screenshot;
+ * `ready`: what must show once the keys and the drag are done; `closeUp`: the element whose left
+ * edge starts a close-up, the window from there to its right edge enlarged to the full image
+ * (default: the whole window). The mock reads the scene's name too (mock.ts `SCENE`).
  */
 const SCENES = [
   {
@@ -106,6 +108,21 @@ const SCENES = [
     maxBytes: 300 * KB,
     look: "hangar",
     steps: [{ ready: count(".note-row", 7) }, ...openNote("Release checklist")],
+  },
+  {
+    // The categories: the pills above the colors, the list with their small dots, and the trip
+    // being dragged by its row onto "Personal": every pill outlined as a drop target, "Personal"
+    // lit under the pointer and the note's title following it.
+    name: "categories",
+    file: "hangar-note-categories",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [{ ready: count(".note-row", 7) }, ...openNote("API ideas")],
+    drag: {
+      from: { selector: ".note-row", text: "Trip to the coast" },
+      to: { selector: ".nav-pill", text: "Personal" },
+    },
+    ready: `(${shows(".nav-pill.drop-over", "Personal")} && ${shows(".drag-ghost.over", "Trip to the coast")})`,
   },
   {
     // Hangar Drive keeps the notes on the person's server: "All notes" lists every note with the
@@ -157,25 +174,8 @@ const SCENES = [
     steps: [{ ready: count(".note-row, .paper-card, .card", 7) }, { run: BLUR, ready: "true" }],
   },
   {
-    // The look switch at the top right of the note, close up: the note's column of the window
-    // drawn larger, Hangar chosen and focused from the keyboard, the pointer resting on Paper.
-    name: "look-switch",
-    file: "hangar-note-look-switch",
-    maxBytes: 300 * KB,
-    look: "hangar",
-    steps: [
-      { ready: count(".note-row", 7) },
-      ...openNote("API ideas"),
-      {
-        run: `(() => { ${DOC}.querySelector('.hangar-head .look-option[aria-checked="true"]').focus(); return true; })()`,
-        ready: `(${DOC}.activeElement?.classList.contains("look-option") === true)`,
-      },
-    ],
-    hover: { selector: '.hangar-head .look-option[data-look="paper"]', index: 0 },
-    closeUp: ".hangar-editor",
-  },
-  {
-    // The settings with the Hangar Drive section: its status sentence and when it last synced.
+    // The settings with the key combination for a new note (Win+Alt+N chosen, its hint below) and,
+    // under it, the Hangar Drive section with its status sentence and when it last synced.
     name: "settings",
     file: "hangar-note-settings",
     maxBytes: 300 * KB,
@@ -184,10 +184,16 @@ const SCENES = [
       { ready: count(".note-row", 7) },
       {
         run: click('.nav-foot-button[data-focus-id="settings"]'),
-        ready: shows(".drive-status-text", "synced with Hangar Drive"),
+        ready: `(${shows(".drive-status-text", "synced with Hangar Drive")} && ${shows("option", "Win+Alt+N")})`,
       },
       {
-        run: `(() => { ${DOC}.querySelector(".drive-sync").scrollIntoView({ block: "end" }); return true; })()`,
+        // To the very end of the settings, their padding below the Hangar Drive section included.
+        run: `(() => {
+          let box = ${DOC}.querySelector(".drive-sync");
+          while (box && box.scrollHeight <= box.clientHeight) box = box.parentElement;
+          if (box) box.scrollTop = box.scrollHeight;
+          return true;
+        })()`,
         ready: "true",
       },
       { run: BLUR, ready: "true" },
@@ -294,6 +300,41 @@ async function press(page, key) {
   await sleep(80);
 }
 
+/** The middle of the first element matching `selector` whose text contains `text`. */
+async function centerOf(page, { selector, text }) {
+  const point = await page.evaluate(`(() => {
+    const all = [...${DOC}.querySelectorAll(${JSON.stringify(selector)})];
+    const target = all.find((el) => el.textContent.includes(${JSON.stringify(text)}));
+    if (!target) return null;
+    const box = target.getBoundingClientRect();
+    return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+  })()`);
+  if (point === null) throw new Error(`Nothing at ${selector} ${text}`);
+  return point;
+}
+
+/**
+ * Presses the left mouse button on `from` and moves the pointer onto `to` in small steps, as a
+ * hand would, without letting go: the drag stays open for the screenshot.
+ */
+async function dragOnto(page, { from, to }) {
+  const start = await centerOf(page, from);
+  const end = await centerOf(page, to);
+  const mouse = (type, at, extra = {}) =>
+    page.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, ...extra });
+  await mouse("mouseMoved", start);
+  await mouse("mousePressed", start, { button: "left", buttons: 1, clickCount: 1 });
+  const steps = 12;
+  for (let i = 1; i <= steps; i += 1) {
+    const at = {
+      x: Math.round(start.x + ((end.x - start.x) * i) / steps),
+      y: Math.round(start.y + ((end.y - start.y) * i) / steps),
+    };
+    await mouse("mouseMoved", at, { button: "left", buttons: 1 });
+    await sleep(30);
+  }
+}
+
 /** Loads one scene in one color scheme and returns the raw screenshot. */
 async function render(page, url, scene, scheme) {
   await page.send("Emulation.setDeviceMetricsOverride", {
@@ -341,13 +382,20 @@ async function render(page, url, scene, scheme) {
     });
   }
   for (const key of scene.keys ?? []) await press(page, key);
+  if (scene.drag) await dragOnto(page, scene.drag);
   if (scene.ready) {
     await waitFor(() => page.evaluate(scene.ready), { what: `the end of the scene ${scene.name}` });
   }
-  // Let the editor settle, then move the pointer away (or onto the scene's element), stop the
-  // clock and freeze every animation on a fixed frame.
+  // Let the editor settle, then move the pointer away (unless a drag holds it) or onto the scene's
+  // element, stop the clock and freeze every animation on a fixed frame.
   await sleep(600);
-  await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: WIDTH - 2, y: HEIGHT - 2 });
+  if (!scene.drag) {
+    await page.send("Input.dispatchMouseEvent", {
+      type: "mouseMoved",
+      x: WIDTH - 2,
+      y: HEIGHT - 2,
+    });
+  }
   if (scene.hover) {
     const { selector, index } = scene.hover;
     const point = await page.evaluate(`(() => {

@@ -556,3 +556,14 @@ Acceptance follow-up: the installer hook adds the Start menu shortcut once on th
 that brings it (registry value `NewNoteShortcutOffered`), so installations of 0.2.0 or older get
 it too, and still never brings back one the person deleted. Updated:
 `pages/decisions/0012-one-click-note.md` (decision 2, consequences).
+
+## [2026-11-29] update | README screenshots for 0.3.0
+pages/syntheses/release-process.md: the current scene list. New scene `categories` (a note row
+dragged onto a category pill, held as a real drag over the DevTools protocol); `settings` now
+shows the key combination for a new note; `look-switch` left the README and its images were
+deleted. The mock answers every command of `src/api.ts`. Updated index.md.
+
+## [2026-11-29] update | Neutral name for the own Git server
+pages/syntheses/release-process.md and index.md: the prose now says "the project's own Git
+server" instead of the product name. The flag `--publish forgejo` and the variables `FORGEJO_URL`
+and `FORGEJO_TOKEN` stay as written, because they are the interface of `tools/release.py`.

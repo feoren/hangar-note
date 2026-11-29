@@ -1,10 +1,10 @@
 ---
 title: Release process (tools/release.py)
 type: synthesis
-tags: [release, version, forgejo, github, signing, checksums]
+tags: [release, version, git-server, github, signing, checksums]
 sources: []
 created: 2026-11-27
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # Release process
@@ -27,19 +27,19 @@ Three separate steps; the script never commits and prints the files to commit.
    (the id of the built commit, not uploaded).
 2. Commit the release state as one commit that changes only the version files and the changelog.
 3. `py -3 tools/release.py --publish forgejo [--prerelease] [--draft] [--allow-unsigned]`: tags
-   `vX.Y.Z`, pushes main and the tag to the project's own Forgejo instance and creates the release
-   there through the Forgejo API, as a draft until the installer and `SHA256SUMS.txt` are
+   `vX.Y.Z`, pushes main and the tag to the project's own Git server and creates the release
+   there through its API, as a draft until the installer and `SHA256SUMS.txt` are
    attached. The first release, 0.1.0, is planned as an unsigned pre-release:
    `--prerelease --allow-unsigned` (the owner's decision); `--draft` keeps it unpublished until
-   it is released in Forgejo by hand. From 0.2.0 on, releases are regular releases and
-   `--prerelease` is used only on request: GitHub and Forgejo mark only a regular release as the
+   it is released there by hand. From 0.2.0 on, releases are regular releases and
+   `--prerelease` is used only on request: GitHub and the project's own Git server mark only a regular release as the
    latest one, and with nothing but pre-releases GitHub's Releases box on the repository page
    shows no release at all (seen on 2026-11-28; v0.2.0 was switched to a regular release after
    publishing).
 4. Later, after the go for GitHub:
    `py -3 tools/release.py --publish github --release X.Y.Z [--prerelease] [--allow-unsigned]`
    uploads the same files without building again, through `gh release create`. After the
-   Forgejo step the script prints this command with the same `--prerelease` and
+   step for the own Git server the script prints this command with the same `--prerelease` and
    `--allow-unsigned` flags, so a pre-release never becomes GitHub's latest release.
 5. `py -3 tools/release.py --next X.Y.Z` starts the upcoming version (files without B, empty
    undated changelog entry).
@@ -56,13 +56,20 @@ Current scenes (files `<file>-dark.png` and `<file>-light.png`):
 
 | Scene | File | Shows |
 | --- | --- | --- |
-| `overview` | `hangar-note` | the README hero: main window in the Hangar look |
+| `overview` | `hangar-note` | the README hero: main window in the Hangar look, category pills above the colors, category dots in the list, an open note |
+| `categories` | `hangar-note-categories` | a note row dragged onto a category pill: every pill outlined as a drop target, the one under the pointer highlighted |
 | `drive` | `hangar-note-drive` | the cloud mark of notes Hangar Drive keeps, "On your server" |
 | `sticky` | `hangar-note-sticky` | a sticky note with line numbers and their switch |
 | `paper` | `hangar-note-paper` | the Paper look |
-| `look-switch` | `hangar-note-look-switch` | close-up of the look switch |
-| `settings` | `hangar-note-settings` | the Hangar Drive section of the settings |
+| `settings` | `hangar-note-settings` | the key combination for a new note (Win+Alt+N) and the Hangar Drive section |
 | `projects` | `hangar-note-projects` | the Project level with a chosen project folder |
+
+The `categories` scene holds a real drag: the driver presses the mouse on the row over the
+DevTools protocol and moves it onto the pill without letting go (`drag` in `run.mjs`), so the
+drop target styles and the dragged title show as they do in the app. The row menu with its
+category ticks is the fallback should the drag ever stop rendering headless. The README shows the
+hero plus the other six scenes in a table of three rows; the look switch close-up left the README
+in 0.3.0.
 
 The images show the upcoming version without a build number: the release commit may change only
 the version files and the changelog, so they are not rendered again after the build.
@@ -81,8 +88,8 @@ the version files and the changelog, so they are not rendered again after the bu
 
 ## Rules added for two targets
 
-- **Never `git push origin`.** origin has two push URLs (Forgejo and GitHub). The script pushes
-  only to URLs: the fetch URL of origin for Forgejo, the single push URL of the remote `github` for
+- **Never `git push origin`.** origin has two push URLs (the project's own Git server and GitHub). The script pushes
+  only to URLs: the fetch URL of origin for the own Git server, the single push URL of the remote `github` for
   GitHub; `push_command` refuses remote names.
 - **No redirected push.** Before pushing, the script aborts when a remote is named like a URL, an
   `insteadOf` or `pushInsteadOf` rule mentions the target host or matches the URL, or the
@@ -90,8 +97,8 @@ the version files and the changelog, so they are not rendered again after the bu
   `git config --local --includes`, also from outside the repository) sets `core.sshCommand`,
   `core.askPass` or `credential.*`. After the push, `git push --porcelain` must report exactly the
   expected URL.
-- **Forgejo first.** `--publish github` needs the local tag the Forgejo step created and checks
-  that the tagged `tauri.conf.json` carries the built version.
+- **Own Git server first.** `--publish github` needs the local tag the step for the own Git
+  server created and checks that the tagged `tauri.conf.json` carries the built version.
 - **Never overwrite.** An existing tag (local or remote) or release with the same version aborts.
   If the push fails, the script names the local tag to delete before the next try.
   The token must have push permission (`permissions.push` of the repository) before the tag is
@@ -100,7 +107,7 @@ the version files and the changelog, so they are not rendered again after the bu
   `BUILD_COMMIT`, changing only the version files and the changelog.
 - **The checked bytes are the uploaded bytes.** `SHA256SUMS.txt` must list exactly the installer;
   links, Windows reparse points and folders outside `release/` are refused. Each file is read once
-  and the Forgejo upload sends those bytes. gh reads the files itself, so their hashes are checked
+  and the upload to the own Git server sends those bytes. gh reads the files itself, so their hashes are checked
   right before and after `gh release create`.
 - **API access.** HTTPS only, redirects refused, the token only in the `Authorization` header and
   never in output, errors or files. `FORGEJO_URL` and `FORGEJO_TOKEN` come from the environment or

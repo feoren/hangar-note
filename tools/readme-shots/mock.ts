@@ -7,15 +7,17 @@
 
 import type {
   Category,
+  DeletedCategory,
   DriveSyncView,
   FolderInfo,
   NoteRow,
   OpenedNote,
   Settings,
   SettingsView,
+  ShortcutView,
   Status,
 } from "../../src/api";
-import type { NoteColor } from "../../src/colors";
+import { isNoteColor, type NoteColor } from "../../src/colors";
 
 interface ReadmeShotsControl {
   /** Set by the driver right before the screenshot: the clock stands still. */
@@ -307,21 +309,39 @@ const STICKY_NOTE = PRIVATE.find((note) => note.onDesktop === true);
 const CATEGORIES: Category[] = [
   { id: "c1a2b3c4-0000-4000-8000-000000000001", name: "Release", color: "lemon" },
   { id: "c1a2b3c4-0000-4000-8000-000000000002", name: "Ideas", color: "sky" },
-  { id: "c1a2b3c4-0000-4000-8000-000000000003", name: "Home", color: "mint" },
+  { id: "c1a2b3c4-0000-4000-8000-000000000003", name: "Personal", color: "mint" },
 ];
-const [RELEASE, IDEAS, HOME] = CATEGORIES.map((category) => category.id);
+const [RELEASE, IDEAS, PERSONAL] = CATEGORIES.map((category) => category.id);
 
-/** The categories of each note by its ID; the rest have none. */
-const MEMBERS: Readonly<Record<string, readonly (string | undefined)[]>> = {
-  a1b2c3d4e5f6: [RELEASE],
-  b2c3d4e5f6a1: [IDEAS, RELEASE],
-  c3d4e5f6a1b2: [HOME],
-  aa11bb22cc33: [RELEASE],
-};
+/**
+ * The categories of each note by its ID; the rest have none. The trip has none, so the categories
+ * scene can drag it onto "Personal".
+ */
+const MEMBERS: Record<string, string[]> = Object.fromEntries(
+  Object.entries({
+    a1b2c3d4e5f6: [RELEASE],
+    b2c3d4e5f6a1: [IDEAS, RELEASE],
+    d4e5f6a1b2c3: [PERSONAL],
+    f6a1b2c3d4e5: [IDEAS],
+    a6b5c4d3e2f1: [PERSONAL],
+    aa11bb22cc33: [RELEASE],
+  }).map(([id, members]) => [id, members.filter((each): each is string => each !== undefined)]),
+);
 
 function categoriesOf(id: string): string[] {
-  return (MEMBERS[id] ?? []).filter((each): each is string => each !== undefined);
+  return MEMBERS[id] ?? [];
 }
+
+/** Files the note `id` in `category` or takes it out, and answers its categories. */
+function setMember(id: string, category: string, member: boolean): string[] {
+  const rest = categoriesOf(id).filter((each) => each !== category);
+  MEMBERS[id] = member ? [...rest, category] : rest;
+  return MEMBERS[id];
+}
+
+let nextCategory = CATEGORIES.length + 1;
+/** What `delete_category` took away, so `restore_category` can bring the same object back. */
+const takenAway: DeletedCategory[] = [];
 
 function folderKeyOf(path: string | null): string {
   return path === null ? GENERAL_KEY : (FOLDER_KEYS[path] ?? GENERAL_KEY);
@@ -368,6 +388,17 @@ function opened(path: string | null, note: MockNote): OpenedNote {
   };
 }
 
+/** A new, empty note as `create_note` and `new_sticky` answer it; nothing is stored. */
+function newNote(path: string | null): OpenedNote {
+  return opened(path, {
+    id: "f0e1d2c3b4a5",
+    title: "New note",
+    color: settings.newNoteColor,
+    updatedAt: SHOT_TIME,
+    text: "",
+  });
+}
+
 function folderInfo(path: string | null): FolderInfo {
   const notes = notesOf(path);
   return {
@@ -394,6 +425,8 @@ const settings: SettingsView = {
   sidebarWidth: 248,
   listWidth: null,
   lastProject: null,
+  newNoteShortcut: "win-alt-n",
+  newNoteShortcutState: "active",
 };
 
 const status: Status = { access: { state: "writable" }, rootKind: "hangar", project: null };
@@ -470,9 +503,88 @@ const handlers: Record<string, (args: Args) => unknown> = {
   set_tray_labels: () => null,
   set_note_on_top: (args) => args.onTop === true,
   window_ready: () => null,
+  set_new_note_shortcut: (args) => {
+    const choice = args.choice;
+    if (choice === "off" || choice === "win-alt-n" || choice === "win-shift-alt-n") {
+      settings.newNoteShortcut = choice;
+      settings.newNoteShortcutState = choice === "off" ? "off" : "active";
+    }
+    const view: ShortcutView = {
+      newNoteShortcut: settings.newNoteShortcut ?? "win-alt-n",
+      newNoteShortcutState: settings.newNoteShortcutState ?? "active",
+    };
+    return view;
+  },
+  hub_memory: () => null,
+  remember_hub: () => null,
   list_categories: () => CATEGORIES,
-  // Nothing is ever stored: a note keeps the categories the mock gives it.
-  set_note_category: (args) => (typeof args.id === "string" ? categoriesOf(args.id) : []),
+  // Categories live in memory only, for as long as the page is open.
+  create_category: (args) => {
+    const category: Category = {
+      id: `c1a2b3c4-0000-4000-8000-${String(nextCategory++).padStart(12, "0")}`,
+      name: typeof args.name === "string" ? args.name : "New category",
+      color: isNoteColor(args.color) ? args.color : "lemon",
+    };
+    CATEGORIES.push(category);
+    return category;
+  },
+  update_category: (args) => {
+    const category = CATEGORIES.find((each) => each.id === args.id);
+    if (!category) throw new Error("not-found");
+    if (typeof args.name === "string") category.name = args.name;
+    if (isNoteColor(args.color)) category.color = args.color;
+    return category;
+  },
+  move_category: (args) => {
+    const from = CATEGORIES.findIndex((each) => each.id === args.id);
+    const to = typeof args.to === "number" ? args.to : from;
+    if (from < 0) throw new Error("not-found");
+    const [moved] = CATEGORIES.splice(from, 1);
+    if (moved) CATEGORIES.splice(Math.max(0, Math.min(to, CATEGORIES.length)), 0, moved);
+    return CATEGORIES;
+  },
+  delete_category: (args) => {
+    const position = CATEGORIES.findIndex((each) => each.id === args.id);
+    const [category] = position < 0 ? [] : CATEGORIES.splice(position, 1);
+    if (!category) throw new Error("not-found");
+    const members = Object.keys(MEMBERS)
+      .filter((note) => categoriesOf(note).includes(category.id))
+      .map((note) => {
+        setMember(note, category.id, false);
+        return { scope: GENERAL_KEY, note };
+      });
+    const deleted: DeletedCategory = { category, position, members };
+    takenAway.push(deleted);
+    return deleted;
+  },
+  restore_category: (args) => {
+    const id = field(field(args.deleted, "category"), "id");
+    const deleted = takenAway.find((each) => each.category.id === id);
+    if (!deleted) throw new Error("not-found");
+    CATEGORIES.splice(deleted.position, 0, deleted.category);
+    for (const { note } of deleted.members) setMember(note, deleted.category.id, true);
+    return deleted.category;
+  },
+  set_note_category: (args) =>
+    typeof args.id === "string" && typeof args.category === "string"
+      ? setMember(args.id, args.category, args.member === true)
+      : [],
+  set_note_color: (args) => args.color,
+  // Writes that no scene makes: they answer as the backend would and change nothing.
+  rename_note: () => null,
+  delete_note: () => null,
+  restore_note: () => "v1",
+  to_desktop: () => null,
+  from_desktop: () => null,
+  close_note: () => null,
+  export_note: () => null,
+  reveal_note: () => null,
+  reveal_notes_folder: () => null,
+  copy_note: () => null,
+  copy_text: () => null,
+  open_hub: () => null,
+  create_note: (args) => newNote(folderPath(args)),
+  new_sticky: () => newNote(null),
   note_flushed: () => null,
   drive_sync_status: () => {
     // Without Hangar Drive, as an older backend answers: the frontend shows nothing of it.
@@ -483,6 +595,11 @@ const handlers: Record<string, (args: Args) => unknown> = {
 
 const callbacks = new Map<number, (value: unknown) => void>();
 let nextCallback = 1;
+
+/** The field `key` of `value` if it is an object, otherwise undefined. */
+function field(value: unknown, key: string): unknown {
+  return asArgs(value)[key];
+}
 
 function asArgs(value: unknown): Args {
   return typeof value === "object" && value !== null ? { ...value } : {};
