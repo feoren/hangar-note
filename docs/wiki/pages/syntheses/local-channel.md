@@ -15,8 +15,10 @@ Decision: [[0002-hangar-notes-takeover]] ("Detection and start", "Local channel"
 and `SO_EXCLUSIVEADDRUSE`), `crates/hangar-note-core/src/cli.rs`, `crates/hangar-note-core/src/install.rs`. Contract version 1.
 
 ## Files in Hangar Note's local data folder (`com.feoren.hangar-note`)
-- `install.json` `{ version: 1, contract: 1, exe, appVersion }`, written atomically on every start
-  (a debug start writes the debug executable).
+- `install.json` `{ version: 1, contract: 1, exe, appVersion, notesRoot }`, written atomically on
+  every start (a debug start writes the debug executable). `notesRoot` (`"hangar"` or
+  `"development"`, see "Additions after 0.2.0") is for detection only; Hangar routes by the proven
+  hello, never by this file.
 - `endpoint.json` `{ version: 1, port, pid, token, teamToken }`, written atomically on every
   start and removed on quit if it is still this run's. Owner only: 0600 on Unix; on Windows created
   through `CreateFileW` with the descriptor
@@ -33,9 +35,11 @@ and `SO_EXCLUSIVEADDRUSE`), `crates/hangar-note-core/src/cli.rs`, `crates/hangar
 hangar-note                                   the app
 hangar-note open [--folder P] [--shared] [--note ID]
 hangar-note quick [--folder P]
-hangar-note capture --folder P                text on stdin, at most 1 MiB UTF-8
+hangar-note capture [--folder P] [--source S]  text on stdin, at most 1 MiB UTF-8
 ```
-`--folder` must be absolute and becomes "This project". `--shared` prints a notice and opens the
+`--folder` must be absolute and becomes "This project"; without it a capture lands in General.
+`--source` names where the text came from in the capture's heading (rule under "`capture`"
+below); a source that breaks the rule is a wrong command line (exit 2). `--shared` prints a notice and opens the
 private notes (shared notes come in phase 3). A second start hands its arguments to the running
 app through the single-instance plugin; `capture` sends its text over the channel instead (argv on
 Windows is limited to 32 767 characters).
@@ -46,7 +50,7 @@ Windows is limited to 32 767 characters).
 |---|---|
 | 0 | delivered and confirmed |
 | 1 | failed: refused for another reason (`too-large`, `invalid`, ...) or the channel broke before the text went out |
-| 2 | wrong command line, or more than 1 MiB or no UTF-8 on stdin |
+| 2 | wrong command line (an invalid `--source` included), or more than 1 MiB or no UTF-8 on stdin |
 | 3 | read only: the running app answered `read-only` (another Hangar Note holds the writer lock), or no app runs and no notes root resolves (the app is then not started); since [[0005-shared-notes-folder]] there is no handover to wait for |
 | 4 | not delivered: the text went out but no proven answer came back, or an app runs whose channel did not answer (the capture guard) |
 
@@ -97,7 +101,9 @@ tauri 2.12.7 and tauri-plugin-single-instance 2.5.5 for Windows and Linux.
   security review (N-C: finished hellos must not fill the slots).
 - On Windows the socket is bound with `SO_EXCLUSIVEADDRUSE`, so no other socket can share the
   address while the app runs.
-- Answers always carry `version: 1`. Errors: `{ version: 1, error: <code> }` with the codes
+- Answers always carry `version: 1`; the hello's answer is exactly
+  `{"version":1,"notesRoot":"hangar"}` or `{"version":1,"notesRoot":"development"}` (fields in
+  this order), and a client ignores fields it does not know. Errors: `{ version: 1, error: <code> }` with the codes
   `bad-request`, `unsupported-version`, `unauthorized`, `forbidden`, `unknown-route`,
   `method-not-allowed`, `length-required`, `too-large`, `unsupported-media-type`,
   `headers-too-large`, `not-implemented`, `busy` (503), `read-only` (409), `unknown-note` (404),
@@ -124,7 +130,8 @@ The same five codes reach the window (`src/api.ts` `storageError`, one sentence 
    sends `POST /v1/hello` with `Content-Type`, the nonce, `Content-Length: 0`, and **no token and no
    body**. Sending the token here would let a program on a stale port learn it and prove itself to
    the next client.
-2. The server answers 200 `{"version":1}` with
+2. The server answers 200 `{"version":1,"notesRoot":"hangar"}` (or `"development"`, see
+   "Additions after 0.2.0"; before them the body was `{"version":1}`) with
    `X-Channel-Proof: hex(HMAC-SHA256(key, nonce || path || status || body))`:
    `key = SHA-256("hangar-channel-server" || token)`, `token` its 64 ASCII hex digits as written in
    `endpoint.json`, `nonce` the 64 ASCII hex digits as sent, `path` the request's path exactly as
@@ -149,16 +156,21 @@ Known answer (computed with Python's `hashlib` and `hmac`, pinned in
 key `501e571e…4eabe0c`; path `/v1/hello`, status 200 and body `{"version":1}` give
 `7c4469d30cb086970cbf2786c2d5f0803277d036a002776156c76cb97d3a3b8e`; path `/capture`, status 409
 and body `{"version":1,"error":"read-only"}` give
-`5d5c0f2ff0c3182cb072618dcc7be561d44b0c6cccf116cb84771dfd2d773f19`.
+`5d5c0f2ff0c3182cb072618dcc7be561d44b0c6cccf116cb84771dfd2d773f19`. With the same token and
+nonce, path `/v1/hello` and status 200, the bodies `{"version":1,"notesRoot":"hangar"}` and
+`{"version":1,"notesRoot":"development"}` give
+`46a47ec175ed074a6101a1ab53ea63532ea03fee018f4cf9b35a15a0b1777212` and
+`662b0b3161b3aa2d8f13b6c82009f5cb09b5ff091d5ed39fb44e519bd698dc6a` (also pinned in `proof.rs`;
+the proof covers `notesRoot`, so a program on the port cannot claim another root).
 
 ## Routes
 
 | Route | Body | Answer |
 |---|---|---|
-| `v1/hello` | none (token not sent) | `{ version: 1 }` with the proof |
+| `v1/hello` | none (token not sent) | `{ version: 1, notesRoot }` with the proof |
 | `open` | `folder?`, `shared?`, `note?` | `{ ok: true }`, with `shared: "unavailable"` when asked for |
 | `quick` | `folder?` | `{ ok: true }` |
-| `capture` | `folder`, `text` | `{ ok: true, id }` once the note is on disk; `read-only` (409) while read only, and no file is written |
+| `capture` | `folder?`, `source?`, `text` | `{ ok: true, id }` once the note is on disk; `invalid` (400) for a `source` against the rule or a relative `folder`, `too-large` (413) for more than 1 MiB of text, `read-only` (409) while read only; on every error no file is written |
 | `create` | `folder?`, `title`, `text?` | `{ id }` |
 | `search` | `query` | `{ hits: [{ folderKey, path, id, title, excerpt, updatedAt, color, onDesktop, categories }] }`; `categories` (ids, [[0011-categories]]) added after 0.2.0, so a client ignores fields it does not know |
 | `excerpts` | `folder?`, `limit?` | `{ notes: [{ id, title, excerpt, updatedAt }] }`, newest first, at most 200 |
@@ -173,12 +185,23 @@ the proof key and the endpoint file's bytes are held in `Zeroizing` and never sh
   that `appendCapture` (`src/noteText.ts`) used to build in the window, ported to
   `crates/hangar-note-core/src/capture.rs` with the same test cases. Heading
   `_<notes.capturedFrom>_` ("From {source}, {time}" and its eleven translations), `{source}` the
-  last part of `folder`, `{time}` as `captureStamp` (`Intl.DateTimeFormat` with `day: numeric,
-  month: short, hour: 2-digit, minute: 2-digit`, the strings of Node 26.13.1 / ICU 78.3 pinned in
-  the tests), then the text in a code fence it does not contain. The language is `language` in
-  `settings.json`, English without one; the time is the computer's local time (`GetLocalTime` on
+  request's `source`, else the last part of `folder`, else General by its name in the notes area
+  (`notes.general`: "Private", German "Privat"), `{time}` as `captureStamp`
+  (`Intl.DateTimeFormat` with `day: numeric, month: short, hour: 2-digit, minute: 2-digit`, the
+  strings of Node 26.13.1 / ICU 78.3 pinned in the tests), then the text in a code fence it does
+  not contain. The language is `language` in `settings.json`, English without one; the time is the computer's local time (`GetLocalTime` on
   Windows, `localtime_r` elsewhere). The title follows the first line (`titleFromText`), and the
   note stays auto titled as a quick note does; color: `newNoteColor`.
+- `source` follows the rule of a title (`capture::validate_source`, which is
+  `notes::validate_title`): invisible characters dropped (`naming::without_invisible`, emoji and
+  joiner sequences kept), trimmed, then 1 to 200 characters with no control character and no
+  U+2028 or U+2029. Checked before anything is written; JSON `null` counts as not given. In the
+  heading it is escaped exactly like a folder name (`heading_text`: control characters and line
+  breaks become spaces, white space runs one space, and `\`, `_`, `*`, `` ` ``, `~`, `[` and `]`
+  get a backslash), and the title shows it as typed. HTML stays text in the preview
+  (`html: false`); an address or e-mail address in it is linkified there but drawn as a
+  highlighted span, never as a link that navigates (`src/markdownPreview.ts`).
+- Without `folder` the note lands in General and the notes area keeps its "This project".
 - Only then does the route answer `{ ok: true, id }`; the notes area gets
   `{ kind: "openNote", folder, id }`, never the text. A full request queue or a notes area that
   never loads loses nothing.
@@ -198,6 +221,29 @@ token until reused). Head lines, the client's request head and the JSON of the e
 of the client's body are built in buffers of their final size (`to_json_wiped` measures first),
 so no growing buffer leaves a copy behind. Test: after `read_head` the buffer no longer holds the
 marker token.
+
+## Additions after 0.2.0
+Three additive fields in contract 1, decided by the owner on 2026-11-29 for Hangar's phase 2; the
+version stays 1 and clients ignore fields they do not know.
+1. **`notesRoot`** in the hello's body (covered by the proof) and in `install.json` (detection
+   only): `"development"` exactly when a development root is active, taken from the notes root
+   the start actually resolved (`access::resolve_root`), never from `HANGAR_NOTE_NOTES_ROOT`
+   itself, so a variable that names Hangar's own folder still gives `"hangar"`.
+2. **`source`** optional on `capture` and `--source S` on the command line: replaces the folder
+   name in the heading, by the rule above; invalid is `invalid` (400) or exit 2, nothing written.
+3. **`folder`** optional on `capture` and `--folder` optional on the command line: without it the
+   note lands in General, its heading naming `source` or General. Exit 3 when no notes root
+   resolves and a capture without a running app becoming the app work as before.
+
+**Rule for Hangar:** route a capture or the daily review to Hangar Note only after a proven hello
+whose body says `"notesRoot": "hangar"`. Without the field (a Hangar Note from before these
+additions) or with `"development"` (a debug build on a test root), Hangar writes the note itself.
+The field is also the only sign that `source` and a missing `folder` are understood: an older app
+refuses both with `bad-request`, since its `capture` body takes no unknown field and needs
+`folder`. `hangar-note capture` does not look at `notesRoot` itself, so Hangar's hello comes first
+on that path too; its exit 0 is delivered, 1, 2 and 3 mean nothing was written, and 4 means the
+note may be on disk. Should the app have quit since the hello, the command starts it and stays
+running as the app, so Hangar must not wait for it to end.
 
 ## Verified
 - Tests in `crates/hangar-note-core/src/channel/` (2026-11-26, Windows 11): RFC 4231 vectors and the known

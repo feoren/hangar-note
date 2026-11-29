@@ -509,3 +509,22 @@ renderer per live window, against the one shared renderer of
 pages/sources/webview2-memory-code-reading.md, marked there as a contradiction. Replaced the
 unverified saving in the ADR with the measured values and added the renderers as an open question.
 Updated pages/overview.md and index.md.
+
+## [2026-11-29] query | contract 1 additions for Hangar's phase 2
+Three additive fields in contract 1, decided by the owner: `notesRoot` (`"hangar"` or
+`"development"`, from the resolved root) in the proven hello and in `install.json`; optional
+`source` on `capture` and `--source`, by the rule of a title, replacing the folder name in the
+heading; optional `folder` on `capture`, landing in General. New known answers for both hello
+bodies (Python `hmac`). Pages changed: `pages/syntheses/local-channel.md` (Files, Command line,
+HTTP, Server proof, Routes, `capture`, new section "Additions after 0.2.0" with Hangar's routing
+rule), `pages/decisions/0002-hangar-notes-takeover.md` (addendum 2026-11-29 with Hangar's phase 2
+decisions), index.md.
+
+## [2026-11-29] query | routing rule for Hangar made explicit
+Acceptance review of the contract 1 additions: the rule for Hangar in
+`pages/syntheses/local-channel.md` now says that `notesRoot` is also the only sign that `source`
+and a missing `folder` are understood, that `hangar-note capture` does not check `notesRoot`, which
+exit codes prove that nothing was written, and that the command may stay running as the app.
+README command line updated for `--source` and the optional `--folder`.
+The tilde joins the characters the capture heading escapes (`capture.rs` `heading_text`,
+`src/noteText.ts` `headingText`), so a source or folder name with `~` keeps it in the title.

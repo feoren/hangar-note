@@ -6,7 +6,7 @@ superseded_by:
 tags: [hangar, notes, integration, team, e2e, ipc, storage, migration]
 sources: []
 created: 2026-11-26
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # ADR 0002: Hangar Note takes over Hangar's notes
@@ -349,6 +349,30 @@ channel details: [[hangar-notes-format]], [[local-channel]]. Deviations and choi
   - **B9:** `license = "MIT"` in `Cargo.toml`, `src-tauri/deny.toml` with the license allowlist
     (one exception: `target-lexicon`, `Apache-2.0 WITH LLVM-exception`, build tooling).
   - **B10:** the updater rules in [[0003-version-scheme]] ("Updater rules for the first release").
+
+### Addendum 2026-11-29: Hangar's phase 2 decisions
+Hangar fixed how its phase 2 uses Hangar Note (source: Hangar's coming ADR 0027, agreed between
+both sessions on 2026-11-29). For it the owner decided three additive fields in contract 1, which
+keeps its version; details in [[local-channel]] ("Additions after 0.2.0"):
+- `notesRoot` (`"hangar"` or `"development"`) in the proven hello and, for detection only, in
+  `install.json`; taken from the notes root the start resolved, not from the environment.
+- `source` optional on `capture` (`--source` on the command line), naming the origin in the
+  heading instead of the folder, by the rule of a title; invalid is `invalid` (400) or exit 2.
+- `folder` optional on `capture` (`--folder` optional): without it the note lands in General.
+
+Hangar's decisions:
+- **Capture** goes to Hangar Note over the local channel (`capture`) or through the command line
+  (`hangar-note capture`), and only after a proven hello with `notesRoot: "hangar"`. Without the
+  field or with `"development"`, Hangar writes the note itself.
+- **The daily review** goes to Hangar Note as `create`.
+- **Fallback:** Hangar takes its own way only when it is proven that nothing was written. Read
+  against this contract (a conclusion of Hangar Note's side): no proven hello, or a proven
+  refusal, proves that; a request that went out without a proven answer (`Unconfirmed`, exit 4)
+  does not, since the note may be on disk.
+- **Search and excerpts** stay in Hangar until phase 3; the `search` and `excerpts` routes remain
+  for then.
+- **No `flush` on quit:** Hangar does not call `flush` before it quits; the route stays in the
+  contract.
 
 ## Consequences
 - Two apps must agree on one versioned contract; changes go through both sessions.
