@@ -47,6 +47,16 @@ tauri-plugin-dialog = "2.8"
 # is used, so the frontend gets no clipboard permission.
 tauri-plugin-clipboard-manager = "2.5"
 
+[target.'cfg(windows)'.dependencies]
+# A hidden or minimized window sets its WebView2's memory target to low
+# (`ICoreWebView2_19::put_MemoryUsageTargetLevel`), which Tauri does not offer. Tauri's own
+# Windows WebView bindings at the version tauri-runtime-wry and wry use, with the COM base types
+# they build on; both already in the tree, so nothing new is compiled. webview2-com is MIT
+# (maintained by the wry project), windows-core MIT OR Apache-2.0 (windows-rs). The alternative, our own vtable bindings, is unsafe code
+# these crates already maintain.
+webview2-com = "0.39"
+windows-core = "0.62"
+
 [dev-dependencies]
 # The same crate with its test helpers (`test_support::TempDir`) for this crate's unit tests.
 hangar-note-core = { path = "../crates/hangar-note-core", features = ["test-support"] }

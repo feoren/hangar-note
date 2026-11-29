@@ -260,14 +260,24 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             if let Some(armed) = app.try_state::<CaptureArmed>() {
                 armed.0.store(false, Ordering::SeqCst);
             }
-            let data_dir = app.path().app_local_data_dir()?;
-            fsio::create_private_dir(&data_dir)?;
             let root = access::resolve_root(
                 std::env::var_os(access::ROOT_ENV),
                 cfg!(debug_assertions),
                 app.path().local_data_dir().ok(),
             )
             .map_err(|error| tauri::Error::Anyhow(error.into()))?;
+            let data_dir = access::resolve_data_dir(
+                std::env::var_os(access::DATA_ENV),
+                cfg!(debug_assertions),
+                app.path().local_data_dir().ok(),
+                root.kind,
+            )
+            .map_err(|error| tauri::Error::Anyhow(error.into()))?;
+            fsio::create_private_dir(&data_dir)?;
+            // An isolated debug start keeps its WebView2 profile in its own data folder too; the
+            // real one is Tauri's default, the app's local data folder.
+            let isolated = data_dir != app.path().app_local_data_dir()?;
+            app.manage(windows::WebviewData(isolated.then(|| data_dir.clone())));
             // Places and desktop flags are this app's own data and stay kept while read only.
             let (gate, service) = hangar_note_core::open_notes(&root, &data_dir);
             let service = Arc::new(service);
@@ -289,6 +299,16 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             app.manage(QuitMemory::default());
             app.manage(Requests::default());
             app.manage(tray::CurrentLabels::default());
+            app.manage(windows::HubLife::default());
+            match windows::start_hub_timer(app.handle()) {
+                Ok(timer) => {
+                    app.manage(timer);
+                }
+                Err(error) => {
+                    eprintln!("hangar-note: a hidden notes area stays open: {error}");
+                }
+            }
+            app.manage(windows::Presences::default());
             let drive = Arc::new(start_drive_sync(app.handle(), &root, service.store()));
             app.manage(drive.clone());
             watch_outside_changes(app.handle().clone(), service.clone(), drive);
@@ -345,6 +365,8 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
         .invoke_handler(tauri::generate_handler![
             commands::get_status,
             commands::take_hub_requests,
+            commands::remember_hub,
+            commands::hub_memory,
             commands::list_note_folders,
             commands::list_notes,
             commands::search_notes,

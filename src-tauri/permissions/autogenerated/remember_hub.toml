@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-remember-hub"
+description = "Enables the remember_hub command without any pre-configured scope."
+commands.allow = ["remember_hub"]
+
+[[permission]]
+identifier = "deny-remember-hub"
+description = "Denies the remember_hub command without any pre-configured scope."
+commands.deny = ["remember_hub"]

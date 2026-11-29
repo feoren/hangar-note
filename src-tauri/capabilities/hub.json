@@ -1,13 +1,15 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "hub",
-  "description": "The notes area (label hub): scopes, listing, searching, reading and writing notes that are not on the desktop, creating, renaming, deleting and restoring them, colors, putting a note on the desktop and taking it back, exporting through the backend's save dialog, showing a note or a notes folder in the file manager, copying a note or text that is not saved through the backend, answering the backend's save requests, the settings, its own always on top state, whether its sidebar is open, the widths of its sidebar and its note list and the project it showed last, the tray texts, showing itself once loaded, Hangar Drive's sync status of the notes, the categories (listing, creating, changing, moving, deleting and restoring them, filing a note in one), listening to the backend's events. No core:window permission is granted, and no dialog or clipboard permission: those plugins are used from the backend only.",
+  "description": "The notes area (label hub): scopes, listing, searching, reading and writing notes that are not on the desktop, creating, renaming, deleting and restoring them, colors, putting a note on the desktop and taking it back, exporting through the backend's save dialog, showing a note or a notes folder in the file manager, copying a note or text that is not saved through the backend, answering the backend's save requests, the settings, its own always on top state, whether its sidebar is open, the widths of its sidebar and its note list and the project it showed last, the tray texts, showing itself once loaded, Hangar Drive's sync status of the notes, the categories (listing, creating, changing, moving, deleting and restoring them, filing a note in one), leaving and reading back its own memory (level, project, filters, open note) while the app runs, listening to the backend's events. No core:window permission is granted, and no dialog or clipboard permission: those plugins are used from the backend only.",
   "windows": ["hub"],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-get-status",
     "allow-take-hub-requests",
+    "allow-remember-hub",
+    "allow-hub-memory",
     "allow-list-note-folders",
     "allow-list-notes",
     "allow-search-notes",

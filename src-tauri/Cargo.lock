@@ -1584,6 +1584,8 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-single-instance",
  "thiserror 2.0.21",
+ "webview2-com",
+ "windows-core",
 ]
 
 [[package]]

@@ -74,6 +74,34 @@ pub async fn take_hub_requests(
     Ok(requests.take())
 }
 
+/// The notes area leaves its level, project, filters and open note while the app runs, so after
+/// it closed for real (hidden for five minutes) it opens as it was. Kept in memory only.
+#[tauri::command]
+pub async fn remember_hub(
+    window: WebviewWindow,
+    requests: State<'_, Requests>,
+    memory: String,
+) -> Result<(), AppError> {
+    hub_only(&window)?;
+    let size = memory.len();
+    requests.remember(memory).map_err(|_| {
+        AppError::from(hangar_note_core::notes::NotesError::TooLarge {
+            size,
+            max: hangar_note_core::requests::MAX_MEMORY_BYTES,
+        })
+    })
+}
+
+/// What the notes area left with `remember_hub`, `null` before it left anything.
+#[tauri::command]
+pub async fn hub_memory(
+    window: WebviewWindow,
+    requests: State<'_, Requests>,
+) -> Result<Option<String>, AppError> {
+    hub_only(&window)?;
+    Ok(requests.memory())
+}
+
 #[tauri::command]
 pub async fn list_note_folders(
     window: WebviewWindow,

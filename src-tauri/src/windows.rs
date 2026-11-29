@@ -2,12 +2,17 @@
 //! for them through commands and never holds a permission to create or close arbitrary windows.
 //!
 //! - `hub`: the notes area (scope chips, search, list, editor with preview). Closing it hides it
-//!   while the tray icon exists.
+//!   while the tray icon exists; hidden for [`HUB_CLOSE_AFTER`], it saves and really closes, so
+//!   its WebView frees its memory (`ui::hub_life` of the core), and the next "All notes" builds
+//!   it anew.
 //! - `note-<scope>-<id>`: a sticky note on the desktop, one frameless window per note. While it
 //!   exists it is the note's only editor; the notes area shows "On the desktop" instead.
 //!
 //! Windows open hidden and show themselves once their view has rendered (`window_ready`), so no
 //! empty white frame flashes up; a fallback shows them after a few seconds in any case.
+//!
+//! On Windows a hidden or minimized window tells its WebView2 so (invisible, memory target low),
+//! and shown again the opposite, in pairs through [`sight`] (`ui::presence` of the core).
 //!
 //! Whatever would end an editor (closing, deleting from the notes area, quitting, Hangar's
 //! `flush`) first lets it save what was just typed: only its view has that text (`replies`).
@@ -37,6 +42,10 @@ use hangar_note_core::replies::{
 use hangar_note_core::requests::{HubRequest, Requests};
 use hangar_note_core::service::{NoteKey, NotesService, OpenedNote, ServiceError};
 use hangar_note_core::settings::{SettingsError, SettingsStore, Theme};
+use hangar_note_core::ui::hub_life::{GoneStep, HubPhase, SavedStep, ShowStep};
+pub use hangar_note_core::ui::hub_life::{HubLife, HubTimer, HUB_CLOSE_AFTER};
+pub use hangar_note_core::ui::presence::Presences;
+use hangar_note_core::ui::presence::{sighting_of, Sighting};
 
 pub const HUB_LABEL: &str = "hub";
 pub const NOTE_PREFIX: &str = "note-";
@@ -82,6 +91,10 @@ pub const LOOK_CHANGED_EVENT: &str = "note-look-changed";
 /// (ADR 0005). It reads its note again (`get_sticky`) and, without unsaved typing, shows the new
 /// text when the version differs; with unsaved typing its next save gets `changed`.
 pub const NOTE_CHANGED_OUTSIDE_EVENT: &str = "note-changed-outside";
+/// Debug builds only: the seconds a hidden notes area waits before it closes, instead of
+/// [`HUB_CLOSE_AFTER`], so an isolated measurement need not wait five minutes.
+pub const HUB_CLOSE_AFTER_ENV: &str = "HANGAR_NOTE_HUB_CLOSE_AFTER_SECS";
+
 /// What the frontend receives for [`AppError::NotSaved`].
 pub const NOT_SAVED_CODE: &str = "not-saved";
 pub use hangar_note_core::service::{NOT_OPEN_CODE, ON_DESKTOP_CODE};
@@ -221,6 +234,42 @@ pub fn navigation_allowed(url: &tauri::Url, windows: bool, dev: Option<&tauri::U
         _ => false,
     };
     own || dev.is_some_and(|dev| url.origin() == dev.origin())
+}
+
+/// The WebView2 data folder of an isolated debug start (`access::DATA_ENV`); `None` keeps Tauri's
+/// default, the app's local data folder. Every window gets the same one, so all keep sharing one
+/// WebView2 environment and one browser process.
+#[derive(Debug, Default)]
+pub struct WebviewData(pub Option<std::path::PathBuf>);
+
+fn with_data_directory<'a, R: Runtime, M: tauri::Manager<R>>(
+    app: &AppHandle<R>,
+    builder: WebviewWindowBuilder<'a, R, M>,
+) -> WebviewWindowBuilder<'a, R, M> {
+    match app
+        .try_state::<WebviewData>()
+        .and_then(|data| data.0.clone())
+    {
+        Some(folder) => builder.data_directory(folder),
+        None => builder,
+    }
+}
+
+/// How long a hidden notes area waits: [`HUB_CLOSE_AFTER`], or in a debug build the whole seconds
+/// of [`HUB_CLOSE_AFTER_ENV`] (at least one).
+pub fn close_after_from(env: Option<&str>, debug: bool) -> Duration {
+    env.filter(|_| debug)
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .map_or(HUB_CLOSE_AFTER, |seconds| {
+            Duration::from_secs(seconds.max(1))
+        })
+}
+
+pub fn hub_close_after() -> Duration {
+    close_after_from(
+        std::env::var(HUB_CLOSE_AFTER_ENV).ok().as_deref(),
+        cfg!(debug_assertions),
+    )
 }
 
 /// Every window this app builds gets the filter; the dev server only in debug builds.
@@ -491,21 +540,146 @@ fn window_bounds<R: Runtime>(window: &Window<R>) -> Option<Bounds> {
     bounds.plausible().then_some(bounds)
 }
 
+/// Tells the window's WebView that the window was shown or concealed, once per change and always
+/// in pairs (`ui::presence`). Windows only: elsewhere the WebView is left as it is.
+pub fn sight<R: Runtime>(window: &WebviewWindow<R>, sighting: Sighting) {
+    #[cfg(windows)]
+    {
+        let step = window
+            .try_state::<Presences>()
+            .and_then(|presences| presences.see(window.label(), sighting));
+        if let Some(step) = step {
+            webview_rest::tell(window, step);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (window, sighting);
+}
+
+/// Whether the window `label` may be shown now: always, except the notes area while its window is
+/// about to go; that one is built anew once gone (`ui::hub_life`).
+fn may_show<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
+    if label != HUB_LABEL {
+        return true;
+    }
+    // The pending wait is not cancelled here: its token is no longer due once shown, so it fires
+    // into nothing. A cancel outside the cycle's lock could instead remove the wait of a hiding
+    // that came in between and leave that notes area hidden for good.
+    app.try_state::<HubLife>()
+        .is_none_or(|life| life.with(|cycle| cycle.shown(Instant::now())) == ShowStep::Show)
+}
+
 pub fn show_and_focus<R: Runtime>(window: &WebviewWindow<R>) {
+    if !may_show(window.app_handle(), window.label()) {
+        return;
+    }
+    // The WebView first, so the window never shows an invisible one.
+    sight(window, Sighting::Shown);
     // Each step may fail harmlessly (already visible, not minimized).
     let _ = window.show();
     let _ = window.unminimize();
     let _ = window.set_focus();
 }
 
-/// Shows a hidden window after [`SHOW_FALLBACK`] in case its view never reported ready.
+/// Shows a hidden window after [`SHOW_FALLBACK`] in case its view never reported ready; not a
+/// notes area that was closed meanwhile.
 fn show_later<R: Runtime>(window: WebviewWindow<R>) {
     std::thread::spawn(move || {
         std::thread::sleep(SHOW_FALLBACK);
-        if !window.is_visible().unwrap_or(true) {
-            let _ = window.show();
+        let closed_meanwhile = window.label() == HUB_LABEL
+            && window
+                .try_state::<HubLife>()
+                .is_some_and(|life| life.with(|cycle| cycle.phase()) != HubPhase::Open);
+        if closed_meanwhile || window.is_visible().unwrap_or(true) {
+            return;
         }
+        sight(&window, Sighting::Shown);
+        let _ = window.show();
     });
+}
+
+/// The notes area was hidden by closing: its WebView rests, and after the wait it closes.
+fn hide_hub<R: Runtime>(window: &WebviewWindow<R>) {
+    let _ = window.hide();
+    sight(window, Sighting::Concealed);
+    let app = window.app_handle();
+    if let Some(token) = app
+        .try_state::<HubLife>()
+        .and_then(|life| life.with(|cycle| cycle.hidden()))
+    {
+        close_hub_later(app, token);
+    }
+}
+
+/// Starts the one wait of hiding `token` ([`HubTimer`]); it replaces any wait still pending.
+/// Without a timer (its thread did not start) the notes area stays hidden, as before.
+fn close_hub_later<R: Runtime>(app: &AppHandle<R>, token: u64) {
+    if let Some(timer) = app.try_state::<HubTimer>() {
+        timer.arm(token);
+    }
+}
+
+/// The timer of the notes area: one thread for all its waits, started once in the app's setup.
+pub fn start_hub_timer<R: Runtime>(app: &AppHandle<R>) -> std::io::Result<HubTimer> {
+    let handle = app.clone();
+    HubTimer::start(hub_close_after(), move |token| {
+        close_hidden_hub(&handle, token);
+    })
+}
+
+/// The wait of hiding `token` ran out: the notes area saves what was typed (as "Back into the
+/// list" asks a sticky note), and only once everything is on disk its window goes. Runs on the
+/// timer's thread: the answer arrives through the main thread.
+fn close_hidden_hub<R: Runtime>(app: &AppHandle<R>, token: u64) {
+    let (Some(life), Some(replies)) = (app.try_state::<HubLife>(), app.try_state::<Replies>())
+    else {
+        return;
+    };
+    if !life.with(|cycle| cycle.due(token)) {
+        return;
+    }
+    let asked = replies.ask(
+        HUB_LABEL,
+        |_| {
+            app.get_webview_window(HUB_LABEL).is_some()
+                && app.emit_to(HUB_LABEL, FLUSH_REQUESTED_EVENT, ()).is_ok()
+        },
+        NOTE_REPLY_TIMEOUT,
+    );
+    match life.with(|cycle| cycle.saved(token, &asked, Instant::now())) {
+        SavedStep::Ignore => {}
+        SavedStep::Wait { token } => close_hub_later(app, token),
+        SavedStep::Destroy => match app.get_webview_window(HUB_LABEL) {
+            Some(window) => {
+                if let Err(error) = window.destroy() {
+                    eprintln!("hangar-note: the hidden notes area stays open: {error}");
+                    let (token, reopen) = life.with(|cycle| cycle.destroy_failed());
+                    close_hub_later(app, token);
+                    if reopen {
+                        show_and_focus(&window);
+                    }
+                }
+            }
+            // Gone meanwhile; no end of this window will be reported any more.
+            None => hub_gone(app),
+        },
+    }
+}
+
+/// The notes area's window has ended, however it ended. "All notes" asked for while it closed is
+/// built now, off the main thread (building a window there can deadlock on Windows).
+fn hub_gone<R: Runtime>(app: &AppHandle<R>) {
+    let reopen = app
+        .try_state::<HubLife>()
+        .is_some_and(|life| life.with(|cycle| cycle.gone()) == GoneStep::Reopen);
+    if reopen {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            if let Err(error) = open_hub(&app) {
+                eprintln!("hangar-note: notes area not opened: {error}");
+            }
+        });
+    }
 }
 
 pub fn notify_hub<R: Runtime>(app: &AppHandle<R>) {
@@ -599,6 +773,7 @@ fn build_sticky<R: Runtime>(
     let (all, primary) = monitors(app);
     let placement = bounds::place(look.bounds, &all, primary);
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(APP_URL.into()));
+    let builder = with_data_directory(app, builder);
     let mut builder = with_navigation_filter(app, builder)
         .title(sticky_title(title, &untitled_label(app)))
         .decorations(false)
@@ -840,13 +1015,18 @@ pub fn quit<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
-/// Opens the notes area or brings it to the front.
+/// Opens the notes area or brings it to the front. While a hidden notes area closes, it is built
+/// anew once its window has gone (`hub_gone`); its requests wait in [`Requests`] until it loads.
 pub fn open_hub<R: Runtime>(app: &AppHandle<R>) -> Result<(), AppError> {
+    if !may_show(app, HUB_LABEL) {
+        return Ok(());
+    }
     if let Some(window) = app.get_webview_window(HUB_LABEL) {
         show_and_focus(&window);
         return Ok(());
     }
     let builder = WebviewWindowBuilder::new(app, HUB_LABEL, WebviewUrl::App(APP_URL.into()));
+    let builder = with_data_directory(app, builder);
     let built = with_navigation_filter(app, builder)
         .title(TITLE)
         .inner_size(HUB_WIDTH, HUB_HEIGHT)
@@ -895,7 +1075,14 @@ pub fn deliver<R: Runtime>(
     if let Err(error) = open_hub(app) {
         eprintln!("hangar-note: notes area not opened: {error}");
     }
-    let _ = app.emit_to(HUB_LABEL, HUB_REQUESTS_EVENT, ());
+    // A notes area about to go must not take the requests with it: the one built after it takes
+    // them once it has loaded.
+    let closing = app
+        .try_state::<HubLife>()
+        .is_some_and(|life| matches!(life.with(|cycle| cycle.phase()), HubPhase::Closing { .. }));
+    if !closing {
+        let _ = app.emit_to(HUB_LABEL, HUB_REQUESTS_EVENT, ());
+    }
 }
 
 /// On startup: every note that was on the desktop comes back; the notes area opens when none did
@@ -928,7 +1115,20 @@ pub fn restore<R: Runtime>(
     Ok(())
 }
 
-/// Close requests and moves of every window. Registered once on the builder.
+/// A resize (minimizing and restoring resize the window on Windows) or a focus change: the
+/// WebView rests while the window is minimized and renders again once it is back.
+fn sight_window<R: Runtime>(window: &Window<R>) {
+    let visible = window.is_visible().unwrap_or(true);
+    let minimized = window.is_minimized().unwrap_or(false);
+    if let (Some(sighting), Some(webview)) = (
+        sighting_of(visible, minimized),
+        window.app_handle().get_webview_window(window.label()),
+    ) {
+        sight(&webview, sighting);
+    }
+}
+
+/// Close requests, moves, minimizing and the end of every window. Registered once on the builder.
 pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     let label = window.label();
     match event {
@@ -938,6 +1138,18 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
                     .state::<BoundsSaver>()
                     .moved(label.to_owned(), bounds);
             }
+            if cfg!(windows) && matches!(event, WindowEvent::Resized(_)) {
+                sight_window(window);
+            }
+        }
+        WindowEvent::Focused(true) if cfg!(windows) => sight_window(window),
+        WindowEvent::Destroyed => {
+            if let Some(presences) = window.try_state::<Presences>() {
+                presences.forget(label);
+            }
+            if label == HUB_LABEL {
+                hub_gone(window.app_handle());
+            }
         }
         WindowEvent::CloseRequested { api, .. } => {
             if label == HUB_LABEL {
@@ -945,7 +1157,12 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
                 // closes, and closing the last window quits.
                 if crate::tray::present(window.app_handle()) {
                     api.prevent_close();
-                    let _ = window.hide();
+                    match window.app_handle().get_webview_window(label) {
+                        Some(webview) => hide_hub(&webview),
+                        None => {
+                            let _ = window.hide();
+                        }
+                    }
                 }
             } else if sticky_of(label).is_some() {
                 // The note saves its last keystrokes first, then closes itself (`close_note`).
@@ -957,10 +1174,83 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     }
 }
 
+/// The WebView2 side of resting and waking (Windows only).
+#[cfg(windows)]
+mod webview_rest {
+    use hangar_note_core::ui::presence::PresenceStep;
+    use tauri::{Runtime, WebviewWindow};
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL,
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    };
+    use windows_core::Interface as _;
+
+    /// Rest: invisible first (Tauri's `Webview::hide`, which sets the controller's `IsVisible` to
+    /// false and hides the WebView's own child window), then the memory target low. Wake: the
+    /// memory target normal first, then visible.
+    pub fn tell<R: Runtime>(window: &WebviewWindow<R>, step: PresenceStep) {
+        let webview = window.as_ref();
+        match step {
+            PresenceStep::Rest => {
+                if let Err(error) = webview.hide() {
+                    eprintln!("hangar-note: the window's view stays visible: {error}");
+                }
+                memory_target(window, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+            }
+            PresenceStep::Wake => {
+                memory_target(window, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+                if let Err(error) = webview.show() {
+                    eprintln!("hangar-note: the window's view stays invisible: {error}");
+                }
+            }
+        }
+    }
+
+    /// `ICoreWebView2_19::put_MemoryUsageTargetLevel`. A WebView2 runtime without
+    /// `ICoreWebView2_19` fails the cast, and the level stays as it is.
+    fn memory_target<R: Runtime>(
+        window: &WebviewWindow<R>,
+        level: COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL,
+    ) {
+        let sent = window.with_webview(move |webview| {
+            // SAFETY: Tauri runs this closure on the main thread, the thread the controller was
+            // created on, which WebView2's COM objects require. The controller lives as long as
+            // the window, which outlives this call. Both calls are plain COM method calls on valid
+            // interface pointers that return only an HRESULT.
+            let result = unsafe {
+                webview
+                    .controller()
+                    .CoreWebView2()
+                    .and_then(|core| core.cast::<ICoreWebView2_19>())
+                    .and_then(|core| core.SetMemoryUsageTargetLevel(level))
+            };
+            if let Err(error) = result {
+                eprintln!("hangar-note: memory target of the view not changed: {error}");
+            }
+        });
+        if let Err(error) = sent {
+            eprintln!("hangar-note: memory target of the view not changed: {error}");
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use hangar_note_core::categories::CategoryError;
+
+    #[test]
+    fn the_hidden_notes_area_waits_five_minutes_unless_a_debug_build_says_otherwise() {
+        assert_eq!(HUB_CLOSE_AFTER, Duration::from_secs(300));
+        assert_eq!(close_after_from(None, true), HUB_CLOSE_AFTER);
+        assert_eq!(close_after_from(Some("20"), false), HUB_CLOSE_AFTER);
+        assert_eq!(close_after_from(Some("20"), true), Duration::from_secs(20));
+        assert_eq!(close_after_from(Some(" 7 "), true), Duration::from_secs(7));
+        assert_eq!(close_after_from(Some("0"), true), Duration::from_secs(1));
+        for odd in ["", "x", "-3", "1.5"] {
+            assert_eq!(close_after_from(Some(odd), true), HUB_CLOSE_AFTER, "{odd}");
+        }
+    }
 
     const ID: &str = "1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5";
     const OTHER: &str = "0b7f6a0e-3c1d-4c5e-9a8b-1f2e3d4c5b6a";

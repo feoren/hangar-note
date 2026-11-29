@@ -4,6 +4,8 @@
 const COMMANDS: &[&str] = &[
     "get_status",
     "take_hub_requests",
+    "remember_hub",
+    "hub_memory",
     "list_note_folders",
     "list_notes",
     "search_notes",

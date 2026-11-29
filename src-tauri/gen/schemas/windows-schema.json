@@ -255,6 +255,12 @@
           "markdownDescription": "Enables the get_sticky command without any pre-configured scope."
         },
         {
+          "description": "Enables the hub_memory command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-hub-memory",
+          "markdownDescription": "Enables the hub_memory command without any pre-configured scope."
+        },
+        {
           "description": "Enables the list_categories command without any pre-configured scope.",
           "type": "string",
           "const": "allow-list-categories",
@@ -307,6 +313,12 @@
           "type": "string",
           "const": "allow-read-note",
           "markdownDescription": "Enables the read_note command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the remember_hub command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-remember-hub",
+          "markdownDescription": "Enables the remember_hub command without any pre-configured scope."
         },
         {
           "description": "Enables the rename_note command without any pre-configured scope.",
@@ -525,6 +537,12 @@
           "markdownDescription": "Denies the get_sticky command without any pre-configured scope."
         },
         {
+          "description": "Denies the hub_memory command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-hub-memory",
+          "markdownDescription": "Denies the hub_memory command without any pre-configured scope."
+        },
+        {
           "description": "Denies the list_categories command without any pre-configured scope.",
           "type": "string",
           "const": "deny-list-categories",
@@ -577,6 +595,12 @@
           "type": "string",
           "const": "deny-read-note",
           "markdownDescription": "Denies the read_note command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the remember_hub command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-remember-hub",
+          "markdownDescription": "Denies the remember_hub command without any pre-configured scope."
         },
         {
           "description": "Denies the rename_note command without any pre-configured scope.",
