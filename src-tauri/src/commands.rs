@@ -470,6 +470,31 @@ pub async fn set_note_on_top(
     Ok(look.on_top)
 }
 
+/// "See-through when not in use" of the calling sticky note (ADR 0018), stored with its place in
+/// `meta.json`. The fading itself is the note's own (`src/stickyFade.ts`); the window is built
+/// transparent for it. Returns the stored value.
+#[tauri::command]
+pub async fn set_note_see_through(
+    window: WebviewWindow,
+    service: Service<'_>,
+    see_through: bool,
+) -> Result<bool, AppError> {
+    let key = windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
+    let look = service
+        .meta()
+        .update(&key.scope, &key.id, |look| look.see_through = see_through)?;
+    Ok(look.see_through)
+}
+
+/// "Arrange sticky notes" from the notes area (ADR 0018): every sticky note in columns on the
+/// primary monitor, lost ones included.
+#[tauri::command]
+pub async fn arrange_stickies(app: AppHandle, window: WebviewWindow) -> Result<(), AppError> {
+    hub_only(&window)?;
+    windows::arrange_stickies(&app);
+    Ok(())
+}
+
 /// Puts a note on the desktop, or brings its sticky note to the front ("Bring to front").
 #[tauri::command]
 pub async fn to_desktop(

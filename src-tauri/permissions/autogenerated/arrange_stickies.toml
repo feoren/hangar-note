@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-arrange-stickies"
+description = "Enables the arrange_stickies command without any pre-configured scope."
+commands.allow = ["arrange_stickies"]
+
+[[permission]]
+identifier = "deny-arrange-stickies"
+description = "Denies the arrange_stickies command without any pre-configured scope."
+commands.deny = ["arrange_stickies"]

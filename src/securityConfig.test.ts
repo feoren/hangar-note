@@ -187,3 +187,27 @@ describe("the quick search window's capability", () => {
     }
   });
 });
+
+/** ADR 0018: each window gets only its own part of tidying up and fading. */
+describe("arranging and see-through sticky notes", () => {
+  const permissionsOf = (name: string): unknown[] => {
+    const permissions = field(readConfig(name), "permissions");
+    if (!Array.isArray(permissions)) throw new Error(`${name} has no permissions`);
+    return permissions;
+  };
+
+  it("lets only the notes area arrange the sticky notes", () => {
+    expect(permissionsOf("capabilities/hub.json")).toContain("allow-arrange-stickies");
+    expect(permissionsOf("capabilities/note.json")).not.toContain("allow-arrange-stickies");
+    expect(permissionsOf("capabilities/search.json")).not.toContain("allow-arrange-stickies");
+  });
+
+  it("lets only a sticky note switch its own see-through, with no further window permission", () => {
+    expect(permissionsOf("capabilities/note.json")).toContain("allow-set-note-see-through");
+    expect(permissionsOf("capabilities/hub.json")).not.toContain("allow-set-note-see-through");
+    const windowPermissions = permissionsOf("capabilities/note.json").filter(
+      (permission) => typeof permission === "string" && permission.startsWith("core:window:"),
+    );
+    expect(windowPermissions).toEqual(["core:window:allow-start-dragging"]);
+  });
+});

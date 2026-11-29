@@ -22,6 +22,8 @@ const COMMANDS: &[&str] = &[
     "restore_note",
     "set_note_color",
     "set_note_on_top",
+    "set_note_see_through",
+    "arrange_stickies",
     "to_desktop",
     "from_desktop",
     "close_note",

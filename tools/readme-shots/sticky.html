@@ -47,6 +47,21 @@
           0 18px 48px var(--window-shadow);
         transform: scale(var(--zoom, 1.5));
       }
+      /* Only the see-through check scene adds it (run.mjs): text standing in for a window behind
+         the note. */
+      .behind {
+        position: fixed;
+        inset: 0;
+        padding: 24px;
+        font:
+          22px/1.5 system-ui,
+          sans-serif;
+        color: #2f6fd6;
+        overflow: hidden;
+      }
+      .window {
+        position: relative;
+      }
       iframe {
         display: block;
         width: 100%;

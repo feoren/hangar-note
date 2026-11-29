@@ -177,6 +177,12 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Enables the arrange_stickies command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-arrange-stickies",
+          "markdownDescription": "Enables the arrange_stickies command without any pre-configured scope."
+        },
+        {
           "description": "Enables the check_update command without any pre-configured scope.",
           "type": "string",
           "const": "allow-check-update",
@@ -537,6 +543,12 @@
           "markdownDescription": "Enables the set_note_pinned command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_note_see_through command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-note-see-through",
+          "markdownDescription": "Enables the set_note_see_through command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_quick_search_shortcut command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-quick-search-shortcut",
@@ -619,6 +631,12 @@
           "type": "string",
           "const": "allow-write-sticky",
           "markdownDescription": "Enables the write_sticky command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the arrange_stickies command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-arrange-stickies",
+          "markdownDescription": "Denies the arrange_stickies command without any pre-configured scope."
         },
         {
           "description": "Denies the check_update command without any pre-configured scope.",
@@ -979,6 +997,12 @@
           "type": "string",
           "const": "deny-set-note-pinned",
           "markdownDescription": "Denies the set_note_pinned command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_note_see_through command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-note-see-through",
+          "markdownDescription": "Denies the set_note_see_through command without any pre-configured scope."
         },
         {
           "description": "Denies the set_quick_search_shortcut command without any pre-configured scope.",

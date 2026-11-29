@@ -1,5 +1,6 @@
 //! The icon in the notification area (ADR 0001): "All notes" (the notes area), "New note" (a
-//! sticky note in General), "Show all notes" (every sticky note to the front), "Quit". A left
+//! sticky note in General), "Show all notes" (every sticky note to the front, a lost one back on
+//! the primary monitor), "Arrange sticky notes" (ADR 0018), "Quit". A left
 //! click opens a new sticky note (ADR 0012), the one thing the icon is clicked for most; the gate
 //! of `windows::new_sticky` lets the second half of a double click open nothing more. "Quit" lets
 //! every editor save first (`windows::quit`). While an update of the app is on offer, the menu
@@ -29,6 +30,7 @@ const HUB_ITEM: &str = "hub";
 const NEW_ITEM: &str = "new";
 const TODAY_ITEM: &str = "today";
 const SHOW_ALL_ITEM: &str = "show-all";
+const ARRANGE_ITEM: &str = "arrange";
 const QUIT_ITEM: &str = "quit";
 const UPDATE_ITEM: &str = "update";
 /// Where the update's version goes in [`TrayLabels::install_update`].
@@ -44,6 +46,8 @@ pub struct TrayLabels {
     /// "Note for today" (ADR 0015): the notes area opens the note of the day.
     pub today: String,
     pub show_all: String,
+    /// "Arrange sticky notes" (ADR 0018): every sticky note in columns on the primary monitor.
+    pub arrange: String,
     pub quit: String,
     pub tooltip: String,
     /// The provisional title of a new note ("Note" becomes "Note 3").
@@ -59,6 +63,7 @@ impl Default for TrayLabels {
             new_note: "New note".into(),
             today: "Note for today".into(),
             show_all: "Show all notes".into(),
+            arrange: "Arrange sticky notes".into(),
             quit: "Quit".into(),
             tooltip: "Hangar Note".into(),
             untitled: "Note".into(),
@@ -90,6 +95,7 @@ impl TrayLabels {
             new_note: clean(&self.new_note, fallback.new_note),
             today: clean(&self.today, fallback.today),
             show_all: clean(&self.show_all, fallback.show_all),
+            arrange: clean(&self.arrange, fallback.arrange),
             quit: clean(&self.quit, fallback.quit),
             tooltip: clean(&self.tooltip, fallback.tooltip),
             untitled: clean(&self.untitled, fallback.untitled),
@@ -195,6 +201,7 @@ fn menu<R: Runtime>(app: &AppHandle<R>, labels: &TrayLabels) -> tauri::Result<Me
     let new = MenuItem::with_id(app, NEW_ITEM, &labels.new_note, true, None::<&str>)?;
     let today = MenuItem::with_id(app, TODAY_ITEM, &labels.today, true, None::<&str>)?;
     let show_all = MenuItem::with_id(app, SHOW_ALL_ITEM, &labels.show_all, true, None::<&str>)?;
+    let arrange = MenuItem::with_id(app, ARRANGE_ITEM, &labels.arrange, true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, QUIT_ITEM, &labels.quit, true, None::<&str>)?;
     match offered_update(app) {
@@ -216,12 +223,16 @@ fn menu<R: Runtime>(app: &AppHandle<R>, labels: &TrayLabels) -> tauri::Result<Me
                     &new,
                     &today,
                     &show_all,
+                    &arrange,
                     &separator,
                     &quit,
                 ],
             )
         }
-        None => Menu::with_items(app, &[&hub, &new, &today, &show_all, &separator, &quit]),
+        None => Menu::with_items(
+            app,
+            &[&hub, &new, &today, &show_all, &arrange, &separator, &quit],
+        ),
     }
 }
 
@@ -249,6 +260,10 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, item: &str) {
         }
         SHOW_ALL_ITEM => {
             windows::show_all_stickies(app);
+            Ok(())
+        }
+        ARRANGE_ITEM => {
+            windows::arrange_stickies(app);
             Ok(())
         }
         QUIT_ITEM => {
@@ -336,6 +351,7 @@ mod tests {
             new_note: "Neue Notiz\r\n".into(),
             today: "Notiz für heute".into(),
             show_all: "x".repeat(200),
+            arrange: "Haftnotizen ordnen".into(),
             quit: " ".into(),
             tooltip: String::new(),
             untitled: "Notiz".into(),
@@ -410,11 +426,12 @@ mod tests {
     fn labels_arrive_as_in_the_contract() {
         let labels: TrayLabels = serde_json::from_value(serde_json::json!({
             "allNotes": "a", "newNote": "b", "showAll": "c", "quit": "d", "tooltip": "e",
-            "untitled": "f", "installUpdate": "g {version}", "today": "h"
+            "untitled": "f", "installUpdate": "g {version}", "today": "h", "arrange": "i"
         }))
         .unwrap();
         assert_eq!(labels.show_all, "c");
         assert_eq!(labels.today, "h");
+        assert_eq!(labels.arrange, "i");
         assert!(
             serde_json::from_value::<TrayLabels>(serde_json::json!({ "allNotes": "x" })).is_err()
         );

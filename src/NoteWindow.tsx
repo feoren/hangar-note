@@ -13,6 +13,8 @@
 // title follows the first line as in the notes area, and a new note closed empty goes to the trash.
 // The header also carries Hangar Drive's sign (DriveSign.tsx, the compact one) while Hangar Drive
 // is installed.
+// A note can turn see-through while it is not in use (ADR 0018, stickyFade.ts); its window is
+// built transparent for that.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -35,6 +37,7 @@ import {
   renameNote,
   setNoteColor,
   setNoteOnTop,
+  setNoteSeeThrough,
   storageError,
   utf8Bytes,
   windowReady,
@@ -67,6 +70,7 @@ import { focusFirstItem, moveMenuFocus } from "./menuKeys";
 import { nextAutoTitle } from "./notes";
 import { checklistProgress, type ChecklistProgress } from "./noteText";
 import { createSaver, type SaveState } from "./saver";
+import { fadeVariables, isFaded } from "./stickyFade";
 import { currentPlatform, matchNoteShortcut, shortcutLabel, type NoteAction } from "./shortcuts";
 
 interface Props {
@@ -120,6 +124,8 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
   const [focused, setFocused] = useState(false);
   /** The pointer is over the note: its tools show, as they do with the focus. */
   const [hovered, setHovered] = useState(false);
+  /** The window is the active one; a see-through note stays solid while it is (ADR 0018). */
+  const [windowFocused, setWindowFocused] = useState(() => document.hasFocus());
   const [menuOpen, setMenuOpen] = useState(false);
   /** Closing was refused because the text is not saved: offer to copy it. */
   const [stuck, setStuck] = useState(false);
@@ -500,8 +506,42 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
       .catch(() => null);
   };
 
+  const toggleSeeThrough = () => {
+    const open = noteRef.current;
+    if (!open) return;
+    void setNoteSeeThrough(open.seeThrough !== true)
+      .then((seeThrough) => {
+        const next = { ...open, seeThrough };
+        noteRef.current = next;
+        setNote(next);
+      })
+      .catch(() => null);
+  };
+
+  // Whether the window is the active one, for a see-through note (ADR 0018).
+  useEffect(() => {
+    const onFocus = () => {
+      setWindowFocused(true);
+    };
+    const onBlur = () => {
+      setWindowFocused(false);
+    };
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
+
+  const faded = isFaded({
+    seeThrough: note?.seeThrough === true,
+    pointerInside: hovered,
+    windowFocused,
+    menuOpen,
+  });
   const color = note?.color ?? "lemon";
-  const style = toneVariables(noteTone(color, theme));
+  const style = { ...toneVariables(noteTone(color, theme)), ...fadeVariables() };
   const withKeys = (text: string, action: KeyedAction) =>
     t("common.withShortcut", { label: text, keys: shortcutLabel(action, PLATFORM, t) });
   const formatLabel = (format: Format) => t(`format.${format}`);
@@ -532,7 +572,7 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
   // (`body`) when the look changes, and with it the editor and its text.
   return (
     <div
-      className={hovered ? "note hovered" : "note"}
+      className={["note", hovered && "hovered", faded && "faded"].filter(Boolean).join(" ")}
       data-look={look}
       style={style}
       onMouseEnter={() => {
@@ -645,6 +685,18 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
           >
             <span className="menu-check">{note?.onTop === true && <CheckIcon size={14} />}</span>
             {t("note.keepOnTop")}
+          </button>
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={note?.seeThrough === true}
+            className="menu-item"
+            onClick={toggleSeeThrough}
+          >
+            <span className="menu-check">
+              {note?.seeThrough === true && <CheckIcon size={14} />}
+            </span>
+            {t("note.seeThrough")}
           </button>
           <button
             type="button"

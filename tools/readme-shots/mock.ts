@@ -414,6 +414,8 @@ function opened(path: string | null, note: MockNote): OpenedNote {
     color: note.color,
     onDesktop: note.onDesktop === true,
     onTop: false,
+    // The check scene of ADR 0018 shows the sticky note see-through.
+    seeThrough: SCENE === "see-through",
     autoTitled: false,
     version: "v1",
   };
@@ -628,6 +630,8 @@ const handlers: Record<string, (args: Args) => unknown> = {
   set_autostart: (args) => args.enabled === true,
   set_tray_labels: () => null,
   set_note_on_top: (args) => args.onTop === true,
+  set_note_see_through: (args) => args.seeThrough === true,
+  arrange_stickies: () => null,
   window_ready: () => null,
   search_settings: () => {
     const look: SearchLook = {

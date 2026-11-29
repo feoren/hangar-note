@@ -25,6 +25,7 @@ describe("settings", () => {
       newNote: "Neue Notiz",
       today: "Notiz für heute",
       showAll: "Alle Notizen anzeigen",
+      arrange: "Haftnotizen ordnen",
       quit: "Beenden",
       tooltip: "Hangar Note",
       untitled: "Notiz",

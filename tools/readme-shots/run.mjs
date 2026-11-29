@@ -12,7 +12,8 @@
 //            the sidebar opens over the notes and is folded at the start (src/looks.ts
 //            NAV_MIN_WIDTH), so no scene can start there.
 //   --lang   the app's language, one of the twelve (default en); the scenes that wait for an
-//            English text (overview, drive, sticky) need en, settings runs in every language
+//            English text (overview, drive) need en; settings, sticky, search and see-through
+//            run in every language
 //   --out    a folder under tests/.tmp for the images instead of docs/images, for a look at a
 //            change without touching the README's images; never inside tests/.tmp/readme-shots,
 //            which is removed at the end. The names get the look, width and language.
@@ -190,8 +191,10 @@ const SCENES = [
       },
     ],
     // From the end of the text (where the cursor starts) onto the end of "Pack the rain jacket".
+    // Language neutral (the line number, not the status line's words), so the scene runs with
+    // --lang as well.
     keys: ["ArrowUp", "End"],
-    ready: shows(".cursor-position", "Ln 4"),
+    ready: `(${DOC}.querySelector(".cm-activeLineGutter")?.textContent.trim() === "4")`,
   },
   {
     // The Paper look: the notes as cards on a table, each in its color with its first lines.
@@ -315,6 +318,35 @@ const SCENES = [
     ],
     keys: ["ArrowDown"],
     ready: `(${DOC}.querySelectorAll('.quick-search-row[aria-selected="true"]').length === 1)`,
+  },
+  {
+    // Check only (ADR 0018): a sticky note set to "See-through when not in use", the pointer
+    // elsewhere and its window without the focus, over lines of text standing in for the window
+    // behind it; it must read as faded, its own text still legible.
+    name: "see-through",
+    file: "hangar-note-see-through",
+    check: true,
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    look: "hangar",
+    boot: STICKY_BOOT,
+    steps: [
+      {
+        run: `(() => {
+          const behind = document.createElement("div");
+          behind.className = "behind";
+          behind.textContent = "The window behind the note. ".repeat(60);
+          document.body.prepend(behind);
+          return true;
+        })()`,
+        ready: `(${DOC}.querySelector(".note.faded") !== null)`,
+      },
+      // The fade waits 400 ms and takes 240 ms (styles.css, .note.faded).
+      {
+        run: "window.__waited = performance.now(); true",
+        ready: "performance.now() - window.__waited > 900",
+      },
+    ],
   },
 ];
 

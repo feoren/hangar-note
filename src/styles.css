@@ -482,6 +482,9 @@ kbd {
 
 /* ---- Sticky note ---- */
 
+/* The sticky window is transparent (ADR 0018): only the note paints, so a see-through note shows
+   what lies behind it. */
+:root[data-window="note"],
 :root[data-window="note"] body {
   background: transparent;
 }
@@ -494,6 +497,26 @@ kbd {
   background: var(--note-bg);
   color: var(--note-text);
   font-size: 14px;
+  /* Back at once under the pointer or with the focus. */
+  transition: opacity 120ms ease-out;
+}
+
+/* A see-through note while it is not in use (ADR 0018, stickyFade.ts): its window is transparent,
+   so what lies behind shows through. It waits a moment first, so passing over its edge does not
+   make it flicker. */
+.note.faded {
+  opacity: var(--note-faded-opacity, 0.6);
+  transition: opacity 240ms ease-in 400ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .note {
+    transition: none;
+  }
+
+  .note.faded {
+    transition: opacity 0s linear 400ms;
+  }
 }
 
 /* Always there in its color: the window has no frame, so the header is where it is grabbed and

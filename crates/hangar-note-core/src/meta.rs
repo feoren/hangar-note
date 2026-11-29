@@ -7,6 +7,8 @@
 //!   "open": false, "onTop": false } } } }
 //! ```
 //!
+//! `"seeThrough": true` is added only for a sticky note that turns see-through (ADR 0018).
+//!
 //! Every change is written atomically. A corrupt or newer file is set aside and the defaults
 //! apply, so a broken `meta.json` costs colors and places, never a note. An entry of a note that
 //! was deleted stays, so a restored note keeps its color.
@@ -114,6 +116,14 @@ pub struct NoteLook {
     pub open: bool,
     #[serde(default)]
     pub on_top: bool,
+    /// The sticky note turns see-through while the pointer is elsewhere and it has no focus
+    /// (ADR 0018). Written only when on, so the entries of every other note stay as they were.
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub see_through: bool,
+}
+
+fn is_off(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -209,8 +219,9 @@ enum OnDisk {
     Missing,
     /// Corrupt, newer, empty or oversized: never written over unseen.
     Unreadable,
-    /// The read itself failed (rights, a disk error); logged.
-    Failed,
+    /// The read itself failed (rights, a disk error); logged. Nothing is written over such a
+    /// file: its content is unknown, so a copy from memory could drop what another process wrote.
+    Failed(io::Error),
 }
 
 fn read_disk(path: &Path) -> OnDisk {
@@ -231,7 +242,7 @@ fn read_disk(path: &Path) -> OnDisk {
                 "hangar-note: not read: {}",
                 crate::fsio::storage_log_io(path, &error)
             );
-            OnDisk::Failed
+            OnDisk::Failed(error)
         }
     }
 }
@@ -281,7 +292,7 @@ impl MetaStore {
                 }
                 MetaFile::default()
             }
-            OnDisk::Missing | OnDisk::Failed => MetaFile::default(),
+            OnDisk::Missing | OnDisk::Failed(_) => MetaFile::default(),
         }
     }
 
@@ -312,9 +323,10 @@ impl MetaStore {
     ///
     /// The change applies to the entry as the file holds it now, read under the lock file, so only
     /// the fields it sets are replaced and every other entry stays as the other app wrote it.
-    /// Only when the file cannot be used does the entry come from memory: a missing file or a
-    /// failed read is written over with the entries in memory as before, an unreadable one is set
-    /// aside first ([`MetaWrites::Deferred`] and [`MetaWrites::Allowed`] alike), so it is never
+    /// Only when the file cannot be used does the entry come from memory: a missing file is
+    /// written with the entries in memory as before; a read that failed (rights, a disk error, a
+    /// folder in its place) fails the change with [`MetaError::Io`] and writes nothing, since its
+    /// content is unknown; an unreadable one is set aside first ([`MetaWrites::Deferred`] and [`MetaWrites::Allowed`] alike), so it is never
     /// overwritten unseen. Memory then holds what was written, or what was read for a change that
     /// changed nothing.
     pub fn update(
@@ -350,7 +362,10 @@ impl MetaStore {
         };
         let (mut next, unreadable) = match read_disk(&self.path) {
             OnDisk::Valid(file) => (file, false),
-            OnDisk::Missing | OnDisk::Failed => (entries.clone(), false),
+            OnDisk::Missing => (entries.clone(), false),
+            // Unknown content is never written over (security review N1, as `docfile.rs`): the
+            // change fails, the file and memory stay as they are.
+            OnDisk::Failed(source) => return Err(io_error(&self.path, source)),
             OnDisk::Unreadable => (entries.clone(), true),
         };
         let had = entry(&next, scope, id);
@@ -647,6 +662,65 @@ mod tests {
             (look.color, look.open, look.on_top),
             (NoteColor::Peach, true, true)
         );
+    }
+
+    /// ADR 0018: "see-through" is kept per note, written only when on, and an entry written by an
+    /// older build (without the field) reads as off.
+    #[test]
+    fn see_through_is_kept_per_note_and_written_only_when_on() {
+        let dir = TempDir::new("meta-see-through");
+        let path = dir.path().join(META_FILE);
+        fs::write(
+            &path,
+            format!(
+                r#"{{"version":1,"notes":{{"general":{{"{ID}":{{"color":"mint","open":true,"onTop":true}}}}}}}}"#
+            ),
+        )
+        .unwrap();
+        let meta = MetaStore::open(&path, MetaWrites::Allowed);
+        assert!(!meta.get("general", ID).see_through);
+        let saved = meta
+            .update("general", ID, |look| look.see_through = true)
+            .unwrap();
+        assert!(saved.see_through && saved.on_top && saved.open);
+        assert_eq!(saved.color, NoteColor::Mint);
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(json["notes"]["general"][ID]["seeThrough"], true);
+        assert!(
+            MetaStore::open(&path, MetaWrites::Allowed)
+                .get("general", ID)
+                .see_through
+        );
+        meta.update("general", ID, |look| look.see_through = false)
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(json["notes"]["general"][ID].get("seeThrough").is_none());
+    }
+
+    /// Security review N1: a file that cannot be read (here a folder in its place) is never written
+    /// over from memory; the change fails and nothing on disk or in memory changes.
+    #[test]
+    fn a_file_that_cannot_be_read_fails_the_change_and_stays() {
+        let dir = TempDir::new("meta-read-failed");
+        let path = dir.path().join(META_FILE);
+        let meta = MetaStore::open(&path, MetaWrites::Allowed);
+        meta.update("general", ID, |look| look.color = NoteColor::Sky)
+            .unwrap();
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("marker-inside-4b1"), b"x").unwrap();
+        let error = meta
+            .update("general", ID, |look| look.see_through = true)
+            .unwrap_err();
+        assert!(matches!(error, MetaError::Io { .. }), "{error}");
+        assert!(error.storage_code().is_some());
+        assert!(path.is_dir(), "left as it was");
+        assert_eq!(fs::read(path.join("marker-inside-4b1")).unwrap(), b"x");
+        assert_eq!(broken_files(&dir), 0);
+        let kept = meta.get("general", ID);
+        assert_eq!(kept.color, NoteColor::Sky);
+        assert!(!kept.see_through, "memory keeps what was written last");
+        assert!(meta.rename("general", ID, OTHER).is_err());
     }
 
     #[test]

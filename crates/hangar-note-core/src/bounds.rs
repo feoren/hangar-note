@@ -4,6 +4,15 @@
 //! A remembered place is kept while the window's header, its drag region, can still be grabbed on
 //! some monitor. Otherwise (a monitor was unplugged, the resolution shrank) the window moves onto
 //! the primary monitor, as close to where it was as fits.
+//!
+//! Tidying up (ADR 0018) works on windows that exist, in physical pixels, with each monitor's own
+//! scale factor: a logical coordinate means another place on every monitor of another scale, so
+//! only physical ones say for sure where a window is. [`frame_visible`] tells whether a window's
+//! header can be grabbed, [`rescue`] brings a lost one back onto the primary monitor and
+//! [`arrange`] lays all of them out in columns from the right edge of the primary monitor. Neither
+//! changes a window's size: a note keeps the size it was given, only its place changes.
+
+use std::cmp::Ordering;
 
 use crate::meta::{Bounds, MAX_SIDE};
 
@@ -135,6 +144,168 @@ pub fn cascade(from: Bounds, monitors: &[Area]) -> Bounds {
     }
 }
 
+/// Room kept free between an arranged or rescued note and the edge of the work area, in logical
+/// pixels.
+pub const ARRANGE_MARGIN: f64 = 16.0;
+/// Room between two arranged notes, in logical pixels.
+pub const ARRANGE_GAP: f64 = 12.0;
+
+/// A monitor as the system reports it: its work area (without the taskbar) in physical pixels and
+/// its scale factor (1.0 at 96 dpi).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Screen {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub scale: f64,
+}
+
+impl Screen {
+    /// The scale factor, never zero or less (a broken report would divide by it).
+    fn factor(&self) -> f64 {
+        if self.scale.is_finite() && self.scale > 0.1 {
+            self.scale
+        } else {
+            1.0
+        }
+    }
+}
+
+/// A window's outer rectangle in physical pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Frame {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// A window to tidy up: where it is now (physical) and its size in logical pixels, which it keeps
+/// on a monitor of any scale.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Note {
+    pub frame: Frame,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Note {
+    /// Its size on `screen`, in physical pixels.
+    fn size_on(&self, screen: &Screen) -> (f64, f64) {
+        let side = |value: f64, min: f64| {
+            if value.is_finite() {
+                value.clamp(min, MAX_SIDE)
+            } else {
+                min
+            }
+        };
+        let scale = screen.factor();
+        (
+            side(self.width, MIN_WIDTH) * scale,
+            side(self.height, MIN_HEIGHT) * scale,
+        )
+    }
+}
+
+/// Whether the header strip of the window at `frame` can be grabbed on one of the monitors: the
+/// same rule as [`is_reachable`], measured with the scale of each monitor.
+pub fn frame_visible(frame: &Frame, screens: &[Screen]) -> bool {
+    // `f64::min` and `max` pass over a NaN, which would make such a frame overlap everything.
+    let finite = [frame.x, frame.y, frame.width, frame.height]
+        .iter()
+        .all(|v| v.is_finite());
+    finite
+        && screens.iter().any(|s| {
+            let scale = s.factor();
+            let need_width = (MIN_VISIBLE_WIDTH * scale).min(frame.width);
+            let grip = (GRIP_HEIGHT * scale).min(frame.height);
+            overlap(frame.x, frame.width, s.x, s.width) >= need_width
+                && overlap(frame.y, grip, s.y, s.height) >= (MIN_VISIBLE_HEIGHT * scale).min(grip)
+        })
+}
+
+/// The monitor a lost window comes back to: the primary one, else the first one.
+fn home(screens: &[Screen], primary: Option<Screen>) -> Option<Screen> {
+    primary.or_else(|| screens.first().copied())
+}
+
+/// Where a lost note goes: `None` while its header can be grabbed on some monitor, else a place on
+/// the primary monitor (physical pixels), as close to where it was as fits within the margin. A
+/// note larger than the monitor keeps its size and its header at the top left of the margin.
+pub fn rescue(note: &Note, screens: &[Screen], primary: Option<Screen>) -> Option<(f64, f64)> {
+    if frame_visible(&note.frame, screens) {
+        return None;
+    }
+    let screen = home(screens, primary)?;
+    let (width, height) = note.size_on(&screen);
+    let margin = ARRANGE_MARGIN * screen.factor();
+    let (left, top) = (screen.x + margin, screen.y + margin);
+    let (room_x, room_y) = (screen.width - 2.0 * margin, screen.height - 2.0 * margin);
+    let at = |value: f64, start: f64| if value.is_finite() { value } else { start };
+    Some((
+        clamp_into(at(note.frame.x, left), width, left, room_x),
+        clamp_into(at(note.frame.y, top), height, top, room_y),
+    ))
+}
+
+/// The order [`arrange`] takes notes in: column by column from the right, each from the top, as
+/// it lays them out. Notes arranged once come back in the same order, so arranging again moves
+/// nothing.
+pub fn reading_order(a: &Frame, b: &Frame) -> Ordering {
+    (b.x + b.width)
+        .total_cmp(&(a.x + a.width))
+        .then(a.y.total_cmp(&b.y))
+        .then(a.x.total_cmp(&b.x))
+}
+
+/// The places of `notes`, in their order, on `screen` (physical pixels): columns from the right
+/// edge of the work area to the left, each note right-aligned in its column and below the one
+/// before, [`ARRANGE_GAP`] apart and [`ARRANGE_MARGIN`] from the edges. When the columns reach the
+/// left edge, the next round starts at the right again, one [`CASCADE_STEP`] further down and to
+/// the left, so every note stays visible even on a full screen.
+pub fn arrange(notes: &[Note], screen: &Screen) -> Vec<(f64, f64)> {
+    let scale = screen.factor();
+    let margin = ARRANGE_MARGIN * scale;
+    let gap = ARRANGE_GAP * scale;
+    let step = CASCADE_STEP * scale;
+    let (left, top) = (screen.x + margin, screen.y + margin);
+    let right = screen.x + screen.width - margin;
+    let bottom = screen.y + screen.height - margin;
+
+    let mut round = 0.0_f64;
+    let mut column_right = right;
+    let mut y = top;
+    let mut column_width = 0.0_f64;
+    let mut places = Vec::with_capacity(notes.len());
+    for note in notes {
+        let (width, height) = note.size_on(screen);
+        if column_width > 0.0 && y + height > bottom {
+            // The column is full: the next one starts to its left.
+            column_right -= column_width + gap;
+            y = top + round * step;
+            column_width = 0.0;
+            if column_right - width < left {
+                // No room for another column: a new round over the first one, shifted.
+                round += 1.0;
+                column_right = right - round * step;
+                y = top + round * step;
+                if column_right - width < left || y + height > bottom {
+                    round = 0.0;
+                    column_right = right;
+                    y = top;
+                }
+            }
+        }
+        // A note wider than the work area keeps its header on the screen, at the left margin.
+        let x = (column_right - width).max(left);
+        places.push((x, y));
+        y += height + gap;
+        column_width = column_width.max(width);
+    }
+    places
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,5 +432,251 @@ mod tests {
             (on_left.x, on_left.y),
             (-1920.0 + CASCADE_STEP, CASCADE_STEP)
         );
+    }
+
+    /// 1920 x 1080 at 100 % with a 40 px taskbar, and a 3840 x 2160 monitor at 150 % to its
+    /// right: the mixed-DPI setup where logical coordinates are ambiguous.
+    const MAIN: Screen = Screen {
+        x: 0.0,
+        y: 0.0,
+        width: 1920.0,
+        height: 1040.0,
+        scale: 1.0,
+    };
+    const BIG: Screen = Screen {
+        x: 1920.0,
+        y: 0.0,
+        width: 3840.0,
+        height: 2100.0,
+        scale: 1.5,
+    };
+
+    fn note(x: f64, y: f64, width: f64, height: f64) -> Note {
+        Note {
+            frame: Frame {
+                x,
+                y,
+                width,
+                height,
+            },
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn a_header_on_any_monitor_is_visible_measured_in_its_own_scale() {
+        let screens = [MAIN, BIG];
+        assert!(frame_visible(
+            &note(100.0, 100.0, 320.0, 320.0).frame,
+            &screens
+        ));
+        assert!(frame_visible(
+            &note(3000.0, 1500.0, 480.0, 480.0).frame,
+            &screens
+        ));
+        // Hanging over the right edge of the big monitor: 60 px are less than 48 logical px
+        // at 150 % (72 physical px).
+        assert!(!frame_visible(
+            &note(5700.0, 100.0, 480.0, 480.0).frame,
+            &screens
+        ));
+        assert!(frame_visible(
+            &note(5680.0, 100.0, 480.0, 480.0).frame,
+            &screens
+        ));
+        // Where the big monitor was before it was unplugged.
+        assert!(!frame_visible(
+            &note(3000.0, 1500.0, 480.0, 480.0).frame,
+            &[MAIN]
+        ));
+        // Its header above the top edge, its body on the screen: not grabbable.
+        assert!(!frame_visible(
+            &note(100.0, -300.0, 320.0, 320.0).frame,
+            &screens
+        ));
+        assert!(!frame_visible(&note(100.0, 100.0, 320.0, 320.0).frame, &[]));
+    }
+
+    #[test]
+    fn a_visible_note_stays_and_a_lost_one_comes_to_the_primary_monitor_at_its_size() {
+        let screens = [MAIN];
+        assert_eq!(
+            rescue(&note(100.0, 100.0, 320.0, 320.0), &screens, Some(MAIN)),
+            None
+        );
+        // Lost to the right (the big monitor is gone): at the right margin, same height.
+        let lost = Note {
+            frame: Frame {
+                x: 3000.0,
+                y: 200.0,
+                width: 480.0,
+                height: 480.0,
+            },
+            width: 320.0,
+            height: 320.0,
+        };
+        assert_eq!(
+            rescue(&lost, &screens, Some(MAIN)),
+            Some((1920.0 - ARRANGE_MARGIN - 320.0, 200.0))
+        );
+        // Lost above and to the left: at the top left margin.
+        assert_eq!(
+            rescue(&note(-5000.0, -4000.0, 320.0, 300.0), &screens, Some(MAIN)),
+            Some((ARRANGE_MARGIN, ARRANGE_MARGIN))
+        );
+        // Without a primary monitor the first one takes it; without any, nothing can be done.
+        assert_eq!(
+            rescue(&note(-5000.0, 10.0, 320.0, 300.0), &screens, None),
+            Some((ARRANGE_MARGIN, ARRANGE_MARGIN))
+        );
+        assert_eq!(rescue(&note(-5000.0, 10.0, 320.0, 300.0), &[], None), None);
+    }
+
+    #[test]
+    fn a_rescued_note_takes_the_scale_of_its_new_monitor_and_keeps_a_larger_size() {
+        // Lost on the left; the primary monitor is the big one at 150 %.
+        let lost = note(-2000.0, 5000.0, 320.0, 320.0);
+        let (x, y) = rescue(&lost, &[BIG], Some(BIG)).unwrap();
+        assert_eq!(x, BIG.x + ARRANGE_MARGIN * 1.5);
+        assert_eq!(y, BIG.y + BIG.height - ARRANGE_MARGIN * 1.5 - 320.0 * 1.5);
+        // Larger than the work area: its header at the top left margin, its size kept.
+        let small = Screen {
+            width: 800.0,
+            height: 500.0,
+            ..MAIN
+        };
+        let huge = note(9000.0, 9000.0, 1200.0, 900.0);
+        assert_eq!(
+            rescue(&huge, &[small], Some(small)),
+            Some((ARRANGE_MARGIN, ARRANGE_MARGIN))
+        );
+        // A broken report of the scale counts as 100 %, garbage coordinates as the margin.
+        let broken = Screen { scale: 0.0, ..MAIN };
+        let nowhere = note(f64::NAN, f64::NAN, 320.0, 320.0);
+        assert_eq!(
+            rescue(&nowhere, &[broken], Some(broken)),
+            Some((ARRANGE_MARGIN, ARRANGE_MARGIN))
+        );
+    }
+
+    #[test]
+    fn notes_are_arranged_in_columns_from_the_right_edge() {
+        let notes = [
+            note(10.0, 10.0, 320.0, 320.0),
+            note(500.0, 500.0, 320.0, 400.0),
+            note(-3000.0, 0.0, 240.0, 200.0),
+            note(0.0, 0.0, 400.0, 320.0),
+        ];
+        let places = arrange(&notes, &MAIN);
+        let right = MAIN.width - ARRANGE_MARGIN;
+        let top = ARRANGE_MARGIN;
+        assert_eq!(
+            places,
+            vec![
+                (right - 320.0, top),
+                (right - 320.0, top + 320.0 + ARRANGE_GAP),
+                // 16 + 320 + 12 + 400 + 12 + 200 = 960 still fits above 1024.
+                (right - 240.0, top + 320.0 + 400.0 + 2.0 * ARRANGE_GAP),
+                // The next column, left of the widest note of the first one.
+                (right - 320.0 - ARRANGE_GAP - 400.0, top),
+            ]
+        );
+        // Every note keeps its size and lies inside the margins.
+        for ((x, y), n) in places.iter().zip(&notes) {
+            let frame = Frame {
+                x: *x,
+                y: *y,
+                width: n.width,
+                height: n.height,
+            };
+            assert!(frame_visible(&frame, &[MAIN]));
+            assert!(*x >= ARRANGE_MARGIN && *y >= ARRANGE_MARGIN);
+            assert!(x + n.width <= MAIN.width - ARRANGE_MARGIN);
+            assert!(y + n.height <= MAIN.height - ARRANGE_MARGIN);
+        }
+    }
+
+    #[test]
+    fn arranging_on_a_scaled_monitor_measures_in_its_pixels() {
+        let places = arrange(
+            &[note(0.0, 0.0, 300.0, 300.0), note(0.0, 0.0, 300.0, 300.0)],
+            &BIG,
+        );
+        let margin = ARRANGE_MARGIN * 1.5;
+        let right = BIG.x + BIG.width - margin;
+        assert_eq!(
+            places,
+            vec![
+                (right - 450.0, margin),
+                (right - 450.0, margin + 450.0 + ARRANGE_GAP * 1.5),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_full_screen_starts_a_shifted_round_and_every_header_stays_reachable() {
+        let small = Screen {
+            width: 1000.0,
+            height: 700.0,
+            ..MAIN
+        };
+        let notes = vec![note(0.0, 0.0, 300.0, 300.0); 12];
+        let places = arrange(&notes, &small);
+        // Two per column, three columns per round: the seventh note starts round two.
+        assert_eq!(
+            places[6],
+            (
+                1000.0 - ARRANGE_MARGIN - CASCADE_STEP - 300.0,
+                ARRANGE_MARGIN + CASCADE_STEP
+            )
+        );
+        for (x, y) in &places {
+            let frame = Frame {
+                x: *x,
+                y: *y,
+                width: 300.0,
+                height: 300.0,
+            };
+            assert!(frame_visible(&frame, &[small]), "{x} {y}");
+        }
+        // Wider than the screen: its header at the left margin.
+        let wide = arrange(&[note(0.0, 0.0, 1400.0, 300.0)], &small);
+        assert_eq!(wide, vec![(ARRANGE_MARGIN, ARRANGE_MARGIN)]);
+    }
+
+    #[test]
+    fn arranging_twice_moves_nothing() {
+        let mut notes = vec![
+            note(900.0, 40.0, 320.0, 320.0),
+            note(-3000.0, 0.0, 240.0, 500.0),
+            note(1200.0, 700.0, 280.0, 260.0),
+            note(100.0, 100.0, 400.0, 400.0),
+            note(5000.0, 5000.0, 320.0, 200.0),
+        ];
+        notes.sort_by(|a, b| reading_order(&a.frame, &b.frame));
+        let first = arrange(&notes, &MAIN);
+        let mut moved: Vec<Note> = notes
+            .iter()
+            .zip(&first)
+            .map(|(n, (x, y))| Note {
+                frame: Frame {
+                    x: *x,
+                    y: *y,
+                    ..n.frame
+                },
+                ..*n
+            })
+            .collect();
+        moved.sort_by(|a, b| reading_order(&a.frame, &b.frame));
+        let again = arrange(&moved, &MAIN);
+        let mut first_sorted = first.clone();
+        let mut again_sorted = again.clone();
+        first_sorted.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        again_sorted.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        assert_eq!(first_sorted, again_sorted);
+        for (n, place) in moved.iter().zip(&again) {
+            assert_eq!((n.frame.x, n.frame.y), *place);
+        }
     }
 }

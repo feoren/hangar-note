@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
+  arrangeStickies,
   copyNote,
   createCategory,
   createLinkedNote,
@@ -3097,6 +3098,11 @@ export function useNotesArea(app: AppSettings) {
       });
   };
 
+  /** Every sticky note in columns on the primary monitor (ADR 0018). */
+  const arrangeStickyNotes = () => {
+    arrangeStickies().catch(fail);
+  };
+
   /**
    * The trash and the settings replace the notes; an unsaved note keeps the window where it is.
    * `from` names the control the focus returns to on the way back.
@@ -3490,6 +3496,7 @@ export function useNotesArea(app: AppSettings) {
     revealFolder,
     onTop,
     toggleOnTop,
+    arrangeStickyNotes,
     // Search and rows
     query,
     setQuery,

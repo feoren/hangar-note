@@ -45,6 +45,7 @@ const api = vi.hoisted(() => {
     noteFlushed: vi.fn(),
     closeNote: vi.fn(),
     copyText: vi.fn(),
+    setNoteSeeThrough: vi.fn(),
     onCloseRequested: listener("close"),
     onDeleteRequested: listener("delete"),
     onFlushRequested: listener("flush"),
@@ -81,6 +82,7 @@ vi.mock("./api", async (importOriginal) => ({
   openHub: vi.fn(() => Promise.resolve(null)),
   setNoteColor: vi.fn(),
   setNoteOnTop: vi.fn(),
+  setNoteSeeThrough: api.setNoteSeeThrough,
   windowReady: vi.fn(() => Promise.resolve(null)),
 }));
 
@@ -220,6 +222,7 @@ beforeEach(() => {
   api.noteFlushed.mockResolvedValue(null);
   api.closeNote.mockResolvedValue(null);
   api.copyText.mockResolvedValue(true);
+  api.setNoteSeeThrough.mockImplementation((on: boolean) => Promise.resolve(on));
 });
 
 afterEach(() => {
@@ -792,5 +795,71 @@ describe("sticky note: the line numbers switch", () => {
     expect(numbersSwitch().getAttribute("aria-checked")).toBe("true");
     expect(editor.numbers.at(-1)).toBe(true);
     expect(editor.created).toBe(1);
+  });
+});
+
+describe("sticky note: see-through when not in use (ADR 0018)", () => {
+  const shown = () => get(".note", HTMLElement);
+  const windowEvent = async (name: "focus" | "blur") => {
+    await act(async () => {
+      window.dispatchEvent(new Event(name));
+      await Promise.resolve();
+    });
+  };
+  const pointer = async (name: "mouseover" | "mouseout") => {
+    await act(async () => {
+      shown().dispatchEvent(new MouseEvent(name, { bubbles: true, relatedTarget: outside }));
+      await Promise.resolve();
+    });
+  };
+  const openMenu = async () => {
+    await act(async () => {
+      get("[aria-haspopup=menu]", HTMLButtonElement).click();
+      await Promise.resolve();
+    });
+  };
+  const seeThroughItem = () => {
+    const found = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]'),
+    ).find((item) => item.textContent === t("note.seeThrough"));
+    if (!found) throw new Error("see-through item missing");
+    return found;
+  };
+
+  it("fades only while the pointer is elsewhere and the window has no focus", async () => {
+    api.getSticky.mockResolvedValue({ ...note, seeThrough: true });
+    await render();
+    await windowEvent("blur");
+    expect(shown().classList.contains("faded")).toBe(true);
+    expect(shown().style.getPropertyValue("--note-faded-opacity")).toBe("0.6");
+    await pointer("mouseover");
+    expect(shown().classList.contains("faded")).toBe(false);
+    await pointer("mouseout");
+    expect(shown().classList.contains("faded")).toBe(true);
+    await windowEvent("focus");
+    expect(shown().classList.contains("faded")).toBe(false);
+  });
+
+  it("never fades a note without the setting", async () => {
+    await render();
+    await windowEvent("blur");
+    expect(shown().classList.contains("faded")).toBe(false);
+  });
+
+  it("is switched in the note's menu and keeps what the backend stored", async () => {
+    await render();
+    await openMenu();
+    const item = seeThroughItem();
+    expect(item.getAttribute("aria-checked")).toBe("false");
+    await act(async () => {
+      item.click();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(api.setNoteSeeThrough).toHaveBeenCalledWith(true);
+    expect(seeThroughItem().getAttribute("aria-checked")).toBe("true");
+    // With the menu open the note stays solid, even without focus or pointer.
+    await windowEvent("blur");
+    expect(shown().classList.contains("faded")).toBe(false);
   });
 });

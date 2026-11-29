@@ -119,6 +119,9 @@ export function appMenuGroups(
     })),
     separator("sep-top"),
     { type: "action", label: t("note.keepOnTop"), checked: m.onTop, run: m.toggleOnTop },
+    separator("sep-stickies"),
+    // Every sticky note on the desktop, not this window (ADR 0018).
+    { type: "action", label: t("tray.arrange"), run: m.arrangeStickyNotes },
   ];
 
   return [

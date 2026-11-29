@@ -50,6 +50,7 @@ export function trayLabels(t: Translate): TrayLabels {
     newNote: t("tray.newNote"),
     today: t("tray.today"),
     showAll: t("tray.showAll"),
+    arrange: t("tray.arrange"),
     quit: t("tray.quit"),
     tooltip: t("app.name"),
     untitled: t("notes.untitled"),

@@ -65,6 +65,8 @@ export interface OpenedNote {
   color: NoteColor;
   onDesktop: boolean;
   onTop: boolean;
+  /** The sticky note turns see-through while not in use (ADR 0018); left out by an older backend. */
+  seeThrough?: boolean;
   /** The title still follows the first line. */
   autoTitled: boolean;
   /**
@@ -306,6 +308,8 @@ export interface TrayLabels {
   /** "Note for today" (ADR 0015). */
   today: string;
   showAll: string;
+  /** "Arrange sticky notes" (ADR 0018). */
+  arrange: string;
   quit: string;
   tooltip: string;
   untitled: string;
@@ -673,6 +677,11 @@ export const restoreNote = (folder: NoteFolder, id: string) =>
 export const setNoteColor = (folder: NoteFolder, id: string, color: NoteColor) =>
   invoke<NoteColor>("set_note_color", { folder, id, color });
 export const setNoteOnTop = (onTop: boolean) => invoke<boolean>("set_note_on_top", { onTop });
+/** "See-through when not in use" of the calling sticky note (ADR 0018); answers the stored value. */
+export const setNoteSeeThrough = (seeThrough: boolean) =>
+  invoke<boolean>("set_note_see_through", { seeThrough });
+/** Every sticky note in columns on the primary monitor, lost ones included (ADR 0018). */
+export const arrangeStickies = () => invoke<null>("arrange_stickies");
 export const toDesktop = (folder: NoteFolder, id: string) =>
   invoke<null>("to_desktop", { folder, id });
 export const fromDesktop = (folder: NoteFolder, id: string) =>

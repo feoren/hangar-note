@@ -79,6 +79,7 @@ const api = vi.hoisted(() => ({
   toDesktop: vi.fn(),
   noteFlushed: vi.fn(),
   setHubOnTop: vi.fn(),
+  arrangeStickies: vi.fn(),
   copyText: vi.fn(),
   restoreNote: vi.fn(),
   setSettings: vi.fn(),
@@ -177,6 +178,7 @@ vi.mock("./api", async (importOriginal) => ({
   setQuickSearchShortcut: api.setQuickSearchShortcut,
   setClipboardNoteShortcut: api.setClipboardNoteShortcut,
   setHubOnTop: api.setHubOnTop,
+  arrangeStickies: api.arrangeStickies,
   setSidebarOpen: api.setSidebarOpen,
   setSidebarWidth: api.setSidebarWidth,
   setListWidth: api.setListWidth,
@@ -484,6 +486,7 @@ beforeEach(() => {
   api.toDesktop.mockResolvedValue(null);
   api.noteFlushed.mockResolvedValue(null);
   api.setHubOnTop.mockImplementation((onTop: boolean) => Promise.resolve(onTop));
+  api.arrangeStickies.mockResolvedValue(null);
   api.copyText.mockResolvedValue(true);
   api.createNote.mockResolvedValue(opened(A, "Notiz 1", { autoTitled: true, text: "" }));
   api.restoreNote.mockImplementation((_folder: unknown, id: string) => Promise.resolve(id));
@@ -1120,6 +1123,14 @@ describe("notes area: list", () => {
     expect(container.querySelector(".menu-panel")).toBeNull();
     await openAppMenu(t("menu.view"));
     expect(appMenuItem(t("note.keepOnTop")).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("arranges the sticky notes from the app menu (ADR 0018)", async () => {
+    await render();
+    await openAppMenu(t("menu.view"));
+    await click(appMenuItem(t("tray.arrange")));
+    expect(api.arrangeStickies).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(".menu-panel")).toBeNull();
   });
 
   it("offers On the desktop once in the open note, at its top", async () => {

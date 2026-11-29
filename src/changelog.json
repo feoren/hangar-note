@@ -114,6 +114,34 @@
         "ru": "Заметка из буфера обмена: Win+Alt+V сразу делает скопированный текст заметкой, с программой и временем. Без открытия, вставки и названия.",
         "tr": "Panodan not: Win+Alt+V kopyalanan metni program adı ve saatle hemen nota dönüştürür. Açmak, yapıştırmak, ad vermek yok.",
         "zh": "从剪贴板新建笔记：Win+Alt+V 立即把复制的文本变成笔记，并附上程序名和时间。无需打开、粘贴或命名。"
+      },
+      {
+        "de": "Haftnotiz durchsichtig: Im Menü einer Haftnotiz wird sie halb durchsichtig, solange du sie nicht nutzt. Zeigst du auf sie, ist sie sofort wieder ganz da.",
+        "en": "See-through sticky notes: from its menu a sticky note turns half transparent while you are not using it, and comes back fully the moment you point at it.",
+        "el": "Διάφανα αυτοκόλλητα: από το μενού του, ένα αυτοκόλλητο γίνεται μισοδιάφανο όσο δεν το χρησιμοποιείς και επανέρχεται μόλις το δείξεις.",
+        "es": "Notas adhesivas transparentes: desde su menú, una nota se vuelve semitransparente mientras no la usas y vuelve del todo en cuanto la señalas.",
+        "fr": "Pense-bêtes transparents : depuis son menu, un pense-bête devient semi-transparent tant que tu ne l’utilises pas et revient dès que tu le pointes.",
+        "it": "Post-it trasparenti: dal suo menu un post-it diventa semitrasparente finché non lo usi e torna pieno appena ci passi sopra.",
+        "ja": "付箋を半透明に: 付箋のメニューから設定すると、使っていない間は半透明になり、マウスを乗せるとすぐ元に戻ります。",
+        "pl": "Przezroczyste karteczki: z menu karteczka staje się półprzezroczysta, gdy jej nie używasz, i wraca w pełni, gdy na nią wskażesz.",
+        "pt": "Notas adesivas transparentes: pelo menu, a nota fica semitransparente enquanto você não a usa e volta por inteiro quando você aponta para ela.",
+        "ru": "Прозрачные стикеры: через меню стикер становится полупрозрачным, пока ты им не пользуешься, и сразу проявляется, когда наводишь на него.",
+        "tr": "Saydam yapışkan notlar: menüsünden açtığında not, kullanmadığın sürece yarı saydam olur ve üzerine geldiğin anda tamamen geri gelir.",
+        "zh": "半透明便笺：在便笺菜单中开启后，不使用时便笺会变为半透明，鼠标指向它时立即恢复。"
+      },
+      {
+        "de": "Haftnotizen ordnen: Ein Befehl im Infobereich und im Ansicht-Menü legt alle Haftnotizen sauber nebeneinander und holt verlorene auf den Hauptbildschirm.",
+        "en": "Arrange sticky notes: one command in the notification area and the View menu lines them all up and brings lost ones back to the main screen.",
+        "el": "Τακτοποίηση αυτοκόλλητων: μια εντολή στην περιοχή ειδοποιήσεων και στο μενού Προβολή τα στοιχίζει όλα και φέρνει τα χαμένα στην κύρια οθόνη.",
+        "es": "Ordenar notas adhesivas: un comando en el área de notificaciones y en el menú Ver las alinea todas y trae las perdidas a la pantalla principal.",
+        "fr": "Ranger les pense-bêtes : une commande dans la zone de notification et le menu Affichage les aligne tous et ramène les perdus sur l’écran principal.",
+        "it": "Riordina i post-it: un comando nell’area di notifica e nel menu Visualizza li allinea tutti e riporta quelli persi sullo schermo principale.",
+        "ja": "付箋を整列: 通知領域と「表示」メニューのコマンドで、すべての付箋をきれいに並べ、見失った付箋をメイン画面に戻します。",
+        "pl": "Porządkowanie karteczek: jedno polecenie w obszarze powiadomień i w menu Widok układa je wszystkie i przywraca zagubione na ekran główny.",
+        "pt": "Organizar notas adesivas: um comando na área de notificação e no menu Exibir alinha todas e traz as perdidas de volta à tela principal.",
+        "ru": "Упорядочить стикеры: одна команда в области уведомлений и в меню «Вид» выстраивает их все и возвращает потерянные на главный экран.",
+        "tr": "Yapışkan notları düzenle: bildirim alanındaki ve Görünüm menüsündeki tek komut hepsini hizalar, kaybolanları ana ekrana geri getirir.",
+        "zh": "整理便笺：通知区域和“视图”菜单中的一个命令即可整齐排列所有便笺，并把找不到的便笺移回主屏幕。"
       }
     ]
   },

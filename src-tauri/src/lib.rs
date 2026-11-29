@@ -443,6 +443,8 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::restore_note,
             commands::set_note_color,
             commands::set_note_on_top,
+            commands::set_note_see_through,
+            commands::arrange_stickies,
             commands::to_desktop,
             commands::from_desktop,
             commands::close_note,

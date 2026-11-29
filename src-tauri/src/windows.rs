@@ -8,7 +8,9 @@
 //! - `note-<scope>-<id>`: a sticky note on the desktop, one frameless window per note. While it
 //!   exists it is the note's only editor; the notes area shows "On the desktop" instead. A note
 //!   made from the clipboard peeks (ADR 0017): shown without the focus, it goes back into the
-//!   list after `ui::peek::PEEK_FOR` unless the person touched it.
+//!   list after `ui::peek::PEEK_FOR` unless the person touched it. Its window is transparent, so
+//!   a note set to "See-through when not in use" can fade (ADR 0018); one no monitor shows comes
+//!   back onto the primary monitor when it opens, and "Arrange sticky notes" lays them all out.
 //! - `search`: the quick search over every program (ADR 0017), small, frameless and always on
 //!   top. Built when its key combination is pressed, destroyed when it closes (Escape, the focus
 //!   elsewhere, a note opened), so no hidden WebView keeps WebView2 alive (ADR 0010).
@@ -34,7 +36,7 @@ use tauri::{
 };
 
 use crate::tray::untitled_label;
-use hangar_note_core::bounds::{self, Area};
+use hangar_note_core::bounds::{self, Area, Frame, Note, Screen};
 use hangar_note_core::export::ExportError;
 use hangar_note_core::family::FamilyError;
 use hangar_note_core::fsio::StorageCode;
@@ -553,6 +555,104 @@ fn monitors<R: Runtime>(app: &AppHandle<R>) -> (Vec<Area>, Option<Area>) {
     (all, primary)
 }
 
+fn screen_of(monitor: &tauri::Monitor) -> Screen {
+    let work = monitor.work_area();
+    Screen {
+        x: f64::from(work.position.x),
+        y: f64::from(work.position.y),
+        width: f64::from(work.size.width),
+        height: f64::from(work.size.height),
+        scale: monitor.scale_factor(),
+    }
+}
+
+/// Work areas of all monitors and of the primary one, in physical pixels with each monitor's scale
+/// (ADR 0018): unlike logical ones, these coordinates name one place on every setup.
+fn screens<R: Runtime>(app: &AppHandle<R>) -> (Vec<Screen>, Option<Screen>) {
+    let all = app
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(screen_of)
+        .collect();
+    let primary = app.primary_monitor().ok().flatten().as_ref().map(screen_of);
+    (all, primary)
+}
+
+/// A sticky window as the tidying up sees it: its outer frame in physical pixels and its size in
+/// logical ones. `None` while minimized or maximized, or when the system does not answer.
+fn tidy_note<R: Runtime>(window: &WebviewWindow<R>) -> Option<Note> {
+    if window.is_minimized().unwrap_or(true) || window.is_maximized().unwrap_or(false) {
+        return None;
+    }
+    let scale = window.scale_factor().ok()?;
+    let position = window.outer_position().ok()?;
+    let size = window.outer_size().ok()?;
+    let logical = size.to_logical::<f64>(scale);
+    Some(Note {
+        frame: Frame {
+            x: f64::from(position.x),
+            y: f64::from(position.y),
+            width: f64::from(size.width),
+            height: f64::from(size.height),
+        },
+        width: logical.width,
+        height: logical.height,
+    })
+}
+
+/// Moves the window to a place in physical pixels. The move is reported as `Moved`, so the
+/// place is written like one dragged there.
+fn move_to<R: Runtime>(window: &WebviewWindow<R>, (x, y): (f64, f64)) {
+    // The values come from monitors' work areas and window positions; `as i32` saturates and
+    // turns NaN into 0, so even a broken report cannot wrap around.
+    let at = tauri::PhysicalPosition::new(x.round() as i32, y.round() as i32);
+    if let Err(error) = window.set_position(at) {
+        eprintln!("hangar-note: sticky note not moved: {error}");
+    }
+}
+
+/// A sticky window whose header no monitor shows (a monitor was unplugged, the resolution or the
+/// scaling changed) comes back onto the primary monitor at its size (`bounds::rescue`).
+fn bring_back<R: Runtime>(window: &WebviewWindow<R>) {
+    let Some(note) = tidy_note(window) else {
+        return;
+    };
+    let (all, primary) = screens(window.app_handle());
+    if let Some(place) = bounds::rescue(&note, &all, primary) {
+        move_to(window, place);
+    }
+}
+
+/// "Arrange sticky notes" (ADR 0018): every sticky note comes to the front, in columns from the
+/// right edge of the primary monitor, each at its size, in the order they stood
+/// (`bounds::arrange`, `bounds::reading_order`); minimized ones are restored first.
+pub fn arrange_stickies<R: Runtime>(app: &AppHandle<R>) {
+    let (all, primary) = screens(app);
+    let Some(screen) = primary.or_else(|| all.first().copied()) else {
+        return;
+    };
+    let mut notes: Vec<(String, WebviewWindow<R>, Note)> = app
+        .webview_windows()
+        .into_iter()
+        .filter(|(label, _)| sticky_of(label).is_some())
+        .filter_map(|(label, window)| {
+            if window.is_minimized().unwrap_or(false) {
+                let _ = window.unminimize();
+            }
+            tidy_note(&window).map(|note| (label, window, note))
+        })
+        .collect();
+    notes.sort_by(|a, b| bounds::reading_order(&a.2.frame, &b.2.frame).then(a.0.cmp(&b.0)));
+    let sizes: Vec<Note> = notes.iter().map(|(_, _, note)| *note).collect();
+    for ((_, window, _), place) in notes.iter().zip(bounds::arrange(&sizes, &screen)) {
+        move_to(window, place);
+    }
+    for (_, window, _) in &notes {
+        show_and_focus(window);
+    }
+}
+
 /// The current place of a window in logical pixels; `None` while minimized or maximized, whose
 /// coordinates are no place to remember (Windows moves minimized windows to -32000).
 fn window_bounds<R: Runtime>(window: &Window<R>) -> Option<Bounds> {
@@ -851,6 +951,10 @@ fn build_sticky<R: Runtime>(
         .inner_size(placement.width, placement.height)
         .min_inner_size(bounds::MIN_WIDTH, bounds::MIN_HEIGHT)
         .always_on_top(look.on_top)
+        // Every sticky note's window can show what lies behind it, so "see-through" (ADR 0018)
+        // is the note's own opacity and switches without a new window. The note paints its
+        // whole window in its color, so an opaque note looks as before.
+        .transparent(true)
         .theme(current_theme(app))
         .focused(focus)
         .visible(false);
@@ -859,6 +963,8 @@ fn build_sticky<R: Runtime>(
     }
     match builder.build() {
         Ok(window) => {
+            // Measured where the system really put it, in physical pixels (ADR 0018).
+            bring_back(&window);
             show_later(window);
             Ok(())
         }
@@ -1374,10 +1480,11 @@ pub fn open_today<R: Runtime>(app: &AppHandle<R>) {
     deliver(app, &app.state::<Requests>(), None, vec![HubRequest::Today]);
 }
 
-/// Brings every sticky note to the front.
+/// Brings every sticky note to the front; one no monitor shows comes back first (ADR 0018).
 pub fn show_all_stickies<R: Runtime>(app: &AppHandle<R>) {
     for (label, window) in app.webview_windows() {
         if sticky_of(&label).is_some() {
+            bring_back(&window);
             show_and_focus(&window);
         }
     }
