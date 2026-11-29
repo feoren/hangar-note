@@ -1,13 +1,20 @@
 ---
 title: Parity list for the native Windows interface
 type: synthesis
-tags: [ui, native, win32, richedit, parity, accessibility, i18n, migration]
+tags: [ui, native, win32, richedit, parity, accessibility, i18n, migration, superseded]
 sources: ["[[native-ui-measurement]]", "[[native-demo-measurement]]", "[[native-editor-measurement]]", "[[native-sticky-measurement]]", "[[native-sticky-finish-measurement]]"]
 created: 2026-11-28
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # Parity list for the native Windows interface
+
+> [!warning] Superseded
+> No longer a plan since 2026-11-29: [[0010-stay-on-tauri]] keeps Hangar Note on Tauri 2 and
+> removes the native program `crates/hangar-note-win`. The page stays as a record of what the
+> Tauri app does and of the milestones M0 to M1c that were built; the `Done` marks describe the
+> removed native app, and references to `crates/hangar-note-win` and to the removed core modules
+> under `crates/hangar-note-core/src/ui/` (all but `titles.rs`) no longer exist.
 
 ## Summary
 [[0007-native-windows-ui]] replaces the Tauri and WebView2 interface with Win32 windows, RichEdit

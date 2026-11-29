@@ -2,9 +2,9 @@
 title: Overview
 type: overview
 tags: [overview]
-sources: ["[[llm-wiki-pattern]]", "[[version-number-wikipedia]]", "[[native-editor-measurement]]", "[[native-sticky-measurement]]", "[[native-sticky-finish-measurement]]"]
+sources: ["[[llm-wiki-pattern]]", "[[version-number-wikipedia]]", "[[native-ui-measurement]]", "[[native-editor-measurement]]", "[[native-sticky-measurement]]", "[[native-sticky-finish-measurement]]"]
 created: 2026-11-25
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # Overview
@@ -20,18 +20,21 @@ updated: 2026-11-28
 - [[0003-version-scheme]] takes over Hangar's version scheme `X.Y.Z-B` ([[version-number-wikipedia]]):
   the code carries the upcoming version 0.1.0, which heads `src/changelog.json`, and
   `src/versionSync.test.ts` keeps both in step. The release script follows with the first release.
-- [[0007-native-windows-ui]] replaces the WebView2 interface with a native Windows program in Rust,
-  milestone by milestone along [[native-parity]]; [[0008-native-editor-on-richedit]] settles its
-  note editor, measured in [[native-editor-measurement]], and [[0009-native-sticky-window]] its
-  sticky note window and process model, measured in [[native-sticky-measurement]]; with M1c the
-  native sticky note reaches the Tauri one (menu, formatting bar, status line, messages, Drive
-  sign), measured in [[native-sticky-finish-measurement]].
+- [[0010-stay-on-tauri]] keeps Hangar Note on Tauri 2. It supersedes the native Windows interface
+  of [[0007-native-windows-ui]] and [[0008-native-editor-on-richedit]] and the window part of
+  [[0009-native-sticky-window]]; the native program built up to M1c ([[native-parity]], now a
+  record) is removed because it looked far worse than the Tauri app. Its measurements stay as
+  knowledge ([[native-ui-measurement]], [[native-editor-measurement]], [[native-sticky-measurement]],
+  [[native-sticky-finish-measurement]]), and its rules for writing `meta.json` and `settings.json`
+  (read only, read, modify, write under a lock beside the file) stay in force for the Tauri app.
 
 ## Open questions
 - Whether the updater and the NSIS bundler treat `X.Y.Z+B` in Hangar Note's own build as in
   Hangar's (comparison by `X.Y.Z`, Windows file version `X.Y.Z.B`), unmeasured until the first
   release build.
-- Memory use with many open note windows (one WebView each), unmeasured.
+- Memory use with many open note windows (one WebView each): two windows of 0.2.0 measured at
+  386 MB working set and 211 MB private bytes ([[native-ui-measurement]]), more windows unmeasured;
+  how far it can be cut inside Tauri is open ([[0010-stay-on-tauri]]).
 - Frameless windows on Linux compositors, unmeasured.
 - macOS keychain access to `hangar-notes` entries from a second app, unmeasured.
 - Whether a GUI-subsystem release build reads a piped stdin for `capture` on Windows, unmeasured

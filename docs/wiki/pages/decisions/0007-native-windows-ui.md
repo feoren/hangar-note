@@ -1,15 +1,19 @@
 ---
 title: "ADR 0007: A native Windows interface in Rust instead of WebView2"
 type: decision
-status: accepted
-superseded_by:
+status: superseded
+superseded_by: "[[0010-stay-on-tauri]]"
 tags: [ui, performance, win32, richedit, windows, architecture]
 sources: ["[[native-ui-measurement]]", "[[native-demo-measurement]]"]
 created: 2026-11-28
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # ADR 0007: A native Windows interface in Rust instead of WebView2
+
+> [!warning] Superseded
+> Superseded on 2026-11-29 by [[0010-stay-on-tauri]]: Hangar Note stays on Tauri 2 and the native
+> program `crates/hangar-note-win` is removed. Kept as a record of the decision and its evidence.
 
 ## Context
 Hangar Note opens one window per sticky note ([[0001-foundation]]). Under Tauri 2 every window is

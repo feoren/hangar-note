@@ -6,10 +6,15 @@ superseded_by:
 tags: [ui, native, win32, sticky-note, process-model, threading, dpi]
 sources: ["[[native-sticky-measurement]]", "[[native-sticky-finish-measurement]]"]
 created: 2026-11-28
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # ADR 0009: The native sticky note window and the app around it
+
+> [!warning] Partly superseded
+> The native window part is superseded on 2026-11-29 by [[0010-stay-on-tauri]]: the program
+> `crates/hangar-note-win` is removed. The rules for writing `meta.json` and `settings.json` stay
+> valid for the Tauri app: see the addendum "2026-11-29" at the end.
 
 ## Context
 Milestone M1b of [[native-parity]] turns the editor of [[0008-native-editor-on-richedit]] into a
@@ -189,3 +194,29 @@ there is no motion (fade of the bar, menu growth, Drive animation), which is M6.
 > Drive); whether the tooltip control picks the button's tool over the drag area's where both
 > rectangles hold the pointer (the buttons' tools are added first); 125 % and 150 % scaling of
 > the new parts.
+
+## Addendum 2026-11-29: what stays after the native app
+[[0010-stay-on-tauri]] removes the native program and with it everything on this page about its
+windows, threads, frame, head, menu, formatting bar, status line, messages, line number drawing,
+the drag area, the static Drive sign, the checks `--probe`, `--probe-read-only`, `--measure` and
+the `dev-root` cargo feature. The code references to `crates/hangar-note-win` above no longer
+exist.
+
+Still valid, and in force for the Tauri app:
+- **Read-only** for `meta.json`: `MetaWrites` in `crates/hangar-note-core/src/meta.rs`, now
+  `Allowed` and `Deferred` only. `open_notes` opens a read-only start with `Deferred`: places and
+  desktop flags keep being written, an unreadable file is set aside only on the first real write.
+  The native app's way of writing nothing (`Refused`, `WhileReadOnly::WriteNothing`,
+  `MetaError::ReadOnly`) and of becoming writable at runtime (`MetaStore::allow_writes`) are
+  removed, as is the following of `settings.json` (`SettingsStore::reload`).
+- **Two apps, one file**: every change of `settings.json` and `meta.json` reads the file anew and
+  applies only its own fields under `.settings.json.lock` or `.meta.json.lock`
+  (`fsio::take_lock`). It now guards any two processes on the same data folder, such as a
+  read-only start beside the writer or a build of another version.
+- **Line numbers**: `stickyLineNumbers` is no longer a field of `settings.json`; only the native
+  app wrote it. The Tauri app keeps its own choice in the webview's storage
+  (`src/stickyLineNumbers.ts`); a file that still carries the field reads as before and drops it on
+  the next write.
+- **Development root**: the refusal of a root inside Hangar Note's own data folder
+  (`access::resolve_root`).
+- **Shared title**: `ui::titles::sticky_window_title`, which the Tauri app calls.

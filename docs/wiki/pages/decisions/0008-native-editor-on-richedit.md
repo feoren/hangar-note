@@ -1,15 +1,19 @@
 ---
 title: "ADR 0008: The note editor on RichEdit: parser, styling, task boxes, undo"
 type: decision
-status: accepted
-superseded_by:
+status: superseded
+superseded_by: "[[0010-stay-on-tauri]]"
 tags: [editor, richedit, markdown, win32, undo, accessibility, native]
 sources: ["[[native-editor-measurement]]", "[[native-ui-measurement]]"]
 created: 2026-11-28
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # ADR 0008: The note editor on RichEdit: parser, styling, task boxes, undo
+
+> [!warning] Superseded
+> Superseded on 2026-11-29 by [[0010-stay-on-tauri]]: Hangar Note stays on Tauri 2 and the native
+> program `crates/hangar-note-win` is removed. Kept as a record of the decision and its evidence.
 
 ## Context
 [[0007-native-windows-ui]] puts the note editor on RichEdit (`Msftedit.dll`). The Tauri editor

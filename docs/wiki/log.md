@@ -442,3 +442,25 @@ loop the scope lock uses). Before, the Tauri app wrote its copy from the start b
 file" and the line numbers row to pages/decisions/0009-native-sticky-window.md, including that the
 Tauri app up to 0.2.0 drops `stickyLineNumbers`; adjusted the line numbers row and open point of
 pages/syntheses/native-parity.md.
+
+## [2026-11-29] schema | Stay on Tauri 2
+The owner decided to keep Hangar Note on Tauri 2 and drop the native Windows interface, which
+looked far worse than the Tauri app. Added pages/decisions/0010-stay-on-tauri.md (accepted).
+Set pages/decisions/0007-native-windows-ui.md and pages/decisions/0008-native-editor-on-richedit.md
+to superseded with a banner; marked pages/decisions/0009-native-sticky-window.md as partly
+superseded and added the addendum "2026-11-29" with the rules that stay (read-only `meta.json`,
+read, modify, write of `settings.json` and `meta.json` under a lock, `stickyLineNumbers`, the
+development root refusal, the shared sticky title). Marked pages/syntheses/native-parity.md as a
+record. The native measurements stay as sources. Code: `crates/hangar-note-win` removed, the
+core's native-only modules (`ui/` except `titles.rs`, `drive/sign.rs`) and the dependencies
+`pulldown-cmark`, `regex-syntax` and `unicode-segmentation` removed. Updated pages/overview.md
+and index.md.
+
+## [2026-11-29] schema | Native-only core APIs removed
+After the review of the move back to Tauri, the core's APIs that only the native app called went
+too: `MetaWrites::Refused`, `WhileReadOnly`, `MetaError::ReadOnly` and `MetaStore::allow_writes`
+(`open_notes_with` became `open_notes`, read only now always `Deferred`), `SettingsStore::reload`,
+the `stickyLineNumbers` field of `settings.json` (the Tauri app keeps its line numbers in the
+webview's storage), and in `i18n.rs` language detection, plural forms and native names. Updated
+the Decision and Consequences of pages/decisions/0010-stay-on-tauri.md and the addendum
+"2026-11-29" of pages/decisions/0009-native-sticky-window.md to this state.
