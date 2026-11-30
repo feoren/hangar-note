@@ -205,7 +205,10 @@ export type HubRequest =
   /** "Earlier versions" chosen in a sticky note (ADR 0019): the page of that note. */
   | { kind: "versions"; folder: string | null; id: string }
   | { kind: "capture"; folder: string | null; source: string | null; text: string }
-  | { kind: "sharedUnavailable" };
+  /** `shared` on the channel's `/open`, which still shows the private notes there. */
+  | { kind: "sharedUnavailable" }
+  /** `open --shared` (ADR 0021): a shared note of "This project", by its scope key, no path. */
+  | { kind: "openShared"; folderKey: string; id: string };
 
 export type ThemeSetting = "system" | "light" | "dark";
 

@@ -2,14 +2,14 @@
 //!
 //! ```text
 //! hangar-note                                   opens the app (the notes area)
-//! hangar-note open [--folder <path>] [--shared] [--note <id>]
+//! hangar-note open [--folder <path>] [--note <id>]
+//! hangar-note open --shared --folder <path> --note <id>   a shared project note (ADR 0021)
 //! hangar-note quick [--folder <path>]
 //! hangar-note capture [--folder <path>] [--source <name>]   text on stdin, at most 1 MiB
-//! hangar-note new                               a new, empty sticky note in General (ADR 0012)
+//! hangar-note new [--folder <path>]             a new, empty note (ADR 0012, Hangar's ADR 0037)
 //! ```
 //!
-//! Pure parsing; `main.rs` and the single-instance handler act on the result. `--shared` is
-//! accepted and reported: shared notes come in phase 3, until then the private notes open.
+//! Pure parsing; `main.rs` and the single-instance handler act on the result.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -78,16 +78,24 @@ pub enum CliCommand {
     Start,
     Open {
         folder: Option<PathBuf>,
-        shared: bool,
         note: Option<String>,
+    },
+    /// `open --shared`: the shared project note `note` (a vault note's id, checked and lower
+    /// cased) of the working folder `folder`, on its page in the notes area (ADR 0021).
+    OpenShared {
+        folder: PathBuf,
+        note: String,
     },
     Quick {
         folder: Option<PathBuf>,
     },
-    /// A new, empty sticky note in General, in front with the cursor in it (ADR 0012): what the
-    /// "New note" shortcut, the jump list and the global shortcut start. The notes area stays as
-    /// it is.
-    New,
+    /// Without `folder`: a new, empty sticky note in General, in front with the cursor in it
+    /// (ADR 0012), what the "New note" shortcut, the jump list and the global shortcut start; the
+    /// notes area stays as it is. With `folder`: a new, empty private note of that project in the
+    /// notes area, the cursor in its text (Hangar's notes panel, its ADR 0037).
+    New {
+        folder: Option<PathBuf>,
+    },
     /// The note of today in the notes area (ADR 0015): found again, or a new one that exists
     /// once the person writes in it.
     Today,
@@ -111,6 +119,12 @@ pub enum CliError {
     Repeated(&'static str),
     #[error("--folder must be an absolute path")]
     RelativeFolder,
+    #[error("--folder must be a folder on this computer, not a network or device path")]
+    NetworkFolder,
+    #[error("--shared needs --folder and --note")]
+    SharedIncomplete,
+    #[error("--note must be the id of a shared note")]
+    InvalidSharedNote,
     #[error("--source must be 1 to 200 characters without control characters")]
     InvalidSource,
     #[error("An argument is not valid Unicode")]
@@ -164,7 +178,8 @@ pub fn parse(args: &[OsString]) -> Result<CliCommand, CliError> {
         "open" => &["--folder", "--shared", "--note"],
         "quick" => &["--folder"],
         "capture" => &["--folder", "--source"],
-        "new" | "today" => &[],
+        "new" => &["--folder"],
+        "today" => &[],
         other => return Err(CliError::UnknownCommand(other.to_owned())),
     };
     let mut options = Options::default();
@@ -212,21 +227,43 @@ pub fn parse(args: &[OsString]) -> Result<CliCommand, CliError> {
         }
     }
     Ok(match command {
+        "open" if options.shared => {
+            let (Some(folder), Some(note)) = (options.folder, options.note) else {
+                return Err(CliError::SharedIncomplete);
+            };
+            CliCommand::OpenShared {
+                folder: local_folder(folder)?,
+                note: crate::vault::format::check_id(&note)
+                    .map_err(|_| CliError::InvalidSharedNote)?,
+            }
+        }
         "open" => CliCommand::Open {
             folder: options.folder,
-            shared: options.shared,
             note: options.note,
         },
         "quick" => CliCommand::Quick {
             folder: options.folder,
         },
-        "new" => CliCommand::New,
+        "new" => CliCommand::New {
+            folder: options.folder.map(local_folder).transpose()?,
+        },
         "today" => CliCommand::Today,
         _ => CliCommand::Capture {
             folder: options.folder,
             source: options.source,
         },
     })
+}
+
+/// The folder of `new` and `open --shared`, which Hangar checks the same way before it starts
+/// either (its ADR 0037): absolute (checked while parsing) and on a local drive letter. An
+/// allowlist, not a list of share prefixes: `\\?\GLOBALROOT\Device\Mup\...` names a share
+/// without any UNC prefix, and a mapped drive letter hides its share behind the letter.
+fn local_folder(folder: PathBuf) -> Result<PathBuf, CliError> {
+    if !crate::access::on_local_disk(&folder) || crate::access::on_network_drive(&folder) {
+        return Err(CliError::NetworkFolder);
+    }
+    Ok(folder)
 }
 
 /// The arguments the single-instance plugin hands over: the second process's whole argv, the
@@ -299,22 +336,13 @@ mod tests {
             parse(&args(&["open"])),
             Ok(CliCommand::Open {
                 folder: None,
-                shared: false,
                 note: None
             })
         );
         assert_eq!(
-            parse(&args(&[
-                "open",
-                "--note",
-                "x",
-                "--shared",
-                "--folder",
-                abs()
-            ])),
+            parse(&args(&["open", "--note", "x", "--folder", abs()])),
             Ok(CliCommand::Open {
                 folder: Some(abs().into()),
-                shared: true,
                 note: Some("x".into())
             })
         );
@@ -445,24 +473,194 @@ mod tests {
         );
     }
 
-    /// ADR 0012: `new` takes no option, and a second start forwards it like the others.
+    /// ADR 0012: `new` takes only `--folder` (Hangar's ADR 0037), and a second start forwards it
+    /// like the others.
     #[test]
-    fn new_takes_no_options() {
-        assert_eq!(parse(&args(&["new"])), Ok(CliCommand::New));
-        for option in ["--folder", "--note", "--source", "--shared"] {
+    fn new_takes_only_a_folder() {
+        assert_eq!(parse(&args(&["new"])), Ok(CliCommand::New { folder: None }));
+        assert_eq!(
+            parse(&args(&["new", "--folder", abs()])),
+            Ok(CliCommand::New {
+                folder: Some(abs().into())
+            })
+        );
+        for option in ["--note", "--source", "--shared"] {
             assert_eq!(
                 parse(&args(&["new", option, abs()])),
                 Err(CliError::UnknownOption(option.into()))
             );
         }
+        assert_eq!(
+            parse(&args(&["new", "--folder"])),
+            Err(CliError::MissingValue("--folder"))
+        );
+        assert_eq!(
+            parse(&args(&["new", "--folder", "relative"])),
+            Err(CliError::RelativeFolder)
+        );
+        assert_eq!(
+            parse(&args(&["new", "--folder", abs(), "--folder", abs()])),
+            Err(CliError::Repeated("--folder"))
+        );
         let argv = vec![
             r"C:\Program Files\Hangar Note\hangar-note.exe".to_owned(),
             "new".to_owned(),
         ];
-        assert_eq!(parse_forwarded(&argv), Ok(CliCommand::New));
+        assert_eq!(parse_forwarded(&argv), Ok(CliCommand::New { folder: None }));
+        let argv = vec![
+            "hangar-note".to_owned(),
+            "new".to_owned(),
+            "--folder".to_owned(),
+            abs().to_owned(),
+        ];
+        assert_eq!(
+            parse_forwarded(&argv),
+            Ok(CliCommand::New {
+                folder: Some(abs().into())
+            })
+        );
         assert!(CliError::UnknownCommand("x".into())
             .to_string()
             .ends_with("expected open, quick, capture, new or today"));
+    }
+
+    const SHARED_ID: &str = "5e6f7a8b-0000-4000-8000-000000000001";
+
+    /// ADR 0021, Hangar's ADR 0037: `open --shared` names a working folder and a vault note's id,
+    /// in any order; the id is lower cased; a second start forwards it the same way.
+    #[test]
+    fn open_shared_names_a_folder_and_a_shared_note() {
+        let expected = Ok(CliCommand::OpenShared {
+            folder: abs().into(),
+            note: SHARED_ID.into(),
+        });
+        assert_eq!(
+            parse(&args(&[
+                "open",
+                "--shared",
+                "--folder",
+                abs(),
+                "--note",
+                SHARED_ID
+            ])),
+            expected
+        );
+        assert_eq!(
+            parse(&args(&[
+                "open",
+                "--note",
+                &SHARED_ID.to_ascii_uppercase(),
+                "--folder",
+                abs(),
+                "--shared"
+            ])),
+            expected
+        );
+        let argv: Vec<String> = [
+            r"C:\Program Files\Hangar Note\hangar-note.exe",
+            "open",
+            "--shared",
+            "--folder",
+            abs(),
+            "--note",
+            SHARED_ID,
+        ]
+        .iter()
+        .map(|arg| (*arg).to_owned())
+        .collect();
+        assert_eq!(parse_forwarded(&argv), expected);
+    }
+
+    #[test]
+    fn open_shared_without_a_folder_or_a_valid_note_is_refused() {
+        for incomplete in [
+            vec!["open", "--shared"],
+            vec!["open", "--shared", "--folder", abs()],
+            vec!["open", "--shared", "--note", SHARED_ID],
+        ] {
+            assert_eq!(
+                parse(&args(&incomplete)),
+                Err(CliError::SharedIncomplete),
+                "{incomplete:?}"
+            );
+        }
+        for wrong in [
+            "x",
+            "",
+            "5e6f7a8b000040008000000000000001",
+            "5e6f7a8b-0000-4000-8000-00000000000",
+            "../5e6f7a8b-0000-4000-8000-000000001",
+            "5e6f7a8b-0000-4000-8000-00000000000g",
+        ] {
+            assert_eq!(
+                parse(&args(&[
+                    "open",
+                    "--shared",
+                    "--folder",
+                    abs(),
+                    "--note",
+                    wrong
+                ])),
+                Err(CliError::InvalidSharedNote),
+                "{wrong:?}"
+            );
+        }
+        assert_eq!(
+            parse(&args(&[
+                "open", "--shared", "--folder", "relative", "--note", SHARED_ID
+            ])),
+            Err(CliError::RelativeFolder)
+        );
+        assert_eq!(
+            parse(&args(&[
+                "open", "--shared", "--note", SHARED_ID, "--note", SHARED_ID
+            ])),
+            Err(CliError::Repeated("--note"))
+        );
+    }
+
+    /// Hangar's ADR 0037: the folder of `new` and `open --shared` lies on this computer; a share
+    /// or a device path is a wrong command line. Plain `open` keeps taking any absolute folder.
+    #[cfg(windows)]
+    #[test]
+    fn new_and_open_shared_refuse_network_and_device_folders() {
+        for far in [
+            r"\\server\share\project",
+            r"\\?\UNC\server\share\project",
+            r"\\.\pipe\project",
+            r"\\?\GLOBALROOT\Device\Mup\server\share\project",
+            r"\\?\Volume{00000000-0000-0000-0000-000000000000}\project",
+        ] {
+            assert_eq!(
+                parse(&args(&["new", "--folder", far])),
+                Err(CliError::NetworkFolder),
+                "{far}"
+            );
+            assert_eq!(
+                parse(&args(&[
+                    "open", "--shared", "--folder", far, "--note", SHARED_ID
+                ])),
+                Err(CliError::NetworkFolder),
+                "{far}"
+            );
+        }
+        assert_eq!(
+            parse(&args(&[
+                "new",
+                "--folder",
+                r"\\?\C:\Users\Test User\Project"
+            ])),
+            Ok(CliCommand::New {
+                folder: Some(r"\\?\C:\Users\Test User\Project".into())
+            })
+        );
+        assert_eq!(
+            parse(&args(&["open", "--folder", r"\\server\share\project"])),
+            Ok(CliCommand::Open {
+                folder: Some(r"\\server\share\project".into()),
+                note: None
+            })
+        );
     }
 
     /// ADR 0015: `today` takes no option either.

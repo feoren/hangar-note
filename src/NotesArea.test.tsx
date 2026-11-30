@@ -5080,6 +5080,104 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     );
   });
 
+  describe("a shared note asked for by Hangar (open --shared)", () => {
+    const KEY = "0123456789abcdef0123456789abcdef";
+    const request: HubRequest = { kind: "openShared", folderKey: KEY, id: SHARED_ID };
+    const note = {
+      id: SHARED_ID,
+      title: "Plan",
+      text: "Hallo",
+      version: V1,
+      createdAt: 1,
+      updatedAt: 2,
+    };
+
+    /** The backend made the request's folder "This project" (`set_project`) before it asked. */
+    function asked() {
+      withProjects();
+      api.getStatus.mockResolvedValue({ ...writable, project: SHOP, projectKey: KEY });
+      shared.sharedList.mockResolvedValue([
+        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2 },
+      ]);
+      shared.sharedRead.mockResolvedValue(note);
+    }
+
+    it("opens the note on its page when the project's shared notes are open", async () => {
+      asked();
+      shared.sharedStatus.mockResolvedValue(OPEN);
+      api.takeHubRequests.mockResolvedValue([request]);
+      await render("hangar");
+      expect(shared.sharedStatus).toHaveBeenCalledWith(KEY, t("sharedNotes.otherVersion"), "Notiz");
+      expect(shared.sharedRead).toHaveBeenCalledWith(KEY, SHARED_ID);
+      expect(container.querySelector(".shared-page .note-title")?.textContent).toBe("Plan");
+    });
+
+    it("opens it the same way when a second start hands the request to the running app", async () => {
+      asked();
+      shared.sharedStatus.mockResolvedValue(OPEN);
+      await render("hangar");
+      await click(rowButton("Kunden"));
+      expect(container.querySelector(".shared-page")).toBeNull();
+      api.takeHubRequests.mockResolvedValue([request]);
+      await act(async () => {
+        api.handlers.get("hub-requests")?.();
+        await Promise.resolve();
+      });
+      await settle();
+      expect(shared.sharedRead).toHaveBeenCalledWith(KEY, SHARED_ID);
+      expect(container.querySelector(".shared-page .note-title")?.textContent).toBe("Plan");
+    });
+
+    it("shows the project with its code line while the shared notes are locked, then opens the note", async () => {
+      asked();
+      shared.sharedStatus.mockResolvedValue({ state: "locked", reason: "needsCode" });
+      api.takeHubRequests.mockResolvedValue([request]);
+      await render("hangar");
+      expect(container.querySelector(".shared-page")).toBeNull();
+      expect(shared.sharedRead).not.toHaveBeenCalled();
+      expect(group()?.textContent).toContain(t("sharedNotes.lockedLine"));
+      // The person types the code there: the note Hangar asked for opens.
+      await click(button(t("sharedNotes.unlock")));
+      const field = dialog().querySelector<HTMLInputElement>(".shared-code-input");
+      if (!field) throw new Error("field missing");
+      await act(async () => {
+        Reflect.set(HTMLInputElement.prototype, "value", CODE, field);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        await Promise.resolve();
+      });
+      shared.sharedUnlock.mockResolvedValue({ outcome: "unlocked", status: OPEN });
+      shared.sharedStatus.mockResolvedValue(OPEN);
+      await click(button(t("sharedNotes.unlockButton")));
+      expect(shared.sharedRead).toHaveBeenCalledWith(KEY, SHARED_ID);
+      expect(container.querySelector(".shared-page .note-title")?.textContent).toBe("Plan");
+    });
+
+    it("shows the project with its line while the shared notes are off, without a page", async () => {
+      asked();
+      shared.sharedStatus.mockResolvedValue({ state: "off" });
+      api.takeHubRequests.mockResolvedValue([request]);
+      await render("hangar");
+      expect(container.querySelector(".shared-page")).toBeNull();
+      expect(shared.sharedRead).not.toHaveBeenCalled();
+      expect(group()?.textContent).toContain(t("sharedNotes.offLine"));
+      // Turned on later by the person, the old request does not open anything.
+      shared.sharedStatus.mockResolvedValue(OPEN);
+      await changedElsewhere(KEY);
+      expect(shared.sharedRead).not.toHaveBeenCalled();
+      expect(container.querySelector(".shared-page")).toBeNull();
+    });
+
+    it("shows a team's project with its line, and nothing opens", async () => {
+      asked();
+      shared.sharedStatus.mockResolvedValue({ state: "team" });
+      api.takeHubRequests.mockResolvedValue([request]);
+      await render("hangar");
+      expect(group()?.textContent).toContain(t("sharedNotes.teamLine"));
+      expect(shared.sharedRead).not.toHaveBeenCalled();
+      expect(container.querySelector(".shared-page")).toBeNull();
+    });
+  });
+
   it("offers no move while the shared notes are locked", async () => {
     shared.sharedStatus.mockResolvedValue({ state: "locked", reason: "needsCode" });
     await showShop();

@@ -21,6 +21,7 @@ import {
   parseSharedTrash,
   parseUnlock,
   parseVersion,
+  pendingOpenStep,
   sharedErrorKey,
   sharedFolderKey,
   sharedHints,
@@ -615,5 +616,65 @@ describe("new notes and editing", () => {
       await expect(s.started.renameTo("Other")).rejects.toThrow();
       expect(s.renames).toEqual([]);
     });
+  });
+});
+
+describe("a shared note asked for by Hangar (open --shared)", () => {
+  const KEY = "0123456789abcdef0123456789abcdef";
+  const OTHER = "f".repeat(32);
+  const waiting = { folderKey: KEY, id: ID, reached: false };
+  const reached = { ...waiting, reached: true };
+  const open: SharedView = {
+    kind: "open",
+    status: { state: "unlocked", uncommitted: 0, ignored: false, unreadable: 0, resolved: [] },
+  };
+
+  it("waits while the notes area still switches to the project", () => {
+    expect(pendingOpenStep(waiting, null, { kind: "hidden" })).toEqual({
+      kind: "wait",
+      pending: waiting,
+    });
+    expect(pendingOpenStep(waiting, OTHER, open)).toEqual({ kind: "wait", pending: waiting });
+  });
+
+  it("opens the note once the project's shared notes are open", () => {
+    expect(pendingOpenStep(waiting, KEY, open)).toEqual({ kind: "open", id: ID });
+    expect(pendingOpenStep(reached, KEY, open)).toEqual({ kind: "open", id: ID });
+  });
+
+  it("waits while the project loads and while it is locked, for the code", () => {
+    expect(pendingOpenStep(waiting, KEY, { kind: "loading" })).toEqual({
+      kind: "wait",
+      pending: reached,
+    });
+    expect(pendingOpenStep(waiting, KEY, { kind: "locked" })).toEqual({
+      kind: "wait",
+      pending: reached,
+    });
+    // Nothing changed: the same object comes back.
+    const step = pendingOpenStep(reached, KEY, { kind: "locked" });
+    expect(step.kind === "wait" && step.pending).toBe(reached);
+  });
+
+  it("ends without opening for every other line of the group", () => {
+    const others: SharedView[] = [
+      { kind: "hidden" },
+      { kind: "off" },
+      { kind: "team" },
+      { kind: "damaged" },
+      { kind: "newerFormat" },
+      { kind: "unsafeFolder" },
+      { kind: "lockUnavailable" },
+      { kind: "keychainUnusable" },
+      { kind: "failed", key: "error.failed" },
+    ];
+    for (const view of others) {
+      expect(pendingOpenStep(waiting, KEY, view), view.kind).toEqual({ kind: "drop" });
+    }
+  });
+
+  it("ends once the person moved on to another project", () => {
+    expect(pendingOpenStep(reached, OTHER, open)).toEqual({ kind: "drop" });
+    expect(pendingOpenStep(reached, null, { kind: "hidden" })).toEqual({ kind: "drop" });
   });
 });

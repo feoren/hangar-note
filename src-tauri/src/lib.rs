@@ -120,14 +120,8 @@ impl Actions for AppActions {
         shared: bool,
         note: Option<String>,
     ) -> Result<(), ServiceError> {
-        self.deliver(
-            CliCommand::Open {
-                folder,
-                shared,
-                note,
-            },
-            None,
-        );
+        let (project, list) = requests::plan_channel_open(folder, shared, note);
+        windows::deliver(&self.app, &self.app.state::<Requests>(), project, list);
         Ok(())
     }
 
@@ -198,10 +192,10 @@ impl Actions for AppActions {
     }
 }
 
-/// What a command handed over by a second start does: `new` opens a sticky note (ADR 0012),
-/// everything else goes to the notes area.
+/// What a command handed over by a second start does: `new` without a folder opens a sticky note
+/// (ADR 0012), everything else goes to the notes area.
 fn act_on_forwarded(app: &AppHandle, command: CliCommand) {
-    if command == CliCommand::New {
+    if command == (CliCommand::New { folder: None }) {
         if let Err(error) = windows::new_sticky(app) {
             eprintln!("hangar-note: new note not opened: {error}");
         }
@@ -413,7 +407,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             updates::start_background(app.handle());
             updates::remove_leftovers(app.handle());
             windows::restore(app.handle(), &service, requests::hub_at_start(&command))?;
-            if command == CliCommand::New {
+            if command == (CliCommand::New { folder: None }) {
                 if let Err(error) = windows::new_sticky(app.handle()) {
                     eprintln!("hangar-note: new note not opened: {error}");
                 }

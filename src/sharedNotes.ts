@@ -372,6 +372,46 @@ export function sharedLine(view: SharedView): SharedLine | null {
   }
 }
 
+/**
+ * A shared note Hangar asked to open (`open --shared`, request `openShared`), waiting until its
+ * project shows. `reached`: the group has shown that project once, so leaving it ends the wait.
+ */
+export interface PendingOpen {
+  folderKey: string;
+  id: string;
+  reached: boolean;
+}
+
+/** What a waiting request does now: open the note, wait on, or end without opening. */
+export type PendingStep =
+  { kind: "open"; id: string } | { kind: "wait"; pending: PendingOpen } | { kind: "drop" };
+
+/**
+ * The step of a waiting `openShared` once the group shows `folderKey` with `view`. Before the
+ * project shows (the notes area is still switching to it) it waits; open shared notes open the
+ * note; locked ones wait for the code, so the note opens once the person unlocks them there; off,
+ * a team's, damaged and every other line end the wait, and the project simply shows with its line.
+ * Once the person moves to another project the wait ends too.
+ */
+export function pendingOpenStep(
+  pending: PendingOpen,
+  folderKey: string | null,
+  view: SharedView,
+): PendingStep {
+  if (folderKey !== pending.folderKey)
+    return pending.reached ? { kind: "drop" } : { kind: "wait", pending };
+  const reached = pending.reached ? pending : { ...pending, reached: true };
+  switch (view.kind) {
+    case "open":
+      return { kind: "open", id: pending.id };
+    case "loading":
+    case "locked":
+      return { kind: "wait", pending: reached };
+    default:
+      return { kind: "drop" };
+  }
+}
+
 /** Whether shared notes can be listed, opened and written. */
 export function isOpen(view: SharedView): view is { kind: "open"; status: UnlockedStatus } {
   return view.kind === "open";

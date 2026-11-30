@@ -52,8 +52,17 @@ pub enum HubRequest {
         source: Option<String>,
         text: String,
     },
-    /// `--shared` was asked for; shared notes come in a later phase.
+    /// `shared` on the local channel's `/open`, which still answers "unavailable" there (contract
+    /// 1); only the command line opens a shared note ([`HubRequest::OpenShared`]).
     SharedUnavailable,
+    /// `open --shared` (ADR 0021): the shared note `id` of "This project", named by its scope key
+    /// only, never by a path. The notes area shows the project and opens the note once its shared
+    /// notes are open; locked, off or a team's, the project shows with its line.
+    OpenShared {
+        #[serde(rename = "folderKey")]
+        folder_key: String,
+        id: String,
+    },
 }
 
 impl std::fmt::Display for HubRequest {
@@ -68,6 +77,7 @@ impl std::fmt::Display for HubRequest {
             Self::Versions { .. } => "earlier versions",
             Self::Capture { .. } => "capture",
             Self::SharedUnavailable => "shared unavailable",
+            Self::OpenShared { .. } => "open shared note",
         };
         f.write_str(kind)
     }
@@ -80,15 +90,18 @@ pub enum HubAtStart {
     Always,
     /// A plain start: the notes area opens only when no sticky note came back.
     WithoutStickies,
-    /// `new` (ADR 0012): only the new sticky note shows, beside the ones that came back.
+    /// `new` without a folder (ADR 0012): only the new sticky note shows, beside the ones that
+    /// came back.
     Never,
 }
 
 pub fn hub_at_start(command: &CliCommand) -> HubAtStart {
     match command {
         CliCommand::Start => HubAtStart::WithoutStickies,
-        CliCommand::New => HubAtStart::Never,
-        CliCommand::Open { .. }
+        CliCommand::New { folder: None } => HubAtStart::Never,
+        CliCommand::New { folder: Some(_) }
+        | CliCommand::Open { .. }
+        | CliCommand::OpenShared { .. }
         | CliCommand::Quick { .. }
         | CliCommand::Capture { .. }
         | CliCommand::Today => HubAtStart::Always,
@@ -96,27 +109,35 @@ pub fn hub_at_start(command: &CliCommand) -> HubAtStart {
 }
 
 /// What a command does: the new "This project" folder (if it names one) and the requests.
-/// `new` asks nothing of the notes area: the app makes its sticky note itself (`lib.rs`).
+/// `new` without a folder asks nothing of the notes area: the app makes its sticky note itself
+/// (`lib.rs`). `new --folder` is the quick note of that project: the same empty draft in "This
+/// project" with the cursor in it, made a note once something is typed.
 pub fn plan(command: CliCommand, text: Option<String>) -> (Option<PathBuf>, Vec<HubRequest>) {
     match command {
-        CliCommand::Start | CliCommand::New => (None, Vec::new()),
-        CliCommand::Open {
-            folder,
-            shared,
-            note,
-        } => {
-            let mut requests = Vec::new();
-            if shared {
-                requests.push(HubRequest::SharedUnavailable);
-            }
-            requests.push(match note {
+        CliCommand::Start | CliCommand::New { folder: None } => (None, Vec::new()),
+        CliCommand::New {
+            folder: Some(folder),
+        } => (Some(folder), vec![HubRequest::Quick]),
+        CliCommand::Open { folder, note } => {
+            let request = match note {
                 Some(id) => HubRequest::OpenNote {
                     folder: folder.clone(),
                     id,
                 },
                 None => HubRequest::ShowProject,
-            });
-            (folder, requests)
+            };
+            (folder, vec![request])
+        }
+        CliCommand::OpenShared { folder, note } => {
+            // The parser let only an absolute folder through, which always has a key.
+            let request = match crate::notes::folder_key(&crate::notes::NoteFolder::at(&folder)) {
+                Ok(folder_key) => HubRequest::OpenShared {
+                    folder_key,
+                    id: note,
+                },
+                Err(_) => HubRequest::ShowProject,
+            };
+            (Some(folder), vec![request])
         }
         CliCommand::Quick { folder } => (folder, vec![HubRequest::Quick]),
         CliCommand::Today => (None, vec![HubRequest::Today]),
@@ -134,6 +155,21 @@ pub fn plan(command: CliCommand, text: Option<String>) -> (Option<PathBuf>, Vec<
             (folder, requests)
         }
     }
+}
+
+/// The local channel's `/open` (contract 1): `shared` there still answers `"shared":
+/// "unavailable"`, so it keeps doing what that answer says, the private notes with a notice. A
+/// shared note opens by the command line only ([`CliCommand::OpenShared`]).
+pub fn plan_channel_open(
+    folder: Option<PathBuf>,
+    shared: bool,
+    note: Option<String>,
+) -> (Option<PathBuf>, Vec<HubRequest>) {
+    let (project, mut requests) = plan(CliCommand::Open { folder, note }, None);
+    if shared {
+        requests.insert(0, HubRequest::SharedUnavailable);
+    }
+    (project, requests)
 }
 
 /// The shortest pause between two links a window may follow (ADR 0016, security review N1).
@@ -235,20 +271,16 @@ mod tests {
             plan(
                 CliCommand::Open {
                     folder: Some(abs()),
-                    shared: true,
                     note: Some("x".into())
                 },
                 None
             ),
             (
                 Some(abs()),
-                vec![
-                    HubRequest::SharedUnavailable,
-                    HubRequest::OpenNote {
-                        folder: Some(abs()),
-                        id: "x".into()
-                    }
-                ]
+                vec![HubRequest::OpenNote {
+                    folder: Some(abs()),
+                    id: "x".into()
+                }]
             )
         );
         assert_eq!(
@@ -340,8 +372,9 @@ mod tests {
     /// ADR 0012: `new` neither opens the notes area at the start nor sends it a request.
     #[test]
     fn new_leaves_the_notes_area_alone() {
-        assert_eq!(plan(CliCommand::New, None), (None, vec![]));
-        assert_eq!(hub_at_start(&CliCommand::New), HubAtStart::Never);
+        let new = CliCommand::New { folder: None };
+        assert_eq!(plan(new.clone(), None), (None, vec![]));
+        assert_eq!(hub_at_start(&new), HubAtStart::Never);
         assert_eq!(
             hub_at_start(&CliCommand::Start),
             HubAtStart::WithoutStickies
@@ -349,8 +382,14 @@ mod tests {
         for command in [
             CliCommand::Open {
                 folder: None,
-                shared: false,
                 note: None,
+            },
+            CliCommand::New {
+                folder: Some(abs()),
+            },
+            CliCommand::OpenShared {
+                folder: abs(),
+                note: SHARED_ID.into(),
             },
             CliCommand::Quick { folder: None },
             CliCommand::Capture {
@@ -360,6 +399,75 @@ mod tests {
         ] {
             assert_eq!(hub_at_start(&command), HubAtStart::Always, "{command:?}");
         }
+    }
+
+    const SHARED_ID: &str = "5e6f7a8b-0000-4000-8000-000000000001";
+
+    /// Hangar's ADR 0037: `new --folder` makes that folder "This project" and starts its quick
+    /// note, an empty draft with the cursor in it.
+    #[test]
+    fn new_with_a_folder_starts_a_note_in_that_project() {
+        assert_eq!(
+            plan(
+                CliCommand::New {
+                    folder: Some(abs())
+                },
+                None
+            ),
+            (Some(abs()), vec![HubRequest::Quick])
+        );
+    }
+
+    /// ADR 0021: `open --shared` makes the folder "This project" and names the note by the
+    /// folder's scope key only; the window never sees the path in that request.
+    #[test]
+    fn open_shared_names_the_scope_key_and_the_note() {
+        let key = crate::notes::folder_key(&crate::notes::NoteFolder::at(abs())).unwrap();
+        let (project, requests) = plan(
+            CliCommand::OpenShared {
+                folder: abs(),
+                note: SHARED_ID.into(),
+            },
+            None,
+        );
+        assert_eq!(project, Some(abs()));
+        assert_eq!(
+            requests,
+            vec![HubRequest::OpenShared {
+                folder_key: key.clone(),
+                id: SHARED_ID.into()
+            }]
+        );
+        let json = serde_json::to_value(&requests[0]).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({ "kind": "openShared", "folderKey": key, "id": SHARED_ID })
+        );
+        assert!(!json.to_string().contains(&*abs().to_string_lossy()));
+        assert_eq!(requests[0].to_string(), "open shared note");
+    }
+
+    /// The channel's `/open` answers `"shared": "unavailable"` (contract 1) and keeps showing the
+    /// private notes with the notice.
+    #[test]
+    fn the_channels_shared_open_still_shows_the_private_notes() {
+        assert_eq!(
+            plan_channel_open(Some(abs()), true, Some("x".into())),
+            (
+                Some(abs()),
+                vec![
+                    HubRequest::SharedUnavailable,
+                    HubRequest::OpenNote {
+                        folder: Some(abs()),
+                        id: "x".into()
+                    }
+                ]
+            )
+        );
+        assert_eq!(
+            plan_channel_open(None, false, None),
+            (None, vec![HubRequest::ShowProject])
+        );
     }
 
     #[test]

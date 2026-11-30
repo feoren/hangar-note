@@ -34,6 +34,7 @@ import {
   isCopyLabel,
   isOpen,
   newSharedTitle,
+  pendingOpenStep,
   sharedErrorKey,
   sharedHints,
   viewOfError,
@@ -41,6 +42,7 @@ import {
   type SharedAction,
   type SharedEditing,
   type SharedNote,
+  type PendingOpen,
   type SharedNoteRow,
   type SharedSession,
   type SharedStatus,
@@ -212,6 +214,23 @@ export function useSharedNotes(options: SharedNotesOptions) {
     setOpened({ id, note: null });
     optionsRef.current.showPage();
   };
+
+  // A shared note Hangar asked for (`open --shared`): opened once its project shows with its
+  // shared notes open, else the project shows with its line (sharedNotes.ts `pendingOpenStep`).
+  // The waiting request lives in a ref: only the effect below reads and ends it; `requested`
+  // counts the requests, so a new one is looked at even while the project and its view stay.
+  const pending = useRef<PendingOpen | null>(null);
+  const [requested, setRequested] = useState(0);
+  const openNoteRef = useRef(openNote);
+  useEffect(() => {
+    openNoteRef.current = openNote;
+  });
+  useEffect(() => {
+    if (pending.current === null) return;
+    const step = pendingOpenStep(pending.current, folderKey, view);
+    pending.current = step.kind === "wait" ? step.pending : null;
+    if (step.kind === "open") openNoteRef.current(step.id);
+  }, [requested, folderKey, view]);
 
   /** The note the page opens: the one just created, else read from the backend. */
   const read = async (id: string): Promise<SharedNote> => {
@@ -418,6 +437,11 @@ export function useSharedNotes(options: SharedNotesOptions) {
     dialog: dialogNode,
     newNote: () => void newNote(),
     openNote,
+    /** Opens the shared note `id` of the project `key` once the notes area shows it (a request). */
+    openOnRequest: (key: string, id: string) => {
+      pending.current = { folderKey: key, id, reached: false };
+      setRequested((count) => count + 1);
+    },
     openedId: opened?.id ?? null,
     /** Counts the changes another program made to the project's shared notes. */
     changed,

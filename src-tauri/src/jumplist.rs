@@ -263,7 +263,10 @@ mod tests {
                 arguments.split_whitespace().map(Into::into).collect();
             parse(&args)
         };
-        assert_eq!(parsed(tasks(&labels)[0].arguments), Ok(CliCommand::New));
+        assert_eq!(
+            parsed(tasks(&labels)[0].arguments),
+            Ok(CliCommand::New { folder: None })
+        );
         assert_eq!(parsed(tasks(&labels)[1].arguments), Ok(CliCommand::Today));
         assert_eq!(parsed(tasks(&labels)[2].arguments), Ok(CliCommand::Start));
     }

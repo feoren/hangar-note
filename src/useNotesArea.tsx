@@ -156,7 +156,7 @@ import { lookToHold, opensOnlyByChoice } from "./paperSheet";
 import { PopupMenu, type MenuItem } from "./PopupMenu";
 import { rememberSession, resetSession, session } from "./hubSession";
 import { forgetColorSection } from "./sidebarColors";
-import { sharedFolderKey } from "./sharedNotes";
+import { parseProjectKey, sharedFolderKey } from "./sharedNotes";
 import { useSharedNotes } from "./useSharedNotes";
 import {
   BUILT_IN_TEMPLATES,
@@ -474,6 +474,8 @@ export function useNotesArea(app: AppSettings) {
   >(() => Promise.resolve());
   /** Shows a note's earlier versions (a sticky note's request); filled below. */
   const openVersionsRef = useRef<(ref: NoteRef) => void>(() => undefined);
+  /** Opens a shared note once its project shows (`open --shared`); filled below. */
+  const openSharedRef = useRef<(folderKey: string, id: string) => void>(() => undefined);
   /** The translation the editor's link tooltips use, current after a change of language. */
   const tRef = useRef(t);
   /** A line to show once the note opened from the open tasks is in the editor. */
@@ -1554,6 +1556,20 @@ export function useNotesArea(app: AppSettings) {
           }
           case "sharedUnavailable":
             inform({ message: t("notes.sharedUnavailable") });
+            break;
+          case "openShared":
+            // A shared note Hangar named (ADR 0021): its project shows, and its page opens once
+            // the project's shared notes are open; locked, off or a team's, the project shows
+            // with the group's line instead.
+            if (opensOnlyByChoice(lookRef.current)) await closeForList(false);
+            if (fresh.project !== null) followHangar(fresh.project);
+            setQuery("");
+            setPane("list");
+            setView("browse");
+            // The backend made the request's folder "This project": its key is the status's.
+            if (parseProjectKey(fresh.projectKey) === request.folderKey) {
+              openSharedRef.current(request.folderKey, request.id);
+            }
             break;
         }
       }
@@ -3363,6 +3379,9 @@ export function useNotesArea(app: AppSettings) {
       return true;
     },
     flushRef: sharedFlush,
+  });
+  useEffect(() => {
+    openSharedRef.current = shared.openOnRequest;
   });
 
   // ---- Earlier versions (ADR 0019) -------------------------------------------------------------

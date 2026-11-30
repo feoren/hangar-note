@@ -17,6 +17,11 @@ pub const INSTALL_FILE: &str = "install.json";
 pub const INSTALL_VERSION: u32 = 1;
 /// The contract version of the local channel and the command line this build speaks.
 pub const CONTRACT: u32 = 1;
+/// The command line forms this build takes beyond the first ones of contract 1, so Hangar never
+/// starts one an older Hangar Note would refuse (a detached start shows it no exit code; Hangar's
+/// ADR 0037). `new-folder`: `new --folder <p>`; `open-shared`: `open --shared --folder <p> --note
+/// <id>`. Additive: `version` stays 1, and a reader ignores names it does not know.
+pub const COMMANDS: [&str; 2] = ["new-folder", "open-shared"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,6 +33,8 @@ pub struct Install {
     /// Which notes this build serves (`"hangar"` or `"development"`), for detection only:
     /// Hangar decides on routing by the proven hello, never by this file.
     pub notes_root: RootKind,
+    /// [`COMMANDS`].
+    pub commands: Vec<&'static str>,
 }
 
 impl Install {
@@ -40,6 +47,7 @@ impl Install {
             exe,
             app_version: app_version.to_owned(),
             notes_root,
+            commands: COMMANDS.to_vec(),
         }
     }
 }
@@ -68,7 +76,8 @@ mod tests {
     use super::*;
     use crate::test_support::TempDir;
 
-    /// `notesRoot` (contract 1, added after 0.2.0) only tells Hangar which notes the app serves.
+    /// `notesRoot` (contract 1, added after 0.2.0) only tells Hangar which notes the app serves;
+    /// `commands` (added with Hangar's ADR 0037) the command line forms it may start.
     #[test]
     fn install_json_has_the_documented_shape() {
         let dir = TempDir::new("install");
@@ -93,8 +102,31 @@ mod tests {
                     "exe": exe,
                     "appVersion": "0.3.0",
                     "notesRoot": name,
+                    "commands": ["new-folder", "open-shared"],
                 })
             );
+        }
+    }
+
+    /// Every name in `commands` is a form this build's command line takes.
+    #[test]
+    fn every_named_command_is_understood() {
+        let folder = if cfg!(windows) { r"C:\p" } else { "/p" };
+        for name in COMMANDS {
+            let argv: &[&str] = match name {
+                "new-folder" => &["new", "--folder", folder],
+                "open-shared" => &[
+                    "open",
+                    "--shared",
+                    "--folder",
+                    folder,
+                    "--note",
+                    "5e6f7a8b-0000-4000-8000-000000000001",
+                ],
+                other => panic!("no command line form for {other}"),
+            };
+            let args: Vec<std::ffi::OsString> = argv.iter().map(Into::into).collect();
+            assert!(crate::cli::parse(&args).is_ok(), "{name}");
         }
     }
 

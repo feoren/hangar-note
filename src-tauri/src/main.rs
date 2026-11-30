@@ -46,9 +46,6 @@ fn main() -> ExitCode {
             CaptureStep::StartApp => capture_text = Some(text),
         }
     }
-    if matches!(command, CliCommand::Open { shared: true, .. }) {
-        eprintln!("hangar-note: shared notes are not available yet; opening the private notes");
-    }
     match hangar_note_lib::run(command, capture_text) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
