@@ -57,7 +57,7 @@ const MAX_NOTES_SWEPT: usize = 20_000;
 /// The characters of a version's preview line.
 pub const PREVIEW_CHARS: usize = 120;
 /// As every own data file: a change takes milliseconds, so running out means a hang.
-const LOCK_WAIT: Duration = Duration::from_secs(2);
+pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(2);
 const LOCK_RETRY: Duration = Duration::from_millis(5);
 /// How long a version before a large deletion waits for the tree's lock after its save; every
 /// change of the tree holds it for one note folder only, a few milliseconds.

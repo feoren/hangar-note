@@ -3039,16 +3039,15 @@ mod tests {
         let file = service.store().note_path(&folder, &id).unwrap();
         let scope_lock = file.with_file_name(".lock");
         let held = service.history().hold_lock();
-        // Typing: written and answered in far less than 100 ms.
+        // A save that waited for the held history would take its whole `LOCK_WAIT`; half of it
+        // tells the two apart and leaves a loaded machine (parallel test runs) room to breathe.
+        let never_waited = crate::history::LOCK_WAIT / 2;
+        // Typing: written and answered without waiting for the history.
         let started = std::time::Instant::now();
         service
             .write(Editor::Hub, &folder, &id, &format!("{long}!"), None)
             .unwrap();
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(100),
-            "{:?}",
-            started.elapsed()
-        );
+        assert!(started.elapsed() < never_waited, "{:?}", started.elapsed());
         // A large deletion waits a moment for its version, but only after the note is written and
         // with the scope lock free.
         let worker = Arc::clone(&service);
@@ -3061,7 +3060,7 @@ mod tests {
                 .unwrap();
         });
         while std::fs::read_to_string(&file).unwrap() != "short" {
-            assert!(started.elapsed() < std::time::Duration::from_millis(100));
+            assert!(started.elapsed() < never_waited, "{:?}", started.elapsed());
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         let hangar = crate::fsio::take_lock(
@@ -3072,7 +3071,7 @@ mod tests {
         assert!(hangar.is_ok(), "the scope lock is still held");
         drop(hangar);
         saving.join().unwrap();
-        assert!(started.elapsed() < std::time::Duration::from_millis(100));
+        assert!(started.elapsed() < never_waited, "{:?}", started.elapsed());
         drop(held);
         // Skipped while the history was busy, never kept late under a lock of the notes.
         assert_eq!(version_count(&service, &folder, &id), 0);

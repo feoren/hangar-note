@@ -19,7 +19,14 @@ use std::time::{Duration, Instant};
 use super::proctree::Tree;
 
 /// The longest a git call may run (Hangar's `git::TIMEOUT`).
+#[cfg(not(test))]
 pub const TIMEOUT: Duration = Duration::from_secs(10);
+/// Unit tests start hundreds of git processes side by side, often several test runs at once; on
+/// a loaded machine a single quick call then waits far beyond Hangar's 10 s for the CPU and the
+/// virus scanner, and fails a test that is not about time at all. The tests of the timeout itself
+/// pass their own deadline to [`execute`].
+#[cfg(test)]
+pub const TIMEOUT: Duration = Duration::from_secs(60);
 /// Status lists and config listings are read up to this size.
 pub const MAX_LIST_BYTES: usize = 4 * 1024 * 1024;
 /// stderr is read and dropped; only this much is kept, for nothing but draining the pipe.
