@@ -6,7 +6,7 @@ superseded_by:
 tags: [notes, history, storage, privacy, locking, capabilities, ui, i18n]
 sources: []
 created: 2026-11-29
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # ADR 0019: Earlier versions of a note
@@ -142,6 +142,9 @@ A version older than 60 days goes even when it is a note's only one.
 - **Team notes:** the notes this service writes are Hangar's private notes, general and per project
   ([[0002-hangar-notes-takeover]]). Shared, encrypted team notes are not written by Hangar Note yet;
   when they come, they must get no plaintext versions unless sealed like the notes themselves.
+  Done by [[0023-earlier-versions-of-shared-notes]] (2026-11-30): their versions are the sealed
+  files themselves, in this tree under `shared-<vault id>`, with the same rules, limits, switch and
+  "Delete all".
 - **Switching off** (settings) keeps no new versions and leaves the kept ones; "Delete all earlier
   versions" in the same section removes every version of every note after one question
   (`delete_versions`), also while switched off.

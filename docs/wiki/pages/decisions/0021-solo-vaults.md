@@ -266,8 +266,11 @@ Any shared note, solo or team, can sit on the desktop as a sticky note ([[0001-f
   once; until then the byte check catches all but a race of a few milliseconds.
 - Hangar keeps routing shared notes to itself until it decides otherwise (its
   `hangar_note.rs:343-347`); both apps work on the same files.
-- Earlier versions ([[0019-earlier-versions]]) do not cover shared notes in this step: their plain
-  text would sit unencrypted in the data folder. A later decision may keep them sealed.
+- Earlier versions ([[0019-earlier-versions]]) did not cover shared notes in this step: their
+  plain text would sit unencrypted in the data folder. Resolved by
+  [[0023-earlier-versions-of-shared-notes]] (2026-11-30): a version of a shared note, solo or team,
+  is the sealed `.note` file a save replaced, kept as it was in the private notes' history tree
+  under `shared-<vault id>`, and opened only in memory.
 - On macOS reading Hangar's keychain item may ask the person once (unverified, see
   [[hangar-solo-vault-format]]).
 - Shared sticky notes (amendment 2026-11-30) were checked in the browser harness only (check
