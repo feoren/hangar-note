@@ -35,6 +35,7 @@ import {
   onLookChanged,
   openHub,
   renameNote,
+  sendStickyToHangar,
   setNoteColor,
   setNoteOnTop,
   setNoteSeeThrough,
@@ -64,15 +65,18 @@ import { createCursorStore } from "./cursorStats";
 import { createNoteEditor, type Format, type NoteEditor } from "./editor";
 import { errorMessage } from "./errors";
 import { UNTITLED_TITLES, useT, type Language, type MessageKey } from "./i18n";
-import { BulletIcon, CheckIcon, CloseIcon, MoreIcon, PlusIcon, TaskIcon } from "./icons";
+import { BulletIcon, CheckIcon, CloseIcon, MoreIcon, PlusIcon, SendIcon, TaskIcon } from "./icons";
 import { createLeaveAnyway } from "./leaveAnyway";
 import type { Look } from "./looks";
+import { HangarSendDialog } from "./HangarSendDialog";
+import { isWaiting } from "./hangarSend";
 import { focusFirstItem, moveMenuFocus } from "./menuKeys";
 import { nextAutoTitle } from "./notes";
 import { checklistProgress, type ChecklistProgress } from "./noteText";
 import { createSaver, type SaveState } from "./saver";
 import { fadeVariables, isFaded } from "./stickyFade";
 import { currentPlatform, matchNoteShortcut, shortcutLabel, type NoteAction } from "./shortcuts";
+import { useHangarInstalled, useHangarWaiting } from "./useHangar";
 
 interface Props {
   /** The window's label (`note-<scope>-<id>`); requests to this window carry it. */
@@ -128,6 +132,15 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
   /** The window is the active one; a see-through note stays solid while it is (ADR 0018). */
   const [windowFocused, setWindowFocused] = useState(() => document.hasFocus());
   const [menuOpen, setMenuOpen] = useState(false);
+  /** "Send to Hangar": its dialog is open. */
+  const [hangarOpen, setHangarOpen] = useState(false);
+  const hangar = useHangarInstalled();
+  const hangarNotes = useHangarWaiting();
+  // Opening the menu asks again, so the item follows an installation of Hangar.
+  const refreshHangar = hangar.refresh;
+  useEffect(() => {
+    if (menuOpen) refreshHangar();
+  }, [menuOpen, refreshHangar]);
   /** Closing was refused because the text is not saved: offer to copy it. */
   const [stuck, setStuck] = useState(false);
   const [copyResult, setCopyResult] = useState<"copied" | "failed" | null>(null);
@@ -440,6 +453,8 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
   // keymap binds Mod-i to "select parent syntax".
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // The dialog has the keys while it is open; its Escape closes only it.
+      if (hangarOpen) return;
       const action = matchNoteShortcut(event, PLATFORM);
       if (action === null) return;
       if (action === "leave") {
@@ -462,7 +477,7 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
     return () => {
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [menuOpen, createNew]);
+  }, [menuOpen, createNew, hangarOpen]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -727,6 +742,28 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
             <span className="menu-check" />
             {t("versions.open")}
           </button>
+          {hangar.installed && (
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-item"
+              data-menu-key="hangar"
+              onClick={() => {
+                setMenuOpen(false);
+                // Saved first: Hangar gets the note as it is saved. A failed save keeps the
+                // dialog away; the note's own line says why.
+                void saver
+                  .flush()
+                  .then((saved) => {
+                    if (saved) setHangarOpen(true);
+                  })
+                  .catch(() => null);
+              }}
+            >
+              <span className="menu-check" />
+              {t("hangar.send")}
+            </button>
+          )}
           {writable && (
             <>
               <div className="menu-separator" role="separator" />
@@ -750,6 +787,30 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
         {loadFailed && <p className="note-message">{t("note.loadFailed")}</p>}
         {!note && !loadFailed && <p className="note-message muted">{t("note.loading")}</p>}
       </div>
+
+      {note !== null && isWaiting(hangarNotes.waiting, note.folderKey, note.id) && (
+        <p key="hangarWaiting" className="note-message note-waiting" role="status">
+          <SendIcon size={14} />
+          {t("hangar.waiting")}
+        </p>
+      )}
+
+      {hangarOpen && (
+        <HangarSendDialog
+          key="hangar"
+          t={t}
+          send={sendStickyToHangar}
+          onSent={() => {
+            const open = noteRef.current;
+            if (open) hangarNotes.add({ folderKey: open.folderKey, id: open.id });
+            setHangarOpen(false);
+          }}
+          onClose={() => {
+            setHangarOpen(false);
+          }}
+          returnFocus={() => menuButton.current}
+        />
+      )}
 
       {!writable && (
         <p key="readOnly" className="note-message note-error" role="status">

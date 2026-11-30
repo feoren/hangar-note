@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-send-note-to-hangar"
+description = "Enables the send_note_to_hangar command without any pre-configured scope."
+commands.allow = ["send_note_to_hangar"]
+
+[[permission]]
+identifier = "deny-send-note-to-hangar"
+description = "Denies the send_note_to_hangar command without any pre-configured scope."
+commands.deny = ["send_note_to_hangar"]

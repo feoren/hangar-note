@@ -85,6 +85,11 @@ const COMMANDS: &[&str] = &[
     "versions_summary",
     "set_keep_versions",
     "show_versions",
+    "hangar_installed",
+    "hangar_sessions",
+    "send_note_to_hangar",
+    "send_sticky_to_hangar",
+    "hangar_waiting",
 ];
 
 fn main() {

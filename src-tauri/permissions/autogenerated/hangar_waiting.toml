@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-hangar-waiting"
+description = "Enables the hangar_waiting command without any pre-configured scope."
+commands.allow = ["hangar_waiting"]
+
+[[permission]]
+identifier = "deny-hangar-waiting"
+description = "Denies the hangar_waiting command without any pre-configured scope."
+commands.deny = ["hangar_waiting"]

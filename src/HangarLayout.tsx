@@ -23,6 +23,7 @@ import {
   PreviewToggle,
   Progress,
   RenameField,
+  HangarWaitingMark,
   UnsavedMark,
 } from "./NoteParts";
 import { noteKey } from "./notes";
@@ -136,6 +137,7 @@ export function HangarLayout({
                 <span className="color-dot" style={edgeDot(noteTone(note.color, m.theme).edge)} />
               </button>
             )}
+            <HangarWaitingMark m={m} />
             <UnsavedMark m={m} />
             <PreviewToggle m={m} />
             {note.id !== null && !note.onDesktop && (

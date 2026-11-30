@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-hangar-sessions"
+description = "Enables the hangar_sessions command without any pre-configured scope."
+commands.allow = ["hangar_sessions"]
+
+[[permission]]
+identifier = "deny-hangar-sessions"
+description = "Denies the hangar_sessions command without any pre-configured scope."
+commands.deny = ["hangar_sessions"]

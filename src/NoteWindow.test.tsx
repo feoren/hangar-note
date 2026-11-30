@@ -47,6 +47,10 @@ const api = vi.hoisted(() => {
     copyText: vi.fn(),
     setNoteSeeThrough: vi.fn(),
     showVersions: vi.fn(() => Promise.resolve(null)),
+    hangarInstalled: vi.fn(),
+    hangarSessions: vi.fn(),
+    sendStickyToHangar: vi.fn(),
+    hangarWaiting: vi.fn(),
     onCloseRequested: listener("close"),
     onDeleteRequested: listener("delete"),
     onFlushRequested: listener("flush"),
@@ -85,6 +89,15 @@ vi.mock("./api", async (importOriginal) => ({
   setNoteOnTop: vi.fn(),
   setNoteSeeThrough: api.setNoteSeeThrough,
   showVersions: api.showVersions,
+  hangarInstalled: api.hangarInstalled,
+  hangarSessions: api.hangarSessions,
+  sendStickyToHangar: api.sendStickyToHangar,
+  hangarWaiting: api.hangarWaiting,
+  onHangarSessionsChanged: vi.fn(() => Promise.resolve(() => undefined)),
+  onHangarWaitingChanged: vi.fn((handler: () => void) => {
+    api.handlers.set("hangar-waiting-changed", handler);
+    return Promise.resolve(() => undefined);
+  }),
   windowReady: vi.fn(() => Promise.resolve(null)),
 }));
 
@@ -225,6 +238,10 @@ beforeEach(() => {
   api.closeNote.mockResolvedValue(null);
   api.copyText.mockResolvedValue(true);
   api.setNoteSeeThrough.mockImplementation((on: boolean) => Promise.resolve(on));
+  api.hangarInstalled.mockResolvedValue(false);
+  api.hangarSessions.mockResolvedValue({ status: "ok", sessions: [] });
+  api.sendStickyToHangar.mockResolvedValue({ result: "waiting" });
+  api.hangarWaiting.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -884,5 +901,91 @@ describe("sticky note: earlier versions (ADR 0019)", () => {
     await settle();
     expect(api.showVersions).toHaveBeenCalledTimes(1);
     expect(container.querySelector(".note-menu")).toBeNull();
+  });
+});
+
+describe("sticky note: send to Hangar", () => {
+  const session = {
+    id: 7,
+    title: "Fix the login",
+    program: "claude",
+    folderName: "atlas-web",
+    state: "idle",
+    active: true,
+  };
+
+  function menuItems(): HTMLButtonElement[] {
+    return Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+  }
+
+  async function openMenu() {
+    await act(async () => {
+      get("[aria-haspopup=menu]", HTMLButtonElement).click();
+      await Promise.resolve();
+    });
+    await settle();
+  }
+
+  async function press(element: HTMLElement) {
+    await act(async () => {
+      element.click();
+      await Promise.resolve();
+    });
+    await settle();
+  }
+
+  function waitingLine(): string | null {
+    return container.querySelector(".note-waiting")?.textContent ?? null;
+  }
+
+  it("offers the item only while Hangar is installed", async () => {
+    await render();
+    await openMenu();
+    expect(menuItems().some((each) => each.textContent === t("hangar.send"))).toBe(false);
+  });
+
+  it("saves first, sends to the session clicked and then says it waits in Hangar", async () => {
+    api.hangarInstalled.mockResolvedValue(true);
+    api.hangarSessions.mockResolvedValue({ status: "ok", sessions: [session] });
+    await render();
+    await type("Einkaufen\nBrot");
+    await openMenu();
+    const item = menuItems().find((each) => each.textContent === t("hangar.send"));
+    if (!item) throw new Error("send item missing");
+    await press(item);
+    expect(api.writeSticky).toHaveBeenCalledWith("Einkaufen\nBrot", "v1");
+    const row = container.querySelector<HTMLButtonElement>(".to-hangar-session");
+    if (!row) throw new Error("session missing");
+    expect(row.textContent).toContain(t("hangar.state.idle"));
+    await press(row);
+    expect(api.sendStickyToHangar).toHaveBeenCalledWith(7);
+    expect(container.querySelector(".to-hangar-dialog")).toBeNull();
+    expect(waitingLine()).toBe(t("hangar.waiting"));
+    // Hangar used the card.
+    await act(async () => {
+      api.handlers.get("hangar-waiting-changed")?.();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(waitingLine()).toBeNull();
+  });
+
+  it("keeps Escape for the dialog: it closes the dialog, not the note's focus", async () => {
+    api.hangarInstalled.mockResolvedValue(true);
+    api.hangarSessions.mockResolvedValue({ status: "busy" });
+    await render();
+    await openMenu();
+    const item = menuItems().find((each) => each.textContent === t("hangar.send"));
+    if (!item) throw new Error("send item missing");
+    await press(item);
+    expect(container.querySelector(".to-hangar-line")?.textContent).toContain(t("hangar.busy"));
+    const dialog = container.querySelector<HTMLDialogElement>(".to-hangar-dialog");
+    if (!dialog) throw new Error("dialog missing");
+    await act(async () => {
+      dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await Promise.resolve();
+    });
+    await settle();
+    expect(container.querySelector(".to-hangar-dialog")).toBeNull();
   });
 });

@@ -37,6 +37,7 @@ use hangar_note_core::service::{
 };
 use hangar_note_core::settings::{Look, Settings, SettingsStore, Theme};
 use hangar_note_core::templates::{DeletedTemplateRef, TemplateView};
+use hangar_note_core::to_hangar::{HangarLink, SendView, SessionsView, WaitingNote};
 use hangar_note_core::update::UpdateView;
 
 type Service<'a> = State<'a, Arc<NotesService>>;
@@ -1351,4 +1352,136 @@ pub async fn set_update_checks(
     let saved = settings.set_update_checks(enabled)?;
     let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
     Ok(saved.update_checks)
+}
+
+// ---- Sending a note to Hangar (ADR 0020) --------------------------------------------------------
+
+type Link<'a> = State<'a, Arc<HangarLink>>;
+
+/// The notes area and the sticky notes may send to Hangar; the quick search may not.
+fn hub_or_sticky(window: &WebviewWindow) -> Result<(), AppError> {
+    if window.label() == HUB_LABEL || windows::sticky_of(window.label()).is_some() {
+        Ok(())
+    } else {
+        Err(AppError::NotAllowed)
+    }
+}
+
+/// Whether Hangar is installed (ADR 0013), looked at anew: the menu offers "Send to Hangar" only
+/// then. A yes or no, never a path.
+#[tauri::command]
+pub async fn hangar_installed(window: WebviewWindow, link: Link<'_>) -> Result<bool, AppError> {
+    hub_or_sticky(&window)?;
+    let link = Arc::clone(link.inner());
+    tauri::async_runtime::spawn_blocking(move || link.installed())
+        .await
+        .map_err(|error| AppError::Task(error.to_string()))
+}
+
+/// Hangar's running agent sessions for the dialog (shells never), the active ones first: titles,
+/// programs, the last part of a folder and states, never a path or a token. A Hangar without a
+/// channel or without a valid proof is a status, not an error.
+#[tauri::command]
+pub async fn hangar_sessions(
+    window: WebviewWindow,
+    link: Link<'_>,
+) -> Result<SessionsView, AppError> {
+    hub_or_sticky(&window)?;
+    let link = Arc::clone(link.inner());
+    tauri::async_runtime::spawn_blocking(move || link.sessions())
+        .await
+        .map_err(|error| AppError::Task(error.to_string()))
+}
+
+/// Sends a note's saved text as a waiting card to `session`; the note's title names it there.
+fn send_saved(
+    link: &Arc<HangarLink>,
+    service: &Arc<NotesService>,
+    label: String,
+    folder: NoteFolder,
+    key: hangar_note_core::service::NoteKey,
+    session: u64,
+) -> impl std::future::Future<Output = Result<SendView, AppError>> {
+    let link = Arc::clone(link);
+    let service = Arc::clone(service);
+    async move {
+        let text = service.store().read_note(&folder, &key.id)?;
+        let title = service.store().title(&folder, &key.id)?;
+        tauri::async_runtime::spawn_blocking(move || link.send(&label, key, &text, &title, session))
+            .await
+            .map_err(|error| AppError::Task(error.to_string()))
+    }
+}
+
+/// "Send to Hangar" in the notes area: the note `id` in `folder` as it is saved. A note on the
+/// desktop lets its sticky note save first, so what goes out is what it shows.
+#[tauri::command]
+pub async fn send_note_to_hangar(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    link: Link<'_>,
+    folder: NoteFolder,
+    id: String,
+    session: u64,
+) -> Result<SendView, AppError> {
+    hub_only(&window)?;
+    let key = NotesService::key(&folder, &id)?;
+    if service.meta().get(&key.scope, &key.id).open {
+        let flushed = key.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            windows::flush_sticky(&app, &app.state::<Replies>(), &flushed)
+        })
+        .await
+        .map_err(|error| AppError::Task(error.to_string()))??;
+    }
+    send_saved(
+        link.inner(),
+        service.inner(),
+        window.label().to_owned(),
+        folder,
+        key,
+        session,
+    )
+    .await
+}
+
+/// "Send to Hangar" in a sticky note: its own note, taken from the window's label, never from the
+/// window's word.
+#[tauri::command]
+pub async fn send_sticky_to_hangar(
+    window: WebviewWindow,
+    service: Service<'_>,
+    link: Link<'_>,
+    session: u64,
+) -> Result<SendView, AppError> {
+    let key = windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
+    let folder = windows::folder_of(&service, &key)?;
+    send_saved(
+        link.inner(),
+        service.inner(),
+        window.label().to_owned(),
+        folder,
+        key,
+        session,
+    )
+    .await
+}
+
+/// The notes with a card waiting in Hangar: every one for the notes area, a sticky note's own at
+/// most for a sticky note.
+#[tauri::command]
+pub async fn hangar_waiting(
+    window: WebviewWindow,
+    link: Link<'_>,
+) -> Result<Vec<WaitingNote>, AppError> {
+    let waiting = link.waiting();
+    if window.label() == HUB_LABEL {
+        return Ok(waiting);
+    }
+    let key = windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
+    Ok(waiting
+        .into_iter()
+        .filter(|note| note.folder_key == key.scope && note.id == key.id)
+        .collect())
 }

@@ -481,6 +481,144 @@ export function parseFamilyApps(value: unknown): FamilyAppView[] {
   }));
 }
 
+/** What an agent session in Hangar is doing now (`hangar_sessions`). */
+export const HANGAR_SESSION_STATES = ["working", "waiting", "idle", "starting"] as const;
+export type HangarSessionState = (typeof HANGAR_SESSION_STATES)[number];
+
+/**
+ * One running agent session in Hangar, as the backend found it: never a plain shell. `title` and
+ * `program` come from Hangar and are shown as plain text only; `folderName` is the last part of
+ * the session's folder, `null` without one.
+ */
+export interface HangarSession {
+  id: number;
+  title: string;
+  program: string;
+  folderName: string | null;
+  state: HangarSessionState;
+  /** The session Hangar shows now; the backend lists those first. */
+  active: boolean;
+}
+
+/** Why `hangar_sessions` has no list. */
+export const HANGAR_UNAVAILABLE = [
+  "not-installed",
+  "unreachable",
+  "busy",
+  "not-delivered",
+  "refused",
+] as const;
+export type HangarUnavailable = (typeof HANGAR_UNAVAILABLE)[number];
+
+export type HangarSessions =
+  { status: "ok"; sessions: HangarSession[] } | { status: HangarUnavailable };
+
+/** How sending a note to Hangar can fail, apart from a note that is too long. */
+export const HANGAR_SEND_FAILURES = [
+  "empty",
+  "not-installed",
+  "unreachable",
+  "busy",
+  "not-delivered",
+  "gone",
+  "queue-full",
+  "refused",
+] as const;
+export type HangarSendFailure = (typeof HANGAR_SEND_FAILURES)[number];
+
+/**
+ * What sending a note to Hangar answered: `waiting`, the note waits in the session as a card;
+ * `too-long`, Hangar counts `chars` characters and takes at most `max`; else why it did not go.
+ */
+export type HangarSendResult =
+  | { result: "waiting" }
+  | { result: "too-long"; chars: number; max: number }
+  | { result: HangarSendFailure };
+
+/** A note that waits in Hangar (`hangar_waiting`). */
+export interface HangarWaiting {
+  folderKey: string;
+  id: string;
+}
+
+/** A session without one of its fields in a usable form, `null`. */
+function parseHangarSession(value: unknown): HangarSession | null {
+  if (!isRecord(value)) return null;
+  const { id, title, program, folderName, state, active } = value;
+  if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 0) return null;
+  if (typeof title !== "string" || typeof program !== "string") return null;
+  if (folderName !== null && folderName !== undefined && typeof folderName !== "string") {
+    return null;
+  }
+  const known = HANGAR_SESSION_STATES.find((each) => each === state);
+  if (known === undefined) return null;
+  return {
+    id,
+    title,
+    program,
+    folderName: typeof folderName === "string" && folderName.trim() !== "" ? folderName : null,
+    state: known,
+    active: active === true,
+  };
+}
+
+/**
+ * The answer of `hangar_sessions`, checked field by field: an unknown status or a list that is
+ * not one reads as `refused` (nothing is offered that may not be there), a session with a field
+ * missing or malformed is left out, and the backend's order stays.
+ */
+export function parseHangarSessions(value: unknown): HangarSessions {
+  if (!isRecord(value)) return { status: "refused" };
+  if (value.status === "ok") {
+    if (!Array.isArray(value.sessions)) return { status: "refused" };
+    const sessions: HangarSession[] = [];
+    for (const each of value.sessions) {
+      const session = parseHangarSession(each);
+      if (session !== null && !sessions.some((other) => other.id === session.id)) {
+        sessions.push(session);
+      }
+    }
+    return { status: "ok", sessions };
+  }
+  const status = HANGAR_UNAVAILABLE.find((known) => known === value.status);
+  return { status: status ?? "refused" };
+}
+
+/** A positive count as the backend sends it, `null` for anything else. */
+function positiveCount(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+/**
+ * The answer of a send, checked: an unknown result, or `too-long` without both counts, reads as
+ * `refused`, so the note never counts as waiting by mistake.
+ */
+export function parseHangarSendResult(value: unknown): HangarSendResult {
+  if (!isRecord(value)) return { result: "refused" };
+  if (value.result === "waiting") return { result: "waiting" };
+  if (value.result === "too-long") {
+    const chars = positiveCount(value.chars);
+    const max = positiveCount(value.max);
+    return chars === null || max === null
+      ? { result: "refused" }
+      : { result: "too-long", chars, max };
+  }
+  const failure = HANGAR_SEND_FAILURES.find((known) => known === value.result);
+  return { result: failure ?? "refused" };
+}
+
+/** The waiting notes; an entry without a folder key and an id as non-empty strings is left out. */
+export function parseHangarWaiting(value: unknown): HangarWaiting[] {
+  const items = Array.isArray(value) ? value.filter(isRecord) : [];
+  const waiting: HangarWaiting[] = [];
+  for (const { folderKey, id } of items) {
+    if (typeof folderKey !== "string" || folderKey === "") continue;
+    if (typeof id !== "string" || id === "") continue;
+    waiting.push({ folderKey, id });
+  }
+  return waiting;
+}
+
 /**
  * The view from what the backend sent, checked field by field: an unknown phase counts as
  * `absent` (a newer backend shows nothing rather than something wrong), an unknown reason and
@@ -540,6 +678,10 @@ export const CHANGED_OUTSIDE_EVENT = "note-changed-outside";
 export const DRIVE_SYNC_CHANGED_EVENT = "drive-sync-changed";
 /** To every window: the state of the app's own updates changed (`UpdateView`). */
 export const UPDATE_CHANGED_EVENT = "update-changed";
+/** The agent sessions running in Hangar changed; an open dialog asks for them again. */
+export const HANGAR_SESSIONS_CHANGED_EVENT = "hangar-sessions-changed";
+/** The notes waiting in Hangar changed; every window asks `hangar_waiting` again. */
+export const HANGAR_WAITING_CHANGED_EVENT = "hangar-waiting-changed";
 
 /** Fixed error codes of the backend (windows.rs, notes.rs). */
 export const NOT_SAVED_ERROR = "not-saved";
@@ -854,6 +996,19 @@ export const setKeepVersions = (enabled: boolean) =>
   invoke<boolean>("set_keep_versions", { enabled });
 /** A sticky note asks the notes area to show its earlier versions. */
 export const showVersions = () => invoke<null>("show_versions");
+/** Whether Hangar is installed (ADR 0013); "Send to Hangar" is offered only then. */
+export const hangarInstalled = () =>
+  invoke<unknown>("hangar_installed").then((value) => value === true);
+/** The agent sessions running in Hangar, active ones first, or why there is no list. */
+export const hangarSessions = () => invoke<unknown>("hangar_sessions").then(parseHangarSessions);
+/** Sends a note's saved text to a session in Hangar, where it waits as a card. */
+export const sendNoteToHangar = (folder: NoteFolder, id: string, session: number) =>
+  invoke<unknown>("send_note_to_hangar", { folder, id, session }).then(parseHangarSendResult);
+/** The same from a sticky note; the backend knows the note by the window. */
+export const sendStickyToHangar = (session: number) =>
+  invoke<unknown>("send_sticky_to_hangar", { session }).then(parseHangarSendResult);
+/** The notes waiting in Hangar (a sticky note learns of its own only). */
+export const hangarWaiting = () => invoke<unknown>("hangar_waiting").then(parseHangarWaiting);
 export const windowReady = () => invoke<null>("window_ready");
 /** An editor's answer to a delete or flush request: whether everything typed is on disk. */
 export const noteFlushed = (saved: boolean) => invoke<null>("note_flushed", { saved });
@@ -866,6 +1021,10 @@ function onSignal(event: string, handler: () => void): Promise<UnlistenFn> {
 
 export const onNotesChanged = (handler: () => void) => onSignal(NOTES_CHANGED_EVENT, handler);
 export const onHubRequests = (handler: () => void) => onSignal(HUB_REQUESTS_EVENT, handler);
+export const onHangarSessionsChanged = (handler: () => void) =>
+  onSignal(HANGAR_SESSIONS_CHANGED_EVENT, handler);
+export const onHangarWaitingChanged = (handler: () => void) =>
+  onSignal(HANGAR_WAITING_CHANGED_EVENT, handler);
 
 export function onSettingsChanged(handler: (settings: Settings) => void): Promise<UnlistenFn> {
   return listen<Settings>(SETTINGS_CHANGED_EVENT, (event) => {

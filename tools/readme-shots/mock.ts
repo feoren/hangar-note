@@ -62,6 +62,8 @@ const LOOK = stored("readmeShots.look") === "paper" ? "paper" : "hangar";
 const LANGUAGE = LANGUAGES.find((code) => code === stored("readmeShots.language")) ?? "en";
 /** The scenes that show Hangar Drive at work; in the others there is no Hangar Drive. */
 const DRIVE = SCENE === "drive" || SCENE === "settings";
+/** The check scenes of "Send to Hangar"; in the others no note waits there. */
+const TO_HANGAR = SCENE === "to-hangar" || SCENE === "to-hangar-sticky";
 /** The sticky note's frame (sticky.html) loads the app with `?window=<label>`. */
 const LABEL = new URLSearchParams(location.search).get("window") ?? "hub";
 
@@ -931,6 +933,49 @@ const handlers: Record<string, (args: Args) => unknown> = {
   ],
   open_family_app: () => null,
   open_family_page: () => null,
+  // "Send to Hangar": four made-up agent sessions, the active one first, as the backend sorts
+  // them. In its scenes "API ideas" and the sticky note wait in Hangar already; a send is taken
+  // and changes nothing.
+  hangar_installed: () => true,
+  hangar_sessions: () => ({
+    status: "ok",
+    sessions: [
+      {
+        id: 3,
+        title: "Refactor the parser",
+        program: "claude",
+        folderName: "atlas-web",
+        state: "working",
+        active: true,
+      },
+      {
+        id: 5,
+        title: "Write the release notes",
+        program: "codex",
+        folderName: "orbit-docs",
+        state: "waiting",
+        active: false,
+      },
+      { id: 8, title: "", program: "gemini", folderName: null, state: "idle", active: false },
+      {
+        id: 9,
+        title: "A rather long session title that does not fit in one line",
+        program: "claude",
+        folderName: "atlas-api",
+        state: "starting",
+        active: false,
+      },
+    ],
+  }),
+  hangar_waiting: () =>
+    TO_HANGAR
+      ? [
+          { folderKey: GENERAL_KEY, id: "b2c3d4e5f6a1" },
+          { folderKey: GENERAL_KEY, id: "e5f6a1b2c3d4" },
+        ]
+      : [],
+  send_note_to_hangar: () => ({ result: "waiting" }),
+  send_sticky_to_hangar: () => ({ result: "waiting" }),
   // The app's own updates (ADR 0014): this build updates itself and is the latest; a check
   // finds nothing new and an installation never starts.
   update_status: () => ({

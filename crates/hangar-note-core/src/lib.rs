@@ -35,6 +35,7 @@ pub mod settings;
 pub mod sync_root;
 pub mod tasks;
 pub mod templates;
+pub mod to_hangar;
 pub mod ui;
 pub mod update;
 pub mod watch;

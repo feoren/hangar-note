@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-send-sticky-to-hangar"
+description = "Enables the send_sticky_to_hangar command without any pre-configured scope."
+commands.allow = ["send_sticky_to_hangar"]
+
+[[permission]]
+identifier = "deny-send-sticky-to-hangar"
+description = "Denies the send_sticky_to_hangar command without any pre-configured scope."
+commands.deny = ["send_sticky_to_hangar"]

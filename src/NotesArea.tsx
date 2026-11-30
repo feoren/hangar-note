@@ -314,6 +314,7 @@ export function NotesArea({ app }: { app: AppSettings }) {
           }}
         />
       )}
+      {m.hangarDialog}
       {m.popup}
       {m.dragGhost}
     </div>

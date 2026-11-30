@@ -344,6 +344,59 @@ const SCENES = [
     ],
   },
   {
+    // Check only: "Send to Hangar" from the release checklist's "…" menu, the dialog with the
+    // running agent sessions (the active one first, one waiting for the person, one without a
+    // title, one with a title too long for its row); behind it "API ideas" waits in Hangar with
+    // its small mark in the list. Language neutral (the mock's titles and the menu item's key).
+    name: "to-hangar",
+    file: "hangar-note-to-hangar",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: `(${count(".note-row", 7)} && ${shows(".note-row-hangar")})` },
+      ...openNote("Release checklist"),
+      {
+        run: click('.hangar-head button[aria-haspopup="menu"]:has(svg)'),
+        ready: shows('.popup-menu [data-menu-key="hangar"]'),
+      },
+      {
+        run: click('.popup-menu [data-menu-key="hangar"]'),
+        ready: count(".to-hangar-session", 4),
+      },
+    ],
+  },
+  {
+    // Check only: the same dialog in a sticky note of its smallest size (200 x 160, bounds.rs),
+    // where it must fit and scroll. The note itself waits in Hangar: its status line says so.
+    name: "to-hangar-sticky",
+    file: "hangar-note-to-hangar-sticky",
+    check: true,
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    look: "hangar",
+    boot: STICKY_BOOT,
+    steps: [
+      {
+        run: `(() => {
+          const frame = document.querySelector(".window");
+          frame.style.width = "200px";
+          frame.style.height = "160px";
+          return true;
+        })()`,
+        ready: `(${DOC}.documentElement.clientWidth === 200)`,
+      },
+      {
+        run: click('.note-head button[aria-haspopup="menu"]'),
+        ready: shows('.note-menu [data-menu-key="hangar"]'),
+      },
+      {
+        run: click('.note-menu [data-menu-key="hangar"]'),
+        ready: count(".to-hangar-session", 4),
+      },
+    ],
+  },
+  {
     // Check only (ADR 0018): a sticky note set to "See-through when not in use", the pointer
     // elsewhere and its window without the focus, over lines of text standing in for the window
     // behind it; it must read as faded, its own text still legible.

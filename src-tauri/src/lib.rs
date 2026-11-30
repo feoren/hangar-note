@@ -3,6 +3,7 @@
 
 pub mod clip_note;
 pub mod commands;
+pub mod hangar;
 pub mod jumplist;
 pub mod shortcut;
 pub mod tray;
@@ -379,6 +380,8 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             let drive = Arc::new(start_drive_sync(app.handle(), &root, service.store()));
             app.manage(drive.clone());
             watch_outside_changes(app.handle().clone(), service.clone(), drive);
+            // Sending a note to Hangar (ADR 0020): Hangar's events are read only while needed.
+            app.manage(hangar::start(app.handle()));
 
             let actions = Arc::new(AppActions {
                 app: app.handle().clone(),
@@ -521,6 +524,11 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::versions_summary,
             commands::set_keep_versions,
             commands::show_versions,
+            commands::hangar_installed,
+            commands::hangar_sessions,
+            commands::send_note_to_hangar,
+            commands::send_sticky_to_hangar,
+            commands::hangar_waiting,
         ])
         .build(tauri::generate_context!())?;
 
@@ -535,13 +543,16 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
     Ok(())
 }
 
-/// What the end of the app does: the places written, Hangar Drive's client stopped, the channel's
-/// endpoint file removed. On `RunEvent::Exit`, and right before an update's installer starts,
+/// What the end of the app does: the places written, Hangar Drive's client and the poll of Hangar's
+/// events stopped, the channel's endpoint file removed. On `RunEvent::Exit`, and right before an update's installer starts,
 /// which ends the process without that event (`updates.rs`).
 pub(crate) fn before_exit<R: Runtime>(handle: &AppHandle<R>) {
     handle.state::<BoundsSaver>().flush(None);
     if let Some(drive) = handle.try_state::<Arc<drive::DriveSync>>() {
         drive.stop();
+    }
+    if let Some(link) = handle.try_state::<Arc<hangar_note_core::to_hangar::HangarLink>>() {
+        link.stop();
     }
     if let Some(state) = handle.try_state::<ChannelState>() {
         remove_endpoint(&state);

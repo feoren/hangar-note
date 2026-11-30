@@ -1,0 +1,832 @@
+//! Hangar Note's client against a server in this test that plays Hangar's side of contract 1,
+//! phase 2, over real loopback sockets: hello and request on one connection, every answer proven
+//! with Hangar's label, the codes and shapes of "As Hangar built it". Test folders lie under
+//! `tests/.tmp/`; no real Hangar and no real `endpoint.json` are touched.
+
+use std::collections::VecDeque;
+use std::io::Write as _;
+use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+use zeroize::Zeroizing;
+
+use super::client::{SessionState, MAX_WAIT_MS};
+use super::link::{Config, HangarLink, LinkSink, SendView, SessionsView, WaitingNote};
+use crate::channel::http::{self, WipingReader};
+use crate::channel::{self, proof, EndpointFile};
+use crate::family::FamilyApp;
+use crate::fsio::lock;
+use crate::service::NoteKey;
+use crate::test_support::TempDir;
+
+const INSTANCE: &str = "0123456789abcdef";
+const NEXT_INSTANCE: &str = "fedcba9876543210";
+const MARKER_TEXT: &str = "marker-note-text-8d2";
+
+/// How the fake server proves itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// Hangar's label: the real thing.
+    Honest,
+    /// A program on a stale port that does not know the token: its proofs fail.
+    Squatter,
+    /// Proves the hello, but not the answer to the request.
+    UnprovenAnswer,
+}
+
+/// What the server saw of one request after a hello.
+#[derive(Debug, Clone)]
+struct Seen {
+    path: String,
+    authorized: bool,
+    body: String,
+}
+
+type Handler = dyn Fn(&str, &Value) -> (u16, String) + Send + Sync;
+
+struct Inner {
+    token: String,
+    mode: Mode,
+    handler: Box<Handler>,
+    hellos: AtomicUsize,
+    /// A hello that carried a token or a body: must never happen.
+    leaked: AtomicBool,
+    /// Hangar quit: every connection closes unanswered.
+    gone: AtomicBool,
+    seen: Mutex<Vec<Seen>>,
+}
+
+struct FakeHangar {
+    port: u16,
+    inner: Arc<Inner>,
+}
+
+impl FakeHangar {
+    fn start(mode: Mode, handler: Box<Handler>) -> Self {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let inner = Arc::new(Inner {
+            token: (*channel::new_token().unwrap()).clone(),
+            mode,
+            handler,
+            hellos: AtomicUsize::new(0),
+            leaked: AtomicBool::new(false),
+            gone: AtomicBool::new(false),
+            seen: Mutex::default(),
+        });
+        let accepting = inner.clone();
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let inner = accepting.clone();
+                thread::spawn(move || serve(&stream, &inner));
+            }
+        });
+        Self { port, inner }
+    }
+
+    fn seen(&self) -> Vec<Seen> {
+        lock(&self.inner.seen).clone()
+    }
+
+    fn count(&self, path: &str) -> usize {
+        self.seen().iter().filter(|seen| seen.path == path).count()
+    }
+
+    fn endpoint(&self, port: u16) -> EndpointFile {
+        EndpointFile {
+            version: 1,
+            port,
+            pid: 4242,
+            token: Zeroizing::new(self.inner.token.clone()),
+            team_token: channel::new_token().unwrap(),
+        }
+    }
+}
+
+fn reply(status: u16, body: &str, proof: &str, keep_alive: bool) -> Vec<u8> {
+    let connection = if keep_alive { "keep-alive" } else { "close" };
+    format!(
+        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+         {}: {proof}\r\nConnection: {connection}\r\n\r\n{body}",
+        body.len(),
+        proof::PROOF_HEADER
+    )
+    .into_bytes()
+}
+
+fn serve(stream: &TcpStream, inner: &Inner) {
+    if inner.gone.load(Ordering::SeqCst) {
+        return;
+    }
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(40)));
+    let mut reader = WipingReader::new(stream);
+    let key = match inner.mode {
+        Mode::Squatter => proof::key(&inner.token),
+        Mode::Honest | Mode::UnprovenAnswer => {
+            proof::key_with_label(proof::APP_KEY_LABEL, &inner.token)
+        }
+    };
+    let mut writer = stream;
+    for turn in 0..2 {
+        let Ok(head) = http::read_head(&mut reader) else {
+            return;
+        };
+        let nonce = head.nonce.clone().unwrap_or_default();
+        if head.path == channel::HELLO_PATH {
+            inner.hellos.fetch_add(1, Ordering::SeqCst);
+            if head.token.is_some() || head.content_length != 0 {
+                inner.leaked.store(true, Ordering::SeqCst);
+            }
+            let body = r#"{"version":1}"#;
+            let proof = proof::proof(&key, &nonce, &head.path, 200, body.as_bytes());
+            let keep = turn == 0 && !head.close;
+            let _ = writer.write_all(&reply(200, body, &proof, keep));
+            if !keep {
+                return;
+            }
+            continue;
+        }
+        let authorized = head
+            .token
+            .as_deref()
+            .is_some_and(|token| token.as_str() == inner.token);
+        let Ok(bytes) = http::read_body(&mut reader, head.content_length, 64 * 1024) else {
+            return;
+        };
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        lock(&inner.seen).push(Seen {
+            path: head.path.clone(),
+            authorized,
+            body: text.clone(),
+        });
+        let (status, body) = if authorized {
+            let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            (inner.handler)(&head.path, &value)
+        } else {
+            (401, r#"{"version":1,"error":"unauthorized"}"#.to_owned())
+        };
+        let proof = match inner.mode {
+            Mode::UnprovenAnswer => "0".repeat(64),
+            _ => proof::proof(&key, &nonce, &head.path, status, body.as_bytes()),
+        };
+        let _ = writer.write_all(&reply(status, &body, &proof, false));
+        let _ = stream.shutdown(Shutdown::Write);
+        return;
+    }
+}
+
+fn error(code: &str) -> String {
+    format!(r#"{{"version":1,"error":"{code}"}}"#)
+}
+
+fn folder() -> &'static str {
+    if cfg!(windows) {
+        r"C:\work\Hangar Note"
+    } else {
+        "/work/Hangar Note"
+    }
+}
+
+/// Hangar's answer of `sessions` for `instance`: two agents (the second active), one shell.
+fn sessions_answer(instance: &str) -> String {
+    serde_json::json!({
+        "version": 1,
+        "instance": instance,
+        "sessions": [
+            { "id": 1, "title": "Codex", "folder": folder(), "program": "codex",
+              "kind": "agent", "state": "idle", "active": false },
+            { "id": 2, "title": "PowerShell", "folder": folder(), "program": "pwsh",
+              "kind": "shell", "state": "idle", "active": false },
+            { "id": 3, "title": "Claude", "folder": folder(), "program": "claude",
+              "kind": "agent", "state": "working", "active": true },
+            { "id": 5, "title": "Ended", "folder": "relative", "program": "claude",
+              "kind": "agent", "state": "waiting", "active": false },
+        ],
+    })
+    .to_string()
+}
+
+/// A Hangar's data folder with `install.json` naming a program file and `endpoint.json` for
+/// `port`.
+fn hangar_folder(name: &str, server: &FakeHangar, port: u16) -> TempDir {
+    let dir = TempDir::new(name);
+    installed(dir.path());
+    channel::write_endpoint(dir.path(), &server.endpoint(port)).unwrap();
+    dir
+}
+
+fn installed(dir: &Path) {
+    let exe = dir
+        .join("bin")
+        .join(FamilyApp::Hangar.program_name(cfg!(windows)));
+    std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    std::fs::write(&exe, b"marker-program-9a1").unwrap();
+    std::fs::write(
+        dir.join("install.json"),
+        serde_json::json!({ "version": 1, "exe": exe, "appVersion": "0.1.0-1" }).to_string(),
+    )
+    .unwrap();
+}
+
+#[derive(Default)]
+struct Recorder {
+    sessions_changed: AtomicUsize,
+    waiting_changed: AtomicUsize,
+    shown: AtomicBool,
+}
+
+impl LinkSink for Recorder {
+    fn sessions_changed(&self) {
+        self.sessions_changed.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn waiting_changed(&self) {
+        self.waiting_changed.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn area_shown(&self) -> bool {
+        self.shown.load(Ordering::SeqCst)
+    }
+}
+
+fn quick() -> Config {
+    Config {
+        failure_pause: Duration::from_millis(300),
+        wait_ms: 1500,
+        interest: Duration::from_secs(60),
+        idle_check: Duration::from_millis(50),
+    }
+}
+
+fn note(id: &str) -> NoteKey {
+    NoteKey {
+        scope: "general".into(),
+        id: id.into(),
+    }
+}
+
+/// Waits until `done` holds, at most `limit`.
+fn eventually(limit: Duration, done: impl Fn() -> bool) -> bool {
+    let until = Instant::now() + limit;
+    while Instant::now() < until {
+        if done() {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    done()
+}
+
+/// The answers of a fake Hangar: `sessions` from a shared instance, `send` by session, `events`
+/// from a script (an empty answer after a short wait when the script is empty).
+#[derive(Default)]
+struct Script {
+    instance: Mutex<String>,
+    events: Mutex<VecDeque<String>>,
+    next_card: AtomicUsize,
+}
+
+fn scripted(script: Arc<Script>) -> Box<Handler> {
+    *lock(&script.instance) = INSTANCE.to_owned();
+    Box::new(move |path, body| match path {
+        "/sessions" => (200, sessions_answer(&lock(&script.instance))),
+        "/send" => {
+            if body.get("instance").and_then(Value::as_str) != Some(&*lock(&script.instance)) {
+                return (404, error("unknown-session"));
+            }
+            match body.get("session").and_then(Value::as_u64) {
+                Some(1 | 3) => {
+                    let id = script.next_card.fetch_add(1, Ordering::SeqCst) + 40;
+                    (
+                        200,
+                        format!(r#"{{"version":1,"ok":true,"id":{id},"waiting":true}}"#),
+                    )
+                }
+                Some(2) => (400, error("invalid")),
+                Some(5) => (409, error("ended")),
+                _ => (404, error("unknown-session")),
+            }
+        }
+        "/events" => {
+            let wait = body.get("waitMs").and_then(Value::as_u64).unwrap_or(0);
+            let until = Instant::now() + Duration::from_millis(wait.min(500));
+            loop {
+                if let Some(answer) = lock(&script.events).pop_front() {
+                    return (200, answer);
+                }
+                if Instant::now() >= until {
+                    let cursor = format!("{}-0", lock(&script.instance));
+                    return (
+                        200,
+                        format!(r#"{{"version":1,"cursor":"{cursor}","events":[]}}"#),
+                    );
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        _ => (404, error("unknown-route")),
+    })
+}
+
+#[test]
+fn sessions_and_a_send_travel_proven_with_the_token_only_after_the_hello() {
+    let script = Arc::new(Script::default());
+    let server = FakeHangar::start(Mode::Honest, scripted(script.clone()));
+    let dir = hangar_folder("to-hangar-send", &server, server.port);
+    let sink = Arc::new(Recorder::default());
+    let link = HangarLink::start_with(Some(dir.path().to_path_buf()), sink.clone(), quick());
+    assert!(link.installed());
+
+    let SessionsView::Ok { sessions } = link.sessions() else {
+        panic!("no sessions");
+    };
+    // Shells never offered, the active one first; the folder only by its last part.
+    assert_eq!(sessions.iter().map(|s| s.id).collect::<Vec<_>>(), [3, 1, 5]);
+    assert_eq!(sessions[0].state, SessionState::Working);
+    assert_eq!(sessions[0].folder_name.as_deref(), Some("Hangar Note"));
+    assert_eq!(sessions[2].folder_name, None);
+    let shown = serde_json::to_string(&sessions).unwrap();
+    assert!(!shown.contains(folder()), "{shown}");
+
+    let text = format!("{MARKER_TEXT}\nsecond line");
+    assert_eq!(
+        link.send("hub", note("a"), &text, "Plan for Monday", 3),
+        SendView::Waiting
+    );
+    assert_eq!(
+        link.waiting(),
+        [WaitingNote {
+            folder_key: "general".into(),
+            id: "a".into()
+        }]
+    );
+    let sent = server
+        .seen()
+        .into_iter()
+        .find(|seen| seen.path == "/send")
+        .unwrap();
+    assert!(sent.authorized);
+    let body: Value = serde_json::from_str(&sent.body).unwrap();
+    assert_eq!(
+        body,
+        serde_json::json!({
+            "version": 1, "instance": INSTANCE, "session": 3,
+            "text": text, "source": "Plan for Monday"
+        })
+    );
+    // Every request had its hello first, none of them leaked the token.
+    assert!(!server.inner.leaked.load(Ordering::SeqCst));
+    assert!(server.inner.hellos.load(Ordering::SeqCst) >= server.seen().len());
+    assert!(server.seen().iter().all(|seen| seen.authorized));
+    link.stop();
+}
+
+/// An untitled note sends no `source`; the text goes as stored, never cut.
+#[test]
+fn an_untitled_note_sends_no_source() {
+    let script = Arc::new(Script::default());
+    let server = FakeHangar::start(Mode::Honest, scripted(script));
+    let dir = hangar_folder("to-hangar-untitled", &server, server.port);
+    let link = HangarLink::start_with(
+        Some(dir.path().to_path_buf()),
+        Arc::new(Recorder::default()),
+        quick(),
+    );
+    assert_eq!(
+        link.send("hub", note("a"), "  text\r\n", "", 1),
+        SendView::Waiting
+    );
+    let sent = server
+        .seen()
+        .into_iter()
+        .find(|seen| seen.path == "/send")
+        .unwrap();
+    let body: Value = serde_json::from_str(&sent.body).unwrap();
+    assert_eq!(body.get("source"), None);
+    assert_eq!(body["text"], "  text\r\n");
+    link.stop();
+}
+
+/// A program on Hangar's port that cannot prove itself sees hellos only: neither the token nor
+/// the text.
+#[test]
+fn a_squatter_never_sees_the_token_or_the_text() {
+    let server = FakeHangar::start(
+        Mode::Squatter,
+        Box::new(|_, _| (200, sessions_answer(INSTANCE))),
+    );
+    let dir = hangar_folder("to-hangar-squatter", &server, server.port);
+    let link = HangarLink::start_with(
+        Some(dir.path().to_path_buf()),
+        Arc::new(Recorder::default()),
+        quick(),
+    );
+    assert_eq!(link.sessions(), SessionsView::Unreachable);
+    assert_eq!(
+        link.send("hub", note("a"), MARKER_TEXT, "Title", 3),
+        SendView::Unreachable
+    );
+    assert!(server.inner.hellos.load(Ordering::SeqCst) >= 1);
+    assert!(server.seen().is_empty(), "{:?}", server.seen());
+    assert!(!server.inner.leaked.load(Ordering::SeqCst));
+    assert!(link.waiting().is_empty());
+    link.stop();
+}
+
+/// A proven hello and an answer without a valid proof: not delivered, nothing waits.
+#[test]
+fn an_unproven_answer_counts_as_not_delivered() {
+    let server = FakeHangar::start(
+        Mode::UnprovenAnswer,
+        Box::new(|_, _| (200, sessions_answer(INSTANCE))),
+    );
+    let dir = hangar_folder("to-hangar-unproven", &server, server.port);
+    let link = HangarLink::start_with(
+        Some(dir.path().to_path_buf()),
+        Arc::new(Recorder::default()),
+        quick(),
+    );
+    assert_eq!(link.sessions(), SessionsView::NotDelivered);
+    assert!(link.waiting().is_empty());
+    link.stop();
+}
+
+/// The codes of `send`: a session of an earlier run or one that ended is gone, `busy` and
+/// `queue-full` keep their meaning, a shell is never sent to, and a text over 8000 characters
+/// never leaves Hangar Note.
+#[test]
+fn refusals_reach_the_window_as_fixed_answers() {
+    let busy = Arc::new(AtomicBool::new(false));
+    let full = Arc::new(AtomicBool::new(false));
+    let (busy_flag, full_flag) = (busy.clone(), full.clone());
+    let script = Arc::new(Script::default());
+    let inner = scripted(script.clone());
+    let server = FakeHangar::start(
+        Mode::Honest,
+        Box::new(move |path, body| {
+            if path == "/send" && busy_flag.load(Ordering::SeqCst) {
+                return (503, error("busy"));
+            }
+            if path == "/send" && full_flag.load(Ordering::SeqCst) {
+                return (429, error("queue-full"));
+            }
+            inner(path, body)
+        }),
+    );
+    let dir = hangar_folder("to-hangar-refusals", &server, server.port);
+    let link = HangarLink::start_with(
+        Some(dir.path().to_path_buf()),
+        Arc::new(Recorder::default()),
+        quick(),
+    );
+    assert!(matches!(link.sessions(), SessionsView::Ok { .. }));
+    // A new run of Hangar since the list was read: the old instance is unknown there.
+    *lock(&script.instance) = NEXT_INSTANCE.to_owned();
+    assert_eq!(link.send("note-0", note("a"), "x", "T", 3), SendView::Gone);
+    *lock(&script.instance) = INSTANCE.to_owned();
+    // Each from its own window, so the one send a second per window does not interfere.
+    assert_eq!(link.send("note-1", note("a"), "x", "T", 5), SendView::Gone);
+    assert_eq!(link.send("note-2", note("a"), "x", "T", 99), SendView::Gone);
+    // The shell: refused here, never sent.
+    let sends = server.count("/send");
+    assert_eq!(
+        link.send("note-3", note("a"), "x", "T", 2),
+        SendView::Refused
+    );
+    assert_eq!(server.count("/send"), sends);
+    busy.store(true, Ordering::SeqCst);
+    assert_eq!(link.send("note-4", note("a"), "x", "T", 3), SendView::Busy);
+    busy.store(false, Ordering::SeqCst);
+    full.store(true, Ordering::SeqCst);
+    assert_eq!(
+        link.send("note-5", note("a"), "x", "T", 3),
+        SendView::QueueFull
+    );
+    full.store(false, Ordering::SeqCst);
+    let sends = server.count("/send");
+    let long = "y".repeat(8001);
+    assert_eq!(
+        link.send("note-6", note("a"), &long, "T", 3),
+        SendView::TooLong {
+            chars: 8001,
+            max: 8000
+        }
+    );
+    assert_eq!(
+        link.send("note-7", note("a"), " \n ", "T", 3),
+        SendView::Empty
+    );
+    assert_eq!(server.count("/send"), sends);
+    // The same window again within a second: busy, nothing sent.
+    assert_eq!(
+        link.send("note-8", note("a"), "x", "T", 3),
+        SendView::Waiting
+    );
+    assert_eq!(link.send("note-8", note("a"), "x", "T", 3), SendView::Busy);
+    assert_eq!(server.count("/send"), sends + 1);
+    assert!(link.waiting().len() == 1);
+    link.stop();
+}
+
+/// `send-settled` names the card: the note no longer waits.
+#[test]
+fn a_settled_card_ends_the_wait() {
+    let script = Arc::new(Script::default());
+    let server = FakeHangar::start(Mode::Honest, scripted(script.clone()));
+    let dir = hangar_folder("to-hangar-settle", &server, server.port);
+    let sink = Arc::new(Recorder::default());
+    let link = HangarLink::start_with(Some(dir.path().to_path_buf()), sink.clone(), quick());
+    assert_eq!(link.send("hub", note("a"), "x", "T", 3), SendView::Waiting);
+    assert_eq!(
+        link.send("note-b", note("b"), "x", "T", 1),
+        SendView::Waiting
+    );
+    assert_eq!(link.waiting().len(), 2);
+    // The poll runs while a card waits, though the notes area is not shown.
+    assert!(eventually(Duration::from_secs(5), || server
+        .count("/events")
+        > 0));
+    lock(&script.events).push_back(format!(
+        r#"{{"version":1,"cursor":"{INSTANCE}-1","events":[
+            {{"kind":"send-settled","id":40,"outcome":"pasted"}},{{"kind":"sessions-changed"}}]}}"#
+    ));
+    assert!(eventually(Duration::from_secs(5), || link.waiting().len() == 1));
+    assert_eq!(link.waiting()[0].id, "b");
+    assert!(sink.sessions_changed.load(Ordering::SeqCst) >= 1);
+    // The cursor goes back unchanged.
+    assert!(eventually(Duration::from_secs(5), || server
+        .seen()
+        .iter()
+        .any(|seen| seen.path == "/events"
+            && seen
+                .body
+                .contains(&format!(r#""cursor":"{INSTANCE}-1""#)))));
+    lock(&script.events).push_back(format!(
+        r#"{{"version":1,"cursor":"{INSTANCE}-2","events":[
+            {{"kind":"send-settled","id":41,"outcome":"discarded"}}]}}"#
+    ));
+    assert!(eventually(Duration::from_secs(5), || link
+        .waiting()
+        .is_empty()));
+    assert!(sink.waiting_changed.load(Ordering::SeqCst) >= 4);
+    // Nothing waits and the notes area is not shown: the poll stops.
+    thread::sleep(Duration::from_millis(800));
+    let polls = server.count("/events");
+    thread::sleep(Duration::from_millis(1200));
+    assert!(server.count("/events") <= polls + 1);
+    link.stop();
+}
+
+/// `reset: true`: the cursor goes, the sessions are read again, and a new `instance` drops the
+/// cards of the run before.
+#[test]
+fn a_reset_reads_the_sessions_again() {
+    let script = Arc::new(Script::default());
+    let server = FakeHangar::start(Mode::Honest, scripted(script.clone()));
+    let dir = hangar_folder("to-hangar-reset", &server, server.port);
+    let sink = Arc::new(Recorder::default());
+    let link = HangarLink::start_with(Some(dir.path().to_path_buf()), sink.clone(), quick());
+    // A dialog is open in the notes area, so the poll goes on once no card waits.
+    sink.shown.store(true, Ordering::SeqCst);
+    assert!(matches!(link.sessions(), SessionsView::Ok { .. }));
+    assert_eq!(link.send("hub", note("a"), "x", "T", 3), SendView::Waiting);
+    assert!(eventually(Duration::from_secs(5), || server
+        .count("/events")
+        > 0));
+    let reads = server.count("/sessions");
+    *lock(&script.instance) = NEXT_INSTANCE.to_owned();
+    lock(&script.events).push_back(r#"{"version":1,"reset":true}"#.to_owned());
+    assert!(eventually(Duration::from_secs(5), || link
+        .waiting()
+        .is_empty()));
+    assert!(server.count("/sessions") > reads);
+    assert!(sink.sessions_changed.load(Ordering::SeqCst) >= 1);
+    // The next poll after the reset starts without a cursor.
+    let after = server.count("/events");
+    assert!(eventually(Duration::from_secs(5), || server
+        .count("/events")
+        > after));
+    let last = server
+        .seen()
+        .into_iter()
+        .rev()
+        .find(|seen| seen.path == "/events")
+        .unwrap();
+    let body: Value = serde_json::from_str(&last.body).unwrap();
+    assert!(body["cursor"].is_null() || body["cursor"] == format!("{NEXT_INSTANCE}-0"));
+    assert!(body["waitMs"].as_u64().unwrap() <= MAX_WAIT_MS);
+    link.stop();
+}
+
+/// Without a card waiting, the events are read only while the notes area is shown and a window
+/// asked for the sessions.
+#[test]
+fn events_are_polled_only_while_wanted() {
+    let script = Arc::new(Script::default());
+    let server = FakeHangar::start(Mode::Honest, scripted(script));
+    let dir = hangar_folder("to-hangar-wanted", &server, server.port);
+    let sink = Arc::new(Recorder::default());
+    let link = HangarLink::start_with(Some(dir.path().to_path_buf()), sink.clone(), quick());
+    thread::sleep(Duration::from_millis(400));
+    assert_eq!(server.count("/events"), 0);
+    // A dialog read the sessions, but the notes area is hidden.
+    assert!(matches!(link.sessions(), SessionsView::Ok { .. }));
+    thread::sleep(Duration::from_millis(400));
+    assert_eq!(server.count("/events"), 0);
+    sink.shown.store(true, Ordering::SeqCst);
+    assert!(eventually(Duration::from_secs(5), || server
+        .count("/events")
+        > 0));
+    sink.shown.store(false, Ordering::SeqCst);
+    thread::sleep(Duration::from_millis(1200));
+    let polls = server.count("/events");
+    thread::sleep(Duration::from_millis(1000));
+    assert_eq!(server.count("/events"), polls);
+    link.stop();
+}
+
+/// After a failed poll the next one waits the pause; a `busy` answer keeps the card.
+#[test]
+fn a_failed_poll_waits_before_the_next() {
+    let script = Arc::new(Script::default());
+    let inner = scripted(script);
+    let server = FakeHangar::start(
+        Mode::Honest,
+        Box::new(move |path, body| {
+            if path == "/events" {
+                (503, error("busy"))
+            } else {
+                inner(path, body)
+            }
+        }),
+    );
+    let dir = hangar_folder("to-hangar-pause", &server, server.port);
+    let link = HangarLink::start_with(
+        Some(dir.path().to_path_buf()),
+        Arc::new(Recorder::default()),
+        Config {
+            failure_pause: Duration::from_millis(600),
+            ..quick()
+        },
+    );
+    assert_eq!(link.send("hub", note("a"), "x", "T", 3), SendView::Waiting);
+    assert!(eventually(Duration::from_secs(5), || server
+        .count("/events")
+        > 0));
+    thread::sleep(Duration::from_millis(1500));
+    // At most one poll per pause.
+    assert!(server.count("/events") <= 4, "{}", server.count("/events"));
+    assert_eq!(link.waiting().len(), 1);
+    link.stop();
+}
+
+/// Hangar gone (nothing answers on its port any more): after two failed polls its cards count as
+/// gone.
+#[test]
+fn a_hangar_that_went_away_takes_its_cards_along() {
+    let script = Arc::new(Script::default());
+    let server = FakeHangar::start(Mode::Honest, scripted(script));
+    let dir = hangar_folder("to-hangar-gone", &server, server.port);
+    let sink = Arc::new(Recorder::default());
+    let link = HangarLink::start_with(Some(dir.path().to_path_buf()), sink.clone(), quick());
+    assert_eq!(link.send("hub", note("a"), "x", "T", 3), SendView::Waiting);
+    assert!(eventually(Duration::from_secs(5), || server
+        .count("/events")
+        > 0));
+    server.inner.gone.store(true, Ordering::SeqCst);
+    assert!(eventually(Duration::from_secs(8), || link
+        .waiting()
+        .is_empty()));
+    link.stop();
+}
+
+/// Quitting cuts an open long poll short.
+#[test]
+fn stopping_cuts_the_long_poll_short() {
+    let script = Arc::new(Script::default());
+    let inner = scripted(script);
+    let server = FakeHangar::start(
+        Mode::Honest,
+        Box::new(move |path, body| {
+            if path == "/events" {
+                thread::sleep(Duration::from_secs(20));
+            }
+            inner(path, body)
+        }),
+    );
+    let dir = hangar_folder("to-hangar-stop", &server, server.port);
+    let link = HangarLink::start_with(
+        Some(dir.path().to_path_buf()),
+        Arc::new(Recorder::default()),
+        Config {
+            wait_ms: 20_000,
+            ..quick()
+        },
+    );
+    assert_eq!(link.send("hub", note("a"), "x", "T", 3), SendView::Waiting);
+    assert!(eventually(Duration::from_secs(5), || server
+        .count("/events")
+        > 0));
+    thread::sleep(Duration::from_millis(200));
+    let started = Instant::now();
+    link.stop();
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+/// Not installed, no `endpoint.json`, one with port 0 or one with the same token twice, nobody on
+/// the port: never a request, a quiet answer each.
+#[test]
+fn without_a_usable_endpoint_nothing_is_sent() {
+    let sink: Arc<Recorder> = Arc::new(Recorder::default());
+    let empty = TempDir::new("to-hangar-none");
+    let link = HangarLink::start_with(Some(empty.path().to_path_buf()), sink.clone(), quick());
+    assert!(!link.installed());
+    assert_eq!(link.sessions(), SessionsView::NotInstalled);
+    assert_eq!(
+        link.send("hub", note("a"), "x", "T", 3),
+        SendView::NotInstalled
+    );
+    link.stop();
+
+    installed(empty.path());
+    let link = HangarLink::start_with(Some(empty.path().to_path_buf()), sink.clone(), quick());
+    assert!(link.installed());
+    assert_eq!(link.sessions(), SessionsView::Unreachable);
+
+    let server = FakeHangar::start(Mode::Honest, scripted(Arc::new(Script::default())));
+    channel::write_endpoint(empty.path(), &server.endpoint(0)).unwrap();
+    assert_eq!(link.sessions(), SessionsView::Unreachable);
+    let mut same = server.endpoint(server.port);
+    same.team_token = same.token.clone();
+    channel::write_endpoint(empty.path(), &same).unwrap();
+    assert_eq!(link.sessions(), SessionsView::Unreachable);
+    // A port nobody listens on.
+    let closed = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = closed.local_addr().unwrap().port();
+    drop(closed);
+    channel::write_endpoint(empty.path(), &server.endpoint(port)).unwrap();
+    assert_eq!(link.sessions(), SessionsView::Unreachable);
+    assert!(server.seen().is_empty());
+    assert_eq!(server.inner.hellos.load(Ordering::SeqCst), 0);
+    link.stop();
+    let none = HangarLink::start_with(None, sink, quick());
+    assert!(!none.installed());
+    assert_eq!(none.sessions(), SessionsView::NotInstalled);
+}
+
+/// The test folders only: never Hangar's real data folder.
+#[test]
+fn the_tests_use_their_own_folders() {
+    let dir = TempDir::new("to-hangar-where");
+    let path: PathBuf = dir.path().to_path_buf();
+    assert!(path.starts_with(crate::test_support::tmp_root()));
+}
+
+/// Quitting also cuts short the worker's read of the sessions before its first poll (security
+/// review N1): a Hangar that stays silent after the hello holds `stop` for no 10 s.
+#[test]
+fn stopping_cuts_the_workers_session_read_short() {
+    let script = Arc::new(Script::default());
+    let inner = scripted(script);
+    let reads = Arc::new(AtomicUsize::new(0));
+    let counted = reads.clone();
+    let server = FakeHangar::start(
+        Mode::Honest,
+        Box::new(move |path, body| {
+            // The send's own read answers; every later one stays silent.
+            if path == "/sessions" && counted.fetch_add(1, Ordering::SeqCst) > 0 {
+                thread::sleep(Duration::from_secs(20));
+            }
+            inner(path, body)
+        }),
+    );
+    let dir = hangar_folder("to-hangar-stop-sessions", &server, server.port);
+    let link = HangarLink::start_with(
+        Some(dir.path().to_path_buf()),
+        Arc::new(Recorder::default()),
+        quick(),
+    );
+    assert_eq!(link.send("hub", note("a"), "x", "T", 3), SendView::Waiting);
+    // The worker's read before its first poll hangs now.
+    assert!(eventually(Duration::from_secs(5), || reads
+        .load(Ordering::SeqCst)
+        >= 2));
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(server.count("/events"), 0);
+    let started = Instant::now();
+    link.stop();
+    assert!(
+        started.elapsed() < Duration::from_millis(900),
+        "{:?}",
+        started.elapsed()
+    );
+}

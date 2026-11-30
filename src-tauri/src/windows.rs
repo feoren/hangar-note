@@ -1307,6 +1307,37 @@ pub fn return_sticky<R: Runtime>(
     close_sticky(app, service, saver, key)
 }
 
+/// Whether a send to Hangar from the notes area goes on after the note's sticky note was asked to
+/// save (ADR 0020): only a save that failed stops it. Without a window nothing unsaved exists; a
+/// sticky note that did not answer in time sends what is on disk, at most its last pause old.
+pub fn send_after_flush(asked: &Asked) -> bool {
+    !matches!(asked, Asked::Answered(NoteReply::NotSaved))
+}
+
+/// Lets the sticky note of `key` save what was just typed before the notes area sends the note to
+/// Hangar, so the text on disk is the one shown; [`AppError::NotSaved`] when its save failed.
+/// Blocks up to [`NOTE_REPLY_TIMEOUT`], so not on the main thread.
+pub fn flush_sticky<R: Runtime>(
+    app: &AppHandle<R>,
+    replies: &Replies,
+    key: &NoteKey,
+) -> Result<(), AppError> {
+    let label = sticky_label(key);
+    let asked = replies.ask(
+        &label,
+        |_| {
+            app.get_webview_window(&label).is_some()
+                && app.emit_to(&label, FLUSH_REQUESTED_EVENT, ()).is_ok()
+        },
+        NOTE_REPLY_TIMEOUT,
+    );
+    if send_after_flush(&asked) {
+        Ok(())
+    } else {
+        Err(AppError::NotSaved)
+    }
+}
+
 /// Moves a note into the trash and removes its sticky window. Asked by any window but the note's
 /// own while it is on the desktop, the sticky note saves first and deletes itself; if it cannot
 /// save, nothing is deleted ([`AppError::NotSaved`]). Blocks up to [`NOTE_REPLY_TIMEOUT`].
@@ -1695,6 +1726,15 @@ mod webview_rest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ADR 0020: a send from the notes area stops only on a sticky note's failed save.
+    #[test]
+    fn a_send_goes_on_unless_the_sticky_note_could_not_save() {
+        assert!(send_after_flush(&Asked::NoWindow));
+        assert!(send_after_flush(&Asked::NoAnswer));
+        assert!(send_after_flush(&Asked::Answered(NoteReply::Saved)));
+        assert!(!send_after_flush(&Asked::Answered(NoteReply::NotSaved)));
+    }
     use hangar_note_core::categories::CategoryError;
     use hangar_note_core::docfile::DocIo;
     use hangar_note_core::history::HistoryError;

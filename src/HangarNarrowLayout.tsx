@@ -19,6 +19,7 @@ import {
   NoteRowItem,
   OnDesktopPanel,
   PreviewToggle,
+  HangarWaitingMark,
   UnsavedMark,
   Welcome,
 } from "./NoteParts";
@@ -77,6 +78,7 @@ export function HangarNarrowLayout({ m, narrow }: { m: NotesModel; narrow: boole
               <span className="note-crumb" title={note.folder.path ?? t("notes.general")}>
                 {m.projectLabel(note.folder)}
               </span>
+              <HangarWaitingMark m={m} />
               <UnsavedMark m={m} />
               {note.id !== null && (
                 <button

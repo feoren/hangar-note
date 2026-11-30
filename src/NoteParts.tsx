@@ -28,6 +28,7 @@ import {
   PinIcon,
   PlusIcon,
   SearchIcon,
+  SendIcon,
   TrashIcon,
 } from "./icons";
 import { noteKey } from "./notes";
@@ -329,6 +330,12 @@ export function RowMeta({
       )}
       {progress !== null && <Progress m={m} done={progress.done} total={progress.total} />}
       <CategoryDots m={m} row={row} />
+      {m.rowWaiting(row) && (
+        <span className="note-row-hangar" title={t("hangar.waiting")}>
+          <SendIcon size={14} />
+          <span className="sr-only">{t("hangar.waiting")}</span>
+        </span>
+      )}
       <SyncedMark m={m} row={row} />
       {time !== "" && <span className="note-row-time">{time}</span>}
     </>
@@ -634,6 +641,17 @@ export function HeldPanel({ m }: { m: NotesModel }) {
         {t("notes.copyMarkdown")}
       </button>
     </div>
+  );
+}
+
+/** "Waiting in Hangar" beside the open note's title while Hangar holds it as a card. */
+export function HangarWaitingMark({ m }: { m: NotesModel }) {
+  if (!m.openWaiting) return null;
+  return (
+    <span className="note-hangar-waiting" role="status">
+      <SendIcon size={14} />
+      <span className="note-hangar-waiting-text">{m.t("hangar.waiting")}</span>
+    </span>
   );
 }
 

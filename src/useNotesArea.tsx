@@ -48,6 +48,7 @@ import {
   revealNote,
   revealNotesFolder,
   saveTemplate,
+  sendNoteToHangar,
   searchNotes,
   setHubOnTop,
   setLastProject,
@@ -95,7 +96,17 @@ import { createNoteEditor, type EditCommand, type NoteEditor } from "./editor";
 import { errorActionLabel, errorMessage, type ErrorAction, type ErrorMessage } from "./errors";
 import { captureStamp } from "./format";
 import { UNTITLED_TITLES, useT, type MessageKey } from "./i18n";
-import { CheckIcon, DesktopIcon, GearIcon, HistoryIcon, PinIcon, TemplateIcon } from "./icons";
+import { HangarSendDialog } from "./HangarSendDialog";
+import { isWaiting, sessionLabel } from "./hangarSend";
+import {
+  CheckIcon,
+  DesktopIcon,
+  GearIcon,
+  HistoryIcon,
+  PinIcon,
+  SendIcon,
+  TemplateIcon,
+} from "./icons";
 import { createLeaveAnyway } from "./leaveAnyway";
 import { linkable, linkSuggestions, normalizeTitle, resolveLink } from "./links";
 import {
@@ -155,6 +166,7 @@ import {
   type TemplateChoice,
 } from "./templates";
 import { noticeKey, updateNotice, useUpdate } from "./update";
+import { useHangarInstalled, useHangarWaiting } from "./useHangar";
 import type { TickResult } from "./TasksPage";
 import type { RestoreResult } from "./VersionsPage";
 import { versionStamp, type VersionRow } from "./versions";
@@ -346,6 +358,12 @@ export function useNotesArea(app: AppSettings) {
   const [view, setView] = useState<View>("browse");
   /** The note whose earlier versions the page shows (ADR 0019). */
   const [versionsOf, setVersionsOf] = useState<NoteRef | null>(null);
+  /** The note "Send to Hangar" sends, `null` while its dialog is closed. */
+  const [hangarTarget, setHangarTarget] = useState<(NoteRef & { folderKey: string | null }) | null>(
+    null,
+  );
+  const hangar = useHangarInstalled();
+  const hangarNotes = useHangarWaiting();
   const [pane, setPane] = useState<"list" | "note">("list");
   const [list, setList] = useState<Row[] | null>(null);
   const [query, setQuery] = useState("");
@@ -2581,6 +2599,30 @@ export function useNotesArea(app: AppSettings) {
     },
   ];
 
+  /**
+   * "Send to Hangar": only while Hangar is installed, also read only (it only reads the note).
+   * Saved first, as Hangar gets the note as it is saved; a note that could not be saved stays
+   * here, its notice says why.
+   */
+  const hangarItem = (ref: NoteRef, folderKey: string | null): MenuItem[] =>
+    hangar.installed
+      ? [
+          {
+            type: "action",
+            key: "hangar",
+            label: t("hangar.send"),
+            icon: <SendIcon size={14} />,
+            run: () => {
+              void (isOpen(ref) ? flush() : taskQueue.current.then(() => true))
+                .then((saved) => {
+                  if (saved) setHangarTarget({ ...ref, folderKey });
+                })
+                .catch(fail);
+            },
+          },
+        ]
+      : [];
+
   const templateItem = (ref: NoteRef): MenuItem[] =>
     writable
       ? [
@@ -2723,6 +2765,10 @@ export function useNotesArea(app: AppSettings) {
               ]
             : []),
           ...versionsItem({ folder: note.folder, id: note.id }),
+          ...hangarItem(
+            { folder: note.folder, id: note.id },
+            note.folderKey ?? keyOfFolder(note.folder),
+          ),
           ...templateItem({ folder: note.folder, id: note.id }),
           ...fileItems({ folder: note.folder, id: note.id }),
           ...deleteItem(deleteCurrent),
@@ -2761,6 +2807,7 @@ export function useNotesArea(app: AppSettings) {
           },
         ]
       : []),
+    ...hangarItem({ folder: row.folder, id: row.id }, row.folderKey),
     ...templateItem(row),
     ...fileItems(row),
     ...deleteItem(() => {
@@ -3462,6 +3509,49 @@ export function useNotesArea(app: AppSettings) {
     }
   };
 
+  // A note's menu asks again whether Hangar is installed, so the item follows an installation
+  // without a restart; the answer before stays shown meanwhile.
+  const menuKind = menu?.kind ?? null;
+  const refreshHangar = hangar.refresh;
+  useEffect(() => {
+    if (menuKind === "note" || menuKind === "noteActions" || menuKind === "row") refreshHangar();
+  }, [menuKind, refreshHangar]);
+
+  const hangarDialog: ReactNode =
+    hangarTarget === null ? null : (
+      <HangarSendDialog
+        t={t}
+        send={(session) => sendNoteToHangar(hangarTarget.folder, hangarTarget.id, session)}
+        onSent={(session) => {
+          if (hangarTarget.folderKey !== null) {
+            hangarNotes.add({ folderKey: hangarTarget.folderKey, id: hangarTarget.id });
+          }
+          setHangarTarget(null);
+          inform({ message: t("hangar.sent", { name: sessionLabel(session).name }) });
+        }}
+        onClose={() => {
+          setHangarTarget(null);
+        }}
+        returnFocus={() => {
+          restoreFocus();
+          return null;
+        }}
+      />
+    );
+
+  /** Whether a note waits in Hangar as a card. */
+  const rowWaiting = (row: Row): boolean => isWaiting(hangarNotes.waiting, row.folderKey, row.id);
+  const openWaiting =
+    note?.id != null &&
+    isWaiting(
+      hangarNotes.waiting,
+      note.folderKey ??
+        (note.folder.path === null
+          ? "general"
+          : (folders.find((info) => info.path === note.folder.path)?.folderKey ?? null)),
+      note.id,
+    );
+
   const popup: ReactNode =
     menu !== null ? (
       <PopupMenu
@@ -3526,6 +3616,10 @@ export function useNotesArea(app: AppSettings) {
     readOnlyReason,
     popup,
     noticeSlot,
+    // "Send to Hangar": its dialog, and which notes wait there
+    hangarDialog,
+    rowWaiting,
+    openWaiting,
     // Levels, scopes and colors
     level,
     levelTabs,

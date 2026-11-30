@@ -3017,6 +3017,169 @@ kbd {
   color: var(--text);
   font: 11.5px var(--mono);
 }
+
+/* "Send to Hangar" (HangarSendDialog.tsx): the running agent sessions as rows to click. It must
+   fit a sticky note of its smallest size (200 x 160 px) and scrolls there. In a sticky note it
+   sits inside the note, so the note's own colors are set back to the panel's. */
+.to-hangar-dialog {
+  --note-text: var(--text);
+  width: min(400px, calc(100vw - 16px));
+  max-width: none;
+  max-height: calc(100vh - 16px);
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-raised);
+  color: var(--text);
+  font-size: 13px;
+  box-shadow: 0 16px 48px var(--shadow);
+}
+
+.to-hangar-dialog::backdrop {
+  background: var(--scrim);
+}
+
+.to-hangar-box {
+  padding: 6px 12px 12px 16px;
+}
+
+.to-hangar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  margin-right: -6px;
+}
+
+.to-hangar-head h2 {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.to-hangar-hint,
+.to-hangar-line p,
+p.to-hangar-line {
+  margin: 4px 0 8px;
+  line-height: 1.45;
+}
+
+.to-hangar-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--space-1);
+}
+
+.to-hangar-sessions {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.to-hangar-session {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+}
+
+.to-hangar-session:hover,
+.to-hangar-session:focus-visible {
+  background: var(--hover);
+}
+
+.to-hangar-session:focus-visible {
+  outline-offset: -2px;
+}
+
+/* While a note is on its way, every row waits. */
+.to-hangar-session[aria-disabled="true"] {
+  cursor: default;
+}
+
+.to-hangar-session-name,
+.to-hangar-session-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.to-hangar-session-name {
+  font-weight: 600;
+}
+
+.to-hangar-session-meta {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* "Waiting for you" is the one state that asks for the person. */
+.to-hangar-state.state-waiting {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.to-hangar-problem p {
+  margin: 8px 0 0;
+  line-height: 1.45;
+}
+
+@media (max-width: 300px) {
+  .to-hangar-box {
+    padding: 2px 6px 8px 10px;
+  }
+
+  .to-hangar-head h2 {
+    font-size: 13.5px;
+  }
+
+  .to-hangar-session {
+    padding: 4px 6px;
+  }
+}
+
+/* A window too low for the hint (a small sticky note) keeps its room for the sessions. */
+@media (max-height: 260px) {
+  .to-hangar-hint {
+    display: none;
+  }
+}
+
+/* "Waiting in Hangar": quiet beside the open note's title, as a small mark in a row. */
+.note-hangar-waiting {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.note-row-hangar {
+  display: inline-flex;
+}
+
+/* In a sticky note: a quiet status line, in the note's own muted color. */
+.note-waiting {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--note-muted);
+}
 .notice-slot {
   display: flex;
   align-items: center;

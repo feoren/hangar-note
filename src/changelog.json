@@ -156,6 +156,20 @@
         "ru": "Прежние версии: Hangar Note хранит последние состояния каждой заметки на этом компьютере. Текст, удалённый по ошибке, возвращается в один клик.",
         "tr": "Önceki sürümler: Hangar Note her notun son hâllerini bu bilgisayarda saklar. Yanlışlıkla silinen metin tek tıkla geri gelir.",
         "zh": "早期版本：Hangar Note 在这台电脑上保留每条笔记最近的状态。误删的文字一键即可找回。"
+      },
+      {
+        "de": "An Hangar schicken: Eine Notiz wartet bei einer laufenden Agenten-Session in Hangar, bis du sie dort mit einem Klick einfügst.",
+        "en": "Send to Hangar: a note waits at a running agent session in Hangar until you paste it there with one click.",
+        "el": "Αποστολή στο Hangar: μια σημείωση περιμένει σε μια ενεργή συνεδρία πράκτορα στο Hangar, μέχρι να την επικολλήσεις εκεί με ένα κλικ.",
+        "es": "Enviar a Hangar: una nota espera en una sesión de agente activa de Hangar hasta que la pegues allí con un clic.",
+        "fr": "Envoyer à Hangar : une note attend dans une session d’agent ouverte de Hangar, jusqu’à ce que tu l’y colles d’un clic.",
+        "it": "Invia a Hangar: una nota attende in una sessione agente attiva di Hangar finché non la incolli lì con un clic.",
+        "ja": "Hangar に送る: メモは Hangar の実行中のエージェントセッションで待機し、ワンクリックで貼り付けられます。",
+        "pl": "Wyślij do Hangar: notatka czeka przy działającej sesji agenta w Hangar, aż wkleisz ją tam jednym kliknięciem.",
+        "pt": "Enviar ao Hangar: uma nota espera em uma sessão de agente ativa do Hangar até você colá-la lá com um clique.",
+        "ru": "Отправить в Hangar: заметка ждёт у запущенного сеанса агента в Hangar, пока ты не вставишь её там одним кликом.",
+        "tr": "Hangar'a gönder: not, Hangar'da çalışan bir ajan oturumunda bekler; orada tek tıkla yapıştırırsın.",
+        "zh": "发送到 Hangar：笔记在 Hangar 中正在运行的智能体会话旁等待，你一键即可粘贴。"
       }
     ]
   },

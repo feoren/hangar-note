@@ -315,6 +315,24 @@
           "markdownDescription": "Enables the get_sticky command without any pre-configured scope."
         },
         {
+          "description": "Enables the hangar_installed command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-hangar-installed",
+          "markdownDescription": "Enables the hangar_installed command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the hangar_sessions command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-hangar-sessions",
+          "markdownDescription": "Enables the hangar_sessions command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the hangar_waiting command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-hangar-waiting",
+          "markdownDescription": "Enables the hangar_waiting command without any pre-configured scope."
+        },
+        {
           "description": "Enables the hub_memory command without any pre-configured scope.",
           "type": "string",
           "const": "allow-hub-memory",
@@ -505,6 +523,18 @@
           "type": "string",
           "const": "allow-search-settings",
           "markdownDescription": "Enables the search_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the send_note_to_hangar command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-send-note-to-hangar",
+          "markdownDescription": "Enables the send_note_to_hangar command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the send_sticky_to_hangar command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-send-sticky-to-hangar",
+          "markdownDescription": "Enables the send_sticky_to_hangar command without any pre-configured scope."
         },
         {
           "description": "Enables the set_autostart command without any pre-configured scope.",
@@ -813,6 +843,24 @@
           "markdownDescription": "Denies the get_sticky command without any pre-configured scope."
         },
         {
+          "description": "Denies the hangar_installed command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-hangar-installed",
+          "markdownDescription": "Denies the hangar_installed command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the hangar_sessions command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-hangar-sessions",
+          "markdownDescription": "Denies the hangar_sessions command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the hangar_waiting command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-hangar-waiting",
+          "markdownDescription": "Denies the hangar_waiting command without any pre-configured scope."
+        },
+        {
           "description": "Denies the hub_memory command without any pre-configured scope.",
           "type": "string",
           "const": "deny-hub-memory",
@@ -1003,6 +1051,18 @@
           "type": "string",
           "const": "deny-search-settings",
           "markdownDescription": "Denies the search_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the send_note_to_hangar command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-send-note-to-hangar",
+          "markdownDescription": "Denies the send_note_to_hangar command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the send_sticky_to_hangar command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-send-sticky-to-hangar",
+          "markdownDescription": "Denies the send_sticky_to_hangar command without any pre-configured scope."
         },
         {
           "description": "Denies the set_autostart command without any pre-configured scope.",

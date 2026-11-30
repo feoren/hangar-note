@@ -242,3 +242,31 @@ describe("earlier versions", () => {
     expect(permissionsOf("capabilities/search.json")).not.toContain("allow-show-versions");
   });
 });
+
+/** ADR 0020: sending to Hangar; a sticky note sends only its own note, the search nothing. */
+describe("sending a note to Hangar", () => {
+  const permissionsOf = (name: string): unknown[] => {
+    const permissions = field(readConfig(name), "permissions");
+    if (!Array.isArray(permissions)) throw new Error(`${name} has no permissions`);
+    return permissions;
+  };
+  const shared = ["allow-hangar-installed", "allow-hangar-sessions", "allow-hangar-waiting"];
+
+  it("gives the notes area and the sticky notes the reading commands, the search none", () => {
+    for (const permission of shared) {
+      expect(permissionsOf("capabilities/hub.json")).toContain(permission);
+      expect(permissionsOf("capabilities/note.json")).toContain(permission);
+      expect(permissionsOf("capabilities/search.json")).not.toContain(permission);
+    }
+  });
+
+  it("lets each window send only through its own command", () => {
+    expect(permissionsOf("capabilities/hub.json")).toContain("allow-send-note-to-hangar");
+    expect(permissionsOf("capabilities/hub.json")).not.toContain("allow-send-sticky-to-hangar");
+    expect(permissionsOf("capabilities/note.json")).toContain("allow-send-sticky-to-hangar");
+    expect(permissionsOf("capabilities/note.json")).not.toContain("allow-send-note-to-hangar");
+    for (const permission of ["allow-send-note-to-hangar", "allow-send-sticky-to-hangar"]) {
+      expect(permissionsOf("capabilities/search.json")).not.toContain(permission);
+    }
+  });
+});

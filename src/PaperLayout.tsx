@@ -19,6 +19,7 @@ import {
   OnDesktopPanel,
   PreviewToggle,
   RowMeta,
+  HangarWaitingMark,
   UnsavedMark,
   Welcome,
 } from "./NoteParts";
@@ -154,6 +155,7 @@ export function PaperLayout({ m }: { m: NotesModel }) {
                 </div>
               )}
               <span className="sheet-fill" />
+              <HangarWaitingMark m={m} />
               <UnsavedMark m={m} />
               <PreviewToggle m={m} />
               {note.id !== null && !note.onDesktop && (

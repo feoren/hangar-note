@@ -217,6 +217,15 @@ export function HistoryIcon(props: IconProps) {
   );
 }
 
+/** A paper plane: a note sent to Hangar, where it waits as a card. */
+export function SendIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M13.5 2.5L2.5 7l4.5 2 2 4.5zM13.5 2.5L7 9" />
+    </Svg>
+  );
+}
+
 export function TrashIcon(props: IconProps) {
   return (
     <Svg {...props}>

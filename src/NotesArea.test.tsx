@@ -116,6 +116,10 @@ const api = vi.hoisted(() => ({
   openTasks: vi.fn(),
   setTaskDone: vi.fn(),
   createLinkedNote: vi.fn(),
+  hangarInstalled: vi.fn(),
+  hangarSessions: vi.fn(),
+  sendNoteToHangar: vi.fn(),
+  hangarWaiting: vi.fn(),
   listVersions: vi.fn(),
   readVersion: vi.fn(),
   restoreVersion: vi.fn(),
@@ -211,6 +215,18 @@ vi.mock("./api", async (importOriginal) => ({
   openTasks: api.openTasks,
   setTaskDone: api.setTaskDone,
   createLinkedNote: api.createLinkedNote,
+  hangarInstalled: api.hangarInstalled,
+  hangarSessions: api.hangarSessions,
+  sendNoteToHangar: api.sendNoteToHangar,
+  hangarWaiting: api.hangarWaiting,
+  onHangarSessionsChanged: vi.fn((handler: () => void) => {
+    api.handlers.set("hangar-sessions-changed", handler);
+    return Promise.resolve(() => undefined);
+  }),
+  onHangarWaitingChanged: vi.fn((handler: () => void) => {
+    api.handlers.set("hangar-waiting-changed", handler);
+    return Promise.resolve(() => undefined);
+  }),
   listVersions: api.listVersions,
   readVersion: api.readVersion,
   restoreVersion: api.restoreVersion,
@@ -554,6 +570,11 @@ beforeEach(() => {
   api.restoreVersion.mockResolvedValue(
     opened(A, "Einkaufen", { text: "Einkaufen\nText\nMilch und Eier", version: "v-restored" }),
   );
+  // Hangar is not installed unless a test says so: the menus stay as they were.
+  api.hangarInstalled.mockResolvedValue(false);
+  api.hangarSessions.mockResolvedValue({ status: "ok", sessions: [] });
+  api.sendNoteToHangar.mockResolvedValue({ result: "waiting" });
+  api.hangarWaiting.mockResolvedValue([]);
   editor.revealed = null;
   drive.handler = null;
   updates.handler = null;
@@ -4570,5 +4591,147 @@ describe("notes area: earlier versions (ADR 0019)", () => {
     await frames();
     expect(api.listVersions).toHaveBeenCalledWith(GENERAL, A);
     expect(container.querySelector(".pane-head h1")?.textContent).toBe(t("versions.title"));
+  });
+});
+
+describe("notes area: send to Hangar", () => {
+  const sessions = [
+    {
+      id: 7,
+      title: "Fix the login",
+      program: "claude",
+      folderName: "atlas-web",
+      state: "waiting",
+      active: true,
+    },
+    { id: 8, title: "", program: "codex", folderName: null, state: "working", active: false },
+  ];
+
+  function sendDialog(): HTMLDialogElement | null {
+    return container.querySelector<HTMLDialogElement>("dialog.to-hangar-dialog");
+  }
+
+  function sessionRows(): HTMLButtonElement[] {
+    return Array.from(container.querySelectorAll<HTMLButtonElement>(".to-hangar-session"));
+  }
+
+  async function openSendDialog() {
+    await click(button(t("notes.more")));
+    await click(menuItem(t("hangar.send")));
+    await frames();
+  }
+
+  function waitingMark(): string | null {
+    return container.querySelector(".note-hangar-waiting")?.textContent ?? null;
+  }
+
+  it("offers the item only while Hangar is installed, asked again when the menu opens", async () => {
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    await click(button(t("notes.more")));
+    expect(() => menuItem(t("hangar.send"))).toThrow();
+    await click(button(t("notes.more")));
+    // Hangar was installed meanwhile: the next menu has the item.
+    api.hangarInstalled.mockResolvedValue(true);
+    await click(button(t("notes.more")));
+    await settle();
+    expect(menuItem(t("hangar.send"))).toBeDefined();
+  });
+
+  it("lists the sessions, saves first and sends the note to the one clicked", async () => {
+    api.hangarInstalled.mockResolvedValue(true);
+    api.hangarSessions.mockResolvedValue({ status: "ok", sessions });
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    await type("Einkaufen\nMilch");
+    await openSendDialog();
+    // What was typed is saved before the dialog opens: Hangar gets the saved note.
+    expect(api.writeNote).toHaveBeenCalledWith(GENERAL, A, "Einkaufen\nMilch", `v-${A}`);
+    expect(sendDialog()?.getAttribute("aria-labelledby")).toBeTruthy();
+    const rows = sessionRows();
+    expect(rows.map((each) => each.querySelector(".to-hangar-session-name")?.textContent)).toEqual([
+      "Fix the login",
+      "codex",
+    ]);
+    expect(rows[0]?.textContent).toContain(t("hangar.state.waiting"));
+    expect(rows[0]?.textContent).toContain("atlas-web");
+    expect(rows[1]?.textContent).toContain(t("hangar.state.working"));
+    // The first session has the focus, so Enter sends at once.
+    expect(document.activeElement).toBe(rows[0]);
+    const second = rows[1];
+    if (!second) throw new Error("second session missing");
+    await click(second);
+    expect(api.sendNoteToHangar).toHaveBeenCalledWith(GENERAL, A, 8);
+    expect(sendDialog()).toBeNull();
+    expect(waitingMark()).toBe(t("hangar.waiting"));
+    expect(rowButton("Einkaufen").querySelector(".note-row-hangar")).not.toBeNull();
+    // Hangar used the card: the event takes the mark away.
+    await act(async () => {
+      api.handlers.get("hangar-waiting-changed")?.();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(waitingMark()).toBeNull();
+    expect(rowButton("Einkaufen").querySelector(".note-row-hangar")).toBeNull();
+  });
+
+  it("shows a note waiting in Hangar from the start", async () => {
+    api.hangarWaiting.mockResolvedValue([{ folderKey: "general", id: A }]);
+    await render("hangar");
+    expect(rowButton("Einkaufen").querySelector(".note-row-hangar")).not.toBeNull();
+    expect(rowButton("Projekt").querySelector(".note-row-hangar")).toBeNull();
+    await click(rowButton("Einkaufen"));
+    expect(waitingMark()).toBe(t("hangar.waiting"));
+  });
+
+  it("says calmly how long the note is when Hangar takes less, and keeps the dialog", async () => {
+    api.hangarInstalled.mockResolvedValue(true);
+    api.hangarSessions.mockResolvedValue({ status: "ok", sessions });
+    api.sendNoteToHangar.mockResolvedValue({ result: "too-long", chars: 8123, max: 8000 });
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    await openSendDialog();
+    const first = sessionRows()[0];
+    if (!first) throw new Error("session missing");
+    await click(first);
+    expect(sendDialog()).not.toBeNull();
+    expect(container.querySelector(".to-hangar-problem")?.textContent).toBe(
+      t("hangar.tooLong", { chars: 8123, max: 8000 }),
+    );
+    expect(waitingMark()).toBeNull();
+  });
+
+  it("says Hangar cannot be reached instead of a list, and Escape closes the dialog", async () => {
+    api.hangarInstalled.mockResolvedValue(true);
+    api.hangarSessions.mockResolvedValue({ status: "unreachable" });
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    await openSendDialog();
+    expect(sessionRows()).toEqual([]);
+    expect(container.querySelector(".to-hangar-line")?.textContent).toContain(
+      t("hangar.unreachable"),
+    );
+    // Asking again finds Hangar running.
+    api.hangarSessions.mockResolvedValue({ status: "ok", sessions });
+    await click(button(t("notes.retry")));
+    expect(sessionRows()).toHaveLength(2);
+    const dialog = sendDialog();
+    if (!dialog) throw new Error("dialog missing");
+    await act(async () => {
+      dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await Promise.resolve();
+    });
+    await settle();
+    expect(sendDialog()).toBeNull();
+    // The note is still open behind it.
+    expect(container.querySelector(".note-body .cm-content")).not.toBeNull();
+  });
+
+  it("says there is no session to send to", async () => {
+    api.hangarInstalled.mockResolvedValue(true);
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    await openSendDialog();
+    expect(container.querySelector(".to-hangar-line")?.textContent).toBe(t("hangar.noSessions"));
   });
 });
