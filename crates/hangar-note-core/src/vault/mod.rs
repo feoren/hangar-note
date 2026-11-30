@@ -142,8 +142,9 @@ pub enum VaultError {
     /// longer than the short wait.
     #[error("another program is writing the shared notes")]
     Busy,
-    /// The lock cannot be taken (no git, git timed out, the git common dir is not local or not
-    /// the one located, `HEAD` or `objects` missing): fail closed, nothing written.
+    /// The lock cannot be taken (no git, the git common dir is not local or not the one
+    /// located, `HEAD` or `objects` missing): fail closed, nothing written. A git that timed out
+    /// is [`VaultError::Git`] instead, equally with nothing written.
     #[error("the shared notes lock cannot be taken")]
     LockUnavailable,
     /// The note file no longer holds the bytes the editor read: nothing was renamed or deleted.

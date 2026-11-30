@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use hangar_team_crypto::notes::{self as crypto, KeyRing, NotesRecoveryCode, VaultId, NOTE_FORMAT};
 use hangar_team_crypto::{Entropy, EntropyError};
@@ -1589,6 +1589,105 @@ fn without_a_usable_git_common_dir_nothing_is_written() {
             .unwrap(),
         Saved::Saved { .. }
     ));
+}
+
+/// Deadlines for [`SharedNotes::locate_by`]: the first `generous` git calls get the whole timeout,
+/// every later one a deadline that has already passed, so exactly that call times out.
+fn expire_after(generous: usize) -> impl Fn() -> Instant {
+    let calls = std::cell::Cell::new(0usize);
+    move || {
+        let call = calls.get();
+        calls.set(call + 1);
+        if call < generous {
+            Instant::now() + git::TIMEOUT
+        } else {
+            Instant::now()
+        }
+    }
+}
+
+/// A git that does not answer in time is a passing failure ("Try again"), never "no repository":
+/// before, `common_dir` turned the timeout into `None` and the "Shared" group vanished.
+#[test]
+fn a_slow_git_while_locating_is_an_error_not_a_missing_repository() {
+    if system_git().is_none() {
+        return;
+    }
+    let dir = TempDir::new("vault-slow-locate");
+    let repo = committed_repo(dir.path());
+    let git = system_git().unwrap();
+    assert!(matches!(
+        git::common_dir(&git, &repo, Instant::now()),
+        Err(git::GitError::Timeout)
+    ));
+    let common = git::common_dir(&git, &repo, Instant::now() + git::TIMEOUT).unwrap();
+    assert!(common.is_some_and(|common| common.ends_with(".git")));
+    let (notes, _) = store(dir.path());
+    // Calls: `--show-toplevel`, `worktree list`, then the common dir.
+    for generous in [0, 2] {
+        let located = notes.locate_by(&repo, &expire_after(generous));
+        assert!(
+            matches!(located, Err(VaultError::Git(git::GitError::Timeout))),
+            "call {generous}: {located:?}"
+        );
+        assert_eq!(located.unwrap_err().code(), GIT_CODE);
+    }
+    // Nothing was remembered from the failed tries.
+    assert!(notes.locate(&repo).unwrap().is_some());
+}
+
+/// The main worktree's common dir that times out must not make a task worktree its own project
+/// (and be remembered as one): the notes of every worktree live in the main one.
+#[test]
+fn a_slow_git_for_the_main_worktree_is_an_error_not_a_fallback() {
+    if system_git().is_none() {
+        return;
+    }
+    let dir = TempDir::new("vault-slow-main");
+    let repo = committed_repo(dir.path());
+    let task = dir.path().join("task");
+    git_ok(
+        &repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "task",
+            task.to_str().unwrap(),
+        ],
+    );
+    let (notes, _) = store(dir.path());
+    // Calls: `--show-toplevel`, `worktree list`, own common dir, the main worktree's common dir.
+    let located = notes.locate_by(&task, &expire_after(3));
+    assert!(
+        matches!(located, Err(VaultError::Git(git::GitError::Timeout))),
+        "{located:?}"
+    );
+    let project = notes.locate(&task).unwrap().unwrap();
+    assert_eq!(
+        fs::canonicalize(&project.root).unwrap(),
+        fs::canonicalize(&repo).unwrap()
+    );
+}
+
+/// The lock stays fail closed when git is slow, but says so as a git failure ("Try again"), not
+/// as a repository whose git folder is broken.
+#[test]
+fn a_slow_git_for_the_lock_writes_nothing_and_says_git() {
+    if system_git().is_none() {
+        return;
+    }
+    let dir = TempDir::new("vault-slow-lock");
+    let (repo, notes, _, _) = enabled(dir.path());
+    let project = notes.project(&repo).unwrap();
+    let slow = SharedNotes::lock_path_by(&project, Instant::now());
+    assert!(
+        matches!(slow, Err(VaultError::Git(git::GitError::Timeout))),
+        "{slow:?}"
+    );
+    assert_eq!(slow.unwrap_err().code(), GIT_CODE);
+    assert!(SharedNotes::lock_path(&project).is_ok());
 }
 
 /// Security review M1: a text saved into the working tree while the conflict waits is never

@@ -445,24 +445,24 @@ pub fn toplevel(git: &Git, cwd: &Path, deadline: Instant) -> Result<Option<PathB
     Ok(Some(top))
 }
 
-/// The repository's git common dir for a call in `dir`, canonical; `None` when git names none.
-pub fn common_dir(git: &Git, dir: &Path, deadline: Instant) -> Option<PathBuf> {
-    let output = git
-        .run(
-            dir,
-            ["rev-parse", "--path-format=absolute", "--git-common-dir"],
-            deadline,
-            64 * 1024,
-        )
-        .ok()?;
+/// The repository's git common dir for a call in `dir`, canonical. `Ok(None)` when git names
+/// none (not a repository) or one that is not local or does not exist; an error when git could
+/// not be asked at all (not started, or no answer in time), which says nothing about the folder.
+pub fn common_dir(git: &Git, dir: &Path, deadline: Instant) -> Result<Option<PathBuf>, GitError> {
+    let output = git.run(
+        dir,
+        ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        deadline,
+        64 * 1024,
+    )?;
     if !output.success {
-        return None;
+        return Ok(None);
     }
     let path = native_path(&String::from_utf8_lossy(&output.stdout));
     if !gitdir_allowed(dir, &path) {
-        return None;
+        return Ok(None);
     }
-    fs::canonicalize(path).ok()
+    Ok(fs::canonicalize(path).ok())
 }
 
 /// The first `worktree` entry of `git worktree list --porcelain`, unless it is bare.

@@ -378,8 +378,20 @@ impl SharedNotes {
     /// The project of a working folder: its clone's main worktree, so every task worktree sees
     /// the same notes. A bare clone, a missing main worktree or one of another repository falls
     /// back to the folder's own work tree. `None` outside a repository, without git, or without a
-    /// git common dir the lock can live in.
+    /// git common dir the lock can live in; [`VaultError::Git`] when git ran but failed or did not
+    /// answer in time, which is passing and says nothing about the folder.
     pub(super) fn locate(&self, folder: &Path) -> Result<Option<Project>, VaultError> {
+        // Each call gets the whole timeout of its own (as in the status).
+        self.locate_by(folder, &|| Instant::now() + git::TIMEOUT)
+    }
+
+    /// [`Self::locate`] with the deadline of each git call from `deadline`, so a test can let one
+    /// particular call run out of time.
+    pub(super) fn locate_by(
+        &self,
+        folder: &Path,
+        deadline: &dyn Fn() -> Instant,
+    ) -> Result<Option<Project>, VaultError> {
         let key = git::path_key(folder);
         if let Some(project) = lock(&self.state).projects.get(&key) {
             if project.root.is_dir() {
@@ -394,8 +406,6 @@ impl SharedNotes {
         if git::check_folder(folder).is_err() {
             return Ok(None);
         }
-        // Each call gets the whole timeout of its own (as in the status).
-        let deadline = || Instant::now() + git::TIMEOUT;
         let Some(top) = git::toplevel(&git, folder, deadline())? else {
             return Ok(None);
         };
@@ -405,11 +415,13 @@ impl SharedNotes {
             deadline(),
             1 << 20,
         )?;
-        let Some(own) = git::common_dir(&git, &top, deadline()) else {
+        let Some(own) = git::common_dir(&git, &top, deadline())? else {
             return Ok(None);
         };
-        // The main worktree counts only if it is a real checkout of the same repository.
-        let root = list
+        // The main worktree counts only if it is a real checkout of the same repository. A git
+        // that fails while asked about it is an error: falling back to `top` would make a task
+        // worktree a project of its own, and remember it.
+        let main = list
             .success
             .then(|| git::main_worktree(&list.stdout))
             .flatten()
@@ -418,9 +430,11 @@ impl SharedNotes {
                 git::gitdir_allowed(folder, main)
                     && main.is_dir()
                     && fs::symlink_metadata(main.join(".git")).is_ok()
-                    && git::common_dir(&git, main, deadline()).as_ref() == Some(&own)
-            })
-            .unwrap_or(top);
+            });
+        let root = match main {
+            Some(main) if git::common_dir(&git, &main, deadline())?.as_ref() == Some(&own) => main,
+            _ => top,
+        };
         let project = Project {
             dir: root.join(".hangar").join("notes"),
             root,
@@ -444,12 +458,22 @@ impl SharedNotes {
     /// "shared-vault 1", fail closed as Hangar's ADR 0036): git must be found and answer in time,
     /// the common dir must stay local (`gitdir_allowed`), be the one the project was located with,
     /// and hold `HEAD` and `objects`. Otherwise [`VaultError::LockUnavailable`] and nothing is
-    /// written.
+    /// written; a git that was found but failed to run or timed out is [`VaultError::Git`], and
+    /// nothing is written either.
     pub(super) fn lock_path(project: &Project) -> Result<PathBuf, VaultError> {
+        Self::lock_path_by(project, Instant::now() + git::TIMEOUT)
+    }
+
+    /// [`Self::lock_path`] with git asked until `deadline`.
+    pub(super) fn lock_path_by(
+        project: &Project,
+        deadline: Instant,
+    ) -> Result<PathBuf, VaultError> {
         let git = Git::locate().map_err(|_| VaultError::LockUnavailable)?;
-        let deadline = Instant::now() + git::TIMEOUT;
+        // A git that does not answer in time is still fail closed, but reported as such
+        // ("try again"), not as a repository whose git folder is unusable.
         let common =
-            git::common_dir(&git, &project.root, deadline).ok_or(VaultError::LockUnavailable)?;
+            git::common_dir(&git, &project.root, deadline)?.ok_or(VaultError::LockUnavailable)?;
         let complete = fs::symlink_metadata(common.join("HEAD")).is_ok_and(|m| m.is_file())
             && fsio::is_regular_dir(&common.join("objects"));
         if common != project.common || !complete {

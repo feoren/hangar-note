@@ -121,10 +121,12 @@ three plain answers, never errors.
   up later (from another branch) and is then sealed anew as well.
 - Lock order: the private scope lock first, then `hangar-notes.lock`. Hangar Note never holds both
   at once (a move takes and releases each in its own step).
-- Fail closed: the lock path is asked of git again for every write. If git is missing or times
-  out, the common dir fails Hangar's `gitdir_allowed` rule or is not the one the project was
-  located with, or `HEAD` or `objects` are missing there, the lock cannot be taken and nothing is
-  written (`lock-unavailable`). Without a valid git common dir nothing is written at all.
+- Fail closed: the lock path is asked of git again for every write. If git is missing, the
+  common dir fails Hangar's `gitdir_allowed` rule or is not the one the project was located with,
+  or `HEAD` or `objects` are missing there, the lock cannot be taken and nothing is written
+  (`lock-unavailable`). Without a valid git common dir nothing is written at all. A git that is
+  found but cannot be started or does not answer in time writes nothing either, and answers `git`
+  (amended 2026-11-30): that is passing ("Try again"), not a sign of a broken repository.
 
 ### Security
 - The ring and the code live in `Zeroizing` buffers, never in `Debug`, logs, errors, the window or
@@ -362,6 +364,17 @@ label or heading), `not-repository`, `already-on`, `not-on`, `no-setup`, `locked
 `too-large`, `unsafe-folder`, `keychain-unusable`, `keychain`, `busy`, `lock-unavailable`,
 `changed`, `git`, `crypto`, `on-desktop` (moving a note that sits on the desktop), `clipboard`,
 `not-a-path`, `task`, and the storage codes `denied`, `disk-full`, `io`.
+
+`git` (amended 2026-11-30): git was found but could not be started or did not answer within its
+time, also while the project is located (`--show-toplevel`, `worktree list`, the git common dir of
+the folder and of the main worktree). It never stands for "no repository": `shared_status` then
+fails with `git` instead of answering `unavailable`, and the window shows the passing line
+`sharedNotes.errorGit` with "Try again" instead of hiding the "Shared" group. Only git that names
+no repository or no usable common dir gives `unavailable`; nothing of a failed try is remembered.
+A save that fails with `git` or `busy` writes nothing and is tried again by itself after 1, 2,
+4, 8 and 16 s, then every 30 s (`sharedNotes.ts` `saveRetry`, as a team's `hangar-busy`); its
+line says the text stays and is saved again (`sharedNotes.errorGitSave`,
+`sharedNotes.errorBusySave`). Every other step keeps "Try again".
 
 Event `shared-changed` to the notes area (`hub`), payload `{ folderKey: string }`: the shared
 notes of a project another program changed (Hangar saved, `git pull`, a checkout). Watched are the
