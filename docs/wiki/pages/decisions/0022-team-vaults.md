@@ -1,0 +1,194 @@
+---
+title: "ADR 0022: Team vaults through Hangar's team routes"
+type: decision
+status: accepted
+superseded_by:
+tags: [hangar, shared-notes, vault, team, e2e, channel, security, ui, i18n]
+sources: []
+created: 2026-11-30
+updated: 2026-11-30
+---
+
+# ADR 0022: Team vaults through Hangar's team routes
+
+## Context
+Phase 3 of [[0002-hangar-notes-takeover]]: after solo vaults ([[0021-solo-vaults]]) Hangar Note
+opens and writes the shared project notes of a team vault (`.hangar/notes/vault.json` with
+`mode: team`). The team's notes key ring comes from the team's `notes-keys` record and stays in
+Hangar's process (condition 6 of ADR 0002, "Team notes"). Hangar therefore only transforms
+bytes on its channel: `team/status`, `team/open`, `team/seal` and the event kind `team-changed`,
+decided in Hangar's ADR 0036 ("Team routes for Hangar Note", accepted 2026-11-30), which is the
+binding contract; [[team-routes-contract]] was its draft and is kept as background only. Until
+this decision a team vault showed one line ("open them in Hangar") and was never written.
+
+What shapes the design: the ring and the save rule live in one place, so Hangar Note must never
+decide a seal on its own and never fall back to another key; every byte of a `.note` file is
+written by Hangar Note under contract "shared-vault 1" exactly as for a solo vault; the old-key
+verdict of Hangar's ADR 0006 must stay visible until the person edits a note.
+
+## Options
+
+| Question | Option | Advantage | Disadvantage |
+| --- | --- | --- | --- |
+| Commands | new `team_*` commands | separate shapes | a second capability, label check and window flow for the same notes |
+| | the existing `shared_*` commands for both vault kinds (chosen) | one capability, one check, one flow; the kinds differ only below the store | `SharedStatus` gains two states, rows and notes gain `oldKey` |
+| Where team logic lives | a second store beside `SharedNotes` | no change to the solo code | every write rule (lock, version check, copy, trash) twice |
+| | `SharedNotes` with a key source per vault, `Keys::Solo(ring)` or `Keys::Team` (chosen) | lock, version check, copy, trash and conflict resolution stay one code path | `decrypt` and `seal` of the store dispatch on the kind |
+| Telling the window that the team state changed | polling `team/status` | no event | git and keychain work in Hangar on every poll |
+| | `team-changed` in the existing `events` long poll (chosen, ADR 0036) | one poll already runs | the poll also runs while a team area is shown or a save waits |
+| Encoding of bytes | a codec of our own | no dependency | a second implementation of what Hangar decodes with |
+| | `data-encoding` 2 `BASE64URL_NOPAD` (chosen) | the codec Hangar uses, strict on padding, alphabet, white space and trailing bits; already in the tree | one more direct dependency |
+
+## Decision
+
+### Client (`crates/hangar-note-core/src/to_hangar/team.rs`)
+- `TeamClient`, one per app, for Hangar's data folder. Each call reads `endpoint.json` anew (a new
+  run of Hangar has new tokens) and is one proven exchange of `channel::exchange`: hello with a
+  fresh nonce and no token, then the request with a new nonce and `teamToken` on the same
+  connection. The proof is keyed from `token` under `APP_KEY_LABEL`; `token` itself never goes
+  to a team route. The known answer of ADR 0036 (`/team/seal`, 409 `renewing`) is pinned in
+  `team.rs`.
+- Every answer is checked whole: `version` 1; `team/status` with exactly the fields its state
+  names (vault as 32 lower case hex, `reason` and `save` from their sets, `verified` with
+  `unlocked` only); `team/open` one result per entry in the order sent, with the same id, either
+  `plain` with `oldKey` and `seen` or an entry code (an unknown entry code reads as
+  `unreadable`); `team/seal` the same id and a file of at most 2 MiB whose first line is a `.note`
+  header of format 1; a `by` above 256 characters or with a control character reads as no name
+  (it only names copies here), never as a refusal, so a person Hangar lets save can save. An error
+  code counts only with the status the contract gives it, `from` only on the codes of steps 23
+  and 24, `retryMs` only on `busy` (at most 60 s). Unknown fields are ignored.
+- Bodies are built in `Zeroizing` buffers of their final size (`to_json_wiped`); plaintexts and
+  files are encoded into wiped strings; answers stay in the wiped buffer of the exchange and
+  their base64url fields are borrowed from it (a JSON escape in them fails the parse, so nothing
+  is copied). Decoded plaintexts are `Zeroizing`. Nothing of a request or answer is logged.
+- Limits before sending: `team/status` 64 KiB, `team/open` and `team/seal` 4 MiB; 1 to 64 entries,
+  each id once, at most 2 MiB of files together; a plaintext at most `MAX_PLAINTEXT`.
+- At most one `team/open` and one `team/seal` at a time (a mutex each, below Hangar's two team
+  slots). A `busy` with `retryMs` holds that route back locally until the time is over, so
+  waiting never grows Hangar's count; `team-changed` or a new run of Hangar ends the wait.
+- The client remembers the `by` of the last seal (the person's name as Hangar knows it), when a
+  seal was last refused with `renewing`, `stale` or `busy` (none went through since), when a team area last asked
+  `team/status`, a count of team changes, and its `reseal` pace (at most 30 a minute, half of
+  Hangar's 60, so the person's own saves always have room).
+
+### Events
+`events` gains the kind `team-changed` (`to_hangar/client.rs`). The poll of `link.rs` also runs
+while the sink wants the team state (`LinkSink::team_wanted`: a team area asked `team/status`
+within 60 s and the notes area is shown, or a seal was refused within 90 s and none went through
+since; the window tries a waiting save every 30 s, so a save left behind stops the poll). The sink hears `team_changed` on
+`team-changed`, on a run of Hangar not seen before (another `instance`), on a `reset` of the same
+run (a `team-changed` may have gone with the cursor), on the first read of the same run after the
+poll was idle (its cursor was dropped, and a `team-changed` of that time with it; told once, not
+after a failed poll that started again without an idle time), and once when Hangar is gone (two
+failed polls). A new run and a Hangar gone come as `LinkSink::team_run_changed`: besides the
+change it makes the client forget the person's name of the run before (`TeamClient::new_run`,
+security review S-I4), so no copy is named after a person of another run. The app's sink counts
+the change in the client (cached verdicts are read again, local waits end) and sends the event
+`team-changed` without payload to the notes area, which asks `shared_status` again and retries a
+waiting save.
+
+### Store (`crates/hangar-note-core/src/vault/`)
+- `SharedNotes::with_team(client)`; an open vault carries `Keys::Solo(ring)` or
+  `Keys::Team { client, folder }`, the folder as the window named it (what Hangar knows), not the
+  main worktree. Without a client every team call answers `hangar-not-running`.
+- Opening goes in batches of 64 files and 2 MiB (`vault/team.rs`, `open_paths`); a scan and the
+  trash list read and open one call's worth at a time (a solo vault one file at a time) and keep
+  only the metadata and verdicts, or the titles, so no more than one call's bytes and plaintexts
+  are in memory. The scan cache keys a team vault's verdicts by the vault id and the count of team
+  changes. A batch Hangar does not answer fails the whole call; a single entry that does not open
+  counts as unreadable.
+- Every write of the person (save, create, rename, a move into the shared notes) is a `write`
+  seal of the plaintext with `by` empty; Hangar sets `by`. An edit sets `updated` to now, never
+  to a time in the future another computer's clock wrote, and `created` to at most `updated`
+  (security review S-F2: Hangar seals only `created <= updated <= now + 24 h`, and a future
+  `updated` would win every Git conflict). The seal happens before
+  `hangar-notes.lock` is taken; under the lock the version is checked and the answered file
+  written. A file changed meanwhile: the answered file is discarded and a second `write` seal
+  under a new id is written as a new file, titled `copy_title(title, label, by)` with the `by` of
+  the first answer (or the remembered person; when neither is known the copy is sealed, and
+  sealed once more under the title with the name the answer gave).
+- Restore: under its own id the trashed bytes go back unchanged while the name is free (the mark
+  stays, nothing is sealed); else a `restore` seal under a new id, made outside the lock. Hangar's
+  `old-key` refusal reaches the window as `old-key`.
+- Conflicts: both stages are opened through Hangar, decided by `resolve_marked` (ported from
+  Hangar: a side under an old key is never the copy; two old sides that differ stay for the
+  person), the copy sealed by `copy` with its deterministic id. A copy an earlier run wrote is
+  checked outside the lock and must still hold those bytes inside it; it counts only when its
+  title and text are those of the intended copy (security review S-F3: the id is derived from the
+  conflict, so a member could put a file of their own there first and make the other side's text
+  vanish), otherwise the conflict is left to Git. A refused copy seal leaves the conflict for a
+  later status.
+- Old keys: rows and notes carry `oldKey`. Only notes Hangar marks `oldKey` and `seen` are moved to
+  the newest key without an edit (`reseal`), at most 8 per status, only while `save` is `ok`, one
+  hold per note and only while the file still holds the bytes sealed from. Opening, listing and
+  every other action never seal a note.
+- `renewing`, `stale`, `busy`: nothing is written, never a fallback. The window keeps the text.
+
+### Status and window contract
+`shared_status` of a team vault asks `team/status` first. States for the window:
+
+```ts
+type TeamReason = "hangarNotRunning" | "hangarOutdated" | "unknownFolder" | "notMember"
+  | "notLinked" | "waiting" | "oldServer" | "hangarBusy" | "changed";
+| { state: "team"; reason: TeamReason }
+| { state: "teamUnlocked"; save: "ok" | "renewing" | "stale"; uncommitted: number;
+    ignored: boolean; unreadable: number; resolved: { title: string; copy: string | null }[] }
+```
+`changed`: Hangar names another vault (or none) than the `vault.json` this app read, or states
+`unavailable`, `off`, `solo`, `newerFormat`, `damaged`. `SharedNoteRow` and `SharedNote` gain
+`oldKey: boolean` (always `false` in a solo vault). New error codes: `hangar-not-running`,
+`hangar-busy`, `not-delivered`, `hangar-outdated`, `renewing`, `stale`, `unknown-folder`,
+`vault-changed`, `team-locked`, `old-key`, `hangar-refused`. New event `team-changed` (no payload)
+to `hub`. The commands keep their capability and label check (only `hub`, only scope keys).
+
+The window (`src/sharedNotes.ts`, `src/useSharedNotes.tsx`): one calm line per reason ("Start
+Hangar to open the team notes" without Hangar, "Try again" only for `hangarBusy` and `changed`);
+a team area asks again on focus and on `team-changed`. Open team vaults look like solo ones, with
+Hangar's renewing line or the stale line as a hint, the old-key label in the row, Hangar's old-key
+line on the page until the person edits the note, and Hangar's question before "Move to this
+computer". A save refused with `renewing`, `stale`, `hangar-not-running` keeps its text and is
+retried every 30 s and at once on `team-changed`; `hangar-busy` and `not-delivered` after 1, 2, 4,
+8 and 16 s, then every 30 s. Texts in all 12 languages, Hangar's own where it has them.
+
+## Consequences
+- Team notes open and save in Hangar Note while Hangar runs; without it the team area says so and
+  nothing is written. Ring, save rule and seen ledger stay in Hangar.
+- `SharedStatus` has two more states and the window more codes; a window of an older build would
+  not parse them, but window and backend ship together.
+- The `events` poll runs more often (a shown team area); its rules of [[0020-send-to-hangar]]
+  (one poll, at least 250 ms a round, 5 s after a failure) are unchanged.
+- "Send to session" does not exist for shared notes yet, so the old-key question before it has
+  nothing to guard; it is due when shared notes can be sent.
+- Leaving the page of a shared note, solo or team, never loses text without the person's word,
+  as for private notes (resolved): every way out saves first (`leaveShared` in
+  `src/useNotesArea.tsx`); a save that fails keeps the page with the warning and "Copy as
+  Markdown" while its tries go on, and only a second try by the person within 10 s leaves without
+  the text (`leaveStep` in `src/leaveAnyway.ts`). Requests from the command line or Hangar never
+  drop text. A page that goes anyway keeps its session trying until a save works
+  (`src/useSharedNotes.tsx`). A save that waits for Hangar to start says so in its own sentence
+  (`sharedNotes.errorStartHangarSave`).
+
+## Evidence
+- Hangar's ADR 0036 (accepted 2026-11-30), read in full: fields, order of checks and codes,
+  limits and rates, wiping, the known answer, the four seal kinds, the save rule, `team-changed`,
+  "shared-vault 1" with the copy rule of points 6 and 7.
+- Hangar's `src-tauri/src/project_notes.rs` `resolve_marked` and `copy_title`, ported unchanged in
+  behaviour; Hangar's `src/i18n.ts` (`sharedNotes.renewing`, `oldKey`, `oldKeyLabel`,
+  `oldKeyMove`, `moveAnyway`, `restoreOldKey`, `teamLocked`, `oldServer`) for the window's texts.
+- Tests over real loopback sockets against a server in the test that plays Hangar's side with a
+  real key ring of the vendored crypto crate (`to_hangar/team_fake.rs`): `to_hangar/team_tests.rs`
+  (proof and token separation, squatter and unproven answers, no Hangar, a new run, every
+  refusal, `retryMs` held back locally, one open and one seal at a time, limits never sent),
+  `vault/team_tests.rs` (open, save, create, rename, trash, restore under a new id and `old-key`,
+  old keys marked and resealed only when known, every refusal leaving the file as it was, a
+  changed file becoming a copy named after the person, no Hangar and a restart, a merge conflict
+  through `copy`, 130 notes in exactly 3 `team/open`, a note with times 48 h in the future that still saves, a planted conflict copy that leaves the conflict to Git), `to_hangar/tests.rs` (`team-changed`, a new instance and a vanished Hangar
+  reach the sink, the first read after an idle time tells it once, a new run makes the client forget the person), unit tests of every parser and the known answer.
+
+> [!question] Unverified
+> - Not yet run against Hangar's real routes: Hangar builds its side in parallel. The shapes come
+>   from ADR 0036 and the fake follows them; known answers for a 200 and a refusal of each route
+>   beyond the pinned seal refusal are to be pinned once Hangar sends them.
+> - That `team/status` answers within the client's 15 s in a large repository.
+> - Hangar's `by` limit: Hangar's ADR does not bound `by` (`TeamService::person` is the account's
+>   name); the client names no copy after a `by` above 256 characters and keeps the seal.

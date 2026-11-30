@@ -67,7 +67,9 @@ no lock across processes.
 For every working folder Hangar Note knows (the scopes of the private notes root), the notes area
 shows a "Shared" group under that project once `vault.json` exists, or the action "Share notes
 through Git" when the folder is a Git repository without a vault. Team vaults show one calm line
-("These notes belong to a team; open them in Hangar") and are never written.
+("These notes belong to a team; open them in Hangar") and are never written. Amended by
+[[0022-team-vaults]]: team vaults now open and save through Hangar's team routes with the same
+commands; `{ state: "team" }` carries a `reason`, and `teamUnlocked` is a new state.
 
 ### Turning on and unlocking
 As Hangar: two steps, the code shown once in 8 groups of 4, copy (clipboard cleared after 60 s if

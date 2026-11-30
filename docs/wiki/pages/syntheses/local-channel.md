@@ -219,7 +219,7 @@ the proof covers `notesRoot`, so a program on the port cannot claim another root
 | `search` | `query` | `{ hits: [{ folderKey, path, id, title, excerpt, updatedAt, color, onDesktop, categories }] }`; `categories` (ids, [[0011-categories]]) added after 0.2.0, so a client ignores fields it does not know |
 | `excerpts` | `folder?`, `limit?` | `{ notes: [{ id, title, excerpt, updatedAt }] }`, newest first, at most 200 |
 | `flush` | none | `{ saved }`: every editor was asked to save, `true` once all answered saved |
-| `team/...` | | none in phase 1; takes `teamToken` only. Hangar's side for phase 3 (`team/status`, `team/open`, `team/seal`) is drafted in [[team-routes-contract]], not yet agreed |
+| `team/...` | | none on Hangar Note's own channel; takes `teamToken` only. The team routes of phase 3 (`team/status`, `team/open`, `team/seal`) are served by Hangar (its ADR 0036), and Hangar Note is their client ([[0022-team-vaults]], section "Hangar Note's client of the team routes" below) |
 
 Neither note text nor a token is ever logged; the request kinds log by name only. Both tokens,
 the proof key and the endpoint file's bytes are held in `Zeroizing` and never shown by `Debug`.
@@ -327,7 +327,8 @@ path `/send`, status 404, body `{"version":1,"error":"unknown-session"}` give
 (`501e571e…`) proves neither.
 
 **HTTP:** the same checks, order, codes, body limits (64 KiB for every route here) and slots;
-`team/...` answers `unknown-route` (404) with `teamToken` and `unauthorized` (401) with `token`.
+`team/...` answers `unknown-route` (404) with `teamToken` and `unauthorized` (401) with `token`
+until Hangar serves the team routes of its ADR 0036 (4 MiB for `team/open` and `team/seal`).
 
 **Routes**
 
@@ -404,6 +405,27 @@ Hangar's side, `to_hangar/tests.rs`):
   least 5 s after a failed poll. `reset: true` drops the cursor and reads `sessions` again; a new
   `instance` drops the cards of the run before; two failed polls in a row without any Hangar
   clear every waiting card. Quitting cuts the poll short.
+
+## Hangar Note's client of the team routes
+Decision: [[0022-team-vaults]]; contract: Hangar's ADR 0036 (binding; [[team-routes-contract]]
+was its draft). Code: `crates/hangar-note-core/src/to_hangar/team.rs`.
+- Every call reads Hangar's `endpoint.json` anew and is one proven exchange: hello with a fresh
+  nonce and no token, then `team/status`, `team/open` or `team/seal` with a new nonce and
+  `teamToken`; the proof is keyed from `token` under `APP_KEY_LABEL`. `token` never goes to a team
+  route. Known answer pinned in `team.rs`: token `0123456789abcdef` x 4, nonce
+  `fedcba9876543210` x 4, path `/team/seal`, status 409, body `{"version":1,"error":"renewing"}`
+  give `852e17548ea591a35c66ca1fbdc8c520c38d6da3d476fec6778cb56ddd91eda9`.
+- Answers are checked whole (shapes in [[0022-team-vaults]]); a code counts only with its status,
+  `from` only on the codes about the file in `from`, `retryMs` only on `busy`. `file` and `plain`
+  are base64url without padding, decoded strictly (`data_encoding::BASE64URL_NOPAD`).
+- At most one `team/open` and one `team/seal` at a time; a `busy` with `retryMs` holds the route
+  back locally until the time is over. Requests above the limits (64 KiB status, 4 MiB open and
+  seal, 64 entries, 2 MiB of files, `MAX_PLAINTEXT`) are never sent.
+- `events`: the kind `team-changed` is read; the poll also runs while a team area was shown in the
+  last 60 s (with the notes area shown) or a seal waits after `renewing`, `stale` or `busy`. A
+  `team-changed`, a new `instance` and a Hangar gone after two failed polls send the event
+  `team-changed` to the notes area, which asks `shared_status` again.
+- Bodies, plaintexts and answers are held in `Zeroizing` buffers; nothing of them is logged.
 
 ## Verified
 - Tests in `crates/hangar-note-core/src/channel/` (2026-11-26, Windows 11): RFC 4231 vectors and the known
