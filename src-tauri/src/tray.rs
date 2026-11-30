@@ -1,7 +1,7 @@
 //! The icon in the notification area (ADR 0001): "All notes" (the notes area), "New note" (a
-//! sticky note in General), "Show all notes" (every sticky note to the front, a lost one back on
-//! the primary monitor), "Arrange sticky notes" (ADR 0018), "Quit". A left
-//! click opens a new sticky note (ADR 0012), the one thing the icon is clicked for most; the gate
+//! sticky note in General), "Note for today" (ADR 0015), "Show all notes" (every sticky note to
+//! the front, a lost one back on the primary monitor), "Arrange sticky notes" (ADR 0018), "Quit".
+//! A left click opens a new sticky note (ADR 0012), the one thing the icon is clicked for most; the gate
 //! of `windows::new_sticky` lets the second half of a double click open nothing more. "Quit" lets
 //! every editor save first (`windows::quit`). While an update of the app is on offer, the menu
 //! starts with "Install update X.Y.Z-B" (ADR 0014), which installs it as the settings do.
