@@ -147,6 +147,46 @@ Colors, sticky places and other Hangar Note data of shared notes stay personal i
 keyed by vault and note id; nothing is added to `vault.json` or the inner meta line
 ([[0002-hangar-notes-takeover]], "Index files stay readable").
 
+### Search and colors (amendment 2026-11-30)
+- **Colors** (`vault/looks.rs`): each shared note can take one of the eight colors. The entry lives
+  in `meta.json` under the scope `shared-<vault id>` and the note id, so it can never collide with
+  a private scope (`general` or 32 hex digits) and follows the note into every worktree and clone
+  of the project on this computer. Every change is `MetaStore::update` or `MetaStore::rename`: a
+  read, modify, write under `.meta.json.lock` (`fsio::take_lock`), never a copy from memory. As
+  for private notes the entry stays while the note is in the trash; a note restored under a new
+  id, a save kept as a copy (`savedAsCopy`) and a move between the private and the shared notes
+  carry the color over (a private note without an entry of its own leaves the shared one at the
+  default). Rows (`SharedNoteRow`, `SharedTrashRow`) carry `color`; only a note that exists gets
+  an entry. The notes area's color filter acts on the "Shared" group too, and its counts include
+  the shared notes; a chosen category hides them, since categories are kept for private notes
+  only.
+- **Search** (`vault/search.rs`): the notes area's search and the quick search find shared notes,
+  title hits first, then the newest, as private ones; at most 50 per search, and the quick search
+  merges them with the private hits into its 8 rows (`quick_search::quick_search`). Only projects
+  whose last status in this run answered `unlocked` or `teamUnlocked` are searched (at most 32,
+  the one opened longest ago goes first); any other status ends that. A search never unlocks: a
+  solo vault counts only with the ring this run holds already (never read from the keychain for a
+  search), and it runs no git (the project located by the status) and never starts Hangar. Its
+  plaintexts are opened one note at a time into `Zeroizing` buffers, with the lower case copy
+  wiped too, within 2000 files and 32 MiB of sealed bytes per search; no index is kept and nothing
+  is written. A hit names the project by the last part of its folder, never a path. Its excerpt
+  is cut with the wiped lower case copy (`notes::excerpt_in`), and every excerpt, private ones
+  too, leaves out control and invisible characters (direction marks, ESC) but keeps the joiners
+  an emoji or a script needs.
+- **Why a team vault is searched by title only:** its texts would need every note file sent to
+  Hangar for each search, in `team/open` batches of 64 files and 2 MiB, one call at a time, beside
+  the person's saves and within the rates of Hangar's ADR 0036. The scan cache already holds each
+  note's title and times from the last status, keyed by the vault and the count of Hangar's team
+  changes; the search reads only that, so it costs Hangar nothing, and a changed team state (a new
+  key, a new run of Hangar, Hangar gone) finds nothing until a status read the notes again.
+- **Commands** (only `hub`, only scope keys): `shared_set_color` (`folderKey, id, color`, answers
+  the color) and `shared_search` (`query`, answers
+  `{ folderKey, id, title, project, excerpt, updatedAt, color }[]`; a team hit has an empty
+  excerpt). The quick search's `QuickHit` gains `shared`; `open_search_hit` takes `shared` and
+  checks a shared hit again (`SharedNotes::search_target`: a project still searchable under that
+  key, a canonical id, a note file there), then asks the notes area as `open --shared` does
+  (`openShared`, the folder becomes "This project").
+
 ## Consequences
 - The person reads and writes shared project notes without Hangar running.
 - Hangar must adopt "shared-vault 1" to close the window in which both apps save the same note at

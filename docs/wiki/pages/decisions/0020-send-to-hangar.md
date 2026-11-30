@@ -89,9 +89,11 @@ cut.
 - **The poll thread** (`hangar-events`, one per app): polls only while a send of its own waits,
   or while the notes area is shown and a window read the sessions in the last 60 s; otherwise it
   looks once a second whether it should, at no cost to Hangar. One poll at a time with
-  `waitMs` 25000 and a read time of 32 s; every round lasts at least 250 ms. Before its first poll
-  it reads `sessions` for the run the cursor belongs to. `reset: true` drops the cursor and reads
-  the sessions again; a new `instance` drops the cards of the run before. `send-settled` clears
+  `waitMs` 25000 and a read time of 32 s; every round lasts at least 250 ms. A run starts with a
+  poll with `waitMs` 0 that only takes the cursor, then reads `sessions`; only then the long poll
+  follows, always with a cursor (amended 2026-11-30, [[0022-team-vaults]]: Hangar's cursorless poll
+  swallowed changes during its wait). `reset: true` drops the cursor and starts a new run; a new
+  `instance` drops the cards of the run before. `send-settled` clears
   the card of this run. After a failed poll it waits at least 5 s (`MIN_FAILURE_PAUSE`). Two
   failed polls in a row that found no Hangar at all (no endpoint, nobody listening, no proof): its
   cards are gone with it (Hangar keeps them in memory only, ADR 0035), no note waits any more.

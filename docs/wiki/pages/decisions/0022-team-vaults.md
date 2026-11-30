@@ -87,6 +87,19 @@ the change in the client (cached verdicts are read again, local waits end) and s
 `team-changed` without payload to the notes area, which asks `shared_status` again and retries a
 waiting save.
 
+Hangar's `events` with `cursor: null` holds its whole `waitMs` and then names only where its log
+stands: a `team-changed` of that time is in neither the answer nor the cursor, and a poll with
+that cursor reports nothing either (seen in the end-to-end test against Hangar's real channel,
+2026-11-30). So the first poll of a run (the start, after an idle time, a `reset` or a failed
+poll) asks with `waitMs: 0` for the cursor only, and does so before the sessions are read and
+the sink is told: a change before the cursor is in the state read after it, one after the cursor
+comes with the long poll that follows, which always carries the cursor. A `reset` drops the
+cursor, tells `sessions_changed` and leaves the read of the sessions to the next round, which
+starts the run anew (the same run tells `team_changed` once, a new one `team_run_changed`). The
+fake Hangar of `to_hangar/tests.rs` swallows a cursorless poll the same way; the test
+`a_team_change_right_after_the_start_reaches_the_sink` covers a change right after the start and
+right after an idle time.
+
 ### Store (`crates/hangar-note-core/src/vault/`)
 - `SharedNotes::with_team(client)`; an open vault carries `Keys::Solo(ring)` or
   `Keys::Team { client, folder }`, the folder as the window named it (what Hangar knows), not the
@@ -149,6 +162,11 @@ line on the page until the person edits the note, and Hangar's question before "
 computer". A save refused with `renewing`, `stale`, `hangar-not-running` keeps its text and is
 retried every 30 s and at once on `team-changed`; `hangar-busy` and `not-delivered` after 1, 2, 4,
 8 and 16 s, then every 30 s. Texts in all 12 languages, Hangar's own where it has them.
+
+### Search and colors (amendment 2026-11-30)
+The search finds a team's notes by their titles only, from the scan cache of the last status, and
+never calls `team/open` for a search; colors stay personal in `meta.json`. The rules and the
+reason are in [[0021-solo-vaults]], "Search and colors".
 
 ## Consequences
 - Team notes open and save in Hangar Note while Hangar runs; without it the team area says so and
