@@ -187,6 +187,77 @@ keyed by vault and note id; nothing is added to `vault.json` or the inner meta l
   key, a canonical id, a note file there), then asks the notes area as `open --shared` does
   (`openShared`, the folder becomes "This project").
 
+### Sticky notes and sending (amendment 2026-11-30)
+Any shared note, solo or team, can sit on the desktop as a sticky note ([[0001-foundation]],
+[[0018-see-through-and-arranged-sticky-notes]]) and go to an agent session in Hangar
+([[0020-send-to-hangar]]), as a private note can. Core in `crates/hangar-note-core/src/vault/desk.rs`.
+- **Windows.** Label `shared-note-<n>`, a number of this run (`desk::is_label`), never a path, a
+  scope key or a note id. The backend's `Desk` (one per app) keeps per label the working folder
+  (only there), its scope key, the vault's `meta.json` scope and the note id; one window per note.
+  Every command of such a window takes its note from the `Desk`, and a save or rename names the
+  id the window believes it shows, which must match (`Desk::checked`, else `not-allowed`).
+  Reading, saving, renaming and sending also check that the working folder still holds the vault
+  the note came from (`desk::same_vault`, else `not-allowed`). Only the call that placed a note on
+  the desk builds its window, so a second click or reopen never races it. A save
+  kept as a copy moves the window onto the copy (`desk::save`): the entry was carried over by
+  `looks::save`, the copy gets `open`, the old note loses it, the window is retitled, and the
+  window says "saved as a copy" in one quiet line while the person goes on typing in their own
+  text.
+- **Personal data.** Place, size, color, "Keep on top", "See-through" and `open` are the note's
+  entry in `meta.json` under `shared-<vault id>`, each change a read, modify, write under
+  `.meta.json.lock` (`MetaStore::update`); the `BoundsSaver` gets the entry with each move
+  (`BoundsMessage::Moved(label, key, bounds)`), since a shared label does not name it.
+- **Start.** `windows::restore` skips the `shared-` scopes: a start never reads the keychain or asks
+  Hangar for them. A shared note left on the desktop keeps `open` and comes back once its vault
+  opened in this run: after every `shared_status` of the notes area that answers `unlocked` or
+  `teamUnlocked`, `shared_desk::reopen` builds the windows of that vault's open entries that have
+  none (a note gone meanwhile loses `open`). "Open" therefore means open in this run, as for the
+  search above.
+- **State changes.** A status of the notes area that does not open a folder, a change from outside
+  (the watch's poll), `team-changed`, a new run of Hangar and a Hangar gone send
+  `shared-sticky-changed` (no payload, `emit_to` the label, a name of its own so the notes area's
+  untargeted listeners never hear it) to the sticky notes concerned; each asks
+  `shared_sticky_status` again and also on the focus while it shows a line or a team's note. A
+  vault that does not open shows one calm line instead of the text (`sharedNotes.ts`
+  `stickyBody`: locked, damaged, newer, a team's reason such as "Start Hangar", a note deleted
+  elsewhere), without "Turn on" or "Enter code", which belong to the notes area: such a line
+  offers "All notes" instead (`open_hub`), so it never ends in a dead end. Text that waits
+  for its save stays under the line and is retried as on the page (`failedSave`); without such
+  text the plaintext leaves the editor and the session ends until the vault opens again
+  (`stickyLetsGo`). A close that fails after a save keeps the session, so later typing is still
+  saved; closing while
+  a save fails warns and offers "Copy as Markdown", and only a second close within 10 s goes
+  without it (`leaveAnyway.ts`).
+- **The notes area.** Rows carry `onDesktop` (the entry's `open`); a click on such a row, a search
+  hit or a request brings the sticky note forward (`shared_to_desktop`) instead of opening the
+  page. The page's menu gains "On the desktop" (saves, leaves the page, puts the note there) and
+  "Send to Hangar" while Hangar is installed. Moving a note on the desktop to this computer is
+  refused with `on-desktop`, as for a private note. A sticky note's ordinary save is Hangar
+  Note's own write, which the watch leaves out, so the group asks for its state and list again
+  when the notes area gets the focus back while one of its notes sits on the desktop
+  (`sharedNotes.ts` `asksOnFocus`); a copy, a rename and closing tell it at once.
+- **Sending.** The text is saved first (page: its session's flush; a note on the desktop: its
+  sticky note's save through `windows::flush_window`); a failed save sends nothing. The backend
+  reads the saved note into `Zeroizing` memory (`desk::send_source`) and sends it through the
+  existing `HangarLink::send` (agent sessions only, Hangar's count, 8000 characters, never cut),
+  as `NoteKey { scope: <scope key>, id }`, so "Waiting in Hangar" shows by scope key and id. A
+  team note under an old key asks first ([[0022-team-vaults]], "Sticky notes and sending").
+- **Commands.** Notes area (`shared-notes` capability): `shared_to_desktop` (`folderKey, id`) and
+  `send_shared_to_hangar` (`folderKey, id, session, confirmed`, answers `SendView` or
+  `{ result: "old-key" }`). A shared sticky note (capability `shared-note`, windows
+  `shared-note-*`, nothing of a private sticky note's): `shared_sticky_status` (`label, untitled`),
+  `shared_sticky_read` (answers `{ folderKey, note, color, onTop, seeThrough }`),
+  `shared_sticky_save` (`id, text, version, label`), `shared_sticky_rename` (`id, title, version`),
+  `shared_sticky_set_look` (`change`: `{ kind: "color", color }`, `{ kind: "onTop", on }` or
+  `{ kind: "seeThrough", on }`), `shared_sticky_close`, `send_shared_sticky_to_hangar`
+  (`session, confirmed`), plus `note_flushed`, `copy_text`, `open_hub`, `get_settings`,
+  `window_ready`, `hangar_installed`, `hangar_sessions` and `hangar_waiting` (its own note only),
+  whose label checks accept a shared sticky label (`windows::is_sticky`). `src/securityConfig.test.ts`
+  holds both capabilities to this.
+- **Window.** `src/SharedNoteWindow.tsx` (picked by label in `src/main.tsx`), with the private
+  sticky note's header, menu, fade and formatting keys (`src/shortcuts.ts`), no "New note", no
+  "Delete" and no versions.
+
 ## Consequences
 - The person reads and writes shared project notes without Hangar running.
 - Hangar must adopt "shared-vault 1" to close the window in which both apps save the same note at
@@ -197,6 +268,19 @@ keyed by vault and note id; nothing is added to `vault.json` or the inner meta l
   text would sit unencrypted in the data folder. A later decision may keep them sealed.
 - On macOS reading Hangar's keychain item may ask the person once (unverified, see
   [[hangar-solo-vault-format]]).
+- Shared sticky notes (amendment 2026-11-30) were checked in the browser harness only (check
+  scenes `shared-sticky`, `shared-sticky-locked`, `shared-sticky-old-key` of
+  `tools/readme-shots`); no app was started. Hand checks after building, in an isolated debug
+  start: a shared note onto the desktop and back, its place, color, "Keep on top" and
+  "See-through" after a restart; after a restart it stays closed until the notes area shows its
+  project, then comes back on its own; a save while another app changed the note goes on in the
+  copy; "Send to Hangar" from the page and the sticky note, and a team note under an old key asks
+  first; Hangar quit while a team sticky note is open shows "Start Hangar" and keeps typed text.
+  > [!question] Unverified
+  > That a window built by `shared_desk::reopen` from the status thread shows and keeps its place
+  > as one built at the start does, and that `emit_to` a `shared-note-<n>` label reaches only that
+  > window's listener with `{ target }`, were not observed in the app (the latter is the rule of
+  > [[0001-foundation]], "Evidence", for any label).
 - Open: the shared trash `shared/<vault>/.trash/` keeps deleted notes without a time limit. The
   private trash has no retention period either; once one is decided, it applies to both.
 

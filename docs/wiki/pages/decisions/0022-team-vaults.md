@@ -186,6 +186,20 @@ The search finds a team's notes by their titles only, from the scan cache of the
 never calls `team/open` for a search; colors stay personal in `meta.json`. The rules and the
 reason are in [[0021-solo-vaults]], "Search and colors".
 
+### Sticky notes and sending (amendment 2026-11-30)
+A team note goes onto the desktop and to an agent session in Hangar as a solo one does; the rules
+are in [[0021-solo-vaults]], "Sticky notes and sending". What is a team's own: before "Send to
+Hangar" of a note Hangar marks `oldKey` (page and sticky note alike), the window asks Hangar's
+question first (`sharedNotes.oldKeySend`, answers "Cancel", which has the focus, and
+`sharedNotes.sendAnyway`, Hangar's `paste.sendAnyway`), as condition 1 of [[0002-hangar-notes-takeover]]
+wants; the backend reads the note again for the send and answers `{ result: "old-key" }` without
+sending while `confirmed` is false (`vault::desk::may_send`), so a mark that came up meanwhile
+still asks. Reading for a send never seals the note. A shown shared sticky note keeps the `events`
+poll running for the team state as a shown notes area does (`LinkSink::team_wanted` in
+`src-tauri/src/hangar.rs`), and `team-changed`, a new run of Hangar and a Hangar gone reach every
+shared sticky note as `shared-sticky-changed`: it asks its status again, shows Hangar's calm
+line while Hangar is away or the folder is not linked, and tries a waiting save at once.
+
 ## Consequences
 - Team notes open and save in Hangar Note while Hangar runs; without it the team area says so and
   nothing is written. Ring, save rule and seen ledger stay in Hangar.
@@ -193,8 +207,8 @@ reason are in [[0021-solo-vaults]], "Search and colors".
   not parse them, but window and backend ship together.
 - The `events` poll runs more often (a shown team area); its rules of [[0020-send-to-hangar]]
   (one poll, at least 250 ms a round, 5 s after a failure) are unchanged.
-- "Send to session" does not exist for shared notes yet, so the old-key question before it has
-  nothing to guard; it is due when shared notes can be sent.
+- "Send to session" of shared notes asks Hangar's old-key question first (resolved 2026-11-30,
+  "Sticky notes and sending" above).
 - Leaving the page of a shared note, solo or team, never loses text without the person's word,
   as for private notes (resolved): every way out saves first (`leaveShared` in
   `src/useNotesArea.tsx`); a save that fails keeps the page with the warning and "Copy as
