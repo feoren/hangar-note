@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shared-save"
+description = "Enables the shared_save command without any pre-configured scope."
+commands.allow = ["shared_save"]
+
+[[permission]]
+identifier = "deny-shared-save"
+description = "Denies the shared_save command without any pre-configured scope."
+commands.deny = ["shared_save"]

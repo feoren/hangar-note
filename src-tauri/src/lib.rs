@@ -5,6 +5,7 @@ pub mod clip_note;
 pub mod commands;
 pub mod hangar;
 pub mod jumplist;
+pub mod shared;
 pub mod shortcut;
 pub mod tray;
 pub mod updates;
@@ -42,6 +43,8 @@ fn watch_outside_changes(app: AppHandle, service: Arc<NotesService>, drive: Arc<
                 let changed = service.outside_changes();
                 windows::notify_outside(&app, &service, &changed);
                 drive.scopes_changed(&changed);
+                // The shared notes of the projects the notes area showed (ADR 0021).
+                shared::notify_outside(&app);
             }
         });
     if let Err(error) = started {
@@ -314,6 +317,9 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             // real one is Tauri's default, the app's local data folder.
             let isolated = data_dir != app.path().app_local_data_dir()?;
             app.manage(windows::WebviewData(isolated.then(|| data_dir.clone())));
+            // Shared project notes (ADR 0021): a debug build never touches the keychain unless
+            // asked to (`HANGAR_NOTE_REAL_KEYCHAIN=1`).
+            shared::manage(app, &data_dir);
             // Places and desktop flags are this app's own data and stay kept while read only.
             let (gate, service) = hangar_note_core::open_notes(&root, &data_dir);
             let service = Arc::new(service);
@@ -529,6 +535,23 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::send_note_to_hangar,
             commands::send_sticky_to_hangar,
             commands::hangar_waiting,
+            shared::shared_status,
+            shared::shared_prepare,
+            shared::shared_cancel,
+            shared::shared_copy_code,
+            shared::shared_save_code,
+            shared::shared_enable,
+            shared::shared_unlock,
+            shared::shared_list,
+            shared::shared_read,
+            shared::shared_create,
+            shared::shared_save,
+            shared::shared_rename,
+            shared::shared_delete,
+            shared::shared_trash,
+            shared::shared_restore,
+            shared::shared_move_in,
+            shared::shared_move_out,
         ])
         .build(tauri::generate_context!())?;
 
@@ -548,6 +571,8 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
 /// which ends the process without that event (`updates.rs`).
 pub(crate) fn before_exit<R: Runtime>(handle: &AppHandle<R>) {
     handle.state::<BoundsSaver>().flush(None);
+    // A copied recovery code does not outlive the app on the clipboard (ADR 0021).
+    shared::clear_copied_code(handle);
     if let Some(drive) = handle.try_state::<Arc<drive::DriveSync>>() {
         drive.stop();
     }

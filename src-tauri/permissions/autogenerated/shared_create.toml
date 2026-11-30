@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shared-create"
+description = "Enables the shared_create command without any pre-configured scope."
+commands.allow = ["shared_create"]
+
+[[permission]]
+identifier = "deny-shared-create"
+description = "Denies the shared_create command without any pre-configured scope."
+commands.deny = ["shared_create"]

@@ -651,6 +651,108 @@
           "markdownDescription": "Enables the set_update_checks command without any pre-configured scope."
         },
         {
+          "description": "Enables the shared_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-cancel",
+          "markdownDescription": "Enables the shared_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_copy_code command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-copy-code",
+          "markdownDescription": "Enables the shared_copy_code command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_create command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-create",
+          "markdownDescription": "Enables the shared_create command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_delete command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-delete",
+          "markdownDescription": "Enables the shared_delete command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_enable command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-enable",
+          "markdownDescription": "Enables the shared_enable command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_list command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-list",
+          "markdownDescription": "Enables the shared_list command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_move_in command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-move-in",
+          "markdownDescription": "Enables the shared_move_in command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_move_out command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-move-out",
+          "markdownDescription": "Enables the shared_move_out command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_prepare command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-prepare",
+          "markdownDescription": "Enables the shared_prepare command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_read command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-read",
+          "markdownDescription": "Enables the shared_read command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_rename command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-rename",
+          "markdownDescription": "Enables the shared_rename command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_restore command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-restore",
+          "markdownDescription": "Enables the shared_restore command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_save command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-save",
+          "markdownDescription": "Enables the shared_save command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_save_code command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-save-code",
+          "markdownDescription": "Enables the shared_save_code command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-status",
+          "markdownDescription": "Enables the shared_status command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_trash command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-trash",
+          "markdownDescription": "Enables the shared_trash command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_unlock command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-unlock",
+          "markdownDescription": "Enables the shared_unlock command without any pre-configured scope."
+        },
+        {
           "description": "Enables the show_versions command without any pre-configured scope.",
           "type": "string",
           "const": "allow-show-versions",
@@ -1177,6 +1279,108 @@
           "type": "string",
           "const": "deny-set-update-checks",
           "markdownDescription": "Denies the set_update_checks command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-cancel",
+          "markdownDescription": "Denies the shared_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_copy_code command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-copy-code",
+          "markdownDescription": "Denies the shared_copy_code command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_create command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-create",
+          "markdownDescription": "Denies the shared_create command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_delete command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-delete",
+          "markdownDescription": "Denies the shared_delete command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_enable command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-enable",
+          "markdownDescription": "Denies the shared_enable command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_list command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-list",
+          "markdownDescription": "Denies the shared_list command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_move_in command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-move-in",
+          "markdownDescription": "Denies the shared_move_in command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_move_out command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-move-out",
+          "markdownDescription": "Denies the shared_move_out command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_prepare command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-prepare",
+          "markdownDescription": "Denies the shared_prepare command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_read command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-read",
+          "markdownDescription": "Denies the shared_read command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_rename command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-rename",
+          "markdownDescription": "Denies the shared_rename command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_restore command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-restore",
+          "markdownDescription": "Denies the shared_restore command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_save command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-save",
+          "markdownDescription": "Denies the shared_save command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_save_code command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-save-code",
+          "markdownDescription": "Denies the shared_save_code command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-status",
+          "markdownDescription": "Denies the shared_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_trash command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-trash",
+          "markdownDescription": "Denies the shared_trash command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_unlock command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-unlock",
+          "markdownDescription": "Denies the shared_unlock command without any pre-configured scope."
         },
         {
           "description": "Denies the show_versions command without any pre-configured scope.",

@@ -97,6 +97,15 @@ pub struct StatusView {
     pub root_kind: RootKind,
     /// The folder "This project" stands for, `null` without one.
     pub project: Option<PathBuf>,
+    /// The scope key of that folder (`notes::folder_key`), `null` without one: the `folderKey`
+    /// the shared notes commands take for "This project" (ADR 0021), also when the project has
+    /// no private notes yet and so no entry in `list_note_folders`.
+    pub project_key: Option<String>,
+}
+
+/// The scope key of "This project", computed here so the window never has to.
+fn project_key(project: Option<&std::path::Path>) -> Option<String> {
+    hangar_note_core::notes::folder_key(&NoteFolder::at(project?)).ok()
 }
 
 fn hub_only(window: &WebviewWindow) -> Result<(), AppError> {
@@ -183,6 +192,7 @@ pub async fn get_status(
         // The other writer may have ended since the last look.
         access: access.refresh(),
         root_kind: access.root().kind,
+        project_key: project_key(requests.project().as_deref()),
         project: requests.project(),
     })
 }
@@ -1484,4 +1494,28 @@ pub async fn hangar_waiting(
         .into_iter()
         .filter(|note| note.folder_key == key.scope && note.id == key.id)
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ADR 0021: "This project" reaches the window with the scope key the shared notes commands
+    /// take, never only as a path to hash there.
+    #[test]
+    fn the_project_key_is_the_scope_key_of_this_project() {
+        assert_eq!(project_key(None), None);
+        let project = PathBuf::from(if cfg!(windows) {
+            r"C:\Projects\Demo Projekt"
+        } else {
+            "/projects/Demo Projekt"
+        });
+        let key = project_key(Some(&project)).unwrap();
+        assert_eq!(key.len(), 32);
+        assert_eq!(
+            Some(key),
+            hangar_note_core::notes::folder_key(&NoteFolder::at(&project)).ok()
+        );
+        assert_eq!(project_key(Some(std::path::Path::new("relative"))), None);
+    }
 }

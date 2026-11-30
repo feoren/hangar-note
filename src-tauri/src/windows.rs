@@ -140,6 +140,12 @@ pub enum AppError {
     Settings(#[from] SettingsError),
     #[error(transparent)]
     Export(#[from] ExportError),
+    /// The shared project notes (ADR 0021).
+    #[error(transparent)]
+    Vault(#[from] hangar_note_core::vault::VaultError),
+    /// Moving a note between the private and the shared notes (ADR 0021).
+    #[error(transparent)]
+    Move(#[from] hangar_note_core::vault::moves::MoveError),
     /// Starting a sister app or opening its product page (ADR 0013).
     #[error(transparent)]
     Family(#[from] FamilyError),
@@ -194,6 +200,8 @@ impl AppError {
                 .storage_code()
                 .map_or(hangar_note_core::notes::INVALID_CODE, StorageCode::as_str),
             Self::Family(error) => error.code(),
+            Self::Vault(error) => error.code(),
+            Self::Move(error) => error.code(),
             Self::Update(code) => code.as_str(),
             Self::Autostart(_) => AUTOSTART_CODE,
             Self::Clipboard(_) => CLIPBOARD_CODE,
@@ -1950,6 +1958,10 @@ mod tests {
         assert!(line.starts_with("hangar-note: not-allowed: "), "{line}");
     }
 
+    use hangar_note_core::vault::moves::MoveError;
+    use hangar_note_core::vault::NotesCryptoError;
+    use hangar_note_core::vault::{GitError, KeychainError, VaultError};
+
     const INNER: &str = "marker-inner-8d2";
 
     /// One error of every variant, each with the marker and a path in its inner text where it has
@@ -1966,6 +1978,7 @@ mod tests {
         let notes = |error: NotesError| AppError::Service(ServiceError::Notes(error));
         let categories = |error: CategoryError| AppError::Service(ServiceError::Categories(error));
         let templates = |error: TemplateError| AppError::Service(ServiceError::Templates(error));
+        let vault = AppError::Vault;
         vec![
             AppError::NotAllowed,
             AppError::LabelsKept,
@@ -2051,6 +2064,36 @@ mod tests {
             AppError::Clipboard(format!("{INNER} {}", path().display())),
             AppError::Task(format!("{INNER} {}", path().display())),
             AppError::Tauri(tauri::Error::Anyhow(io().into())),
+            vault(VaultError::NotRepository),
+            vault(VaultError::AlreadyOn),
+            vault(VaultError::NotOn),
+            vault(VaultError::NoSetup),
+            vault(VaultError::Locked),
+            vault(VaultError::Damaged),
+            vault(VaultError::NewerFormat),
+            vault(VaultError::TeamVault),
+            vault(VaultError::UnknownNote),
+            vault(VaultError::Unreadable),
+            vault(VaultError::InvalidId),
+            vault(VaultError::InvalidTitle("too long")),
+            vault(VaultError::InvalidLabel),
+            vault(VaultError::TooLarge),
+            vault(VaultError::UnsafeFolder),
+            vault(VaultError::KeychainUnusable),
+            vault(VaultError::TooManyKeys),
+            vault(VaultError::Busy),
+            vault(VaultError::LockUnavailable),
+            vault(VaultError::Changed),
+            vault(VaultError::Keychain(KeychainError::Denied)),
+            vault(VaultError::Git(GitError::Spawn(io()))),
+            vault(VaultError::Crypto(NotesCryptoError::Decrypt)),
+            vault(VaultError::Crypto(NotesCryptoError::TooLarge)),
+            vault(VaultError::Io {
+                what: "note file",
+                source: io(),
+            }),
+            AppError::Move(MoveError::Vault(VaultError::Changed)),
+            AppError::Move(MoveError::Service(ServiceError::OnDesktop)),
         ]
     }
 
@@ -2083,7 +2126,34 @@ mod tests {
             | AppError::Autostart(_)
             | AppError::Clipboard(_)
             | AppError::Task(_)
-            | AppError::Tauri(_) => {}
+            | AppError::Tauri(_)
+            | AppError::Move(MoveError::Vault(_) | MoveError::Service(_)) => {}
+            AppError::Vault(vault) => match vault {
+                VaultError::NotRepository
+                | VaultError::AlreadyOn
+                | VaultError::NotOn
+                | VaultError::NoSetup
+                | VaultError::Locked
+                | VaultError::Damaged
+                | VaultError::NewerFormat
+                | VaultError::TeamVault
+                | VaultError::UnknownNote
+                | VaultError::Unreadable
+                | VaultError::InvalidId
+                | VaultError::InvalidTitle(_)
+                | VaultError::InvalidLabel
+                | VaultError::TooLarge
+                | VaultError::UnsafeFolder
+                | VaultError::KeychainUnusable
+                | VaultError::TooManyKeys
+                | VaultError::Busy
+                | VaultError::LockUnavailable
+                | VaultError::Changed
+                | VaultError::Keychain(_)
+                | VaultError::Git(_)
+                | VaultError::Crypto(_)
+                | VaultError::Io { .. } => {}
+            },
             AppError::Service(service) => match service {
                 ServiceError::OnDesktop
                 | ServiceError::NotATask
@@ -2208,6 +2278,33 @@ mod tests {
             "clipboard",
             "task",
             "window",
+            "not-repository",
+            "already-on",
+            "not-on",
+            "no-setup",
+            "locked",
+            "damaged",
+            "newer-format",
+            "team-vault",
+            "not-found",
+            "unreadable",
+            "invalid-id",
+            "invalid-title",
+            "invalid",
+            "too-large",
+            "unsafe-folder",
+            "keychain-unusable",
+            "keychain",
+            "busy",
+            "lock-unavailable",
+            "changed",
+            "keychain",
+            "git",
+            "crypto",
+            "too-large",
+            "io",
+            "changed",
+            "on-desktop",
         ];
         let errors = every_error();
         assert_eq!(errors.len(), codes.len());

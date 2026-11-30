@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shared-save-code"
+description = "Enables the shared_save_code command without any pre-configured scope."
+commands.allow = ["shared_save_code"]
+
+[[permission]]
+identifier = "deny-shared-save-code"
+description = "Denies the shared_save_code command without any pre-configured scope."
+commands.deny = ["shared_save_code"]

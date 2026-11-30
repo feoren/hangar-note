@@ -33,6 +33,10 @@ tauri-plugin-autostart = "2.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+# The recovery code of the shared notes is wiped from memory once used (`Zeroizing`, ADR 0021):
+# the code a window typed, and the copy kept to clear the clipboard after 60 s. The core crate's
+# own version (RustCrypto, MIT/Apache-2.0, no dependencies); adds no code.
+zeroize = "1"
 # Everything that does not need Tauri: the notes store, the local channel, the command line and
 # the Hangar Drive client (`crates/hangar-note-core`). Part of this repository, never published.
 hangar-note-core = { path = "../crates/hangar-note-core" }
