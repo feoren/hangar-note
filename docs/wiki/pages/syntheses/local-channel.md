@@ -4,7 +4,7 @@ type: synthesis
 tags: [contract, ipc, cli, security]
 sources: []
 created: 2026-11-26
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # Local channel and command line
@@ -274,7 +274,8 @@ running as the app, so Hangar must not wait for it to end.
 ## Hangar's side (phase 2)
 Hangar's proposal of 2026-11-29 for its own server in contract 1, confirmed by Hangar Note with
 the changes marked "changed". Hangar built its side on 2026-11-29 (Hangar's ADR 0035, not yet
-released); Hangar Note's client is not built yet.
+released); Hangar Note built its client on 2026-11-30 ([[0020-send-to-hangar]],
+`crates/hangar-note-core/src/to_hangar/`), not yet released and not yet run against Hangar.
 Hangar Note is the client here; every rule of "HTTP" and "Server proof" applies with the roles
 swapped, except where this section says otherwise.
 
@@ -350,6 +351,33 @@ filling gaps in the text above):
 - On macOS and Linux `sessions` filters `folder` by the shape of the path only; network and
   removable drives can appear, which Hangar Note's own check of the folder catches.
 - A debug build of Hangar serves the channel only with `HANGAR_DEBUG_CHANNEL=1`.
+
+**Hangar Note's client** ([[0020-send-to-hangar]]; tests against a server in the test that plays
+Hangar's side, `to_hangar/tests.rs`):
+- `endpoint.json` only read, with the checks of Hangar Note's own file (4 KiB, no link, version 1,
+  two different 64 hex tokens) and port not 0; a debug build may read another folder named in
+  `HANGAR_NOTE_HANGAR_DIR`.
+- Every call one proven exchange with `APP_KEY_LABEL`: hello with a fresh nonce and no token, then
+  `sessions`, `send` or `events` on the same connection with a new nonce and the token. No valid
+  proof on the hello: "not reachable", nothing else sent; no valid proof on the answer: "not
+  delivered".
+- Answers refused whole (`invalid`) on any breach: `version` other than 1, an ID that is no
+  integer from 0 to 2^53 - 1, more than 200 sessions, an ID twice, an `instance` other than 16
+  lowercase hex, `kind`, `state`, `active` or `outcome` outside their sets. Unknown fields and
+  unknown event kinds are ignored. The cursor is opaque (1 to 64 printable ASCII, sent back as
+  it came).
+- `folder` checked as `--folder` (absolute, no control character, a local drive); one that fails
+  is dropped, the window only ever gets the folder's last part. `title` and `program` as plain
+  text. Shells are never offered and never sent to.
+- `send`: the note's saved text, counted after Hangar's `clean_message` (ported in
+  `to_hangar/text.rs`); more than 8000 characters, an empty text or a line posing as a message head
+  are never sent. `source` is the note's title by the title rule, none for an untitled note. One
+  send per window and second.
+- `events`: only while a send of its own waits, or while the notes area is shown and a window read
+  `sessions` in the last 60 s; `waitMs` 25000, one poll at a time, at least 250 ms a round, at
+  least 5 s after a failed poll. `reset: true` drops the cursor and reads `sessions` again; a new
+  `instance` drops the cards of the run before; two failed polls in a row without any Hangar
+  clear every waiting card. Quitting cuts the poll short.
 
 ## Verified
 - Tests in `crates/hangar-note-core/src/channel/` (2026-11-26, Windows 11): RFC 4231 vectors and the known
