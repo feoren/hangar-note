@@ -312,12 +312,13 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             // real one is Tauri's default, the app's local data folder.
             let isolated = data_dir != app.path().app_local_data_dir()?;
             app.manage(windows::WebviewData(isolated.then(|| data_dir.clone())));
-            // Shared project notes (ADR 0021): a debug build never touches the keychain unless
-            // asked to (`HANGAR_NOTE_REAL_KEYCHAIN=1`).
-            shared::manage(app, &data_dir);
             // Places and desktop flags are this app's own data and stay kept while read only.
             let (gate, service) = hangar_note_core::open_notes(&root, &data_dir);
             let service = Arc::new(service);
+            // Shared project notes (ADR 0021): a debug build never touches the keychain unless
+            // asked to (`HANGAR_NOTE_REAL_KEYCHAIN=1`). Their earlier versions live in the private
+            // notes' tree (ADR 0023).
+            shared::manage(app, &data_dir, service.history_handle());
 
             if let Ok(exe) = std::env::current_exe() {
                 match install::write(
@@ -548,6 +549,9 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             shared::shared_move_in,
             shared::shared_move_out,
             shared::shared_set_color,
+            shared::shared_versions,
+            shared::shared_read_version,
+            shared::shared_restore_version,
             shared::shared_search,
             shared_desk::shared_to_desktop,
             shared_desk::send_shared_to_hangar,

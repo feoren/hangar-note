@@ -186,6 +186,19 @@ impl From<hangar_note_core::vault::looks::LookError> for AppError {
     }
 }
 
+/// The earlier versions of a shared note (ADR 0023): the vault's error, the history's, or a note on
+/// the desktop, each with the code the private notes' versions answer.
+impl From<hangar_note_core::vault::versions::VersionsError> for AppError {
+    fn from(error: hangar_note_core::vault::versions::VersionsError) -> Self {
+        use hangar_note_core::vault::versions::VersionsError;
+        match error {
+            VersionsError::Vault(error) => Self::Vault(error),
+            VersionsError::History(error) => Self::Service(error.into()),
+            VersionsError::OnDesktop => Self::Service(ServiceError::OnDesktop),
+        }
+    }
+}
+
 impl AppError {
     /// The fixed code of a storage failure (`denied`, `disk-full`, `too-large`, `not-found`,
     /// `io`), from every store the commands reach.
@@ -2240,6 +2253,7 @@ mod tests {
                 | VaultError::Busy
                 | VaultError::LockUnavailable
                 | VaultError::Changed
+                | VaultError::OldKey
                 | VaultError::Keychain(_)
                 | VaultError::Git(_)
                 | VaultError::Crypto(_)

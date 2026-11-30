@@ -17,7 +17,9 @@ use super::tests::{
     commit_notes, committed_repo, git_fails, git_ok, git_out, note_path, system_git, unmerged,
     LABEL, UNTITLED,
 };
+use super::versions;
 use super::*;
+use crate::history::VersionKind;
 use crate::test_support::TempDir;
 use crate::to_hangar::team::{LockedReason, TeamClient};
 use crate::to_hangar::team_fake::{FakeTeam, Proving, Side};
@@ -31,6 +33,8 @@ struct Team {
     fake: FakeTeam,
     client: Arc<TeamClient>,
     notes: SharedNotes,
+    /// The earlier versions of the notes (ADR 0023), in the test's data folder.
+    history: Arc<crate::history::HistoryStore>,
 }
 
 fn hangar_dir(dir: &TempDir) -> PathBuf {
@@ -62,8 +66,12 @@ fn team(name: &str) -> Option<Team> {
         Side::new(vault, vec![repo.clone()]),
     );
     let client = Arc::new(TeamClient::new(Some(hangar_dir(&dir))));
+    let history = Arc::new(crate::history::HistoryStore::open(
+        &dir.path().join("app").join(crate::history::HISTORY_DIR),
+    ));
     let notes = SharedNotes::new(&dir.path().join("app"), Arc::new(MemoryKeyStore::default()))
-        .with_team(client.clone());
+        .with_team(client.clone())
+        .with_history(history.clone());
     Some(Team {
         dir,
         repo,
@@ -71,6 +79,7 @@ fn team(name: &str) -> Option<Team> {
         fake,
         client,
         notes,
+        history,
     })
 }
 
@@ -618,4 +627,205 @@ fn a_team_note_on_the_desktop_and_sent_keeps_its_old_key_question() {
     assert!(desk::may_send(source.old_key, true));
     // Reading for the send sealed nothing: the mark stays until the person edits the note.
     assert!(t.notes.read(&t.repo, old).unwrap().old_key);
+}
+
+impl Team {
+    fn save_text(&self, id: &str, text: &str) {
+        let version = self.version(id);
+        let saved = self
+            .notes
+            .save(&self.repo, id, text, &version, LABEL)
+            .unwrap();
+        assert!(matches!(saved, Saved::Saved { .. }), "{saved:?}");
+    }
+
+    fn meta(&self) -> crate::meta::MetaStore {
+        crate::meta::MetaStore::open(
+            &self.dir.path().join("meta.json"),
+            crate::meta::MetaWrites::Allowed,
+        )
+    }
+
+    /// The body of the last `team/open` Hangar received.
+    fn last_open(&self) -> String {
+        self.fake
+            .seen()
+            .iter()
+            .rev()
+            .find(|seen| seen.path == crate::to_hangar::team::OPEN_PATH)
+            .map(|seen| seen.body.clone())
+            .unwrap_or_default()
+    }
+}
+
+/// ADR 0023: a team note keeps the sealed file a save replaced; the list costs Hangar one call
+/// (the text now), a version one more, and after it the file now is opened again, so the last
+/// file Hangar learned for the note is the one in the folder. Bringing one back is a `write` seal
+/// of the person's against the version read, and the text now is kept first.
+#[test]
+fn a_team_notes_versions_open_through_hangar_and_come_back_by_a_write() {
+    let Some(t) = team("team-versions") else {
+        return;
+    };
+    let long = "marker-team-versions old line\n".repeat(50);
+    let first = t.put(NOTE, "Plan", &long);
+    t.save_text(NOTE, "short");
+    let scope = looks::scope_of(&t.vault);
+    let folder = t
+        .dir
+        .path()
+        .join("app")
+        .join(crate::history::HISTORY_DIR)
+        .join(&scope)
+        .join(NOTE);
+    let names: Vec<String> = fs::read_dir(&folder)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names.len(), 1, "{names:?}");
+    assert!(names[0].ends_with("-c.note"));
+    assert_eq!(fs::read(folder.join(&names[0])).unwrap(), first);
+
+    let meta = t.meta();
+    let opens = t.fake.count(crate::to_hangar::team::OPEN_PATH);
+    let page = versions::list(&t.notes, &meta, &t.repo, NOTE).unwrap();
+    assert_eq!(t.fake.count(crate::to_hangar::team::OPEN_PATH), opens + 1);
+    assert_eq!(page.text.as_str(), "short");
+    assert_eq!(page.versions.len(), 1);
+    let row = &page.versions[0];
+    assert_eq!((row.preview.as_deref(), row.same), (None, false));
+
+    let text = versions::read(&t.notes, &t.repo, NOTE, &row.id).unwrap();
+    assert_eq!((text.text.as_str(), text.old_key), (long.as_str(), false));
+    assert_eq!(t.fake.count(crate::to_hangar::team::OPEN_PATH), opens + 3);
+    let now = crate::to_hangar::team::encode(&t.file(NOTE));
+    assert!(
+        t.last_open().contains(now.as_str()),
+        "the file now goes last"
+    );
+
+    let seals = t.fake.count(crate::to_hangar::team::SEAL_PATH);
+    let back = versions::restore(&t.notes, &meta, &t.repo, NOTE, &row.id, &page.version).unwrap();
+    assert_eq!(back.text, long);
+    assert!(!back.old_key);
+    assert_eq!(t.fake.count(crate::to_hangar::team::SEAL_PATH), seals + 1);
+    let (meta_line, body, old) = t.fake.plain_of(NOTE, &t.file(NOTE)).unwrap();
+    assert_eq!(
+        (meta_line["by"].as_str(), body.as_str(), old),
+        (Some("Ada"), long.as_str(), false)
+    );
+    assert!(t.fake.knows(&t.file(NOTE)));
+    // The text before is kept, so this can be undone.
+    let again = versions::list(&t.notes, &meta, &t.repo, NOTE).unwrap();
+    assert!(again
+        .versions
+        .iter()
+        .any(|row| row.kind == VersionKind::Restore));
+    // Neither a version's text nor the note's went to Hangar as text.
+    assert!(t
+        .fake
+        .seen()
+        .iter()
+        .all(|seen| !seen.body.contains("marker-team-versions")));
+}
+
+/// ADR 0023: a version Hangar marks as sealed with an old key whose bytes it never learned is shown
+/// but never brought back; a refused seal (`renewing`) writes nothing.
+#[test]
+fn a_team_version_under_an_unknown_old_key_is_shown_but_never_restored() {
+    let Some(t) = team("team-versions-old-key") else {
+        return;
+    };
+    // Hangar does not count scans as known now, so the other member's file is never learned.
+    t.fake.side().scans_known = false;
+    t.put(NOTE, "Plan", &"marker-old-key-version\n".repeat(80));
+    t.save_text(NOTE, "mine");
+    t.fake.rotate();
+    t.client.changed();
+    let meta = t.meta();
+    let page = versions::list(&t.notes, &meta, &t.repo, NOTE).unwrap();
+    let row = page.versions[0].clone();
+    let text = versions::read(&t.notes, &t.repo, NOTE, &row.id).unwrap();
+    assert!(text.old_key);
+    let before = t.file(NOTE);
+    let refused =
+        versions::restore(&t.notes, &meta, &t.repo, NOTE, &row.id, &page.version).unwrap_err();
+    assert_eq!(refused.code(), OLD_KEY_CODE);
+    assert_eq!(t.file(NOTE), before);
+
+    // A version under the newest key, while Hangar's save rule refuses: nothing written.
+    t.fake.side().scans_known = true;
+    t.save_text(NOTE, &"marker-newest\n".repeat(80));
+    t.save_text(NOTE, "later");
+    let page = versions::list(&t.notes, &meta, &t.repo, NOTE).unwrap();
+    let newest = page
+        .versions
+        .iter()
+        .find(|row| row.kind == VersionKind::Cut)
+        .unwrap()
+        .clone();
+    t.fake.side().save = SaveRule::Renewing;
+    let before = t.file(NOTE);
+    let refused =
+        versions::restore(&t.notes, &meta, &t.repo, NOTE, &newest.id, &page.version).unwrap_err();
+    assert_eq!(refused.code(), RENEWING_CODE);
+    assert_eq!(t.file(NOTE), before);
+    assert!(t.history.summary().count >= 2);
+}
+
+/// ADR 0023 (security review N1, I2): bringing a version back checks the file now against the
+/// version the page read before anything goes to Hangar, so a note changed meanwhile costs no
+/// `team/open`; and a version longer than a note may be is refused as a save would be.
+#[test]
+fn a_team_version_is_not_sent_to_hangar_for_a_changed_note_nor_restored_too_large() {
+    let Some(t) = team("team-versions-checked-first") else {
+        return;
+    };
+    t.put(NOTE, "Plan", &"marker-checked-first\n".repeat(50));
+    t.save_text(NOTE, "short");
+    let meta = t.meta();
+    let page = versions::list(&t.notes, &meta, &t.repo, NOTE).unwrap();
+    let row = page.versions[0].clone();
+    // Another member changed the note after the page read it.
+    t.put(NOTE, "Plan", "marker-changed-meanwhile");
+    let before = t.file(NOTE);
+    let opens = t.fake.count(crate::to_hangar::team::OPEN_PATH);
+    let seals = t.fake.count(crate::to_hangar::team::SEAL_PATH);
+    let refused =
+        versions::restore(&t.notes, &meta, &t.repo, NOTE, &row.id, &page.version).unwrap_err();
+    assert_eq!(refused.code(), crate::notes::CHANGED_CODE);
+    assert_eq!(t.fake.count(crate::to_hangar::team::OPEN_PATH), opens);
+    assert_eq!(t.fake.count(crate::to_hangar::team::SEAL_PATH), seals);
+    assert_eq!(t.file(NOTE), before);
+
+    // A kept file whose text is longer than a note may be: shown, never written back.
+    let scope = looks::scope_of(&t.vault);
+    let big = t.fake.side().seal_file(
+        NOTE,
+        &plain(
+            "Plan",
+            1_700_000_000_000,
+            "Bob",
+            &"x".repeat(crate::notes::MAX_NOTE_BYTES + 1),
+        ),
+    );
+    let kept = t
+        .history
+        .keep_sealed(
+            &scope,
+            NOTE,
+            &big,
+            VersionKind::Edit,
+            crate::fsio::now_ms() + 1,
+        )
+        .unwrap()
+        .unwrap();
+    let page = versions::list(&t.notes, &meta, &t.repo, NOTE).unwrap();
+    let seals = t.fake.count(crate::to_hangar::team::SEAL_PATH);
+    let refused =
+        versions::restore(&t.notes, &meta, &t.repo, NOTE, &kept, &page.version).unwrap_err();
+    assert_eq!(refused.code(), StorageCode::TooLarge.as_str());
+    assert_eq!(t.fake.count(crate::to_hangar::team::SEAL_PATH), seals);
+    assert_eq!(t.file(NOTE), before);
 }

@@ -723,6 +723,12 @@
           "markdownDescription": "Enables the shared_read command without any pre-configured scope."
         },
         {
+          "description": "Enables the shared_read_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-read-version",
+          "markdownDescription": "Enables the shared_read_version command without any pre-configured scope."
+        },
+        {
           "description": "Enables the shared_rename command without any pre-configured scope.",
           "type": "string",
           "const": "allow-shared-rename",
@@ -733,6 +739,12 @@
           "type": "string",
           "const": "allow-shared-restore",
           "markdownDescription": "Enables the shared_restore command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_restore_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-restore-version",
+          "markdownDescription": "Enables the shared_restore_version command without any pre-configured scope."
         },
         {
           "description": "Enables the shared_save command without any pre-configured scope.",
@@ -817,6 +829,12 @@
           "type": "string",
           "const": "allow-shared-unlock",
           "markdownDescription": "Enables the shared_unlock command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_versions command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-versions",
+          "markdownDescription": "Enables the shared_versions command without any pre-configured scope."
         },
         {
           "description": "Enables the show_versions command without any pre-configured scope.",
@@ -1419,6 +1437,12 @@
           "markdownDescription": "Denies the shared_read command without any pre-configured scope."
         },
         {
+          "description": "Denies the shared_read_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-read-version",
+          "markdownDescription": "Denies the shared_read_version command without any pre-configured scope."
+        },
+        {
           "description": "Denies the shared_rename command without any pre-configured scope.",
           "type": "string",
           "const": "deny-shared-rename",
@@ -1429,6 +1453,12 @@
           "type": "string",
           "const": "deny-shared-restore",
           "markdownDescription": "Denies the shared_restore command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_restore_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-restore-version",
+          "markdownDescription": "Denies the shared_restore_version command without any pre-configured scope."
         },
         {
           "description": "Denies the shared_save command without any pre-configured scope.",
@@ -1513,6 +1543,12 @@
           "type": "string",
           "const": "deny-shared-unlock",
           "markdownDescription": "Denies the shared_unlock command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_versions command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-versions",
+          "markdownDescription": "Denies the shared_versions command without any pre-configured scope."
         },
         {
           "description": "Denies the show_versions command without any pre-configured scope.",

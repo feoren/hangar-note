@@ -27,6 +27,7 @@ use super::{
     SaveCode, Saved, SharedNote, SharedNoteRow, SharedStatus, SharedTrashRow, Unlock, VaultError,
 };
 use crate::fsio::{self, lock, now_ms};
+use crate::history::HistoryStore;
 use crate::meta::NoteColor;
 use crate::notes::{self, content_version, MAX_NOTE_BYTES};
 use crate::to_hangar::team::{TeamClient, TeamError};
@@ -191,6 +192,9 @@ pub struct SharedNotes {
     pub(super) watches: Mutex<super::watch::Watches>,
     /// The client of Hangar's team routes; `None` opens no team vault (tests, no Hangar).
     pub(super) team: Option<Arc<TeamClient>>,
+    /// Earlier versions (ADR 0023): the private notes' store, so one tree, one switch and one
+    /// "Delete all" hold both; `None` keeps none (tests without it).
+    pub(super) history: Option<Arc<HistoryStore>>,
 }
 
 impl std::fmt::Debug for SharedNotes {
@@ -364,12 +368,19 @@ impl SharedNotes {
             resolving: Mutex::default(),
             watches: Mutex::default(),
             team: None,
+            history: None,
         }
     }
 
     /// Opens team vaults through `client` (Hangar's team routes).
     pub fn with_team(mut self, client: Arc<TeamClient>) -> Self {
         self.team = Some(client);
+        self
+    }
+
+    /// Keeps earlier versions of the shared notes, sealed, in `history` (ADR 0023).
+    pub fn with_history(mut self, history: Arc<HistoryStore>) -> Self {
+        self.history = Some(history);
         self
     }
 
@@ -600,6 +611,17 @@ impl SharedNotes {
     /// An open vault: a solo vault with its ring, or a team vault through Hangar's team routes
     /// (without a client every call answers [`TeamError::NotRunning`]).
     pub(super) fn open(&self, folder: &Path) -> Result<Open, VaultError> {
+        self.open_by(folder, false)
+    }
+
+    /// [`Self::open`] with a solo vault's ring only as this run holds it, never read from the
+    /// keychain (the earlier versions, ADR 0023): a vault not unlocked in this run is
+    /// [`VaultError::Locked`].
+    pub(super) fn open_cached(&self, folder: &Path) -> Result<Open, VaultError> {
+        self.open_by(folder, true)
+    }
+
+    fn open_by(&self, folder: &Path, cached_only: bool) -> Result<Open, VaultError> {
         let project = self.project(folder)?;
         let vault = match Self::read_vault(&project)? {
             None => return Err(VaultError::NotOn),
@@ -613,6 +635,8 @@ impl SharedNotes {
                 client,
                 folder: folder.to_path_buf(),
             })
+        } else if cached_only {
+            Keys::Solo(self.cached_ring(&vault.vault).ok_or(VaultError::Locked)?)
         } else {
             Keys::Solo(self.ring(&vault.vault).ok_or(VaultError::Locked)?)
         };
@@ -1144,7 +1168,7 @@ impl SharedNotes {
 
     /// The note file at `path` as it is now, under the lock the caller holds, checked against
     /// the version the editor read: [`VaultError::Changed`] when it differs or is gone.
-    fn checked_bytes(path: &Path, expected: &str) -> Result<Vec<u8>, VaultError> {
+    pub(super) fn checked_bytes(path: &Path, expected: &str) -> Result<Vec<u8>, VaultError> {
         match read_file(path) {
             Ok(Some(bytes)) if content_version(&bytes) == expected => Ok(bytes),
             Ok(_) | Err(VaultError::Unreadable) => Err(VaultError::Changed),
@@ -1176,7 +1200,7 @@ impl SharedNotes {
             .collect())
     }
 
-    fn opened(id: String, plain: Plain, bytes: &[u8], old_key: bool) -> SharedNote {
+    pub(super) fn opened(id: String, plain: Plain, bytes: &[u8], old_key: bool) -> SharedNote {
         SharedNote {
             id,
             title: plain.meta.title,
@@ -1196,6 +1220,8 @@ impl SharedNotes {
         let bytes =
             read_file(&note_file(&open.project.dir, &id))?.ok_or(VaultError::UnknownNote)?;
         let (plain, old_key) = Self::decrypt_marked(&open, &id, &bytes)?;
+        // Another program's text, read here for the first time, is kept as it is (ADR 0023).
+        self.noticed(&open, &id, &bytes);
         Ok(Self::opened(id, plain, &bytes, old_key))
     }
 
@@ -1230,6 +1256,7 @@ impl SharedNotes {
         };
         let sealed = Self::seal(&open, &id, &plain)?;
         self.locked(&open.project, || Self::write_new(&open, &id, &sealed))?;
+        self.wrote(&open, &id, sealed.as_bytes());
         Ok(Self::opened(id, plain, sealed.as_bytes(), false))
     }
 
@@ -1279,6 +1306,9 @@ impl SharedNotes {
                 if plain.body.as_str() == text {
                     return Ok(Saved::Saved { version });
                 }
+                // What the earlier versions need of the text this save replaces (ADR 0023).
+                let nothing = plain.body.trim().is_empty();
+                let cut = crate::history::big_cut(&plain.body, text);
                 let named = (plain.meta.title.clone(), plain.meta.by.clone());
                 plain.body = Zeroizing::new(text.to_owned());
                 touch(&mut plain.meta);
@@ -1293,6 +1323,11 @@ impl SharedNotes {
                     }
                 })?;
                 if written {
+                    // The replaced file held `expected`, checked under the lock: it is `current`.
+                    if let Some(old) = current.as_deref() {
+                        self.kept_before_save(&open, &id, old, nothing, cut);
+                    }
+                    self.wrote(&open, &id, sealed.as_bytes());
                     return Ok(Saved::Saved {
                         version: content_version(sealed.as_bytes()),
                     });
@@ -1333,6 +1368,7 @@ impl SharedNotes {
             sealed = Self::seal(&open, &copy_id, &copy)?;
         }
         self.locked(&open.project, || Self::write_new(&open, &copy_id, &sealed))?;
+        self.wrote(&open, &copy_id, sealed.as_bytes());
         Ok(Saved::SavedAsCopy {
             id: copy_id,
             title: copy.meta.title,
@@ -1370,6 +1406,7 @@ impl SharedNotes {
             Self::checked_bytes(&path, expected)?;
             write_file(&path, sealed.as_bytes())
         })?;
+        self.wrote(&open, &id, sealed.as_bytes());
         Ok(content_version(sealed.as_bytes()))
     }
 
@@ -1466,8 +1503,9 @@ impl SharedNotes {
             .ok_or(VaultError::UnknownNote)?;
         let bytes = read_file(&from)?.ok_or(VaultError::UnknownNote)?;
         if open.team().is_some() {
-            let restored = super::team::restore(self, &open, &id, &bytes)?;
+            let (restored, file) = super::team::restore(self, &open, &id, &bytes)?;
             fs::remove_file(&from).map_err(VaultError::io("trash"))?;
+            self.wrote(&open, &restored, &file);
             return Ok(restored);
         }
         // The id is bound into the ciphertext: a new id means a new encryption.
@@ -1490,6 +1528,12 @@ impl SharedNotes {
             }
         })?;
         fs::remove_file(&from).map_err(VaultError::io("trash"))?;
+        let file = if restored == id {
+            bytes.as_slice()
+        } else {
+            resealed.as_bytes()
+        };
+        self.wrote(&open, &restored, file);
         Ok(restored)
     }
 
@@ -1508,7 +1552,7 @@ impl SharedNotes {
 /// future another computer's clock wrote (Hangar seals a write only with
 /// `created <= updated <= now + 24 h`, and a future `updated` would win every Git conflict), and
 /// `created` is never later than it.
-fn touch(meta: &mut NoteMeta) {
+pub(super) fn touch(meta: &mut NoteMeta) {
     let now = now_ms();
     meta.updated = now.max(meta.updated.min(now));
     meta.created = meta.created.min(meta.updated);

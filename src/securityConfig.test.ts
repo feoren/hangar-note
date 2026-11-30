@@ -335,6 +335,24 @@ describe("shared notes on the desktop", () => {
     }
   });
 
+  it("lets only the notes area list, open and bring back a shared note's earlier versions", () => {
+    for (const permission of [
+      "allow-shared-versions",
+      "allow-shared-read-version",
+      "allow-shared-restore-version",
+    ]) {
+      expect(permissionsOf("capabilities/shared-notes.json")).toContain(permission);
+      for (const name of [
+        "capabilities/hub.json",
+        "capabilities/note.json",
+        "capabilities/search.json",
+        "capabilities/shared-note.json",
+      ]) {
+        expect(permissionsOf(name), name).not.toContain(permission);
+      }
+    }
+  });
+
   it("lets only the notes area put a shared note onto the desktop or send one by its key", () => {
     for (const permission of ["allow-shared-to-desktop", "allow-send-shared-to-hangar"]) {
       expect(field(readConfig("capabilities/shared-notes.json"), "windows")).toEqual(["hub"]);

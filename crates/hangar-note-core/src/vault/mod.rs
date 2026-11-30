@@ -31,6 +31,7 @@ mod proctree;
 pub mod search;
 mod store;
 mod team;
+pub mod versions;
 mod watch;
 
 #[cfg(test)]
@@ -39,6 +40,8 @@ mod search_tests;
 mod team_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod versions_tests;
 
 use std::io;
 
@@ -150,6 +153,10 @@ pub enum VaultError {
     /// The note file no longer holds the bytes the editor read: nothing was renamed or deleted.
     #[error("the note changed on disk since it was read")]
     Changed,
+    /// A team note's earlier version that Hangar marks as sealed with an old key and whose bytes
+    /// it never learned: never brought back (ADR 0023), as Hangar refuses such a restore.
+    #[error("sealed with an old key whose origin is uncertain")]
+    OldKey,
     #[error("keychain: {0}")]
     Keychain(#[from] KeychainError),
     #[error("git: {0}")]
@@ -197,6 +204,7 @@ impl VaultError {
             Self::Busy => BUSY_CODE,
             Self::LockUnavailable => LOCK_UNAVAILABLE_CODE,
             Self::Changed => crate::notes::CHANGED_CODE,
+            Self::OldKey => OLD_KEY_CODE,
             Self::Git(_) => GIT_CODE,
             Self::Crypto(NotesCryptoError::TooLarge) => StorageCode::TooLarge.as_str(),
             Self::Crypto(_) => CRYPTO_CODE,

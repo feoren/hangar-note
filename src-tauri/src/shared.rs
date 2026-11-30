@@ -20,6 +20,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt as _;
 use zeroize::Zeroizing;
 
 use crate::windows::{AppError, HUB_LABEL, NOTES_CHANGED_EVENT};
+use hangar_note_core::history::HistoryStore;
 use hangar_note_core::meta::NoteColor;
 use hangar_note_core::notes::{self, NoteFolder, NotesError};
 use hangar_note_core::requests::Requests;
@@ -29,6 +30,7 @@ use hangar_note_core::vault::keychain;
 use hangar_note_core::vault::looks;
 use hangar_note_core::vault::moves::{self, MovedIn, MovedOut};
 use hangar_note_core::vault::search::SharedHit;
+use hangar_note_core::vault::versions::{self, SharedVersions, VersionText};
 use hangar_note_core::vault::{
     SaveCode, Saved, SharedNote, SharedNoteRow, SharedNotes, SharedStatus, SharedTrashRow, Unlock,
     CODE_FILE_EXTENSION, CODE_FILE_NAME, SHARED_CHANGED_EVENT,
@@ -530,6 +532,85 @@ pub async fn shared_set_color(
     .await
 }
 
+/// The earlier versions of a shared note with its text now (ADR 0023): kept sealed, opened in
+/// memory (a solo vault with the ring of this run, never the keychain; a team vault through
+/// Hangar's `team/open`).
+#[tauri::command]
+pub async fn shared_versions(
+    window: WebviewWindow,
+    service: Service<'_>,
+    requests: State<'_, Requests>,
+    shared: Shared<'_>,
+    folder_key: String,
+    id: String,
+) -> Result<SharedVersions, AppError> {
+    run(
+        &window,
+        &service,
+        &requests,
+        &shared,
+        &folder_key,
+        move |s, n, f| Ok(versions::list(s, n.meta(), &f, &id)?),
+    )
+    .await
+}
+
+/// One earlier version of a shared note, opened in memory for its read-only preview.
+#[tauri::command]
+pub async fn shared_read_version(
+    window: WebviewWindow,
+    service: Service<'_>,
+    requests: State<'_, Requests>,
+    shared: Shared<'_>,
+    folder_key: String,
+    id: String,
+    version: String,
+) -> Result<VersionText, AppError> {
+    run(
+        &window,
+        &service,
+        &requests,
+        &shared,
+        &folder_key,
+        move |s, _, f| Ok(versions::read(s, &f, &id, &version)?),
+    )
+    .await
+}
+
+/// Brings an earlier version of a shared note back, only while the note is still at `expected`;
+/// the text now is kept as a version first. Answers the note as it is afterwards.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn shared_restore_version(
+    window: WebviewWindow,
+    service: Service<'_>,
+    requests: State<'_, Requests>,
+    shared: Shared<'_>,
+    folder_key: String,
+    id: String,
+    version: String,
+    expected: String,
+) -> Result<SharedNote, AppError> {
+    run(
+        &window,
+        &service,
+        &requests,
+        &shared,
+        &folder_key,
+        move |s, n, f| {
+            Ok(versions::restore(
+                s,
+                n.meta(),
+                &f,
+                &id,
+                &version,
+                &expected,
+            )?)
+        },
+    )
+    .await
+}
+
 /// The shared notes of the projects opened in this run that match `query` (`vault::search`):
 /// title hits first, then the newest, at most 50; scope keys and project names, never a path.
 #[tauri::command]
@@ -612,8 +693,13 @@ pub fn notify_outside<R: tauri::Runtime>(app: &AppHandle<R>) {
 
 /// The store of the shared notes for the app's setup: Hangar's keychain entry in a release
 /// build; a debug build keeps the key rings in memory unless `HANGAR_NOTE_REAL_KEYCHAIN=1` is set
-/// (security review N6), so no development or test run writes into the person's keychain.
-pub fn open_store(data_dir: &std::path::Path, team: Arc<TeamClient>) -> Arc<SharedNotes> {
+/// (security review N6), so no development or test run writes into the person's keychain. Earlier
+/// versions go into `history`, the private notes' tree (ADR 0023).
+pub fn open_store(
+    data_dir: &std::path::Path,
+    team: Arc<TeamClient>,
+    history: Arc<HistoryStore>,
+) -> Arc<SharedNotes> {
     let real = keychain::use_os_keychain(
         cfg!(debug_assertions),
         std::env::var_os(keychain::REAL_KEYCHAIN_ENV).as_deref(),
@@ -623,15 +709,23 @@ pub fn open_store(data_dir: &std::path::Path, team: Arc<TeamClient>) -> Arc<Shar
     } else {
         Arc::new(keychain::MemoryKeyStore::default())
     };
-    Arc::new(SharedNotes::new(data_dir, keys).with_team(team))
+    Arc::new(
+        SharedNotes::new(data_dir, keys)
+            .with_team(team)
+            .with_history(history),
+    )
 }
 
 /// Registers the store, the client of Hangar's team routes (which the Hangar link's poll serves
 /// too, `hangar::start`), the memory of a copied recovery code and the desk of the shared sticky
 /// notes (`vault::desk`) with the app.
-pub fn manage<R: tauri::Runtime>(app: &tauri::App<R>, data_dir: &std::path::Path) {
+pub fn manage<R: tauri::Runtime>(
+    app: &tauri::App<R>,
+    data_dir: &std::path::Path,
+    history: Arc<HistoryStore>,
+) {
     let team = Arc::new(TeamClient::new(crate::hangar::hangar_dir()));
-    app.manage(open_store(data_dir, team.clone()));
+    app.manage(open_store(data_dir, team.clone(), history));
     app.manage(team);
     app.manage(CopiedCode::default());
     app.manage(hangar_note_core::vault::desk::Desk::default());

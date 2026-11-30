@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shared-versions"
+description = "Enables the shared_versions command without any pre-configured scope."
+commands.allow = ["shared_versions"]
+
+[[permission]]
+identifier = "deny-shared-versions"
+description = "Denies the shared_versions command without any pre-configured scope."
+commands.deny = ["shared_versions"]

@@ -5,6 +5,9 @@
 //! <data folder>/history/                  (a development root: history-dev-<16 hex>/)
 //!   .lock                                 held around every change of the tree
 //!   <scope key>/<note id>/<millis>-<k>.txt one earlier version, the note's bytes as they were
+//!   shared-<vault>/<note id>/<millis>-<k>.note
+//!                                         one earlier version of a shared note: the sealed file
+//!                                         exactly as it was, never its plaintext (ADR 0023)
 //! ```
 //!
 //! Each version is a file of its own, written once atomically (`fsio::write_atomic`) and never
@@ -32,6 +35,8 @@ use crate::fsio::{
     StorageCode,
 };
 use crate::notes::{check_id, content_version, GENERAL_KEY, MAX_NOTE_BYTES};
+use crate::vault::looks::SHARED_SCOPE_PREFIX;
+use hangar_team_crypto::notes::MAX_FILE_LEN;
 
 /// The folder in Hangar Note's data folder.
 pub const HISTORY_DIR: &str = "history";
@@ -68,8 +73,54 @@ const PRUNE_EVERY: Duration = Duration::from_secs(60);
 const SWEEP_EVERY: usize = 50;
 /// At most this many notes are remembered as seen in this run.
 const MAX_SEEN: usize = 10_000;
-const EXTENSION: &str = "txt";
 const LOCK_FILE: &str = ".lock";
+
+/// What a scope's versions hold: a private note's text, or a shared note's sealed file (ADR
+/// 0023). The scope's name decides it, so one kind is never read as the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Space {
+    /// `general` or 32 hex digits: the note's bytes, `.txt`, at most a note's size.
+    Plain,
+    /// `shared-<vault id>`: the sealed `.note` file as it was, at most a sealed file's size.
+    Sealed,
+}
+
+impl Space {
+    fn of(scope: &str) -> Option<Self> {
+        if scope == GENERAL_KEY || is_hex32(scope) {
+            Some(Self::Plain)
+        } else if scope
+            .strip_prefix(SHARED_SCOPE_PREFIX)
+            .is_some_and(is_hex32)
+        {
+            Some(Self::Sealed)
+        } else {
+            None
+        }
+    }
+
+    const fn extension(self) -> &'static str {
+        match self {
+            Self::Plain => "txt",
+            Self::Sealed => "note",
+        }
+    }
+
+    const fn max_bytes(self) -> usize {
+        match self {
+            Self::Plain => MAX_NOTE_BYTES,
+            Self::Sealed => MAX_FILE_LEN,
+        }
+    }
+
+    /// Nothing worth keeping: blank text, or an empty file.
+    fn blank(self, bytes: &[u8]) -> bool {
+        match self {
+            Self::Plain => std::str::from_utf8(bytes).is_ok_and(|text| text.trim().is_empty()),
+            Self::Sealed => bytes.is_empty(),
+        }
+    }
+}
 
 /// Why a version was kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -125,13 +176,13 @@ impl VersionId {
         })
     }
 
-    fn from_file_name(name: &str) -> Option<Self> {
-        let stem = name.strip_suffix(EXTENSION)?.strip_suffix('.')?;
+    fn from_file_name(name: &str, space: Space) -> Option<Self> {
+        let stem = name.strip_suffix(space.extension())?.strip_suffix('.')?;
         Self::parse(stem)
     }
 
-    fn file_name(self) -> String {
-        format!("{self}.{EXTENSION}")
+    fn file_name(self, space: Space) -> String {
+        format!("{self}.{}", space.extension())
     }
 }
 
@@ -149,8 +200,9 @@ pub struct VersionRow {
     pub at: u64,
     pub kind: VersionKind,
     pub bytes: u64,
-    /// The first line with text, at most [`PREVIEW_CHARS`] characters.
-    pub preview: String,
+    /// The first line with text, at most [`PREVIEW_CHARS`] characters; `None` where it is not
+    /// known without opening the version (a team note's, ADR 0023).
+    pub preview: Option<String>,
     /// The version holds exactly the note's text as it is now.
     pub same: bool,
 }
@@ -230,10 +282,22 @@ pub fn big_cut(old: &str, new: &str) -> bool {
 /// `newest` is when the newest version of the note was kept. Nothing for a blank `old`; a large
 /// deletion always; else once [`KEEP_EVERY_MS`] passed since the newest (or the clock went back).
 pub fn plan(newest: Option<u64>, now: u64, old: &str, new: &str) -> Option<VersionKind> {
-    if old.trim().is_empty() || old == new {
+    plan_by(
+        newest,
+        now,
+        old.trim().is_empty() || old == new,
+        big_cut(old, new),
+    )
+}
+
+/// [`plan`] from what the caller found: `nothing` when the old text is blank or the save changes
+/// nothing, `cut` when it is a large deletion ([`big_cut`]). A shared note's save decides this
+/// from the plaintexts it holds, then keeps the sealed file (ADR 0023).
+pub fn plan_by(newest: Option<u64>, now: u64, nothing: bool, cut: bool) -> Option<VersionKind> {
+    if nothing {
         return None;
     }
-    if big_cut(old, new) {
+    if cut {
         return Some(VersionKind::Cut);
     }
     due(newest, now).then_some(VersionKind::Edit)
@@ -274,14 +338,18 @@ pub fn distinct_line(version: &str, current: &str) -> String {
     preview_line(lines.find(|line| !now.contains(line)).unwrap_or(first))
 }
 
+/// 32 lowercase hex digits, as `notes::folder_key` and a vault id's text make them.
+fn is_hex32(text: &str) -> bool {
+    text.len() == 32
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
 /// Whether `scope` names a scope folder: `general` or 32 lowercase hex digits, as
-/// `notes::folder_key` makes them.
+/// `notes::folder_key` makes them, or `shared-<vault id>` for shared notes (ADR 0023).
 fn is_scope_name(scope: &str) -> bool {
-    scope == GENERAL_KEY
-        || (scope.len() == 32
-            && scope
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+    Space::of(scope).is_some()
 }
 
 /// Whether `id` is a note ID in its canonical lowercase form.
@@ -297,10 +365,10 @@ struct Entry {
     bytes: u64,
 }
 
-/// The versions in `dir`, newest first: only names that are exactly a version and only plain
-/// files, at most [`MAX_ENTRIES_READ`] entries looked at. A missing folder has none; a link or a
-/// file in its place is an error.
-fn entries(dir: &Path) -> io::Result<Vec<Entry>> {
+/// The versions in `dir`, newest first: only names that are exactly a version of `space` and only
+/// plain files, at most [`MAX_ENTRIES_READ`] entries looked at. A missing folder has none; a link
+/// or a file in its place is an error.
+fn entries(dir: &Path, space: Space) -> io::Result<Vec<Entry>> {
     match fs::symlink_metadata(dir) {
         Ok(meta) if meta.is_dir() && !is_link_meta(&meta) => {}
         Ok(_) => {
@@ -316,7 +384,10 @@ fn entries(dir: &Path) -> io::Result<Vec<Entry>> {
     for entry in fs::read_dir(dir)?.take(MAX_ENTRIES_READ) {
         let entry = entry?;
         let name = entry.file_name();
-        let Some(id) = name.to_str().and_then(VersionId::from_file_name) else {
+        let Some(id) = name
+            .to_str()
+            .and_then(|name| VersionId::from_file_name(name, space))
+        else {
             continue;
         };
         let path = entry.path();
@@ -464,7 +535,8 @@ impl Tree {
     /// The folder of one note's versions: its names checked, and the scope's folder and its own
     /// plain folders or missing, never a link (security review N1).
     fn note_dir(&self, scope: &str, id: &str) -> Result<PathBuf, HistoryError> {
-        if !is_scope_name(scope) || !is_note_name(id) {
+        space_of(scope)?;
+        if !is_note_name(id) {
             return Err(HistoryError::InvalidId);
         }
         let scope_dir = self.root.join(scope);
@@ -490,10 +562,11 @@ impl Tree {
         if let Some(known) = lock(&self.newest).get(&key(scope, id)) {
             return Ok(known.clone());
         }
+        let space = space_of(scope)?;
         let dir = self.note_dir(scope, id)?;
-        let found = entries(&dir).map_err(io_error(&dir))?;
+        let found = entries(&dir, space).map_err(io_error(&dir))?;
         let newest = found.first().map(|entry| {
-            let version = read_capped(&entry.path, MAX_NOTE_BYTES)
+            let version = read_capped(&entry.path, space.max_bytes())
                 .ok()
                 .flatten()
                 .map(|bytes| content_version(&bytes))
@@ -506,9 +579,9 @@ impl Tree {
 
     /// The versions of one note folder, without their folder once empty, all under one hold of the
     /// lock; the lock is taken anew for each folder, so a long clean up never holds the tree.
-    fn forget_note_dir(&self, dir: &Path) -> Result<usize, HistoryError> {
+    fn forget_note_dir(&self, dir: &Path, space: Space) -> Result<usize, HistoryError> {
         let _held = self.take_lock(Wait::Full)?;
-        forget_dir(dir).map_err(io_error(dir))
+        forget_dir(dir, space).map_err(io_error(dir))
     }
 
     /// The limits of the whole tree at `now` (see [`HistoryStore::sweep`]); the lock is taken for
@@ -516,7 +589,11 @@ impl Tree {
     fn sweep(&self, now: u64) {
         let mut left: Vec<Entry> = Vec::new();
         let mut notes = 0usize;
-        'scopes: for (_, scope_dir) in subfolders(&self.root, is_scope_name).unwrap_or_default() {
+        'scopes: for (scope, scope_dir) in subfolders(&self.root, is_scope_name).unwrap_or_default()
+        {
+            let Some(space) = Space::of(&scope) else {
+                continue;
+            };
             for (_, note_dir) in subfolders(&scope_dir, is_note_name).unwrap_or_default() {
                 notes += 1;
                 if notes > MAX_NOTES_SWEPT {
@@ -529,8 +606,8 @@ impl Tree {
                         continue;
                     }
                 };
-                if let Ok(found) = entries(&note_dir) {
-                    left.extend(trim_note(&found, now));
+                if let Ok(found) = entries(&note_dir, space) {
+                    left.extend(trim_note(&found, now, space));
                 }
                 remove_if_empty(&note_dir);
                 drop(held);
@@ -648,11 +725,12 @@ impl HistoryStore {
         id: &str,
         current: &str,
     ) -> Result<Vec<VersionRow>, HistoryError> {
+        plain_scope(scope)?;
         let Ok(tree) = self.tree() else {
             return Ok(Vec::new());
         };
         let dir = tree.note_dir(scope, id)?;
-        let found = entries(&dir).map_err(io_error(&dir))?;
+        let found = entries(&dir, Space::Plain).map_err(io_error(&dir))?;
         let mut rows = Vec::new();
         for entry in found.into_iter().take(MAX_PER_NOTE) {
             if entry.bytes > MAX_NOTE_BYTES as u64 {
@@ -667,7 +745,7 @@ impl HistoryStore {
                 at: entry.id.at,
                 kind: entry.id.kind,
                 bytes: entry.bytes,
-                preview: distinct_line(&text, current),
+                preview: Some(distinct_line(&text, current)),
                 same: bytes == current.as_bytes(),
             });
         }
@@ -676,17 +754,58 @@ impl HistoryStore {
 
     /// One version's text.
     pub fn read(&self, scope: &str, id: &str, version: &str) -> Result<String, HistoryError> {
+        plain_scope(scope)?;
+        String::from_utf8(self.read_bytes(scope, id, version)?).map_err(|_| HistoryError::NotText)
+    }
+
+    /// One version's bytes, at most its space's size.
+    fn read_bytes(&self, scope: &str, id: &str, version: &str) -> Result<Vec<u8>, HistoryError> {
+        let space = space_of(scope)?;
         let version = VersionId::parse(version).ok_or(HistoryError::InvalidId)?;
-        let path = self.tree()?.note_dir(scope, id)?.join(version.file_name());
-        let bytes = match read_capped(&path, MAX_NOTE_BYTES) {
-            Ok(Some(bytes)) => bytes,
-            Ok(None) => return Err(HistoryError::NotText),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Err(HistoryError::Unknown)
-            }
-            Err(error) => return Err(io_error(&path)(error)),
+        let path = self
+            .tree()?
+            .note_dir(scope, id)?
+            .join(version.file_name(space));
+        match read_capped(&path, space.max_bytes()) {
+            Ok(Some(bytes)) => Ok(bytes),
+            Ok(None) => Err(HistoryError::NotText),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Err(HistoryError::Unknown),
+            Err(error) => Err(io_error(&path)(error)),
+        }
+    }
+
+    /// The versions of a shared note (a `shared-<vault id>` scope, ADR 0023), newest first, at most
+    /// [`MAX_PER_NOTE`]: each one's name and sealed file, handed to `visit` one at a time, so a
+    /// list never holds more than one file. A store without a folder has none.
+    pub fn sealed(
+        &self,
+        scope: &str,
+        id: &str,
+        mut visit: impl FnMut(VersionId, &[u8]),
+    ) -> Result<(), HistoryError> {
+        sealed_scope(scope)?;
+        let Ok(tree) = self.tree() else {
+            return Ok(());
         };
-        String::from_utf8(bytes).map_err(|_| HistoryError::NotText)
+        let dir = tree.note_dir(scope, id)?;
+        let found = entries(&dir, Space::Sealed).map_err(io_error(&dir))?;
+        for entry in found.into_iter().take(MAX_PER_NOTE) {
+            if let Ok(Some(bytes)) = read_capped(&entry.path, MAX_FILE_LEN) {
+                visit(entry.id, &bytes);
+            }
+        }
+        Ok(())
+    }
+
+    /// One version of a shared note: the sealed file as it was kept.
+    pub fn read_sealed(
+        &self,
+        scope: &str,
+        id: &str,
+        version: &str,
+    ) -> Result<Vec<u8>, HistoryError> {
+        sealed_scope(scope)?;
+        self.read_bytes(scope, id, version)
     }
 
     /// Keeps `text` as a version of the note at `now`, for `kind`, unless it is blank, larger than a
@@ -701,14 +820,28 @@ impl HistoryStore {
         kind: VersionKind,
         now: u64,
     ) -> Result<Option<String>, HistoryError> {
-        self.keep_waiting(scope, id, text, kind, now, Wait::Full)
+        plain_scope(scope)?;
+        self.keep_waiting(scope, id, text.as_bytes(), kind, now, Wait::Full)
+    }
+
+    /// [`Self::keep`] for a shared note: its sealed file `file` as it is, never its plaintext.
+    pub fn keep_sealed(
+        &self,
+        scope: &str,
+        id: &str,
+        file: &[u8],
+        kind: VersionKind,
+        now: u64,
+    ) -> Result<Option<String>, HistoryError> {
+        sealed_scope(scope)?;
+        self.keep_waiting(scope, id, file, kind, now, Wait::Full)
     }
 
     fn keep_waiting(
         &self,
         scope: &str,
         id: &str,
-        text: &str,
+        bytes: &[u8],
         kind: VersionKind,
         now: u64,
         wait: Wait,
@@ -716,13 +849,14 @@ impl HistoryStore {
         if !self.enabled() {
             return Err(HistoryError::Off);
         }
-        if text.trim().is_empty() || text.len() > MAX_NOTE_BYTES {
+        let space = space_of(scope)?;
+        if space.blank(bytes) || bytes.len() > space.max_bytes() {
             return Ok(None);
         }
         let tree = self.tree()?;
         tree.note_dir(scope, id)?;
         let held = tree.take_lock(wait)?;
-        let version = content_version(text.as_bytes());
+        let version = content_version(bytes);
         if tree
             .newest(scope, id)?
             .is_some_and(|(_, newest)| newest == version)
@@ -730,14 +864,14 @@ impl HistoryStore {
             return Ok(None);
         }
         let dir = tree.made_note_dir(scope, id)?;
-        let found = entries(&dir).map_err(io_error(&dir))?;
+        let found = entries(&dir, space).map_err(io_error(&dir))?;
         let mut at = now;
         while found.iter().any(|entry| entry.id.at == at) {
             at += 1;
         }
         let made = VersionId { at, kind };
-        let path = dir.join(made.file_name());
-        write_atomic(&path, text.as_bytes()).map_err(io_error(&path))?;
+        let path = dir.join(made.file_name(space));
+        write_atomic(&path, bytes).map_err(io_error(&path))?;
         lock(&tree.newest).insert(key(scope, id), Some((at, version)));
         let mut all = found;
         all.insert(
@@ -745,10 +879,10 @@ impl HistoryStore {
             Entry {
                 id: made,
                 path,
-                bytes: text.len() as u64,
+                bytes: bytes.len() as u64,
             },
         );
-        trim_note(&all, now);
+        trim_note(&all, now, space);
         drop(held);
         if self.kept.fetch_add(1, Ordering::SeqCst) + 1 >= SWEEP_EVERY {
             self.kept.store(0, Ordering::SeqCst);
@@ -791,6 +925,7 @@ impl HistoryStore {
         new: &str,
         now: u64,
     ) -> Result<Option<String>, HistoryError> {
+        plain_scope(scope)?;
         if !self.enabled() {
             return Ok(None);
         }
@@ -798,12 +933,48 @@ impl HistoryStore {
         let Some(kind) = plan(newest, now, old, new) else {
             return Ok(None);
         };
+        self.keep_planned(scope, id, old.as_bytes(), kind, now)
+    }
+
+    /// [`Self::before_save`] for a shared note (ADR 0023): after a save replaced the sealed file
+    /// `old`, keeps it when [`plan_by`] says so; `nothing` and `cut` come from the plaintexts the
+    /// save held (the old text blank or unchanged; a large deletion). The same waits.
+    pub fn before_sealed_save(
+        &self,
+        scope: &str,
+        id: &str,
+        old: &[u8],
+        nothing: bool,
+        cut: bool,
+        now: u64,
+    ) -> Result<Option<String>, HistoryError> {
+        sealed_scope(scope)?;
+        if !self.enabled() {
+            return Ok(None);
+        }
+        let newest = self.tree()?.newest(scope, id)?.map(|(at, _)| at);
+        let Some(kind) = plan_by(newest, now, nothing, cut) else {
+            return Ok(None);
+        };
+        self.keep_planned(scope, id, old, kind, now)
+    }
+
+    /// A version from saving: one before a large deletion waits [`SHORT_WAIT`] for the tree,
+    /// one from typing not at all.
+    fn keep_planned(
+        &self,
+        scope: &str,
+        id: &str,
+        bytes: &[u8],
+        kind: VersionKind,
+        now: u64,
+    ) -> Result<Option<String>, HistoryError> {
         let wait = if kind == VersionKind::Cut {
             Wait::Short
         } else {
             Wait::None
         };
-        self.keep_skipping(scope, id, old, kind, now, wait)
+        self.keep_skipping(scope, id, bytes, kind, now, wait)
     }
 
     /// [`Self::keep_waiting`] that answers `None` when the tree's lock stays taken.
@@ -811,12 +982,12 @@ impl HistoryStore {
         &self,
         scope: &str,
         id: &str,
-        text: &str,
+        bytes: &[u8],
         kind: VersionKind,
         now: u64,
         wait: Wait,
     ) -> Result<Option<String>, HistoryError> {
-        match self.keep_waiting(scope, id, text, kind, now, wait) {
+        match self.keep_waiting(scope, id, bytes, kind, now, wait) {
             Err(HistoryError::Io { source, .. }) if source.kind() == io::ErrorKind::TimedOut => {
                 eprintln!("hangar-note: an earlier version was skipped: the history was busy");
                 Ok(None)
@@ -847,6 +1018,31 @@ impl HistoryStore {
         version: &str,
         now: u64,
     ) -> Result<Option<String>, HistoryError> {
+        plain_scope(scope)?;
+        self.noticed(scope, id, text.as_bytes(), version, now)
+    }
+
+    /// [`Self::read_note`] for a shared note: this app read the sealed file `file` (its version is
+    /// the file's SHA-256); another version than the one it last read or wrote is kept as it is.
+    pub fn read_sealed_note(
+        &self,
+        scope: &str,
+        id: &str,
+        file: &[u8],
+        now: u64,
+    ) -> Result<Option<String>, HistoryError> {
+        sealed_scope(scope)?;
+        self.noticed(scope, id, file, &content_version(file), now)
+    }
+
+    fn noticed(
+        &self,
+        scope: &str,
+        id: &str,
+        bytes: &[u8],
+        version: &str,
+        now: u64,
+    ) -> Result<Option<String>, HistoryError> {
         let before = lock(&self.seen).get(&key(scope, id)).cloned();
         self.wrote(scope, id, version);
         if !self.enabled() || before.is_none_or(|before| before == version) {
@@ -856,7 +1052,7 @@ impl HistoryStore {
         if !due(newest, now) {
             return Ok(None);
         }
-        self.keep_skipping(scope, id, text, VersionKind::Outside, now, Wait::None)
+        self.keep_skipping(scope, id, bytes, VersionKind::Outside, now, Wait::None)
     }
 
     /// A note restored from the trash under a new ID keeps its versions.
@@ -867,15 +1063,17 @@ impl HistoryStore {
         if from == to {
             return Ok(());
         }
+        // A shared note's id is bound into its encryption: its versions never open under another.
+        plain_scope(scope)?;
         let source = tree.note_dir(scope, from)?;
         tree.note_dir(scope, to)?;
         let _held = tree.take_lock(Wait::Full)?;
-        let found = entries(&source).map_err(io_error(&source))?;
+        let found = entries(&source, Space::Plain).map_err(io_error(&source))?;
         if found.is_empty() {
             return Ok(());
         }
         let target = tree.made_note_dir(scope, to)?;
-        let taken: HashSet<u64> = entries(&target)
+        let taken: HashSet<u64> = entries(&target, Space::Plain)
             .map_err(io_error(&target))?
             .iter()
             .map(|entry| entry.id.at)
@@ -884,7 +1082,7 @@ impl HistoryStore {
             if taken.contains(&entry.id.at) {
                 continue;
             }
-            let path = target.join(entry.id.file_name());
+            let path = target.join(entry.id.file_name(Space::Plain));
             // Never over a file there: a name taken meanwhile keeps the one in place.
             if let Err(error) = crate::fsio::rename_no_replace(&entry.path, &path) {
                 if error.kind() != io::ErrorKind::AlreadyExists {
@@ -904,8 +1102,9 @@ impl HistoryStore {
         let Ok(tree) = self.tree() else {
             return Ok(0);
         };
+        let space = space_of(scope)?;
         let dir = tree.note_dir(scope, id)?;
-        let removed = tree.forget_note_dir(&dir)?;
+        let removed = tree.forget_note_dir(&dir, space)?;
         lock(&tree.newest).insert(key(scope, id), None);
         Ok(removed)
     }
@@ -938,9 +1137,7 @@ impl HistoryStore {
     /// note folder, not for the whole scope. Answers how many went.
     pub fn prune(&self, scope: &str, kept: &BTreeSet<String>) -> Result<usize, HistoryError> {
         let tree = self.tree()?;
-        if !is_scope_name(scope) {
-            return Err(HistoryError::InvalidId);
-        }
+        let space = space_of(scope)?;
         let dir = tree.root.join(scope);
         let mut removed = 0;
         // A link in place of the scope's folder lists nothing (`subfolders`), so nothing is
@@ -949,7 +1146,7 @@ impl HistoryStore {
             if kept.contains(&id) {
                 continue;
             }
-            removed += tree.forget_note_dir(&path)?;
+            removed += tree.forget_note_dir(&path, space)?;
             lock(&tree.newest).insert(key(scope, &id), None);
         }
         remove_if_empty(&dir);
@@ -983,11 +1180,14 @@ impl HistoryStore {
             return Ok(0);
         };
         let mut removed = 0;
-        for (_, scope_dir) in subfolders(&tree.root, is_scope_name).map_err(io_error(&tree.root))? {
+        for (scope, scope_dir) in
+            subfolders(&tree.root, is_scope_name).map_err(io_error(&tree.root))?
+        {
+            let space = space_of(&scope)?;
             for (_, note_dir) in
                 subfolders(&scope_dir, is_note_name).map_err(io_error(&scope_dir))?
             {
-                removed += tree.forget_note_dir(&note_dir)?;
+                removed += tree.forget_note_dir(&note_dir, space)?;
             }
             remove_if_empty(&scope_dir);
         }
@@ -1003,13 +1203,17 @@ impl HistoryStore {
         };
         let mut summary = HistorySummary::default();
         let mut notes = 0usize;
-        'scopes: for (_, scope_dir) in subfolders(&tree.root, is_scope_name).unwrap_or_default() {
+        'scopes: for (scope, scope_dir) in subfolders(&tree.root, is_scope_name).unwrap_or_default()
+        {
+            let Some(space) = Space::of(&scope) else {
+                continue;
+            };
             for (_, note_dir) in subfolders(&scope_dir, is_note_name).unwrap_or_default() {
                 notes += 1;
                 if notes > MAX_NOTES_SWEPT {
                     break 'scopes;
                 }
-                for entry in entries(&note_dir).unwrap_or_default() {
+                for entry in entries(&note_dir, space).unwrap_or_default() {
                     summary.count += 1;
                     summary.bytes += entry.bytes;
                 }
@@ -1027,16 +1231,37 @@ impl HistoryStore {
     }
 }
 
+/// The kind of a scope's versions; any other name is no scope.
+fn space_of(scope: &str) -> Result<Space, HistoryError> {
+    Space::of(scope).ok_or(HistoryError::InvalidId)
+}
+
+/// A private note's scope: the calls that read or keep text take no other.
+fn plain_scope(scope: &str) -> Result<(), HistoryError> {
+    match space_of(scope)? {
+        Space::Plain => Ok(()),
+        Space::Sealed => Err(HistoryError::InvalidId),
+    }
+}
+
+/// A shared note's scope: the calls that read or keep sealed files take no other.
+fn sealed_scope(scope: &str) -> Result<(), HistoryError> {
+    match space_of(scope)? {
+        Space::Sealed => Ok(()),
+        Space::Plain => Err(HistoryError::InvalidId),
+    }
+}
+
 /// Removes the versions of one note that break its limits (older than [`MAX_AGE_MS`], past
 /// [`MAX_PER_NOTE`] or [`MAX_NOTE_HISTORY_BYTES`]); `found` is newest first. The newest version
 /// always stays. Answers the ones left.
-fn trim_note(found: &[Entry], now: u64) -> Vec<Entry> {
+fn trim_note(found: &[Entry], now: u64, space: Space) -> Vec<Entry> {
     let mut left = Vec::new();
     let mut bytes = 0u64;
     for (index, entry) in found.iter().enumerate() {
         let old = now.saturating_sub(entry.id.at) > MAX_AGE_MS;
         let over = index >= MAX_PER_NOTE
-            || entry.bytes > MAX_NOTE_BYTES as u64
+            || entry.bytes > space.max_bytes() as u64
             || bytes + entry.bytes > MAX_NOTE_HISTORY_BYTES;
         if index > 0 && (old || over) {
             if let Err(error) = remove(entry) {
@@ -1061,10 +1286,10 @@ fn trim_note(found: &[Entry], now: u64) -> Vec<Entry> {
 }
 
 /// Removes the version files of one note folder and the folder once empty; other files stay.
-fn forget_dir(dir: &Path) -> io::Result<usize> {
+fn forget_dir(dir: &Path, space: Space) -> io::Result<usize> {
     let mut removed = 0;
     loop {
-        let found = entries(dir)?;
+        let found = entries(dir, space)?;
         if found.is_empty() {
             break;
         }
@@ -1130,11 +1355,14 @@ mod tests {
             assert_eq!(VersionId::parse(bad), None, "{bad}");
         }
         assert_eq!(
-            VersionId::from_file_name("5-r.txt").map(|id| id.kind),
+            VersionId::from_file_name("5-r.txt", Space::Plain).map(|id| id.kind),
             Some(VersionKind::Restore)
         );
-        assert_eq!(VersionId::from_file_name("5-r.md"), None);
-        assert_eq!(VersionId::from_file_name(".5-r.txt.1.2.tmp"), None);
+        assert_eq!(VersionId::from_file_name("5-r.md", Space::Plain), None);
+        assert_eq!(
+            VersionId::from_file_name(".5-r.txt.1.2.tmp", Space::Plain),
+            None
+        );
     }
 
     #[test]
@@ -1228,7 +1456,7 @@ mod tests {
         // Same time: the next millisecond.
         assert_eq!(rows[0].id, format!("{}-r", T0 + 1));
         assert!(rows[0].same);
-        assert_eq!(rows[1].preview, "marker-history-1a");
+        assert_eq!(rows[1].preview.as_deref(), Some("marker-history-1a"));
         assert!(!rows[1].same);
         assert_eq!(
             history.read(SCOPE, ID, &rows[1].id).unwrap(),
@@ -1514,5 +1742,152 @@ mod tests {
             b"marker-outside-4d1"
         );
         let _ = fs::remove_dir(&scope_dir);
+    }
+
+    const SEALED: &str = "shared-00112233445566778899aabbccddeeff";
+    const FILE_A: &[u8] = b"hangar-note 1 3031323334353637\nAAAA-marker-sealed-a\n";
+    const FILE_B: &[u8] = b"hangar-note 1 3031323334353637\nBBBB-marker-sealed-b\n";
+
+    fn sealed_files(dir: &TempDir, id: &str) -> Vec<String> {
+        let mut names: Vec<String> =
+            fs::read_dir(dir.path().join(HISTORY_DIR).join(SEALED).join(id))
+                .map(|read| {
+                    read.flatten()
+                        .map(|e| e.file_name().to_string_lossy().into_owned())
+                        .collect()
+                })
+                .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    /// ADR 0023: a shared note's version is its sealed file, `.note`, kept and read as bytes; the
+    /// calls for text and for sealed files never take the other kind of scope.
+    #[test]
+    fn a_shared_notes_versions_are_its_sealed_files() {
+        let dir = TempDir::new("history-sealed");
+        let history = store(&dir);
+        assert_eq!(Space::of(SEALED), Some(Space::Sealed));
+        assert_eq!(Space::of("shared-0011"), None);
+        assert_eq!(Space::of("shared-00112233445566778899AABBCCDDEEFF"), None);
+        let kept = history
+            .keep_sealed(SEALED, ID, FILE_A, VersionKind::Restore, T0)
+            .unwrap()
+            .unwrap();
+        assert_eq!(kept, format!("{T0}-r"));
+        assert_eq!(sealed_files(&dir, ID), [format!("{T0}-r.note")]);
+        assert_eq!(history.read_sealed(SEALED, ID, &kept).unwrap(), FILE_A);
+        let mut seen = Vec::new();
+        history
+            .sealed(SEALED, ID, |id, bytes| seen.push((id, bytes.to_vec())))
+            .unwrap();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(
+            (seen[0].0.kind, seen[0].1.as_slice()),
+            (VersionKind::Restore, FILE_A)
+        );
+        // Each kind of call refuses the other kind of scope.
+        assert!(matches!(
+            history.keep(SEALED, ID, "text", VersionKind::Edit, T0),
+            Err(HistoryError::InvalidId)
+        ));
+        assert!(matches!(
+            history.list(SEALED, ID, ""),
+            Err(HistoryError::InvalidId)
+        ));
+        assert!(matches!(
+            history.read(SEALED, ID, &kept),
+            Err(HistoryError::InvalidId)
+        ));
+        assert!(matches!(
+            history.keep_sealed(SCOPE, ID, FILE_A, VersionKind::Edit, T0),
+            Err(HistoryError::InvalidId)
+        ));
+        assert!(matches!(
+            history.read_sealed(SCOPE, ID, &kept),
+            Err(HistoryError::InvalidId)
+        ));
+        // A version's id is bound into its encryption: it never moves to another id.
+        assert!(matches!(
+            history.carry_over(SEALED, ID, OTHER),
+            Err(HistoryError::InvalidId)
+        ));
+        // A `.txt` in a shared note's folder is not one of its versions.
+        let note = dir.path().join(HISTORY_DIR).join(SEALED).join(ID);
+        fs::write(
+            note.join(format!("{}-e.txt", T0 + 1)),
+            b"marker-foreign-txt",
+        )
+        .unwrap();
+        assert!(matches!(
+            history.read_sealed(SEALED, ID, &format!("{}-e", T0 + 1)),
+            Err(HistoryError::Unknown)
+        ));
+        let mut count = 0;
+        history.sealed(SEALED, ID, |_, _| count += 1).unwrap();
+        assert_eq!(count, 1);
+    }
+
+    /// ADR 0023: a shared save keeps the replaced file by the plan of ADR 0019, a read of another
+    /// program's file keeps it as `o`, and the limits, the summary and "Delete all" cover both
+    /// kinds of scope.
+    #[test]
+    fn a_shared_notes_versions_follow_the_plan_and_the_limits() {
+        let dir = TempDir::new("history-sealed-plan");
+        let history = store(&dir);
+        // Nothing to keep: the old text was blank.
+        assert_eq!(
+            history
+                .before_sealed_save(SEALED, ID, FILE_A, true, false, T0)
+                .unwrap(),
+            None
+        );
+        assert!(history
+            .before_sealed_save(SEALED, ID, FILE_A, false, false, T0)
+            .unwrap()
+            .is_some());
+        // Within ten minutes only a large deletion counts.
+        assert_eq!(
+            history
+                .before_sealed_save(SEALED, ID, FILE_B, false, false, T0 + 1000)
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            history
+                .before_sealed_save(SEALED, ID, FILE_B, false, true, T0 + 2000)
+                .unwrap(),
+            Some(format!("{}-c", T0 + 2000))
+        );
+        // A file another program wrote, read after this app wrote another one.
+        history.wrote(SEALED, OTHER, &content_version(FILE_A));
+        assert_eq!(
+            history.read_sealed_note(SEALED, OTHER, FILE_B, T0).unwrap(),
+            Some(format!("{T0}-o"))
+        );
+        history
+            .keep(SCOPE, ID, "private text", VersionKind::Edit, T0)
+            .unwrap();
+        assert_eq!(history.summary().count, 4);
+        // Sixty days later a sweep removes them all, sealed ones as private ones.
+        history.sweep(T0 + 200 * DAY);
+        assert_eq!(history.summary().count, 0);
+        history
+            .keep_sealed(SEALED, ID, FILE_A, VersionKind::Edit, T0)
+            .unwrap();
+        assert_eq!(history.delete_all().unwrap(), 1);
+        assert!(sealed_files(&dir, ID).is_empty());
+        // Switched off, nothing is kept and a restore's version is refused.
+        history.set_enabled(false);
+        assert_eq!(
+            history
+                .before_sealed_save(SEALED, ID, FILE_A, false, true, T0)
+                .unwrap(),
+            None
+        );
+        assert!(matches!(
+            history.keep_sealed(SEALED, ID, FILE_A, VersionKind::Restore, T0),
+            Err(HistoryError::Off)
+        ));
     }
 }

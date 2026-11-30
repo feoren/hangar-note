@@ -23,7 +23,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::{Serialize, Serializer};
 
@@ -319,7 +319,8 @@ pub struct NotesService {
     marks: MarkStore,
     templates: TemplateStore,
     /// Earlier versions of the notes (ADR 0019); off unless [`Self::with_history`] gives a folder.
-    history: HistoryStore,
+    /// Shared with the shared notes, whose versions live in the same tree (ADR 0023).
+    history: Arc<HistoryStore>,
     auto_titled: Mutex<HashSet<NoteKey>>,
     /// New notes nothing was ever written into (ADR 0012): deleted, they go without the trash.
     /// Never wider than [`Self::auto_titled`]; in memory, and found again by [`Self::readopt_blank`]
@@ -357,7 +358,7 @@ impl NotesService {
             categories,
             marks,
             templates,
-            history: HistoryStore::off(),
+            history: Arc::new(HistoryStore::off()),
             auto_titled: Mutex::default(),
             blank: Mutex::default(),
             new_today: Mutex::default(),
@@ -371,7 +372,7 @@ impl NotesService {
     /// The service keeping earlier versions in `history` (ADR 0019).
     #[must_use]
     pub fn with_history(mut self, history: HistoryStore) -> Self {
-        self.history = history;
+        self.history = Arc::new(history);
         self
     }
 
@@ -381,6 +382,12 @@ impl NotesService {
 
     pub fn history(&self) -> &HistoryStore {
         &self.history
+    }
+
+    /// The store of earlier versions, for the shared notes (ADR 0023): one tree, one switch, one
+    /// "Delete all" and one set of limits for both.
+    pub fn history_handle(&self) -> Arc<HistoryStore> {
+        Arc::clone(&self.history)
     }
 
     pub fn meta(&self) -> &MetaStore {

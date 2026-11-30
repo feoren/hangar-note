@@ -202,13 +202,13 @@ pub(super) fn seal_copy(
 
 /// A trashed team note back into the folder: under its own id with its exact bytes while the
 /// name is free (its mark stays, nothing is sealed), else under a new id by a `restore` seal made
-/// outside the lock. Returns the id.
+/// outside the lock. Returns the id and the file written.
 pub(super) fn restore(
     notes: &SharedNotes,
     open: &Open,
     id: &str,
     bytes: &[u8],
-) -> Result<String, VaultError> {
+) -> Result<(String, Vec<u8>), VaultError> {
     let team = open.team().ok_or(TeamError::NotRunning)?;
     let back = notes.locked(&open.project, || {
         require_notes_dir(&open.project.root)?;
@@ -219,7 +219,7 @@ pub(super) fn restore(
         }
     })?;
     if back {
-        return Ok(id.to_owned());
+        return Ok((id.to_owned(), bytes.to_vec()));
     }
     let fresh = uuid::Uuid::new_v4().to_string();
     let sealed = team.client.seal(
@@ -234,7 +234,7 @@ pub(super) fn restore(
     notes.locked(&open.project, || {
         SharedNotes::write_new(open, &fresh, &file)
     })?;
-    Ok(fresh)
+    Ok((fresh, file.into_bytes()))
 }
 
 impl SharedNotes {
@@ -299,6 +299,7 @@ impl SharedNotes {
                 write_file(&path, file.as_bytes()).map(|()| true)
             })?;
             if written {
+                self.wrote(open, &id, file.as_bytes());
                 moved += 1;
             }
         }
