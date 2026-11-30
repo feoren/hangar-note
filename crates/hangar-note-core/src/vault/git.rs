@@ -1,0 +1,749 @@
+//! Git for the shared project notes (ADR 0021), with Hangar's hardening (Hangar's
+//! `src-tauri/src/git.rs`): `git` from PATH as an argv array, never through a shell; no repository
+//! hooks (`core.hooksPath` below a regular file, every hook event switched off by name), no
+//! fsmonitor, no optional locks, no lazy fetch, no transport at all, no pager or prompt; every
+//! clean, smudge and process filter the repository configures is neutralized; inherited `GIT_*`
+//! variables are removed; a call that runs longer than [`TIMEOUT`] is killed. Output is parsed,
+//! never shown: errors carry git's exit code only, never its message, which can quote paths.
+
+use std::collections::BTreeSet;
+use std::ffi::{OsStr, OsString};
+use std::fs;
+use std::io::{self, Read as _};
+use std::path::{Component, Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Sender};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use super::proctree::Tree;
+
+/// The longest a git call may run (Hangar's `git::TIMEOUT`).
+pub const TIMEOUT: Duration = Duration::from_secs(10);
+/// Status lists and config listings are read up to this size.
+pub const MAX_LIST_BYTES: usize = 4 * 1024 * 1024;
+/// stderr is read and dropped; only this much is kept, for nothing but draining the pipe.
+const MAX_STDERR_BYTES: usize = 64 * 1024;
+/// A repository with more filter drivers or named hooks is refused rather than run with some
+/// still active.
+const MAX_FILTER_DRIVERS: usize = 64;
+/// `.git` files and `commondir` are read up to this size (git reads a `.git` file up to 1 MiB).
+const MAX_POINTER_BYTES: usize = 1 << 20;
+/// Inherited variables that git reads all start with this prefix.
+const GIT_ENV_PREFIX: &str = "GIT_";
+
+/// Every hook event git knows (githooks(5) of git 2.56, as Hangar's list).
+const HOOK_EVENTS: [&str; 24] = [
+    "applypatch-msg",
+    "pre-applypatch",
+    "post-applypatch",
+    "pre-commit",
+    "pre-merge-commit",
+    "prepare-commit-msg",
+    "commit-msg",
+    "post-commit",
+    "pre-rebase",
+    "post-checkout",
+    "post-merge",
+    "pre-push",
+    "pre-receive",
+    "update",
+    "proc-receive",
+    "post-receive",
+    "post-update",
+    "reference-transaction",
+    "push-to-checkout",
+    "pre-auto-gc",
+    "post-rewrite",
+    "sendemail-validate",
+    "fsmonitor-watchman",
+    "post-index-change",
+];
+
+/// Config keys that name a program git would run for a file or an event.
+const OVERRIDE_KEYS: &str = r"^(filter\..*\.(clean|smudge|process)|hook\..*\.command)$";
+
+#[derive(Debug, thiserror::Error)]
+pub enum GitError {
+    #[error("git was not found on PATH")]
+    NotFound,
+    #[error("git could not be started ({})", crate::fsio::log_cause(.0))]
+    Spawn(#[source] io::Error),
+    #[error("git did not finish in time")]
+    Timeout,
+    /// git ended with an error; its message is not kept (it can quote paths).
+    #[error("git ended with exit code {0:?}")]
+    Failed(Option<i32>),
+    #[error("the repository's git folder lies on a network share or device")]
+    RemoteGitDir,
+    #[error("the repository moves its work tree to another folder")]
+    ForeignWorkTree,
+    #[error("the repository configures filters or hooks that cannot be switched off safely")]
+    UnsafeFilters,
+}
+
+/// Result of one git call. `truncated`: stdout exceeded the limit and git was stopped there.
+#[derive(Debug)]
+pub struct Output {
+    pub success: bool,
+    pub code: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub truncated: bool,
+}
+
+impl Output {
+    /// Finished cleanly, or stopped at the output limit (what was read up to it is valid).
+    pub fn usable(&self) -> bool {
+        self.success || self.truncated
+    }
+
+    pub fn failure(&self) -> GitError {
+        GitError::Failed(self.code)
+    }
+}
+
+/// The `git` program found on PATH.
+#[derive(Debug, Clone)]
+pub struct Git {
+    program: PathBuf,
+}
+
+impl Git {
+    /// Searches PATH itself: `Command` would also look in the current folder and next to the
+    /// app's own executable on Windows. Only absolute PATH entries count, and on Windows only
+    /// `git.exe`: a `git.cmd` or `git.bat` would run through `cmd.exe`, whose argument quoting is
+    /// not an argv array.
+    pub fn locate() -> Result<Self, GitError> {
+        let path = std::env::var_os("PATH").ok_or(GitError::NotFound)?;
+        let name = if cfg!(windows) { "git.exe" } else { "git" };
+        std::env::split_paths(&path)
+            .filter(|dir| dir.is_absolute() && !is_remote(dir))
+            .map(|dir| dir.join(name))
+            .find(|candidate| fs::metadata(candidate).is_ok_and(|meta| meta.is_file()))
+            .map(|program| Self { program })
+            .ok_or(GitError::NotFound)
+    }
+
+    /// The process for one call: the hardening of the module documentation.
+    fn command(&self, cwd: &Path, args: &[&OsStr]) -> Command {
+        let mut command = Command::new(&self.program);
+        command
+            .arg("--no-pager")
+            .args(["-c", "core.fsmonitor=false"])
+            .args(["-c", "core.quotepath=false"])
+            .args(["-c", "color.ui=false"])
+            .args(["-c", "submodule.recurse=false"]);
+        // A hook path below a regular file (git itself) can never exist, so git finds no hook.
+        let mut hooks = OsString::from("core.hooksPath=");
+        hooks.push(self.program.as_os_str());
+        command.arg("-c").arg(hooks);
+        // Hooks named in the config (git 2.54 and later) are not found through the hooks folder.
+        for event in HOOK_EVENTS {
+            command.arg("-c").arg(format!("hook.{event}.enabled=false"));
+        }
+        command
+            .args(args)
+            .current_dir(cwd)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for (key, _) in std::env::vars_os() {
+            if is_git_variable(&key) {
+                command.env_remove(&key);
+            }
+        }
+        command
+            .env("GIT_NO_REPLACE_OBJECTS", "1")
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_PAGER", "cat")
+            .env("PAGER", "cat")
+            // All calls are local: a partial clone must never fetch a missing object and run
+            // what the repository's config names for that. The list names no real protocol.
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .env("GIT_ALLOW_PROTOCOL", "none");
+        // On Windows the window flag and the Job Object are set where it starts
+        // (`proctree::Tree::spawn`).
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt as _;
+            // Its own process group, so a timeout ends git and whatever it started.
+            command.process_group(0);
+        }
+        command
+    }
+
+    /// Runs git in `cwd`. stdout is kept up to `limit` bytes; beyond that git is stopped and
+    /// `truncated` set. After `deadline` git is killed and the call fails with
+    /// [`GitError::Timeout`].
+    pub fn run<I, S>(
+        &self,
+        cwd: &Path,
+        args: I,
+        deadline: Instant,
+        limit: usize,
+    ) -> Result<Output, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        let owned: Vec<S> = args.into_iter().collect();
+        let args: Vec<&OsStr> = owned.iter().map(AsRef::as_ref).collect();
+        execute(self.command(cwd, &args), deadline, limit)
+    }
+
+    /// The argv of a call, for the tests of the hardening.
+    #[cfg(test)]
+    pub(crate) fn test_command(&self, cwd: &Path, args: &[&str]) -> Command {
+        let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
+        self.command(cwd, &args)
+    }
+}
+
+/// `GIT_*` in any case (Windows variable names ignore case).
+pub fn is_git_variable(name: &OsStr) -> bool {
+    name.as_encoded_bytes()
+        .get(..GIT_ENV_PREFIX.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(GIT_ENV_PREFIX.as_bytes()))
+}
+
+/// Reads a stream on a thread of its own; both streams must be read at the same time, or a child
+/// writing into a full pipe blocks. With `stop` it reads one byte past `keep` and stops, so the
+/// caller can tell the limit was exceeded; without, it reads on to the end and drops the rest.
+fn drain(
+    stream: impl io::Read + Send + 'static,
+    index: usize,
+    keep: usize,
+    stop: bool,
+    tx: Sender<(usize, Vec<u8>)>,
+) -> bool {
+    thread::Builder::new()
+        .name(format!("vault-git-read-{index}"))
+        .spawn(move || {
+            let mut data = Vec::new();
+            let mut stream = stream;
+            let first = u64::try_from(keep.saturating_add(1)).unwrap_or(u64::MAX);
+            let _ = (&mut stream).take(first).read_to_end(&mut data);
+            if !stop {
+                data.truncate(keep);
+                let _ = io::copy(&mut stream, &mut io::sink());
+            }
+            let _ = tx.send((index, data));
+        })
+        .is_ok()
+}
+
+fn wait_until(child: &mut Child, deadline: Instant) -> Option<ExitStatus> {
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(status),
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
+            _ => return None,
+        }
+    }
+}
+
+/// git prints forward slashes on Windows; the rest of the app uses native paths.
+pub fn native_path(text: &str) -> PathBuf {
+    let text = text.trim_end_matches(['\r', '\n']);
+    if cfg!(windows) {
+        PathBuf::from(text.replace('/', "\\"))
+    } else {
+        PathBuf::from(text)
+    }
+}
+
+/// The prefix of a path that does not name a local drive (UNC share, `\\?\UNC\`, `\\.\` device,
+/// other `\\?\` namespaces), as text for comparison; `None` for local paths (Hangar's rule).
+fn remote_prefix(path: &Path) -> Option<String> {
+    use std::path::Prefix;
+    match path.components().next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::Disk(_) | Prefix::VerbatimDisk(_) => None,
+            Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => Some(format!(
+                "unc:{}\\{}",
+                server.to_string_lossy(),
+                share.to_string_lossy()
+            )),
+            Prefix::DeviceNS(name) => Some(format!("device:{}", name.to_string_lossy())),
+            Prefix::Verbatim(name) => Some(format!("verbatim:{}", name.to_string_lossy())),
+        },
+        _ => None,
+    }
+}
+
+/// The path names a network share or a device rather than a local drive.
+pub fn is_remote(path: &Path) -> bool {
+    remote_prefix(path).is_some()
+}
+
+/// Whether `git_dir` may be used for a folder below `start`: a local folder must never lead to a
+/// share or a device, where Windows would hand the person's credentials to another host.
+pub fn gitdir_allowed(start: &Path, git_dir: &Path) -> bool {
+    match (remote_prefix(start), remote_prefix(git_dir)) {
+        (_, None) => true,
+        (Some(start), Some(target)) => start.eq_ignore_ascii_case(&target),
+        (None, Some(_)) => false,
+    }
+}
+
+/// Folder key without resolving: `\\?\` prefixes dropped, `/` separators, no trailing separator,
+/// lower case where the file system ignores case (Hangar's `path_key`).
+pub fn path_key(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    let text = if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        rest.to_owned()
+    } else {
+        text.into_owned()
+    };
+    let mut key = text.replace('\\', "/");
+    while key.len() > 1 && key.ends_with('/') {
+        key.pop();
+    }
+    if cfg!(any(windows, target_os = "macos")) {
+        key = key.to_lowercase();
+    }
+    key
+}
+
+/// `key` is `folder` or lies below it (both from [`path_key`]).
+pub fn key_within(key: &str, folder: &str) -> bool {
+    key == folder
+        || key
+            .strip_prefix(folder)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// The text of a `.git` file or `commondir` as git takes it: the content with the line breaks at
+/// its end removed; `None` when a line break or NUL remains inside, or it is not UTF-8.
+fn pointer_text(bytes: &[u8]) -> Option<String> {
+    let end = bytes
+        .iter()
+        .rposition(|b| !matches!(b, b'\n' | b'\r'))
+        .map_or(0, |at| at + 1);
+    let text = &bytes[..end];
+    if text.iter().any(|b| matches!(b, b'\n' | b'\r' | 0)) {
+        return None;
+    }
+    String::from_utf8(text.to_vec()).ok()
+}
+
+/// A pointer file (`.git` or `commondir`): `Ok(None)` when missing, an error when git would read
+/// it but this cannot (too large, unreadable).
+fn read_pointer(path: &Path) -> Result<Option<String>, GitError> {
+    match crate::fsio::read_capped(path, MAX_POINTER_BYTES) {
+        Ok(Some(bytes)) => pointer_text(&bytes).map(Some).ok_or(GitError::RemoteGitDir),
+        Ok(None) => Err(GitError::RemoteGitDir),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(GitError::RemoteGitDir),
+    }
+}
+
+/// Before git runs: the `.git` file of a linked worktree or submodule, and the `commondir` of the
+/// git folder it names, must not lead from a local folder to a share or a device (Hangar's
+/// `check_git_links`, without its reading of config includes). Only paths are compared.
+pub fn check_git_links(start: &Path) -> Result<(), GitError> {
+    for dir in start.ancestors() {
+        let dot_git = dir.join(".git");
+        let git_dir = match fs::symlink_metadata(&dot_git) {
+            Ok(meta) if meta.is_dir() => dot_git,
+            Ok(meta) if meta.is_file() => {
+                let Some(text) = read_pointer(&dot_git)? else {
+                    continue;
+                };
+                let Some(target) = text
+                    .strip_prefix("gitdir:")
+                    .map(str::trim)
+                    .filter(|target| !target.is_empty())
+                else {
+                    return Ok(());
+                };
+                let git_dir = dir.join(target);
+                if !gitdir_allowed(start, &git_dir) {
+                    return Err(GitError::RemoteGitDir);
+                }
+                git_dir
+            }
+            // A link named `.git` leads somewhere this check cannot judge by its text.
+            Ok(_) => return Err(GitError::RemoteGitDir),
+            Err(_) => continue,
+        };
+        if let Some(common) = read_pointer(&git_dir.join("commondir"))? {
+            let common = common.trim();
+            if !common.is_empty() && !gitdir_allowed(start, &git_dir.join(common)) {
+                return Err(GitError::RemoteGitDir);
+            }
+        }
+        return Ok(());
+    }
+    Ok(())
+}
+
+/// A folder to run git in: absolute, local by its text, an existing folder, and its git links
+/// stay local ([`check_git_links`]).
+pub fn check_folder(path: &Path) -> Result<(), GitError> {
+    if !path.is_absolute() || is_remote(path) {
+        return Err(GitError::RemoteGitDir);
+    }
+    if !fs::metadata(path).is_ok_and(|meta| meta.is_dir()) {
+        return Err(GitError::ForeignWorkTree);
+    }
+    if fs::canonicalize(path).is_ok_and(|real| is_remote_real(&real)) {
+        return Err(GitError::RemoteGitDir);
+    }
+    check_git_links(path)
+}
+
+/// A canonical path (`\\?\C:\...` on Windows) on a share or device.
+fn is_remote_real(real: &Path) -> bool {
+    use std::path::Prefix;
+    match real.components().next() {
+        Some(Component::Prefix(prefix)) => {
+            !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+        }
+        _ => false,
+    }
+}
+
+/// What git reports for `cwd` must stay where git found it: the work tree must not lead to a
+/// share or device, must contain `cwd`, and must hold the `.git` git found it by (Hangar's
+/// `check_work_tree`).
+pub fn check_work_tree(cwd: &Path, top: &Path) -> Result<(), GitError> {
+    let real = fs::canonicalize(cwd).ok();
+    if !gitdir_allowed(cwd, top) && !real.as_deref().is_some_and(|r| gitdir_allowed(r, top)) {
+        return Err(GitError::RemoteGitDir);
+    }
+    let top_key = path_key(top);
+    let inside = key_within(&path_key(cwd), &top_key)
+        || real
+            .as_deref()
+            .is_some_and(|real| key_within(&path_key(real), &top_key));
+    if !inside || fs::symlink_metadata(top.join(".git")).is_err() {
+        return Err(GitError::ForeignWorkTree);
+    }
+    Ok(())
+}
+
+/// Root of the work tree that contains `cwd`; `None` outside a repository.
+pub fn toplevel(git: &Git, cwd: &Path, deadline: Instant) -> Result<Option<PathBuf>, GitError> {
+    let output = git.run(cwd, ["rev-parse", "--show-toplevel"], deadline, 64 * 1024)?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    if !output.success || text.trim().is_empty() {
+        return Ok(None);
+    }
+    let top = native_path(&text);
+    check_work_tree(cwd, &top)?;
+    Ok(Some(top))
+}
+
+/// The repository's git common dir for a call in `dir`, canonical; `None` when git names none.
+pub fn common_dir(git: &Git, dir: &Path, deadline: Instant) -> Option<PathBuf> {
+    let output = git
+        .run(
+            dir,
+            ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+            deadline,
+            64 * 1024,
+        )
+        .ok()?;
+    if !output.success {
+        return None;
+    }
+    let path = native_path(&String::from_utf8_lossy(&output.stdout));
+    if !gitdir_allowed(dir, &path) {
+        return None;
+    }
+    fs::canonicalize(path).ok()
+}
+
+/// The first `worktree` entry of `git worktree list --porcelain`, unless it is bare.
+pub fn main_worktree(output: &[u8]) -> Option<PathBuf> {
+    let text = String::from_utf8_lossy(output);
+    let mut lines = text.lines();
+    let first = lines.next()?.strip_prefix("worktree ")?;
+    for line in lines {
+        if line.is_empty() {
+            break;
+        }
+        if line == "bare" {
+            return None;
+        }
+    }
+    Some(native_path(first))
+}
+
+/// `-c` arguments that switch off every clean, smudge and process filter configured for the
+/// repository at `root` (git skips a filter whose command is empty, `required=false` keeps it from
+/// failing the call), and every hook the config names by a friendly name. They go before the
+/// subcommand.
+///
+/// A deviation from Hangar, on purpose: Hangar also reads the repository's own config files
+/// and every include target whatever its condition (its `guard.rs`); this reads what git applies
+/// now. A conditional include that switches on a filter for another branch than the one checked
+/// out at this moment is not seen; the calls here never switch branches.
+pub fn filter_overrides(
+    git: &Git,
+    root: &Path,
+    deadline: Instant,
+) -> Result<Vec<String>, GitError> {
+    let output = git.run(
+        root,
+        ["config", "-z", "--get-regexp", OVERRIDE_KEYS],
+        deadline,
+        MAX_LIST_BYTES,
+    )?;
+    if output.truncated {
+        return Err(GitError::UnsafeFilters);
+    }
+    let (drivers, hooks) = if output.success {
+        config_names(&output.stdout).ok_or(GitError::UnsafeFilters)?
+    } else if output.code == Some(1) {
+        // 1: no such key, the normal case.
+        Default::default()
+    } else {
+        return Err(output.failure());
+    };
+    if drivers.len() > MAX_FILTER_DRIVERS || hooks.len() > MAX_FILTER_DRIVERS {
+        return Err(GitError::UnsafeFilters);
+    }
+    let mut overrides: Vec<String> = drivers
+        .iter()
+        .flat_map(|name| {
+            ["clean=", "smudge=", "process=", "required=false"]
+                .into_iter()
+                .flat_map(move |setting| ["-c".to_owned(), format!("filter.{name}.{setting}")])
+        })
+        .collect();
+    for name in hooks {
+        overrides.push("-c".to_owned());
+        overrides.push(format!("hook.{name}.enabled=false"));
+    }
+    Ok(overrides)
+}
+
+type NameSet = BTreeSet<String>;
+
+/// Filter driver names and hook names from `git config -z --get-regexp` over [`OVERRIDE_KEYS`]:
+/// records `<key>\n<value>\0`, a name may itself contain dots. `None` when a name could not be
+/// passed back through `-c`, which splits at the first `=`.
+pub fn config_names(output: &[u8]) -> Option<(NameSet, NameSet)> {
+    let mut filters = NameSet::new();
+    let mut hooks = NameSet::new();
+    for record in output.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+        let key = record.split(|b| *b == b'\n').next().unwrap_or_default();
+        let key = std::str::from_utf8(key).ok()?;
+        let (set, rest) = if let Some(rest) = key.strip_prefix("hook.") {
+            (&mut hooks, rest)
+        } else {
+            (&mut filters, key.strip_prefix("filter.")?)
+        };
+        let (name, _variable) = rest.rsplit_once('.')?;
+        if name.is_empty() || name.contains(['=', '\n', '\0']) {
+            return None;
+        }
+        set.insert(name.to_owned());
+    }
+    Some((filters, hooks))
+}
+
+/// One record of `git status --porcelain=v1 -z`: the XY code and the path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusEntry {
+    pub code: String,
+    pub path: String,
+}
+
+impl StatusEntry {
+    pub fn unmerged(&self) -> bool {
+        matches!(
+            self.code.as_str(),
+            "DD" | "AU" | "UD" | "UA" | "DU" | "AA" | "UU"
+        )
+    }
+}
+
+/// Which index stages a conflict of this XY code must have: (ours, theirs). `None` for codes
+/// that are not two-sided conflicts (`DD` is handled on its own).
+pub fn expected_stages(code: &str) -> Option<(bool, bool)> {
+    match code {
+        "UU" | "AA" => Some((true, true)),
+        "UD" | "AU" => Some((true, false)),
+        "DU" | "UA" => Some((false, true)),
+        _ => None,
+    }
+}
+
+pub fn parse_status(output: &[u8]) -> Vec<StatusEntry> {
+    let mut entries = Vec::new();
+    let mut records = output.split(|b| *b == 0);
+    while let Some(record) = records.next() {
+        if record.len() < 4 || record.get(2) != Some(&b' ') {
+            continue;
+        }
+        let code = String::from_utf8_lossy(&record[..2]).into_owned();
+        let path = String::from_utf8_lossy(&record[3..]).into_owned();
+        // Renames and copies carry the old path as a second record.
+        if code.starts_with(['R', 'C']) {
+            records.next();
+        }
+        entries.push(StatusEntry { code, path });
+    }
+    entries
+}
+
+/// Runs a prepared command: stdout kept up to `limit` bytes (beyond it the process is stopped and
+/// `truncated` set), stderr drained, and after `deadline` the whole process tree ended.
+pub(crate) fn execute(
+    mut command: Command,
+    deadline: Instant,
+    limit: usize,
+) -> Result<Output, GitError> {
+    let (mut child, tree) = Tree::spawn(&mut command).map_err(|error| match error.kind() {
+        io::ErrorKind::NotFound => GitError::NotFound,
+        _ => GitError::Spawn(error),
+    })?;
+    let (tx, rx) = mpsc::channel();
+    let mut pending = 0;
+    if let Some(stdout) = child.stdout.take() {
+        pending += usize::from(drain(stdout, 0, limit, true, tx.clone()));
+    }
+    if let Some(stderr) = child.stderr.take() {
+        pending += usize::from(drain(stderr, 1, MAX_STDERR_BYTES, false, tx));
+    }
+    let mut stdout = Vec::new();
+    let mut truncated = false;
+    let mut timed_out = false;
+    while pending > 0 {
+        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok((index, mut data)) => {
+                pending -= 1;
+                if index == 0 {
+                    if data.len() > limit {
+                        data.truncate(limit);
+                        truncated = true;
+                        // Nobody reads the rest; git would block on a full pipe.
+                        tree.terminate(&mut child);
+                    }
+                    stdout = data;
+                }
+            }
+            Err(_) => {
+                timed_out = true;
+                break;
+            }
+        }
+    }
+    let status = if timed_out {
+        None
+    } else {
+        wait_until(&mut child, deadline)
+    };
+    if status.is_none() && !truncated {
+        timed_out = true;
+    }
+    // Always reaped; after a regular exit this returns at once.
+    tree.terminate(&mut child);
+    if timed_out {
+        return Err(GitError::Timeout);
+    }
+    Ok(Output {
+        success: status.is_some_and(|status| status.success()),
+        code: status.and_then(|status| status.code()),
+        stdout,
+        truncated,
+    })
+}
+
+#[cfg(all(test, windows))]
+mod tree_tests {
+    //! Security review N2: a git call that times out leaves no process behind, also not one git
+    //! started itself (Git for Windows' `cmd\git.exe` starts `mingw64\bin\git.exe`). The test
+    //! binary plays both: a "spawner" that starts a "sleeper" and waits.
+
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    use super::{execute, GitError};
+    use crate::test_support::TempDir;
+
+    const MODE: &str = "HANGAR_NOTE_TREE_HELPER";
+    const PID_FILE: &str = "HANGAR_NOTE_TREE_PID_FILE";
+    const HELPER: &str = "vault::git::tree_tests::tree_helper";
+
+    fn helper(mode: &str) -> Command {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", HELPER, "--nocapture", "--test-threads=1"])
+            .env(MODE, mode)
+            .stdin(Stdio::null());
+        command
+    }
+
+    /// Not a test of its own: does nothing unless started by the test below.
+    #[test]
+    fn tree_helper() {
+        match std::env::var(MODE).as_deref() {
+            Ok("spawn") => {
+                let mut sleeper = helper("sleep").spawn().unwrap();
+                std::thread::sleep(Duration::from_secs(30));
+                let _ = sleeper.kill();
+                let _ = sleeper.wait();
+            }
+            Ok("sleep") => {
+                let file = std::env::var(PID_FILE).unwrap();
+                std::fs::write(file, std::process::id().to_string()).unwrap();
+                std::thread::sleep(Duration::from_secs(30));
+            }
+            _ => {}
+        }
+    }
+
+    fn alive(pid: u32) -> bool {
+        use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+        use windows_sys::Win32::System::Threading::{
+            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        // SAFETY: plain call with a process id; a null handle means the process is gone.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if process.is_null() {
+            return false;
+        }
+        let mut code = 0u32;
+        // SAFETY: `process` is a valid handle opened above, `code` a writable u32.
+        let asked = unsafe { GetExitCodeProcess(process, &mut code) };
+        // SAFETY: closed once, after its last use.
+        unsafe { CloseHandle(process) };
+        asked != 0 && code == STILL_ACTIVE as u32
+    }
+
+    #[test]
+    fn a_timeout_ends_the_whole_process_tree() {
+        let dir = TempDir::new("vault-tree");
+        let pid_file = dir.path().join("sleeper.pid");
+        let mut command = helper("spawn");
+        command
+            .env(PID_FILE, &pid_file)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let result = execute(command, Instant::now() + Duration::from_secs(4), 1 << 20);
+        assert!(matches!(result, Err(GitError::Timeout)), "{result:?}");
+        let pid: u32 = std::fs::read_to_string(&pid_file)
+            .expect("the sleeper started")
+            .parse()
+            .unwrap();
+        let until = Instant::now() + Duration::from_secs(3);
+        while alive(pid) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let left = alive(pid);
+        if left {
+            // Do not leave it behind for 30 s when the test fails.
+            let _ = Command::new("taskkill")
+                .args(["/F", "/PID", &pid.to_string()])
+                .output();
+        }
+        assert!(!left, "the process git started outlived the timeout");
+    }
+}

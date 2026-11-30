@@ -38,6 +38,7 @@ pub mod templates;
 pub mod to_hangar;
 pub mod ui;
 pub mod update;
+pub mod vault;
 pub mod watch;
 #[cfg(windows)]
 pub mod winsec;

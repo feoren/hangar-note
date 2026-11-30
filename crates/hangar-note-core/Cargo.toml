@@ -43,6 +43,30 @@ dirs = "7"
 # dependencies of its own with the default features; the crate Hangar uses for the same purpose.
 # The alternative, a hand-written volatile wipe, is the code this crate already maintains.
 zeroize = "1"
+# Shared project notes (ADR 0021, module `vault`): the notes key ring, sealed note files, the notes
+# recovery code and its code slot, exactly as Hangar writes them. An unmodified copy of Hangar's
+# own crate under `vendor/` (origin and commit in `vendor/README.md`, MIT, same owner), together
+# with `hangar-team-protocol`, which it needs. The alternative, writing the notes part again, would
+# be a second implementation of a security format that must stay bit identical with Hangar's.
+# Maintained in the Hangar repository; an update is a new copy of a newer commit. It adds the
+# RustCrypto AEAD and KDF crates (chacha20poly1305, hkdf, sha2 0.11, MIT/Apache-2.0), data-encoding
+# (MIT), and through its team part hpke, ed25519-dalek and x25519-dalek (MIT/Apache-2.0 and
+# BSD-3-Clause) plus unicode-normalization (MIT/Apache-2.0 and Unicode-3.0), none of which solo
+# mode calls. Together about 3 MB of source, a few hundred KB in the binary.
+hangar-team-crypto = { path = "../../vendor/hangar-team-crypto" }
+# The notes key ring in the OS keychain (Windows Credential Manager, macOS Keychain, Secret Service
+# on Linux), in Hangar's own entry `hangar-notes` / `notes/<vault>`, so a vault opens in both apps
+# without the code (ADR 0021). The same crates and versions as Hangar (its `src-tauri/Cargo.toml`):
+# keyring 4.2 is the maintained successor of keyring 3 (keyring-core plus one store crate per
+# platform), MIT/Apache-2.0, open-source-cooperative. On Windows the store crate adds only bindings
+# to the Credential Manager, on macOS the Security framework bindings, on Linux zbus, which the
+# single instance plugin already builds. The alternative, our own Credential Manager, Keychain and
+# Secret Service code, is exactly what these crates maintain.
+keyring = "4.2"
+# keyring's own API, used directly for the one thing keyring's v1 `Entry` cannot pass: the Windows
+# store's `persistence` modifier (`Local` instead of the roaming `Enterprise`), as Hangar does.
+# Already in the tree through keyring (same maintainers, MIT/Apache-2.0); adds no code.
+keyring-core = "1"
 
 [target.'cfg(windows)'.dependencies]
 # `endpoint.json` is created with an explicit protected DACL for the user and SYSTEM only
@@ -68,6 +92,10 @@ zeroize = "1"
 # `GetClipboardSequenceNumber`, `RegisterClipboardFormatW`, `IsClipboardFormatAvailable`,
 # `OpenClipboard`, `GetClipboardData`,
 # `GlobalLock`. The three new features are bindings only.
+# Every git call of the shared notes runs in a Job Object that ends its whole process tree on a
+# timeout (ADR 0021, security review N2): `Win32_System_JobObjects` (CreateJobObjectW,
+# AssignProcessToJobObject, TerminateJobObject) and `Win32_System_Diagnostics_ToolHelp` (the
+# thread of a process started suspended, to resume it once it is in the job). Bindings only.
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Networking_WinSock",
@@ -77,7 +105,9 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_Com",
   "Win32_System_DataExchange",
   "Win32_System_Diagnostics_Debug",
+  "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_Environment",
+  "Win32_System_JobObjects",
   "Win32_System_Memory",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",

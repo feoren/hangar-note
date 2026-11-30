@@ -1,0 +1,115 @@
+//! Moving a note between the private notes of a working folder and its shared notes, either way
+//! (Hangar's `project_notes::move_note`): created at the target with title and text, then the
+//! source goes into its trash. A private source goes only while it still holds the text that was
+//! copied; one Hangar changed meanwhile stays, so both copies then exist. A shared source likewise
+//! goes only while it holds the copied bytes. The two locks are never held together: the private
+//! scope lock (inside the private store) and `hangar-notes.lock` (inside the shared store) are
+//! each taken and released by their own step, so the order "scope lock, then `hangar-notes.lock`"
+//! of contract "shared-vault 1" can never be broken.
+
+use std::path::Path;
+
+use serde::Serialize;
+
+use super::{SharedNotes, VaultError};
+use crate::meta::NoteColor;
+use crate::notes::NoteFolder;
+use crate::service::{NotesService, ServiceError};
+
+#[derive(Debug, thiserror::Error)]
+pub enum MoveError {
+    #[error(transparent)]
+    Vault(#[from] VaultError),
+    #[error(transparent)]
+    Service(#[from] ServiceError),
+}
+
+impl MoveError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Vault(error) => error.code(),
+            Self::Service(error) => error.code(),
+        }
+    }
+}
+
+impl Serialize for MoveError {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.code())
+    }
+}
+
+/// A move into the shared notes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MovedIn {
+    /// The id of the new shared note.
+    pub id: String,
+    /// The private note changed meanwhile and was kept.
+    pub source_kept: bool,
+}
+
+/// A private note of `folder` into its shared notes. A note on the desktop is refused.
+pub fn move_to_shared(
+    service: &NotesService,
+    shared: &SharedNotes,
+    folder: &Path,
+    id: &str,
+) -> Result<MovedIn, MoveError> {
+    let scope = NoteFolder::at(folder);
+    if service.is_on_desktop(&scope, id) {
+        return Err(ServiceError::OnDesktop.into());
+    }
+    let (text, version) = service
+        .store()
+        .read_note_versioned(&scope, id)
+        .map_err(ServiceError::from)?;
+    let title = service
+        .store()
+        .title(&scope, id)
+        .map_err(ServiceError::from)?;
+    let created = shared.create_with(folder, &title, &text)?;
+    let deleted = service.delete_unchanged(&scope, id, &version)?;
+    if !deleted {
+        eprintln!("hangar-note: a moved note changed elsewhere meanwhile; its source is kept");
+    }
+    Ok(MovedIn {
+        id: created.id,
+        source_kept: !deleted,
+    })
+}
+
+/// A move out of the shared notes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MovedOut {
+    /// The id of the new private note.
+    pub id: String,
+    /// The shared note changed meanwhile (Hangar saved it) and was kept.
+    pub source_kept: bool,
+}
+
+/// A shared note of `folder` into its private notes, with the default color; the shared one goes
+/// into Hangar Note's shared trash while it still holds the bytes that were copied.
+pub fn move_to_private(
+    service: &NotesService,
+    shared: &SharedNotes,
+    folder: &Path,
+    id: &str,
+) -> Result<MovedOut, MoveError> {
+    let (title, text, version) = shared.note_for_move(folder, id)?;
+    let new_id =
+        service.create_with_text(&NoteFolder::at(folder), &title, &text, NoteColor::default())?;
+    let source_kept = match shared.delete(folder, id, &version) {
+        Ok(()) => false,
+        Err(VaultError::Changed) => {
+            eprintln!("hangar-note: a moved shared note changed elsewhere meanwhile; it is kept");
+            true
+        }
+        Err(error) => return Err(error.into()),
+    };
+    Ok(MovedOut {
+        id: new_id,
+        source_kept,
+    })
+}

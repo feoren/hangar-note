@@ -1,0 +1,628 @@
+//! The status of a project's shared group and the resolution of Git conflicts in it, as Hangar's
+//! `ProjectNotes::status` does for solo vaults: conflicted note files are decided without loss
+//! and staged, `vault.json` first; nothing else is staged and nothing is committed. A team vault,
+//! or a conflict with a team side, is left to Hangar. Each resolution holds the OS lock for one
+//! path only.
+
+use std::collections::HashSet;
+use std::path::Path;
+use std::time::Instant;
+
+use hangar_team_crypto::notes::{self as crypto, KeyRing, VaultId, MAX_FILE_LEN};
+use hangar_team_crypto::OsEntropy;
+use sha2::{Digest as _, Sha256};
+
+use super::format::{
+    check_label, note_path_id, parse_vault, resolve, NoteMeta, Plain, Resolution, Vault, VaultFile,
+    NOTES_PATH, NOTE_EXTENSION, VAULT_FILE,
+};
+use super::git::{self, expected_stages, parse_status, Git, StatusEntry};
+use super::store::{check_notes_dir, note_file, read_file, write_file, Open, Project};
+use super::{LockReason, ResolvedConflict, SharedNotes, SharedStatus, VaultError};
+use crate::fsio::{self, lock};
+use crate::notes;
+
+/// The two sides of a conflict: ours (stage 2) and theirs (stage 3), `None` for a deleted side.
+type Sides = (Option<Vec<u8>>, Option<Vec<u8>>);
+
+/// One git context for a status: the program, the filter overrides (for `git status`, the one
+/// call that may run a filter). Every call gets [`git::TIMEOUT`] of its own: a status makes many
+/// calls, and one shared deadline would fail on a slow or busy machine for no single slow call.
+struct Run<'a> {
+    git: &'a Git,
+    root: &'a Path,
+    neutral: Vec<String>,
+}
+
+impl Run<'_> {
+    fn deadline(&self) -> Instant {
+        Instant::now() + git::TIMEOUT
+    }
+
+    fn status(&self) -> Result<Vec<StatusEntry>, VaultError> {
+        let output = self.git.run(
+            self.root,
+            self.neutral.iter().map(String::as_str).chain([
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--untracked-files=all",
+                "--ignore-submodules=all",
+                "--",
+                NOTES_PATH,
+            ]),
+            self.deadline(),
+            git::MAX_LIST_BYTES,
+        )?;
+        if !output.usable() {
+            return Err(output.failure().into());
+        }
+        Ok(parse_status(&output.stdout))
+    }
+
+    /// The bytes of index stage `stage` (2: ours, 3: theirs); `None` when not readable whole.
+    fn stage(&self, stage: u8, path: &str) -> Result<Option<Vec<u8>>, VaultError> {
+        let output = self.git.run(
+            self.root,
+            ["cat-file", "blob", &format!(":{stage}:{path}")],
+            self.deadline(),
+            MAX_FILE_LEN,
+        )?;
+        Ok((output.success && !output.truncated).then_some(output.stdout))
+    }
+
+    /// The stages a conflict of `code` has, read only as the code promises: `Some((ours,
+    /// theirs))`, a side `None` when the code says it deleted the file; `None` overall when an
+    /// expected stage could not be read.
+    fn stages(&self, code: &str, path: &str) -> Result<Option<Sides>, VaultError> {
+        let Some((want_ours, want_theirs)) = expected_stages(code) else {
+            return Ok(None);
+        };
+        let mut sides = [None, None];
+        for (slot, (wanted, stage)) in sides.iter_mut().zip([(want_ours, 2), (want_theirs, 3)]) {
+            if !wanted {
+                continue;
+            }
+            match self.stage(stage, path)? {
+                Some(bytes) => *slot = Some(bytes),
+                None => return Ok(None),
+            }
+        }
+        let [ours, theirs] = sides;
+        Ok(Some((ours, theirs)))
+    }
+
+    /// A git call that changes the index. It never reads a file through a filter, so it needs
+    /// no filter overrides (security review N3); only `git status` gets them.
+    fn checked(&self, args: &[&str]) -> Result<Vec<u8>, VaultError> {
+        let output = self.git.run(self.root, args, self.deadline(), 64 * 1024)?;
+        if !output.success || output.truncated {
+            return Err(output.failure().into());
+        }
+        Ok(output.stdout)
+    }
+
+    /// `git rm --cached` for a path both sides deleted.
+    fn forget(&self, path: &str) -> Result<(), VaultError> {
+        self.checked(&["rm", "--cached", "-q", "--", path])
+            .map(drop)
+    }
+
+    /// Stages the files exactly as they are on disk, without any filter: `git hash-object -w
+    /// --no-filters` writes the blob, `git update-index --add --cacheinfo` puts it at stage 0,
+    /// which also ends the path's conflict (security review N3; `git add` would run filters).
+    fn stage_paths(&self, paths: &[String]) -> Result<(), VaultError> {
+        for path in paths {
+            let output = self.checked(&["hash-object", "-w", "--no-filters", "--", path])?;
+            let oid = String::from_utf8_lossy(&output).trim().to_owned();
+            let hex = |len| oid.len() == len && oid.bytes().all(|b| b.is_ascii_hexdigit());
+            if !hex(40) && !hex(64) {
+                return Err(git::GitError::Failed(None).into());
+            }
+            self.checked(&[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("100644,{oid},{path}"),
+            ])?;
+        }
+        Ok(())
+    }
+
+    /// Whether `path` is still unmerged in the index (`git ls-files -u`), asked again under the
+    /// lock before a conflict is resolved.
+    fn unmerged(&self, path: &str) -> Result<bool, VaultError> {
+        let output = self.git.run(
+            self.root,
+            ["ls-files", "-u", "-z", "--", path],
+            self.deadline(),
+            64 * 1024,
+        )?;
+        if !output.usable() {
+            return Err(output.failure().into());
+        }
+        Ok(!output.stdout.is_empty())
+    }
+
+    fn ignored(&self) -> Result<bool, VaultError> {
+        let path = format!("{NOTES_PATH}/{VAULT_FILE}");
+        Ok(self
+            .git
+            .run(
+                self.root,
+                ["check-ignore", "-q", "--", path.as_str()],
+                self.deadline(),
+                4096,
+            )?
+            .success)
+    }
+}
+
+impl SharedNotes {
+    /// The shared group's state for a working folder. When a solo vault is unlocked, conflicted
+    /// note files are resolved first (`label` names the copies: "Title (label)") and staged.
+    /// `untitled` is the title shown for a note whose own one the app would refuse.
+    ///
+    /// Each conflict is decided and its copy sealed outside the lock; then one hold of
+    /// `hangar-notes.lock` checks with `git ls-files -u` that the path is still unmerged, reads
+    /// the stages again (they must be the bytes decided on), writes the kept file and the copy
+    /// and stages both. A path no longer unmerged, or with other stages, is left as it is.
+    pub fn status(
+        &self,
+        folder: &Path,
+        label: &str,
+        untitled: &str,
+    ) -> Result<SharedStatus, VaultError> {
+        let label = check_label(label)?;
+        let untitled = notes::validate_title(untitled).map_err(super::store::title_error)?;
+        lock(&self.state).untitled = Some(untitled);
+        if !folder.is_absolute() || git::is_remote(folder) {
+            return Err(VaultError::NotRepository);
+        }
+        let Some(project) = self.locate(folder)? else {
+            return Ok(SharedStatus::Unavailable);
+        };
+        // Asked on every focus: without the folder there is nothing to run git for.
+        if !check_notes_dir(&project.root)? {
+            lock(&self.watches).hide(&project.dir);
+            return Ok(SharedStatus::Off);
+        }
+        let git = Git::locate()?;
+
+        // One status at a time: two calls must not resolve the same conflict twice.
+        let _resolving = lock(&self.resolving);
+        let run = Run {
+            git: &git,
+            root: &project.root,
+            neutral: git::filter_overrides(&git, &project.root, Instant::now() + git::TIMEOUT)?,
+        };
+        let mut entries = run.status()?;
+        let vault_path = format!("{NOTES_PATH}/{VAULT_FILE}");
+        if let Some(entry) = entries
+            .iter()
+            .find(|e| e.unmerged() && e.path == vault_path)
+            .cloned()
+        {
+            // It decides which vault the notes belong to.
+            self.resolve_vault(&run, &project, &entry.code)?;
+            entries = run.status()?;
+        }
+        let read = Self::read_vault(&project)?;
+        {
+            let mut watches = lock(&self.watches);
+            match (&read, notes::folder_key(&notes::NoteFolder::at(folder))) {
+                (Some(_), Ok(key)) => watches.show(&project.dir, key),
+                _ => watches.hide(&project.dir),
+            }
+        }
+        let vault = match read {
+            None => return Ok(SharedStatus::Off),
+            Some(VaultFile::Newer) => return Ok(SharedStatus::NewerFormat),
+            Some(VaultFile::Damaged) => {
+                return Ok(SharedStatus::Locked {
+                    reason: LockReason::Damaged,
+                })
+            }
+            Some(VaultFile::Known(vault)) => vault,
+        };
+        if vault.is_team() {
+            return Ok(SharedStatus::Team);
+        }
+        let Some(ring) = self.ring(&vault.vault) else {
+            return Ok(SharedStatus::Locked {
+                reason: LockReason::NeedsCode,
+            });
+        };
+        let open = Open {
+            vault,
+            ring,
+            project: project.clone(),
+            untitled: self.untitled(),
+        };
+        let conflicted: Vec<StatusEntry> = entries
+            .iter()
+            .filter(|e| e.unmerged() && note_path_id(&e.path).is_some())
+            .cloned()
+            .collect();
+        let mut resolved = Vec::new();
+        for entry in &conflicted {
+            if entry.code == "DD" {
+                // Both sides deleted the note (or renamed it away): nothing to keep.
+                self.locked(&project, || {
+                    if run.unmerged(&entry.path)? {
+                        run.forget(&entry.path)?;
+                    }
+                    Ok(())
+                })?;
+                continue;
+            }
+            if let Some(done) = self.resolve_note(&run, &open, entry, label)? {
+                resolved.push(done);
+            }
+        }
+        // Conflicts left to Git keep their files as they are.
+        let left: HashSet<String> = run
+            .status()?
+            .iter()
+            .filter(|e| e.unmerged())
+            .filter_map(|e| note_path_id(&e.path).map(str::to_owned))
+            .collect();
+        self.reseal_foreign(&open, &left)?;
+        if !conflicted.is_empty() {
+            entries = run.status()?;
+        }
+        let ignored = run.ignored()?;
+        let unreadable = self.scan(&open)?.1;
+        Ok(SharedStatus::Unlocked {
+            uncommitted: entries.len(),
+            ignored,
+            unreadable,
+            resolved,
+        })
+    }
+
+    /// One conflicted note. A side that does not open here cannot be copied without loss: the
+    /// conflict stays for Git to show. The kept side keeps its exact bytes; the other becomes a
+    /// new note under a new id, sealed with the ring's newest key before the lock is taken.
+    fn resolve_note(
+        &self,
+        run: &Run<'_>,
+        open: &Open,
+        entry: &StatusEntry,
+        label: &str,
+    ) -> Result<Option<ResolvedConflict>, VaultError> {
+        let path = entry.path.as_str();
+        let Some(id) = note_path_id(path) else {
+            return Ok(None);
+        };
+        let Some(sides) = run.stages(&entry.code, path)? else {
+            return Ok(None);
+        };
+        let decrypt = |bytes: &Option<Vec<u8>>| -> Result<Option<Plain>, ()> {
+            match bytes {
+                None => Ok(None),
+                Some(bytes) => Self::decrypt(open, id, bytes).map(Some).map_err(drop),
+            }
+        };
+        let (Ok(ours), Ok(theirs)) = (decrypt(&sides.0), decrypt(&sides.1)) else {
+            return Ok(None);
+        };
+        let Some(resolution) = resolve(ours.as_ref(), theirs.as_ref(), label) else {
+            return Ok(None);
+        };
+        let (kept, kept_bytes, copy) = match &resolution {
+            Resolution::KeepOurs => (ours.as_ref(), sides.0.as_ref(), None),
+            Resolution::KeepTheirs => (theirs.as_ref(), sides.1.as_ref(), None),
+            Resolution::KeepBoth {
+                keep_ours: true,
+                copy_title,
+            } => (
+                ours.as_ref(),
+                sides.0.as_ref(),
+                theirs.as_ref().map(|other| (other, copy_title.clone())),
+            ),
+            Resolution::KeepBoth {
+                keep_ours: false,
+                copy_title,
+            } => (
+                theirs.as_ref(),
+                sides.1.as_ref(),
+                ours.as_ref().map(|other| (other, copy_title.clone())),
+            ),
+        };
+        let copy = match copy {
+            Some((other, title)) => {
+                let copy_id = copy_id(&open.vault.vault, id, &sides);
+                let plain = Plain {
+                    meta: NoteMeta {
+                        title: title.clone(),
+                        ..other.meta.clone()
+                    },
+                    body: other.body.clone(),
+                };
+                let sealed = Self::seal(open, &copy_id, &plain)?;
+                Some((copy_id, title, sealed))
+            }
+            None => None,
+        };
+        let target = note_file(&open.project.dir, id);
+        let done = self.locked(&open.project, || {
+            // Resolved or changed meanwhile (by Hangar, or by the person in Git): left alone.
+            if !run.unmerged(path)? || run.stages(&entry.code, path)?.as_ref() != Some(&sides) {
+                return Ok(false);
+            }
+            if !check_notes_dir(&open.project.root)? {
+                return Ok(false);
+            }
+            // The working tree must still hold ours as Git left it (or nothing, when ours deleted
+            // it), or what an earlier, cut short run of this resolution wrote: a text saved into
+            // the file while the conflict waited is never overwritten (security review M1).
+            let now = match read_file(&target) {
+                Ok(now) => now,
+                Err(VaultError::Unreadable) => return Ok(false),
+                Err(error) => return Err(error),
+            };
+            if now != sides.0 && now.as_ref() != kept_bytes {
+                return Ok(false);
+            }
+            // The copy is staged before the conflict path: a run cut short in between leaves the
+            // conflict open, never a resolved path without its copy (security review F2).
+            let mut staged = Vec::new();
+            if let Some((copy_id, _, sealed)) = &copy {
+                // The copy's id comes from the conflict itself: a run that was cut short after
+                // writing it finds it again and only stages it (security review N1).
+                let copy_path = note_file(&open.project.dir, copy_id);
+                match read_file(&copy_path) {
+                    Ok(None) => Self::write_new(open, copy_id, sealed)?,
+                    Ok(Some(bytes)) if Self::decrypt(open, copy_id, &bytes).is_ok() => {}
+                    Ok(Some(_)) | Err(VaultError::Unreadable) => return Ok(false),
+                    Err(error) => return Err(error),
+                }
+                staged.push(format!("{NOTES_PATH}/{copy_id}{NOTE_EXTENSION}"));
+            }
+            if let Some(bytes) = kept_bytes {
+                if now.as_ref() != Some(bytes) {
+                    write_file(&target, bytes)?;
+                }
+            }
+            staged.push(path.to_owned());
+            run.stage_paths(&staged)?;
+            Ok(true)
+        })?;
+        Ok(done
+            .then(|| {
+                kept.map(|kept| ResolvedConflict {
+                    title: kept.meta.title.clone(),
+                    copy: copy.map(|(_, title, _)| title),
+                })
+            })
+            .flatten())
+    }
+
+    /// Two branches turned notes on. Resolved only when both sides are solo vaults of this
+    /// format and this computer holds both key rings: the vault whose id sorts first stays and
+    /// the other's notes are sealed anew into it under the same ids, one note per hold of the
+    /// lock. A side of a newer format, a damaged or team side, a stage that could not be read, or
+    /// a ring this computer lacks leaves the conflict to the person (or to Hangar): a foreign
+    /// vault never wins by its id.
+    fn resolve_vault(
+        &self,
+        run: &Run<'_>,
+        project: &Project,
+        code: &str,
+    ) -> Result<(), VaultError> {
+        let path = format!("{NOTES_PATH}/{VAULT_FILE}");
+        let Some(sides) = run.stages(code, &path)? else {
+            return Ok(());
+        };
+        let solo = |bytes: &Option<Vec<u8>>| -> Result<Option<(Vec<u8>, Vault)>, ()> {
+            match bytes {
+                None => Ok(None),
+                Some(bytes) => match parse_vault(bytes) {
+                    VaultFile::Known(vault) if !vault.is_team() => Ok(Some((bytes.clone(), vault))),
+                    _ => Err(()),
+                },
+            }
+        };
+        let (Ok(ours), Ok(theirs)) = (solo(&sides.0), solo(&sides.1)) else {
+            return Ok(());
+        };
+        let (winner, loser) = match (ours, theirs) {
+            (Some(a), Some(b)) if a.1.vault == b.1.vault => (a, None),
+            (Some(a), Some(b)) => {
+                let (Some(_), Some(_)) = (self.ring(&a.1.vault), self.ring(&b.1.vault)) else {
+                    return Ok(());
+                };
+                if a.1.vault < b.1.vault {
+                    (a, Some(b))
+                } else {
+                    (b, Some(a))
+                }
+            }
+            (Some(one), None) | (None, Some(one)) => (one, None),
+            (None, None) => return Ok(()),
+        };
+        let done = self.locked(project, || {
+            if !run.unmerged(&path)? || run.stages(code, &path)?.as_ref() != Some(&sides) {
+                return Ok(false);
+            }
+            if !check_notes_dir(&project.root)? {
+                return Ok(false);
+            }
+            let target = project.dir.join(VAULT_FILE);
+            let now = match read_file(&target) {
+                Ok(now) => now,
+                Err(VaultError::Unreadable) => return Ok(false),
+                Err(error) => return Err(error),
+            };
+            // As for a note: ours as Git left it, or what a cut short run wrote, nothing else.
+            if now != sides.0 && now.as_ref() != Some(&winner.0) {
+                return Ok(false);
+            }
+            write_file(&target, &winner.0)?;
+            // Recorded before anything is staged: only a vault this resolution absorbed may
+            // have its notes sealed into the winner, also by a later run (security review F1).
+            if let Some((_, loser)) = &loser {
+                self.change_absorbed(&winner.1.vault, |ids| ids.push(loser.vault))?;
+            }
+            run.stage_paths(std::slice::from_ref(&path))?;
+            Ok(true)
+        })?;
+        if let (true, Some((_, loser))) = (done, loser) {
+            if let (Some(from), Some(to)) = (self.ring(&loser.vault), self.ring(&winner.1.vault)) {
+                self.move_vault_notes(run, project, (&loser, &from), (&winner.1, &to))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Seals every note that opens in vault `from` anew into vault `to` (same id) and stages it.
+    /// A note that fails is counted and logged; the others go on (security review N4).
+    fn move_vault_notes(
+        &self,
+        run: &Run<'_>,
+        project: &Project,
+        from: (&Vault, &KeyRing),
+        to: (&Vault, &KeyRing),
+    ) -> Result<(), VaultError> {
+        let mut failed = 0usize;
+        for (id, path) in Self::note_files(&project.dir)? {
+            let Ok(Some(bytes)) = read_file(&path) else {
+                continue;
+            };
+            let from = (&from.0.vault, from.1);
+            if let Err(error) = self.reseal_one(Some(run), project, &id, &bytes, from, to) {
+                eprintln!("hangar-note: a shared note was not moved into the kept vault: {error}");
+                failed += 1;
+            }
+        }
+        if failed > 0 {
+            eprintln!("hangar-note: {failed} shared notes stay in the other vault for now");
+        }
+        Ok(())
+    }
+
+    /// Notes of the folder sealed with a key of a vault this one absorbed (one that lost a
+    /// `vault.json` conflict, whose notes arrived later or were not finished): sealed anew into
+    /// the folder's vault, one hold per note, nothing staged (as Hangar's `reseal_known`). Only
+    /// the recorded losers count (security review F1), with their rings from this run or the
+    /// keychain, so a restart finishes the work (F3). The record is kept for good: a note of the
+    /// loser may still turn up from another branch. Conflicted paths are left to the resolution.
+    /// A note that fails is counted.
+    fn reseal_foreign(&self, open: &Open, left: &HashSet<String>) -> Result<(), VaultError> {
+        let recorded = self.absorbed(&open.vault.vault);
+        if recorded.is_empty() {
+            return Ok(());
+        }
+        let losers: Vec<(VaultId, KeyRing)> = recorded
+            .iter()
+            .filter_map(|vault| self.ring(vault).map(|ring| (*vault, ring)))
+            .collect();
+        let mut failed = 0usize;
+        let mut budget = super::store::MAX_SCAN_BYTES;
+        for (id, path) in Self::note_files(&open.project.dir)? {
+            let Some(key) = header_key(&path) else {
+                continue;
+            };
+            if open.ring.get(key).is_some() {
+                continue;
+            }
+            let Some((vault, ring)) = losers.iter().find(|(_, ring)| ring.get(key).is_some())
+            else {
+                continue;
+            };
+            if left.contains(&id) {
+                continue;
+            }
+            let Ok(Some(bytes)) = read_file(&path) else {
+                continue;
+            };
+            let Some(rest) = u64::try_from(bytes.len())
+                .ok()
+                .and_then(|len| budget.checked_sub(len))
+            else {
+                break;
+            };
+            budget = rest;
+            let to = (&open.vault, &open.ring);
+            if let Err(error) = self.reseal_one(None, &open.project, &id, &bytes, (vault, ring), to)
+            {
+                eprintln!("hangar-note: a note of an absorbed vault was not sealed anew: {error}");
+                failed += 1;
+            }
+        }
+        if failed > 0 {
+            eprintln!("hangar-note: {failed} notes of an absorbed vault stay as they are for now");
+        }
+        Ok(())
+    }
+
+    /// One note from vault `from` into vault `to` under the same id: opened and sealed outside
+    /// the lock, written in a hold of its own only while its file still holds `bytes`, and
+    /// staged when `run` is given. `Ok(false)` when it does not open with `from` or changed.
+    fn reseal_one(
+        &self,
+        run: Option<&Run<'_>>,
+        project: &Project,
+        id: &str,
+        bytes: &[u8],
+        (from_vault, from): (&VaultId, &KeyRing),
+        (to_vault, to): (&Vault, &KeyRing),
+    ) -> Result<bool, VaultError> {
+        let Ok(plain) = crypto::open_note(from, from_vault, id, bytes) else {
+            return Ok(false);
+        };
+        let sealed = crypto::seal_note(to, &to_vault.vault, id, &plain, &mut OsEntropy)?;
+        let path = note_file(&project.dir, id);
+        self.locked(project, || {
+            if !matches!(read_file(&path), Ok(Some(now)) if now == bytes) {
+                return Ok(false);
+            }
+            if !check_notes_dir(&project.root)? {
+                return Ok(false);
+            }
+            write_file(&path, sealed.as_bytes())?;
+            if let Some(run) = run {
+                run.stage_paths(&[format!("{NOTES_PATH}/{id}{NOTE_EXTENSION}")])?;
+            }
+            Ok(true)
+        })
+    }
+}
+
+/// The key a note file's first line names, read from at most 128 bytes.
+fn header_key(path: &Path) -> Option<crypto::KeyId> {
+    let mut line = fsio::read_prefix(path, 128).ok()?;
+    let end = line.iter().position(|b| *b == b'\n')?;
+    line.truncate(end + 1);
+    // `note_header` wants two lines; the second is checked when the whole file is read.
+    line.extend_from_slice(b"A\n");
+    crypto::note_header(&line).ok().map(|header| header.key)
+}
+
+/// The id of a conflict copy, the same for every run over the same conflict (security review
+/// N1): the first 16 bytes of SHA-256 over a fixed label, the vault id, the note id and both
+/// stages (each with a presence byte and its length), with the version and variant bits of a
+/// UUID v4.
+fn copy_id(vault: &VaultId, id: &str, sides: &Sides) -> String {
+    let mut hash = Sha256::new();
+    hash.update(b"hangar-note/conflict-copy/v1\0");
+    hash.update(vault.to_hex().as_bytes());
+    hash.update(id.as_bytes());
+    for side in [&sides.0, &sides.1] {
+        match side {
+            Some(bytes) => {
+                hash.update([1]);
+                hash.update(u64::try_from(bytes.len()).unwrap_or(u64::MAX).to_be_bytes());
+                hash.update(bytes);
+            }
+            None => hash.update([0]),
+        }
+    }
+    let digest = hash.finalize();
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    uuid::Uuid::from_bytes(bytes).to_string()
+}
