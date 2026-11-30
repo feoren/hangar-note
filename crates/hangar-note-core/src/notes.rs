@@ -72,6 +72,7 @@ use crate::naming::{
     is_reserved_on_windows, is_title_control, without_invisible, FORBIDDEN_CHARS, JOINERS,
 };
 use crate::watch::{stat_version, Watch};
+use zeroize::Zeroizing;
 
 pub const GENERAL_KEY: &str = "general";
 const META_FILE: &str = "folder.json";
@@ -1484,14 +1485,29 @@ fn original_offset(text: &str, lower_pos: usize) -> usize {
     text.len()
 }
 
-fn collapse_whitespace(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+/// The characters of `text` as an excerpt shows them: runs of whitespace as one space, none at
+/// either end, and no control character (ESC, line and paragraph separators). Lazy, so a long text
+/// is never copied whole.
+fn excerpt_chars(text: &str) -> impl Iterator<Item = char> + '_ {
+    text.split_whitespace()
+        .enumerate()
+        .flat_map(|(index, word)| (index > 0).then_some(' ').into_iter().chain(word.chars()))
+        .filter(|c| *c == ' ' || !is_title_control(*c))
 }
 
 /// Up to [`EXCERPT_MAX_CHARS`] characters around the first match of `query_lower` in `content`,
-/// whitespace collapsed; `…` marks a cut. Without a match the start of the content.
+/// whitespace collapsed, without control or invisible characters (`naming::without_invisible`
+/// keeps the joiners an emoji or a script needs); `…` marks a cut. Without a match the start of
+/// the content.
 pub fn excerpt(content: &str, query_lower: &str) -> String {
-    let lower = content.to_lowercase();
+    excerpt_in(content, &content.to_lowercase(), query_lower)
+}
+
+/// [`excerpt`] with the lower case copy of `content` given (`lower` must be
+/// `content.to_lowercase()`): a caller that holds a wiped copy already (the shared notes' search)
+/// makes no other one. Only the returned excerpt is a plain `String`; what is built on the way is
+/// wiped.
+pub fn excerpt_in(content: &str, lower: &str, query_lower: &str) -> String {
     let start = if query_lower.is_empty() {
         0
     } else {
@@ -1504,17 +1520,15 @@ pub fn excerpt(content: &str, query_lower: &str) -> String {
                 .map_or(0, |(index, _)| index)
         })
     };
-    let window: String = content[start..]
-        .chars()
-        .take(EXCERPT_MAX_CHARS * 2)
-        .collect();
-    let mut text: String = collapse_whitespace(&window)
-        .chars()
-        .take(EXCERPT_MAX_CHARS)
-        .collect();
-    let cut_end = content[start..].chars().count() > EXCERPT_MAX_CHARS
-        && collapse_whitespace(&content[start..]).chars().count() > EXCERPT_MAX_CHARS;
-    if cut_end {
+    let limit = EXCERPT_MAX_CHARS * 2;
+    let mut chars = excerpt_chars(&content[start..]);
+    // Room for `limit` characters of four bytes, so the buffer never grows and leaves no copy.
+    let mut window = Zeroizing::new(String::with_capacity(limit * 4));
+    window.extend(chars.by_ref().take(limit));
+    let more = chars.next().is_some();
+    let shown = Zeroizing::new(without_invisible(&window));
+    let mut text: String = shown.chars().take(EXCERPT_MAX_CHARS).collect();
+    if more || shown.chars().count() > EXCERPT_MAX_CHARS {
         text.push('…');
     }
     if start > 0 && !content[..start].trim().is_empty() {
@@ -4713,6 +4727,25 @@ mod tests {
         assert!(excerpt(&tricky, "needle").contains("Needle"));
         assert_eq!(excerpt("short\n\ttext", "zzz"), "short text");
         assert_eq!(excerpt("start of\nit", ""), "start of it");
+    }
+
+    /// An excerpt shows no control or direction character, private or shared alike; the joiners
+    /// an emoji needs stay.
+    #[test]
+    fn excerpts_leave_control_and_invisible_characters_out() {
+        let text = excerpt(
+            "a\u{202E}b\u{200B}c \u{1B}[31mred\u{2028}x \u{1F468}\u{200D}\u{1F469}",
+            "",
+        );
+        assert_eq!(text, "abc [31mred x \u{1F468}\u{200D}\u{1F469}");
+        // The same with the caller's lower case copy.
+        let content = "Some TEXT with a Needle\u{202E} inside";
+        let lower = content.to_lowercase();
+        assert_eq!(
+            excerpt_in(content, &lower, "needle"),
+            excerpt(content, "needle")
+        );
+        assert!(!excerpt_in(content, &lower, "needle").contains('\u{202E}'));
     }
 
     #[test]
