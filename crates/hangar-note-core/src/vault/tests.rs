@@ -626,7 +626,16 @@ fn another_computer_unlocks_with_the_code_and_gets_plain_answers_for_wrong_ones(
         second.unlock(&repo, "nonsense", LABEL, UNTITLED).unwrap(),
         Unlock::WrongCode
     );
-    let typo = code.replacen('-', "", 1).replace(&code[37..], "00");
+    // The last two characters hold checksum bits only: other ones than the code's own leave the
+    // entropy as it is and always break the checksum (a random code ending in "00" made "00" the
+    // code itself once in 1024 runs).
+    let last = &code[37..];
+    let typo = format!(
+        "{}{}",
+        &code.replacen('-', "", 1)[..code.len() - 3],
+        if last == "00" { "11" } else { "00" }
+    );
+    assert_ne!(typo.replace('-', ""), code.replace('-', ""));
     assert_eq!(
         second.unlock(&repo, &typo, LABEL, UNTITLED).unwrap(),
         Unlock::Typo
