@@ -322,8 +322,8 @@ export function useSharedNotes(options: SharedNotesOptions) {
 
   /**
    * The editing of an opened note: saved as private notes are, each write against the version it
-   * read. Registered as what the notes area flushes when the app quits. A save Hangar refused for
-   * now keeps its text and is tried again as `failedSave` plans it; only the first failure of a
+   * read. Registered as what the notes area flushes when the app quits. A save refused for now
+   * (Hangar busy, the lock held, git slow) keeps its text and is tried again as `failedSave` plans it; only the first failure of a
    * row (or one with another sentence) speaks.
    */
   const startSession = (note: SharedNote, handlers: SharedPageHandlers): SharedSession => {

@@ -752,6 +752,9 @@ const NOT_A_SAVE_TEXTS: Readonly<Record<string, MessageKey>> = {
  */
 const SAVE_TEXTS: Readonly<Record<string, MessageKey>> = {
   "hangar-not-running": "sharedNotes.errorStartHangarSave",
+  // Passing: the save is tried again by itself (`saveRetry`), so its sentence asks for nothing.
+  busy: "sharedNotes.errorBusySave",
+  git: "sharedNotes.errorGitSave",
 };
 
 /**
@@ -780,7 +783,10 @@ export function sharedErrorKey(error: unknown, step: "save" | "other" = "other")
 
 // ---- Saving a team note again ------------------------------------------------------------------
 
-/** The waits after Hangar was busy or did not confirm: 1, 2, 4, 8 and 16 s, then every 30 s. */
+/**
+ * The waits after Hangar was busy or did not confirm, another program held the lock or git did
+ * not answer in time: 1, 2, 4, 8 and 16 s, then every 30 s.
+ */
 const BUSY_RETRY_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 16_000];
 /** The wait while the key is renewed, Hangar has not reached the team or does not run. */
 export const SLOW_RETRY_MS = 30_000;
@@ -801,8 +807,13 @@ export interface SaveRetry {
  */
 export function saveRetry(error: unknown, failed: number): SaveRetry | null {
   switch (error) {
+    // `busy` and `git` are passing as well (ADR 0021): another program held the lock past the
+    // short wait, or git was slow or could not be started. Nothing was written, so a later try is
+    // safe.
     case "hangar-busy":
     case "not-delivered":
+    case "busy":
+    case "git":
       return { delayMs: BUSY_RETRY_MS[failed] ?? SLOW_RETRY_MS, onTeamChange: false };
     case "renewing":
     case "stale":

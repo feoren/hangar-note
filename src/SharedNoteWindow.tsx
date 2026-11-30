@@ -6,8 +6,8 @@
 //
 // The text is written as on the shared note's page: 500 ms after the last keystroke, against the
 // version it read, never over another app's (sharedNotes.ts `createSharedSession`). A save kept as
-// a copy goes on in the copy, and one calm line says so. A save Hangar refused for now keeps the
-// text and is tried again (`failedSave`); nothing typed is ever dropped without the person's word,
+// a copy goes on in the copy, and one calm line says so. A save refused for now (Hangar busy, the
+// lock held, git slow) keeps the text and is tried again (`failedSave`); nothing typed is ever dropped without the person's word,
 // and closing while a save fails asks first (leaveAnyway.ts), as a private sticky note does.
 //
 // Whenever the vault does not open now (locked, a team's without Hangar, changed), the note shows

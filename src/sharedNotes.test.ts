@@ -660,6 +660,18 @@ describe("errors", () => {
     expect(sharedErrorKey("hangar-not-running")).toBe("sharedNotes.teamStartHangar");
   });
 
+  it("says for a save that the lock or git held up that the text stays and is saved again", () => {
+    expect(sharedErrorKey("busy", "save")).toBe("sharedNotes.errorBusySave");
+    expect(sharedErrorKey("git", "save")).toBe("sharedNotes.errorGitSave");
+    // Any other step is not tried again by itself, so it still asks to try again.
+    expect(sharedErrorKey("busy")).toBe("sharedNotes.errorBusy");
+    expect(sharedErrorKey("git")).toBe("sharedNotes.errorGit");
+    expect(failedSave(NO_SAVE_FAILURES, "git").retry).toEqual({
+      delayMs: 1000,
+      onTeamChange: false,
+    });
+  });
+
   it("says a general sentence for anything else, never the backend's text", () => {
     expect(sharedErrorKey("C:\\secret\\path")).toBe("error.failed");
     expect(sharedErrorKey("toString")).toBe("error.failed");
@@ -685,7 +697,7 @@ describe("errors", () => {
 
 describe("saving a team note again", () => {
   it("tries again after 1, 2, 4, 8 and 16 s when Hangar was busy, then every 30 s", () => {
-    for (const code of ["hangar-busy", "not-delivered"]) {
+    for (const code of ["hangar-busy", "not-delivered", "busy", "git"]) {
       const waits = [0, 1, 2, 3, 4, 5, 6, 20].map((failed) => saveRetry(code, failed)?.delayMs);
       expect(waits, code).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000]);
       expect(saveRetry(code, 0)?.onTeamChange, code).toBe(false);
