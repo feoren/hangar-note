@@ -257,6 +257,36 @@ mod tests {
     use crate::test_support::TempDir;
     use std::io::Write as _;
 
+    /// The names SDDL may give the account `sid`: the SID itself, or the alias Windows writes for
+    /// the built-in local Administrator (RID 500, `LA`) and Guest (RID 501, `LG`), as on a CI
+    /// runner that works as the local Administrator.
+    fn sddl_names(sid: &str) -> Vec<String> {
+        let mut names = vec![sid.to_owned()];
+        if sid.starts_with("S-1-5-21-") {
+            if sid.ends_with("-500") {
+                names.push("LA".to_owned());
+            } else if sid.ends_with("-501") {
+                names.push("LG".to_owned());
+            }
+        }
+        names
+    }
+
+    #[test]
+    fn the_built_in_administrator_and_guest_have_their_sddl_alias() {
+        assert_eq!(sddl_names("S-1-5-21-1-2-3-1001"), ["S-1-5-21-1-2-3-1001"]);
+        assert_eq!(
+            sddl_names("S-1-5-21-1-2-3-500"),
+            ["S-1-5-21-1-2-3-500", "LA"]
+        );
+        assert_eq!(
+            sddl_names("S-1-5-21-1-2-3-501"),
+            ["S-1-5-21-1-2-3-501", "LG"]
+        );
+        // A RID that only ends in 500 is not the Administrator.
+        assert_eq!(sddl_names("S-1-5-21-1-2-3-1500"), ["S-1-5-21-1-2-3-1500"]);
+    }
+
     #[test]
     fn owner_only_files_grant_nobody_else_anything() {
         let dir = TempDir::new("winsec-dacl");
@@ -284,7 +314,12 @@ mod tests {
         // Exactly two entries: SYSTEM and this user.
         assert_eq!(sddl.matches("(A;").count(), 2, "{sddl}");
         assert!(sddl.contains(";;;SY)"), "{sddl}");
-        assert!(sddl.contains(&format!(";;;{sid})")), "{sddl}");
+        assert!(
+            sddl_names(&sid)
+                .iter()
+                .any(|name| sddl.contains(&format!(";;;{name})"))),
+            "{sid} not in {sddl}"
+        );
         // Medium integrity, and nothing below it may read, write or execute the file.
         let label = label_sddl(&path).unwrap();
         // The system adds the `AI` flag (auto inherited) to the SACL; exactly one label remains.
