@@ -462,6 +462,8 @@
   "sharedNotes.oldKey": "用旧密钥写入，来源不确定。",
   "sharedNotes.oldKeyLabel": "旧密钥，来源不确定",
   "sharedNotes.oldKeyMove": "这条笔记是用旧密钥写入的，来源不确定。移到这台电脑后将不再有标记。移动前请先检查。",
+  "sharedNotes.oldKeySend": "这条笔记是用旧密钥写入的，来源不确定。发送前请先检查。",
+  "sharedNotes.sendAnyway": "仍然发送",
   "sharedNotes.oldServer": "团队共享笔记需要更新版本的团队服务器。",
   "sharedNotes.otherVersion": "另一版本",
   "sharedNotes.preparing": "正在生成密钥…",

@@ -462,6 +462,8 @@
   "sharedNotes.oldKey": "Eski bir anahtarla yazılmış. Kaynağı belirsiz.",
   "sharedNotes.oldKeyLabel": "Eski anahtar, kaynağı belirsiz",
   "sharedNotes.oldKeyMove": "Bu not eski bir anahtarla yazılmış, bu yüzden kaynağı belirsiz. Bu bilgisayarda işaretini kaybeder. Taşımadan önce kontrol et.",
+  "sharedNotes.oldKeySend": "Bu not eski bir anahtarla yazılmış, bu yüzden kaynağı belirsiz. Göndermeden önce kontrol et.",
+  "sharedNotes.sendAnyway": "Yine de gönder",
   "sharedNotes.oldServer": "Paylaşılan ekip notları daha yeni bir ekip sunucusu gerektirir.",
   "sharedNotes.otherVersion": "diğer sürüm",
   "sharedNotes.preparing": "Anahtar oluşturuluyor…",

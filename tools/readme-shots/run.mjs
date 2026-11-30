@@ -113,6 +113,13 @@ const STICKY_BOOT = `(() => {
   return doc.querySelector(".note .cm-content")?.textContent.includes("Trip to the coast") === true;
 })()`;
 
+/** A shared note on the desktop is up: its text, or the line that stands for it. */
+const SHARED_STICKY_BOOT = `(() => {
+  const doc = ${DOC};
+  return doc.querySelector(".shared-sticky .cm-content") !== null ||
+    doc.querySelector(".shared-sticky-line") !== null;
+})()`;
+
 /**
  * The scenes, in README order. `file`: the image name without scheme; `maxBytes`: the size limit
  * of one image; `page`: the harness page to load (default index.html, the main window); `look`:
@@ -422,6 +429,58 @@ const SCENES = [
       {
         run: "window.__waited = performance.now(); true",
         ready: "performance.now() - window.__waited > 900",
+      },
+    ],
+  },
+  {
+    // Check only (ADR 0021 and 0022, "Sticky notes and sending"): a shared note of atlas-web on
+    // the desktop, its text in its own color with the "Shared" badge in the header and the
+    // formatting bar while it is written.
+    name: "shared-sticky",
+    file: "hangar-note-shared-sticky",
+    check: true,
+    maxBytes: 300 * KB,
+    page: "sticky.html?window=shared-note-0",
+    look: "hangar",
+    boot: SHARED_STICKY_BOOT,
+    steps: [
+      {
+        run: `(() => { ${DOC}.querySelector(".shared-sticky .cm-content").focus(); return true; })()`,
+        ready: shows(".shared-sticky .format-bar"),
+      },
+    ],
+  },
+  {
+    // Check only: the same shared sticky note while its vault is locked on this computer (a
+    // start before the notes area opened it): one calm line instead of the text, no "Enter code".
+    name: "shared-sticky-locked",
+    file: "hangar-note-shared-sticky-locked",
+    check: true,
+    maxBytes: 300 * KB,
+    page: "sticky.html?window=shared-note-0",
+    look: "hangar",
+    boot: SHARED_STICKY_BOOT,
+    steps: [{ ready: shows(".shared-sticky-line") }],
+  },
+  {
+    // Check only (ADR 0002, condition 1): a team's note still sealed with an old key on the
+    // desktop; "Send to Hangar" asks Hangar's question first, the focus on "Cancel".
+    name: "shared-sticky-old-key",
+    file: "hangar-note-shared-sticky-old-key",
+    check: true,
+    maxBytes: 300 * KB,
+    page: "sticky.html?window=shared-note-0",
+    look: "hangar",
+    boot: SHARED_STICKY_BOOT,
+    steps: [
+      { ready: shows(".shared-sticky .shared-old-key-line") },
+      {
+        run: click('.note-head button[aria-haspopup="menu"]'),
+        ready: shows('.note-menu [data-menu-key="hangar"]'),
+      },
+      {
+        run: click('.note-menu [data-menu-key="hangar"]'),
+        ready: `(${DOC}.activeElement?.closest("[role=alertdialog]") != null)`,
       },
     ],
   },

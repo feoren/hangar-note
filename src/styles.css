@@ -3855,6 +3855,12 @@ pre.versions-text {
   flex-wrap: wrap;
 }
 
+/* A sticky note's question before a step (a team note under an old key, ADR 0002): the sentence on
+   its own line, the safe answer first beside the other below it. */
+.note-ask p {
+  flex-basis: 100%;
+}
+
 /* ---- The look setting: two cards with a small drawing each ---- */
 
 .look-cards {

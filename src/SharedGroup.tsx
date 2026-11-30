@@ -10,7 +10,8 @@
 // Each shared note shows its own color as private rows do; a right click or the context menu key
 // offers the eight colors, and the notes area's color and category filters act on these rows too.
 // While the notes area searches, the group lists the shared notes the search found instead, in
-// every project opened in this run, each with its project; a click opens its page.
+// every project opened in this run, each with its project; a click opens its page. A shared note on
+// the desktop says so in its row, and a click brings its sticky note to the front.
 
 import { useId, type KeyboardEvent, type MouseEvent } from "react";
 
@@ -187,6 +188,11 @@ export function SharedGroup({ m }: { m: NotesModel }) {
                   {row.oldKey && (
                     <span className="note-row-excerpt shared-old-key">
                       {t("sharedNotes.oldKeyLabel")}
+                    </span>
+                  )}
+                  {row.onDesktop && (
+                    <span className="note-row-excerpt shared-on-desktop">
+                      {t("notes.onDesktop")}
                     </span>
                   )}
                 </button>

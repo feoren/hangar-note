@@ -462,6 +462,8 @@
   "sharedNotes.oldKey": "Escrita con una clave antigua. Su origen es incierto.",
   "sharedNotes.oldKeyLabel": "Clave antigua, origen incierto",
   "sharedNotes.oldKeyMove": "Esta nota se escribió con una clave antigua, así que su origen es incierto. En este equipo pierde la marca. Revísala antes de moverla.",
+  "sharedNotes.oldKeySend": "Esta nota se escribió con una clave antigua, así que su origen es incierto. Revísala antes de enviarla.",
+  "sharedNotes.sendAnyway": "Enviar de todos modos",
   "sharedNotes.oldServer": "Las notas compartidas del equipo necesitan un servidor del equipo más reciente.",
   "sharedNotes.otherVersion": "otra versión",
   "sharedNotes.preparing": "Creando la clave…",

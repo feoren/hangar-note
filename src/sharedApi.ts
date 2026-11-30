@@ -1,11 +1,13 @@
-// The commands of the shared project notes (ADR 0021, "Commands"; src-tauri/src/shared.rs). Only
-// the notes area may call them. A folder is named by its scope key, never by a path; every answer
+// The commands of the shared project notes (ADR 0021, "Commands"; src-tauri/src/shared.rs and
+// shared_desk.rs). The notes area calls the `shared*` ones; a shared note on the desktop only the
+// `sharedSticky*` ones, which take its note from the window's label, never from the window. A folder is named by its scope key, never by a path; every answer
 // is checked by sharedNotes.ts before the window uses it, and an answer that is not what the
 // backend promises rejects with an `Error`, so it reads as any other failure.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
+import { parseHangarSendResult, type HangarSendResult } from "./api";
 import { isNoteColor, type NoteColor } from "./colors";
 import {
   parseMoved,
@@ -19,7 +21,10 @@ import {
   parseSharedChanged,
   parseSharedHits,
   parseVersion,
+  parseStickyLook,
+  parseStickyNote,
   SHARED_CHANGED_EVENT,
+  SHARED_STICKY_CHANGED_EVENT,
   TEAM_CHANGED_EVENT,
   type Moved,
   type SaveCodeOutcome,
@@ -29,6 +34,9 @@ import {
   type SharedNoteRow,
   type SharedStatus,
   type SharedTrashRow,
+  type StickyLook,
+  type StickyLookChange,
+  type StickyNote,
   type UnlockOutcome,
 } from "./sharedNotes";
 
@@ -164,4 +172,73 @@ export function onTeamChanged(handler: () => void): Promise<UnlistenFn> {
   return listen<unknown>(TEAM_CHANGED_EVENT, () => {
     handler();
   });
+}
+
+// ---- A shared note on the desktop and sent to Hangar ------------------------------------------
+
+/** Puts the shared note `id` of `folderKey` onto the desktop, or brings its sticky note forward. */
+export const sharedToDesktop = (folderKey: string, id: string) =>
+  invoke<null>("shared_to_desktop", { folderKey, id });
+
+/**
+ * Sends the saved text of a shared note to the agent session `session`. A team note under an old
+ * key answers `old-key` and is not sent until `confirmed`.
+ */
+export const sendSharedToHangar = (
+  folderKey: string,
+  id: string,
+  session: number,
+  confirmed: boolean,
+): Promise<HangarSendResult> =>
+  invoke<unknown>("send_shared_to_hangar", { folderKey, id, session, confirmed }).then(
+    parseHangarSendResult,
+  );
+
+/** The state of the calling sticky note's vault. */
+export const sharedStickyStatus = (label: string, untitled: string) =>
+  invoke<unknown>("shared_sticky_status", { label, untitled }).then((value): SharedStatus =>
+    checked(parseSharedStatus(value)),
+  );
+
+/** The calling sticky note's note, scope key and look. */
+export const sharedStickyRead = () =>
+  invoke<unknown>("shared_sticky_read").then((value): StickyNote =>
+    checked(parseStickyNote(value)),
+  );
+
+export const sharedStickySave = (id: string, text: string, version: string, label: string) =>
+  invoke<unknown>("shared_sticky_save", { id, text, version, label }).then((value): SavedOutcome =>
+    checked(parseSaved(value)),
+  );
+
+export const sharedStickyRename = (id: string, title: string, version: string) =>
+  invoke<unknown>("shared_sticky_rename", { id, title, version }).then((value): string =>
+    checked(parseVersion(value)),
+  );
+
+export const sharedStickySetLook = (change: StickyLookChange) =>
+  invoke<unknown>("shared_sticky_set_look", { change }).then((value): StickyLook =>
+    checked(parseStickyLook(value)),
+  );
+
+/** Off the desktop; the notes area edits the note again. */
+export const sharedStickyClose = () => invoke<null>("shared_sticky_close");
+
+export const sendSharedStickyToHangar = (
+  session: number,
+  confirmed: boolean,
+): Promise<HangarSendResult> =>
+  invoke<unknown>("send_shared_sticky_to_hangar", { session, confirmed }).then(
+    parseHangarSendResult,
+  );
+
+/** The state of this sticky note's vault may have changed (to its own label only). */
+export function onSharedStickyChanged(label: string, handler: () => void): Promise<UnlistenFn> {
+  return listen(
+    SHARED_STICKY_CHANGED_EVENT,
+    () => {
+      handler();
+    },
+    { target: label },
+  );
 }

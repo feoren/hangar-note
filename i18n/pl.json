@@ -462,6 +462,8 @@
   "sharedNotes.oldKey": "Zapisana starym kluczem. Jej pochodzenie jest niepewne.",
   "sharedNotes.oldKeyLabel": "Stary klucz, niepewne pochodzenie",
   "sharedNotes.oldKeyMove": "Ta notatka została zapisana starym kluczem, więc jej pochodzenie jest niepewne. Na tym komputerze straci oznaczenie. Sprawdź ją przed przeniesieniem.",
+  "sharedNotes.oldKeySend": "Ta notatka została zapisana starym kluczem, więc jej pochodzenie jest niepewne. Sprawdź ją przed wysłaniem.",
+  "sharedNotes.sendAnyway": "Wyślij mimo to",
   "sharedNotes.oldServer": "Udostępnione notatki zespołu wymagają nowszego serwera zespołu.",
   "sharedNotes.otherVersion": "inna wersja",
   "sharedNotes.preparing": "Tworzenie klucza…",

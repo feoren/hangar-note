@@ -700,6 +700,21 @@ const SHARED_SCENE =
           : SCENE === "shared-team-off"
             ? "teamOff"
             : null;
+/**
+ * A shared note on the desktop (ADR 0021 and 0022, "Sticky notes and sending"), in the window
+ * `shared-note-0`: open with its text (`shared-sticky`), its vault locked on this computer
+ * (`shared-sticky-locked`), or a team's note still sealed with an old key whose "Send to Hangar"
+ * asks Hangar's question first (`shared-sticky-old-key`).
+ */
+const SHARED_STICKY =
+  SCENE === "shared-sticky"
+    ? "open"
+    : SCENE === "shared-sticky-locked"
+      ? "locked"
+      : SCENE === "shared-sticky-old-key"
+        ? "team"
+        : null;
+
 /** The team note sealed with an old key in the team scenes. */
 const OLD_KEY_NOTE = "7b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e";
 /** A made-up recovery code of the right form; it opens nothing. */
@@ -774,7 +789,38 @@ function sharedState(args: Args): unknown {
 
 /** Whether `id` is still sealed with an old key: only in the team scenes, only one note. */
 function oldKey(id: string): boolean {
-  return SHARED_SCENE === "team" && id === OLD_KEY_NOTE;
+  return (SHARED_SCENE === "team" || SHARED_STICKY === "team") && id === OLD_KEY_NOTE;
+}
+
+/** The state of the shared sticky note's vault. */
+function stickyState(): unknown {
+  if (SHARED_STICKY === "locked") return { state: "locked", reason: "needsCode" };
+  if (SHARED_STICKY === "team") {
+    return {
+      state: "teamUnlocked",
+      save: "ok",
+      uncommitted: 0,
+      ignored: false,
+      unreadable: 0,
+      resolved: [],
+    };
+  }
+  return { state: "unlocked", uncommitted: 0, ignored: false, unreadable: 0, resolved: [] };
+}
+
+/** The note of the shared sticky note: the architecture notes, or the team's old-key note. */
+function stickyNote(): unknown {
+  const id = SHARED_STICKY === "team" ? OLD_KEY_NOTE : SHARED_NOTES[0]?.id;
+  const note = SHARED_NOTES.find((each) => each.id === id);
+  if (!note) throw new Error("not-found");
+  const { color, ...rest } = note;
+  return {
+    folderKey: FOLDER_KEYS[ATLAS_WEB],
+    note: { ...rest, version: SHARED_VERSION, oldKey: oldKey(note.id) },
+    color,
+    onTop: false,
+    seeThrough: false,
+  };
 }
 
 function sharedNote(args: Args): unknown {
@@ -807,6 +853,23 @@ const sharedHandlers: Record<string, (args: Args) => unknown> = {
   // A color is personal and kept nowhere here: the answer is the color asked for.
   shared_set_color: (args) => (isNoteColor(args.color) ? args.color : "lemon"),
   shared_search: (args) => sharedHits(typeof args.query === "string" ? args.query : ""),
+  shared_to_desktop: () => null,
+  send_shared_to_hangar: () => ({ result: "waiting" }),
+  // A shared sticky note: nothing is ever written, a look asked for is the look answered.
+  shared_sticky_status: stickyState,
+  shared_sticky_read: stickyNote,
+  shared_sticky_save: () => ({ outcome: "saved", version: SHARED_VERSION }),
+  shared_sticky_rename: () => SHARED_VERSION,
+  shared_sticky_set_look: (args) => {
+    const change = asArgs(args.change);
+    return {
+      color: isNoteColor(change.color) ? change.color : "sky",
+      onTop: change.kind === "onTop" && change.on === true,
+      seeThrough: change.kind === "seeThrough" && change.on === true,
+    };
+  },
+  shared_sticky_close: () => null,
+  send_shared_sticky_to_hangar: () => ({ result: "waiting" }),
 };
 
 /** The shared notes of atlas-web the notes area's search finds while they are open. */

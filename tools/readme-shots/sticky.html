@@ -74,5 +74,13 @@
     <div class="window">
       <iframe title="Sticky note" src="./index.html?window=note-general-e5f6a1b2c3d4"></iframe>
     </div>
+    <script>
+      // `sticky.html?window=<label>` shows another sticky window, e.g. a shared note's
+      // (`shared-note-0`, run.mjs); without it the private sticky note of the README.
+      const label = new URLSearchParams(location.search).get("window");
+      if (label !== null) {
+        document.querySelector("iframe").src = "./index.html?window=" + encodeURIComponent(label);
+      }
+    </script>
   </body>
 </html>

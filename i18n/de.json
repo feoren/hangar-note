@@ -462,6 +462,8 @@
   "sharedNotes.oldKey": "Mit einem alten Schlüssel geschrieben. Die Herkunft ist unsicher.",
   "sharedNotes.oldKeyLabel": "Alter Schlüssel, Herkunft unsicher",
   "sharedNotes.oldKeyMove": "Diese Notiz wurde mit einem alten Schlüssel geschrieben, ihre Herkunft ist unsicher. In deinen Notizen auf diesem Computer ist sie danach nicht mehr markiert. Prüfe sie, bevor du sie verschiebst.",
+  "sharedNotes.oldKeySend": "Diese Notiz wurde mit einem alten Schlüssel geschrieben, ihre Herkunft ist unsicher. Prüfe sie, bevor du sie sendest.",
+  "sharedNotes.sendAnyway": "Trotzdem senden",
   "sharedNotes.oldServer": "Geteilte Team-Notizen brauchen einen neueren Teamserver.",
   "sharedNotes.otherVersion": "andere Fassung",
   "sharedNotes.preparing": "Schlüssel wird erzeugt …",

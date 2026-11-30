@@ -533,6 +533,9 @@ export const HANGAR_SEND_FAILURES = [
   "gone",
   "queue-full",
   "refused",
+  // A shared team note under an old key that the person has not confirmed yet (ADR 0002,
+  // condition 1): nothing was sent.
+  "old-key",
 ] as const;
 export type HangarSendFailure = (typeof HANGAR_SEND_FAILURES)[number];
 

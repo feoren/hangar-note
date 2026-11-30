@@ -54,7 +54,7 @@ fn hub_only(window: &WebviewWindow) -> Result<(), AppError> {
 /// The working folder of a scope key: "This project" of the notes area, or a scope of the
 /// private notes whose `folder.json` names a folder with that key. General has no repository;
 /// any other key is refused as `invalid`.
-fn folder_of(
+pub(crate) fn folder_of(
     service: &NotesService,
     requests: &Requests,
     folder_key: &str,
@@ -97,8 +97,12 @@ where
         .map_err(|error| AppError::Task(error.to_string()))?
 }
 
+/// The state of a project's shared notes. Open, the shared notes it left on the desktop come back
+/// (`shared_desk::reopen`); otherwise its sticky notes hear of it and show their line.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn shared_status(
+    app: AppHandle,
     window: WebviewWindow,
     service: Service<'_>,
     requests: State<'_, Requests>,
@@ -107,7 +111,7 @@ pub async fn shared_status(
     label: String,
     untitled: String,
 ) -> Result<SharedStatus, AppError> {
-    run(
+    let status = run(
         &window,
         &service,
         &requests,
@@ -115,7 +119,11 @@ pub async fn shared_status(
         &folder_key,
         move |s, _, f| Ok(s.status(&f, &label, &untitled)?),
     )
-    .await
+    .await?;
+    if let Ok(folder) = folder_of(&service, &requests, &folder_key) {
+        crate::shared_desk::after_status(&app, &folder_key, folder, &status);
+    }
+    Ok(status)
 }
 
 /// The recovery code of a new setup, to be shown once (the same code while the setup waits).
@@ -585,13 +593,15 @@ pub struct SharedChanged {
 }
 
 /// One poll of the shown projects' shared notes: the notes area hears `shared-changed` with the
-/// scope key of each one another program changed (debounced, own writes left out). Called from
+/// scope key of each one another program changed (debounced, own writes left out), and that
+/// project's shared sticky notes `shared-sticky-changed`. Called from
 /// the notes watcher's thread once per poll interval.
 pub fn notify_outside<R: tauri::Runtime>(app: &AppHandle<R>) {
     let Some(shared) = app.try_state::<Arc<SharedNotes>>() else {
         return;
     };
     for folder_key in shared.poll_changes() {
+        crate::shared_desk::tell_stickies(app, Some(&folder_key));
         let _ = app.emit_to(
             HUB_LABEL,
             SHARED_CHANGED_EVENT,
@@ -617,12 +627,14 @@ pub fn open_store(data_dir: &std::path::Path, team: Arc<TeamClient>) -> Arc<Shar
 }
 
 /// Registers the store, the client of Hangar's team routes (which the Hangar link's poll serves
-/// too, `hangar::start`) and the memory of a copied recovery code with the app.
+/// too, `hangar::start`), the memory of a copied recovery code and the desk of the shared sticky
+/// notes (`vault::desk`) with the app.
 pub fn manage<R: tauri::Runtime>(app: &tauri::App<R>, data_dir: &std::path::Path) {
     let team = Arc::new(TeamClient::new(crate::hangar::hangar_dir()));
     app.manage(open_store(data_dir, team.clone()));
     app.manage(team);
     app.manage(CopiedCode::default());
+    app.manage(hangar_note_core::vault::desk::Desk::default());
 }
 
 /// The recovery code last copied, until the clipboard is cleared of it: after

@@ -429,7 +429,7 @@ pub async fn note_flushed(
     saved: bool,
 ) -> Result<(), AppError> {
     let label = window.label();
-    if label != HUB_LABEL && windows::sticky_of(label).is_none() {
+    if label != HUB_LABEL && !windows::is_sticky(label) {
         return Err(AppError::NotAllowed);
     }
     let reply = if saved {
@@ -1378,9 +1378,10 @@ pub async fn set_update_checks(
 
 type Link<'a> = State<'a, Arc<HangarLink>>;
 
-/// The notes area and the sticky notes may send to Hangar; the quick search may not.
+/// The notes area and the sticky notes (private and shared) may send to Hangar; the quick search
+/// may not.
 fn hub_or_sticky(window: &WebviewWindow) -> Result<(), AppError> {
-    if window.label() == HUB_LABEL || windows::sticky_of(window.label()).is_some() {
+    if window.label() == HUB_LABEL || windows::is_sticky(window.label()) {
         Ok(())
     } else {
         Err(AppError::NotAllowed)
@@ -1489,9 +1490,10 @@ pub async fn send_sticky_to_hangar(
 }
 
 /// The notes with a card waiting in Hangar: every one for the notes area, a sticky note's own at
-/// most for a sticky note.
+/// most for a sticky note (a shared one's by the note its desk entry names now).
 #[tauri::command]
 pub async fn hangar_waiting(
+    app: AppHandle,
     window: WebviewWindow,
     link: Link<'_>,
 ) -> Result<Vec<WaitingNote>, AppError> {
@@ -1499,10 +1501,15 @@ pub async fn hangar_waiting(
     if window.label() == HUB_LABEL {
         return Ok(waiting);
     }
-    let key = windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
+    let (scope, id) = match windows::sticky_of(window.label()) {
+        Some(key) => (key.scope, key.id),
+        None => {
+            crate::shared_desk::waiting_key(&app, window.label()).ok_or(AppError::NotAllowed)?
+        }
+    };
     Ok(waiting
         .into_iter()
-        .filter(|note| note.folder_key == key.scope && note.id == key.id)
+        .filter(|note| note.folder_key == scope && note.id == id)
         .collect())
 }
 

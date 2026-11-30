@@ -462,6 +462,8 @@
   "sharedNotes.oldKey": "Escrita com uma chave antiga. A origem é incerta.",
   "sharedNotes.oldKeyLabel": "Chave antiga, origem incerta",
   "sharedNotes.oldKeyMove": "Esta nota foi escrita com uma chave antiga, então a origem é incerta. Neste computador ela perde a marcação. Confira antes de mover.",
+  "sharedNotes.oldKeySend": "Esta nota foi escrita com uma chave antiga, então a origem é incerta. Confira antes de enviar.",
+  "sharedNotes.sendAnyway": "Enviar mesmo assim",
   "sharedNotes.oldServer": "As notas compartilhadas da equipe precisam de um servidor da equipe mais recente.",
   "sharedNotes.otherVersion": "outra versão",
   "sharedNotes.preparing": "Criando a chave…",

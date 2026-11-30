@@ -8,25 +8,32 @@
 // another program changes the note, it is read again while nothing typed here waits for its save.
 // A team note still sealed with an old key says so in a quiet line above the text until it is
 // saved, and "Move to this computer" asks first for it, as in Hangar (sharedNotes.ts
-// `asksBeforeMoveOut`). What the page does goes through useSharedNotes.tsx, which writes every
-// change against the version it read.
+// `oldKeyQuestion`). "On the desktop" puts the note into a sticky note of its own
+// (SharedNoteWindow.tsx), which is then its editor. "Send to Hangar" (while Hangar is installed)
+// saves first, asks Hangar's question for a team note under an old key with the focus on "Cancel",
+// then lists the agent sessions (ADR 0020). What the page does goes through useSharedNotes.tsx,
+// which writes every change against the version it read.
 
 import { useEffect, useId, useRef, useState } from "react";
 
 import { createNoteEditor, type NoteEditor } from "./editor";
+import { HangarSendDialog } from "./HangarSendDialog";
+import { sessionLabel } from "./hangarSend";
 import { BackIcon, MoreIcon, PaletteIcon } from "./icons";
 import { PopupMenu, type MenuItem } from "./PopupMenu";
 import type { SaveState } from "./saver";
 import { UNTITLED_TITLES } from "./i18n";
 import { titleFromText } from "./notes";
 import {
-  asksBeforeMoveOut,
+  oldKeyQuestion,
   sharedErrorKey,
   sharedTitleShown,
+  type OldKeyAction,
   type SharedEditing,
   type SharedSession,
 } from "./sharedNotes";
 import { matchHubShortcut, matchNoteShortcut } from "./shortcuts";
+import { useHangarInstalled } from "./useHangar";
 import { PLATFORM } from "./useNotesArea";
 import type { NotesModel } from "./useNotesArea";
 
@@ -44,8 +51,11 @@ export function SharedPage({ m }: { m: NotesModel }) {
   /** The title field was finished (Enter, Escape); its blur afterwards changes nothing more. */
   const renameDone = useRef(false);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
-  /** "Move to this computer" waits for the person's answer about the old key. */
-  const [askMove, setAskMove] = useState(false);
+  /** A step that waits for the person's answer about the old key: moving here or sending. */
+  const [ask, setAsk] = useState<OldKeyAction | null>(null);
+  /** "Send to Hangar": its dialog is open; `confirmed` once the person answered the question. */
+  const [sending, setSending] = useState<{ id: string; confirmed: boolean } | null>(null);
+  const hangar = useHangarInstalled();
   const askId = useId();
   const askCancel = useRef<HTMLButtonElement>(null);
   const host = useRef<HTMLDivElement>(null);
@@ -122,22 +132,52 @@ export function SharedPage({ m }: { m: NotesModel }) {
     if (load.state === "failed") back.current?.focus();
   }, [load.state]);
 
-  // The question takes the focus on its safe answer, so Enter never moves by accident.
+  // The question takes the focus on its safe answer, so Enter never moves or sends by accident.
   useEffect(() => {
-    if (askMove) askCancel.current?.focus();
-  }, [askMove]);
+    if (ask !== null) askCancel.current?.focus();
+  }, [ask]);
+
+  // Opening the menu asks again whether Hangar is installed, as a private note's menu does.
+  const refreshHangar = hangar.refresh;
+  const menuShown = menu !== null;
+  useEffect(() => {
+    if (menuShown) refreshHangar();
+  }, [menuShown, refreshHangar]);
 
   const closeAsk = () => {
-    setAskMove(false);
+    setAsk(null);
     editor.current?.focus();
   };
 
   const moveOut = () => {
     const started = session.current;
     if (started === null) return;
-    if (asksBeforeMoveOut(started.current())) setAskMove(true);
+    if (oldKeyQuestion(started.current().oldKey, "move") !== null) setAsk("move");
     else void shared.moveOut(started);
   };
+
+  /** "Send to Hangar": saved first (a failed save sends nothing), then the question, the list. */
+  const startSend = () => {
+    const started = session.current;
+    if (started === null) return;
+    void started.flush().then((saved) => {
+      if (!saved) return;
+      const { id, oldKey } = started.current();
+      if (oldKeyQuestion(oldKey, "send") !== null) setAsk("send");
+      else setSending({ id, confirmed: false });
+    });
+  };
+
+  /** The person answered the question with its second button. */
+  const goAhead = () => {
+    const step = ask;
+    setAsk(null);
+    const started = session.current;
+    if (started === null || step === null) return;
+    if (step === "move") void shared.moveOut(started);
+    else setSending({ id: started.current().id, confirmed: true });
+  };
+  const question = ask === null ? null : oldKeyQuestion(true, ask);
 
   const startRename = () => {
     renameDone.current = false;
@@ -185,6 +225,24 @@ export function SharedPage({ m }: { m: NotesModel }) {
       shortcut: "F2",
       run: startRename,
     },
+    {
+      type: "action",
+      key: "toDesktop",
+      label: t("notes.toDesktop"),
+      run: () => {
+        if (session.current !== null) void shared.toDesktop(session.current);
+      },
+    },
+    ...(hangar.installed
+      ? [
+          {
+            type: "action" as const,
+            key: "hangar",
+            label: t("hangar.send"),
+            run: startSend,
+          },
+        ]
+      : []),
     {
       type: "action",
       key: "moveOut",
@@ -254,11 +312,11 @@ export function SharedPage({ m }: { m: NotesModel }) {
           </>
         )}
       </header>
-      {askMove && load.state === "ready" && (
+      {question !== null && load.state === "ready" && (
         <div
           className="shared-ask"
           role="alertdialog"
-          aria-label={t("sharedNotes.moveToLocal")}
+          aria-label={ask === "send" ? t("hangar.send") : t("sharedNotes.moveToLocal")}
           aria-describedby={askId}
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
@@ -267,23 +325,30 @@ export function SharedPage({ m }: { m: NotesModel }) {
             closeAsk();
           }}
         >
-          <p id={askId}>{t("sharedNotes.oldKeyMove")}</p>
+          <p id={askId}>{t(question.text)}</p>
           <div className="shared-ask-actions">
             <button ref={askCancel} type="button" className="secondary-button" onClick={closeAsk}>
               {t("sharedNotes.cancel")}
             </button>
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => {
-                setAskMove(false);
-                if (session.current !== null) void shared.moveOut(session.current);
-              }}
-            >
-              {t("sharedNotes.moveAnyway")}
+            <button type="button" className="secondary-button" onClick={goAhead}>
+              {t(question.confirm)}
             </button>
           </div>
         </div>
+      )}
+      {sending !== null && (
+        <HangarSendDialog
+          t={t}
+          send={(to) => shared.send(sending.id, to, sending.confirmed)}
+          onSent={(to) => {
+            setSending(null);
+            shared.sent(sessionLabel(to).name);
+          }}
+          onClose={() => {
+            setSending(null);
+          }}
+          returnFocus={() => back.current}
+        />
       )}
       {load.state === "failed" && (
         <div className="notes-empty single-wrap" role="alert">

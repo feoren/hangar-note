@@ -62,7 +62,7 @@ impl SharedNotes {
     }
 }
 
-/// The notes of `folder`'s vault with their colors.
+/// The notes of `folder`'s vault with their colors and whether each sits on the desktop.
 pub fn list(
     shared: &SharedNotes,
     meta: &MetaStore,
@@ -71,7 +71,9 @@ pub fn list(
     let scope = scope_of(&shared.vault_id(folder)?);
     let mut rows = shared.list(folder)?;
     for row in &mut rows {
-        row.color = meta.get(&scope, &row.id).color;
+        let look = meta.get(&scope, &row.id);
+        row.color = look.color;
+        row.on_desktop = look.open;
     }
     Ok(rows)
 }

@@ -15,6 +15,7 @@ import {
   createSharedSession,
   editingOf,
   failedSave,
+  asksOnFocus,
   followsTeam,
   isCopyLabel,
   NO_SAVE_FAILURES,
@@ -221,6 +222,7 @@ describe("parsing the backend's answers", () => {
       updatedAt: 2,
       oldKey: false,
       color: "mint",
+      onDesktop: false,
     };
     expect(
       parseSharedRows([
@@ -272,7 +274,7 @@ describe("parsing the backend's answers", () => {
 
   it("marks a note with an old key only when the backend says so, never by default", () => {
     const row = { id: ID, title: "Plan", createdAt: 1, updatedAt: 2 };
-    const colored = { ...row, color: "lemon" };
+    const colored = { ...row, color: "lemon", onDesktop: false };
     expect(parseSharedRows([{ ...row, oldKey: true }])).toEqual([{ ...colored, oldKey: true }]);
     // An older backend sends no field; anything but `true` is no mark.
     expect(parseSharedRows([row])).toEqual([{ ...colored, oldKey: false }]);
@@ -467,6 +469,20 @@ describe("the Shared group", () => {
     expect(followsTeam({ kind: "off" })).toBe(false);
     expect(followsTeam({ kind: "locked" })).toBe(false);
     expect(followsTeam({ kind: "hidden" })).toBe(false);
+  });
+
+  it("asks again on the focus while a note of the list sits on the desktop", () => {
+    const solo: SharedView = { kind: "open", status: unlocked() };
+    const away = [{ onDesktop: false }, { onDesktop: true }];
+    // A sticky note's saves are the app's own, which the watch leaves out: the focus brings the
+    // row's time and old-key mark up to date.
+    expect(asksOnFocus(solo, away)).toBe(true);
+    expect(asksOnFocus(solo, [{ onDesktop: false }])).toBe(false);
+    expect(asksOnFocus(solo, null)).toBe(false);
+    // As before: no vault, and a team's notes.
+    expect(asksOnFocus({ kind: "off" }, null)).toBe(true);
+    expect(asksOnFocus({ kind: "open", status: teamOpen() }, [])).toBe(true);
+    expect(asksOnFocus({ kind: "locked" }, away)).toBe(false);
   });
 
   it("says first that saving a team's notes waits, then the rest", () => {

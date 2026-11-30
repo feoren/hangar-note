@@ -1,7 +1,7 @@
 // The app commands are registered here explicitly. Tauri then generates one permission per
 // command (allow-<command>), and each window may only call what its capability grants
 // (capabilities/hub.json, capabilities/note.json, capabilities/search.json,
-// capabilities/shared-notes.json).
+// capabilities/shared-notes.json, capabilities/shared-note.json).
 const COMMANDS: &[&str] = &[
     "get_status",
     "take_hub_requests",
@@ -110,6 +110,15 @@ const COMMANDS: &[&str] = &[
     "shared_move_out",
     "shared_set_color",
     "shared_search",
+    "shared_to_desktop",
+    "send_shared_to_hangar",
+    "shared_sticky_status",
+    "shared_sticky_read",
+    "shared_sticky_save",
+    "shared_sticky_rename",
+    "shared_sticky_set_look",
+    "shared_sticky_close",
+    "send_shared_sticky_to_hangar",
 ];
 
 fn main() {

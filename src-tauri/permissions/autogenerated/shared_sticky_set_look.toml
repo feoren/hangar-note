@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shared-sticky-set-look"
+description = "Enables the shared_sticky_set_look command without any pre-configured scope."
+commands.allow = ["shared_sticky_set_look"]
+
+[[permission]]
+identifier = "deny-shared-sticky-set-look"
+description = "Denies the shared_sticky_set_look command without any pre-configured scope."
+commands.deny = ["shared_sticky_set_look"]

@@ -1147,6 +1147,7 @@ impl SharedNotes {
                 updated_at: note.meta.updated,
                 old_key: note.old_key,
                 color: NoteColor::default(),
+                on_desktop: false,
             })
             .collect())
     }

@@ -61,6 +61,7 @@ use hangar_note_core::ui::presence::{sighting_of, Sighting};
 pub use hangar_note_core::ui::quick_search::SearchLife;
 use hangar_note_core::ui::quick_search::SearchStep;
 use hangar_note_core::update::UpdateCode;
+use hangar_note_core::vault::desk::{self, Desk};
 
 pub const HUB_LABEL: &str = "hub";
 /// The quick search window (ADR 0017).
@@ -375,6 +376,25 @@ pub fn sticky_of(label: &str) -> Option<NoteKey> {
     })
 }
 
+/// Whether `label` is a sticky note's window: a private note's (`note-<scope>-<id>`) or a shared
+/// note's (`shared-note-<n>`, ADR 0021 and 0022, `vault::desk`).
+pub fn is_sticky(label: &str) -> bool {
+    sticky_of(label).is_some() || desk::is_label(label)
+}
+
+/// The `meta.json` entry of the sticky window `label`: a private note's from its label, a shared
+/// note's from the desk of this run.
+fn meta_key_of<R: Runtime>(app: &AppHandle<R>, label: &str) -> Option<NoteKey> {
+    if let Some(key) = sticky_of(label) {
+        return Some(key);
+    }
+    let target = app.try_state::<Desk>()?.target(label)?;
+    Some(NoteKey {
+        scope: target.scope,
+        id: target.id,
+    })
+}
+
 /// Whether the window `label` may act on `key`: the notes area on every note, a sticky note only
 /// on its own. A compromised sticky view thus cannot read or delete other notes.
 pub fn may_touch(label: &str, key: &NoteKey) -> bool {
@@ -400,10 +420,10 @@ pub fn checked_key(label: &str, folder: &NoteFolder, id: &str) -> Result<NoteKey
 }
 
 /// Whether the window `label` may put `text` on the clipboard (`copy_text`): the notes area and a
-/// sticky note, each for text of at most one note ([`MAX_NOTE_BYTES`]). Only the length is looked
+/// sticky note (a private or a shared note's), each for text of at most one note ([`MAX_NOTE_BYTES`]). Only the length is looked
 /// at; the text itself never reaches an error or a log.
 pub fn check_copy(label: &str, text: &str) -> Result<(), AppError> {
-    if label != HUB_LABEL && sticky_of(label).is_none() {
+    if label != HUB_LABEL && !is_sticky(label) {
         return Err(AppError::NotAllowed);
     }
     if text.len() > MAX_NOTE_BYTES {
@@ -474,7 +494,8 @@ impl<V> Debouncer<V> {
 }
 
 enum BoundsMessage {
-    Moved(String, Bounds),
+    /// A window's new place, with the `meta.json` entry it belongs to.
+    Moved(String, NoteKey, Bounds),
     /// Write what is pending for one window (or all) now, then answer.
     Flush(Option<String>, mpsc::Sender<()>),
 }
@@ -491,11 +512,8 @@ impl BoundsSaver {
         let (sender, receiver) = mpsc::channel::<BoundsMessage>();
         std::thread::spawn(move || {
             let mut pending = Debouncer::new(BOUNDS_DELAY);
-            let save = |items: Vec<(String, Bounds)>| {
-                for (label, bounds) in items {
-                    let Some(key) = sticky_of(&label) else {
-                        continue;
-                    };
+            let save = |items: Vec<(String, (NoteKey, Bounds))>| {
+                for (_, (key, bounds)) in items {
                     let result = service
                         .meta()
                         .update(&key.scope, &key.id, |look| look.bounds = Some(bounds));
@@ -512,8 +530,8 @@ impl BoundsSaver {
                     None => receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
                 };
                 match message {
-                    Ok(BoundsMessage::Moved(label, bounds)) => {
-                        pending.push(label, bounds, Instant::now())
+                    Ok(BoundsMessage::Moved(label, key, bounds)) => {
+                        pending.push(label, (key, bounds), Instant::now())
                     }
                     Ok(BoundsMessage::Flush(label, done)) => {
                         save(pending.take(label.as_deref()));
@@ -531,8 +549,9 @@ impl BoundsSaver {
         Self { sender }
     }
 
-    pub fn moved(&self, label: String, bounds: Bounds) {
-        let _ = self.sender.send(BoundsMessage::Moved(label, bounds));
+    /// The window `label`, which shows the note of the `meta.json` entry `key`, moved.
+    pub fn moved(&self, label: String, key: NoteKey, bounds: Bounds) {
+        let _ = self.sender.send(BoundsMessage::Moved(label, key, bounds));
     }
 
     /// Writes what is pending for `label` (or every window) and waits for it, at most
@@ -654,7 +673,7 @@ pub fn arrange_stickies<R: Runtime>(app: &AppHandle<R>) {
     let mut notes: Vec<(String, WebviewWindow<R>, Note)> = app
         .webview_windows()
         .into_iter()
-        .filter(|(label, _)| sticky_of(label).is_some())
+        .filter(|(label, _)| is_sticky(label))
         .filter_map(|(label, window)| {
             if window.is_minimized().unwrap_or(false) {
                 let _ = window.unminimize();
@@ -951,7 +970,7 @@ pub fn retitle_stickies<R: Runtime>(app: &AppHandle<R>, service: &NotesService) 
 
 /// Builds a sticky note's window, hidden until its view has rendered. `focus`: it takes the focus
 /// once shown; a note that peeks does not (ADR 0017), so not even its WebView asks for it.
-fn build_sticky<R: Runtime>(
+pub(crate) fn build_sticky<R: Runtime>(
     app: &AppHandle<R>,
     look: &NoteLook,
     label: &str,
@@ -1369,12 +1388,20 @@ pub fn flush_sticky<R: Runtime>(
     replies: &Replies,
     key: &NoteKey,
 ) -> Result<(), AppError> {
-    let label = sticky_label(key);
+    flush_window(app, replies, &sticky_label(key))
+}
+
+/// [`flush_sticky`] for the sticky window `label`, a private or a shared note's.
+pub fn flush_window<R: Runtime>(
+    app: &AppHandle<R>,
+    replies: &Replies,
+    label: &str,
+) -> Result<(), AppError> {
     let asked = replies.ask(
-        &label,
+        label,
         |_| {
-            app.get_webview_window(&label).is_some()
-                && app.emit_to(&label, FLUSH_REQUESTED_EVENT, ()).is_ok()
+            app.get_webview_window(label).is_some()
+                && app.emit_to(label, FLUSH_REQUESTED_EVENT, ()).is_ok()
         },
         NOTE_REPLY_TIMEOUT,
     );
@@ -1433,7 +1460,7 @@ pub fn delete_note<R: Runtime>(
 fn editors<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
     app.webview_windows()
         .keys()
-        .filter(|label| *label == HUB_LABEL || sticky_of(label).is_some())
+        .filter(|label| *label == HUB_LABEL || is_sticky(label))
         .cloned()
         .collect()
 }
@@ -1561,7 +1588,7 @@ pub fn open_today<R: Runtime>(app: &AppHandle<R>) {
 /// Brings every sticky note to the front; one no monitor shows comes back first (ADR 0018).
 pub fn show_all_stickies<R: Runtime>(app: &AppHandle<R>) {
     for (label, window) in app.webview_windows() {
-        if sticky_of(&label).is_some() {
+        if is_sticky(&label) {
             bring_back(&window);
             show_and_focus(&window);
         }
@@ -1603,6 +1630,11 @@ pub fn restore<R: Runtime>(
 ) -> Result<(), AppError> {
     let mut opened = 0usize;
     for (scope, id, look) in service.meta().open_notes() {
+        // A shared note comes back once its vault opens in this run, never at the start, which
+        // would read the keychain or ask Hangar without the person (`vault::desk`).
+        if desk::is_shared_scope(&scope) {
+            continue;
+        }
         let key = NoteKey { scope, id };
         let title = service
             .store()
@@ -1649,10 +1681,13 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     let label = window.label();
     match event {
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
-            if let (Some(_), Some(bounds)) = (sticky_of(label), window_bounds(window)) {
+            if let (Some(key), Some(bounds)) = (
+                meta_key_of(window.app_handle(), label),
+                window_bounds(window),
+            ) {
                 window
                     .state::<BoundsSaver>()
-                    .moved(label.to_owned(), bounds);
+                    .moved(label.to_owned(), key, bounds);
             }
             if cfg!(windows) && matches!(event, WindowEvent::Resized(_)) {
                 sight_window(window);
@@ -1686,6 +1721,13 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
                     life.closed();
                 }
             }
+            // A shared sticky note's window is gone; its note stays remembered in `meta.json`
+            // while it is still on the desktop (a quit), and the label is never handed out again.
+            if desk::is_label(label) {
+                if let Some(desk) = window.try_state::<Desk>() {
+                    desk.forget(label);
+                }
+            }
         }
         WindowEvent::CloseRequested { api, .. } => {
             if label == HUB_LABEL {
@@ -1700,8 +1742,9 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
                         }
                     }
                 }
-            } else if sticky_of(label).is_some() {
-                // The note saves its last keystrokes first, then closes itself (`close_note`).
+            } else if is_sticky(label) {
+                // The note saves its last keystrokes first, then closes itself (`close_note`,
+                // `shared_sticky_close`).
                 api.prevent_close();
                 let _ = window.emit_to(label, CLOSE_REQUESTED_EVENT, ());
             }
@@ -2550,13 +2593,47 @@ mod tests {
             height: 280.0,
         };
         let last = Bounds { x: 50.0, ..first };
-        saver.moved(label.clone(), first);
-        saver.moved(label.clone(), last);
+        saver.moved(label.clone(), k.clone(), first);
+        saver.moved(label.clone(), k.clone(), last);
         saver.flush(Some(&label));
         assert_eq!(service.meta().get(&k.scope, &k.id).bounds, Some(last));
         let later = Bounds { y: 99.0, ..last };
-        saver.moved(label.clone(), later);
+        saver.moved(label.clone(), k.clone(), later);
         std::thread::sleep(BOUNDS_DELAY + Duration::from_millis(400));
         assert_eq!(service.meta().get(&k.scope, &k.id).bounds, Some(later));
+
+        // A shared sticky note's place goes to its vault's entry, which its label does not name
+        // (ADR 0021 and 0022, "Sticky notes and sending").
+        let shared = key("shared-00112233445566778899aabbccddeeff", ID);
+        saver.moved("shared-note-0".to_owned(), shared.clone(), first);
+        saver.flush(Some("shared-note-0"));
+        assert_eq!(
+            service.meta().get(&shared.scope, &shared.id).bounds,
+            Some(first)
+        );
+    }
+
+    #[test]
+    fn shared_sticky_windows_count_as_sticky_notes_and_nothing_else() {
+        assert!(is_sticky("shared-note-3"));
+        assert!(is_sticky(&sticky_label(&key(GENERAL_KEY, ID))));
+        for other in [
+            HUB_LABEL,
+            SEARCH_LABEL,
+            "shared-note-",
+            "shared-note-x",
+            "note-",
+        ] {
+            assert!(!is_sticky(other), "{other}");
+        }
+        // Their text may go onto the clipboard as a private sticky note's.
+        assert!(check_copy("shared-note-3", "Text").is_ok());
+        assert!(matches!(
+            check_copy("shared-note-x", "Text"),
+            Err(AppError::NotAllowed)
+        ));
+        // A shared sticky note is no private one: none of the private sticky commands take it.
+        assert_eq!(sticky_of("shared-note-3"), None);
+        assert!(!may_touch("shared-note-3", &key(GENERAL_KEY, ID)));
     }
 }

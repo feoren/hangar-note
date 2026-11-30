@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shared-sticky-close"
+description = "Enables the shared_sticky_close command without any pre-configured scope."
+commands.allow = ["shared_sticky_close"]
+
+[[permission]]
+identifier = "deny-shared-sticky-close"
+description = "Denies the shared_sticky_close command without any pre-configured scope."
+commands.deny = ["shared_sticky_close"]

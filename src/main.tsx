@@ -11,19 +11,24 @@ import { restoreSession } from "./hubSession";
 import { I18nContext } from "./i18n";
 
 // The backend opens every window with the same URL; the label picks the view (windows.rs): `hub`
-// is the notes area, `note-<scope>-<id>` one sticky note, `search` the quick search (ADR 0017).
-// Each view loads only its own code.
+// is the notes area, `note-<scope>-<id>` one sticky note, `shared-note-<n>` one shared project
+// note on the desktop (ADR 0021 and 0022), `search` the quick search (ADR 0017). Each view loads
+// only its own code.
 const NotesArea = lazy(() =>
   import("./NotesArea").then((module) => ({ default: module.NotesArea })),
 );
 const NoteWindow = lazy(() =>
   import("./NoteWindow").then((module) => ({ default: module.NoteWindow })),
 );
+const SharedNoteWindow = lazy(() =>
+  import("./SharedNoteWindow").then((module) => ({ default: module.SharedNoteWindow })),
+);
 const SearchRoot = lazy(() =>
   import("./SearchWindow").then((module) => ({ default: module.SearchRoot })),
 );
 
 const NOTE_PREFIX = "note-";
+const SHARED_NOTE_PREFIX = "shared-note-";
 const SEARCH_LABEL = "search";
 
 function windowLabel(): string {
@@ -36,7 +41,8 @@ function windowLabel(): string {
 }
 
 const label = windowLabel();
-const sticky = label.startsWith(NOTE_PREFIX);
+const sharedSticky = label.startsWith(SHARED_NOTE_PREFIX);
+const sticky = label.startsWith(NOTE_PREFIX) || sharedSticky;
 const search = label === SEARCH_LABEL;
 document.documentElement.dataset.window = sticky ? "note" : search ? "search" : "hub";
 
@@ -48,7 +54,15 @@ function Root() {
   return (
     <I18nContext.Provider value={app.t}>
       <Suspense fallback={null}>
-        {sticky ? (
+        {sharedSticky ? (
+          <SharedNoteWindow
+            label={label}
+            theme={app.theme}
+            colorNames={app.settings.colorNames}
+            look={app.look}
+            language={app.language}
+          />
+        ) : sticky ? (
           <NoteWindow
             label={label}
             theme={app.theme}

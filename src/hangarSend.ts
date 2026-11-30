@@ -84,6 +84,8 @@ export function sendResultText(answer: HangarSendResult): HangarText | null {
       return { key: "hangar.queueFull" };
     case "refused":
       return { key: "hangar.refused" };
+    case "old-key":
+      return { key: "sharedNotes.oldKeySend" };
   }
 }
 

@@ -6,6 +6,7 @@ pub mod commands;
 pub mod hangar;
 pub mod jumplist;
 pub mod shared;
+pub mod shared_desk;
 pub mod shortcut;
 pub mod tray;
 pub mod updates;
@@ -548,6 +549,15 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             shared::shared_move_out,
             shared::shared_set_color,
             shared::shared_search,
+            shared_desk::shared_to_desktop,
+            shared_desk::send_shared_to_hangar,
+            shared_desk::shared_sticky_status,
+            shared_desk::shared_sticky_read,
+            shared_desk::shared_sticky_save,
+            shared_desk::shared_sticky_rename,
+            shared_desk::shared_sticky_set_look,
+            shared_desk::shared_sticky_close,
+            shared_desk::send_shared_sticky_to_hangar,
         ])
         .build(tauri::generate_context!())?;
 

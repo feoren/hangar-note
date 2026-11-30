@@ -462,6 +462,8 @@
   "sharedNotes.oldKey": "Written with an old key. Its origin is uncertain.",
   "sharedNotes.oldKeyLabel": "Old key, origin uncertain",
   "sharedNotes.oldKeyMove": "This note was written with an old key, so its origin is uncertain. On this computer it loses the mark. Check it before you move it.",
+  "sharedNotes.oldKeySend": "This note was written with an old key, so its origin is uncertain. Check it before you send it.",
+  "sharedNotes.sendAnyway": "Send anyway",
   "sharedNotes.oldServer": "Shared team notes need a newer team server.",
   "sharedNotes.otherVersion": "other version",
   "sharedNotes.preparing": "Creating the key…",

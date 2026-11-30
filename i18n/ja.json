@@ -462,6 +462,8 @@
   "sharedNotes.oldKey": "古い鍵で書かれています。作成者は確かではありません。",
   "sharedNotes.oldKeyLabel": "古い鍵、作成者は不確か",
   "sharedNotes.oldKeyMove": "このメモは古い鍵で書かれているため、作成者は確かではありません。このコンピューターに移すと印が消えます。移動する前に内容を確認してください。",
+  "sharedNotes.oldKeySend": "このメモは古い鍵で書かれているため、作成者は確かではありません。送信する前に内容を確認してください。",
+  "sharedNotes.sendAnyway": "このまま送信",
   "sharedNotes.oldServer": "チームの共有メモには、より新しいチームサーバーが必要です。",
   "sharedNotes.otherVersion": "別バージョン",
   "sharedNotes.preparing": "鍵を作成しています…",

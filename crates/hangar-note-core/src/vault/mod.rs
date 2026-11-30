@@ -21,6 +21,7 @@
 //! never written to disk; contents, titles, keys and the code are never logged.
 
 mod conflict;
+pub mod desk;
 pub mod format;
 pub mod git;
 pub mod keychain;
@@ -404,6 +405,9 @@ pub struct SharedNoteRow {
     /// The person's own color of the note, kept in Hangar Note's `meta.json` (`looks.rs`), never
     /// in the vault; the default until `looks::with_colors` fills it in.
     pub color: NoteColor,
+    /// The note sits on the desktop as a sticky note (`meta.json`, `desk.rs`), which is then its
+    /// editor: the notes area brings that one to the front instead of opening the page.
+    pub on_desktop: bool,
 }
 
 /// An opened shared note. `version` is the SHA-256 of the sealed file as read

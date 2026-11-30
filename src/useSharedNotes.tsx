@@ -11,6 +11,11 @@
 // (`team-changed`), which also tries a save again that waits for Hangar (sharedNotes.ts
 // `saveRetry`); this hook only plans those tries.
 //
+// A shared note can go onto the desktop as a sticky note of its own (SharedNoteWindow.tsx), which is
+// then its editor: its row brings that one to the front instead of opening the page. Its saved text
+// can go to an agent session in Hangar (ADR 0020), a team note under an old key only after Hangar's
+// question (sharedNotes.ts `oldKeyQuestion`).
+//
 // Text is never dropped without the person's word (leaveAnyway.ts): the notes area flushes before
 // it leaves the page and stays while that fails. A page that goes anyway keeps its session alive
 // with its tries until a save works; only `letGo`, the person's second try to leave, ends it
@@ -18,12 +23,14 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
+import type { HangarSendResult } from "./api";
 import { pluralKey, type Language, type Translate } from "./i18n";
 import type { Notice } from "./NoticeSlot";
 import { cleanTitle, type NoteRef } from "./notes";
 import type { NoteColor } from "./colors";
 import type { SaveState } from "./saver";
 import {
+  sendSharedToHangar,
   sharedCreate,
   sharedDelete,
   onSharedChanged,
@@ -37,10 +44,12 @@ import {
   sharedSave,
   sharedSetColor,
   sharedStatus,
+  sharedToDesktop,
   sharedTrash,
 } from "./sharedApi";
 import { SharedCodeDialog, type CodeDialogMode } from "./SharedCodeDialog";
 import {
+  asksOnFocus,
   createSharedSession,
   editingOf,
   failedSave,
@@ -192,8 +201,10 @@ export function useSharedNotes(options: SharedNotesOptions) {
   // every save that waits for Hangar is tried at once.
   const teamWaiters = useRef(new Set<() => void>());
   const viewRef = useRef(view);
+  const rowsRef = useRef(rows);
   useEffect(() => {
     viewRef.current = view;
+    rowsRef.current = rows;
   });
   useEffect(() => {
     const stop = onTeamChanged(() => {
@@ -207,8 +218,9 @@ export function useSharedNotes(options: SharedNotesOptions) {
 
   // Without a vault nothing is watched, and one can arrive with a pull: asked again when the
   // window gets the focus back, which the backend answers without running Git. A team's notes
-  // too, since the person may have started Hangar or linked the folder there meanwhile.
-  const unwatched = view.kind === "off" || followsTeam(view);
+  // too, since the person may have started Hangar or linked the folder there meanwhile, and a
+  // project with a note on the desktop, whose saves never reach this list otherwise.
+  const unwatched = asksOnFocus(view, rows);
   useEffect(() => {
     if (!unwatched) return;
     const again = () => {
@@ -255,7 +267,24 @@ export function useSharedNotes(options: SharedNotesOptions) {
     }
   };
 
+  /** The note on the desktop, or its sticky note to the front. */
+  const showOnDesktop = async (id: string) => {
+    const key = optionsRef.current.folderKey;
+    if (key === null) return;
+    try {
+      await sharedToDesktop(key, id);
+      void load();
+    } catch (error) {
+      fail(error);
+    }
+  };
+
+  /** Its page, unless it sits on the desktop: its sticky note is its editor then. */
   const openNote = (id: string) => {
+    if (rowsRef.current?.some((row) => row.id === id && row.onDesktop) === true) {
+      void showOnDesktop(id);
+      return;
+    }
     setOpened({ id, note: null });
     optionsRef.current.showPage();
   };
@@ -511,6 +540,25 @@ export function useSharedNotes(options: SharedNotesOptions) {
     }
   };
 
+  /** The open note onto the desktop, after everything typed is saved; the page goes. */
+  const toDesktop = async (session: SharedSession) => {
+    if (!(await session.flush())) return;
+    const { id } = session.current();
+    optionsRef.current.leavePage();
+    await showOnDesktop(id);
+  };
+
+  /**
+   * Sends the saved text of the shared note `id` to the agent session `session`; a team note under
+   * an old key goes only `confirmed` (the page asked first).
+   */
+  const send = (id: string, session: number, confirmed: boolean): Promise<HangarSendResult> => {
+    const key = optionsRef.current.folderKey;
+    return key === null
+      ? Promise.resolve({ result: "refused" })
+      : sendSharedToHangar(key, id, session, confirmed);
+  };
+
   /** A private note of the project into its shared notes. */
   const moveIn = async (ref: NoteRef, title: string) => {
     const key = optionsRef.current.folderKey;
@@ -611,6 +659,12 @@ export function useSharedNotes(options: SharedNotesOptions) {
     remove,
     moveOut,
     moveIn,
+    toDesktop,
+    send,
+    /** Hangar took a note: one sentence says where it waits. */
+    sent: (name: string) => {
+      optionsRef.current.inform({ message: optionsRef.current.t("hangar.sent", { name }) });
+    },
     setColor: (id: string, color: NoteColor) => void setColor(id, color),
     /** The color of a listed shared note; the default for one not listed (yet). */
     colorOf: (id: string): NoteColor => rows?.find((row) => row.id === id)?.color ?? "lemon",

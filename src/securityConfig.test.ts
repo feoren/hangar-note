@@ -270,3 +270,77 @@ describe("sending a note to Hangar", () => {
     }
   });
 });
+
+/** ADR 0021 and 0022, "Sticky notes and sending": a shared note on the desktop has its own minimal
+ * capability; it reaches only its own note through the backend, never a private note's commands. */
+describe("shared notes on the desktop", () => {
+  const permissionsOf = (name: string): unknown[] => {
+    const permissions = field(readConfig(name), "permissions");
+    if (!Array.isArray(permissions)) throw new Error(`${name} has no permissions`);
+    return permissions;
+  };
+  const stickyOnly = [
+    "allow-shared-sticky-status",
+    "allow-shared-sticky-read",
+    "allow-shared-sticky-save",
+    "allow-shared-sticky-rename",
+    "allow-shared-sticky-set-look",
+    "allow-shared-sticky-close",
+    "allow-send-shared-sticky-to-hangar",
+  ];
+
+  it("grants exactly what a shared sticky note needs, to its windows only", () => {
+    const capability = readConfig("capabilities/shared-note.json");
+    expect(field(capability, "windows")).toEqual(["shared-note-*"]);
+    expect(permissionsOf("capabilities/shared-note.json")).toEqual([
+      "core:event:allow-listen",
+      "core:event:allow-unlisten",
+      "core:window:allow-start-dragging",
+      ...stickyOnly,
+      "allow-note-flushed",
+      "allow-copy-text",
+      "allow-open-hub",
+      "allow-get-settings",
+      "allow-window-ready",
+      "allow-hangar-installed",
+      "allow-hangar-sessions",
+      "allow-hangar-waiting",
+    ]);
+  });
+
+  it("keeps its commands from every other window and the notes area's from it", () => {
+    for (const name of [
+      "capabilities/hub.json",
+      "capabilities/note.json",
+      "capabilities/search.json",
+      "capabilities/shared-notes.json",
+    ]) {
+      for (const permission of stickyOnly) {
+        expect(permissionsOf(name), name).not.toContain(permission);
+      }
+    }
+    const own = permissionsOf("capabilities/shared-note.json");
+    for (const permission of [
+      "allow-shared-read",
+      "allow-shared-save",
+      "allow-shared-status",
+      "allow-shared-to-desktop",
+      "allow-send-shared-to-hangar",
+      "allow-get-sticky",
+      "allow-write-sticky",
+      "allow-delete-note",
+      "allow-send-sticky-to-hangar",
+    ]) {
+      expect(own).not.toContain(permission);
+    }
+  });
+
+  it("lets only the notes area put a shared note onto the desktop or send one by its key", () => {
+    for (const permission of ["allow-shared-to-desktop", "allow-send-shared-to-hangar"]) {
+      expect(field(readConfig("capabilities/shared-notes.json"), "windows")).toEqual(["hub"]);
+      expect(permissionsOf("capabilities/shared-notes.json")).toContain(permission);
+      expect(permissionsOf("capabilities/note.json")).not.toContain(permission);
+      expect(permissionsOf("capabilities/search.json")).not.toContain(permission);
+    }
+  });
+});

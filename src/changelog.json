@@ -4,6 +4,20 @@
     "date": null,
     "items": [
       {
+        "de": "Geteilte Notizen legst du jetzt als Haftnotiz auf den Desktop und schickst sie an Hangar; bei altem Team-Schlüssel fragt Hangar Note erst nach.",
+        "en": "Put shared notes on the desktop as sticky notes and send them to an agent session in Hangar; a team note under an old key asks you first.",
+        "el": "Βάλε κοινές σημειώσεις στην επιφάνεια ως αυτοκόλλητα και στείλ' τες στο Hangar· με παλιό κλειδί ομάδας σε ρωτά πρώτα.",
+        "es": "Pon notas compartidas en el escritorio como notas adhesivas y envíalas a Hangar; con una clave de equipo antigua te pregunta antes.",
+        "fr": "Pose des notes partagées sur le bureau comme pense-bêtes et envoie-les à Hangar ; avec une ancienne clé d’équipe, il te demande d’abord.",
+        "it": "Metti le note condivise sul desktop come note adesive e inviale a Hangar; con una vecchia chiave di team ti chiede prima conferma.",
+        "ja": "共有メモも付箋としてデスクトップに置き、Hangar のエージェントセッションに送れるようになりました。古いキーのチームメモは送る前に確認します。",
+        "pl": "Udostępnione notatki możesz teraz położyć na pulpicie jako karteczki i wysłać do sesji agenta w Hangar; notatka zespołu ze starym kluczem najpierw pyta.",
+        "pt": "Coloque notas compartilhadas na área de trabalho como notas adesivas e envie-as ao Hangar; com chave de equipe antiga, pergunta antes.",
+        "ru": "Общие заметки теперь можно класть на рабочий стол как стикеры и отправлять в сессию агента в Hangar; заметка команды со старым ключом сначала спросит.",
+        "tr": "Paylaşılan notları artık masaüstüne yapışkan not olarak koyabilir ve Hangar'daki bir ajan oturumuna gönderebilirsin; eski anahtarlı ekip notu önce sorar.",
+        "zh": "共享笔记现在也能作为便签放到桌面，并发送到 Hangar 的智能体会话；旧密钥写的团队笔记会先询问你。"
+      },
+      {
         "de": "Die Suche findet jetzt auch geöffnete geteilte Notizen, und jede geteilte Notiz bekommt eine eigene Farbe, auf die auch der Farbfilter wirkt.",
         "en": "Search now finds the shared notes you have opened, and each shared note gets a color of its own that the color filter applies to.",
         "el": "Η αναζήτηση βρίσκει τώρα και τις κοινές σημειώσεις που άνοιξες, και κάθε κοινή σημείωση παίρνει δικό της χρώμα για το φίλτρο χρωμάτων.",

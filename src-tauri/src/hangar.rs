@@ -19,7 +19,8 @@ pub const SESSIONS_CHANGED_EVENT: &str = "hangar-sessions-changed";
 /// `hangar_waiting`, which tells a sticky note about its own note only.
 pub const WAITING_CHANGED_EVENT: &str = "hangar-waiting-changed";
 /// To the notes area, without payload: Hangar's team state may have changed (`team-changed`, a
-/// new run of Hangar, or none); a shown team vault asks `shared_status` again (ADR 0022).
+/// new run of Hangar, or none); a shown team vault asks `shared_status` again (ADR 0022). Every
+/// shared sticky note hears `shared-sticky-changed` instead (`shared_desk.rs`).
 pub const TEAM_CHANGED_EVENT: &str = "team-changed";
 
 struct LinkEvents {
@@ -44,10 +45,12 @@ impl LinkSink for LinkEvents {
             })
     }
 
+    /// A shown shared sticky note counts as a shown team area (ADR 0022, amended for sticky
+    /// notes): it follows Hangar's team state as the notes area does.
     fn team_wanted(&self) -> bool {
-        self.team
-            .as_ref()
-            .is_some_and(|team| team.wanted(self.area_shown()))
+        self.team.as_ref().is_some_and(|team| {
+            team.wanted(self.area_shown() || crate::shared_desk::sticky_shown(&self.app))
+        })
     }
 
     fn team_changed(&self) {
@@ -55,6 +58,7 @@ impl LinkSink for LinkEvents {
             team.changed();
         }
         let _ = self.app.emit_to(HUB_LABEL, TEAM_CHANGED_EVENT, ());
+        crate::shared_desk::tell_stickies(&self.app, None);
     }
 
     fn team_run_changed(&self) {
@@ -62,6 +66,7 @@ impl LinkSink for LinkEvents {
             team.new_run();
         }
         let _ = self.app.emit_to(HUB_LABEL, TEAM_CHANGED_EVENT, ());
+        crate::shared_desk::tell_stickies(&self.app, None);
     }
 }
 

@@ -103,9 +103,14 @@ export interface SharedNoteRow {
   oldKey: boolean;
   /** The person's own color, kept in Hangar Note's meta.json, never in the repository. */
   color: NoteColor;
+  /**
+   * The note sits on the desktop as a sticky note, which is then its editor: a click brings that
+   * one to the front instead of opening the page.
+   */
+  onDesktop: boolean;
 }
 
-export interface SharedNote extends Omit<SharedNoteRow, "color"> {
+export interface SharedNote extends Omit<SharedNoteRow, "color" | "onDesktop"> {
   text: string;
   /** The SHA-256 of the sealed file the text was read from; every write sends it back. */
   version: string;
@@ -248,7 +253,8 @@ function parseRow(value: unknown): SharedNoteRow | null {
   const createdAt = time(value.createdAt);
   const updatedAt = time(value.updatedAt);
   if (createdAt === null || updatedAt === null) return null;
-  // An older backend sends no `oldKey` and no `color`: nothing is marked, the default color.
+  // An older backend sends no `oldKey`, `color` or `onDesktop`: nothing is marked, the default
+  // color, not on the desktop.
   return {
     id: value.id,
     title: value.title,
@@ -256,6 +262,7 @@ function parseRow(value: unknown): SharedNoteRow | null {
     updatedAt,
     oldKey: value.oldKey === true,
     color: colorOf(value.color),
+    onDesktop: value.onDesktop === true,
   };
 }
 
@@ -589,6 +596,20 @@ export function followsTeam(view: SharedView): boolean {
 }
 
 /**
+ * Whether the group asks for its state and list again when the notes area gets the focus back:
+ * without a vault (one can arrive with a pull), a team's notes (Hangar may have changed), and
+ * while one of its notes sits on the desktop, whose saves the watch leaves out as Hangar Note's
+ * own, so its row's time and old-key mark are current again once the person looks.
+ */
+export function asksOnFocus(view: SharedView, rows: readonly { onDesktop: boolean }[] | null) {
+  return (
+    view.kind === "off" ||
+    followsTeam(view) ||
+    (view.kind === "open" && rows?.some((row) => row.onDesktop) === true)
+  );
+}
+
+/**
  * A shared note Hangar asked to open (`open --shared`, request `openShared`), waiting until its
  * project shows. `reached`: the group has shown that project once, so leaving it ends the wait.
  */
@@ -880,6 +901,120 @@ export function editingOf(note: SharedNote): SharedEditing {
 export function asksBeforeMoveOut(editing: SharedEditing): boolean {
   return editing.oldKey;
 }
+
+/** What the person is about to do with a shared note's text: send it to Hangar or move it here. */
+export type OldKeyAction = "send" | "move";
+
+/**
+ * The question before `action` for a team note still sealed with an old key (ADR 0002, condition
+ * 1; Hangar's `oldKeyQuestion`), `null` to go ahead at once: sending puts the text in front of an
+ * agent, moving it to this computer drops the mark. The focus starts on "Cancel".
+ */
+export function oldKeyQuestion(
+  oldKey: boolean,
+  action: OldKeyAction,
+): { text: MessageKey; confirm: MessageKey } | null {
+  if (!oldKey) return null;
+  return action === "send"
+    ? { text: "sharedNotes.oldKeySend", confirm: "sharedNotes.sendAnyway" }
+    : { text: "sharedNotes.oldKeyMove", confirm: "sharedNotes.moveAnyway" };
+}
+
+// ---- A shared note on the desktop -------------------------------------------------------------
+
+/** A shared sticky note's own look, kept in Hangar Note's meta.json under its vault. */
+export interface StickyLook {
+  color: NoteColor;
+  onTop: boolean;
+  seeThrough: boolean;
+}
+
+/** What a shared sticky note reads: its project's scope key, its note and its look. */
+export interface StickyNote {
+  folderKey: string;
+  note: SharedNote;
+  look: StickyLook;
+}
+
+/** A look as the backend answers it (`shared_sticky_set_look`), `null` for anything else. */
+export function parseStickyLook(value: unknown): StickyLook | null {
+  if (!isRecord(value) || !isNoteColor(value.color)) return null;
+  if (typeof value.onTop !== "boolean" || typeof value.seeThrough !== "boolean") return null;
+  return { color: value.color, onTop: value.onTop, seeThrough: value.seeThrough };
+}
+
+/** `shared_sticky_read`, checked field by field; `null` when it is not what the backend promises. */
+export function parseStickyNote(value: unknown): StickyNote | null {
+  if (!isRecord(value)) return null;
+  const folderKey = parseProjectKey(value.folderKey);
+  const note = parseSharedNote(value.note);
+  const look = parseStickyLook(value);
+  return folderKey === null || note === null || look === null ? null : { folderKey, note, look };
+}
+
+/** One change of a shared sticky note's look from its menu, as the backend takes it. */
+export type StickyLookChange =
+  | { kind: "color"; color: NoteColor }
+  | { kind: "onTop"; on: boolean }
+  | { kind: "seeThrough"; on: boolean };
+
+/**
+ * What a shared sticky note shows: its text, one calm line instead of it, or both. While its
+ * vault is open the text; a note that is gone, a locked vault, a team's vault without Hangar and
+ * every other state a line. Text typed here that waits for its save is never hidden or dropped:
+ * it stays under the line until a save goes through (`pending`).
+ */
+export type StickyBody =
+  { kind: "loading" } | { kind: "text" } | { kind: "line"; line: StickyLine; withText: boolean };
+
+/**
+ * A shared sticky note's line: "Try again" where the group offers it, and "All notes" where the
+ * group's step ("Turn on", "Enter code") belongs to the notes area, so a line never ends in a
+ * dead end.
+ */
+export interface StickyLine {
+  text: MessageKey;
+  action: "retry" | "hub" | null;
+}
+
+export function stickyBody(view: SharedView, gone: boolean, pending: boolean): StickyBody {
+  if (gone) {
+    return {
+      kind: "line",
+      line: { text: "sharedNotes.errorNotFound", action: null },
+      withText: pending,
+    };
+  }
+  if (view.kind === "open") return { kind: "text" };
+  if (view.kind === "loading") return pending ? { kind: "text" } : { kind: "loading" };
+  // A sticky note has no "Turn on" or "Enter code": those belong to the notes area, which "All
+  // notes" opens instead. A vault that is no longer a repository's says so as a team's or a locked
+  // one does, in one calm line.
+  const line: SharedLine = sharedLine(view) ?? { text: "sharedNotes.errorNotOn", action: null };
+  const action = line.action === null ? null : line.action === "retry" ? "retry" : "hub";
+  return { kind: "line", line: { text: line.text, action }, withText: pending };
+}
+
+/**
+ * Whether a shared sticky note lets go of its note's text now: its vault no longer opens here
+ * (locked, a team's without Hangar, changed) and nothing typed waits for its save. The plaintext
+ * then leaves the editor and the session ends; the note is read again once the vault opens.
+ * While it loads, or while text waits, nothing is let go.
+ */
+export function stickyLetsGo(view: SharedView, pending: boolean): boolean {
+  return !pending && view.kind !== "open" && view.kind !== "loading";
+}
+
+/**
+ * Whether the sticky note asks for its state again when its window gets the focus back: while it
+ * shows a line, or a team's notes that follow Hangar, as the notes area does.
+ */
+export function stickyAsksOnFocus(view: SharedView): boolean {
+  return view.kind !== "open" || followsTeam(view);
+}
+
+/** The event to one shared sticky note: the state of its vault may have changed. */
+export const SHARED_STICKY_CHANGED_EVENT = "shared-sticky-changed";
 
 /**
  * The editing after a save. Saved: the same note at its new version. Saved as a copy: the file was

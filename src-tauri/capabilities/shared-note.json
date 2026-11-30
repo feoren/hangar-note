@@ -1,0 +1,28 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "shared-note",
+  "description": "A shared project note on the desktop (label shared-note-<n>, ADR 0021 and 0022, \"Sticky notes and sending\"): the state of its own vault, reading, saving against the version read and renaming its own note, its color, keep on top and see-through when not in use (kept in meta.json, never in the repository), closing itself, answering the backend's save requests, sending its own note's saved text to a running agent session in Hangar (whether Hangar is installed, its agent sessions without any path, whether its own note waits there; a team note under an old key only after the person confirmed it), copying its text through the backend when it cannot save, opening the notes area, the settings, showing itself once loaded, moving the frameless window by its header and listening to the backend's events. The backend takes the note from the window's label and its own record of that window; the window never names a folder or a note, never receives a path or key material, and gets none of a private sticky note's commands.",
+  "windows": [
+    "shared-note-*"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "allow-shared-sticky-status",
+    "allow-shared-sticky-read",
+    "allow-shared-sticky-save",
+    "allow-shared-sticky-rename",
+    "allow-shared-sticky-set-look",
+    "allow-shared-sticky-close",
+    "allow-send-shared-sticky-to-hangar",
+    "allow-note-flushed",
+    "allow-copy-text",
+    "allow-open-hub",
+    "allow-get-settings",
+    "allow-window-ready",
+    "allow-hangar-installed",
+    "allow-hangar-sessions",
+    "allow-hangar-waiting"
+  ]
+}

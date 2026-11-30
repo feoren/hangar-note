@@ -133,15 +133,22 @@ fn shared_color(
 }
 
 /// A shared note of `folder` into its private notes, with its color; the shared one goes into
-/// Hangar Note's shared trash while it still holds the bytes that were copied.
+/// Hangar Note's shared trash while it still holds the bytes that were copied. A note on the
+/// desktop is refused, as a private one is: its sticky note is its editor.
 pub fn move_to_private(
     service: &NotesService,
     shared: &SharedNotes,
     folder: &Path,
     id: &str,
 ) -> Result<MovedOut, MoveError> {
+    let checked = super::format::check_id(id)?;
+    if let Ok(vault) = shared.vault_id(folder) {
+        if service.meta().get(&looks::scope_of(&vault), &checked).open {
+            return Err(ServiceError::OnDesktop.into());
+        }
+    }
     let (title, text, version) = shared.note_for_move(folder, id)?;
-    let color = shared_color(service, shared, folder, &super::format::check_id(id)?);
+    let color = shared_color(service, shared, folder, &checked);
     let new_id = service.create_with_text(&NoteFolder::at(folder), &title, &text, color)?;
     let source_kept = match shared.delete(folder, id, &version) {
         Ok(()) => false,

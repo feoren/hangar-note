@@ -268,6 +268,8 @@ const shared = vi.hoisted(() => {
     sharedMoveOut: vi.fn(),
     sharedSetColor: vi.fn(),
     sharedSearch: vi.fn(),
+    sharedToDesktop: vi.fn(),
+    sendSharedToHangar: vi.fn(),
     changed,
     onSharedChanged: vi.fn(),
     team,
@@ -5348,6 +5350,78 @@ describe("notes area: shared project notes (ADR 0021)", () => {
       await click(menuItem(t("sharedNotes.moveToLocal")));
       await click(button(t("sharedNotes.moveAnyway")));
       expect(shared.sharedMoveOut).toHaveBeenCalledWith("s", SHARED_ID);
+    });
+
+    it("asks Hangar's question before sending a note with an old key, after saving it", async () => {
+      api.hangarInstalled.mockResolvedValue(true);
+      api.hangarSessions.mockResolvedValue({
+        status: "ok",
+        sessions: [{ id: 7, title: "Claude", program: "claude", folderName: null, state: "idle" }],
+      });
+      shared.sharedStatus.mockResolvedValue(TEAM_OPEN);
+      shared.sharedList.mockResolvedValue([
+        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: true, color: "lemon" },
+      ]);
+      shared.sharedRead.mockResolvedValue(teamNote(true));
+      shared.sharedSave.mockResolvedValue({ outcome: "saved", version: V1 });
+      shared.sendSharedToHangar.mockResolvedValue({ result: "waiting" });
+      await showShop();
+      await click(rowButton("Plan"));
+      const more = container.querySelector<HTMLButtonElement>(
+        `.shared-page .pane-head button[aria-haspopup="menu"][aria-label="${t("notes.more")}"]`,
+      );
+      if (!more) throw new Error("menu button missing");
+      await click(more);
+      await click(menuItem(t("hangar.send")));
+      const ask = container.querySelector("[role='alertdialog']");
+      expect(ask?.textContent).toContain(t("sharedNotes.oldKeySend"));
+      expect(document.activeElement?.textContent).toBe(t("sharedNotes.cancel"));
+      await click(button(t("sharedNotes.cancel")));
+      expect(container.querySelector(".to-hangar-dialog")).toBeNull();
+      await click(more);
+      await click(menuItem(t("hangar.send")));
+      await click(button(t("sharedNotes.sendAnyway")));
+      const row = container.querySelector<HTMLButtonElement>(".to-hangar-session");
+      if (!row) throw new Error("session missing");
+      await click(row);
+      expect(shared.sendSharedToHangar).toHaveBeenCalledWith("s", SHARED_ID, 7, true);
+    });
+
+    it("puts a shared note onto the desktop and then brings its sticky note forward", async () => {
+      shared.sharedStatus.mockResolvedValue(OPEN);
+      shared.sharedList.mockResolvedValue([
+        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, color: "lemon" },
+      ]);
+      shared.sharedRead.mockResolvedValue(teamNote(false));
+      shared.sharedToDesktop.mockResolvedValue(null);
+      await showShop();
+      await click(rowButton("Plan"));
+      const more = container.querySelector<HTMLButtonElement>(
+        `.shared-page .pane-head button[aria-haspopup="menu"][aria-label="${t("notes.more")}"]`,
+      );
+      if (!more) throw new Error("menu button missing");
+      await click(more);
+      await click(menuItem(t("notes.toDesktop")));
+      expect(shared.sharedToDesktop).toHaveBeenCalledWith("s", SHARED_ID);
+      expect(container.querySelector(".shared-page")).toBeNull();
+      // Listed as on the desktop: a click brings the sticky note forward, no page opens.
+      shared.sharedList.mockResolvedValue([
+        {
+          id: SHARED_ID,
+          title: "Plan",
+          createdAt: 1,
+          updatedAt: 2,
+          color: "lemon",
+          onDesktop: true,
+        },
+      ]);
+      shared.changed.handler?.("s");
+      await settle();
+      expect(container.textContent).toContain(t("notes.onDesktop"));
+      shared.sharedToDesktop.mockClear();
+      await click(rowButton("Plan"));
+      expect(shared.sharedToDesktop).toHaveBeenCalledWith("s", SHARED_ID);
+      expect(container.querySelector(".shared-page")).toBeNull();
     });
 
     it("moves a note without an old key at once", async () => {

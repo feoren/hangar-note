@@ -531,6 +531,18 @@
           "markdownDescription": "Enables the send_note_to_hangar command without any pre-configured scope."
         },
         {
+          "description": "Enables the send_shared_sticky_to_hangar command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-send-shared-sticky-to-hangar",
+          "markdownDescription": "Enables the send_shared_sticky_to_hangar command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the send_shared_to_hangar command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-send-shared-to-hangar",
+          "markdownDescription": "Enables the send_shared_to_hangar command without any pre-configured scope."
+        },
+        {
           "description": "Enables the send_sticky_to_hangar command without any pre-configured scope.",
           "type": "string",
           "const": "allow-send-sticky-to-hangar",
@@ -751,6 +763,48 @@
           "type": "string",
           "const": "allow-shared-status",
           "markdownDescription": "Enables the shared_status command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_sticky_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-sticky-close",
+          "markdownDescription": "Enables the shared_sticky_close command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_sticky_read command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-sticky-read",
+          "markdownDescription": "Enables the shared_sticky_read command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_sticky_rename command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-sticky-rename",
+          "markdownDescription": "Enables the shared_sticky_rename command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_sticky_save command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-sticky-save",
+          "markdownDescription": "Enables the shared_sticky_save command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_sticky_set_look command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-sticky-set-look",
+          "markdownDescription": "Enables the shared_sticky_set_look command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_sticky_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-sticky-status",
+          "markdownDescription": "Enables the shared_sticky_status command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_to_desktop command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-to-desktop",
+          "markdownDescription": "Enables the shared_to_desktop command without any pre-configured scope."
         },
         {
           "description": "Enables the shared_trash command without any pre-configured scope.",
@@ -1173,6 +1227,18 @@
           "markdownDescription": "Denies the send_note_to_hangar command without any pre-configured scope."
         },
         {
+          "description": "Denies the send_shared_sticky_to_hangar command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-send-shared-sticky-to-hangar",
+          "markdownDescription": "Denies the send_shared_sticky_to_hangar command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the send_shared_to_hangar command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-send-shared-to-hangar",
+          "markdownDescription": "Denies the send_shared_to_hangar command without any pre-configured scope."
+        },
+        {
           "description": "Denies the send_sticky_to_hangar command without any pre-configured scope.",
           "type": "string",
           "const": "deny-send-sticky-to-hangar",
@@ -1393,6 +1459,48 @@
           "type": "string",
           "const": "deny-shared-status",
           "markdownDescription": "Denies the shared_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_sticky_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-sticky-close",
+          "markdownDescription": "Denies the shared_sticky_close command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_sticky_read command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-sticky-read",
+          "markdownDescription": "Denies the shared_sticky_read command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_sticky_rename command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-sticky-rename",
+          "markdownDescription": "Denies the shared_sticky_rename command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_sticky_save command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-sticky-save",
+          "markdownDescription": "Denies the shared_sticky_save command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_sticky_set_look command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-sticky-set-look",
+          "markdownDescription": "Denies the shared_sticky_set_look command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_sticky_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-sticky-status",
+          "markdownDescription": "Denies the shared_sticky_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_to_desktop command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-to-desktop",
+          "markdownDescription": "Denies the shared_to_desktop command without any pre-configured scope."
         },
         {
           "description": "Denies the shared_trash command without any pre-configured scope.",

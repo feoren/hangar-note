@@ -586,3 +586,36 @@ fn a_search_looks_at_cached_titles_only_and_asks_hangar_nothing() {
     assert!(t.notes.search("marker-t9", &meta, resolve).is_empty());
     assert_eq!(t.fake.count(crate::to_hangar::team::OPEN_PATH), before);
 }
+
+/// ADR 0022, "Sticky notes and sending": a team note goes onto the desktop like a solo one, and
+/// one under an old key reaches Hangar only once the person confirmed it (ADR 0002, condition 1).
+#[test]
+fn a_team_note_on_the_desktop_and_sent_keeps_its_old_key_question() {
+    let Some(t) = team("team-desk-send") else {
+        return;
+    };
+    let old = "30112233-4455-4677-8899-aabbccddeeff";
+    t.put(old, "Old", "old words");
+    t.fake.side().scans_known = false;
+    t.fake.rotate();
+    t.client.changed();
+    assert!(unlocked(SaveRule::Ok)(&t.status()));
+    let meta = crate::meta::MetaStore::open(
+        &t.dir.path().join("meta.json"),
+        crate::meta::MetaWrites::Allowed,
+    );
+    let key = "0123456789abcdef0123456789abcdef";
+    let placed = desk::put_on_desktop(&t.notes, &meta, &t.repo, key, old).unwrap();
+    assert_eq!(placed.title, "Old");
+    assert!(placed.look.open);
+    assert_eq!(placed.target.scope, looks::scope_of(&t.vault));
+    assert!(desk::same_vault(&t.notes, &placed.target).unwrap());
+
+    let source = desk::send_source(&t.notes, &t.repo, old).unwrap();
+    assert!(source.old_key);
+    assert_eq!(source.text.as_str(), "old words");
+    assert!(!desk::may_send(source.old_key, false));
+    assert!(desk::may_send(source.old_key, true));
+    // Reading for the send sealed nothing: the mark stays until the person edits the note.
+    assert!(t.notes.read(&t.repo, old).unwrap().old_key);
+}
