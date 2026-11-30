@@ -13,3 +13,5 @@ output
 release
 # Unmodified copies of crates from Hangar (vendor/README.md): never reformatted here.
 vendor
+# Chat logs of other local coding tools, never project files.
+.aider*
