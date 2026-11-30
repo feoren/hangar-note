@@ -240,15 +240,45 @@ pub enum Resolution {
 /// changed later stays under the id (ours on a tie), the other becomes a new note; a side that
 /// deleted the note loses to the side that kept it; equal versions need no copy.
 pub fn resolve(ours: Option<&Plain>, theirs: Option<&Plain>, label: &str) -> Option<Resolution> {
+    resolve_marked(ours, theirs, label, (false, false))
+}
+
+/// [`resolve`] for sides of which some are sealed with an old team key (`old`: ours, theirs),
+/// Hangar's `resolve_marked`: a side under an old key is never the copy (the copy would be sealed
+/// under the newest key and lose its mark), so the kept side swaps when it would be; when both
+/// are old and differ, the conflict is left to the person. Equal versions keep the side under the
+/// newer key.
+pub fn resolve_marked(
+    ours: Option<&Plain>,
+    theirs: Option<&Plain>,
+    label: &str,
+    old: (bool, bool),
+) -> Option<Resolution> {
+    let (ours_old, theirs_old) = old;
     match (ours, theirs) {
         (Some(_), None) => Some(Resolution::KeepOurs),
         (None, Some(_)) => Some(Resolution::KeepTheirs),
         (None, None) => None,
         (Some(ours), Some(theirs)) => {
             if ours.meta.title == theirs.meta.title && *ours.body == *theirs.body {
-                return Some(Resolution::KeepOurs);
+                return Some(if ours_old && !theirs_old {
+                    Resolution::KeepTheirs
+                } else {
+                    Resolution::KeepOurs
+                });
             }
-            let keep_ours = ours.meta.updated >= theirs.meta.updated;
+            let mut keep_ours = ours.meta.updated >= theirs.meta.updated;
+            let (kept_old, copy_old) = if keep_ours {
+                (ours_old, theirs_old)
+            } else {
+                (theirs_old, ours_old)
+            };
+            if copy_old {
+                if kept_old {
+                    return None;
+                }
+                keep_ours = !keep_ours;
+            }
             let other = if keep_ours { theirs } else { ours };
             Some(Resolution::KeepBoth {
                 keep_ours,

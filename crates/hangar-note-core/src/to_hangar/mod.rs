@@ -6,11 +6,18 @@
 //!   `send` and `events`, and the checks of every answer.
 //! - `text.rs`: Hangar's count of a text (at most 8000 characters after its cleaning, never cut).
 //! - `link.rs`: what the windows see, the notes waiting in Hangar, and the `events` thread.
+//! - `team.rs`: the client of Hangar's team routes (`team/status`, `team/open`, `team/seal`, ADR
+//!   0022), which the shared notes of a team vault go through.
 
 pub mod client;
 pub mod link;
+pub mod team;
 pub mod text;
 
+#[cfg(test)]
+pub(crate) mod team_fake;
+#[cfg(test)]
+mod team_tests;
 #[cfg(test)]
 mod tests;
 

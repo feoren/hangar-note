@@ -3,7 +3,10 @@
 
 use std::sync::Arc;
 
+use std::path::PathBuf;
+
 use hangar_note_core::family;
+use hangar_note_core::to_hangar::team::TeamClient;
 use hangar_note_core::to_hangar::{self, HangarLink, LinkSink};
 use tauri::{AppHandle, Emitter as _, Manager as _};
 
@@ -15,32 +18,71 @@ pub const SESSIONS_CHANGED_EVENT: &str = "hangar-sessions-changed";
 /// To every window, without payload: a note started or stopped waiting in Hangar; the windows ask
 /// `hangar_waiting`, which tells a sticky note about its own note only.
 pub const WAITING_CHANGED_EVENT: &str = "hangar-waiting-changed";
+/// To the notes area, without payload: Hangar's team state may have changed (`team-changed`, a
+/// new run of Hangar, or none); a shown team vault asks `shared_status` again (ADR 0022).
+pub const TEAM_CHANGED_EVENT: &str = "team-changed";
 
-struct LinkEvents(AppHandle);
+struct LinkEvents {
+    app: AppHandle,
+    team: Option<Arc<TeamClient>>,
+}
 
 impl LinkSink for LinkEvents {
     fn sessions_changed(&self) {
-        let _ = self.0.emit(SESSIONS_CHANGED_EVENT, ());
+        let _ = self.app.emit(SESSIONS_CHANGED_EVENT, ());
     }
 
     fn waiting_changed(&self) {
-        let _ = self.0.emit(WAITING_CHANGED_EVENT, ());
+        let _ = self.app.emit(WAITING_CHANGED_EVENT, ());
     }
 
     fn area_shown(&self) -> bool {
-        self.0.get_webview_window(HUB_LABEL).is_some_and(|window| {
-            window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(true)
-        })
+        self.app
+            .get_webview_window(HUB_LABEL)
+            .is_some_and(|window| {
+                window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(true)
+            })
+    }
+
+    fn team_wanted(&self) -> bool {
+        self.team
+            .as_ref()
+            .is_some_and(|team| team.wanted(self.area_shown()))
+    }
+
+    fn team_changed(&self) {
+        if let Some(team) = &self.team {
+            team.changed();
+        }
+        let _ = self.app.emit_to(HUB_LABEL, TEAM_CHANGED_EVENT, ());
+    }
+
+    fn team_run_changed(&self) {
+        if let Some(team) = &self.team {
+            team.new_run();
+        }
+        let _ = self.app.emit_to(HUB_LABEL, TEAM_CHANGED_EVENT, ());
     }
 }
 
-/// The link to Hangar's data folder (`com.feoren.hangar`; in a debug build
-/// `HANGAR_NOTE_HANGAR_DIR` may name a test folder instead). Only read there, never written.
-pub fn start(app: &AppHandle) -> Arc<HangarLink> {
-    let dir = to_hangar::hangar_dir(
+/// Hangar's local data folder (`com.feoren.hangar`; in a debug build `HANGAR_NOTE_HANGAR_DIR` may
+/// name a test folder instead). Only read there, never written.
+pub fn hangar_dir() -> Option<PathBuf> {
+    to_hangar::hangar_dir(
         std::env::var_os(to_hangar::HANGAR_DIR_ENV),
         cfg!(debug_assertions),
         family::data_local(),
-    );
-    Arc::new(HangarLink::start(dir, Arc::new(LinkEvents(app.clone()))))
+    )
+}
+
+/// The link to Hangar's data folder ([`hangar_dir`]). Its poll also serves the team routes'
+/// client the shared notes registered (`shared::manage`), so start it after them.
+pub fn start(app: &AppHandle) -> Arc<HangarLink> {
+    let events = LinkEvents {
+        app: app.clone(),
+        team: app
+            .try_state::<Arc<TeamClient>>()
+            .map(|team| Arc::clone(&team)),
+    };
+    Arc::new(HangarLink::start(hangar_dir(), Arc::new(events)))
 }

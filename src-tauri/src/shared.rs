@@ -5,6 +5,11 @@
 //! path and never receives key material; the recovery code reaches it only from
 //! `shared_prepare`, to be shown once. Git and the keychain are slow, so every command runs on a
 //! blocking thread.
+//!
+//! The same commands serve team vaults (ADR 0022): the store opens and seals a team vault's notes
+//! through Hangar's team routes and answers the same shapes, with `team` and `teamUnlocked` as
+//! states, `oldKey` on notes and the team error codes. One set of commands keeps one capability,
+//! one label check and one window flow for both kinds, which differ only below the store.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -18,6 +23,7 @@ use crate::windows::{AppError, HUB_LABEL, NOTES_CHANGED_EVENT};
 use hangar_note_core::notes::{self, NoteFolder, NotesError};
 use hangar_note_core::requests::Requests;
 use hangar_note_core::service::NotesService;
+use hangar_note_core::to_hangar::team::TeamClient;
 use hangar_note_core::vault::keychain;
 use hangar_note_core::vault::moves::{self, MovedIn, MovedOut};
 use hangar_note_core::vault::{
@@ -516,7 +522,7 @@ pub fn notify_outside<R: tauri::Runtime>(app: &AppHandle<R>) {
 /// The store of the shared notes for the app's setup: Hangar's keychain entry in a release
 /// build; a debug build keeps the key rings in memory unless `HANGAR_NOTE_REAL_KEYCHAIN=1` is set
 /// (security review N6), so no development or test run writes into the person's keychain.
-pub fn open_store(data_dir: &std::path::Path) -> Arc<SharedNotes> {
+pub fn open_store(data_dir: &std::path::Path, team: Arc<TeamClient>) -> Arc<SharedNotes> {
     let real = keychain::use_os_keychain(
         cfg!(debug_assertions),
         std::env::var_os(keychain::REAL_KEYCHAIN_ENV).as_deref(),
@@ -526,12 +532,15 @@ pub fn open_store(data_dir: &std::path::Path) -> Arc<SharedNotes> {
     } else {
         Arc::new(keychain::MemoryKeyStore::default())
     };
-    Arc::new(SharedNotes::new(data_dir, keys))
+    Arc::new(SharedNotes::new(data_dir, keys).with_team(team))
 }
 
-/// Registers the store and the memory of a copied recovery code with the app.
+/// Registers the store, the client of Hangar's team routes (which the Hangar link's poll serves
+/// too, `hangar::start`) and the memory of a copied recovery code with the app.
 pub fn manage<R: tauri::Runtime>(app: &tauri::App<R>, data_dir: &std::path::Path) {
-    app.manage(open_store(data_dir));
+    let team = Arc::new(TeamClient::new(crate::hangar::hangar_dir()));
+    app.manage(open_store(data_dir, team.clone()));
+    app.manage(team);
     app.manage(CopiedCode::default());
 }
 

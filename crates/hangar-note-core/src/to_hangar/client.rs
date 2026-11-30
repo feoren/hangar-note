@@ -240,6 +240,8 @@ pub enum Events {
         cursor: String,
         /// At least one `sessions-changed`.
         sessions_changed: bool,
+        /// At least one `team-changed` (Hangar's ADR 0036): read `team/status` again.
+        team_changed: bool,
         /// `send-settled`: the card's ID and how it ended.
         settled: Vec<(u64, Outcome)>,
     },
@@ -400,11 +402,13 @@ pub fn parse_events(body: &[u8]) -> Result<Events, LinkError> {
         .and_then(Value::as_array)
         .ok_or(LinkError::Invalid)?;
     let mut sessions_changed = false;
+    let mut team_changed = false;
     let mut settled = Vec::new();
     for event in list {
         let event = object(event)?;
         match event.get("kind").and_then(Value::as_str) {
             Some("sessions-changed") => sessions_changed = true,
+            Some("team-changed") => team_changed = true,
             Some("send-settled") => {
                 let id = event.get("id").and_then(id_of).ok_or(LinkError::Invalid)?;
                 let outcome = match event.get("outcome").and_then(Value::as_str) {
@@ -421,6 +425,7 @@ pub fn parse_events(body: &[u8]) -> Result<Events, LinkError> {
     Ok(Events::Changes {
         cursor,
         sessions_changed,
+        team_changed,
         settled,
     })
 }
@@ -742,6 +747,7 @@ mod tests {
         let parsed = parse_events(
             br#"{"version":1,"cursor":"0123456789abcdef-7","events":[
                 {"kind":"sessions-changed"},
+                {"kind":"team-changed","later":1},
                 {"kind":"send-settled","id":3,"outcome":"pasted"},
                 {"kind":"send-settled","id":4,"outcome":"discarded","later":true},
                 {"kind":"something-new","id":"x"}
@@ -753,6 +759,7 @@ mod tests {
             Events::Changes {
                 cursor: "0123456789abcdef-7".into(),
                 sessions_changed: true,
+                team_changed: true,
                 settled: vec![(3, Outcome::Pasted), (4, Outcome::Discarded)],
             }
         );
@@ -765,6 +772,7 @@ mod tests {
             Events::Changes {
                 cursor: "c".into(),
                 sessions_changed: false,
+                team_changed: false,
                 settled: Vec::new()
             }
         );

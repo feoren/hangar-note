@@ -54,6 +54,12 @@ zeroize = "1"
 # BSD-3-Clause) plus unicode-normalization (MIT/Apache-2.0 and Unicode-3.0), none of which solo
 # mode calls. Together about 3 MB of source, a few hundred KB in the binary.
 hangar-team-crypto = { path = "../../vendor/hangar-team-crypto" }
+# base64url without padding for the bytes of Hangar's team routes (`to_hangar::team`, ADR 0022):
+# the codec Hangar decodes them with (`BASE64URL_NOPAD`, strict on padding and trailing bits), so
+# both sides refuse the same inputs. Already in the tree at this version through the vendored
+# crypto crate, so it adds no code; MIT, no dependencies. The alternative, an own codec, would be a
+# second implementation of what the format's own code already uses.
+data-encoding = "2"
 # The notes key ring in the OS keychain (Windows Credential Manager, macOS Keychain, Secret Service
 # on Linux), in Hangar's own entry `hangar-notes` / `notes/<vault>`, so a vault opens in both apps
 # without the code (ADR 0021). The same crates and versions as Hangar (its `src-tauri/Cargo.toml`):

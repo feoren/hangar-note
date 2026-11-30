@@ -11,7 +11,9 @@
 //! ```
 //!
 //! The key ring lives in the OS keychain ([`keychain`]) and, sealed under the notes recovery
-//! code, in `vault.json`. Team vaults are recognized and never written. Every write below
+//! code, in `vault.json`. A team vault's ring stays in Hangar's process: its notes are opened and
+//! sealed through Hangar's team routes (`to_hangar::team`, ADR 0022), and Hangar Note writes the
+//! files as for a solo vault. Every write below
 //! `.hangar/notes` runs under the exclusive OS lock `<git common dir>/hangar-notes.lock`
 //! (contract "shared-vault 1", proposed to Hangar), and a save writes only while the file still
 //! holds the bytes the editor opened ([`Saved::SavedAsCopy`] otherwise). Deleting moves the
@@ -25,8 +27,11 @@ pub mod keychain;
 pub mod moves;
 mod proctree;
 mod store;
+mod team;
 mod watch;
 
+#[cfg(test)]
+mod team_tests;
 #[cfg(test)]
 mod tests;
 
@@ -41,6 +46,8 @@ pub use keychain::{KeyStore, KeychainError, MemoryKeyStore, OsKeyStore};
 pub use store::{code_path_allowed, SharedNotes, CODE_FILE_EXTENSION, CODE_FILE_NAME};
 
 use crate::fsio::{self, StorageCode};
+pub use crate::to_hangar::team::SaveRule;
+use crate::to_hangar::team::{LockedReason, TeamCode, TeamError};
 
 /// What the window receives for each [`VaultError`]; nothing else of an error reaches it.
 pub const NOT_REPOSITORY_CODE: &str = "not-repository";
@@ -61,6 +68,29 @@ pub const BUSY_CODE: &str = "busy";
 /// dir, `HEAD` and `objects`, the lock cannot be taken and nothing is written.
 pub const LOCK_UNAVAILABLE_CODE: &str = "lock-unavailable";
 pub const CRYPTO_CODE: &str = "crypto";
+/// Team vaults (ADR 0022): what the window gets when a call through Hangar's team routes fails.
+/// No Hangar with a proven channel runs.
+pub const HANGAR_NOT_RUNNING_CODE: &str = "hangar-not-running";
+/// Hangar takes no team call now (a slot, its rate); the text stays and is saved later.
+pub const HANGAR_BUSY_CODE: &str = "hangar-busy";
+/// The request went out, but no proven answer came back: nothing was written.
+pub const NOT_DELIVERED_CODE: &str = "not-delivered";
+/// Hangar runs without the team routes (`unknown-route`).
+pub const HANGAR_OUTDATED_CODE: &str = "hangar-outdated";
+/// Hangar's save rule: an owner or admin has to renew the notes key.
+pub const RENEWING_CODE: &str = "renewing";
+/// Hangar's save rule: no verified team log in this run, and the stored decision refuses.
+pub const STALE_CODE: &str = "stale";
+/// Hangar does not know the working folder.
+pub const UNKNOWN_FOLDER_CODE: &str = "unknown-folder";
+/// `vault.json` names another vault for Hangar than for Hangar Note (a checkout in between).
+pub const VAULT_CHANGED_CODE: &str = "vault-changed";
+/// The team vault is locked in Hangar (not a member, not linked, no key yet, old relay).
+pub const TEAM_LOCKED_CODE: &str = "team-locked";
+/// A restore of a note under an old key whose bytes Hangar never knew.
+pub const OLD_KEY_CODE: &str = "old-key";
+/// Any other refusal or a broken answer of Hangar's.
+pub const HANGAR_REFUSED_CODE: &str = "hangar-refused";
 /// The event to the notes area when the shared notes of a shown project changed from outside,
 /// with `{ "folderKey": "<scope key>" }`.
 pub const SHARED_CHANGED_EVENT: &str = "shared-changed";
@@ -119,6 +149,9 @@ pub enum VaultError {
     Git(#[from] GitError),
     #[error("encryption: {0}")]
     Crypto(#[from] NotesCryptoError),
+    /// A call through Hangar's team routes gave no usable answer (a team vault only).
+    #[error("Hangar: {0}")]
+    Hangar(#[from] TeamError),
     /// `what` names the kind of file, never its path; the cause is the OS error number.
     #[error("{what} cannot be read or written ({})", fsio::log_cause(source))]
     Io {
@@ -160,7 +193,99 @@ impl VaultError {
             Self::Git(_) => GIT_CODE,
             Self::Crypto(NotesCryptoError::TooLarge) => StorageCode::TooLarge.as_str(),
             Self::Crypto(_) => CRYPTO_CODE,
+            Self::Hangar(error) => hangar_code(error),
             Self::Io { source, .. } => StorageCode::of(source).as_str(),
+        }
+    }
+}
+
+/// The window's code of a failed team call (ADR 0022, "Errors"): never Hangar's text.
+fn hangar_code(error: &TeamError) -> &'static str {
+    match error {
+        TeamError::NotRunning | TeamError::NotProven => HANGAR_NOT_RUNNING_CODE,
+        TeamError::Busy { .. } => HANGAR_BUSY_CODE,
+        TeamError::NotDelivered => NOT_DELIVERED_CODE,
+        TeamError::TooLarge => StorageCode::TooLarge.as_str(),
+        TeamError::Invalid | TeamError::Io(_) => HANGAR_REFUSED_CODE,
+        TeamError::Refused(refusal) => match refusal.code {
+            TeamCode::UnknownRoute => HANGAR_OUTDATED_CODE,
+            TeamCode::Renewing => RENEWING_CODE,
+            TeamCode::Stale => STALE_CODE,
+            TeamCode::UnknownFolder => UNKNOWN_FOLDER_CODE,
+            TeamCode::TooLarge => StorageCode::TooLarge.as_str(),
+            TeamCode::OldKey => OLD_KEY_CODE,
+            TeamCode::Unreadable | TeamCode::UnknownKey | TeamCode::NewerFormat if refusal.from => {
+                UNREADABLE_CODE
+            }
+            TeamCode::VaultChanged | TeamCode::UnknownVault | TeamCode::NotTeam => {
+                VAULT_CHANGED_CODE
+            }
+            TeamCode::NotMember
+            | TeamCode::NotLinked
+            | TeamCode::Waiting
+            | TeamCode::OldServer
+            | TeamCode::Damaged
+            | TeamCode::NewerFormat => TEAM_LOCKED_CODE,
+            TeamCode::Busy => HANGAR_BUSY_CODE,
+            _ => HANGAR_REFUSED_CODE,
+        },
+    }
+}
+
+/// Why a team vault shows one line instead of its notes (ADR 0022).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TeamReason {
+    /// "Start Hangar to open the team notes."
+    HangarNotRunning,
+    /// Hangar runs without the team routes.
+    HangarOutdated,
+    /// Hangar does not know the folder.
+    UnknownFolder,
+    /// A team this person is not in.
+    NotMember,
+    /// The clone is not linked to the team.
+    NotLinked,
+    /// No key on this computer yet.
+    Waiting,
+    /// The team's relay is too old.
+    OldServer,
+    /// Hangar did not answer usably now; asked again later.
+    HangarBusy,
+    /// Hangar sees another vault (or none) than this app read: asked again later.
+    Changed,
+}
+
+impl TeamReason {
+    /// The line of a team vault Hangar reports as locked.
+    pub fn locked(reason: LockedReason) -> Self {
+        match reason {
+            LockedReason::Team => Self::NotMember,
+            LockedReason::Link => Self::NotLinked,
+            LockedReason::Waiting => Self::Waiting,
+            LockedReason::OldServer => Self::OldServer,
+        }
+    }
+
+    /// The line for a failed `team/status` (or a team call of the status that failed whole).
+    pub fn of(error: &TeamError) -> Self {
+        match error {
+            TeamError::NotRunning | TeamError::NotProven => Self::HangarNotRunning,
+            TeamError::Refused(refusal) => match refusal.code {
+                TeamCode::UnknownRoute => Self::HangarOutdated,
+                TeamCode::UnknownFolder => Self::UnknownFolder,
+                TeamCode::NotMember => Self::NotMember,
+                TeamCode::NotLinked => Self::NotLinked,
+                TeamCode::Waiting => Self::Waiting,
+                TeamCode::OldServer => Self::OldServer,
+                TeamCode::VaultChanged
+                | TeamCode::UnknownVault
+                | TeamCode::NotTeam
+                | TeamCode::Damaged
+                | TeamCode::NewerFormat => Self::Changed,
+                _ => Self::HangarBusy,
+            },
+            _ => Self::HangarBusy,
         }
     }
 }
@@ -207,8 +332,19 @@ pub enum SharedStatus {
     },
     /// `vault.json` of a newer format: nothing to do here.
     NewerFormat,
-    /// A team vault: "open them in Hangar"; never written here.
-    Team,
+    /// A team vault that does not open here now: one line, by `reason`.
+    Team {
+        reason: TeamReason,
+    },
+    /// A team vault whose notes open through Hangar. `save` is Hangar's save rule: while it is
+    /// not `ok`, a save keeps its text and waits.
+    TeamUnlocked {
+        save: SaveRule,
+        uncommitted: usize,
+        ignored: bool,
+        unreadable: usize,
+        resolved: Vec<ResolvedConflict>,
+    },
     Unlocked {
         /// Changes below `.hangar/notes` that are not committed yet.
         uncommitted: usize,
@@ -257,6 +393,9 @@ pub struct SharedNoteRow {
     /// Unix time in milliseconds, from inside the encryption.
     pub created_at: u64,
     pub updated_at: u64,
+    /// A team note sealed with an old key (Hangar's verdict): its origin is uncertain until the
+    /// person edits it. Always `false` in a solo vault.
+    pub old_key: bool,
 }
 
 /// An opened shared note. `version` is the SHA-256 of the sealed file as read
@@ -270,6 +409,8 @@ pub struct SharedNote {
     pub version: String,
     pub created_at: u64,
     pub updated_at: u64,
+    /// As [`SharedNoteRow::old_key`].
+    pub old_key: bool,
 }
 
 impl std::fmt::Debug for SharedNote {

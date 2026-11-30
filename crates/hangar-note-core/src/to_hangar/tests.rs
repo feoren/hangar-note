@@ -238,6 +238,10 @@ struct Recorder {
     sessions_changed: AtomicUsize,
     waiting_changed: AtomicUsize,
     shown: AtomicBool,
+    team_changed: AtomicUsize,
+    team_wanted: AtomicBool,
+    /// Of `team_changed`, those for another run of Hangar (or none).
+    team_runs: AtomicUsize,
 }
 
 impl LinkSink for Recorder {
@@ -251,6 +255,19 @@ impl LinkSink for Recorder {
 
     fn area_shown(&self) -> bool {
         self.shown.load(Ordering::SeqCst)
+    }
+
+    fn team_wanted(&self) -> bool {
+        self.team_wanted.load(Ordering::SeqCst)
+    }
+
+    fn team_changed(&self) {
+        self.team_changed.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn team_run_changed(&self) {
+        self.team_runs.fetch_add(1, Ordering::SeqCst);
+        self.team_changed();
     }
 }
 
@@ -829,4 +846,101 @@ fn stopping_cuts_the_workers_session_read_short() {
         "{:?}",
         started.elapsed()
     );
+}
+
+/// A team area wants Hangar's team state (ADR 0022): the poll runs for it alone, `team-changed`
+/// and a new run of Hangar reach the sink, and a Hangar that went away does too.
+#[test]
+fn the_team_area_hears_team_changes_and_new_runs_of_hangar() {
+    let script = Arc::new(Script::default());
+    let server = FakeHangar::start(Mode::Honest, scripted(script.clone()));
+    let dir = hangar_folder("to-hangar-team", &server, server.port);
+    let sink = Arc::new(Recorder::default());
+    let link = HangarLink::start_with(Some(dir.path().to_path_buf()), sink.clone(), quick());
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(server.count("/events"), 0, "nothing wanted, nothing polled");
+    sink.team_wanted.store(true, Ordering::SeqCst);
+    assert!(eventually(Duration::from_secs(5), || server
+        .count("/events")
+        > 0));
+    // The first run seen counts as a change: the team area may have shown "start Hangar".
+    let first = sink.team_changed.load(Ordering::SeqCst);
+    assert_eq!(first, 1);
+    lock(&script.events).push_back(format!(
+        r#"{{"version":1,"cursor":"{INSTANCE}-1","events":[{{"kind":"team-changed"}}]}}"#
+    ));
+    assert!(eventually(Duration::from_secs(5), || sink
+        .team_changed
+        .load(Ordering::SeqCst)
+        == 2));
+    // Hangar starts anew: another instance after a reset.
+    *lock(&script.instance) = NEXT_INSTANCE.to_owned();
+    lock(&script.events).push_back(r#"{"version":1,"reset":true}"#.to_owned());
+    assert!(eventually(Duration::from_secs(5), || sink
+        .team_changed
+        .load(Ordering::SeqCst)
+        == 3));
+    // The same run drops the cursor: a `team-changed` may be lost with it, so it counts once.
+    lock(&script.events).push_back(r#"{"version":1,"reset":true}"#.to_owned());
+    assert!(eventually(Duration::from_secs(5), || sink
+        .team_changed
+        .load(Ordering::SeqCst)
+        == 4));
+    // The first run and the new one are runs of their own (the person may differ); a
+    // `team-changed` or a reset within one run is not.
+    assert_eq!(sink.team_runs.load(Ordering::SeqCst), 2);
+    // Hangar goes away: told once after the second failed poll.
+    server.inner.gone.store(true, Ordering::SeqCst);
+    assert!(eventually(Duration::from_secs(10), || sink
+        .team_changed
+        .load(Ordering::SeqCst)
+        == 5));
+    assert_eq!(sink.team_runs.load(Ordering::SeqCst), 3);
+    thread::sleep(Duration::from_millis(900));
+    assert_eq!(sink.team_changed.load(Ordering::SeqCst), 5);
+    link.stop();
+}
+
+/// After an idle time the cursor is gone, and a `team-changed` sent meanwhile with it (Hangar's
+/// log moved on): the first read of the same run after the idle tells the team area once. A poll
+/// that only failed and started again without an idle time tells it nothing.
+#[test]
+fn the_first_poll_after_an_idle_time_tells_the_team_area_once() {
+    let script = Arc::new(Script::default());
+    let server = FakeHangar::start(Mode::Honest, scripted(script.clone()));
+    let dir = hangar_folder("to-hangar-team-idle", &server, server.port);
+    let sink = Arc::new(Recorder::default());
+    let link = HangarLink::start_with(Some(dir.path().to_path_buf()), sink.clone(), quick());
+    sink.team_wanted.store(true, Ordering::SeqCst);
+    assert!(eventually(Duration::from_secs(5), || sink
+        .team_changed
+        .load(Ordering::SeqCst)
+        == 1));
+    // Hidden: the poll goes idle and drops its cursor.
+    sink.team_wanted.store(false, Ordering::SeqCst);
+    let polls = server.count("/events");
+    assert!(eventually(Duration::from_secs(5), || {
+        thread::sleep(Duration::from_millis(300));
+        server.count("/events") == polls || server.count("/events") == polls + 1
+    }));
+    thread::sleep(Duration::from_millis(900));
+    let sessions = server.count("/sessions");
+    sink.team_wanted.store(true, Ordering::SeqCst);
+    assert!(eventually(Duration::from_secs(5), || server
+        .count("/sessions")
+        > sessions));
+    assert!(eventually(Duration::from_secs(5), || sink
+        .team_changed
+        .load(Ordering::SeqCst)
+        == 2));
+    // A failed poll (an answer that breaks the contract) and a good one after it: no idle time,
+    // nothing to tell.
+    let sessions = server.count("/sessions");
+    lock(&script.events).push_back(r#"{"version":1}"#.to_owned());
+    assert!(eventually(Duration::from_secs(5), || server
+        .count("/sessions")
+        > sessions));
+    thread::sleep(Duration::from_millis(600));
+    assert_eq!(sink.team_changed.load(Ordering::SeqCst), 2);
+    link.stop();
 }

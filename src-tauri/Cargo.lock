@@ -1820,6 +1820,7 @@ dependencies = [
 name = "hangar-note-core"
 version = "0.0.0"
 dependencies = [
+ "data-encoding",
  "dirs 7.0.0",
  "getrandom 0.4.3",
  "hangar-team-crypto",

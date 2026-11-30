@@ -1,0 +1,556 @@
+//! Team vaults end to end (ADR 0022): real Git repositories under `tests/.tmp/`, the shared notes
+//! store, the team client and a fake Hangar in the test (`to_hangar/team_fake.rs`) that holds the
+//! team's ring, applies the save rule and keeps the seen ledger. No real Hangar, keychain or
+//! `endpoint.json` is touched.
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use hangar_team_crypto::notes::{KeyRing, VaultId};
+use hangar_team_crypto::OsEntropy;
+use zeroize::Zeroizing;
+
+use super::format::*;
+use super::keychain::MemoryKeyStore;
+use super::tests::{
+    commit_notes, committed_repo, git_fails, git_ok, git_out, note_path, system_git, unmerged,
+    LABEL, UNTITLED,
+};
+use super::*;
+use crate::test_support::TempDir;
+use crate::to_hangar::team::{LockedReason, TeamClient};
+use crate::to_hangar::team_fake::{FakeTeam, Proving, Side};
+
+const NOTE: &str = "00112233-4455-4677-8899-aabbccddeeff";
+
+struct Team {
+    dir: TempDir,
+    repo: PathBuf,
+    vault: VaultId,
+    fake: FakeTeam,
+    client: Arc<TeamClient>,
+    notes: SharedNotes,
+}
+
+fn hangar_dir(dir: &TempDir) -> PathBuf {
+    let hangar = dir.path().join("hangar");
+    fs::create_dir_all(&hangar).unwrap();
+    hangar
+}
+
+/// A committed repository with a team vault, and a fake Hangar that knows its folder.
+fn team(name: &str) -> Option<Team> {
+    system_git()?;
+    let dir = TempDir::new(name);
+    let repo = committed_repo(dir.path());
+    let vault = VaultId::generate(&mut OsEntropy).unwrap();
+    let folder = repo.join(NOTES_PATH);
+    fs::create_dir_all(&folder).unwrap();
+    let file = Vault {
+        vault,
+        mode: VaultMode::Team {
+            team: "0011223344556677".to_owned(),
+        },
+    };
+    fs::write(folder.join(VAULT_FILE), vault_json(&file)).unwrap();
+    // As Hangar turns a vault on: Git never merges or diffs the sealed files as text.
+    fs::write(folder.join(ATTRIBUTES_FILE), ATTRIBUTES).unwrap();
+    let fake = FakeTeam::start(
+        &hangar_dir(&dir),
+        Proving::Honest,
+        Side::new(vault, vec![repo.clone()]),
+    );
+    let client = Arc::new(TeamClient::new(Some(hangar_dir(&dir))));
+    let notes = SharedNotes::new(&dir.path().join("app"), Arc::new(MemoryKeyStore::default()))
+        .with_team(client.clone());
+    Some(Team {
+        dir,
+        repo,
+        vault,
+        fake,
+        client,
+        notes,
+    })
+}
+
+fn plain(title: &str, updated: u64, by: &str, body: &str) -> Vec<u8> {
+    encode_plain(&Plain {
+        meta: NoteMeta {
+            v: 1,
+            title: title.to_owned(),
+            created: 1_700_000_000_000,
+            updated,
+            by: by.to_owned(),
+        },
+        body: Zeroizing::new(body.to_owned()),
+    })
+    .unwrap()
+    .to_vec()
+}
+
+impl Team {
+    /// A note another member wrote, sealed with the team's newest key.
+    fn put(&self, id: &str, title: &str, body: &str) -> Vec<u8> {
+        let file = self
+            .fake
+            .side()
+            .seal_file(id, &plain(title, 1_700_000_000_000, "Bob", body));
+        fs::write(note_path(&self.repo, id), &file).unwrap();
+        file
+    }
+
+    fn file(&self, id: &str) -> Vec<u8> {
+        fs::read(note_path(&self.repo, id)).unwrap()
+    }
+
+    fn status(&self) -> SharedStatus {
+        self.notes.status(&self.repo, LABEL, UNTITLED).unwrap()
+    }
+
+    fn version(&self, id: &str) -> String {
+        self.notes.read(&self.repo, id).unwrap().version
+    }
+}
+
+fn unlocked(save: SaveRule) -> impl Fn(&SharedStatus) -> bool {
+    move |status| matches!(status, SharedStatus::TeamUnlocked { save: got, .. } if *got == save)
+}
+
+#[test]
+fn team_notes_open_and_save_through_hangar() {
+    let Some(t) = team("team-open-save") else {
+        return;
+    };
+    t.put(NOTE, "Plan", "first");
+    let status = t.status();
+    assert!(unlocked(SaveRule::Ok)(&status), "{status:?}");
+    assert_eq!(
+        serde_json::to_value(&status).unwrap()["state"],
+        "teamUnlocked"
+    );
+    let rows = t.notes.list(&t.repo).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!((rows[0].title.as_str(), rows[0].old_key), ("Plan", false));
+    let note = t.notes.read(&t.repo, NOTE).unwrap();
+    assert_eq!(note.text, "first");
+
+    // A save is the person's own write: sealed by Hangar under the newest key, `by` set by it.
+    let saved = t
+        .notes
+        .save(&t.repo, NOTE, "second", &note.version, LABEL)
+        .unwrap();
+    assert!(matches!(saved, Saved::Saved { .. }));
+    let (meta, body, old) = t.fake.plain_of(NOTE, &t.file(NOTE)).unwrap();
+    assert_eq!(
+        (meta["by"].as_str(), body.as_str(), old),
+        (Some("Ada"), "second", false)
+    );
+    assert!(t.fake.knows(&t.file(NOTE)));
+
+    // Create, rename, delete into the trash and restore under the same id.
+    let created = t.notes.create(&t.repo, "Ideas").unwrap();
+    assert!(t.fake.plain_of(&created.id, &t.file(&created.id)).is_some());
+    let version = t
+        .notes
+        .rename(&t.repo, &created.id, "Ideas, renamed", &created.version)
+        .unwrap();
+    assert_eq!(
+        t.notes.read(&t.repo, &created.id).unwrap().title,
+        "Ideas, renamed"
+    );
+    t.notes.delete(&t.repo, &created.id, &version).unwrap();
+    assert!(!note_path(&t.repo, &created.id).exists());
+    let trash = t.notes.list_trash(&t.repo).unwrap();
+    assert_eq!(trash.len(), 1);
+    assert_eq!(trash[0].title, "Ideas, renamed");
+    assert_eq!(t.notes.restore(&t.repo, &created.id).unwrap(), created.id);
+    assert_eq!(t.notes.list(&t.repo).unwrap().len(), 2);
+    // Nothing of a note went through the team routes as text.
+    assert!(t
+        .fake
+        .seen()
+        .iter()
+        .all(|seen| !seen.body.contains("second") && !seen.body.contains("Ideas")));
+}
+
+#[test]
+fn a_restore_whose_id_is_taken_again_is_sealed_under_a_new_id() {
+    let Some(t) = team("team-restore") else {
+        return;
+    };
+    t.put(NOTE, "Plan", "kept in the trash");
+    t.notes.delete(&t.repo, NOTE, &t.version(NOTE)).unwrap();
+    t.put(NOTE, "Plan", "made again elsewhere");
+    let back = t.notes.restore(&t.repo, NOTE).unwrap();
+    assert_ne!(back, NOTE);
+    assert_eq!(
+        t.notes.read(&t.repo, &back).unwrap().text,
+        "kept in the trash"
+    );
+    assert_eq!(
+        t.notes.read(&t.repo, NOTE).unwrap().text,
+        "made again elsewhere"
+    );
+
+    // A trashed note under an old key that was never known is refused, as in Hangar.
+    let other = "10112233-4455-4677-8899-aabbccddeeff";
+    // Hangar does not count scans as known now (no verified log in this run), so reading the note
+    // does not put it into the ledger.
+    t.fake.side().scans_known = false;
+    t.put(other, "Old", "old text");
+    t.notes.delete(&t.repo, other, &t.version(other)).unwrap();
+    t.fake.rotate();
+    t.client.changed();
+    t.put(other, "Old", "back again");
+    let error = t.notes.restore(&t.repo, other).unwrap_err();
+    assert_eq!(error.code(), OLD_KEY_CODE);
+}
+
+#[test]
+fn old_keys_stay_marked_until_the_person_edits_or_hangar_knows_them() {
+    let Some(t) = team("team-old-keys") else {
+        return;
+    };
+    let known = "10112233-4455-4677-8899-aabbccddeeff";
+    let unknown = "20112233-4455-4677-8899-aabbccddeeff";
+    let known_file = t.put(known, "Known", "known text");
+    t.fake.learn(&known_file);
+    t.put(unknown, "Unknown", "unknown text");
+    // A key rotation: Hangar says `team-changed`, the link counts it.
+    t.fake.rotate();
+    t.client.changed();
+    t.fake.side().save = SaveRule::Renewing;
+    assert!(unlocked(SaveRule::Renewing)(&t.status()));
+    let marked = |t: &Team| {
+        let mut rows: Vec<(String, bool)> = t
+            .notes
+            .list(&t.repo)
+            .unwrap()
+            .into_iter()
+            .map(|row| (row.title, row.old_key))
+            .collect();
+        rows.sort();
+        rows
+    };
+    assert_eq!(
+        marked(&t),
+        [("Known".to_owned(), true), ("Unknown".to_owned(), true)]
+    );
+    // Nothing is re-encrypted while saving is refused.
+    assert_eq!(t.file(known), known_file);
+    assert!(t.notes.read(&t.repo, unknown).unwrap().old_key);
+
+    // Saving allowed again: the known note moves to the newest key with its text and `by`
+    // unchanged; the unknown one keeps its mark.
+    t.fake.side().save = SaveRule::Ok;
+    assert!(unlocked(SaveRule::Ok)(&t.status()));
+    assert_ne!(t.file(known), known_file);
+    let (meta, body, old) = t.fake.plain_of(known, &t.file(known)).unwrap();
+    assert_eq!(
+        (meta["by"].as_str(), body.as_str(), old),
+        (Some("Bob"), "known text", false)
+    );
+    assert_eq!(
+        marked(&t),
+        [("Known".to_owned(), false), ("Unknown".to_owned(), true)]
+    );
+    // Opening and listing never sealed it; an edit by the person does.
+    let note = t.notes.read(&t.repo, unknown).unwrap();
+    t.notes
+        .save(&t.repo, unknown, "edited", &note.version, LABEL)
+        .unwrap();
+    assert!(!t.notes.read(&t.repo, unknown).unwrap().old_key);
+}
+
+#[test]
+fn refusals_keep_the_file_and_name_the_reason() {
+    let Some(t) = team("team-refusals") else {
+        return;
+    };
+    t.put(NOTE, "Plan", "first");
+    let version = t.version(NOTE);
+    let before = t.file(NOTE);
+    for (rule, code) in [
+        (SaveRule::Renewing, RENEWING_CODE),
+        (SaveRule::Stale, STALE_CODE),
+    ] {
+        t.fake.side().save = rule;
+        let error = t
+            .notes
+            .save(&t.repo, NOTE, "not saved", &version, LABEL)
+            .unwrap_err();
+        assert_eq!(error.code(), code);
+        assert_eq!(t.file(NOTE), before);
+        assert!(unlocked(rule)(&t.status()));
+    }
+    t.fake.side().save = SaveRule::Ok;
+    t.fake.side().limits[2] = 0;
+    let error = t
+        .notes
+        .save(&t.repo, NOTE, "not saved", &version, LABEL)
+        .unwrap_err();
+    assert_eq!(error.code(), HANGAR_BUSY_CODE);
+    assert_eq!(t.file(NOTE), before);
+    t.fake.side().limits[2] = 120;
+    t.client.changed();
+
+    for (reason, line) in [
+        (LockedReason::Team, TeamReason::NotMember),
+        (LockedReason::Link, TeamReason::NotLinked),
+        (LockedReason::Waiting, TeamReason::Waiting),
+        (LockedReason::OldServer, TeamReason::OldServer),
+    ] {
+        t.fake.side().locked = Some(reason);
+        assert_eq!(t.status(), SharedStatus::Team { reason: line });
+        let error = t
+            .notes
+            .save(&t.repo, NOTE, "not saved", &version, LABEL)
+            .unwrap_err();
+        assert_eq!(error.code(), TEAM_LOCKED_CODE);
+    }
+    t.fake.side().locked = None;
+    t.fake.side().known.clear();
+    assert_eq!(
+        t.status(),
+        SharedStatus::Team {
+            reason: TeamReason::UnknownFolder
+        }
+    );
+    t.fake.side().known.push(t.repo.clone());
+    t.fake.side().vault = VaultId::generate(&mut OsEntropy).unwrap();
+    assert_eq!(
+        t.status(),
+        SharedStatus::Team {
+            reason: TeamReason::Changed
+        }
+    );
+    t.fake.side().outdated = true;
+    assert_eq!(
+        t.status(),
+        SharedStatus::Team {
+            reason: TeamReason::HangarOutdated
+        }
+    );
+    assert_eq!(t.file(NOTE), before);
+    assert_eq!(
+        serde_json::to_value(t.status()).unwrap(),
+        serde_json::json!({ "state": "team", "reason": "hangarOutdated" })
+    );
+}
+
+#[test]
+fn a_file_changed_meanwhile_becomes_a_copy_named_after_the_person() {
+    let Some(t) = team("team-changed-file") else {
+        return;
+    };
+    t.put(NOTE, "Plan", "first");
+    let version = t.version(NOTE);
+    // Another member saves the note while the editor holds it.
+    let theirs = t.put(NOTE, "Plan", "theirs");
+    let saved = t
+        .notes
+        .save(&t.repo, NOTE, "mine", &version, LABEL)
+        .unwrap();
+    let Saved::SavedAsCopy { id, title, .. } = saved else {
+        panic!("{saved:?}");
+    };
+    assert_eq!(title, "Plan (other version, Ada)");
+    assert_eq!(t.file(NOTE), theirs);
+    let copy = t.notes.read(&t.repo, &id).unwrap();
+    assert_eq!(
+        (copy.title.as_str(), copy.text.as_str()),
+        (title.as_str(), "mine")
+    );
+}
+
+#[test]
+fn without_hangar_the_team_area_says_so_and_writes_nothing() {
+    let Some(t) = team("team-no-hangar") else {
+        return;
+    };
+    t.put(NOTE, "Plan", "first");
+    let version = t.version(NOTE);
+    let before = t.file(NOTE);
+    // Hangar quits: its endpoint.json goes with it.
+    fs::remove_file(hangar_dir(&t.dir).join(crate::channel::ENDPOINT_FILE)).unwrap();
+    assert_eq!(
+        t.status(),
+        SharedStatus::Team {
+            reason: TeamReason::HangarNotRunning
+        }
+    );
+    let error = t
+        .notes
+        .save(&t.repo, NOTE, "not saved", &version, LABEL)
+        .unwrap_err();
+    assert_eq!(error.code(), HANGAR_NOT_RUNNING_CODE);
+    assert_eq!(t.file(NOTE), before);
+
+    // Hangar starts again with new tokens and the same team: the notes open again.
+    let ring: KeyRing = t.fake.side().ring.clone();
+    let mut side = Side::new(t.vault, vec![t.repo.clone()]);
+    side.ring = ring;
+    let _again = FakeTeam::start(&hangar_dir(&t.dir), Proving::Honest, side);
+    t.client.changed();
+    assert!(unlocked(SaveRule::Ok)(&t.status()));
+    t.notes
+        .save(&t.repo, NOTE, "saved after the restart", &version, LABEL)
+        .unwrap();
+    assert_eq!(
+        t.notes.read(&t.repo, NOTE).unwrap().text,
+        "saved after the restart"
+    );
+}
+
+#[test]
+fn a_merge_conflict_of_team_notes_keeps_both_through_hangar() {
+    let Some(t) = team("team-merge") else {
+        return;
+    };
+    t.put(NOTE, "Plan", "base");
+    commit_notes(&t.repo, "notes");
+    git_ok(&t.repo, &["checkout", "-qb", "other"]);
+    let v = t.version(NOTE);
+    t.notes
+        .save(&t.repo, NOTE, "theirs, older", &v, LABEL)
+        .unwrap();
+    git_ok(&t.repo, &["commit", "-qam", "theirs"]);
+    git_ok(&t.repo, &["checkout", "-q", "main"]);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let v = t.version(NOTE);
+    t.notes
+        .save(&t.repo, NOTE, "ours, newer", &v, LABEL)
+        .unwrap();
+    git_ok(&t.repo, &["commit", "-qam", "ours"]);
+    git_fails(&t.repo, &["merge", "other"]);
+    assert_eq!(unmerged(&t.repo).len(), 1);
+
+    let SharedStatus::TeamUnlocked { resolved, .. } = t.status() else {
+        panic!("unlocked");
+    };
+    assert_eq!(
+        resolved,
+        [ResolvedConflict {
+            title: "Plan".to_owned(),
+            copy: Some("Plan (other version, Ada)".to_owned()),
+        }]
+    );
+    assert!(unmerged(&t.repo).is_empty());
+    assert_eq!(t.notes.read(&t.repo, NOTE).unwrap().text, "ours, newer");
+    let copy = t
+        .notes
+        .list(&t.repo)
+        .unwrap()
+        .into_iter()
+        .find(|row| row.id != NOTE)
+        .unwrap();
+    assert_eq!(
+        t.notes.read(&t.repo, &copy.id).unwrap().text,
+        "theirs, older"
+    );
+    // The copy came from Hangar's `copy` seal, never from a ring of this process.
+    assert!(t
+        .fake
+        .seen()
+        .iter()
+        .any(|seen| seen.body.contains("\"kind\":\"copy\"")));
+}
+
+/// A scan opens a team vault one `team/open` batch at a time (64 files): 130 notes are exactly 3
+/// calls, and a scan of unchanged files asks Hangar nothing.
+#[test]
+fn a_scan_opens_in_batches_of_one_call() {
+    let Some(t) = team("team-batches") else {
+        return;
+    };
+    for n in 0..130u32 {
+        t.put(
+            &format!("00112233-4455-4677-8899-{n:012x}"),
+            &format!("Note {n}"),
+            "x",
+        );
+    }
+    let before = t.fake.count(crate::to_hangar::team::OPEN_PATH);
+    assert_eq!(t.notes.list(&t.repo).unwrap().len(), 130);
+    assert_eq!(t.fake.count(crate::to_hangar::team::OPEN_PATH) - before, 3);
+    assert_eq!(t.notes.list(&t.repo).unwrap().len(), 130);
+    assert_eq!(t.fake.count(crate::to_hangar::team::OPEN_PATH) - before, 3);
+}
+
+/// A note whose `updated` lies in the future (another computer's clock) still saves: Hangar takes
+/// only `created <= updated <= now + 24 h`, so the times are brought back to now.
+#[test]
+fn a_note_from_the_future_still_saves() {
+    let Some(t) = team("team-future") else {
+        return;
+    };
+    let later = crate::fsio::now_ms() + 48 * 3600 * 1000;
+    let file = t.fake.side().seal_file(NOTE, &{
+        let mut plain = plain("Plan", later, "Bob", "first");
+        // `created` in the future too.
+        let text = String::from_utf8(plain.clone()).unwrap();
+        plain = text
+            .replacen(
+                "\"created\":1700000000000",
+                &format!("\"created\":{later}"),
+                1,
+            )
+            .into_bytes();
+        plain
+    });
+    fs::write(note_path(&t.repo, NOTE), &file).unwrap();
+    let version = t.version(NOTE);
+    t.notes
+        .save(&t.repo, NOTE, "second", &version, LABEL)
+        .unwrap();
+    let (meta, body, _) = t.fake.plain_of(NOTE, &t.file(NOTE)).unwrap();
+    assert_eq!(body, "second");
+    let now = crate::fsio::now_ms();
+    assert!(meta["updated"].as_u64().unwrap() <= now);
+    assert!(meta["created"].as_u64().unwrap() <= meta["updated"].as_u64().unwrap());
+    let version = t.version(NOTE);
+    t.notes
+        .rename(&t.repo, NOTE, "Plan, renamed", &version)
+        .unwrap();
+}
+
+/// A member who knows the conflict copy's id ahead (it is derived from the conflict) and puts a
+/// file of their own there never makes the other side's text vanish: a copy that is not the
+/// intended one leaves the conflict to Git.
+#[test]
+fn a_planted_conflict_copy_never_replaces_the_other_side() {
+    let Some(t) = team("team-planted-copy") else {
+        return;
+    };
+    t.put(NOTE, "Plan", "base");
+    commit_notes(&t.repo, "notes");
+    git_ok(&t.repo, &["checkout", "-qb", "other"]);
+    let v = t.version(NOTE);
+    t.notes
+        .save(&t.repo, NOTE, "theirs, older", &v, LABEL)
+        .unwrap();
+    git_ok(&t.repo, &["commit", "-qam", "theirs"]);
+    git_ok(&t.repo, &["checkout", "-q", "main"]);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let v = t.version(NOTE);
+    t.notes
+        .save(&t.repo, NOTE, "ours, newer", &v, LABEL)
+        .unwrap();
+    git_ok(&t.repo, &["commit", "-qam", "ours"]);
+    git_fails(&t.repo, &["merge", "other"]);
+    let path = format!("{NOTES_PATH}/{NOTE}{NOTE_EXTENSION}");
+    let stage = |n: u8| git_out(&t.repo, &["cat-file", "blob", &format!(":{n}:{path}")]);
+    let sides = (Some(stage(2)), Some(stage(3)));
+    let copy = super::conflict::copy_id(&t.vault, NOTE, &sides);
+    t.put(&copy, "Plan (other version, Ada)", "planted text");
+
+    let SharedStatus::TeamUnlocked { resolved, .. } = t.status() else {
+        panic!("unlocked");
+    };
+    assert!(resolved.is_empty());
+    // The conflict stays for Git, with the other side's text in its stage.
+    assert_eq!(unmerged(&t.repo).len(), 1);
+    let (_, body, _) = t.fake.plain_of(NOTE, &stage(3)).unwrap();
+    assert_eq!(body, "theirs, older");
+}

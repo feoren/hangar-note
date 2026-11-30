@@ -18,8 +18,8 @@ use super::keychain::{KeyStore, KeychainError, MemoryKeyStore};
 use super::*;
 use crate::test_support::TempDir;
 
-const LABEL: &str = "other version";
-const UNTITLED: &str = "Untitled";
+pub(super) const LABEL: &str = "other version";
+pub(super) const UNTITLED: &str = "Untitled";
 
 // Hangar's known answers (`crates/hangar-team-crypto/src/notes.rs` at eedbfa40, recomputed by its
 // `test_vectors.py`).
@@ -389,7 +389,7 @@ fn git_runs_hardened() {
 // ----- Fixtures ------------------------------------------------------------------------------
 
 /// git on PATH, or `None` (the integration tests then skip).
-fn system_git() -> Option<Git> {
+pub(super) fn system_git() -> Option<Git> {
     let git = Git::locate().ok();
     if git.is_none() {
         eprintln!("git not on PATH, skipping");
@@ -427,15 +427,15 @@ fn fixture(repo: &Path, args: &[&str], hooks: Option<&Path>) -> bool {
     command.output().unwrap().status.success()
 }
 
-fn git_ok(repo: &Path, args: &[&str]) {
+pub(super) fn git_ok(repo: &Path, args: &[&str]) {
     assert!(fixture(repo, args, None), "git {args:?}");
 }
 
-fn git_fails(repo: &Path, args: &[&str]) {
+pub(super) fn git_fails(repo: &Path, args: &[&str]) {
     assert!(!fixture(repo, args, None), "git {args:?} should fail");
 }
 
-fn git_out(repo: &Path, args: &[&str]) -> Vec<u8> {
+pub(super) fn git_out(repo: &Path, args: &[&str]) -> Vec<u8> {
     let mut command = Command::new("git");
     command.args(args).current_dir(repo);
     for (key, _) in std::env::vars_os() {
@@ -446,7 +446,7 @@ fn git_out(repo: &Path, args: &[&str]) -> Vec<u8> {
     command.output().unwrap().stdout
 }
 
-fn unmerged(repo: &Path) -> Vec<git::StatusEntry> {
+pub(super) fn unmerged(repo: &Path) -> Vec<git::StatusEntry> {
     git::parse_status(&git_out(
         repo,
         &["status", "--porcelain=v1", "-z", "--", NOTES_PATH],
@@ -457,7 +457,7 @@ fn unmerged(repo: &Path) -> Vec<git::StatusEntry> {
 }
 
 /// A repository with one commit.
-fn committed_repo(dir: &Path) -> PathBuf {
+pub(super) fn committed_repo(dir: &Path) -> PathBuf {
     let repo = dir.join("repo");
     fs::create_dir_all(&repo).unwrap();
     git_ok(&repo, &["init", "--quiet", "--initial-branch=main"]);
@@ -495,7 +495,7 @@ fn vault_of(repo: &Path) -> Vault {
     }
 }
 
-fn note_path(repo: &Path, id: &str) -> PathBuf {
+pub(super) fn note_path(repo: &Path, id: &str) -> PathBuf {
     repo.join(NOTES_PATH).join(format!("{id}{NOTE_EXTENSION}"))
 }
 
@@ -1033,7 +1033,7 @@ fn trash_restore_and_files_that_do_not_open() {
 }
 
 #[test]
-fn a_team_vault_is_recognized_and_never_written() {
+fn a_team_vault_without_hangar_is_never_written() {
     if system_git().is_none() {
         return;
     }
@@ -1055,15 +1055,20 @@ fn a_team_vault_is_recognized_and_never_written() {
         VECTOR_NOTES_KEYCHAIN,
     )
     .unwrap();
+    // Without Hangar's team routes it opens nothing and writes nothing, whatever the keychain
+    // holds (ADR 0022).
     assert_eq!(
         notes.status(&repo, LABEL, UNTITLED).unwrap(),
-        SharedStatus::Team
+        SharedStatus::Team {
+            reason: TeamReason::HangarNotRunning
+        }
     );
-    assert!(matches!(
-        notes.create(&repo, "Plan"),
-        Err(VaultError::TeamVault)
-    ));
-    assert!(matches!(notes.list(&repo), Err(VaultError::TeamVault)));
+    let error = notes.create(&repo, "Plan").unwrap_err();
+    assert_eq!(error.code(), HANGAR_NOT_RUNNING_CODE);
+    assert_eq!(
+        notes.list(&repo).unwrap_err().code(),
+        HANGAR_NOT_RUNNING_CODE
+    );
     assert!(matches!(
         notes.unlock(&repo, VECTOR_NOTES_CODE, LABEL, UNTITLED),
         Err(VaultError::TeamVault)
@@ -1164,7 +1169,7 @@ fn the_recovery_code_is_never_saved_inside_a_repository() {
 // ----- Conflicts with real Git ---------------------------------------------------------------
 
 /// Commits everything below the notes folder.
-fn commit_notes(repo: &Path, message: &str) {
+pub(super) fn commit_notes(repo: &Path, message: &str) {
     git_ok(repo, &["add", "-A"]);
     git_ok(repo, &["commit", "-qm", message]);
 }

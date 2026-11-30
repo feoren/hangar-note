@@ -1,8 +1,9 @@
 //! The status of a project's shared group and the resolution of Git conflicts in it, as Hangar's
-//! `ProjectNotes::status` does for solo vaults: conflicted note files are decided without loss
-//! and staged, `vault.json` first; nothing else is staged and nothing is committed. A team vault,
-//! or a conflict with a team side, is left to Hangar. Each resolution holds the OS lock for one
-//! path only.
+//! `ProjectNotes::status` does: conflicted note files are decided without loss and staged,
+//! `vault.json` first; nothing else is staged and nothing is committed. A `vault.json` conflict
+//! with a team side is left to Hangar. A team vault's notes are opened and its copies sealed
+//! through Hangar (ADR 0022), by the rule of Hangar's `resolve_marked`: a side under an old key is
+//! never the copy. Each resolution holds the OS lock for one path only.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -13,17 +14,20 @@ use hangar_team_crypto::OsEntropy;
 use sha2::{Digest as _, Sha256};
 
 use super::format::{
-    check_label, note_path_id, parse_vault, resolve, NoteMeta, Plain, Resolution, Vault, VaultFile,
-    NOTES_PATH, NOTE_EXTENSION, VAULT_FILE,
+    check_label, note_path_id, parse_vault, resolve_marked, NoteMeta, Plain, Resolution, Vault,
+    VaultFile, NOTES_PATH, NOTE_EXTENSION, VAULT_FILE,
 };
 use super::git::{self, expected_stages, parse_status, Git, StatusEntry};
-use super::store::{check_notes_dir, note_file, read_file, write_file, Open, Project};
-use super::{LockReason, ResolvedConflict, SharedNotes, SharedStatus, VaultError};
+use super::store::{
+    check_notes_dir, note_file, read_file, write_file, Keys, Open, Project, TeamKeys,
+};
+use super::{LockReason, ResolvedConflict, SharedNotes, SharedStatus, TeamReason, VaultError};
 use crate::fsio::{self, lock};
 use crate::notes;
+use crate::to_hangar::team::{SaveRule, TeamState};
 
 /// The two sides of a conflict: ours (stage 2) and theirs (stage 3), `None` for a deleted side.
-type Sides = (Option<Vec<u8>>, Option<Vec<u8>>);
+pub(super) type Sides = (Option<Vec<u8>>, Option<Vec<u8>>);
 
 /// One git context for a status: the program, the filter overrides (for `git status`, the one
 /// call that may run a filter). Every call gets [`git::TIMEOUT`] of its own: a status makes many
@@ -226,7 +230,7 @@ impl SharedNotes {
             Some(VaultFile::Known(vault)) => vault,
         };
         if vault.is_team() {
-            return Ok(SharedStatus::Team);
+            return self.team_status(folder, &run, &project, vault, entries, label);
         }
         let Some(ring) = self.ring(&vault.vault) else {
             return Ok(SharedStatus::Locked {
@@ -235,40 +239,15 @@ impl SharedNotes {
         };
         let open = Open {
             vault,
-            ring,
+            keys: Keys::Solo(ring),
             project: project.clone(),
             untitled: self.untitled(),
         };
-        let conflicted: Vec<StatusEntry> = entries
-            .iter()
-            .filter(|e| e.unmerged() && note_path_id(&e.path).is_some())
-            .cloned()
-            .collect();
-        let mut resolved = Vec::new();
-        for entry in &conflicted {
-            if entry.code == "DD" {
-                // Both sides deleted the note (or renamed it away): nothing to keep.
-                self.locked(&project, || {
-                    if run.unmerged(&entry.path)? {
-                        run.forget(&entry.path)?;
-                    }
-                    Ok(())
-                })?;
-                continue;
-            }
-            if let Some(done) = self.resolve_note(&run, &open, entry, label)? {
-                resolved.push(done);
-            }
-        }
+        let resolved = self.resolve_conflicts(&run, &open, &entries, label)?;
         // Conflicts left to Git keep their files as they are.
-        let left: HashSet<String> = run
-            .status()?
-            .iter()
-            .filter(|e| e.unmerged())
-            .filter_map(|e| note_path_id(&e.path).map(str::to_owned))
-            .collect();
+        let left = Self::left_conflicts(&run)?;
         self.reseal_foreign(&open, &left)?;
-        if !conflicted.is_empty() {
+        if resolved.attempted {
             entries = run.status()?;
         }
         let ignored = run.ignored()?;
@@ -277,7 +256,119 @@ impl SharedNotes {
             uncommitted: entries.len(),
             ignored,
             unreadable,
-            resolved,
+            resolved: resolved.done,
+        })
+    }
+
+    /// The status of a team vault (ADR 0022): Hangar's `team/status` first, for this folder as
+    /// the window named it. A state Hangar does not open here, a vault id other than the one this
+    /// app read, or no usable answer is one line ([`SharedStatus::Team`]). Unlocked: conflicts are
+    /// resolved through Hangar, known notes under an old key are moved to the newest key while
+    /// saving is allowed, and the notes are counted.
+    fn team_status(
+        &self,
+        folder: &Path,
+        run: &Run<'_>,
+        project: &Project,
+        vault: Vault,
+        mut entries: Vec<StatusEntry>,
+        label: &str,
+    ) -> Result<SharedStatus, VaultError> {
+        let line = |reason| Ok(SharedStatus::Team { reason });
+        let Some(client) = self.team.clone() else {
+            return line(TeamReason::HangarNotRunning);
+        };
+        let answer = match client.status(folder) {
+            Ok(answer) => answer,
+            Err(error) => return line(TeamReason::of(&error)),
+        };
+        let save = match answer.state {
+            TeamState::Unlocked {
+                vault: id, save, ..
+            } if id == vault.vault => save,
+            TeamState::Locked { reason, vault: id } if id == vault.vault => {
+                return line(TeamReason::locked(reason))
+            }
+            _ => return line(TeamReason::Changed),
+        };
+        let open = Open {
+            vault,
+            keys: Keys::Team(TeamKeys {
+                client,
+                folder: folder.to_path_buf(),
+            }),
+            project: project.clone(),
+            untitled: self.untitled(),
+        };
+        let resolved = match self.resolve_conflicts(run, &open, &entries, label) {
+            Ok(resolved) => resolved,
+            Err(VaultError::Hangar(error)) => return line(TeamReason::of(&error)),
+            Err(error) => return Err(error),
+        };
+        let left = Self::left_conflicts(run)?;
+        let (scanned, unreadable) = match self.scan(&open) {
+            Ok(scan) => scan,
+            Err(VaultError::Hangar(error)) => return line(TeamReason::of(&error)),
+            Err(error) => return Err(error),
+        };
+        let resealed = if save == SaveRule::Ok {
+            self.reseal_known(&open, &scanned, &left)?
+        } else {
+            0
+        };
+        if resolved.attempted || resealed > 0 {
+            entries = run.status()?;
+        }
+        Ok(SharedStatus::TeamUnlocked {
+            save,
+            uncommitted: entries.len(),
+            ignored: run.ignored()?,
+            unreadable,
+            resolved: resolved.done,
+        })
+    }
+
+    /// The note ids whose conflicts are left to Git.
+    fn left_conflicts(run: &Run<'_>) -> Result<HashSet<String>, VaultError> {
+        Ok(run
+            .status()?
+            .iter()
+            .filter(|e| e.unmerged())
+            .filter_map(|e| note_path_id(&e.path).map(str::to_owned))
+            .collect())
+    }
+
+    /// Every conflicted note file of `entries`, one hold of the lock each.
+    fn resolve_conflicts(
+        &self,
+        run: &Run<'_>,
+        open: &Open,
+        entries: &[StatusEntry],
+        label: &str,
+    ) -> Result<Resolved, VaultError> {
+        let conflicted: Vec<&StatusEntry> = entries
+            .iter()
+            .filter(|e| e.unmerged() && note_path_id(&e.path).is_some())
+            .collect();
+        let mut done = Vec::new();
+        for entry in &conflicted {
+            if entry.code == "DD" {
+                // Both sides deleted the note (or renamed it away): nothing to keep.
+                self.locked(&open.project, || {
+                    if run.unmerged(&entry.path)? {
+                        run.forget(&entry.path)?;
+                    }
+                    Ok(())
+                })?;
+                continue;
+            }
+            if let Some(resolved) = self.resolve_note(run, open, entry, label)? {
+                done.push(resolved);
+            }
+        }
+        Ok(Resolved {
+            attempted: !conflicted.is_empty(),
+            done,
         })
     }
 
@@ -298,16 +389,31 @@ impl SharedNotes {
         let Some(sides) = run.stages(&entry.code, path)? else {
             return Ok(None);
         };
-        let decrypt = |bytes: &Option<Vec<u8>>| -> Result<Option<Plain>, ()> {
-            match bytes {
-                None => Ok(None),
-                Some(bytes) => Self::decrypt(open, id, bytes).map(Some).map_err(drop),
+        // A side that does not open leaves the conflict to Git.
+        let present: Vec<(String, Vec<u8>)> = [&sides.0, &sides.1]
+            .into_iter()
+            .flatten()
+            .map(|bytes| (id.to_owned(), bytes.clone()))
+            .collect();
+        let mut opened = Vec::new();
+        for file in &present {
+            // One call per side: the two sides share the note id, which one call takes once.
+            match super::team::open_many(open, std::slice::from_ref(file))?.pop() {
+                Some(Ok(note)) => opened.push(note),
+                _ => return Ok(None),
             }
-        };
-        let (Ok(ours), Ok(theirs)) = (decrypt(&sides.0), decrypt(&sides.1)) else {
-            return Ok(None);
-        };
-        let Some(resolution) = resolve(ours.as_ref(), theirs.as_ref(), label) else {
+        }
+        let mut opened = opened.into_iter();
+        let mut side = |bytes: &Option<Vec<u8>>| bytes.as_ref().and_then(|_| opened.next());
+        let ours = side(&sides.0);
+        let theirs = side(&sides.1);
+        let old = (
+            ours.as_ref().is_some_and(|note| note.old_key),
+            theirs.as_ref().is_some_and(|note| note.old_key),
+        );
+        let ours = ours.map(|note| note.plain);
+        let theirs = theirs.map(|note| note.plain);
+        let Some(resolution) = resolve_marked(ours.as_ref(), theirs.as_ref(), label, old) else {
             return Ok(None);
         };
         let (kept, kept_bytes, copy) = match &resolution {
@@ -330,18 +436,66 @@ impl SharedNotes {
                 ours.as_ref().map(|other| (other, copy_title.clone())),
             ),
         };
-        let copy = match copy {
-            Some((other, title)) => {
+        // The bytes of the side that becomes the copy, for Hangar's `copy` seal.
+        let copied_bytes = match &resolution {
+            Resolution::KeepBoth { keep_ours, .. } => {
+                if *keep_ours {
+                    sides.1.as_deref()
+                } else {
+                    sides.0.as_deref()
+                }
+            }
+            _ => None,
+        };
+        let copy = match (copy, copied_bytes) {
+            (Some((other, title)), Some(from)) => {
                 let copy_id = copy_id(&open.vault.vault, id, &sides);
-                let plain = Plain {
-                    meta: NoteMeta {
-                        title: title.clone(),
-                        ..other.meta.clone()
+                let sealed = match open.team() {
+                    None => {
+                        let plain = Plain {
+                            meta: NoteMeta {
+                                title: title.clone(),
+                                ..other.meta.clone()
+                            },
+                            body: other.body.clone(),
+                        };
+                        Self::seal(open, &copy_id, &plain)?
+                    }
+                    Some(_) => match super::team::seal_copy(open, &copy_id, (id, from), &title) {
+                        Ok(sealed) => sealed,
+                        Err(error) => {
+                            // Not now (the save rule, no slot, an old side): the conflict stays
+                            // for a later status or for Git.
+                            eprintln!(
+                                "hangar-note: a team note conflict is left for later: {}",
+                                error.code()
+                            );
+                            return Ok(None);
+                        }
                     },
-                    body: other.body.clone(),
                 };
-                let sealed = Self::seal(open, &copy_id, &plain)?;
-                Some((copy_id, title, sealed))
+                Some((copy_id, title, sealed, other.body.clone()))
+            }
+            _ => None,
+        };
+        // A copy an earlier, cut short run wrote is checked outside the lock (a team vault asks
+        // Hangar, which never happens under the lock) and must still hold those bytes inside it.
+        // It counts only when it is the intended copy, title and text (security review S-F3): the
+        // id is derived from the conflict, so a member can put a file of their own there first,
+        // and taking it would drop the other side's text.
+        let existing = match &copy {
+            Some((copy_id, title, _, body)) => {
+                match read_file(&note_file(&open.project.dir, copy_id)) {
+                    Ok(None) => None,
+                    Ok(Some(bytes)) => match Self::decrypt(open, copy_id, &bytes) {
+                        Ok(found) if found.meta.title == *title && *found.body == **body => {
+                            Some(bytes)
+                        }
+                        Ok(_) | Err(_) => return Ok(None),
+                    },
+                    Err(VaultError::Unreadable) => return Ok(None),
+                    Err(error) => return Err(error),
+                }
             }
             None => None,
         };
@@ -368,13 +522,13 @@ impl SharedNotes {
             // The copy is staged before the conflict path: a run cut short in between leaves the
             // conflict open, never a resolved path without its copy (security review F2).
             let mut staged = Vec::new();
-            if let Some((copy_id, _, sealed)) = &copy {
+            if let Some((copy_id, _, sealed, _)) = &copy {
                 // The copy's id comes from the conflict itself: a run that was cut short after
                 // writing it finds it again and only stages it (security review N1).
                 let copy_path = note_file(&open.project.dir, copy_id);
                 match read_file(&copy_path) {
                     Ok(None) => Self::write_new(open, copy_id, sealed)?,
-                    Ok(Some(bytes)) if Self::decrypt(open, copy_id, &bytes).is_ok() => {}
+                    Ok(Some(bytes)) if existing.as_ref() == Some(&bytes) => {}
                     Ok(Some(_)) | Err(VaultError::Unreadable) => return Ok(false),
                     Err(error) => return Err(error),
                 }
@@ -393,7 +547,7 @@ impl SharedNotes {
             .then(|| {
                 kept.map(|kept| ResolvedConflict {
                     title: kept.meta.title.clone(),
-                    copy: copy.map(|(_, title, _)| title),
+                    copy: copy.map(|(_, title, _, _)| title),
                 })
             })
             .flatten())
@@ -510,6 +664,9 @@ impl SharedNotes {
     /// loser may still turn up from another branch. Conflicted paths are left to the resolution.
     /// A note that fails is counted.
     fn reseal_foreign(&self, open: &Open, left: &HashSet<String>) -> Result<(), VaultError> {
+        let Some(own) = open.ring() else {
+            return Ok(());
+        };
         let recorded = self.absorbed(&open.vault.vault);
         if recorded.is_empty() {
             return Ok(());
@@ -524,7 +681,7 @@ impl SharedNotes {
             let Some(key) = header_key(&path) else {
                 continue;
             };
-            if open.ring.get(key).is_some() {
+            if own.get(key).is_some() {
                 continue;
             }
             let Some((vault, ring)) = losers.iter().find(|(_, ring)| ring.get(key).is_some())
@@ -544,7 +701,7 @@ impl SharedNotes {
                 break;
             };
             budget = rest;
-            let to = (&open.vault, &open.ring);
+            let to = (&open.vault, own);
             if let Err(error) = self.reseal_one(None, &open.project, &id, &bytes, (vault, ring), to)
             {
                 eprintln!("hangar-note: a note of an absorbed vault was not sealed anew: {error}");
@@ -590,6 +747,12 @@ impl SharedNotes {
     }
 }
 
+/// The conflicts one status went through: whether there were any, and those it resolved.
+struct Resolved {
+    attempted: bool,
+    done: Vec<ResolvedConflict>,
+}
+
 /// The key a note file's first line names, read from at most 128 bytes.
 fn header_key(path: &Path) -> Option<crypto::KeyId> {
     let mut line = fsio::read_prefix(path, 128).ok()?;
@@ -604,7 +767,7 @@ fn header_key(path: &Path) -> Option<crypto::KeyId> {
 /// N1): the first 16 bytes of SHA-256 over a fixed label, the vault id, the note id and both
 /// stages (each with a presence byte and its length), with the version and variant bits of a
 /// UUID v4.
-fn copy_id(vault: &VaultId, id: &str, sides: &Sides) -> String {
+pub(super) fn copy_id(vault: &VaultId, id: &str, sides: &Sides) -> String {
     let mut hash = Sha256::new();
     hash.update(b"hangar-note/conflict-copy/v1\0");
     hash.update(vault.to_hex().as_bytes());

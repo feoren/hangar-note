@@ -28,6 +28,7 @@ use super::{
 };
 use crate::fsio::{self, lock, now_ms};
 use crate::notes::{self, content_version, MAX_NOTE_BYTES};
+use crate::to_hangar::team::{TeamClient, TeamError};
 
 /// The OS lock of contract "shared-vault 1", in the repository's git common dir: never inside a
 /// worktree, never tracked, one per repository for all its worktrees.
@@ -88,12 +89,54 @@ impl Pending {
     }
 }
 
-/// An unlocked solo vault: its key ring and where its files are.
+/// How the notes of an open vault are opened and sealed.
+pub(super) enum Keys {
+    /// A solo vault: its key ring, from the keychain or the recovery code.
+    Solo(KeyRing),
+    /// A team vault: through Hangar's team routes for this working folder (ADR 0022).
+    Team(TeamKeys),
+}
+
+pub(super) struct TeamKeys {
+    pub client: Arc<TeamClient>,
+    /// The working folder as the window named it: what Hangar knows, not the main worktree.
+    pub folder: PathBuf,
+}
+
+/// An open vault: how its notes open and where its files are.
 pub(super) struct Open {
     pub vault: Vault,
-    pub ring: KeyRing,
+    pub keys: Keys,
     pub project: Project,
     pub untitled: String,
+}
+
+impl Open {
+    /// The key ring of a solo vault; `None` for a team vault, whose ring stays in Hangar.
+    pub fn ring(&self) -> Option<&KeyRing> {
+        match &self.keys {
+            Keys::Solo(ring) => Some(ring),
+            Keys::Team(_) => None,
+        }
+    }
+
+    pub fn team(&self) -> Option<&TeamKeys> {
+        match &self.keys {
+            Keys::Solo(_) => None,
+            Keys::Team(team) => Some(team),
+        }
+    }
+}
+
+/// One readable note of a scan: its metadata and, in a team vault, Hangar's verdict.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Scanned {
+    pub id: String,
+    pub meta: NoteMeta,
+    /// Sealed with an old team key.
+    pub old_key: bool,
+    /// Its bytes are in the team vault's seen ledger.
+    pub seen: bool,
 }
 
 /// A cache entry: file stamp, the vault and key ids it was decrypted with, and its metadata
@@ -104,6 +147,8 @@ pub(super) struct CachedMeta {
     len: u64,
     context: String,
     meta: Option<NoteMeta>,
+    old_key: bool,
+    seen: bool,
 }
 
 #[derive(Default)]
@@ -140,6 +185,8 @@ pub struct SharedNotes {
     pub(super) resolving: Mutex<()>,
     /// The shown projects with a vault, watched for changes from outside.
     pub(super) watches: Mutex<super::watch::Watches>,
+    /// The client of Hangar's team routes; `None` opens no team vault (tests, no Hangar).
+    pub(super) team: Option<Arc<TeamClient>>,
 }
 
 impl std::fmt::Debug for SharedNotes {
@@ -240,12 +287,22 @@ fn stamp(path: &Path) -> Option<Stamp> {
     (meta.is_file() && !fsio::is_link_meta(&meta)).then(|| (meta.modified().ok(), meta.len()))
 }
 
-/// The vault id and the ring's key ids, as one comparable text.
-fn cache_context(vault: &VaultId, ring: &KeyRing) -> String {
-    let mut text = vault.to_hex();
-    for id in ring.ids() {
-        text.push(':');
-        text.push_str(&id.to_hex());
+/// What a cached verdict depends on, as one comparable text: the vault id and the ring's key
+/// ids; for a team vault the count of Hangar's team changes, so a new key or a new run of Hangar
+/// reads every file again.
+fn cache_context(open: &Open) -> String {
+    let mut text = open.vault.vault.to_hex();
+    match &open.keys {
+        Keys::Solo(ring) => {
+            for id in ring.ids() {
+                text.push(':');
+                text.push_str(&id.to_hex());
+            }
+        }
+        Keys::Team(team) => {
+            text.push_str(":team:");
+            text.push_str(&team.client.generation().to_string());
+        }
     }
     text
 }
@@ -302,7 +359,14 @@ impl SharedNotes {
             io: Mutex::default(),
             resolving: Mutex::default(),
             watches: Mutex::default(),
+            team: None,
         }
+    }
+
+    /// Opens team vaults through `client` (Hangar's team routes).
+    pub fn with_team(mut self, client: Arc<TeamClient>) -> Self {
+        self.team = Some(client);
+        self
     }
 
     // ----- Locating the project ----------------------------------------------------------------
@@ -505,7 +569,8 @@ impl SharedNotes {
             .unwrap_or_else(|| FALLBACK_TITLE.to_owned())
     }
 
-    /// An unlocked solo vault; a team vault is refused before anything is read with a key.
+    /// An open vault: a solo vault with its ring, or a team vault through Hangar's team routes
+    /// (without a client every call answers [`TeamError::NotRunning`]).
     pub(super) fn open(&self, folder: &Path) -> Result<Open, VaultError> {
         let project = self.project(folder)?;
         let vault = match Self::read_vault(&project)? {
@@ -514,13 +579,18 @@ impl SharedNotes {
             Some(VaultFile::Damaged) => return Err(VaultError::Damaged),
             Some(VaultFile::Known(vault)) => vault,
         };
-        if vault.is_team() {
-            return Err(VaultError::TeamVault);
-        }
-        let ring = self.ring(&vault.vault).ok_or(VaultError::Locked)?;
+        let keys = if vault.is_team() {
+            let client = self.team.clone().ok_or(TeamError::NotRunning)?;
+            Keys::Team(TeamKeys {
+                client,
+                folder: folder.to_path_buf(),
+            })
+        } else {
+            Keys::Solo(self.ring(&vault.vault).ok_or(VaultError::Locked)?)
+        };
         Ok(Open {
             vault,
-            ring,
+            keys,
             project,
             untitled: self.untitled(),
         })
@@ -825,16 +895,36 @@ impl SharedNotes {
     }
 
     pub(super) fn decrypt(open: &Open, id: &str, bytes: &[u8]) -> Result<Plain, VaultError> {
-        let plain = crypto::open_note(&open.ring, &open.vault.vault, id, bytes).map_err(
-            |error| match error {
-                NotesCryptoError::NewerFormat(_) => VaultError::NewerFormat,
-                _ => VaultError::Unreadable,
-            },
-        )?;
-        decode_plain(&plain, &open.untitled)
+        Self::decrypt_marked(open, id, bytes).map(|(plain, _)| plain)
     }
 
-    /// The first line of a note file names format 1 and a key of the ring.
+    /// A note with its old-key mark: with the solo ring here, or one `team/open` through Hangar.
+    pub(super) fn decrypt_marked(
+        open: &Open,
+        id: &str,
+        bytes: &[u8],
+    ) -> Result<(Plain, bool), VaultError> {
+        match &open.keys {
+            Keys::Solo(ring) => {
+                let plain =
+                    crypto::open_note(ring, &open.vault.vault, id, bytes).map_err(|error| {
+                        match error {
+                            NotesCryptoError::NewerFormat(_) => VaultError::NewerFormat,
+                            _ => VaultError::Unreadable,
+                        }
+                    })?;
+                Ok((decode_plain(&plain, &open.untitled)?, false))
+            }
+            Keys::Team(_) => match super::team::open_batch(open, &[(id, bytes)])?.pop() {
+                Some(Ok(note)) => Ok((note.plain, note.old_key)),
+                Some(Err(error)) => Err(error),
+                None => Err(VaultError::Unreadable),
+            },
+        }
+    }
+
+    /// The first line of a note file names format 1 and a key of the ring (a team vault: format
+    /// 1; whether Hangar holds the key only Hangar can say).
     fn header_usable(open: &Open, path: &Path) -> bool {
         let Ok(mut line) = fsio::read_prefix(path, HEADER_BYTES) else {
             return false;
@@ -845,14 +935,18 @@ impl SharedNotes {
         line.truncate(end + 1);
         // `note_header` wants two lines; the second is checked when the whole file is read.
         line.extend_from_slice(b"A\n");
-        crypto::note_header(&line).is_ok_and(|header| open.ring.get(header.key).is_some())
+        crypto::note_header(&line).is_ok_and(|header| match &open.keys {
+            Keys::Solo(ring) => ring.get(header.key).is_some(),
+            Keys::Team(_) => true,
+        })
     }
 
     /// Readable notes with their metadata, and the number of files that do not open. One scan
     /// reads at most [`MAX_SCAN_BYTES`]; a file whose header names a format or key this computer
-    /// cannot use is not read further.
-    pub(super) fn scan(&self, open: &Open) -> Result<(Vec<(String, NoteMeta)>, usize), VaultError> {
-        let context = cache_context(&open.vault.vault, &open.ring);
+    /// cannot use is not read further. A team vault's files go to Hangar in batches
+    /// (`team/open`); a batch Hangar does not answer fails the whole scan.
+    pub(super) fn scan(&self, open: &Open) -> Result<(Vec<Scanned>, usize), VaultError> {
+        let context = cache_context(open);
         let files: Vec<(String, PathBuf, Option<Stamp>)> = Self::note_files(&open.project.dir)?
             .into_iter()
             .map(|(id, path)| {
@@ -862,7 +956,7 @@ impl SharedNotes {
             .collect();
         // A snapshot of the cache under the mutex; reading and decrypting happen without it
         // (security review N7), the results are entered afterwards.
-        let cached: HashMap<PathBuf, Option<NoteMeta>> = {
+        let cached: HashMap<PathBuf, CachedMeta> = {
             let state = lock(&self.state);
             files
                 .iter()
@@ -870,45 +964,63 @@ impl SharedNotes {
                     let (modified, len) = (*stamp)?;
                     let entry = state.meta.get(path)?;
                     (entry.modified == modified && entry.len == len && entry.context == context)
-                        .then(|| (path.clone(), entry.meta.clone()))
+                        .then(|| (path.clone(), entry.clone()))
                 })
                 .collect()
         };
-        let mut notes = Vec::new();
-        let mut unreadable = 0;
         let mut budget = MAX_SCAN_BYTES;
-        let mut fresh = Vec::new();
+        // Each file in its order: a cached verdict, or a file to open, or nothing usable.
+        let mut found: Vec<(String, PathBuf, Stamp, Option<CachedMeta>)> = Vec::new();
+        let mut to_open: Vec<(String, PathBuf)> = Vec::new();
+        let mut unreadable = 0;
         for (id, path, stamp) in files {
             let Some((modified, len)) = stamp else {
                 continue;
             };
-            let meta = match cached.get(&path) {
-                Some(meta) => meta.clone(),
-                None if len > budget => {
-                    unreadable += 1;
-                    continue;
-                }
-                None => {
-                    budget -= len;
-                    let meta = Self::header_usable(open, &path)
-                        .then(|| read_file(&path).ok().flatten())
-                        .flatten()
-                        .and_then(|bytes| Self::decrypt(open, &id, &bytes).ok())
-                        .map(|plain| plain.meta);
-                    fresh.push((
-                        path,
-                        CachedMeta {
-                            modified,
-                            len,
-                            context: context.clone(),
-                            meta: meta.clone(),
-                        },
-                    ));
-                    meta
-                }
-            };
-            match meta {
-                Some(meta) => notes.push((id, meta)),
+            if let Some(entry) = cached.get(&path) {
+                found.push((id, path, (modified, len), Some(entry.clone())));
+                continue;
+            }
+            if len > budget {
+                unreadable += 1;
+                continue;
+            }
+            budget -= len;
+            if Self::header_usable(open, &path) {
+                to_open.push((id.clone(), path.clone()));
+            }
+            found.push((id, path, (modified, len), None));
+        }
+        // Opened one call's worth at a time; only the verdicts are kept, never a plaintext.
+        let mut opened: HashMap<String, (NoteMeta, bool, bool)> = HashMap::new();
+        super::team::open_paths(open, &to_open, |id, result| {
+            if let Ok(note) = result {
+                opened.insert(id.to_owned(), (note.plain.meta, note.old_key, note.seen));
+            }
+        })?;
+        let mut notes = Vec::new();
+        let mut fresh = Vec::new();
+        for (id, path, (modified, len), entry) in found {
+            let entry = entry.unwrap_or_else(|| {
+                let verdict = opened.remove(&id);
+                let entry = CachedMeta {
+                    modified,
+                    len,
+                    context: context.clone(),
+                    old_key: verdict.as_ref().is_some_and(|v| v.1),
+                    seen: verdict.as_ref().is_some_and(|v| v.2),
+                    meta: verdict.map(|v| v.0),
+                };
+                fresh.push((path, entry.clone()));
+                entry
+            });
+            match entry.meta {
+                Some(meta) => notes.push(Scanned {
+                    id,
+                    meta,
+                    old_key: entry.old_key,
+                    seen: entry.seen,
+                }),
                 None => unreadable += 1,
             }
         }
@@ -925,17 +1037,29 @@ impl SharedNotes {
             .map(|meta| meta.title.clone())
     }
 
-    /// Seals `plain` under the ring's newest key (`seal_note`; solo has one): the file's text.
-    /// Never called under the repository lock.
+    /// Seals `plain` under the ring's newest key: the file's text. Never called under the
+    /// repository lock.
     pub(super) fn seal(open: &Open, id: &str, plain: &Plain) -> Result<String, VaultError> {
-        let encoded = encode_plain(plain)?;
-        Ok(crypto::seal_note(
-            &open.ring,
-            &open.vault.vault,
-            id,
-            &encoded,
-            &mut OsEntropy,
-        )?)
+        Self::seal_by(open, id, plain).map(|(file, _)| file)
+    }
+
+    /// [`Self::seal`] and the name the sealed plaintext carries as its last editor: the solo
+    /// ring here (`by` as given), or a `write` seal of Hangar's (`by` sent empty, set by Hangar
+    /// to the person).
+    pub(super) fn seal_by(
+        open: &Open,
+        id: &str,
+        plain: &Plain,
+    ) -> Result<(String, String), VaultError> {
+        match &open.keys {
+            Keys::Solo(ring) => {
+                let encoded = encode_plain(plain)?;
+                let file =
+                    crypto::seal_note(ring, &open.vault.vault, id, &encoded, &mut OsEntropy)?;
+                Ok((file, plain.meta.by.clone()))
+            }
+            Keys::Team(_) => super::team::seal_write(open, id, plain),
+        }
     }
 
     /// Writes a new note file under the lock the caller holds: never over an existing file.
@@ -961,22 +1085,24 @@ impl SharedNotes {
         let open = self.open(folder)?;
         let (mut notes, _) = self.scan(&open)?;
         notes.sort_by(|a, b| {
-            b.1.updated
-                .cmp(&a.1.updated)
-                .then_with(|| a.1.title.cmp(&b.1.title))
+            b.meta
+                .updated
+                .cmp(&a.meta.updated)
+                .then_with(|| a.meta.title.cmp(&b.meta.title))
         });
         Ok(notes
             .into_iter()
-            .map(|(id, meta)| SharedNoteRow {
-                id,
-                title: meta.title,
-                created_at: meta.created,
-                updated_at: meta.updated,
+            .map(|note| SharedNoteRow {
+                id: note.id,
+                title: note.meta.title,
+                created_at: note.meta.created,
+                updated_at: note.meta.updated,
+                old_key: note.old_key,
             })
             .collect())
     }
 
-    fn opened(id: String, plain: Plain, bytes: &[u8]) -> SharedNote {
+    fn opened(id: String, plain: Plain, bytes: &[u8], old_key: bool) -> SharedNote {
         SharedNote {
             id,
             title: plain.meta.title,
@@ -984,6 +1110,7 @@ impl SharedNotes {
             version: content_version(bytes),
             created_at: plain.meta.created,
             updated_at: plain.meta.updated,
+            old_key,
         }
     }
 
@@ -994,8 +1121,8 @@ impl SharedNotes {
         let id = check_id(id)?;
         let bytes =
             read_file(&note_file(&open.project.dir, &id))?.ok_or(VaultError::UnknownNote)?;
-        let plain = Self::decrypt(&open, &id, &bytes)?;
-        Ok(Self::opened(id, plain, &bytes))
+        let (plain, old_key) = Self::decrypt_marked(&open, &id, &bytes)?;
+        Ok(Self::opened(id, plain, &bytes, old_key))
     }
 
     /// A new empty note (UUID v4, `created = updated = now`, `by` empty).
@@ -1029,7 +1156,7 @@ impl SharedNotes {
         };
         let sealed = Self::seal(&open, &id, &plain)?;
         self.locked(&open.project, || Self::write_new(&open, &id, &sealed))?;
-        Ok(Self::opened(id, plain, sealed.as_bytes()))
+        Ok(Self::opened(id, plain, sealed.as_bytes(), false))
     }
 
     /// Saves the editor's text (contract "shared-vault 1"): the new file is sealed first; then,
@@ -1058,9 +1185,20 @@ impl SharedNotes {
             Err(VaultError::Unreadable) => None,
             Err(error) => return Err(error),
         };
-        let opened = current
-            .as_deref()
-            .map(|bytes| (content_version(bytes), Self::decrypt(&open, &id, bytes)));
+        let opened = match current.as_deref() {
+            None => None,
+            Some(bytes) => Some((
+                content_version(bytes),
+                match Self::decrypt(&open, &id, bytes) {
+                    // Hangar gave no answer at all: nothing is decided, the text stays.
+                    Err(VaultError::Hangar(error)) => return Err(error.into()),
+                    other => other,
+                },
+            )),
+        };
+        // A team note's copy is named after the person who saves (Hangar's ADR 0036, "Writing
+        // next to Hangar Note", point 7): the `by` Hangar answered for this text.
+        let mut person: Option<String> = None;
         // The title and editor the copy is named after, if it comes to one.
         let named = match opened {
             Some((version, Ok(mut plain))) if version == expected => {
@@ -1069,8 +1207,9 @@ impl SharedNotes {
                 }
                 let named = (plain.meta.title.clone(), plain.meta.by.clone());
                 plain.body = Zeroizing::new(text.to_owned());
-                plain.meta.updated = now_ms().max(plain.meta.updated);
-                let sealed = Self::seal(&open, &id, &plain)?;
+                touch(&mut plain.meta);
+                let (sealed, by) = Self::seal_by(&open, &id, &plain)?;
+                person = Some(by);
                 let written = self.locked(&open.project, || {
                     require_notes_dir(&open.project.root)?;
                     match Self::checked_bytes(&path, expected) {
@@ -1096,20 +1235,29 @@ impl SharedNotes {
                 String::new(),
             ),
         };
-        let (title, by) = named;
+        let (title, named_by) = named;
         let copy_id = uuid::Uuid::new_v4().to_string();
         let now = now_ms();
-        let copy = Plain {
+        let guessed = match open.team() {
+            None => Some(named_by),
+            Some(team) => person.or_else(|| team.client.person()),
+        };
+        let mut copy = Plain {
             meta: NoteMeta {
                 v: META_VERSION,
-                title: copy_title(&title, label, &by),
+                title: copy_title(&title, label, guessed.as_deref().unwrap_or("")),
                 created: now,
                 updated: now,
                 by: String::new(),
             },
             body: Zeroizing::new(text.to_owned()),
         };
-        let sealed = Self::seal(&open, &copy_id, &copy)?;
+        let (mut sealed, by) = Self::seal_by(&open, &copy_id, &copy)?;
+        if guessed.is_none() && !by.trim().is_empty() {
+            // The person's name was not known before this seal: sealed again under its title.
+            copy.meta.title = copy_title(&title, label, &by);
+            sealed = Self::seal(&open, &copy_id, &copy)?;
+        }
         self.locked(&open.project, || Self::write_new(&open, &copy_id, &sealed))?;
         Ok(Saved::SavedAsCopy {
             id: copy_id,
@@ -1141,7 +1289,7 @@ impl SharedNotes {
             return Ok(content_version(&bytes));
         }
         plain.meta.title = title;
-        plain.meta.updated = now_ms().max(plain.meta.updated);
+        touch(&mut plain.meta);
         let sealed = Self::seal(&open, &id, &plain)?;
         self.locked(&open.project, || {
             require_notes_dir(&open.project.root)?;
@@ -1198,14 +1346,34 @@ impl SharedNotes {
 
     pub fn list_trash(&self, folder: &Path) -> Result<Vec<SharedTrashRow>, VaultError> {
         let open = self.open(folder)?;
-        Ok(Self::trash_files(&self.trash_dir(&open.vault.vault))
+        let mut budget = MAX_SCAN_BYTES;
+        let mut rows = Vec::new();
+        let mut paths = Vec::new();
+        for (deleted_at, id, path) in Self::trash_files(&self.trash_dir(&open.vault.vault)) {
+            let Some(len) = stamp(&path).map(|(_, len)| len) else {
+                continue;
+            };
+            let Some(rest) = budget.checked_sub(len) else {
+                break;
+            };
+            budget = rest;
+            rows.push((deleted_at, id.clone()));
+            paths.push((id, path));
+        }
+        // One call's worth at a time (one trash file per id); only the titles are kept.
+        let mut titles: HashMap<String, String> = HashMap::new();
+        super::team::open_paths(&open, &paths, |id, result| {
+            if let Ok(note) = result {
+                titles.insert(id.to_owned(), note.plain.meta.title);
+            }
+        })?;
+        Ok(rows
             .into_iter()
-            .filter_map(|(deleted_at, id, path)| {
-                let bytes = read_file(&path).ok()??;
-                let plain = Self::decrypt(&open, &id, &bytes).ok()?;
+            .filter_map(|(deleted_at, id)| {
+                let title = titles.remove(&id)?;
                 Some(SharedTrashRow {
                     id,
-                    title: plain.meta.title,
+                    title,
                     deleted_at,
                 })
             })
@@ -1222,6 +1390,11 @@ impl SharedNotes {
             .find(|(_, trashed, _)| *trashed == id)
             .ok_or(VaultError::UnknownNote)?;
         let bytes = read_file(&from)?.ok_or(VaultError::UnknownNote)?;
+        if open.team().is_some() {
+            let restored = super::team::restore(self, &open, &id, &bytes)?;
+            fs::remove_file(&from).map_err(VaultError::io("trash"))?;
+            return Ok(restored);
+        }
         // The id is bound into the ciphertext: a new id means a new encryption.
         let plain = Self::decrypt(&open, &id, &bytes)?;
         let fresh = uuid::Uuid::new_v4().to_string();
@@ -1254,6 +1427,16 @@ impl SharedNotes {
         let note = self.read(folder, id)?;
         Ok((note.title, note.text, note.version))
     }
+}
+
+/// The times of an edit (security review S-F2): `updated` becomes now, never a time in the
+/// future another computer's clock wrote (Hangar seals a write only with
+/// `created <= updated <= now + 24 h`, and a future `updated` would win every Git conflict), and
+/// `created` is never later than it.
+fn touch(meta: &mut NoteMeta) {
+    let now = now_ms();
+    meta.updated = now.max(meta.updated.min(now));
+    meta.created = meta.created.min(meta.updated);
 }
 
 pub(super) fn title_error(error: notes::NotesError) -> VaultError {

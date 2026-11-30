@@ -645,6 +645,7 @@ dependencies = [
 name = "hangar-note-core"
 version = "0.0.0"
 dependencies = [
+ "data-encoding",
  "dirs",
  "getrandom",
  "hangar-team-crypto",

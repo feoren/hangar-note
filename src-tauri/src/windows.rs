@@ -1958,6 +1958,7 @@ mod tests {
         assert!(line.starts_with("hangar-note: not-allowed: "), "{line}");
     }
 
+    use hangar_note_core::to_hangar::team::{Refusal, TeamCode, TeamError};
     use hangar_note_core::vault::moves::MoveError;
     use hangar_note_core::vault::NotesCryptoError;
     use hangar_note_core::vault::{GitError, KeychainError, VaultError};
@@ -2088,6 +2089,14 @@ mod tests {
             vault(VaultError::Git(GitError::Spawn(io()))),
             vault(VaultError::Crypto(NotesCryptoError::Decrypt)),
             vault(VaultError::Crypto(NotesCryptoError::TooLarge)),
+            vault(VaultError::Hangar(TeamError::NotRunning)),
+            vault(VaultError::Hangar(TeamError::Busy { retry: None })),
+            vault(VaultError::Hangar(TeamError::Io(io()))),
+            vault(VaultError::Hangar(TeamError::Refused(Refusal {
+                code: TeamCode::Renewing,
+                from: false,
+                retry: None,
+            }))),
             vault(VaultError::Io {
                 what: "note file",
                 source: io(),
@@ -2152,6 +2161,7 @@ mod tests {
                 | VaultError::Keychain(_)
                 | VaultError::Git(_)
                 | VaultError::Crypto(_)
+                | VaultError::Hangar(_)
                 | VaultError::Io { .. } => {}
             },
             AppError::Service(service) => match service {
@@ -2302,6 +2312,10 @@ mod tests {
             "git",
             "crypto",
             "too-large",
+            "hangar-not-running",
+            "hangar-busy",
+            "hangar-refused",
+            "renewing",
             "io",
             "changed",
             "on-desktop",
