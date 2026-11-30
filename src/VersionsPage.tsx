@@ -5,6 +5,12 @@
 // it back; the text now is kept as a version first, so that can be undone the same way. A note on
 // the desktop is restored after it left the desktop (its sticky note is its only editor), read
 // only nothing is restored; both say why. Escape goes back, wherever the focus is, as in the trash.
+//
+// The page serves a shared project note too (ADR 0023), from its own source: its versions are
+// sealed files opened in memory by the backend. A team's rows carry no line (each would cost
+// Hangar a call), and a team version Hangar marks as sealed with an old key it never learned is
+// shown with Hangar's mark but never brought back. A shared note on the desktop says that its
+// sticky note has to close first, since the notes area cannot take it off the desktop.
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
@@ -24,6 +30,7 @@ import {
   type DiffItem,
   type NoteVersions,
   type VersionRow,
+  type VersionText,
 } from "./versions";
 
 /** Unchanged lines kept on each side of a change. */
@@ -32,22 +39,43 @@ const CONTEXT_LINES = 3;
 /** What bringing a version back came to: done (the page closes), changed meanwhile, or failed. */
 export type RestoreResult = "done" | "changed" | "failed";
 
+/** Where the page gets a note's versions: a private note's or a shared note's. */
+export interface VersionsSource {
+  /** Names the note; another key loads the page anew. */
+  key: string;
+  list: () => Promise<NoteVersions>;
+  read: (version: string) => Promise<VersionText>;
+}
+
+/** The versions of a private note (ADR 0019). */
+export function privateVersions(target: NoteRef): VersionsSource {
+  return {
+    key: `${target.folder.path ?? ""}\n${target.id}`,
+    list: () => listVersions(target.folder, target.id),
+    read: (version) =>
+      readVersion(target.folder, target.id, version).then((text) => ({ text, oldKey: false })),
+  };
+}
+
 export interface VersionsPageProps {
-  target: NoteRef;
+  source: VersionsSource;
   language: string;
   now: number;
   writable: boolean;
-  onRestore: (target: NoteRef, row: VersionRow, expected: string) => Promise<RestoreResult>;
-  /** Takes the note off the desktop; `true` once it is back in the notes area. */
-  onFromDesktop: (target: NoteRef) => Promise<boolean>;
+  onRestore: (row: VersionRow, expected: string) => Promise<RestoreResult>;
+  /**
+   * Takes the note off the desktop; `true` once it is back in the notes area. `null` where the
+   * notes area cannot (a shared note: its sticky note closes on the desktop).
+   */
+  onFromDesktop: (() => Promise<boolean>) | null;
   onBack: () => void;
 }
 
 type Load = { state: "loading" } | { state: "failed" } | { state: "ready"; data: NoteVersions };
-type Text = { state: "loading" } | { state: "failed" } | { state: "ready"; text: string };
+type Text = { state: "loading" } | { state: "failed" } | ({ state: "ready" } & VersionText);
 
 export function VersionsPage(props: VersionsPageProps) {
-  const { target, language, now, writable, onRestore, onFromDesktop, onBack } = props;
+  const { source, language, now, writable, onRestore, onFromDesktop, onBack } = props;
   const t = useT();
   const ids = useId();
   const [load, setLoad] = useState<Load>({ state: "loading" });
@@ -58,7 +86,7 @@ export function VersionsPage(props: VersionsPageProps) {
   const [busy, setBusy] = useState(false);
   const back = useRef<HTMLButtonElement>(null);
   const retryButton = useRef<HTMLButtonElement>(null);
-  const targetKey = `${target.folder.path ?? ""}\n${target.id}`;
+  const targetKey = source.key;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -74,7 +102,8 @@ export function VersionsPage(props: VersionsPageProps) {
 
   useEffect(() => {
     let live = true;
-    listVersions(target.folder, target.id)
+    source
+      .list()
       .then((data) => {
         if (!live) return;
         setLoad({ state: "ready", data });
@@ -97,9 +126,10 @@ export function VersionsPage(props: VersionsPageProps) {
   useEffect(() => {
     if (chosen === null) return;
     let live = true;
-    readVersion(target.folder, target.id, chosen)
+    source
+      .read(chosen)
       .then((value) => {
-        if (live) setRead({ id: chosen, text: { state: "ready", text: value } });
+        if (live) setRead({ id: chosen, text: { state: "ready", ...value } });
       })
       .catch(() => {
         if (live) setRead({ id: chosen, text: { state: "failed" } });
@@ -131,7 +161,7 @@ export function VersionsPage(props: VersionsPageProps) {
   const restore = () => {
     if (data === null || row === null || busy) return;
     setBusy(true);
-    void onRestore(target, row, data.version).then((result) => {
+    void onRestore(row, data.version).then((result) => {
       setBusy(false);
       // Changed meanwhile: the page shows the note as it is now.
       if (result === "changed") retry();
@@ -139,9 +169,9 @@ export function VersionsPage(props: VersionsPageProps) {
   };
 
   const fromDesktop = () => {
-    if (busy) return;
+    if (busy || onFromDesktop === null) return;
     setBusy(true);
-    void onFromDesktop(target).then((moved) => {
+    void onFromDesktop().then((moved) => {
       setBusy(false);
       if (moved) retry();
     });
@@ -202,11 +232,13 @@ export function VersionsPage(props: VersionsPageProps) {
                         <span className="version-stamp">{stamp}</span>
                       </span>
                       {mark !== null && <span className="version-kind">{t(mark)}</span>}
-                      <span className="version-preview">
-                        {plainExcerpt(each.preview, "") === ""
-                          ? t("versions.blank")
-                          : plainExcerpt(each.preview, "")}
-                      </span>
+                      {each.preview !== null && (
+                        <span className="version-preview">
+                          {plainExcerpt(each.preview, "") === ""
+                            ? t("versions.blank")
+                            : plainExcerpt(each.preview, "")}
+                        </span>
+                      )}
                     </button>
                   </li>
                 );
@@ -221,9 +253,9 @@ export function VersionsPage(props: VersionsPageProps) {
                 <h2 id={`${ids}-head`} className="versions-preview-head">
                   {t("versions.from", { time: versionStamp(row.at, language) })}
                 </h2>
-                <VersionText now={data.text} text={text} />
+                <VersionView now={data.text} text={text} />
                 <div className="versions-actions">
-                  {writable && !data.onDesktop && (
+                  {writable && !data.onDesktop && !(text.state === "ready" && text.oldKey) && (
                     <>
                       <button
                         type="button"
@@ -238,7 +270,10 @@ export function VersionsPage(props: VersionsPageProps) {
                       </p>
                     </>
                   )}
-                  {writable && data.onDesktop && (
+                  {writable && data.onDesktop && onFromDesktop === null && (
+                    <p className="field-hint">{t("versions.onDesktopShared")}</p>
+                  )}
+                  {writable && data.onDesktop && onFromDesktop !== null && (
                     <>
                       <p className="field-hint">{t("versions.onDesktop")}</p>
                       <button
@@ -263,16 +298,20 @@ export function VersionsPage(props: VersionsPageProps) {
 }
 
 /** The chosen version, read only, as it differs from the note now. */
-function VersionText({ now, text }: { now: string; text: Text }) {
+function VersionView({ now, text }: { now: string; text: Text }) {
   const t = useT();
   if (text.state === "loading") return <div className="versions-text" />;
   if (text.state === "failed") {
     return <p className="notes-message error-text">{t("versions.readFailed")}</p>;
   }
+  // A team version under an old key Hangar never learned: why it can be looked at only, in the
+  // quiet line the note's page uses for Hangar's mark.
+  const oldKey = text.oldKey ? <p className="shared-old-key-line">{t("versions.oldKey")}</p> : null;
   const diff = lineDiff(now, text.text);
   if (diff === null) {
     return (
       <>
+        {oldKey}
         <p className="field-hint">{t("versions.noDiff")}</p>
         <pre className="versions-text">{text.text}</pre>
       </>
@@ -282,6 +321,7 @@ function VersionText({ now, text }: { now: string; text: Text }) {
   const items: DiffItem[] = foldUnchanged(diff, CONTEXT_LINES);
   return (
     <>
+      {oldKey}
       <p className="versions-legend">
         {counts.back === 0 && counts.gone === 0 ? (
           <span>{t("versions.sameText")}</span>

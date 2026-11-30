@@ -270,6 +270,9 @@ const shared = vi.hoisted(() => {
     sharedSearch: vi.fn(),
     sharedToDesktop: vi.fn(),
     sendSharedToHangar: vi.fn(),
+    sharedVersions: vi.fn(),
+    sharedReadVersion: vi.fn(),
+    sharedRestoreVersion: vi.fn(),
     changed,
     onSharedChanged: vi.fn(),
     team,
@@ -5076,6 +5079,117 @@ describe("notes area: shared project notes (ADR 0021)", () => {
       t("sharedNotes.otherVersion"),
     );
     expect(container.querySelector(".shared-page")).toBeNull();
+  });
+
+  it("shows a shared note's earlier versions after saving and brings one back (ADR 0023)", async () => {
+    shared.sharedStatus.mockResolvedValue(OPEN);
+    shared.sharedList.mockResolvedValue([
+      { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, color: "lemon" },
+    ]);
+    const note = {
+      id: SHARED_ID,
+      title: "Plan",
+      text: "Hallo",
+      version: V1,
+      createdAt: 1,
+      updatedAt: 2,
+      oldKey: false,
+    };
+    shared.sharedRead.mockResolvedValue(note);
+    shared.sharedSave.mockResolvedValue({ outcome: "saved", version: V2 });
+    shared.sharedVersions.mockResolvedValue({
+      title: "Plan",
+      text: "Hallo Welt",
+      version: V2,
+      onDesktop: false,
+      enabled: true,
+      versions: [
+        {
+          id: "1764400000000-c",
+          at: 1_764_400_000_000,
+          kind: "cut",
+          bytes: 300,
+          preview: "Alter Plan",
+          same: false,
+        },
+      ],
+    });
+    shared.sharedReadVersion.mockResolvedValue({ text: "Alter Plan\nmit Eiern", oldKey: false });
+    shared.sharedRestoreVersion.mockResolvedValue({
+      ...note,
+      text: "Alter Plan\nmit Eiern",
+      version: "3".repeat(64),
+    });
+    await showShop();
+    await click(rowButton("Plan"));
+    await type("Hallo Welt");
+    const more = container.querySelector<HTMLButtonElement>(
+      `.shared-page .pane-head button[aria-haspopup="menu"][aria-label="${t("notes.more")}"]`,
+    );
+    if (!more) throw new Error("menu button missing");
+    await click(more);
+    await click(menuItem(t("versions.open")));
+    // Saved first, then the page of its versions.
+    expect(shared.sharedSave).toHaveBeenCalledWith(
+      "s",
+      SHARED_ID,
+      "Hallo Welt",
+      V1,
+      t("sharedNotes.otherVersion"),
+    );
+    expect(container.querySelector(".shared-page")).toBeNull();
+    expect(shared.sharedVersions).toHaveBeenCalledWith("s", SHARED_ID);
+    expect(shared.sharedReadVersion).toHaveBeenCalledWith("s", SHARED_ID, "1764400000000-c");
+    expect(container.querySelector(".versions-preview")?.textContent).toContain("mit Eiern");
+    await click(button(t("versions.restore")));
+    expect(shared.sharedRestoreVersion).toHaveBeenCalledWith("s", SHARED_ID, "1764400000000-c", V2);
+    // Back on the note's page with the text brought back, which is not read again.
+    expect(container.querySelector(".shared-page")).not.toBeNull();
+    expect(editor.options?.text).toBe("Alter Plan\nmit Eiern");
+    expect(container.querySelector(".notice-float")?.textContent).toContain(
+      t("versions.restored", { time: versionStamp(1_764_400_000_000, "de") }),
+    );
+  });
+
+  it("goes back from a shared note's versions to its page and says why one cannot come back", async () => {
+    shared.sharedStatus.mockResolvedValue(OPEN);
+    shared.sharedList.mockResolvedValue([
+      { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, color: "lemon" },
+    ]);
+    shared.sharedRead.mockResolvedValue({
+      id: SHARED_ID,
+      title: "Plan",
+      text: "Hallo",
+      version: V1,
+      createdAt: 1,
+      updatedAt: 2,
+      oldKey: false,
+    });
+    shared.sharedVersions.mockResolvedValue({
+      title: "Plan",
+      text: "Hallo",
+      version: V1,
+      onDesktop: false,
+      enabled: true,
+      versions: [{ id: "5-e", at: 5, kind: "edit", bytes: 300, preview: null, same: false }],
+    });
+    shared.sharedReadVersion.mockResolvedValue({ text: "Alt", oldKey: false });
+    shared.sharedRestoreVersion.mockRejectedValue("renewing");
+    await showShop();
+    await click(rowButton("Plan"));
+    const more = container.querySelector<HTMLButtonElement>(
+      `.shared-page .pane-head button[aria-haspopup="menu"][aria-label="${t("notes.more")}"]`,
+    );
+    if (!more) throw new Error("menu button missing");
+    await click(more);
+    await click(menuItem(t("versions.open")));
+    await click(button(t("versions.restore")));
+    expect(alertText()).toContain(t("sharedNotes.renewing"));
+    expect(container.querySelector(".versions-preview")).not.toBeNull();
+    const reads = shared.sharedRead.mock.calls.length;
+    await click(button(t("notes.back")));
+    expect(container.querySelector(".shared-page")).not.toBeNull();
+    expect(shared.sharedRead.mock.calls.length).toBe(reads + 1);
   });
 
   it("keeps the page of a solo note that cannot be saved, until a second try within 10 s", async () => {

@@ -17,8 +17,11 @@ export interface VersionRow {
   at: number;
   kind: VersionKind;
   bytes: number;
-  /** The first line with text, cut short. */
-  preview: string;
+  /**
+   * The first line with text, cut short; `null` where it is not known without opening the version
+   * (a team note's, ADR 0023).
+   */
+  preview: string | null;
   /** It holds exactly the note's text as it is now. */
   same: boolean;
 }
@@ -33,6 +36,16 @@ export interface NoteVersions {
   /** New versions are kept (the setting). */
   enabled: boolean;
   versions: VersionRow[];
+}
+
+/** One version's text for its preview (`VersionText` in vault/versions.rs). */
+export interface VersionText {
+  text: string;
+  /**
+   * A team version Hangar marks as sealed with an old key it never learned (ADR 0023): shown,
+   * never brought back. Always `false` for private notes and solo vaults.
+   */
+  oldKey: boolean;
 }
 
 /** How many versions are kept and their size (`HistorySummary` in history.rs). */

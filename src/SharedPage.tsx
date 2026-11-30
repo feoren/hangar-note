@@ -11,7 +11,8 @@
 // `oldKeyQuestion`). "On the desktop" puts the note into a sticky note of its own
 // (SharedNoteWindow.tsx), which is then its editor. "Send to Hangar" (while Hangar is installed)
 // saves first, asks Hangar's question for a team note under an old key with the focus on "Cancel",
-// then lists the agent sessions (ADR 0020). What the page does goes through useSharedNotes.tsx,
+// then lists the agent sessions (ADR 0020). "Earlier versions" saves and shows the versions Hangar
+// Note kept of the note, sealed (ADR 0023). What the page does goes through useSharedNotes.tsx,
 // which writes every change against the version it read.
 
 import { useEffect, useId, useRef, useState } from "react";
@@ -19,7 +20,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createNoteEditor, type NoteEditor } from "./editor";
 import { HangarSendDialog } from "./HangarSendDialog";
 import { sessionLabel } from "./hangarSend";
-import { BackIcon, MoreIcon, PaletteIcon } from "./icons";
+import { BackIcon, HistoryIcon, MoreIcon, PaletteIcon } from "./icons";
 import { PopupMenu, type MenuItem } from "./PopupMenu";
 import type { SaveState } from "./saver";
 import { UNTITLED_TITLES } from "./i18n";
@@ -224,6 +225,15 @@ export function SharedPage({ m }: { m: NotesModel }) {
       label: t("notes.rename"),
       shortcut: "F2",
       run: startRename,
+    },
+    {
+      type: "action",
+      key: "versions",
+      label: t("versions.open"),
+      icon: <HistoryIcon size={14} />,
+      run: () => {
+        if (session.current !== null) shared.openVersions(session.current);
+      },
     },
     {
       type: "action",

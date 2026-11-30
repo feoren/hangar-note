@@ -12,6 +12,7 @@ import { isNoteColor, type NoteColor } from "./colors";
 import type { MessageKey } from "./i18n";
 import { isUntitled, nextAutoTitle, sameFolder } from "./notes";
 import { createSaver, type SaveState } from "./saver";
+import type { NoteVersions, VersionKind, VersionRow, VersionText } from "./versions";
 
 /** Why a vault is locked: no key on this computer, or `vault.json` cannot be read. */
 export type LockReason = "needsCode" | "damaged";
@@ -202,6 +203,55 @@ export function isNoteId(value: unknown): value is string {
 /** A version as the backend answers it, `null` for anything else. */
 export function parseVersion(value: unknown): string | null {
   return typeof value === "string" && VERSION.test(value) ? value : null;
+}
+
+// ---- Earlier versions (ADR 0023) ---------------------------------------------------------------
+
+const VERSION_KINDS: readonly VersionKind[] = ["edit", "cut", "restore", "outside"];
+/** A version's name as the backend makes it (`VersionId` in history.rs): `<millis>-<letter>`. */
+const VERSION_ID = /^\d{1,20}-[ecro]$/u;
+
+function versionRow(value: unknown): VersionRow | null {
+  if (!isRecord(value) || typeof value.id !== "string" || !VERSION_ID.test(value.id)) return null;
+  const at = time(value.at);
+  const bytes = time(value.bytes);
+  const kind = VERSION_KINDS.find((each) => each === value.kind);
+  const preview =
+    value.preview === null ? null : typeof value.preview === "string" ? value.preview : undefined;
+  if (at === null || bytes === null || kind === undefined || preview === undefined) return null;
+  if (typeof value.same !== "boolean") return null;
+  return { id: value.id, at, kind, bytes, preview, same: value.same };
+}
+
+/** A shared note's earlier versions with its text now; `null` when the answer is not one. */
+export function parseSharedVersions(value: unknown): NoteVersions | null {
+  if (!isRecord(value) || typeof value.title !== "string" || typeof value.text !== "string") {
+    return null;
+  }
+  const version = parseVersion(value.version);
+  if (version === null || typeof value.onDesktop !== "boolean") return null;
+  if (typeof value.enabled !== "boolean" || !Array.isArray(value.versions)) return null;
+  const versions: VersionRow[] = [];
+  for (const item of value.versions) {
+    const row = versionRow(item);
+    if (row !== null) versions.push(row);
+  }
+  return {
+    title: value.title,
+    text: value.text,
+    version,
+    onDesktop: value.onDesktop,
+    enabled: value.enabled,
+    versions,
+  };
+}
+
+/** One version's text as the backend opened it; `null` when the answer is not one. */
+export function parseVersionText(value: unknown): VersionText | null {
+  if (!isRecord(value) || typeof value.text !== "string" || typeof value.oldKey !== "boolean") {
+    return null;
+  }
+  return { text: value.text, oldKey: value.oldKey };
 }
 
 /** The backend's state of a folder's shared notes, or `null` when it is not one. */
@@ -779,6 +829,18 @@ export function sharedErrorKey(error: unknown, step: "save" | "other" = "other")
     if (key !== undefined) return key;
   }
   return "error.failed";
+}
+
+/**
+ * The sentence for a failed step of a shared note's earlier versions (ADR 0023): a version under
+ * an old key, a note on the desktop and versions switched off in the page's own words, everything
+ * else as any shared notes command says it.
+ */
+export function sharedVersionErrorKey(error: unknown): MessageKey {
+  if (error === "old-key") return "versions.oldKey";
+  if (error === "on-desktop") return "versions.onDesktopShared";
+  if (error === "versions-off") return "versions.offError";
+  return sharedErrorKey(error);
 }
 
 // ---- Saving a team note again ------------------------------------------------------------------

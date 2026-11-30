@@ -648,6 +648,59 @@ const SCENES = [
     ],
   },
   {
+    // Check only (ADR 0023): the earlier versions of a shared note from its page's "…" menu: the
+    // rows with their lines, the newest chosen, the lines that would come back marked and the
+    // button that brings it back. Language neutral (the mock's texts and the menu item's key).
+    name: "shared-versions",
+    file: "hangar-note-shared-versions",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click(".nav-item", "atlas-web"), ready: count(".shared-list .note-row", 3) },
+      {
+        run: click(".shared-list .note-row", "Architecture decisions"),
+        ready: shows(".shared-page .cm-content", "Rendering"),
+      },
+      {
+        run: click('.shared-page .pane-head button[aria-haspopup="menu"][aria-expanded]'),
+        ready: shows('.popup-menu [data-menu-key="versions"]'),
+      },
+      {
+        run: click('.popup-menu [data-menu-key="versions"]'),
+        ready: `(${count(".version-row", 2)} && ${shows(".diff-back", "Move the fonts")})`,
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Check only (ADR 0023): a team note's earlier versions: rows without a line, the newest one
+    // marked by Hangar as sealed with an old key, shown with its mark and without the button.
+    name: "shared-versions-team",
+    file: "hangar-note-shared-versions-team",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click(".nav-item", "atlas-web"), ready: count(".shared-list .note-row", 3) },
+      {
+        run: click(".shared-list .note-row", "Architecture decisions"),
+        ready: shows(".shared-page .cm-content", "Rendering"),
+      },
+      {
+        run: click('.shared-page .pane-head button[aria-haspopup="menu"][aria-expanded]'),
+        ready: shows('.popup-menu [data-menu-key="versions"]'),
+      },
+      {
+        run: click('.popup-menu [data-menu-key="versions"]'),
+        ready: `(${count(".version-row", 2)} && ${shows(".versions-preview .shared-old-key-line")})`,
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
     // Check only (Hangar's ADR 0036): a team's shared notes while Hangar is not running: one calm
     // line under the project's notes, without a button.
     name: "shared-team-off",

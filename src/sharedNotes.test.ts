@@ -29,11 +29,14 @@ import {
   parseSharedRows,
   parseSharedStatus,
   parseSharedTrash,
+  parseSharedVersions,
   parseUnlock,
   parseVersion,
+  parseVersionText,
   pendingOpenStep,
   saveRetry,
   sharedErrorKey,
+  sharedVersionErrorKey,
   sharedFolderKey,
   sharedHints,
   sharedLine,
@@ -58,6 +61,60 @@ const V1 = "a".repeat(64);
 const V2 = "b".repeat(64);
 const V3 = "c".repeat(64);
 const V4 = "d".repeat(64);
+
+describe("earlier versions of shared notes (ADR 0023)", () => {
+  const row = {
+    id: "1764400000000-c",
+    at: 1_764_400_000_000,
+    kind: "cut",
+    bytes: 900,
+    preview: null,
+    same: false,
+  };
+  const answer = {
+    title: "Plan",
+    text: "Hallo",
+    version: V1,
+    onDesktop: false,
+    enabled: true,
+    versions: [row, { ...row, id: "5-e", kind: "edit", preview: "Alt" }],
+  };
+
+  it("checks the versions field by field and leaves out a row it cannot trust", () => {
+    expect(parseSharedVersions(answer)).toEqual(answer);
+    const parsed = parseSharedVersions({
+      ...answer,
+      versions: [
+        row,
+        { ...row, id: "../5-e" },
+        { ...row, id: "5-x" },
+        { ...row, kind: "later" },
+        { ...row, preview: 3 },
+        { ...row, same: "no" },
+        { ...row, at: -1 },
+      ],
+    });
+    expect(parsed?.versions).toEqual([row]);
+    expect(parseSharedVersions({ ...answer, version: "v1" })).toBeNull();
+    expect(parseSharedVersions({ ...answer, onDesktop: "no" })).toBeNull();
+    expect(parseSharedVersions({ ...answer, versions: null })).toBeNull();
+    expect(parseSharedVersions("x")).toBeNull();
+  });
+
+  it("checks one version's text and its old-key mark", () => {
+    expect(parseVersionText({ text: "Alt", oldKey: true })).toEqual({ text: "Alt", oldKey: true });
+    expect(parseVersionText({ text: "Alt" })).toBeNull();
+    expect(parseVersionText({ text: 1, oldKey: false })).toBeNull();
+  });
+
+  it("says why a version did not come back in the page's own words", () => {
+    expect(sharedVersionErrorKey("old-key")).toBe("versions.oldKey");
+    expect(sharedVersionErrorKey("on-desktop")).toBe("versions.onDesktopShared");
+    expect(sharedVersionErrorKey("versions-off")).toBe("versions.offError");
+    expect(sharedVersionErrorKey("renewing")).toBe(sharedErrorKey("renewing"));
+    expect(sharedVersionErrorKey("locked")).toBe(sharedErrorKey("locked"));
+  });
+});
 
 function unlocked(extra: Partial<UnlockedStatus> = {}): UnlockedStatus {
   return {

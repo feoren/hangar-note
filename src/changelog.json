@@ -4,6 +4,20 @@
     "date": null,
     "items": [
       {
+        "de": "Geteilte Notizen haben jetzt frühere Fassungen: Hangar Note bewahrt sie verschlüsselt auf diesem Computer auf, und du holst eine mit einem Klick zurück.",
+        "en": "Shared notes now have earlier versions: Hangar Note keeps them encrypted on this computer, and you bring one back with one click.",
+        "el": "Οι κοινόχρηστες σημειώσεις έχουν τώρα προηγούμενες εκδοχές: το Hangar Note τις κρατά κρυπτογραφημένες σε αυτόν τον υπολογιστή και επαναφέρεις μία με ένα κλικ.",
+        "es": "Las notas compartidas ahora tienen versiones anteriores: Hangar Note las guarda cifradas en este equipo y recuperas una con un clic.",
+        "fr": "Les notes partagées ont maintenant des versions antérieures : Hangar Note les garde chiffrées sur cet ordinateur, et tu en récupères une en un clic.",
+        "it": "Le note condivise ora hanno versioni precedenti: Hangar Note le conserva cifrate su questo computer e ne ripristini una con un clic.",
+        "ja": "共有メモにも以前の版ができました。Hangar Note はこのコンピューターに暗号化したまま保存し、ワンクリックで戻せます。",
+        "pl": "Udostępnione notatki mają teraz wcześniejsze wersje: Hangar Note przechowuje je zaszyfrowane na tym komputerze, a jedną przywrócisz jednym kliknięciem.",
+        "pt": "As notas compartilhadas agora têm versões anteriores: o Hangar Note as guarda criptografadas neste computador, e você recupera uma com um clique.",
+        "ru": "У общих заметок теперь есть прежние версии: Hangar Note хранит их зашифрованными на этом компьютере, и ты возвращаешь любую одним щелчком.",
+        "tr": "Paylaşılan notların artık önceki sürümleri var: Hangar Note bunları bu bilgisayarda şifreli saklar ve birini tek tıkla geri getirirsin.",
+        "zh": "共享笔记现在也有早期版本：Hangar Note 将它们加密保存在这台电脑上，一键即可恢复。"
+      },
+      {
         "de": "Geteilte Notizen legst du jetzt als Haftnotiz auf den Desktop und schickst sie an Hangar; bei altem Team-Schlüssel fragt Hangar Note erst nach.",
         "en": "Put shared notes on the desktop as sticky notes and send them to an agent session in Hangar; a team note under an old key asks you first.",
         "el": "Βάλε κοινές σημειώσεις στην επιφάνεια ως αυτοκόλλητα και στείλ' τες στο Hangar· με παλιό κλειδί ομάδας σε ρωτά πρώτα.",

@@ -9,7 +9,8 @@ import type { NoteVersions, VersionRow } from "./versions";
 const api = vi.hoisted(() => ({ listVersions: vi.fn(), readVersion: vi.fn() }));
 vi.mock("./api", () => ({ listVersions: api.listVersions, readVersion: api.readVersion }));
 
-const { VersionsPage } = await import("./VersionsPage");
+const { privateVersions, VersionsPage } = await import("./VersionsPage");
+type Source = Parameters<typeof VersionsPage>[0]["source"];
 
 const t = createTranslator("de");
 const target = { folder: { path: null }, id: "1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5" };
@@ -50,7 +51,11 @@ async function settle() {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 }
 
-async function render(writable = true) {
+async function render(
+  writable = true,
+  source: Source = privateVersions(target),
+  fromDesktop: (() => Promise<boolean>) | null = onFromDesktop,
+) {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -58,12 +63,12 @@ async function render(writable = true) {
     root.render(
       <I18nContext.Provider value={t}>
         <VersionsPage
-          target={target}
+          source={source}
           language="de"
           now={NOW}
           writable={writable}
           onRestore={onRestore}
-          onFromDesktop={onFromDesktop}
+          onFromDesktop={fromDesktop}
           onBack={onBack}
         />
       </I18nContext.Provider>,
@@ -153,11 +158,7 @@ describe("earlier versions", () => {
     await render();
     await click(button(t("versions.restore")));
     expect(onRestore).toHaveBeenCalledTimes(1);
-    expect(onRestore).toHaveBeenCalledWith(
-      target,
-      expect.objectContaining({ id: "older" }),
-      "v-now",
-    );
+    expect(onRestore).toHaveBeenCalledWith(expect.objectContaining({ id: "older" }), "v-now");
   });
 
   it("loads again when the note changed meanwhile", async () => {
@@ -173,7 +174,7 @@ describe("earlier versions", () => {
     expect(button(t("versions.restore"))).toBeUndefined();
     expect(container.textContent).toContain(t("versions.onDesktop"));
     await click(button(t("notes.backFromDesktop")));
-    expect(onFromDesktop).toHaveBeenCalledWith(target);
+    expect(onFromDesktop).toHaveBeenCalledTimes(1);
     expect(api.listVersions).toHaveBeenCalledTimes(2);
   });
 
@@ -200,6 +201,49 @@ describe("earlier versions", () => {
       await settle();
     });
     expect(onBack).toHaveBeenCalled();
+  });
+
+  it("shows a team's versions without a line and never restores one under an unknown old key", async () => {
+    const read = vi.fn((version: string) =>
+      Promise.resolve({ text: "# Einkaufen\nAlt", oldKey: version === "older" }),
+    );
+    const source: Source = {
+      key: "shared\nnote",
+      list: () =>
+        Promise.resolve(
+          answer({
+            versions: [
+              row("older", NOW - 2 * HOUR, { preview: null }),
+              row("oldest", NOW - 30 * HOUR, { preview: null }),
+            ],
+          }),
+        ),
+      read,
+    };
+    await render(true, source, null);
+    expect(container.querySelectorAll(".version-row")).toHaveLength(2);
+    expect(container.querySelectorAll(".version-preview")).toHaveLength(0);
+    expect(read).toHaveBeenCalledWith("older");
+    expect(container.querySelector(".shared-old-key-line")?.textContent).toBe(t("versions.oldKey"));
+    expect(button(t("versions.restore"))).toBeUndefined();
+    // A version under the newest key comes back as any other.
+    await click(container.querySelectorAll<HTMLButtonElement>(".version-row")[1]);
+    expect(container.textContent).not.toContain(t("versions.oldKey"));
+    await click(button(t("versions.restore")));
+    expect(onRestore).toHaveBeenCalledWith(expect.objectContaining({ id: "oldest" }), "v-now");
+    expect(api.listVersions).not.toHaveBeenCalled();
+  });
+
+  it("asks to close a shared note on the desktop there, since the page cannot", async () => {
+    const source: Source = {
+      key: "shared\nnote",
+      list: () => Promise.resolve(answer({ onDesktop: true })),
+      read: () => Promise.resolve({ text: "# Einkaufen", oldKey: false }),
+    };
+    await render(true, source, null);
+    expect(container.textContent).toContain(t("versions.onDesktopShared"));
+    expect(button(t("notes.backFromDesktop"))).toBeUndefined();
+    expect(button(t("versions.restore"))).toBeUndefined();
   });
 
   it("offers to try again when the list cannot load", async () => {

@@ -16,6 +16,10 @@
 // can go to an agent session in Hangar (ADR 0020), a team note under an old key only after Hangar's
 // question (sharedNotes.ts `oldKeyQuestion`).
 //
+// "Earlier versions" of a shared note (ADR 0023) open on the private notes' page (VersionsPage.tsx)
+// after the note's text is saved; "Back" returns to the note's page, and a version brought back
+// opens there with the text it holds.
+//
 // Text is never dropped without the person's word (leaveAnyway.ts): the notes area flushes before
 // it leaves the page and stays while that fails. A page that goes anyway keeps its session alive
 // with its tries until a save works; only `letGo`, the person's second try to leave, ends it
@@ -29,6 +33,8 @@ import type { Notice } from "./NoticeSlot";
 import { cleanTitle, type NoteRef } from "./notes";
 import type { NoteColor } from "./colors";
 import type { SaveState } from "./saver";
+import { versionStamp, type VersionRow } from "./versions";
+import type { RestoreResult, VersionsSource } from "./VersionsPage";
 import {
   sendSharedToHangar,
   sharedCreate,
@@ -39,13 +45,16 @@ import {
   sharedMoveIn,
   sharedMoveOut,
   sharedRead,
+  sharedReadVersion,
   sharedRename,
   sharedRestore,
+  sharedRestoreVersion,
   sharedSave,
   sharedSetColor,
   sharedStatus,
   sharedToDesktop,
   sharedTrash,
+  sharedVersions,
 } from "./sharedApi";
 import { SharedCodeDialog, type CodeDialogMode } from "./SharedCodeDialog";
 import {
@@ -61,6 +70,7 @@ import {
   pendingOpenStep,
   sharedErrorKey,
   sharedHints,
+  sharedVersionErrorKey,
   viewOfError,
   viewOfStatus,
   withSharedColor,
@@ -91,6 +101,8 @@ export interface SharedNotesOptions {
   report: (notice: Notice) => void;
   /** Shows the page of the opened shared note (the view "shared"). */
   showPage: () => void;
+  /** Shows the earlier versions of a shared note (the view "sharedVersions"), saved first. */
+  showVersions: () => void;
   /** Back from that page to the notes. */
   leavePage: () => void;
   /** The private notes changed (a move): the list and the counts again. */
@@ -106,6 +118,13 @@ export interface SharedNotesOptions {
   flushRef: RefObject<() => Promise<boolean>>;
   /** A save works again: the error a failed one left in the notices goes. */
   saveWorks: () => void;
+}
+
+/** What the page of a shared note's earlier versions gets (VersionsPage.tsx). */
+export interface SharedVersionsPage {
+  source: VersionsSource;
+  onRestore: (row: VersionRow, expected: string) => Promise<RestoreResult>;
+  onBack: () => void;
 }
 
 /** What the page of an open shared note gets: the note to open and what it can do. */
@@ -128,8 +147,10 @@ export function useSharedNotes(options: SharedNotesOptions) {
   });
   const [loaded, setLoaded] = useState<Loaded>({ key: null, view: HIDDEN, rows: null });
   const [dialog, setDialog] = useState<CodeDialogMode | null>(null);
-  /** The shared note the page shows, by its id; `note` once it was created here. */
+  /** The shared note the page shows, by its id; `note` once it was created or restored here. */
   const [opened, setOpened] = useState<{ id: string; note: SharedNote | null } | null>(null);
+  /** The shared note whose earlier versions show, by its id. */
+  const [versionsOf, setVersionsOf] = useState<string | null>(null);
   const asked = useRef(0);
   /** The session of the page shown, `null` without one. */
   const active = useRef<SharedSession | null>(null);
@@ -305,6 +326,62 @@ export function useSharedNotes(options: SharedNotesOptions) {
     pending.current = step.kind === "wait" ? step.pending : null;
     if (step.kind === "open") openNoteRef.current(step.id);
   }, [requested, folderKey, view]);
+
+  /**
+   * "Earlier versions" of the open note: its page saves first as it goes (the notes area's
+   * `leaveFor`), then the versions show.
+   */
+  const openVersions = (session: SharedSession) => {
+    setVersionsOf(session.current().id);
+    optionsRef.current.showVersions();
+  };
+
+  /**
+   * Brings a version back against the version the page read: the backend keeps the text now as a
+   * version first. Done, the note's page opens with the text brought back and says how to undo
+   * it; a note changed meanwhile says so calmly and the versions load again.
+   */
+  const restoreVersion = async (
+    id: string,
+    row: VersionRow,
+    expected: string,
+  ): Promise<RestoreResult> => {
+    const key = optionsRef.current.folderKey;
+    if (key === null) return "failed";
+    const { t: say, language: lang } = optionsRef.current;
+    try {
+      const note = await sharedRestoreVersion(key, id, row.id, expected);
+      setOpened({ id, note });
+      optionsRef.current.showPage();
+      void load();
+      optionsRef.current.inform({
+        message: say("versions.restored", { time: versionStamp(row.at, lang) }),
+      });
+      return "done";
+    } catch (error) {
+      if (error === "changed") {
+        optionsRef.current.inform({ message: say("versions.changed") });
+        return "changed";
+      }
+      optionsRef.current.report({ message: say(sharedVersionErrorKey(error)) });
+      return "failed";
+    }
+  };
+
+  const versionsPage: SharedVersionsPage | null =
+    versionsOf === null || folderKey === null
+      ? null
+      : {
+          source: {
+            key: `${folderKey}\n${versionsOf}`,
+            list: () => sharedVersions(folderKey, versionsOf),
+            read: (version) => sharedReadVersion(folderKey, versionsOf, version),
+          },
+          onRestore: (row, expected) => restoreVersion(versionsOf, row, expected),
+          onBack: () => {
+            openNote(versionsOf);
+          },
+        };
 
   /** The note the page opens: the one just created, else read from the backend. */
   const read = async (id: string): Promise<SharedNote> => {
@@ -649,6 +726,9 @@ export function useSharedNotes(options: SharedNotesOptions) {
       setRequested((count) => count + 1);
     },
     openedId: opened?.id ?? null,
+    openVersions,
+    /** The page of a shared note's earlier versions; `null` while none was asked for. */
+    versionsPage,
     /** Counts the changes another program made to the project's shared notes. */
     changed,
     read,

@@ -38,7 +38,7 @@ import { matchSidebarShortcut, sidebarShortcutLabel } from "./shortcuts";
 import { EdgeToggle, Sidebar } from "./Sidebar";
 import { TasksPage } from "./TasksPage";
 import { Trash } from "./Trash";
-import { VersionsPage } from "./VersionsPage";
+import { privateVersions, VersionsPage } from "./VersionsPage";
 import { PLATFORM, useNotesArea, type NotesModel } from "./useNotesArea";
 
 const SIDEBAR_ID = "notes-sidebar";
@@ -351,23 +351,46 @@ function View({
       </div>
     );
   }
-  if (m.view === "settings" || m.view === "trash" || m.view === "tasks" || m.view === "versions") {
+  // A shared note's earlier versions (ADR 0023): the same page from the shared note's source; back
+  // leads to the note's page.
+  const sharedVersions = m.view === "sharedVersions" ? m.shared.versionsPage : null;
+  if (
+    m.view === "settings" ||
+    m.view === "trash" ||
+    m.view === "tasks" ||
+    m.view === "versions" ||
+    m.view === "sharedVersions"
+  ) {
+    const target = m.versionsOf;
     return (
       <div className={layout === "paper" ? "notes-area single on-table" : "notes-area single"}>
         <div className="single-main">
           {m.view === "settings" ? (
             <NotesSettings app={app} onBack={m.backToNotes} />
-          ) : m.view === "versions" ? (
-            m.versionsOf !== null && (
+          ) : m.view === "sharedVersions" ? (
+            sharedVersions !== null && (
               <VersionsPage
-                key={`${m.versionsOf.folder.path ?? ""}
-${m.versionsOf.id}`}
-                target={m.versionsOf}
+                key={sharedVersions.source.key}
+                source={sharedVersions.source}
+                language={m.language}
+                now={m.now}
+                writable
+                onRestore={sharedVersions.onRestore}
+                onFromDesktop={null}
+                onBack={sharedVersions.onBack}
+              />
+            )
+          ) : m.view === "versions" ? (
+            target !== null && (
+              <VersionsPage
+                key={`${target.folder.path ?? ""}
+${target.id}`}
+                source={privateVersions(target)}
                 language={m.language}
                 now={m.now}
                 writable={m.writable}
-                onRestore={m.restoreVersionOf}
-                onFromDesktop={m.takeOffDesktop}
+                onRestore={(row, expected) => m.restoreVersionOf(target, row, expected)}
+                onFromDesktop={() => m.takeOffDesktop(target)}
                 onBack={m.backToNotes}
               />
             )

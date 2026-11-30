@@ -9,6 +9,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import { parseHangarSendResult, type HangarSendResult } from "./api";
 import { isNoteColor, type NoteColor } from "./colors";
+import type { NoteVersions, VersionText } from "./versions";
 import {
   parseMoved,
   parseSaveCode,
@@ -21,6 +22,8 @@ import {
   parseSharedChanged,
   parseSharedHits,
   parseVersion,
+  parseSharedVersions,
+  parseVersionText,
   parseStickyLook,
   parseStickyNote,
   SHARED_CHANGED_EVENT,
@@ -138,6 +141,32 @@ export const sharedMoveIn = (folderKey: string, id: string) =>
 export const sharedMoveOut = (folderKey: string, id: string) =>
   invoke<unknown>("shared_move_out", { folderKey, id }).then((value): Moved =>
     checked(parseMoved(value)),
+  );
+
+/** A shared note's earlier versions with its text now (ADR 0023). */
+export const sharedVersions = (folderKey: string, id: string) =>
+  invoke<unknown>("shared_versions", { folderKey, id }).then((value): NoteVersions =>
+    checked(parseSharedVersions(value)),
+  );
+
+/** One earlier version of a shared note, opened in memory for its preview. */
+export const sharedReadVersion = (folderKey: string, id: string, version: string) =>
+  invoke<unknown>("shared_read_version", { folderKey, id, version }).then((value): VersionText =>
+    checked(parseVersionText(value)),
+  );
+
+/**
+ * Brings an earlier version of a shared note back, only while the note is still at `expected`;
+ * the text now is kept as a version first. Answers the note afterwards.
+ */
+export const sharedRestoreVersion = (
+  folderKey: string,
+  id: string,
+  version: string,
+  expected: string,
+) =>
+  invoke<unknown>("shared_restore_version", { folderKey, id, version, expected }).then(
+    (value): SharedNote => checked(parseSharedNote(value)),
   );
 
 /** One of the eight colors for a shared note; answers the color as written. */

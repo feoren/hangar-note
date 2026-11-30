@@ -260,8 +260,12 @@ export interface Row extends NoteRef {
   preview: string | null;
 }
 
-/** "shared": the page of one shared project note (ADR 0021, SharedPage.tsx). */
-export type View = "browse" | "trash" | "settings" | "tasks" | "versions" | "shared";
+/**
+ * "shared": the page of one shared project note (ADR 0021, SharedPage.tsx); "sharedVersions" its
+ * earlier versions (ADR 0023), on the page the private notes' versions use.
+ */
+export type View =
+  "browse" | "trash" | "settings" | "tasks" | "versions" | "shared" | "sharedVersions";
 
 /**
  * The open menu: the project tab's project switch ("project"), the open note's "…" with or
@@ -3467,11 +3471,14 @@ export function useNotesArea(app: AppSettings) {
   }, []);
 
   /** The trash, the settings or the open tasks, from the sidebar; the focus comes back to that entry. */
-  const openPlace = (next: Exclude<View, "browse">) => {
+  const openPlace = (next: ReturnFocus) => {
     if (view !== next) leaveFor(next, next);
   };
   // The earlier versions belong to a note, not to a place of the sidebar.
-  const place: Place = view === "browse" || view === "versions" || view === "shared" ? null : view;
+  const place: Place =
+    view === "browse" || view === "versions" || view === "shared" || view === "sharedVersions"
+      ? null
+      : view;
 
   // ---- Shared project notes (ADR 0021) ---------------------------------------------------------
 
@@ -3489,6 +3496,9 @@ export function useNotesArea(app: AppSettings) {
     report,
     showPage: () => {
       if (view !== "shared") leaveFor("shared", "shared");
+    },
+    showVersions: () => {
+      if (view !== "sharedVersions") leaveFor("sharedVersions", "shared");
     },
     leavePage: () => {
       backToNotes();

@@ -684,18 +684,24 @@ function driveView(): DriveSyncView {
  * (`shared-open`, `shared-page`, and `shared-search`, where the notes area's search finds them);
  * `shared-unlock` is locked too. A team's notes open through
  * Hangar while its key is renewed, one note still sealed with an old key (`shared-team`,
- * `shared-team-page`), or a team's notes while Hangar is not running (`shared-team-off`). Every
- * other folder, and every other scene, is no repository, so the README's images show no "Shared"
- * group.
+ * `shared-team-page`), or a team's notes while Hangar is not running (`shared-team-off`). The
+ * earlier versions of a shared note (ADR 0023) show open (`shared-versions`) and as a team's
+ * (`shared-versions-team`). Every other folder, and every other scene, is no repository, so the
+ * README's images show no "Shared" group.
  */
 const SHARED_SCENE =
   SCENE === "shared-setup"
     ? "off"
     : SCENE === "shared-locked" || SCENE === "shared-unlock"
       ? "locked"
-      : SCENE === "shared-open" || SCENE === "shared-page" || SCENE === "shared-search"
+      : SCENE === "shared-open" ||
+          SCENE === "shared-page" ||
+          SCENE === "shared-search" ||
+          SCENE === "shared-versions"
         ? "open"
-        : SCENE === "shared-team" || SCENE === "shared-team-page"
+        : SCENE === "shared-team" ||
+            SCENE === "shared-team-page" ||
+            SCENE === "shared-versions-team"
           ? "team"
           : SCENE === "shared-team-off"
             ? "teamOff"
@@ -829,6 +835,75 @@ function sharedNote(args: Args): unknown {
   return { ...note, version: SHARED_VERSION, oldKey: oldKey(note.id) };
 }
 
+/**
+ * The architecture notes as they were (ADR 0023): 35 minutes ago before the image proxy was
+ * dropped, and three hours ago before a larger deletion took the hosting notes. In the team scene
+ * the rows carry no line (each would cost Hangar a call), and the newer version is one Hangar
+ * marks as sealed with an old key it never learned.
+ */
+const SHARED_VERSIONS: { row: VersionRow; text: string }[] = [
+  {
+    row: {
+      id: `${String(ago(35 * MINUTE))}-e`,
+      at: ago(35 * MINUTE),
+      kind: "edit",
+      bytes: 0,
+      preview: null,
+      same: false,
+    },
+    text: (SHARED_NOTES[0]?.text ?? "").replace(
+      "- [x] Drop the old image proxy",
+      lines("- [ ] Drop the old image proxy", "- [ ] Move the fonts to the CDN"),
+    ),
+  },
+  {
+    row: {
+      id: `${String(ago(3 * HOUR))}-c`,
+      at: ago(3 * HOUR),
+      kind: "cut",
+      bytes: 0,
+      preview: null,
+      same: false,
+    },
+    text: lines(
+      SHARED_NOTES[0]?.text ?? "",
+      "",
+      "## Hosting",
+      "",
+      "- Two regions, one database primary",
+      "- Preview deployments for every pull request",
+    ),
+  },
+];
+
+function sharedVersionsOf(args: Args): unknown {
+  const note = SHARED_NOTES.find((each) => each.id === args.id);
+  if (!note) throw new Error("not-found");
+  const versions =
+    note.id === SHARED_NOTES[0]?.id
+      ? SHARED_VERSIONS.map(({ row, text }) => ({
+          ...row,
+          bytes: text.length,
+          preview: SHARED_SCENE === "team" ? null : distinctLine(text, note.text),
+        }))
+      : [];
+  return {
+    title: note.title,
+    text: note.text,
+    version: SHARED_VERSION,
+    onDesktop: false,
+    enabled: true,
+    versions,
+  };
+}
+
+function sharedVersionText(args: Args): unknown {
+  const found = SHARED_VERSIONS.findIndex(({ row }) => row.id === args.version);
+  const version = SHARED_VERSIONS[found];
+  if (!version) throw new Error("not-found");
+  return { text: version.text, oldKey: SHARED_SCENE === "team" && found === 0 };
+}
+
 const sharedHandlers: Record<string, (args: Args) => unknown> = {
   shared_status: sharedState,
   shared_prepare: () => MOCK_CODE,
@@ -853,6 +928,10 @@ const sharedHandlers: Record<string, (args: Args) => unknown> = {
   // A color is personal and kept nowhere here: the answer is the color asked for.
   shared_set_color: (args) => (isNoteColor(args.color) ? args.color : "lemon"),
   shared_search: (args) => sharedHits(typeof args.query === "string" ? args.query : ""),
+  // Earlier versions (ADR 0023): listed and read; bringing one back answers the note unchanged.
+  shared_versions: sharedVersionsOf,
+  shared_read_version: sharedVersionText,
+  shared_restore_version: sharedNote,
   shared_to_desktop: () => null,
   send_shared_to_hangar: () => ({ result: "waiting" }),
   // A shared sticky note: nothing is ever written, a look asked for is the look answered.
