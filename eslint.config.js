@@ -15,6 +15,8 @@ export default tseslint.config(
       "output",
       // Local, git-ignored test files; they are not part of the app.
       "tests/.tmp",
+      // Rust build output (a crate's own target folder, e.g. its generated documentation).
+      "**/target",
       "release",
       "eslint.config.js",
     ],
