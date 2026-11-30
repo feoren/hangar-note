@@ -6,7 +6,7 @@
 // Usage: pnpm readme:shots [--scene <name>]... [--look hangar|paper] [--width <px>]
 //                          [--lang <code>] [--out <dir>]
 //   --scene  only these scenes (default: every scene of the README; the check scenes, such as
-//            tasks, links and search, run only when named and only with --out)
+//            drive, settings and projects, run only when named and only with --out)
 //   --look   every chosen scene in this look instead of its own
 //   --width  the window's width in px, 760 to 2560 (default 1296; the height stays). Below 760
 //            the sidebar opens over the notes and is folded at the start (src/looks.ts
@@ -166,6 +166,7 @@ const SCENES = [
     // beside the look switch runs for the two notes still on their way, its bubble open.
     name: "drive",
     file: "hangar-note-drive",
+    check: true,
     maxBytes: 300 * KB,
     look: "hangar",
     steps: [
@@ -216,6 +217,7 @@ const SCENES = [
     // under it, the Hangar Drive section with its status sentence and when it last synced.
     name: "settings",
     file: "hangar-note-settings",
+    check: true,
     maxBytes: 300 * KB,
     look: "hangar",
     steps: [
@@ -243,6 +245,7 @@ const SCENES = [
     // "Project folders", the level's tab named after it and its deploy steps open.
     name: "projects",
     file: "hangar-note-projects",
+    check: true,
     maxBytes: 300 * KB,
     look: "hangar",
     steps: [
@@ -255,11 +258,10 @@ const SCENES = [
     ],
   },
   {
-    // Check only (ADR 0016): the open tasks of "All notes", grouped by note in their colors, one
-    // of them ticked and struck through.
+    // Open tasks (ADR 0016): the open tasks of "All notes", grouped by note in their colors, one of
+    // them ticked and struck through.
     name: "tasks",
     file: "hangar-note-tasks",
-    check: true,
     maxBytes: 300 * KB,
     look: "hangar",
     steps: [
@@ -271,11 +273,11 @@ const SCENES = [
     ],
   },
   {
-    // Check only (ADR 0016): a link to a note that does not exist, dotted, then the titles offered
-    // after typing "[[" at the end of the note. The release checklist links to a note that does.
+    // Links between notes (ADR 0016): a link to a note that does not exist, dotted, then the titles
+    // offered after typing "[[" at the end of the note. The release checklist links to a note that
+    // does.
     name: "links",
     file: "hangar-note-links",
-    check: true,
     maxBytes: 300 * KB,
     look: "hangar",
     steps: [
@@ -300,11 +302,10 @@ const SCENES = [
     ],
   },
   {
-    // Check only (ADR 0017): the quick search over a calm desktop, first with the notes changed
+    // Quick search (ADR 0017): the quick search over a calm desktop, first with the notes changed
     // last, then with "deploy" typed: the hits of two projects, the second one chosen.
     name: "search",
     file: "hangar-note-search",
-    check: true,
     maxBytes: 300 * KB,
     page: "search.html",
     look: "hangar",
@@ -327,13 +328,12 @@ const SCENES = [
     ready: `(${DOC}.querySelectorAll('.quick-search-row[aria-selected="true"]').length === 1)`,
   },
   {
-    // Check only (ADR 0019): the earlier versions of the release checklist from its "…" menu, the
-    // newest chosen, its lines that would come back marked and the one that would go struck
+    // Earlier versions (ADR 0019): the earlier versions of the release checklist from its "…" menu,
+    // the newest chosen, its lines that would come back marked and the one that would go struck
     // through, with the button that brings it back. Language neutral (the mock's texts and the
     // menu item's key), so the scene runs with --lang as well.
     name: "versions",
     file: "hangar-note-versions",
-    check: true,
     maxBytes: 300 * KB,
     look: "hangar",
     steps: [
@@ -351,13 +351,13 @@ const SCENES = [
     ],
   },
   {
-    // Check only: "Send to Hangar" from the release checklist's "…" menu, the dialog with the
-    // running agent sessions (the active one first, one waiting for the person, one without a
-    // title, one with a title too long for its row); behind it "API ideas" waits in Hangar with
-    // its small mark in the list. Language neutral (the mock's titles and the menu item's key).
+    // Send to Hangar (ADR 0020): "Send to Hangar" from the release checklist's "…" menu, the dialog
+    // with the running agent sessions (the active one first, one waiting for the person, one
+    // without a title, one with a title too long for its row); behind it "API ideas" waits in
+    // Hangar with its small mark in the list. Language neutral (the mock's titles and the menu
+    // item's key).
     name: "to-hangar",
     file: "hangar-note-to-hangar",
-    check: true,
     maxBytes: 300 * KB,
     look: "hangar",
     steps: [
@@ -553,11 +553,11 @@ const SCENES = [
     ],
   },
   {
-    // Check only (ADR 0021): the shared notes of atlas-web open, as rows under its private notes,
-    // with the quiet line of what is not committed yet; a private note open beside them.
+    // Shared project notes (ADR 0021): the shared notes of atlas-web open, as rows under its
+    // private notes, with the quiet line of what is not committed yet; a private note open beside
+    // them.
     name: "shared-open",
-    file: "hangar-note-shared-open",
-    check: true,
+    file: "hangar-note-shared",
     maxBytes: 300 * KB,
     look: "hangar",
     steps: [
@@ -641,7 +641,7 @@ const SCENES = [
         ready: shows(".shared-page .shared-old-key-line"),
       },
       {
-        run: click('.shared-page .pane-head button[aria-haspopup="menu"]'),
+        run: click('.shared-page .pane-head button[aria-haspopup="menu"][aria-expanded]'),
         ready: shows('[data-menu-key="moveOut"]'),
       },
       { run: click('[data-menu-key="moveOut"]'), ready: shows(".shared-ask") },

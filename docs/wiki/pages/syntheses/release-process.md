@@ -4,7 +4,7 @@ type: synthesis
 tags: [release, version, git-server, github, signing, checksums]
 sources: ["[[linux-ci-dry-run]]", "[[updater-code-reading]]"]
 created: 2026-11-27
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # Release process
@@ -124,20 +124,27 @@ Current scenes (files `<file>-dark.png` and `<file>-light.png`):
 
 | Scene | File | Shows |
 | --- | --- | --- |
-| `overview` | `hangar-note` | the README hero: main window in the Hangar look, category pills above the colors, category dots in the list, an open note |
+| `overview` | `hangar-note` | the README hero: main window in the Hangar look, a pinned note, category pills above the colors, category dots in the list, an open note |
 | `categories` | `hangar-note-categories` | a note row dragged onto a category pill: every pill outlined as a drop target, the one under the pointer highlighted |
-| `drive` | `hangar-note-drive` | the cloud mark of notes Hangar Drive keeps, "On your server" |
 | `sticky` | `hangar-note-sticky` | a sticky note with line numbers and their switch |
 | `paper` | `hangar-note-paper` | the Paper look |
-| `settings` | `hangar-note-settings` | the key combination for a new note (Win+Alt+N) and the Hangar Drive section |
-| `projects` | `hangar-note-projects` | the Project level with a chosen project folder |
+| `tasks` | `hangar-note-tasks` | the open tasks of all notes, grouped by note, one just ticked |
+| `links` | `hangar-note-links` | a link to a missing note and the titles offered after `[[` |
+| `search` | `hangar-note-search` | the quick search window (Win+Alt+F) with two hits |
+| `versions` | `hangar-note-versions` | the earlier versions of a note with the lines that come back and go |
+| `to-hangar` | `hangar-note-to-hangar` | the dialog "Send to Hangar" with Hangar's agent sessions |
+| `shared-open` | `hangar-note-shared` | a project's encrypted shared notes under its private notes |
+
+Every other scene in `run.mjs` is a check scene (`check: true`): it renders only when named and
+only with `--out`, for a look at a change; `drive`, `settings` and `projects` became check scenes
+in 0.4.0.
 
 The `categories` scene holds a real drag: the driver presses the mouse on the row over the
 DevTools protocol and moves it onto the pill without letting go (`drag` in `run.mjs`), so the
 drop target styles and the dragged title show as they do in the app. The row menu with its
 category ticks is the fallback should the drag ever stop rendering headless. The README shows the
-hero plus the other six scenes in a table of three rows; the look switch close-up left the README
-in 0.3.0.
+hero plus the other nine scenes in a table: shared notes across the full width, then four rows of
+two (since 0.4.0).
 
 The images show the upcoming version without a build number: the release commit may change only
 the version files and the changelog, so they are not rendered again after the build.

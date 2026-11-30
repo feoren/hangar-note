@@ -28,15 +28,16 @@
 Hangar Note is a desktop notes app for people who use [Hangar](https://github.com/feoren/hangar).
 It opens the notes Hangar already keeps per project, in Hangar's own folder and format, with
 nothing to import or move. Write in Markdown, sort notes into categories of your own, find them
-with one search, and put any note on the desktop as a sticky note that stays next to the work in
-any program.
+with one search from anywhere, and put any note on the desktop as a sticky note that stays next to
+the work in any program. Encrypted project notes travel with the repository, for you alone or for
+your whole team.
 
 Hangar Note takes over Hangar's notes area step by step. The desktop app is open source under the
 MIT license.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-light.png">
-  <img alt="The Hangar Note window in the Hangar look: the sidebar with the levels Private, Project and Team, All notes with 14 notes, the project folders atlas-api, atlas-web and orbit-docs, and the categories Release, Ideas and Personal as pills above the colors; the note list with Release checklist, API ideas, Weekly sync and four more, five of them with small dots in the colors of their categories; and the open note Release checklist in lemon, with three of five checklist items ticked, line numbers and the button To the desktop" src="docs/images/hangar-note-dark.png">
+  <img alt="The Hangar Note window in the Hangar look: the sidebar with the levels Private, Project and Team, All notes with 14 notes, the project folders atlas-api, atlas-web and orbit-docs, and the categories Release, Ideas and Personal as pills above the colors; the note list with Gift ideas pinned at the top, then Release checklist, API ideas, Weekly sync and three more, five of them with small dots in the colors of their categories; and the open note Release checklist in lemon, with three of five checklist items ticked, line numbers and the button To the desktop" src="docs/images/hangar-note-dark.png">
 </picture>
 
 **Status:** beta, released for Windows 10 and 11 on the
@@ -65,13 +66,32 @@ is built and what is planned is listed below.
   thin status line in the note's color shows line, column, the character count and your selection,
   in the notes area and in every sticky note. Sticky notes show line numbers when you switch them
   on at the bottom left of their status line; the choice applies to every sticky note.
+- **Templates.** The arrow beside _+_ starts a checklist, a meeting or a day plan. Save any note as
+  a template of your own, rename it or delete it.
+- **A note for today.** One click on the calendar, in the notification area or the jump list opens
+  the day's note, titled with the date (`hangar-note today` does the same).
+- **A note from the clipboard.** `Win+Alt+V` turns the copied text into a note at once, with the
+  name of the program in front and the time. It shows briefly without taking the focus. Images,
+  files and text a password manager marks as private never become a note.
+- **Links between notes.** `[[Title]]` points to another note and opens it with one click. Typing
+  `[[` suggests titles, and renaming a note updates the links to it.
+- **Earlier versions.** Hangar Note keeps the last states of each note on this computer, in its own
+  folder and never in Hangar's. Text you deleted by mistake comes back with one click, and the text
+  you had before restoring is kept as a version too. A switch in the settings turns this off.
 
 ### Finding and sorting
 
 - **Three levels.** _Private_ holds notes that belong to no project, _Project_ the notes of a
-  project folder you work on in Hangar, and _Team_ is reserved for team notes (planned, see
-  [Planned](#planned)). `Ctrl+1` to `Ctrl+3` switch between them.
-- **One search for all notes.** Search your private notes and the notes of every project at once.
+  project folder you work on in Hangar, and _Team_ is reserved for an overview of all team notes
+  (planned, see [Planned](#planned)). `Ctrl+1` to `Ctrl+3` switch between them.
+- **One search for all notes.** Search your private notes, the notes of every project and the
+  shared notes you have opened at once.
+- **Quick search from anywhere.** `Win+Alt+F` opens a small search field over any program. Type,
+  press `Enter`, and the note is open.
+- **All open tasks at a glance.** Every unticked checklist item of your notes in one list, grouped
+  by note. Ticking one there ticks it in its note; a click jumps to it.
+- **Pinned notes.** Pin a note from its menu and it stays at the top of the list, however long ago
+  you last changed it.
 - **Categories of your own.** Create them with the plus in the sidebar, each in one of the colors,
   and drag a note onto one to file it there. A click on a category filters the list. A note can be
   in several, and small dots in its row show which. Rename a category with `F2` or a double click.
@@ -89,11 +109,31 @@ is built and what is planned is listed below.
 - **Any note on the desktop.** One click puts a note into its own small, frameless window that
   stays visible next to any program. The header in the note's color moves the window.
 - **Keep on top.** A sticky note can stay above all other windows.
+- **See-through when not in use.** From its menu a sticky note turns half transparent while you
+  work elsewhere, and comes back fully the moment you point at it or switch to it.
 - **Back where you left it.** Sticky notes reopen at their last position and size when the app
-  starts again. A position that is no longer on any screen moves onto the main screen.
+  starts again. A position that is no longer on any screen moves onto the main screen, and
+  _Arrange sticky notes_ in the notification area and the View menu lines them all up.
 - **One editor per note.** While a note sits on the desktop, its sticky note is the only place that
   edits it, so two windows never overwrite each other. _Edit here_ takes it back into the notes
   area.
+
+### Shared project notes and team notes
+
+- **Encrypted notes in the repository.** A project folder that is a Git repository can hold shared
+  notes in Hangar's encrypted format. They open under _Shared_ beside the project's private notes,
+  with their own colors, and travel with the repository.
+- **For you alone, with a recovery code.** Turn shared notes on once and keep the recovery code.
+  It unlocks them on any other computer; on this one the key stays in the system's keychain.
+  Hangar does not need to run.
+- **For your team, through Hangar.** A team's notes open and save while Hangar runs. Hangar keeps
+  the team keys; Hangar Note asks Hangar to open and seal each note and never holds the key ring.
+  A note still sealed with an old team key stays marked until someone edits it.
+- **Safe with both apps.** Hangar and Hangar Note take the same lock before they change a shared
+  note and check that nobody changed it meanwhile. A note changed elsewhere is never overwritten:
+  your text is kept as a copy.
+- **Like any other note.** Shared notes go on the desktop as sticky notes, go to Hangar, move to
+  the trash, and keep earlier versions, which stay encrypted on this computer.
 
 ### Look and comfort
 
@@ -105,7 +145,8 @@ is built and what is planned is listed below.
 - **A sidebar that gets out of the way.** Resize it by dragging, fold it away with the round button
   on its edge or with `Ctrl+Shift+S`.
 - **In the notification area.** A click on the tray icon opens a new sticky note. Its menu offers
-  _All notes_, _New note_, _Show all notes_ (brings every sticky note to the front) and _Quit_.
+  _All notes_, _New note_, _Note for today_, _Show all notes_ (brings every sticky note to the
+  front), _Arrange sticky notes_ and _Quit_.
 - **Light on memory.** A closed main window gives its memory back after five minutes, hidden
   windows save memory, and each window loads only your language.
 - **Updates in one click.** Hangar Note looks for a new version once a day and offers it in the
@@ -122,35 +163,60 @@ is built and what is planned is listed below.
 
 <table>
   <tr>
-    <td width="50%" valign="top">
+    <td colspan="2" valign="top">
       <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-categories-light.png">
-        <img alt="The note Trip to the coast being dragged from the list onto the category Personal in the sidebar: the pills Release, Ideas and Personal outlined as drop targets, Personal highlighted as the target and the note title following beside it; small category dots beside Release checklist, API ideas, Reading list, Shell snippets and Gift ideas in the list" src="docs/images/hangar-note-categories-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-shared-light.png">
+        <img alt="The Project level with the folder atlas-web: its private notes Deploy steps, Bug triage, Design review and Performance budget, below them the group Shared in the repository with the encrypted notes Architecture decisions, Onboarding and Release train, each with its own color, and the quiet line 2 note changes not committed yet; the note Deploy steps open in mint" src="docs/images/hangar-note-shared-dark.png">
       </picture>
-      <br><sub>Drag a note onto a category to file it there; a click on a category filters the list.</sub>
-    </td>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-settings-light.png">
-        <img alt="The settings with Key combination for a new note set to Win+Alt+N and the hint Opens a new sticky note from anywhere, even while you work in another program, and below it the Hangar Drive section saying Your notes are synced with Hangar Drive" src="docs/images/hangar-note-settings-dark.png">
-      </picture>
-      <br><sub>Win+Alt+N opens a new sticky note from anywhere; the settings change the key combination or switch it off.</sub>
+      <br><sub>Shared project notes: encrypted in the repository, open beside the project's private notes, for you alone or for your team.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-sticky-light.png">
-        <img alt="A sticky note Trip to the coast in peach on the desktop, with line numbers 1 to 5, one of three checklist items ticked, the format bar, and the line number switch switched on at the bottom left of its status line" src="docs/images/hangar-note-sticky-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-versions-light.png">
+        <img alt="The page Earlier versions of the note Release checklist: three versions on the left, one marked Before a large deletion and one Changed in another app; on the right the newest version with the lines that come back marked green and the line that goes struck through in red, and the button Restore this version" src="docs/images/hangar-note-versions-dark.png">
       </picture>
-      <br><sub>Sticky notes show line numbers with one switch in their status line.</sub>
+      <br><sub>Earlier versions: deleted text comes back with one click.</sub>
     </td>
     <td width="50%" valign="top">
       <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-drive-light.png">
-        <img alt="The note list under All notes with a small cloud on twelve of fourteen notes, each row naming its level Private or its project folder, the open note Deploy steps in mint, whose status line says On your server, and Hangar Drive's logo beside the look switch with its bubble saying Syncing: 2 notes" src="docs/images/hangar-note-drive-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-search-light.png">
+        <img alt="The quick search over the desktop with deploy typed into the field and two notes found, Deploy steps in atlas-web and Release checklist in Private, the second one chosen, and the hint Enter opens, Esc closes" src="docs/images/hangar-note-search-dark.png">
       </picture>
-      <br><sub>A small cloud marks every note Hangar Drive keeps on your server; its logo says what is still on its way.</sub>
+      <br><sub>Win+Alt+F searches all notes from any program.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-tasks-light.png">
+        <img alt="The page Open tasks of All notes: the unticked items grouped by the notes Release checklist, Deploy steps, Bug triage, Weekly sync and Trip to the coast in their colors, each with its project or Private and the number still open, one item just ticked and struck through" src="docs/images/hangar-note-tasks-dark.png">
+      </picture>
+      <br><sub>Every open task of your notes in one list; ticking one there ticks it in its note.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-links-light.png">
+        <img alt="The note API ideas with a dotted link Webhook design to a note that does not exist yet, and after typing [[De at the end of a line the suggestions Deploy steps, Design review, API ideas and Gift ideas" src="docs/images/hangar-note-links-dark.png">
+      </picture>
+      <br><sub>[[Title]] links notes; typing [[ suggests titles.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-to-hangar-light.png">
+        <img alt="The dialog Send to Hangar over the note Release checklist, listing four running agent sessions of Hangar with their state, agent and project, the first one chosen; in the list behind it a small mark shows that API ideas already waits in Hangar" src="docs/images/hangar-note-to-hangar-dark.png">
+      </picture>
+      <br><sub>Send to Hangar: the note waits at an agent session until you paste it there.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-sticky-light.png">
+        <img alt="A sticky note Trip to the coast in peach on the desktop, with line numbers 1 to 5, one of three checklist items ticked, the format bar, and the line number switch switched on at the bottom left of its status line" src="docs/images/hangar-note-sticky-dark.png">
+      </picture>
+      <br><sub>Any note on the desktop as a sticky note, with line numbers at one switch.</sub>
     </td>
   </tr>
   <tr>
@@ -163,10 +229,10 @@ is built and what is planned is listed below.
     </td>
     <td width="50%" valign="top">
       <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-projects-light.png">
-        <img alt="The Project level with the folder atlas-web chosen under Project folders in the sidebar, the categories above its colors and its note Deploy steps open" src="docs/images/hangar-note-projects-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-categories-light.png">
+        <img alt="The note Trip to the coast being dragged from the list onto the category Personal in the sidebar: the pills Release, Ideas and Personal outlined as drop targets, Personal highlighted as the target and the note title following beside it; small category dots beside Release checklist, API ideas, Reading list, Shell snippets and Gift ideas in the list" src="docs/images/hangar-note-categories-dark.png">
       </picture>
-      <br><sub>Project notes: the chosen project folder is marked in the sidebar.</sub>
+      <br><sub>Drag a note onto a category to file it there; a click on a category filters the list.</sub>
     </td>
   </tr>
 </table>
@@ -188,6 +254,9 @@ Hangar Note is built to work next to the Hangar desktop app.
   a new note. Hangar will use it to start Hangar Note (see [Command line](#command-line)).
 - **A local channel.** A running Hangar Note listens on a token-protected loopback channel, through
   which Hangar will use it (see [Security](#security)).
+- **Send a note to an agent.** _Send to Hangar_ in a note's menu lists Hangar's running agent
+  sessions. The note waits at the chosen session until you paste or discard it there, and its row
+  shows that it is waiting.
 - **Kept on your server with Hangar Drive.** When [Hangar Drive](https://github.com/feoren/hangar-drive)
   is installed, Hangar Note asks it once to sync the notes folder; you confirm that in Hangar Drive.
   A small cloud then marks every note that is on your server, Hangar Drive's logo at the top right
@@ -206,11 +275,9 @@ These parts are decided but not built yet. Follow the progress in
 
 - **Hangar starts Hangar Note** from its own window, shows "Open in Hangar Note" and routes its
   daily review, capture and launcher search to it.
-- **Shared project notes and team notes.** Encrypted notes that travel with the repository, for one
-  person with a recovery code or for a whole team through Hangar. Hangar keeps the team keys;
-  Hangar Note asks Hangar to open and seal each team note and never holds the key ring itself.
+- **The Team level** as an overview of the team notes of all your projects.
 - **macOS 13 or later** (Apple silicon and Intel) and **Linux x64** (X11 and Wayland).
-- **Signed installers** and automatic updates.
+- **Signed installers.**
 
 Not planned: sync between devices beyond Git, the Hangar relay and Hangar Drive, images and
 reminders.
@@ -267,14 +334,19 @@ hangar-note open [--folder <path>] [--note <id>]    open a project's notes or on
 hangar-note quick [--folder <path>]                 start a quick note
 hangar-note capture [--folder <path>] [--source <name>]
                                                     save the text from stdin as a new note
-hangar-note new                                     a new, empty sticky note
+hangar-note open --shared --folder <path> --note <id>
+                                                    open a shared note of a project
+hangar-note new [--folder <path>]                   a new, empty note
+hangar-note today                                   open the note for today
 ```
 
-- `--folder` takes an absolute path.
+- `--folder` takes an absolute path; for `new` and `open --shared` it must be a folder on this
+  computer, not a network path.
 - `capture` reads at most 1 MiB of UTF-8 text from stdin, saves it as a new note in that project
   (in Private without `--folder`) with the time and the folder name, and shows it. `--source`
   names where the text came from instead of the folder: 1 to 200 characters on one line.
-- `open` also accepts `--shared`; until shared notes exist, the private notes open.
+- `new` opens a new, empty sticky note in Private. `new --folder` opens a new, empty note of that
+  project in the notes area instead.
 - `new` is what the Start menu shortcut "New note (Hangar Note)" runs. Pin it to the taskbar for a
   new note in one click; a right click on the pinned Hangar Note offers "New note" and "All
   notes". A click on the tray icon opens a new note too.
@@ -289,8 +361,10 @@ and keeps the text.
 - **Notes:** in Hangar's notes folder, one Markdown file per note plus an index per project, on
   Windows under `%LOCALAPPDATA%\com.feoren.hangar\notes`. The format is described in
   [hangar-notes-format](docs/wiki/pages/concepts/hangar-notes-format.md).
-- **Hangar Note's own data:** colors, color names, categories, sticky note places and settings, on
-  Windows under `%LOCALAPPDATA%\com.feoren.hangar-note`.
+- **Shared notes:** encrypted in the repository, in `.hangar/notes` of the main worktree, as
+  Hangar keeps them.
+- **Hangar Note's own data:** colors, color names, categories, sticky note places, settings, the
+  earlier versions of your notes and the trash of shared notes, on Windows under `%LOCALAPPDATA%\com.feoren.hangar-note`.
 
 If another Hangar Note already writes the notes, or the folder cannot be locked, the notes open
 read only and the app says so.

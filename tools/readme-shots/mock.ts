@@ -62,7 +62,7 @@ const LOOK = stored("readmeShots.look") === "paper" ? "paper" : "hangar";
 const LANGUAGE = LANGUAGES.find((code) => code === stored("readmeShots.language")) ?? "en";
 /** The scenes that show Hangar Drive at work; in the others there is no Hangar Drive. */
 const DRIVE = SCENE === "drive" || SCENE === "settings";
-/** The check scenes of "Send to Hangar"; in the others no note waits there. */
+/** The scenes of "Send to Hangar"; in the others no note waits there. */
 const TO_HANGAR = SCENE === "to-hangar" || SCENE === "to-hangar-sticky";
 /** The sticky note's frame (sticky.html) loads the app with `?window=<label>`. */
 const LABEL = new URLSearchParams(location.search).get("window") ?? "hub";
@@ -679,7 +679,7 @@ function driveView(): DriveSyncView {
 // ---- Shared project notes (ADR 0021) -----------------------------------------------------------
 
 /**
- * The state of atlas-web's shared notes in the check scenes: a repository without them
+ * The state of atlas-web's shared notes in the scenes: a repository without them
  * (`shared-setup`), locked on this computer (`shared-locked`), or open with three notes
  * (`shared-open`, `shared-page`, and `shared-search`, where the notes area's search finds them);
  * `shared-unlock` is locked too. A team's notes open through
