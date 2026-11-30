@@ -6,6 +6,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
+import { isNoteColor, type NoteColor } from "./colors";
 import {
   parseMoved,
   parseSaveCode,
@@ -16,6 +17,7 @@ import {
   parseSharedTrash,
   parseUnlock,
   parseSharedChanged,
+  parseSharedHits,
   parseVersion,
   SHARED_CHANGED_EVENT,
   TEAM_CHANGED_EVENT,
@@ -23,6 +25,7 @@ import {
   type SaveCodeOutcome,
   type SavedOutcome,
   type SharedNote,
+  type SharedHit,
   type SharedNoteRow,
   type SharedStatus,
   type SharedTrashRow,
@@ -128,6 +131,19 @@ export const sharedMoveOut = (folderKey: string, id: string) =>
   invoke<unknown>("shared_move_out", { folderKey, id }).then((value): Moved =>
     checked(parseMoved(value)),
   );
+
+/** One of the eight colors for a shared note; answers the color as written. */
+export const sharedSetColor = (folderKey: string, id: string, color: NoteColor) =>
+  invoke<unknown>("shared_set_color", { folderKey, id, color }).then((value): NoteColor =>
+    checked(isNoteColor(value) ? value : null),
+  );
+
+/**
+ * The shared notes of the projects opened in this run that match `query`, title hits first; a
+ * team's notes by their title only.
+ */
+export const sharedSearch = (query: string) =>
+  invoke<unknown>("shared_search", { query }).then((value): SharedHit[] => parseSharedHits(value));
 
 /**
  * Another program changed the shared notes of the project `folderKey` names (Hangar saved, a

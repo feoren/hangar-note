@@ -143,11 +143,9 @@ export function Trash(props: TrashProps) {
           {items.map((item) => {
             const row = item.row;
             const time = row.deletedAt === null ? "" : relativeTime(row.deletedAt, now, language);
-            // The note's color as the same 3 px edge its row had in the list; a shared note has
-            // none, it shows the quiet edge of the borders.
+            // The note's color as the same 3 px edge its row had in the list, a shared note's too.
             const edge: Record<string, string> = {
-              "--note-edge":
-                item.kind === "private" ? noteTone(item.row.color, theme).edge : "var(--border)",
+              "--note-edge": noteTone(item.row.color, theme).edge,
             };
             const done = () => {
               setLoad((old) =>

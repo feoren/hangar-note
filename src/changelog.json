@@ -4,6 +4,20 @@
     "date": null,
     "items": [
       {
+        "de": "Die Suche findet jetzt auch geöffnete geteilte Notizen, und jede geteilte Notiz bekommt eine eigene Farbe, auf die auch der Farbfilter wirkt.",
+        "en": "Search now finds the shared notes you have opened, and each shared note gets a color of its own that the color filter applies to.",
+        "el": "Η αναζήτηση βρίσκει τώρα και τις κοινές σημειώσεις που άνοιξες, και κάθε κοινή σημείωση παίρνει δικό της χρώμα για το φίλτρο χρωμάτων.",
+        "es": "La búsqueda ahora encuentra también las notas compartidas abiertas, y cada una tiene su propio color, que respeta el filtro de colores.",
+        "fr": "La recherche trouve aussi les notes partagées ouvertes, et chaque note partagée a sa propre couleur, prise en compte par le filtre.",
+        "it": "La ricerca ora trova anche le note condivise aperte, e ogni nota condivisa ha un suo colore, valido anche per il filtro colori.",
+        "ja": "検索で開いている共有メモも見つかるようになりました。共有メモにも色を付けられ、色フィルターも効きます。",
+        "pl": "Wyszukiwanie znajduje teraz też otwarte udostępnione notatki, a każda z nich ma własny kolor, na który działa filtr kolorów.",
+        "pt": "A busca agora encontra também as notas compartilhadas abertas, e cada uma ganha sua própria cor, que o filtro de cores respeita.",
+        "ru": "Поиск теперь находит и открытые общие заметки, а у каждой общей заметки есть свой цвет, на который действует фильтр.",
+        "tr": "Arama artık açtığın paylaşılan notları da bulur; her paylaşılan not kendi rengini alır ve renk filtresi onlara da uygulanır.",
+        "zh": "搜索现在也能找到已打开的共享笔记，每条共享笔记都可以有自己的颜色，颜色筛选也对它们生效。"
+      },
+      {
         "de": "Team-Notizen öffnest und speicherst du jetzt in Hangar Note, solange Hangar läuft; alte Schlüssel bleiben markiert, bis du die Notiz bearbeitest.",
         "en": "Open and save team notes in Hangar Note while Hangar runs; notes under an old key stay marked until you edit them.",
         "el": "Άνοιξε και αποθήκευσε σημειώσεις ομάδας στο Hangar Note όσο τρέχει το Hangar· οι σημειώσεις με παλιό κλειδί μένουν σημαδεμένες ώσπου να τις αλλάξεις.",

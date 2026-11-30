@@ -22,9 +22,16 @@ export function moveChoice(index: number, count: number, key: Extract<SearchKey,
   return key === "down" ? (index + 1) % count : (index - 1 + count) % count;
 }
 
-/** The level a row belongs to: its project's name, or "Private". */
-export function levelText(hit: Pick<QuickHit, "project">, t: Translate): string {
-  return hit.project ?? t("level.private");
+/**
+ * The level a row belongs to: its project's name, "Private", or for a shared project note its
+ * project and "Shared".
+ */
+export function levelText(
+  hit: Pick<QuickHit, "project"> & { shared?: boolean },
+  t: Translate,
+): string {
+  const level = hit.project ?? t("level.private");
+  return hit.shared === true ? `${level} · ${t("sharedNotes.group")}` : level;
 }
 
 /**

@@ -119,7 +119,7 @@ export function QuickSearch({ look }: { look: Look }) {
   const open = (hit: QuickHit | undefined) => {
     if (hit === undefined || opening.current) return;
     opening.current = true;
-    openSearchHit(hit.folderKey, hit.id).catch(() => {
+    openSearchHit(hit).catch(() => {
       // Gone meanwhile, or the store refused: say so and let the person pick again.
       opening.current = false;
       setView({ kind: "failed" });
@@ -174,7 +174,7 @@ export function QuickSearch({ look }: { look: Look }) {
             >
               {view.rows.map((hit, index) => (
                 <li
-                  key={`${hit.folderKey}-${hit.id}`}
+                  key={`${hit.shared ? "shared" : "own"}-${hit.folderKey}-${hit.id}`}
                   id={`${listId}-${String(index)}`}
                   role="option"
                   aria-selected={index === chosen}

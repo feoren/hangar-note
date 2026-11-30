@@ -24,12 +24,16 @@ mod conflict;
 pub mod format;
 pub mod git;
 pub mod keychain;
+pub mod looks;
 pub mod moves;
 mod proctree;
+pub mod search;
 mod store;
 mod team;
 mod watch;
 
+#[cfg(test)]
+mod search_tests;
 #[cfg(test)]
 mod team_tests;
 #[cfg(test)]
@@ -46,6 +50,7 @@ pub use keychain::{KeyStore, KeychainError, MemoryKeyStore, OsKeyStore};
 pub use store::{code_path_allowed, SharedNotes, CODE_FILE_EXTENSION, CODE_FILE_NAME};
 
 use crate::fsio::{self, StorageCode};
+use crate::meta::NoteColor;
 pub use crate::to_hangar::team::SaveRule;
 use crate::to_hangar::team::{LockedReason, TeamCode, TeamError};
 
@@ -396,6 +401,9 @@ pub struct SharedNoteRow {
     /// A team note sealed with an old key (Hangar's verdict): its origin is uncertain until the
     /// person edits it. Always `false` in a solo vault.
     pub old_key: bool,
+    /// The person's own color of the note, kept in Hangar Note's `meta.json` (`looks.rs`), never
+    /// in the vault; the default until `looks::with_colors` fills it in.
+    pub color: NoteColor,
 }
 
 /// An opened shared note. `version` is the SHA-256 of the sealed file as read
@@ -449,4 +457,6 @@ pub struct SharedTrashRow {
     pub id: String,
     pub title: String,
     pub deleted_at: u64,
+    /// As [`SharedNoteRow::color`]: a deleted note keeps its entry, so it shows its color here.
+    pub color: NoteColor,
 }

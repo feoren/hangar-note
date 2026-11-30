@@ -8,7 +8,7 @@ import { createTranslator, I18nContext } from "./i18n";
 
 const api = vi.hoisted(() => ({
   quickSearch: vi.fn<(query: string) => Promise<unknown>>(),
-  openSearchHit: vi.fn<(folderKey: string, id: string) => Promise<unknown>>(),
+  openSearchHit: vi.fn<(hit: Pick<QuickHit, "folderKey" | "id" | "shared">) => Promise<unknown>>(),
   closeSearch: vi.fn<() => Promise<unknown>>(),
   windowReady: vi.fn<() => Promise<unknown>>(),
 }));
@@ -26,7 +26,12 @@ const { SEARCH_DELAY_MS } = await import("./quickSearch");
 
 const t = createTranslator("de");
 
-const hit = (id: string, title: string, project: string | null = null): QuickHit => ({
+const hit = (
+  id: string,
+  title: string,
+  project: string | null = null,
+  shared = false,
+): QuickHit => ({
   folderKey: project === null ? "general" : "3f2a9c1e7b4d4e0f8a6c5b2d1e9f7a30",
   id,
   title,
@@ -35,6 +40,7 @@ const hit = (id: string, title: string, project: string | null = null): QuickHit
   updatedAt: 1,
   color: "sky",
   onDesktop: false,
+  shared,
 });
 
 const RECENT = [hit("a", "Einkauf"), hit("b", "Deploy", "atlas-web")];
@@ -151,7 +157,13 @@ describe("the quick search window (ADR 0017)", () => {
     await press("ArrowUp");
     expect(chosen()).toBe("Deploy");
     await press("Enter");
-    expect(api.openSearchHit).toHaveBeenCalledWith("3f2a9c1e7b4d4e0f8a6c5b2d1e9f7a30", "b");
+    expect(api.openSearchHit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        folderKey: "3f2a9c1e7b4d4e0f8a6c5b2d1e9f7a30",
+        id: "b",
+        shared: false,
+      }),
+    );
     await press("Enter");
     expect(api.openSearchHit).toHaveBeenCalledTimes(1);
   });
@@ -163,7 +175,24 @@ describe("the quick search window (ADR 0017)", () => {
       option?.click();
       await Promise.resolve();
     });
-    expect(api.openSearchHit).toHaveBeenCalledWith("3f2a9c1e7b4d4e0f8a6c5b2d1e9f7a30", "b");
+    expect(api.openSearchHit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        folderKey: "3f2a9c1e7b4d4e0f8a6c5b2d1e9f7a30",
+        id: "b",
+        shared: false,
+      }),
+    );
+  });
+
+  it("marks a shared project note and opens it as one", async () => {
+    await render();
+    api.quickSearch.mockResolvedValue([hit("d", "Team plan", "atlas-web", true)]);
+    await type("plan");
+    expect(container.textContent).toContain("atlas-web · Geteilt");
+    await press("Enter");
+    expect(api.openSearchHit).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "d", shared: true }),
+    );
   });
 
   it("closes with Escape", async () => {

@@ -266,6 +266,8 @@ const shared = vi.hoisted(() => {
     sharedRestore: vi.fn(),
     sharedMoveIn: vi.fn(),
     sharedMoveOut: vi.fn(),
+    sharedSetColor: vi.fn(),
+    sharedSearch: vi.fn(),
     changed,
     onSharedChanged: vi.fn(),
     team,
@@ -325,7 +327,7 @@ vi.mock("./editor", () => ({
 const { NotesArea } = await import("./NotesArea");
 const { forgetSession } = await import("./useNotesArea");
 const { restoreSession } = await import("./hubSession");
-const { hubMemory } = await import("./api");
+const { hubMemory, searchNotes } = await import("./api");
 
 const t = createTranslator("de");
 const baseApp: AppSettings = {
@@ -542,6 +544,7 @@ beforeEach(() => {
   api.takeHubRequests.mockResolvedValue([]);
   shared.sharedStatus.mockResolvedValue({ state: "unavailable" });
   shared.sharedList.mockResolvedValue([]);
+  shared.sharedSearch.mockResolvedValue([]);
   shared.sharedTrash.mockResolvedValue([]);
   shared.sharedCancel.mockResolvedValue(null);
   shared.changed.handler = null;
@@ -4835,6 +4838,124 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     });
   }
 
+  /** Types `text` into the notes area's search and waits for both searches. */
+  async function searchFor(text: string) {
+    const search = container.querySelector<HTMLInputElement>('input[type="search"]');
+    if (!search) throw new Error("search missing");
+    await act(async () => {
+      Reflect.set(HTMLInputElement.prototype, "value", text, search);
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    });
+    await settle();
+  }
+
+  it("finds shared notes of opened projects in the search and opens one on its page", async () => {
+    withProjects();
+    shared.sharedStatus.mockResolvedValue(OPEN);
+    shared.sharedSearch.mockResolvedValue([
+      {
+        folderKey: "s",
+        id: SHARED_ID,
+        title: "Plan",
+        project: "shop",
+        excerpt: "the **plan** for Monday",
+        updatedAt: 2,
+        color: "rose",
+      },
+    ]);
+    shared.sharedRead.mockResolvedValue({
+      id: SHARED_ID,
+      title: "Plan",
+      text: "Hallo",
+      version: V1,
+      createdAt: 1,
+      updatedAt: 2,
+      oldKey: false,
+    });
+    vi.mocked(searchNotes).mockResolvedValueOnce([
+      {
+        folderKey: "general",
+        path: null,
+        id: A,
+        title: "Einkaufen",
+        excerpt: "plan",
+        updatedAt: 1,
+        color: "mint",
+        onDesktop: false,
+        categories: [],
+        pinned: false,
+      },
+    ]);
+    await render();
+    await searchFor("plan");
+    expect(shared.sharedSearch).toHaveBeenCalledWith("plan");
+    const hits = group();
+    expect(hits?.querySelector(".shared-group-title")?.textContent).toBe(t("sharedNotes.group"));
+    expect(hits?.querySelector(".note-row-project")?.textContent).toBe("shop");
+    expect(hits?.querySelector(".note-row-excerpt")?.textContent).toContain("the plan for Monday");
+    // Under a private hit the group keeps its dividing line (styles.css drops it only for this
+    // selector: nothing private and no message above the group).
+    const leading = ":is(.note-list, .paper-grid):empty:first-child + .shared-group";
+    expect(container.querySelector(leading)).toBeNull();
+    // A color filter acts on them too.
+    await click(navColor(t("color.mint")));
+    expect(group()).toBeNull();
+    await click(navColor(t("color.mint")));
+    await click(navColor(t("color.rose")));
+    expect(titles()).toEqual(["Plan"]);
+    // No private hit left: the group starts the list, without a line above it.
+    expect(container.querySelector(leading)).toBe(group());
+    const hit = group()?.querySelector<HTMLButtonElement>(".note-row");
+    if (!hit) throw new Error("hit missing");
+    await click(hit);
+    await settle();
+    expect(shared.sharedRead).toHaveBeenCalledWith("s", SHARED_ID);
+    expect(container.querySelector(".shared-page")).not.toBeNull();
+  });
+
+  it("gives a shared note a color from its row and filters the group by it", async () => {
+    shared.sharedStatus.mockResolvedValue(OPEN);
+    shared.sharedList.mockResolvedValue([
+      { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: false, color: "lemon" },
+    ]);
+    shared.sharedSetColor.mockResolvedValue("lilac");
+    await showShop();
+    await openRowMenu("Plan");
+    const lilac = document.querySelector<HTMLButtonElement>(
+      `.menu-swatch[aria-label="${t("color.lilac")}"]`,
+    );
+    if (!lilac) throw new Error("swatch missing");
+    await click(lilac);
+    expect(shared.sharedSetColor).toHaveBeenCalledWith("s", SHARED_ID, "lilac");
+    await click(navColor(t("color.rose")));
+    expect(group()?.querySelector(".note-row-title")).toBeNull();
+    await click(navColor(t("color.rose")));
+    await click(navColor(t("color.lilac")));
+    expect(group()?.querySelector(".note-row-title")?.textContent).toBe("Plan");
+  });
+
+  it("opens a shared note's colors with the row keys of shortcuts.ts only", async () => {
+    shared.sharedStatus.mockResolvedValue(OPEN);
+    shared.sharedList.mockResolvedValue([
+      { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: false, color: "lemon" },
+    ]);
+    await showShop();
+    const swatch = () => document.querySelector(`.menu-swatch[aria-label="${t("color.lilac")}"]`);
+    const keyOnRow = async (init: KeyboardEventInit) => {
+      await act(async () => {
+        rowButton("Plan").dispatchEvent(
+          new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }),
+        );
+        await Promise.resolve();
+      });
+    };
+    await keyOnRow({ key: "F10", ctrlKey: true, shiftKey: true });
+    expect(swatch()).toBeNull();
+    await keyOnRow({ key: "F10", shiftKey: true });
+    expect(swatch()).not.toBeNull();
+  });
+
   it("shows nothing for a folder that is not a Git repository", async () => {
     await showShop();
     expect(shared.sharedStatus).toHaveBeenCalledWith("s", t("sharedNotes.otherVersion"), "Notiz");
@@ -4869,7 +4990,7 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     shared.sharedEnable.mockResolvedValue(OPEN);
     shared.sharedStatus.mockResolvedValue(OPEN);
     shared.sharedList.mockResolvedValue([
-      { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2 },
+      { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, color: "lemon" },
     ]);
     await click(turnOn);
     expect(shared.sharedEnable).toHaveBeenCalledWith("s", t("sharedNotes.otherVersion"), "Notiz");
@@ -4927,7 +5048,7 @@ describe("notes area: shared project notes (ADR 0021)", () => {
   it("opens a shared note on its own page and saves against the version it read", async () => {
     shared.sharedStatus.mockResolvedValue(OPEN);
     shared.sharedList.mockResolvedValue([
-      { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2 },
+      { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, color: "lemon" },
     ]);
     shared.sharedRead.mockResolvedValue({
       id: SHARED_ID,
@@ -4958,7 +5079,7 @@ describe("notes area: shared project notes (ADR 0021)", () => {
   it("keeps the page of a solo note that cannot be saved, until a second try within 10 s", async () => {
     shared.sharedStatus.mockResolvedValue(OPEN);
     shared.sharedList.mockResolvedValue([
-      { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2 },
+      { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, color: "lemon" },
     ]);
     shared.sharedRead.mockResolvedValue({
       id: SHARED_ID,
@@ -5009,7 +5130,7 @@ describe("notes area: shared project notes (ADR 0021)", () => {
   it("leaves the page of a shared note at once when the save works again", async () => {
     shared.sharedStatus.mockResolvedValue(OPEN);
     shared.sharedList.mockResolvedValue([
-      { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2 },
+      { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, color: "lemon" },
     ]);
     shared.sharedRead.mockResolvedValue({
       id: SHARED_ID,
@@ -5065,8 +5186,8 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     it("lists them as a solo vault's, marks an old key and says that saving waits", async () => {
       shared.sharedStatus.mockResolvedValue({ ...TEAM_OPEN, save: "renewing" });
       shared.sharedList.mockResolvedValue([
-        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: true },
-        { id: OTHER_ID, title: "Ideen", createdAt: 1, updatedAt: 2, oldKey: false },
+        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: true, color: "lemon" },
+        { id: OTHER_ID, title: "Ideen", createdAt: 1, updatedAt: 2, oldKey: false, color: "lemon" },
       ]);
       await showShop();
       expect(rowButton("Plan").textContent).toContain(t("sharedNotes.oldKeyLabel"));
@@ -5090,7 +5211,7 @@ describe("notes area: shared project notes (ADR 0021)", () => {
       expect(group()?.textContent).toContain(t("sharedNotes.teamWaiting"));
       shared.sharedStatus.mockResolvedValue(TEAM_OPEN);
       shared.sharedList.mockResolvedValue([
-        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: false },
+        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: false, color: "lemon" },
       ]);
       await teamChanged();
       expect(rowButton("Plan")).not.toBeNull();
@@ -5116,7 +5237,7 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     it("keeps the text of a refused save and saves it again on Hangar's word", async () => {
       shared.sharedStatus.mockResolvedValue(TEAM_OPEN);
       shared.sharedList.mockResolvedValue([
-        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: false },
+        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: false, color: "lemon" },
       ]);
       shared.sharedRead.mockResolvedValue(teamNote(false));
       shared.sharedSave
@@ -5144,7 +5265,7 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     it("keeps the page while its save waits, and leaves on a second try within 10 s", async () => {
       shared.sharedStatus.mockResolvedValue(TEAM_OPEN);
       shared.sharedList.mockResolvedValue([
-        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: false },
+        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: false, color: "lemon" },
       ]);
       shared.sharedRead.mockResolvedValue(teamNote(false));
       shared.sharedSave.mockRejectedValue("renewing");
@@ -5188,7 +5309,7 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     it("says that a save waits for Hangar to start, and that the text stays", async () => {
       shared.sharedStatus.mockResolvedValue(TEAM_OPEN);
       shared.sharedList.mockResolvedValue([
-        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: false },
+        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: false, color: "lemon" },
       ]);
       shared.sharedRead.mockResolvedValue(teamNote(false));
       shared.sharedSave.mockRejectedValue("hangar-not-running");
@@ -5202,7 +5323,7 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     it("says on the page that a note has an old key, and asks before moving it", async () => {
       shared.sharedStatus.mockResolvedValue(TEAM_OPEN);
       shared.sharedList.mockResolvedValue([
-        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: true },
+        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: true, color: "lemon" },
       ]);
       shared.sharedRead.mockResolvedValue(teamNote(true));
       shared.sharedMoveOut.mockResolvedValue({ id: A, sourceKept: false });
@@ -5211,7 +5332,7 @@ describe("notes area: shared project notes (ADR 0021)", () => {
       const page = container.querySelector(".shared-page");
       expect(page?.textContent).toContain(t("sharedNotes.oldKey"));
       const more = page?.querySelector<HTMLButtonElement>(
-        '.pane-head button[aria-haspopup="menu"]',
+        `.pane-head button[aria-haspopup="menu"][aria-label="${t("notes.more")}"]`,
       );
       if (!more) throw new Error("menu button missing");
       await click(more);
@@ -5232,7 +5353,7 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     it("moves a note without an old key at once", async () => {
       shared.sharedStatus.mockResolvedValue(TEAM_OPEN);
       shared.sharedList.mockResolvedValue([
-        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: false },
+        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: false, color: "lemon" },
       ]);
       shared.sharedRead.mockResolvedValue(teamNote(false));
       shared.sharedMoveOut.mockResolvedValue({ id: A, sourceKept: false });
@@ -5242,7 +5363,7 @@ describe("notes area: shared project notes (ADR 0021)", () => {
         t("sharedNotes.oldKey"),
       );
       const more = container.querySelector<HTMLButtonElement>(
-        '.shared-page .pane-head button[aria-haspopup="menu"]',
+        `.shared-page .pane-head button[aria-haspopup="menu"][aria-label="${t("notes.more")}"]`,
       );
       if (!more) throw new Error("menu button missing");
       await click(more);
@@ -5255,7 +5376,7 @@ describe("notes area: shared project notes (ADR 0021)", () => {
   it("names a shared note once: no heading where its first line is the title", async () => {
     shared.sharedStatus.mockResolvedValue(OPEN);
     shared.sharedList.mockResolvedValue([
-      { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2 },
+      { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, color: "lemon" },
     ]);
     shared.sharedRead.mockResolvedValue({
       id: SHARED_ID,
@@ -5274,7 +5395,9 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     );
     expect(editor.options?.lineNumbers).toBe(true);
     // "Rename" from the "…" menu shows the title field.
-    const more = page?.querySelector<HTMLButtonElement>('.pane-head button[aria-haspopup="menu"]');
+    const more = page?.querySelector<HTMLButtonElement>(
+      `.pane-head button[aria-haspopup="menu"][aria-label="${t("notes.more")}"]`,
+    );
     if (!more) throw new Error("menu button missing");
     await click(more);
     await click(menuItem(t("notes.rename")));
@@ -5291,7 +5414,7 @@ describe("notes area: shared project notes (ADR 0021)", () => {
   it("formats the shared note's text with the note keys, never the private note behind it", async () => {
     shared.sharedStatus.mockResolvedValue(OPEN);
     shared.sharedList.mockResolvedValue([
-      { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2 },
+      { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, color: "lemon" },
     ]);
     shared.sharedRead.mockResolvedValue({
       id: SHARED_ID,
@@ -5358,7 +5481,7 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     await changedElsewhere("f".repeat(32));
     expect(shared.sharedStatus).toHaveBeenCalledTimes(asked);
     shared.sharedList.mockResolvedValue([
-      { id: SHARED_ID, title: "Von Hangar", createdAt: 1, updatedAt: 3 },
+      { id: SHARED_ID, title: "Von Hangar", createdAt: 1, updatedAt: 3, color: "lemon" },
     ]);
     await changedElsewhere("s");
     expect(shared.sharedStatus).toHaveBeenCalledTimes(asked + 1);
@@ -5369,9 +5492,9 @@ describe("notes area: shared project notes (ADR 0021)", () => {
   it("reads the open shared note again after a change elsewhere, never over typed text", async () => {
     shared.sharedStatus.mockResolvedValue(OPEN);
     shared.sharedList.mockResolvedValue([
-      { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2 },
+      { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, color: "lemon" },
     ]);
-    const note = { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2 };
+    const note = { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, color: "lemon" };
     shared.sharedRead.mockResolvedValue({ ...note, text: "Hallo", version: V1 });
     shared.sharedSave.mockResolvedValue({ outcome: "saved", version: V2 });
     await showShop();
@@ -5413,7 +5536,7 @@ describe("notes area: shared project notes (ADR 0021)", () => {
       withProjects();
       api.getStatus.mockResolvedValue({ ...writable, project: SHOP, projectKey: KEY });
       shared.sharedList.mockResolvedValue([
-        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2 },
+        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, color: "lemon" },
       ]);
       shared.sharedRead.mockResolvedValue(note);
     }

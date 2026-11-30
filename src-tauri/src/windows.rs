@@ -174,6 +174,17 @@ impl From<MetaError> for AppError {
     }
 }
 
+/// A shared note's color (ADR 0021): the vault's error, or `meta.json`'s as for a private note.
+impl From<hangar_note_core::vault::looks::LookError> for AppError {
+    fn from(error: hangar_note_core::vault::looks::LookError) -> Self {
+        use hangar_note_core::vault::looks::LookError;
+        match error {
+            LookError::Vault(error) => Self::Vault(error),
+            LookError::Meta(error) => error.into(),
+        }
+    }
+}
+
 impl AppError {
     /// The fixed code of a storage failure (`denied`, `disk-full`, `too-large`, `not-found`,
     /// `io`), from every store the commands reach.
@@ -1271,6 +1282,34 @@ pub fn open_search_hit<R: Runtime>(
     };
     close_quick_search(app);
     opened
+}
+
+/// Opens a shared note a row of the quick search names (ADR 0021): checked again, then asked of
+/// the notes area as `open --shared` asks it, with the note's folder as "This project", so its
+/// page opens once the project's shared notes show. The search closes afterwards.
+pub fn open_shared_search_hit<R: Runtime>(
+    app: &AppHandle<R>,
+    folder_key: &str,
+    id: &str,
+) -> Result<(), AppError> {
+    let (folder, id) = crate::shared::search_target(app, folder_key, id)?;
+    let admitted = app
+        .try_state::<SearchLife>()
+        .is_some_and(|life| life.take_open());
+    if !admitted {
+        return Err(AppError::NotAllowed);
+    }
+    deliver(
+        app,
+        &app.state::<Requests>(),
+        Some(folder),
+        vec![HubRequest::OpenShared {
+            folder_key: folder_key.to_owned(),
+            id,
+        }],
+    );
+    close_quick_search(app);
+    Ok(())
 }
 
 /// Takes a note off the desktop: its window goes, the notes area edits it again.

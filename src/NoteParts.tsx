@@ -95,21 +95,24 @@ export function ListMessages({ m }: { m: NotesModel }) {
           </button>
         </div>
       )}
-      {searching && shownHits !== null && allRows.length === 0 && (
-        <div className="notes-empty">
-          <p>{t("notes.noHits", { query: m.query.trim() })}</p>
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={() => {
-              m.setQuery("");
-              m.focusSearch();
-            }}
-          >
-            {t("notes.searchClear")}
-          </button>
-        </div>
-      )}
+      {searching &&
+        shownHits !== null &&
+        allRows.length === 0 &&
+        m.sharedVisibleHits.length === 0 && (
+          <div className="notes-empty">
+            <p>{t("notes.noHits", { query: m.query.trim() })}</p>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => {
+                m.setQuery("");
+                m.focusSearch();
+              }}
+            >
+              {t("notes.searchClear")}
+            </button>
+          </div>
+        )}
       {/* An empty area while others hold notes: one sentence and the way to start one here. */}
       {!searching && !listFailed && list !== null && allRows.length === 0 && (
         <div className="notes-empty">
@@ -122,25 +125,28 @@ export function ListMessages({ m }: { m: NotesModel }) {
           )}
         </div>
       )}
-      {allRows.length > 0 && visible.length === 0 && (
-        <div className="notes-empty">
-          {m.chosenCategories.size === 0 ? (
-            <>
-              <p>{t("notes.noColorMatches")}</p>
-              <button type="button" className="secondary-button" onClick={m.clearColors}>
-                {t("notes.colorFilterClear")}
-              </button>
-            </>
-          ) : (
-            <>
-              <p>{t("notes.noFilterMatches")}</p>
-              <button type="button" className="secondary-button" onClick={m.clearFilters}>
-                {t("nav.colorsClear")}
-              </button>
-            </>
-          )}
-        </div>
-      )}
+      {allRows.length > 0 &&
+        visible.length === 0 &&
+        m.sharedVisibleRows.length === 0 &&
+        m.sharedVisibleHits.length === 0 && (
+          <div className="notes-empty">
+            {m.chosenCategories.size === 0 ? (
+              <>
+                <p>{t("notes.noColorMatches")}</p>
+                <button type="button" className="secondary-button" onClick={m.clearColors}>
+                  {t("notes.colorFilterClear")}
+                </button>
+              </>
+            ) : (
+              <>
+                <p>{t("notes.noFilterMatches")}</p>
+                <button type="button" className="secondary-button" onClick={m.clearFilters}>
+                  {t("nav.colorsClear")}
+                </button>
+              </>
+            )}
+          </div>
+        )}
     </>
   );
 }

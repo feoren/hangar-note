@@ -546,6 +546,8 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             shared::shared_restore,
             shared::shared_move_in,
             shared::shared_move_out,
+            shared::shared_set_color,
+            shared::shared_search,
         ])
         .build(tauri::generate_context!())?;
 

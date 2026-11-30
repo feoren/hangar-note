@@ -6,12 +6,20 @@
 // what is not committed, kept out of Git, unreadable here or was resolved. A folder that is no Git
 // repository shows nothing at all. It renders what useSharedNotes.tsx offers and holds no logic of
 // its own.
+//
+// Each shared note shows its own color as private rows do; a right click or the context menu key
+// offers the eight colors, and the notes area's color and category filters act on these rows too.
+// While the notes area searches, the group lists the shared notes the search found instead, in
+// every project opened in this run, each with its project; a click opens its page.
 
-import { useId } from "react";
+import { useId, type KeyboardEvent, type MouseEvent } from "react";
 
+import { noteTone, rowToneVariables, type NoteColor } from "./colors";
 import { relativeTime } from "./format";
 import { LockIcon, PlusIcon } from "./icons";
+import { plainExcerpt } from "./noteText";
 import { sharedLine, type SharedAction } from "./sharedNotes";
+import { matchRowShortcut } from "./shortcuts";
 import type { NotesModel } from "./useNotesArea";
 
 /** The label of a line's action. */
@@ -26,16 +34,91 @@ function actionKey(action: SharedAction) {
   }
 }
 
+/** The colors of a shared note: at the pointer for a right click, else below its row. */
+function colorMenu(
+  m: NotesModel,
+  id: string,
+  color: NoteColor,
+): {
+  onContextMenu: (event: MouseEvent<HTMLElement>) => void;
+  onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
+} {
+  return {
+    onContextMenu: (event) => {
+      event.preventDefault();
+      const anchor = event.currentTarget.querySelector<HTMLElement>(".note-row");
+      if (anchor === null) return;
+      anchor.focus();
+      m.openSharedColors(id, color, anchor, { x: event.clientX, y: event.clientY });
+    },
+    onKeyDown: (event) => {
+      // The row keys of the private notes (shortcuts.ts); Delete stays with the page's own menu.
+      if (matchRowShortcut(event) !== "menu") return;
+      event.preventDefault();
+      m.openSharedColors(id, color, event.currentTarget);
+    },
+  };
+}
+
+/** The shared notes the search found, in every project opened in this run. */
+function SharedHits({ m }: { m: NotesModel }) {
+  const { t } = m;
+  const headingId = useId();
+  const hits = m.sharedVisibleHits;
+  if (hits.length === 0) return null;
+  return (
+    <section className="shared-group" aria-labelledby={headingId}>
+      <div className="shared-group-head">
+        <LockIcon size={14} />
+        <h2 id={headingId} className="shared-group-title">
+          {t("sharedNotes.group")}
+        </h2>
+      </div>
+      <ul className="note-list shared-list" aria-labelledby={headingId}>
+        {hits.map((hit) => (
+          <li
+            key={`${hit.folderKey}-${hit.id}`}
+            className="note-item shared-item"
+            style={rowToneVariables(noteTone(hit.color, m.theme))}
+          >
+            <button
+              type="button"
+              className="note-row"
+              title={hit.title}
+              onClick={() => {
+                m.openSharedHit(hit);
+              }}
+            >
+              <span className="note-row-head">
+                <span className="note-row-title">{hit.title}</span>
+                <span className="note-row-meta">
+                  {relativeTime(hit.updatedAt, m.now, m.language)}
+                </span>
+              </span>
+              <span className="note-row-excerpt">
+                <span className="note-row-project">{hit.project}</span>
+                {hit.excerpt !== "" && <span aria-hidden="true"> · </span>}
+                {hit.excerpt !== "" && plainExcerpt(hit.excerpt, hit.title)}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function SharedGroup({ m }: { m: NotesModel }) {
   const { t, shared } = m;
   const headingId = useId();
   const view = shared.view;
+  if (m.searching) return <SharedHits m={m} />;
   if (m.shownScope.kind !== "project" || view.kind === "hidden" || view.kind === "loading") {
     return null;
   }
   const line = sharedLine(view);
   const open = view.kind === "open";
-  const rows = shared.rows ?? [];
+  const rows = m.sharedVisibleRows;
   return (
     <section className="shared-group" aria-labelledby={headingId}>
       <div className="shared-group-head">
@@ -72,20 +155,27 @@ export function SharedGroup({ m }: { m: NotesModel }) {
           )}
         </div>
       )}
-      {open && shared.rows !== null && rows.length === 0 && (
+      {open && shared.rows?.length === 0 && (
         <p className="shared-line muted">{t("sharedNotes.empty")}</p>
       )}
       {open && rows.length > 0 && (
         <ul className="note-list shared-list" aria-labelledby={headingId}>
           {rows.map((row) => {
             const time = relativeTime(row.updatedAt, m.now, m.language);
+            const menu = colorMenu(m, row.id, row.color);
             return (
-              <li key={row.id} className="note-item shared-item">
+              <li
+                key={row.id}
+                className="note-item shared-item"
+                style={rowToneVariables(noteTone(row.color, m.theme))}
+                onContextMenu={menu.onContextMenu}
+              >
                 <button
                   type="button"
                   className="note-row"
                   data-focus-id={shared.openedId === row.id ? "shared" : undefined}
                   title={row.title}
+                  onKeyDown={menu.onKeyDown}
                   onClick={() => {
                     shared.openNote(row.id);
                   }}

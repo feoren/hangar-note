@@ -145,10 +145,12 @@ pub async fn search_settings(
     })
 }
 
-/// The hits of `query` in every scope, or the notes changed last for an empty one (ADR 0017).
-/// Read on a blocking thread, as a search reads many files.
+/// The hits of `query` in every scope and in the shared notes opened in this run, or the notes
+/// changed last for an empty one (ADR 0017). Read on a blocking thread, as a search reads many
+/// files.
 #[tauri::command]
 pub async fn quick_search(
+    app: AppHandle,
     window: WebviewWindow,
     service: Service<'_>,
     query: String,
@@ -156,13 +158,16 @@ pub async fn quick_search(
     search_only(&window)?;
     let worker = Arc::clone(service.inner());
     Ok(tauri::async_runtime::spawn_blocking(move || {
-        hangar_note_core::quick_search::quick_search(&worker, &query)
+        let shared =
+            crate::shared::search_hits(&app, &query, hangar_note_core::quick_search::QUICK_HITS);
+        hangar_note_core::quick_search::quick_search(&worker, &query, shared)
     })
     .await
     .map_err(|error| AppError::Task(error.to_string()))??)
 }
 
-/// Opens the note a row names and closes the search; once per search window.
+/// Opens the note a row names and closes the search; once per search window. `shared`: a shared
+/// project note, which opens on its page in the notes area.
 #[tauri::command]
 pub async fn open_search_hit(
     app: AppHandle,
@@ -170,9 +175,14 @@ pub async fn open_search_hit(
     service: Service<'_>,
     folder_key: String,
     id: String,
+    shared: bool,
 ) -> Result<(), AppError> {
     search_only(&window)?;
-    windows::open_search_hit(&app, &service, &folder_key, &id)
+    if shared {
+        windows::open_shared_search_hit(&app, &folder_key, &id)
+    } else {
+        windows::open_search_hit(&app, &service, &folder_key, &id)
+    }
 }
 
 /// Escape in the search: its window goes.

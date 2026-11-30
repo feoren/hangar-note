@@ -27,6 +27,7 @@ use super::{
     SaveCode, Saved, SharedNote, SharedNoteRow, SharedStatus, SharedTrashRow, Unlock, VaultError,
 };
 use crate::fsio::{self, lock, now_ms};
+use crate::meta::NoteColor;
 use crate::notes::{self, content_version, MAX_NOTE_BYTES};
 use crate::to_hangar::team::{TeamClient, TeamError};
 
@@ -162,6 +163,9 @@ pub(super) struct State {
     meta: HashMap<PathBuf, CachedMeta>,
     /// The window's title for notes without a usable one (set by every status call).
     pub untitled: Option<String>,
+    /// The working folders whose last status opened their shared notes in this run, oldest
+    /// first, as `(scope key, folder)`: what the search may look into (`search.rs`).
+    pub searchable: Vec<(String, PathBuf)>,
 }
 
 /// What the keychain holds for a vault.
@@ -282,7 +286,7 @@ pub(super) fn ensure_notes_dir(root: &Path) -> Result<(), VaultError> {
 type Stamp = (Option<SystemTime>, u64);
 
 /// Modification time and size of a regular note file, without following a link.
-fn stamp(path: &Path) -> Option<Stamp> {
+pub(super) fn stamp(path: &Path) -> Option<Stamp> {
     let meta = fs::symlink_metadata(path).ok()?;
     (meta.is_file() && !fsio::is_link_meta(&meta)).then(|| (meta.modified().ok(), meta.len()))
 }
@@ -290,7 +294,7 @@ fn stamp(path: &Path) -> Option<Stamp> {
 /// What a cached verdict depends on, as one comparable text: the vault id and the ring's key
 /// ids; for a team vault the count of Hangar's team changes, so a new key or a new run of Hangar
 /// reads every file again.
-fn cache_context(open: &Open) -> String {
+pub(super) fn cache_context(open: &Open) -> String {
     let mut text = open.vault.vault.to_hex();
     match &open.keys {
         Keys::Solo(ring) => {
@@ -925,7 +929,7 @@ impl SharedNotes {
 
     /// The first line of a note file names format 1 and a key of the ring (a team vault: format
     /// 1; whether Hangar holds the key only Hangar can say).
-    fn header_usable(open: &Open, path: &Path) -> bool {
+    pub(super) fn header_usable(open: &Open, path: &Path) -> bool {
         let Ok(mut line) = fsio::read_prefix(path, HEADER_BYTES) else {
             return false;
         };
@@ -1028,6 +1032,50 @@ impl SharedNotes {
         Ok((notes, unreadable))
     }
 
+    /// The notes an earlier scan of `open` read, as far as their files have not changed since and
+    /// the cache holds them for the same vault, keys and (in a team vault) run of Hangar: titles
+    /// and times only, without opening a file, so without a call to Hangar.
+    pub(super) fn cached_scan(&self, open: &Open) -> Result<Vec<Scanned>, VaultError> {
+        let context = cache_context(open);
+        let files = Self::note_files(&open.project.dir)?;
+        let stamped: Vec<(String, PathBuf, Stamp)> = files
+            .into_iter()
+            .filter_map(|(id, path)| {
+                let stamp = stamp(&path)?;
+                Some((id, path, stamp))
+            })
+            .collect();
+        let state = lock(&self.state);
+        Ok(stamped
+            .into_iter()
+            .filter_map(|(id, path, (modified, len))| {
+                let entry = state.meta.get(&path)?;
+                if entry.modified != modified || entry.len != len || entry.context != context {
+                    return None;
+                }
+                Some(Scanned {
+                    id,
+                    meta: entry.meta.clone()?,
+                    old_key: entry.old_key,
+                    seen: entry.seen,
+                })
+            })
+            .collect())
+    }
+
+    /// The project located for `folder` earlier in this run, without asking git again.
+    pub(super) fn cached_project(&self, folder: &Path) -> Option<Project> {
+        lock(&self.state)
+            .projects
+            .get(&git::path_key(folder))
+            .cloned()
+    }
+
+    /// The key ring of a vault as this run holds it already; never read from the keychain.
+    pub(super) fn cached_ring(&self, vault: &VaultId) -> Option<KeyRing> {
+        lock(&self.state).rings.get(vault).cloned()
+    }
+
     /// The title a cached scan saw for a file, for a copy whose original is gone.
     fn cached_title(&self, path: &Path) -> Option<String> {
         lock(&self.state)
@@ -1098,6 +1146,7 @@ impl SharedNotes {
                 created_at: note.meta.created,
                 updated_at: note.meta.updated,
                 old_key: note.old_key,
+                color: NoteColor::default(),
             })
             .collect())
     }
@@ -1375,6 +1424,7 @@ impl SharedNotes {
                     id,
                     title,
                     deleted_at,
+                    color: NoteColor::default(),
                 })
             })
             .collect())

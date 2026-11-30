@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "search",
-  "description": "The quick search over every program (label search, ADR 0017): its look (language, theme and look of the settings, nothing else), searching the notes of every scope or listing the ones changed last (title, scope, excerpt, color, on the desktop; never a path), opening the one note a row names, which closes the search, closing itself, and showing itself once loaded. No event, window, clipboard or any other permission.",
+  "description": "The quick search over every program (label search, ADR 0017): its look (language, theme and look of the settings, nothing else), searching the notes of every scope and the shared project notes opened in the notes area in this run (ADR 0021: title, project name, excerpt, color; a team note by its title only) or listing the private ones changed last (title, scope, excerpt, color, on the desktop; never a path, never key material), opening the one note a row names (a shared one on its page in the notes area, checked again by the backend), which closes the search, closing itself, and showing itself once loaded. No event, window, clipboard or any other permission.",
   "windows": ["search"],
   "permissions": [
     "allow-search-settings",

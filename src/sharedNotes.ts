@@ -8,6 +8,7 @@
 // is never stored, logged or kept longer than the setup dialog that shows it.
 
 import { STORAGE_ERROR_TEXTS, storageError } from "./api";
+import { isNoteColor, type NoteColor } from "./colors";
 import type { MessageKey } from "./i18n";
 import { isUntitled, nextAutoTitle, sameFolder } from "./notes";
 import { createSaver, type SaveState } from "./saver";
@@ -100,9 +101,11 @@ export interface SharedNoteRow {
    * saves it again. Always `false` in solo mode.
    */
   oldKey: boolean;
+  /** The person's own color, kept in Hangar Note's meta.json, never in the repository. */
+  color: NoteColor;
 }
 
-export interface SharedNote extends SharedNoteRow {
+export interface SharedNote extends Omit<SharedNoteRow, "color"> {
   text: string;
   /** The SHA-256 of the sealed file the text was read from; every write sends it back. */
   version: string;
@@ -117,6 +120,23 @@ export interface SharedTrashRow {
   id: string;
   title: string;
   deletedAt: number;
+  /** The color the note had; a restored note keeps it. */
+  color: NoteColor;
+}
+
+/**
+ * A shared note the search found (`shared_search`): in a project whose shared notes are open in
+ * this run. A team's notes are found by their title only, so their excerpt is empty.
+ */
+export interface SharedHit {
+  folderKey: string;
+  id: string;
+  title: string;
+  /** The last part of the project's folder, never a path. */
+  project: string;
+  excerpt: string;
+  updatedAt: number;
+  color: NoteColor;
 }
 
 /** A move between the private and the shared notes; `sourceKept`: the source changed meanwhile. */
@@ -228,8 +248,19 @@ function parseRow(value: unknown): SharedNoteRow | null {
   const createdAt = time(value.createdAt);
   const updatedAt = time(value.updatedAt);
   if (createdAt === null || updatedAt === null) return null;
-  // An older backend sends no `oldKey`: nothing is marked then.
-  return { id: value.id, title: value.title, createdAt, updatedAt, oldKey: value.oldKey === true };
+  // An older backend sends no `oldKey` and no `color`: nothing is marked, the default color.
+  return {
+    id: value.id,
+    title: value.title,
+    createdAt,
+    updatedAt,
+    oldKey: value.oldKey === true,
+    color: colorOf(value.color),
+  };
+}
+
+function colorOf(value: unknown): NoteColor {
+  return isNoteColor(value) ? value : "lemon";
 }
 
 /** The rows of `shared_list` that are well formed, in the backend's order. */
@@ -246,7 +277,9 @@ export function parseSharedNote(value: unknown): SharedNote | null {
   const row = parseRow(value);
   if (row === null || !isRecord(value) || typeof value.text !== "string") return null;
   const version = parseVersion(value.version);
-  return version === null ? null : { ...row, text: value.text, version };
+  if (version === null) return null;
+  const { id, title, createdAt, updatedAt, oldKey } = row;
+  return { id, title, createdAt, updatedAt, oldKey, text: value.text, version };
 }
 
 export function parseSaved(value: unknown): SavedOutcome | null {
@@ -265,9 +298,32 @@ export function parseSharedTrash(value: unknown): SharedTrashRow[] {
   for (const item of Array.isArray(value) ? value : []) {
     if (!isRecord(item) || !isNoteId(item.id) || typeof item.title !== "string") continue;
     const deletedAt = time(item.deletedAt);
-    if (deletedAt !== null) rows.push({ id: item.id, title: item.title, deletedAt });
+    if (deletedAt !== null) {
+      rows.push({ id: item.id, title: item.title, deletedAt, color: colorOf(item.color) });
+    }
   }
   return rows;
+}
+
+/** The hits of `shared_search` that are well formed, in the backend's order. */
+export function parseSharedHits(value: unknown): SharedHit[] {
+  const hits: SharedHit[] = [];
+  for (const item of Array.isArray(value) ? value : []) {
+    if (!isRecord(item) || !isNoteId(item.id) || typeof item.title !== "string") continue;
+    const folderKey = parseProjectKey(item.folderKey);
+    const updatedAt = time(item.updatedAt);
+    if (folderKey === null || updatedAt === null || typeof item.project !== "string") continue;
+    hits.push({
+      folderKey,
+      id: item.id,
+      title: item.title,
+      project: item.project,
+      excerpt: typeof item.excerpt === "string" ? item.excerpt : "",
+      updatedAt,
+      color: colorOf(item.color),
+    });
+  }
+  return hits;
 }
 
 export function parseMoved(value: unknown): Moved | null {
@@ -303,6 +359,43 @@ export function sharedFolderKey(
     folders.find((info) => info.path !== null && sameFolder({ path: info.path }, { path }))
       ?.folderKey ?? null
   );
+}
+
+/**
+ * The folder the "Project" level shows for the scope key `key` (the way back of `sharedFolderKey`):
+ * "This project" when the status names that key, else the project of the folders list with it.
+ * `null` when neither knows it (a search hit of a project that went meanwhile).
+ */
+export function folderOfKey(
+  key: string,
+  status: { project: string | null; projectKey?: unknown } | null,
+  folders: readonly { path: string | null; folderKey: string }[],
+): string | null {
+  if (status?.project != null && parseProjectKey(status.projectKey) === key) return status.project;
+  return folders.find((info) => info.path !== null && info.folderKey === key)?.path ?? null;
+}
+
+/**
+ * The shared notes the notes area's filters let through: any chosen color, as for private notes;
+ * a shared note is in no category (categories are kept for private notes only), so while a
+ * category is chosen none of them shows.
+ */
+export function filterShared<T extends { color: NoteColor }>(
+  rows: readonly T[],
+  colors: ReadonlySet<NoteColor>,
+  categories: ReadonlySet<string>,
+): T[] {
+  if (categories.size > 0) return [];
+  return colors.size === 0 ? [...rows] : rows.filter((row) => colors.has(row.color));
+}
+
+/** A shared note's rows after its color changed. */
+export function withSharedColor<T extends { id: string; color: NoteColor }>(
+  rows: readonly T[],
+  id: string,
+  color: NoteColor,
+): T[] {
+  return rows.map((row) => (row.id === id ? { ...row, color } : row));
 }
 
 /** The event the backend sends when another program changed a project's shared notes. */

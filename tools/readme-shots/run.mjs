@@ -526,6 +526,30 @@ const SCENES = [
     ],
   },
   {
+    // Check only (ADR 0021, "Search and colors"): the shared notes of atlas-web open, each in its
+    // own color; then "release" typed into the notes area's search: no private hit, the "Shared"
+    // group with the hit, its project and its excerpt. Language neutral (the mock's titles).
+    name: "shared-search",
+    file: "hangar-note-shared-search",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click(".nav-item", "atlas-web"), ready: count(".shared-list .note-row", 3) },
+      {
+        run: `(() => {
+          const input = ${DOC}.querySelector('input[type="search"]');
+          input.focus();
+          ${DOC}.execCommand("insertText", false, "release");
+          return true;
+        })()`,
+        ready: shows(".shared-group .note-row-project", "atlas-web"),
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
     // Check only (Hangar's ADR 0036): a team's shared notes open through Hangar while its key is
     // renewed: the rows as a solo vault's, "Onboarding" marked as sealed with an old key, and the
     // quiet line that saving is paused; a private note open beside them.

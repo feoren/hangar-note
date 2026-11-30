@@ -6,6 +6,10 @@ import { LANGUAGES, UNTITLED_TITLES, type MessageKey } from "./i18n";
 import { titleFromText } from "./notes";
 import {
   afterSave,
+  filterShared,
+  folderOfKey,
+  parseSharedHits,
+  withSharedColor,
   asksBeforeMoveOut,
   codeGroups,
   createSharedSession,
@@ -210,7 +214,14 @@ describe("parsing the backend's answers", () => {
   });
 
   it("keeps the well formed rows of the list and of the trash only", () => {
-    const row = { id: ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: false };
+    const row = {
+      id: ID,
+      title: "Plan",
+      createdAt: 1,
+      updatedAt: 2,
+      oldKey: false,
+      color: "mint",
+    };
     expect(
       parseSharedRows([
         row,
@@ -224,18 +235,48 @@ describe("parsing the backend's answers", () => {
     expect(parseSharedRows({ rows: [row] })).toEqual([]);
     expect(
       parseSharedTrash([
-        { id: ID, title: "Gone", deletedAt: 5 },
+        { id: ID, title: "Gone", deletedAt: 5, color: "rose" },
         { id: ID, title: "Gone", deletedAt: "now" },
       ]),
-    ).toEqual([{ id: ID, title: "Gone", deletedAt: 5 }]);
+    ).toEqual([{ id: ID, title: "Gone", deletedAt: 5, color: "rose" }]);
+    // An older backend sends no color, a broken one an unknown color: the default.
+    expect(parseSharedRows([{ ...row, color: "neon" }])).toEqual([{ ...row, color: "lemon" }]);
+    expect(parseSharedTrash([{ id: ID, title: "Gone", deletedAt: 5 }])).toEqual([
+      { id: ID, title: "Gone", deletedAt: 5, color: "lemon" },
+    ]);
+  });
+
+  it("keeps the well formed search hits only, never a path", () => {
+    const hit = {
+      folderKey: "0123456789abcdef0123456789abcdef",
+      id: ID,
+      title: "Plan",
+      project: "atlas-web",
+      excerpt: "the plan",
+      updatedAt: 3,
+      color: "sky",
+    };
+    const hits = parseSharedHits([
+      { ...hit, path: "/secret/path" },
+      { ...hit, folderKey: "general" },
+      { ...hit, id: "../x" },
+      { ...hit, project: null },
+      { ...hit, updatedAt: "soon" },
+      { ...hit, excerpt: 5, color: "neon" },
+      null,
+    ]);
+    expect(hits).toEqual([hit, { ...hit, excerpt: "", color: "lemon" }]);
+    expect(Object.keys(hits[0] ?? {})).not.toContain("path");
+    expect(parseSharedHits({ hits: [hit] })).toEqual([]);
   });
 
   it("marks a note with an old key only when the backend says so, never by default", () => {
     const row = { id: ID, title: "Plan", createdAt: 1, updatedAt: 2 };
-    expect(parseSharedRows([{ ...row, oldKey: true }])).toEqual([{ ...row, oldKey: true }]);
+    const colored = { ...row, color: "lemon" };
+    expect(parseSharedRows([{ ...row, oldKey: true }])).toEqual([{ ...colored, oldKey: true }]);
     // An older backend sends no field; anything but `true` is no mark.
-    expect(parseSharedRows([row])).toEqual([{ ...row, oldKey: false }]);
-    expect(parseSharedRows([{ ...row, oldKey: "yes" }])).toEqual([{ ...row, oldKey: false }]);
+    expect(parseSharedRows([row])).toEqual([{ ...colored, oldKey: false }]);
+    expect(parseSharedRows([{ ...row, oldKey: "yes" }])).toEqual([{ ...colored, oldKey: false }]);
     const note = { ...row, text: "Hi", version: V1 };
     expect(parseSharedNote({ ...note, oldKey: true })).toEqual({ ...note, oldKey: true });
     expect(parseSharedNote(note)).toEqual({ ...note, oldKey: false });
@@ -999,5 +1040,43 @@ describe("a shared note asked for by Hangar (open --shared)", () => {
   it("ends once the person moved on to another project", () => {
     expect(pendingOpenStep(reached, OTHER, open)).toEqual({ kind: "drop" });
     expect(pendingOpenStep(reached, null, { kind: "hidden" })).toEqual({ kind: "drop" });
+  });
+});
+
+describe("search and colors of shared notes", () => {
+  const KEY = "0123456789abcdef0123456789abcdef";
+  const OTHER = "fedcba9876543210fedcba9876543210";
+  const folders = [
+    { path: "/work/atlas", folderKey: KEY },
+    { path: null, folderKey: "general" },
+  ];
+
+  it("finds the folder of a hit's scope key: This project first, else the folders list", () => {
+    const status = { project: "/here", projectKey: OTHER };
+    expect(folderOfKey(OTHER, status, folders)).toBe("/here");
+    expect(folderOfKey(KEY, status, folders)).toBe("/work/atlas");
+    expect(folderOfKey(KEY, null, folders)).toBe("/work/atlas");
+    expect(folderOfKey("general", null, folders)).toBeNull();
+    expect(folderOfKey(OTHER, { project: null, projectKey: OTHER }, folders)).toBeNull();
+    expect(folderOfKey(OTHER, { project: "/here", projectKey: "bad" }, folders)).toBeNull();
+  });
+
+  it("lets the color filter act on shared notes, and a chosen category leaves none", () => {
+    const rows = [
+      { id: "a", color: "mint" as const },
+      { id: "b", color: "rose" as const },
+    ];
+    expect(filterShared(rows, new Set(), new Set())).toEqual(rows);
+    expect(filterShared(rows, new Set(["rose" as const]), new Set())).toEqual([rows[1]]);
+    expect(filterShared(rows, new Set(), new Set(["c1"]))).toEqual([]);
+  });
+
+  it("changes the color of the one note only", () => {
+    const rows = [
+      { id: "a", color: "mint" as const },
+      { id: "b", color: "rose" as const },
+    ];
+    expect(withSharedColor(rows, "b", "sky")).toEqual([rows[0], { id: "b", color: "sky" }]);
+    expect(rows[1]?.color).toBe("rose");
   });
 });

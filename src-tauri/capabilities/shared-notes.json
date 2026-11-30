@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "shared-notes",
-  "description": "The shared project notes of the notes area (label hub, ADR 0021): the state of a project's shared group, turning shared notes on in two steps (the recovery code shown once, copied with the clipboard cleared after 60 s, or saved through the backend's save dialog outside any Git repository), unlocking with the recovery code, listing, reading, creating, saving against the version read, renaming and deleting against the version read, the trash and restoring, and moving a note between the private and the shared notes. The window names a project only by a scope key the backend knows, never by a path, and never receives key material. No other permission is granted here.",
+  "description": "The shared project notes of the notes area (label hub, ADR 0021): the state of a project's shared group, turning shared notes on in two steps (the recovery code shown once, copied with the clipboard cleared after 60 s, or saved through the backend's save dialog outside any Git repository), unlocking with the recovery code, listing, reading, creating, saving against the version read, renaming and deleting against the version read, the trash and restoring, moving a note between the private and the shared notes, a shared note's own color (kept in meta.json, never in the repository), and searching the shared notes opened in this run (no path in a hit). The window names a project only by a scope key the backend knows, never by a path, and never receives key material. No other permission is granted here.",
   "windows": [
     "hub"
   ],
@@ -22,6 +22,8 @@
     "allow-shared-trash",
     "allow-shared-restore",
     "allow-shared-move-in",
-    "allow-shared-move-out"
+    "allow-shared-move-out",
+    "allow-shared-set-color",
+    "allow-shared-search"
   ]
 }

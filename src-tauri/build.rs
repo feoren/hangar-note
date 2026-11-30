@@ -108,6 +108,8 @@ const COMMANDS: &[&str] = &[
     "shared_restore",
     "shared_move_in",
     "shared_move_out",
+    "shared_set_color",
+    "shared_search",
 ];
 
 fn main() {

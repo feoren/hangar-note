@@ -681,7 +681,8 @@ function driveView(): DriveSyncView {
 /**
  * The state of atlas-web's shared notes in the check scenes: a repository without them
  * (`shared-setup`), locked on this computer (`shared-locked`), or open with three notes
- * (`shared-open`, `shared-page`); `shared-unlock` is locked too. A team's notes open through
+ * (`shared-open`, `shared-page`, and `shared-search`, where the notes area's search finds them);
+ * `shared-unlock` is locked too. A team's notes open through
  * Hangar while its key is renewed, one note still sealed with an old key (`shared-team`,
  * `shared-team-page`), or a team's notes while Hangar is not running (`shared-team-off`). Every
  * other folder, and every other scene, is no repository, so the README's images show no "Shared"
@@ -692,7 +693,7 @@ const SHARED_SCENE =
     ? "off"
     : SCENE === "shared-locked" || SCENE === "shared-unlock"
       ? "locked"
-      : SCENE === "shared-open" || SCENE === "shared-page"
+      : SCENE === "shared-open" || SCENE === "shared-page" || SCENE === "shared-search"
         ? "open"
         : SCENE === "shared-team" || SCENE === "shared-team-page"
           ? "team"
@@ -705,10 +706,16 @@ const OLD_KEY_NOTE = "7b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e";
 const MOCK_CODE = "N7QK-3M2D-ZX8P-4RTW-9HJA-B6CE-5FGV-1YS0";
 const SHARED_VERSION = "5".repeat(64);
 
+/** A color as the notes carry it (typed, so a shared note's color reads as a `NoteColor`). */
+function tone(color: NoteColor): NoteColor {
+  return color;
+}
+
 const SHARED_NOTES = [
   {
     id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
     title: "Architecture decisions",
+    color: tone("sky"),
     createdAt: ago(9 * DAY),
     updatedAt: ago(40 * MINUTE),
     text: lines(
@@ -730,6 +737,7 @@ const SHARED_NOTES = [
   {
     id: "7b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e",
     title: "Onboarding",
+    color: tone("lemon"),
     createdAt: ago(20 * DAY),
     updatedAt: ago(DAY + 2 * HOUR),
     text: lines("# Onboarding", "", "1. Clone the repository", "2. Run `make setup`"),
@@ -737,6 +745,7 @@ const SHARED_NOTES = [
   {
     id: "8c3d4e5f-6a7b-4c8d-8e9f-1a2b3c4d5e6f",
     title: "Release train",
+    color: tone("rose"),
     createdAt: ago(30 * DAY),
     updatedAt: ago(4 * DAY),
     text: lines("# Release train", "", "Every second Thursday."),
@@ -795,7 +804,31 @@ const sharedHandlers: Record<string, (args: Args) => unknown> = {
   // Nothing is ever written: a save answers the version it had and changes nothing.
   shared_save: () => ({ outcome: "saved", version: SHARED_VERSION }),
   shared_trash: () => [],
+  // A color is personal and kept nowhere here: the answer is the color asked for.
+  shared_set_color: (args) => (isNoteColor(args.color) ? args.color : "lemon"),
+  shared_search: (args) => sharedHits(typeof args.query === "string" ? args.query : ""),
 };
+
+/** The shared notes of atlas-web the notes area's search finds while they are open. */
+function sharedHits(query: string): unknown[] {
+  const wanted = query.trim().toLowerCase();
+  if (SHARED_SCENE !== "open" || wanted === "") return [];
+  return SHARED_NOTES.filter((note) => `${note.title}\n${note.text}`.toLowerCase().includes(wanted))
+    .sort(
+      (a, b) =>
+        Number(b.title.toLowerCase().includes(wanted)) -
+          Number(a.title.toLowerCase().includes(wanted)) || b.updatedAt - a.updatedAt,
+    )
+    .map((note) => ({
+      folderKey: FOLDER_KEYS[ATLAS_WEB],
+      id: note.id,
+      title: note.title,
+      project: "atlas-web",
+      excerpt: excerptOf(note.text),
+      updatedAt: note.updatedAt,
+      color: note.color,
+    }));
+}
 
 // ---- Commands ----------------------------------------------------------------------------------
 

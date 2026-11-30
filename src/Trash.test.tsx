@@ -79,7 +79,12 @@ describe("trash", () => {
     const shared: SharedTrash = {
       list: () =>
         Promise.resolve([
-          { id: "0b7f6a0e-3c1d-4c5e-9a8b-1f2e3d4c5b6a", title: "Architektur", deletedAt: 5 },
+          {
+            id: "0b7f6a0e-3c1d-4c5e-9a8b-1f2e3d4c5b6a",
+            title: "Architektur",
+            deletedAt: 5,
+            color: "rose",
+          },
         ]),
       restore,
     };

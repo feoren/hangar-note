@@ -20,12 +20,15 @@ use tauri_plugin_clipboard_manager::ClipboardExt as _;
 use zeroize::Zeroizing;
 
 use crate::windows::{AppError, HUB_LABEL, NOTES_CHANGED_EVENT};
+use hangar_note_core::meta::NoteColor;
 use hangar_note_core::notes::{self, NoteFolder, NotesError};
 use hangar_note_core::requests::Requests;
 use hangar_note_core::service::NotesService;
 use hangar_note_core::to_hangar::team::TeamClient;
 use hangar_note_core::vault::keychain;
+use hangar_note_core::vault::looks;
 use hangar_note_core::vault::moves::{self, MovedIn, MovedOut};
+use hangar_note_core::vault::search::SharedHit;
 use hangar_note_core::vault::{
     SaveCode, Saved, SharedNote, SharedNoteRow, SharedNotes, SharedStatus, SharedTrashRow, Unlock,
     CODE_FILE_EXTENSION, CODE_FILE_NAME, SHARED_CHANGED_EVENT,
@@ -295,7 +298,7 @@ pub async fn shared_list(
         &requests,
         &shared,
         &folder_key,
-        |s, _, f| Ok(s.list(&f)?),
+        |s, n, f| Ok(looks::list(s, n.meta(), &f)?),
     )
     .await
 }
@@ -359,7 +362,7 @@ pub async fn shared_save(
         &requests,
         &shared,
         &folder_key,
-        move |s, _, f| Ok(s.save(&f, &id, &text, &version, &label)?),
+        move |s, n, f| Ok(looks::save(s, n.meta(), &f, &id, &text, &version, &label)?),
     )
     .await
 }
@@ -422,7 +425,7 @@ pub async fn shared_trash(
         &requests,
         &shared,
         &folder_key,
-        |s, _, f| Ok(s.list_trash(&f)?),
+        |s, n, f| Ok(looks::list_trash(s, n.meta(), &f)?),
     )
     .await
 }
@@ -442,7 +445,7 @@ pub async fn shared_restore(
         &requests,
         &shared,
         &folder_key,
-        move |s, _, f| Ok(s.restore(&f, &id)?),
+        move |s, n, f| Ok(looks::restore(s, n.meta(), &f, &id)?),
     )
     .await
 }
@@ -494,6 +497,84 @@ pub async fn shared_move_out(
     .await?;
     let _ = app.emit_to(HUB_LABEL, NOTES_CHANGED_EVENT, ());
     Ok(moved)
+}
+
+/// Gives a shared note one of the eight colors, kept in Hangar Note's `meta.json` under its vault
+/// (`vault::looks`), never in the repository. Answers the color as written.
+#[tauri::command]
+pub async fn shared_set_color(
+    window: WebviewWindow,
+    service: Service<'_>,
+    requests: State<'_, Requests>,
+    shared: Shared<'_>,
+    folder_key: String,
+    id: String,
+    color: NoteColor,
+) -> Result<NoteColor, AppError> {
+    run(
+        &window,
+        &service,
+        &requests,
+        &shared,
+        &folder_key,
+        move |s, n, f| Ok(looks::set_color(s, n.meta(), &f, &id, color)?),
+    )
+    .await
+}
+
+/// The shared notes of the projects opened in this run that match `query` (`vault::search`):
+/// title hits first, then the newest, at most 50; scope keys and project names, never a path.
+#[tauri::command]
+pub async fn shared_search(
+    app: AppHandle,
+    window: WebviewWindow,
+    query: String,
+) -> Result<Vec<SharedHit>, AppError> {
+    hub_only(&window)?;
+    tauri::async_runtime::spawn_blocking(move || search_hits(&app, &query, usize::MAX))
+        .await
+        .map_err(|error| AppError::Task(error.to_string()))
+}
+
+/// The shared hits of `query`, at most `limit`, for the notes area and the quick search (which
+/// shows no more than `quick_search::QUICK_HITS`): only projects whose scope key still names the
+/// same folder here (`folder_of`). Reads files and opens notes, so not on the main thread.
+pub fn search_hits<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    query: &str,
+    limit: usize,
+) -> Vec<SharedHit> {
+    let (Some(shared), Some(service), Some(requests)) = (
+        app.try_state::<Arc<SharedNotes>>(),
+        app.try_state::<Arc<NotesService>>(),
+        app.try_state::<Requests>(),
+    ) else {
+        return Vec::new();
+    };
+    let mut hits = shared.search(query, service.meta(), |key| {
+        folder_of(&service, &requests, key).ok()
+    });
+    hits.truncate(limit);
+    hits
+}
+
+/// The folder and id of a shared hit the quick search opens, checked again: the scope key must
+/// name a folder here whose shared notes are open in this run, and the note must be there.
+pub fn search_target<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    folder_key: &str,
+    id: &str,
+) -> Result<(PathBuf, String), AppError> {
+    let (Some(shared), Some(service), Some(requests)) = (
+        app.try_state::<Arc<SharedNotes>>(),
+        app.try_state::<Arc<NotesService>>(),
+        app.try_state::<Requests>(),
+    ) else {
+        return Err(AppError::NotAllowed);
+    };
+    let folder = folder_of(&service, &requests, folder_key)?;
+    let id = shared.search_target(folder_key, &folder, id)?;
+    Ok((folder, id))
 }
 
 /// The payload of [`SHARED_CHANGED_EVENT`].

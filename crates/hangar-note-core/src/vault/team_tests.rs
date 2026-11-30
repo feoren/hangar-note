@@ -554,3 +554,35 @@ fn a_planted_conflict_copy_never_replaces_the_other_side() {
     let (_, body, _) = t.fake.plain_of(NOTE, &stage(3)).unwrap();
     assert_eq!(body, "theirs, older");
 }
+
+/// The search finds a team's notes by the titles the last scan cached (ADR 0022, "Search"): no
+/// `team/open` for a search, no text, and nothing once Hangar's team state changed until a status
+/// read the notes again.
+#[test]
+fn a_search_looks_at_cached_titles_only_and_asks_hangar_nothing() {
+    let Some(t) = team("team-search") else {
+        return;
+    };
+    let meta = crate::meta::MetaStore::open(
+        &t.dir.path().join("meta.json"),
+        crate::meta::MetaWrites::Allowed,
+    );
+    let other = "00112233-4455-4677-8899-000000000001";
+    t.put(NOTE, "Marker-t9 plan", "body");
+    t.put(other, "Second", "the text holds marker-t9");
+    let key = crate::notes::folder_key(&crate::notes::NoteFolder::at(&t.repo)).unwrap();
+    let resolve = |asked: &str| (asked == key).then(|| t.repo.clone());
+    // Before a status opened the notes in this run: nothing.
+    assert!(t.notes.search("marker-t9", &meta, resolve).is_empty());
+    assert!(matches!(t.status(), SharedStatus::TeamUnlocked { .. }));
+    let before = t.fake.count(crate::to_hangar::team::OPEN_PATH);
+    let hits = t.notes.search("MARKER-T9", &meta, resolve);
+    assert_eq!(t.fake.count(crate::to_hangar::team::OPEN_PATH), before);
+    let ids: Vec<&str> = hits.iter().map(|hit| hit.id.as_str()).collect();
+    assert_eq!(ids, [NOTE], "titles only, never the text");
+    assert!(hits[0].excerpt.is_empty() && hits[0].in_title);
+    // Hangar's team state changed (a new key, a new run): the cache no longer counts.
+    t.client.changed();
+    assert!(t.notes.search("marker-t9", &meta, resolve).is_empty());
+    assert_eq!(t.fake.count(crate::to_hangar::team::OPEN_PATH), before);
+}

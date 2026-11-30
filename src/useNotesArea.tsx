@@ -156,7 +156,14 @@ import { lookToHold, opensOnlyByChoice } from "./paperSheet";
 import { PopupMenu, type MenuItem } from "./PopupMenu";
 import { rememberSession, resetSession, session } from "./hubSession";
 import { forgetColorSection } from "./sidebarColors";
-import { parseProjectKey, sharedFolderKey } from "./sharedNotes";
+import { sharedSearch } from "./sharedApi";
+import {
+  filterShared,
+  folderOfKey,
+  parseProjectKey,
+  sharedFolderKey,
+  type SharedHit,
+} from "./sharedNotes";
 import { useSharedNotes } from "./useSharedNotes";
 import {
   BUILT_IN_TEMPLATES,
@@ -270,6 +277,14 @@ export type MenuState =
     }
   | { kind: "row" | "rowColor"; anchor: HTMLElement; row: Row; at?: { x: number; y: number } }
   | { kind: "navColor"; anchor: HTMLElement; color: NoteColor; at?: { x: number; y: number } }
+  /** The colors of a shared note (ADR 0021), from its row or its page. */
+  | {
+      kind: "sharedColor";
+      anchor: HTMLElement;
+      id: string;
+      color: NoteColor;
+      at?: { x: number; y: number };
+    }
   | { kind: "navCategory"; anchor: HTMLElement; id: string; at?: { x: number; y: number } };
 
 export type MenuKind = MenuState["kind"];
@@ -376,6 +391,8 @@ export function useNotesArea(app: AppSettings) {
   const [list, setList] = useState<Row[] | null>(null);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<{ query: string; rows: Row[] } | null>(null);
+  /** The shared notes the same search found (ADR 0021), in projects opened in this run. */
+  const [sharedHits, setSharedHits] = useState<{ query: string; rows: SharedHit[] } | null>(null);
   const [note, setNote] = useState<Current | null>(null);
   const [stats, setStats] = useState<Stats>({
     progress: { done: 0, total: 0 },
@@ -1321,6 +1338,25 @@ export function useNotesArea(app: AppSettings) {
       window.clearTimeout(timer);
     };
   }, [query, fail, list]);
+
+  // The shared notes beside them: a search that fails finds none here, as the private search
+  // already says what went wrong with the text.
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed === "") return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      void sharedSearch(trimmed)
+        .catch((): SharedHit[] => [])
+        .then((found) => {
+          if (live) setSharedHits({ query: trimmed, rows: found });
+        });
+    }, SEARCH_DELAY_MS);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [query, list]);
 
   // ---- Opening and creating --------------------------------------------------------------------
 
@@ -2280,7 +2316,6 @@ export function useNotesArea(app: AppSettings) {
   const shownCategories = liveChoice(chosenCategories, categories);
   // Any chosen color and any chosen category; each count says what a click on it would show.
   const visible = filterByCategories(filterByColors(allRows, colors), shownCategories);
-  const counts = colorCounts(filterByCategories(allRows, shownCategories));
   const categoryNotes = categoryCounts(filterByColors(allRows, colors));
   const filtered = colors.size > 0 || shownCategories.size > 0;
   /** Rows name their project only where notes of several projects meet: All, and the search. */
@@ -2524,7 +2559,7 @@ export function useNotesArea(app: AppSettings) {
 
   /** Opens a menu at its button, or closes it when that one is open already. */
   const toggleMenu = (
-    kind: Exclude<MenuKind, "row" | "rowColor" | "navColor" | "navCategory">,
+    kind: Exclude<MenuKind, "row" | "rowColor" | "navColor" | "navCategory" | "sharedColor">,
     event: React.MouseEvent<HTMLElement>,
   ) => {
     const anchor = event.currentTarget;
@@ -2533,7 +2568,7 @@ export function useNotesArea(app: AppSettings) {
 
   /** Opens a menu at `anchor` from the keyboard (the project tab's Down and Enter). */
   const openMenu = (
-    kind: Exclude<MenuKind, "row" | "rowColor" | "navColor" | "navCategory">,
+    kind: Exclude<MenuKind, "row" | "rowColor" | "navColor" | "navCategory" | "sharedColor">,
     anchor: HTMLElement,
   ) => {
     setMenu({ kind, anchor });
@@ -3492,6 +3527,52 @@ export function useNotesArea(app: AppSettings) {
     openSharedRef.current = shared.openOnRequest;
   });
 
+  /** The shared notes the search found, while it searches; none otherwise. */
+  const noSharedHits: SharedHit[] = [];
+  const shownSharedHits =
+    searching && sharedHits?.query === query.trim() ? sharedHits.rows : noSharedHits;
+  /** The shared notes of the project shown, while they are listed (not while searching). */
+  const listedShared =
+    !searching && shownScope.kind === "project" && shared.view.kind === "open"
+      ? (shared.rows ?? [])
+      : [];
+  // The color and category filters act on shared notes as on private ones (`filterShared`); each
+  // color's count says what a click on it would show, shared notes included.
+  const sharedVisibleHits = filterShared(shownSharedHits, colors, shownCategories);
+  const sharedVisibleRows = filterShared(listedShared, colors, shownCategories);
+  const counts = colorCounts([
+    ...filterByCategories(allRows, shownCategories),
+    ...filterShared<{ color: NoteColor }>(
+      searching ? shownSharedHits : listedShared,
+      new Set(),
+      shownCategories,
+    ),
+  ]);
+
+  /**
+   * A shared note the search found: its project shows in the "Project" level, and its page opens
+   * once the project's shared notes are open there (sharedNotes.ts `pendingOpenStep`).
+   */
+  const openSharedHit = (hit: SharedHit) => {
+    const path = folderOfKey(hit.folderKey, status, folders);
+    if (path === null) return;
+    goTo({ kind: "project" }, () => {
+      setChosen(path);
+      rememberProject(path);
+      openSharedRef.current(hit.folderKey, hit.id);
+    });
+  };
+
+  /** A shared note's colors: at the pointer for a right click, else below `anchor`. */
+  const openSharedColors = (
+    id: string,
+    color: NoteColor,
+    anchor: HTMLElement,
+    at?: { x: number; y: number },
+  ) => {
+    setMenu({ kind: "sharedColor", anchor, id, color, ...(at === undefined ? {} : { at }) });
+  };
+
   // ---- Earlier versions (ADR 0019) -------------------------------------------------------------
 
   /**
@@ -3682,6 +3763,16 @@ export function useNotesArea(app: AppSettings) {
         return colorMenu(open.color);
       case "navCategory":
         return categoryMenu(open.id);
+      case "sharedColor":
+        return [
+          {
+            type: "custom",
+            key: "colors",
+            content: swatchGroup(open.color, (color) => {
+              shared.setColor(open.id, color);
+            }),
+          },
+        ];
     }
   };
 
@@ -3696,6 +3787,7 @@ export function useNotesArea(app: AppSettings) {
         return t("templates.newFrom");
       case "noteColor":
       case "rowColor":
+      case "sharedColor":
         return t("notes.color");
       case "row":
         return t("notes.actionsFor", { title: open.row.title });
@@ -3760,12 +3852,16 @@ export function useNotesArea(app: AppSettings) {
           menu.kind === "row" ||
           menu.kind === "project" ||
           menu.kind === "navColor" ||
-          menu.kind === "navCategory"
+          menu.kind === "navCategory" ||
+          menu.kind === "sharedColor"
             ? "start"
             : "end"
         }
         at={
-          menu.kind === "row" || menu.kind === "navColor" || menu.kind === "navCategory"
+          menu.kind === "row" ||
+          menu.kind === "navColor" ||
+          menu.kind === "navCategory" ||
+          menu.kind === "sharedColor"
             ? menu.at
             : undefined
         }
@@ -3948,6 +4044,10 @@ export function useNotesArea(app: AppSettings) {
     // Shared project notes (ADR 0021)
     shared,
     sharedDialog: shared.dialog,
+    sharedVisibleHits,
+    sharedVisibleRows,
+    openSharedHit,
+    openSharedColors,
     // Earlier versions (ADR 0019)
     versionsOf,
     restoreVersionOf,

@@ -13,6 +13,7 @@ const HIT: QuickHit = {
   updatedAt: 1,
   color: "mint",
   onDesktop: false,
+  shared: false,
 };
 
 describe("the quick search (ADR 0017)", () => {
@@ -29,6 +30,7 @@ describe("the quick search (ADR 0017)", () => {
     const de = createTranslator("de");
     expect(levelText(HIT, de)).toBe("Privat");
     expect(levelText({ project: "atlas-web" }, de)).toBe("atlas-web");
+    expect(levelText({ project: "atlas-web", shared: true }, de)).toBe("atlas-web · Geteilt");
   });
 
   it("shows only the answer to the newest text", () => {

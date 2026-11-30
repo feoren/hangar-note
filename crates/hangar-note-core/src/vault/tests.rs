@@ -467,13 +467,13 @@ pub(super) fn committed_repo(dir: &Path) -> PathBuf {
     repo
 }
 
-fn store(dir: &Path) -> (SharedNotes, Arc<MemoryKeyStore>) {
+pub(super) fn store(dir: &Path) -> (SharedNotes, Arc<MemoryKeyStore>) {
     let keys = Arc::new(MemoryKeyStore::default());
     (SharedNotes::new(&dir.join("app"), keys.clone()), keys)
 }
 
 /// A committed repository with shared notes turned on; returns it, the store and the code.
-fn enabled(dir: &Path) -> (PathBuf, SharedNotes, Arc<MemoryKeyStore>, String) {
+pub(super) fn enabled(dir: &Path) -> (PathBuf, SharedNotes, Arc<MemoryKeyStore>, String) {
     let repo = committed_repo(dir);
     let (notes, keys) = store(dir);
     assert_eq!(

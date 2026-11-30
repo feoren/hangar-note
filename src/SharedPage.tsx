@@ -1,8 +1,9 @@
 // The page of one shared note (ADR 0021), in place of the notes as the earlier versions are: "Back",
 // the project and "Shared" at the top, its save state and "…" (Rename, Move to this computer,
 // Delete) beside it, the text below in the editor of the private notes, with their line numbers,
-// saved the same way 500 ms after the last keystroke. The title shows as a heading by the private
-// notes' rule (sharedNotes.ts `sharedTitleShown`): not where the first line already reads as it.
+// saved the same way 500 ms after the last keystroke. The palette beside "…" gives the note one of
+// the eight colors, the person's own (kept in Hangar Note's data, never in the repository). The
+// title shows as a heading by the private notes' rule (sharedNotes.ts `sharedTitleShown`): not where the first line already reads as it.
 // A click on the heading, "Rename" or F2 renames it (Enter keeps it, Escape leaves it). When
 // another program changes the note, it is read again while nothing typed here waits for its save.
 // A team note still sealed with an old key says so in a quiet line above the text until it is
@@ -13,7 +14,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 import { createNoteEditor, type NoteEditor } from "./editor";
-import { BackIcon, MoreIcon } from "./icons";
+import { BackIcon, MoreIcon, PaletteIcon } from "./icons";
 import { PopupMenu, type MenuItem } from "./PopupMenu";
 import type { SaveState } from "./saver";
 import { UNTITLED_TITLES } from "./i18n";
@@ -223,6 +224,20 @@ export function SharedPage({ m }: { m: NotesModel }) {
             <span className="shared-save-state" role="status">
               {stateText}
             </span>
+            {editing !== null && (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t("notes.color")}
+                title={t("notes.color")}
+                aria-haspopup="menu"
+                onClick={(event) => {
+                  m.openSharedColors(editing.id, shared.colorOf(editing.id), event.currentTarget);
+                }}
+              >
+                <PaletteIcon />
+              </button>
+            )}
             <button
               type="button"
               className="icon-button"

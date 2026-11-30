@@ -11,7 +11,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::{SharedNotes, VaultError};
+use super::{looks, SharedNotes, VaultError};
 use crate::meta::NoteColor;
 use crate::notes::NoteFolder;
 use crate::service::{NotesService, ServiceError};
@@ -69,6 +69,7 @@ pub fn move_to_shared(
         .title(&scope, id)
         .map_err(ServiceError::from)?;
     let created = shared.create_with(folder, &title, &text)?;
+    carry_color_in(service, shared, folder, id, &created.id);
     let deleted = service.delete_unchanged(&scope, id, &version)?;
     if !deleted {
         eprintln!("hangar-note: a moved note changed elsewhere meanwhile; its source is kept");
@@ -89,8 +90,50 @@ pub struct MovedOut {
     pub source_kept: bool,
 }
 
-/// A shared note of `folder` into its private notes, with the default color; the shared one goes
-/// into Hangar Note's shared trash while it still holds the bytes that were copied.
+/// The private note's own color onto the shared note made of it (`looks.rs`); a private note
+/// without an entry leaves the shared one at the default. A failure is logged only: the note is
+/// moved, only its color would be the default.
+fn carry_color_in(
+    service: &NotesService,
+    shared: &SharedNotes,
+    folder: &Path,
+    private_id: &str,
+    shared_id: &str,
+) {
+    let Ok(key) = NotesService::key(&NoteFolder::at(folder), private_id) else {
+        return;
+    };
+    if !service.meta().known(&key.scope, &key.id) {
+        return;
+    }
+    let color = service.meta().get(&key.scope, &key.id).color;
+    let written = shared.vault_id(folder).map(|vault| {
+        service
+            .meta()
+            .update(&looks::scope_of(&vault), shared_id, |look| {
+                look.color = color
+            })
+    });
+    if !matches!(written, Ok(Ok(_))) {
+        eprintln!("hangar-note: the color of a note moved into the shared notes was not kept");
+    }
+}
+
+/// The color the shared note `id` of `folder` has, the default without an entry.
+fn shared_color(
+    service: &NotesService,
+    shared: &SharedNotes,
+    folder: &Path,
+    id: &str,
+) -> NoteColor {
+    shared.vault_id(folder).map_or_else(
+        |_| NoteColor::default(),
+        |vault| service.meta().get(&looks::scope_of(&vault), id).color,
+    )
+}
+
+/// A shared note of `folder` into its private notes, with its color; the shared one goes into
+/// Hangar Note's shared trash while it still holds the bytes that were copied.
 pub fn move_to_private(
     service: &NotesService,
     shared: &SharedNotes,
@@ -98,8 +141,8 @@ pub fn move_to_private(
     id: &str,
 ) -> Result<MovedOut, MoveError> {
     let (title, text, version) = shared.note_for_move(folder, id)?;
-    let new_id =
-        service.create_with_text(&NoteFolder::at(folder), &title, &text, NoteColor::default())?;
+    let color = shared_color(service, shared, folder, &super::format::check_id(id)?);
+    let new_id = service.create_with_text(&NoteFolder::at(folder), &title, &text, color)?;
     let source_kept = match shared.delete(folder, id, &version) {
         Ok(()) => false,
         Err(VaultError::Changed) => {

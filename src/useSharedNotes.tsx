@@ -21,6 +21,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObjec
 import { pluralKey, type Language, type Translate } from "./i18n";
 import type { Notice } from "./NoticeSlot";
 import { cleanTitle, type NoteRef } from "./notes";
+import type { NoteColor } from "./colors";
 import type { SaveState } from "./saver";
 import {
   sharedCreate,
@@ -34,6 +35,7 @@ import {
   sharedRename,
   sharedRestore,
   sharedSave,
+  sharedSetColor,
   sharedStatus,
   sharedTrash,
 } from "./sharedApi";
@@ -52,6 +54,7 @@ import {
   sharedHints,
   viewOfError,
   viewOfStatus,
+  withSharedColor,
   type SharedAction,
   type SharedEditing,
   type SharedNote,
@@ -528,6 +531,22 @@ export function useSharedNotes(options: SharedNotesOptions) {
     }
   };
 
+  /** One of the eight colors for a shared note of the project, kept in Hangar Note's own data. */
+  const setColor = async (id: string, color: NoteColor) => {
+    const key = optionsRef.current.folderKey;
+    if (key === null) return;
+    try {
+      const saved = await sharedSetColor(key, id, color);
+      setLoaded((old) =>
+        old.key === key && old.rows !== null
+          ? { ...old, rows: withSharedColor(old.rows, id, saved) }
+          : old,
+      );
+    } catch (error) {
+      fail(error);
+    }
+  };
+
   /** The deleted shared notes of the project, for "Recently deleted"; `null` while closed. */
   const trash = isOpen(view)
     ? {
@@ -592,6 +611,9 @@ export function useSharedNotes(options: SharedNotesOptions) {
     remove,
     moveOut,
     moveIn,
+    setColor: (id: string, color: NoteColor) => void setColor(id, color),
+    /** The color of a listed shared note; the default for one not listed (yet). */
+    colorOf: (id: string): NoteColor => rows?.find((row) => row.id === id)?.color ?? "lemon",
     trash,
     /** Whether a private note of the project can move into its shared notes now. */
     canMoveIn: isOpen(view),

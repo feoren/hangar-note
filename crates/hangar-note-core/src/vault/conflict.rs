@@ -171,7 +171,23 @@ impl SharedNotes {
     /// `hangar-notes.lock` checks with `git ls-files -u` that the path is still unmerged, reads
     /// the stages again (they must be the bytes decided on), writes the kept file and the copy
     /// and stages both. A path no longer unmerged, or with other stages, is left as it is.
+    ///
+    /// The answer also decides whether the search may look into the folder's notes in this run
+    /// (`search.rs`): open ones are searchable, any other state ends that; an error leaves it.
     pub fn status(
+        &self,
+        folder: &Path,
+        label: &str,
+        untitled: &str,
+    ) -> Result<SharedStatus, VaultError> {
+        let status = self.status_of(folder, label, untitled);
+        if let Ok(status) = &status {
+            self.note_searchable(folder, status);
+        }
+        status
+    }
+
+    fn status_of(
         &self,
         folder: &Path,
         label: &str,

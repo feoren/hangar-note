@@ -258,6 +258,8 @@ export interface QuickHit {
   updatedAt: number | null;
   color: NoteColor;
   onDesktop: boolean;
+  /** A shared project note (ADR 0021): it opens on its page in the notes area. */
+  shared: boolean;
 }
 
 export interface Settings {
@@ -903,7 +905,7 @@ export function parseQuickHits(value: unknown): QuickHit[] {
   const items = Array.isArray(value) ? value.filter(isRecord) : [];
   const rows: QuickHit[] = [];
   for (const item of items) {
-    const { folderKey, id, title, project, excerpt, updatedAt, color, onDesktop } = item;
+    const { folderKey, id, title, project, excerpt, updatedAt, color, onDesktop, shared } = item;
     if (typeof folderKey !== "string" || typeof id !== "string" || typeof title !== "string") {
       continue;
     }
@@ -917,6 +919,7 @@ export function parseQuickHits(value: unknown): QuickHit[] {
       updatedAt: typeof updatedAt === "number" && Number.isFinite(updatedAt) ? updatedAt : null,
       color,
       onDesktop: onDesktop === true,
+      shared: shared === true,
     });
   }
   return rows;
@@ -928,8 +931,8 @@ export const getSearchLook = () => invoke<SearchLook>("search_settings");
 export const quickSearch = (query: string) =>
   invoke<unknown>("quick_search", { query }).then(parseQuickHits);
 /** Opens the note a row names and closes the search; once per search window. */
-export const openSearchHit = (folderKey: string, id: string) =>
-  invoke<null>("open_search_hit", { folderKey, id });
+export const openSearchHit = (hit: Pick<QuickHit, "folderKey" | "id" | "shared">) =>
+  invoke<null>("open_search_hit", { folderKey: hit.folderKey, id: hit.id, shared: hit.shared });
 /** Closes the quick search. */
 export const closeSearch = () => invoke<null>("close_search");
 /** The state of the app's own updates (ADR 0014); rejects without a backend that knows them. */

@@ -5,8 +5,9 @@
 //! - [`QuickHit`]: a row as the window shows it. Fields are named one by one, never a store type
 //!   flattened in, so nothing the store adds later reaches the window unasked: no path (a project
 //!   shows by the last part of its folder), no category or pin.
-//! - [`quick_search`]: the hits of a text through the notes area's own search, or, for an empty
-//!   field, the notes changed last.
+//! - [`quick_search`]: the hits of a text through the notes area's own search, merged with the
+//!   shared notes the shared store found (`vault::search`), or, for an empty field, the private
+//!   notes changed last.
 //! - [`target`]: the note a row names, checked again against the store: the folder key and the
 //!   ID come from the window, so they are normalized and must name a note that exists.
 //! - [`place`]: where the window stands on the monitor of the pointer.
@@ -17,8 +18,9 @@ use serde::Serialize;
 
 use crate::bounds::Area;
 use crate::meta::NoteColor;
-use crate::notes::{check_id, excerpt, is_folder_key, NoteFolder, NotesError};
+use crate::notes::{check_id, excerpt, is_folder_key, validate_query, NoteFolder, NotesError};
 use crate::service::{NoteKey, NotesService, ServiceError, MAX_LINK_TARGETS};
+use crate::vault::search::SharedHit;
 
 /// The rows one answer holds: what the small window shows without scrolling.
 pub const QUICK_HITS: usize = 8;
@@ -43,6 +45,9 @@ pub struct QuickHit {
     pub updated_at: Option<u64>,
     pub color: NoteColor,
     pub on_desktop: bool,
+    /// A shared project note (ADR 0021): it opens on its page in the notes area, never as a
+    /// sticky note.
+    pub shared: bool,
 }
 
 /// The name a project shows by: the last part of its folder, cut to [`MAX_PROJECT_CHARS`].
@@ -79,22 +84,43 @@ fn row(
         updated_at,
         color: look.color,
         on_desktop: look.open,
+        shared: false,
     }
 }
 
-/// The hits of `query` in every scope, title hits first (the store's search), at most
-/// [`QUICK_HITS`]; an empty or blank `query` answers the notes changed last.
-pub fn quick_search(service: &NotesService, query: &str) -> Result<Vec<QuickHit>, ServiceError> {
-    if query.trim().is_empty() {
-        return recent(service);
+/// A row of a shared note the shared store found.
+fn shared_row(hit: SharedHit) -> QuickHit {
+    QuickHit {
+        folder_key: hit.folder_key,
+        id: hit.id,
+        title: hit.title,
+        project: Some(hit.project),
+        excerpt: hit.excerpt,
+        updated_at: Some(hit.updated_at),
+        color: hit.color,
+        on_desktop: false,
+        shared: true,
     }
-    Ok(service
+}
+
+/// The hits of `query` in every scope and in `shared` (the shared notes the shared store found
+/// for the same text), title hits first, then the newest, at most [`QUICK_HITS`]; an empty or
+/// blank `query` answers the private notes changed last.
+pub fn quick_search(
+    service: &NotesService,
+    query: &str,
+    shared: Vec<SharedHit>,
+) -> Result<Vec<QuickHit>, ServiceError> {
+    let Some(lower) = validate_query(query)? else {
+        return recent(service);
+    };
+    let mut ranked: Vec<(bool, QuickHit)> = service
         .store()
         .search(query)?
         .into_iter()
-        .take(QUICK_HITS)
         .map(|hit| {
-            row(
+            let in_title = hit.title.to_lowercase().contains(&lower);
+            let row = row(
                 service,
                 hit.folder_key,
                 hit.path.as_deref(),
@@ -102,8 +128,25 @@ pub fn quick_search(service: &NotesService, query: &str) -> Result<Vec<QuickHit>
                 hit.title,
                 hit.excerpt,
                 hit.updated_at,
-            )
+            );
+            (in_title, row)
         })
+        .collect();
+    ranked.extend(
+        shared
+            .into_iter()
+            .map(|hit| (hit.in_title, shared_row(hit))),
+    );
+    // Stable: equal ranks keep the order each search gave.
+    ranked.sort_by(|(a_title, a), (b_title, b)| {
+        b_title
+            .cmp(a_title)
+            .then_with(|| b.updated_at.cmp(&a.updated_at))
+    });
+    Ok(ranked
+        .into_iter()
+        .take(QUICK_HITS)
+        .map(|(_, row)| row)
         .collect())
 }
 
@@ -222,7 +265,7 @@ mod tests {
         service
             .create_with_text(&general, "Other", "nothing here", NoteColor::Lemon)
             .unwrap();
-        let hits = quick_search(&service, "MARKER-q7").unwrap();
+        let hits = quick_search(&service, "MARKER-q7", Vec::new()).unwrap();
         assert_eq!(hits.len(), 2);
         let private = hits.iter().find(|hit| hit.title == "Marker plan").unwrap();
         assert_eq!(private.folder_key, GENERAL_KEY);
@@ -249,11 +292,57 @@ mod tests {
                 "id",
                 "onDesktop",
                 "project",
+                "shared",
                 "title",
                 "updatedAt"
             ]
         );
         assert!(!json.to_string().contains("Projects"));
+    }
+
+    /// Shared hits join the private ones by the same rule: title hits first, then the newest.
+    #[test]
+    fn shared_hits_are_ranked_with_the_private_ones() {
+        let dir = TempDir::new("quick-search-shared");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        let private_text = service
+            .create_with_text(&general, "Notes", "marker-m3 inside", NoteColor::Lemon)
+            .unwrap();
+        let shared = |id: &str, title: &str, in_title: bool, updated_at: u64| SharedHit {
+            folder_key: "0123456789abcdef0123456789abcdef".to_owned(),
+            id: id.to_owned(),
+            title: title.to_owned(),
+            project: "atlas-web".to_owned(),
+            excerpt: String::new(),
+            updated_at,
+            color: NoteColor::Rose,
+            in_title,
+        };
+        let title_id = "00112233-4455-4677-8899-aabbccddeeff";
+        let old_id = "00112233-4455-4677-8899-000000000001";
+        let hits = quick_search(
+            &service,
+            "marker-m3",
+            vec![
+                shared(old_id, "Old", false, 1),
+                shared(title_id, "Marker-M3 shared", true, 1),
+            ],
+        )
+        .unwrap();
+        let ids: Vec<&str> = hits.iter().map(|hit| hit.id.as_str()).collect();
+        assert_eq!(ids, [title_id, private_text.as_str(), old_id]);
+        assert!(hits[0].shared && !hits[1].shared);
+        assert_eq!(hits[0].project.as_deref(), Some("atlas-web"));
+        assert_eq!(hits[0].color, NoteColor::Rose);
+        assert!(!hits[0].on_desktop);
+        // An empty field lists private notes only.
+        assert!(
+            quick_search(&service, " ", vec![shared(old_id, "Old", true, 9)])
+                .unwrap()
+                .iter()
+                .all(|hit| !hit.shared)
+        );
     }
 
     #[test]
@@ -286,7 +375,7 @@ mod tests {
             )
             .unwrap();
         for blank in ["", "   "] {
-            let rows = quick_search(&service, blank).unwrap();
+            let rows = quick_search(&service, blank, Vec::new()).unwrap();
             assert_eq!(rows.len(), QUICK_HITS);
             assert_eq!(rows[0].id, ids[0]);
             assert_eq!(rows[0].excerpt, "fresh text");

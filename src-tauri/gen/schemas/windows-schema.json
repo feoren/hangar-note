@@ -735,6 +735,18 @@
           "markdownDescription": "Enables the shared_save_code command without any pre-configured scope."
         },
         {
+          "description": "Enables the shared_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-search",
+          "markdownDescription": "Enables the shared_search command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_set_color command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-set-color",
+          "markdownDescription": "Enables the shared_set_color command without any pre-configured scope."
+        },
+        {
           "description": "Enables the shared_status command without any pre-configured scope.",
           "type": "string",
           "const": "allow-shared-status",
@@ -1363,6 +1375,18 @@
           "type": "string",
           "const": "deny-shared-save-code",
           "markdownDescription": "Denies the shared_save_code command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-search",
+          "markdownDescription": "Denies the shared_search command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_set_color command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-set-color",
+          "markdownDescription": "Denies the shared_set_color command without any pre-configured scope."
         },
         {
           "description": "Denies the shared_status command without any pre-configured scope.",
