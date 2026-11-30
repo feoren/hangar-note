@@ -11,3 +11,5 @@ AGENTS.md
 private
 output
 release
+# Unmodified copies of crates from Hangar (vendor/README.md): never reformatted here.
+vendor
