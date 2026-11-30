@@ -990,6 +990,216 @@ mod tests {
         );
     }
 
+    /// Hangar's known answers of ADR 0036 (`hangar_channel::tests::known_answer_team_*`): every
+    /// body came from Hangar's real channel over loopback, every proof was recomputed with
+    /// Python's `hmac`. The inputs are test values of Hangar's tests, copied here so the pin does
+    /// not depend on a file outside this repository.
+    mod known {
+        use super::*;
+
+        pub const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        pub const NONCE: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+        pub const KEY: &str = "e799e91182a183d8c1542de9dc05244a596fb002ba6b11d7c83cba31a2a78cae";
+        pub const VAULT: &str = "202122232425262728292a2b2c2d2e2f";
+        pub const NOTE: &str = "00112233-4455-4677-8899-aabbccddeeff";
+        /// The ring of `hangar-team-crypto`'s `VECTOR_NOTES_KEYCHAIN` (bytes 0x30.. of a counting
+        /// entropy), a test value.
+        pub const KEYCHAIN: &str =
+            "v1 3031323334353637:38393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f5051525354555657";
+        /// `VECTOR_NOTE_FILE`: `PLAIN` sealed for `VAULT` and `NOTE` with nonce bytes 0x70...
+        pub const FILE: &str = "hangar-note 1 3031323334353637\ncHFyc3R1dnd4eXp7fH1-f4CBgoOEhYaHVVcb1iMFYbDuyqNY_m42F1mcGjtbU45gmts72kIGRcJwbk221znv_Bay0h-rMdX0HPx64EOLPjvpJkd0h_ZnZnBkWd0QEa4VOFrLY8wdZiaJztTLEtVtfKnDr5lW4gZWFsB8gbsPN9TOAK5IYWAT62XPbOeKFRMUgSUAYI6sHWvO4COdocc-6sOs4OL1Vl7hX4323ZWc6rQ-L1RUQPFZkENAB3etrmFTbwjjCeLaseslc25KX4w0D-NXRkFT5qrJt4CmtBKPeJWQ8jLMI-BRse54AQUj7oOZM0oAAENKCdYwsf4WO006d2DeUsIKRZBKxKTB5JGC5buzuF195FkyXeW9OxnR9h4S74CyNgUIsJI\n";
+        pub const PLAIN: &str = "{\"v\":1,\"title\":\"Plan\",\"created\":1762770000000,\"updated\":1762770000000,\"by\":\"\"}\n# Plan\n";
+        pub const PLAIN_B64: &str = "eyJ2IjoxLCJ0aXRsZSI6IlBsYW4iLCJjcmVhdGVkIjoxNzYyNzcwMDAwMDAwLCJ1cGRhdGVkIjoxNzYyNzcwMDAwMDAwLCJieSI6IiJ9CiMgUGxhbgo";
+
+        pub const STATUS_OK: &[u8] = br#"{"version":1,"revision":1,"state":"unlocked","vault":"202122232425262728292a2b2c2d2e2f","save":"ok","verified":true,"manager":false,"linked":true}"#;
+        pub const STATUS_OK_PROOF: &str =
+            "1d789dd71dedb66e3cdab6c2b58fb24806598bef40f1253e66557957b5436b19";
+        pub const STATUS_UNKNOWN: &[u8] = br#"{"version":1,"error":"unknown-folder"}"#;
+        pub const STATUS_UNKNOWN_PROOF: &str =
+            "7785b0caf51bb68fc177d8f5fa239a09c98f1d01d84719a7245b0922524a707f";
+        pub const OPEN_OK: &[u8] = br#"{"version":1,"results":[{"note":"00112233-4455-4677-8899-aabbccddeeff","plain":"eyJ2IjoxLCJ0aXRsZSI6IlBsYW4iLCJjcmVhdGVkIjoxNzYyNzcwMDAwMDAwLCJ1cGRhdGVkIjoxNzYyNzcwMDAwMDAwLCJieSI6IiJ9CiMgUGxhbgo","oldKey":false,"seen":true}]}"#;
+        pub const OPEN_OK_PROOF: &str =
+            "8531e1e12734f3e1f7c8af2b5bf71919e360bc00532bb292968e23e8ec81f4a4";
+        pub const OPEN_CHANGED: &[u8] = br#"{"version":1,"error":"vault-changed"}"#;
+        pub const OPEN_CHANGED_PROOF: &str =
+            "67cf90aaa0d189f1b176a5112bdd2029b193599159f14b8ff2e4addbd390fd39";
+        pub const SEAL_OK: &[u8] = br#"{"version":1,"note":"00112233-4455-4677-8899-aabbccddeeff","file":"aGFuZ2FyLW5vdGUgMSAzMDMxMzIzMzM0MzUzNjM3CmNIRnljM1IxZG5kNGVYcDdmSDEtZjRDQmdvT0VoWWFIVlZjYjJ5TUZZYkR1eXFOWV9tNDJGMW1jR2p0YlU0NWdtdHM3MmtJR1JjSndiazIyMXpudl9CYXkwaC1yTWRYMEhQeDY0RU9MUGp2cEprZDBoX1puWm5Ca1dkMFFFYTRWT0ZyTFk4d2RaaWJxMzdlTFY2ZDhGLVRwX19VM2pBeFdGc0I4Z2JzUE45VE9BSzVJWVdBVDYyWFBiT2VLRlJNVWdTVUFZSTZzSFd2TzRDT2RvY2MtNnNPczRPTDFWbDdoWDQzMjNaV2M2clEtTDFSVVFQRlprRU5BQjNldHJtRlRid2pqQ2VMYXNlc2xjMjVLWDR3MEQtTlhSa0ZUNXFySnQ0Q210QktQZUpXUThqTE1JLUJSc2U1NEFRVWo3b09aTTBvQUFFTktDZFl3c2Y0V08wMDZkMkRlVXNJS1JaQkt4S1RCNUpHQzVidXp1RjE5NUZreVhSdldSZUItUHU5VjdYa3Z6RjA2OXNVCg","by":"Alice"}"#;
+        pub const SEAL_OK_PROOF: &str =
+            "905cdbc35e724385a150e3c7e58e8c3b3acd5749aa03d4ff635bd9aa3e29a321";
+        pub const SEAL_NOT_SEEN: &[u8] = br#"{"version":1,"error":"not-seen","from":true}"#;
+        pub const SEAL_NOT_SEEN_PROOF: &str =
+            "0ef5a596ed6bdb101b99b81df180650ccd62ac63d91bea374947a8ba20159b2c";
+
+        /// The proof of `body` as Hangar's server computes it, with this client's key derivation.
+        pub fn proof_of(path: &str, status: u16, body: &[u8]) -> String {
+            let key = proof::key_with_label(proof::APP_KEY_LABEL, TOKEN);
+            assert_eq!(proof::hex(&key[..]), KEY);
+            proof::proof(&key, NONCE, path, status, body)
+        }
+
+        /// Checks the proof both ways: equal to Hangar's, and accepted by the client's own
+        /// constant time check; under Hangar Note's own label it proves nothing.
+        pub fn assert_proven(path: &str, status: u16, body: &[u8], expected: &str) {
+            assert_eq!(proof_of(path, status, body), expected, "{path} {status}");
+            let key = proof::key_with_label(proof::APP_KEY_LABEL, TOKEN);
+            assert!(proof::verify(&key, NONCE, path, status, body, expected));
+            assert!(!proof::verify(
+                &proof::key(TOKEN),
+                NONCE,
+                path,
+                status,
+                body,
+                expected
+            ));
+        }
+
+        /// A proven refusal as `TeamClient::call` turns it into an error.
+        pub fn refusal(status: u16, body: &[u8]) -> TeamError {
+            TeamError::Refused(Refusal::of(status, body))
+        }
+
+        pub fn vault() -> VaultId {
+            VaultId::from_hex(VAULT).unwrap()
+        }
+
+        pub fn ring() -> crypto::KeyRing {
+            crypto::KeyRing::from_keychain(KEYCHAIN).unwrap()
+        }
+    }
+
+    #[test]
+    fn the_known_answers_of_team_status_are_hangars() {
+        known::assert_proven(STATUS_PATH, 200, known::STATUS_OK, known::STATUS_OK_PROOF);
+        let status = parse_status(known::STATUS_OK).unwrap();
+        assert_eq!(
+            status,
+            TeamStatus {
+                revision: REVISION,
+                state: TeamState::Unlocked {
+                    vault: known::vault(),
+                    save: SaveRule::Ok,
+                    verified: true,
+                },
+                manager: false,
+                linked: true,
+            }
+        );
+
+        known::assert_proven(
+            STATUS_PATH,
+            404,
+            known::STATUS_UNKNOWN,
+            known::STATUS_UNKNOWN_PROOF,
+        );
+        let error = known::refusal(404, known::STATUS_UNKNOWN);
+        assert!(error.refused(TeamCode::UnknownFolder), "{error:?}");
+        assert!(matches!(
+            error,
+            TeamError::Refused(Refusal {
+                from: false,
+                retry: None,
+                ..
+            })
+        ));
+        // A proof binds the route: Hangar's answer never passes as another route's.
+        assert_ne!(
+            known::proof_of(OPEN_PATH, 404, known::STATUS_UNKNOWN),
+            known::STATUS_UNKNOWN_PROOF
+        );
+    }
+
+    #[test]
+    fn the_known_answers_of_team_open_are_hangars() {
+        // The request's file is the crypto crate's vector and opens to `PLAIN` under its ring.
+        let opened = crypto::open_note(
+            &known::ring(),
+            &known::vault(),
+            known::NOTE,
+            known::FILE.as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(opened.as_slice(), known::PLAIN.as_bytes());
+        assert_eq!(encode(known::PLAIN.as_bytes()).as_str(), known::PLAIN_B64);
+
+        known::assert_proven(OPEN_PATH, 200, known::OPEN_OK, known::OPEN_OK_PROOF);
+        let results = parse_open(known::OPEN_OK, &[known::NOTE]).unwrap();
+        assert_eq!(results.len(), 1);
+        match &results[0] {
+            Opened::Plain {
+                plain,
+                old_key,
+                seen,
+            } => {
+                assert_eq!(plain.as_slice(), known::PLAIN.as_bytes());
+                assert!(!*old_key);
+                assert!(*seen);
+            }
+            other => panic!("{other:?}"),
+        }
+
+        known::assert_proven(
+            OPEN_PATH,
+            409,
+            known::OPEN_CHANGED,
+            known::OPEN_CHANGED_PROOF,
+        );
+        let error = known::refusal(409, known::OPEN_CHANGED);
+        assert!(error.refused(TeamCode::VaultChanged), "{error:?}");
+        assert!(matches!(
+            error,
+            TeamError::Refused(Refusal { from: false, .. })
+        ));
+    }
+
+    #[test]
+    fn the_known_answers_of_team_seal_are_hangars() {
+        known::assert_proven(SEAL_PATH, 200, known::SEAL_OK, known::SEAL_OK_PROOF);
+        let sealed = parse_sealed(known::SEAL_OK, known::NOTE).unwrap();
+        assert_eq!(sealed.note, known::NOTE);
+        assert_eq!(sealed.by, "Alice");
+        // The file is a `.note` of format 1 under the ring's key; it opens to `PLAIN` with the
+        // name Hangar put into it, sealed with the same nonce as the request's file.
+        let file = std::str::from_utf8(&sealed.file).unwrap();
+        assert!(
+            file.starts_with("hangar-note 1 3031323334353637\ncHFyc3R1dnd4eXp7fH1-f4CBgoOEhYaH")
+        );
+        assert!(file.ends_with('\n'));
+        assert_eq!(
+            crypto::note_header(&sealed.file).unwrap().key.to_hex(),
+            "3031323334353637"
+        );
+        let plain =
+            crypto::open_note(&known::ring(), &known::vault(), known::NOTE, &sealed.file).unwrap();
+        assert_eq!(
+            plain.as_slice(),
+            known::PLAIN
+                .replace(r#""by":"""#, r#""by":"Alice""#)
+                .as_bytes()
+        );
+        // Asked for another note, the same answer refuses whole.
+        assert!(matches!(
+            parse_sealed(known::SEAL_OK, "1f8e2c1a-5b6d-4e7f-8a9b-0c1d2e3f4a5b"),
+            Err(TeamError::Invalid)
+        ));
+
+        known::assert_proven(
+            SEAL_PATH,
+            409,
+            known::SEAL_NOT_SEEN,
+            known::SEAL_NOT_SEEN_PROOF,
+        );
+        let error = known::refusal(409, known::SEAL_NOT_SEEN);
+        assert!(error.refused(TeamCode::NotSeen), "{error:?}");
+        assert!(matches!(
+            error,
+            TeamError::Refused(Refusal {
+                from: true,
+                retry: None,
+                ..
+            })
+        ));
+    }
+
     /// Padding, another alphabet, white space and non-zero trailing bits are refused (the open
     /// question of Hangar's ADR 0036, pinned here for the client).
     #[test]
