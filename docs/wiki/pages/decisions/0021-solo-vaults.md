@@ -1,0 +1,251 @@
+---
+title: "ADR 0021: Shared project notes in solo mode (recovery code)"
+type: decision
+status: accepted
+superseded_by:
+tags: [hangar, shared-notes, vault, e2e, keychain, git, security, ui, i18n]
+sources: []
+created: 2026-11-30
+updated: 2026-11-30
+---
+
+# ADR 0021: Shared project notes in solo mode (recovery code)
+
+## Context
+Phase 3 of [[0002-hangar-notes-takeover]]: Hangar Note opens and writes the encrypted shared
+project notes of a repository, `<main worktree>/.hangar/notes/`, which Hangar built under its
+ADR 0006. Solo mode needs no running Hangar: the notes key ring lies in the OS keychain
+(`hangar-notes` / `notes/<vault>`) and a recovery code opens it on another computer. Team mode
+stays out of this decision: it waits for `team/open`, `team/seal` and `team/status` in Hangar's
+channel ([[team-routes-contract]]). The format as Hangar built it, with its known answers, is
+[[hangar-solo-vault-format]].
+
+What shapes the design: the files are shared through Git with other computers, so a single byte
+of difference from Hangar's format makes a note unreadable for the person elsewhere; the key
+material is the most sensitive data the app ever holds; Hangar writes the same folder and keeps
+no lock across processes.
+
+## Options
+
+| Question | Option | Advantage | Disadvantage |
+| --- | --- | --- | --- |
+| Crypto code | write the notes part again (about 600 lines) | fewer dependencies | a second implementation of a security format that must stay bit identical |
+| | vendor `hangar-team-crypto` and `hangar-team-protocol` unmodified under `vendor/`, origin and commit recorded (chosen; the Hangar relay does the same) | exactly Hangar's code and tests, known answers included | pulls `hpke`, `ed25519-dalek` and `unicode-normalization` (Unicode-3.0) into the build although solo uses none of them |
+| | a Git dependency on the Hangar repository | no copy | the build needs network and a public repository's history; the relay's precedent is the vendored copy |
+| Keychain | an own service name | no shared entry | a vault Hangar turned on would need the code again on the same computer |
+| | Hangar's entry, same crates and modifiers (`keyring` 4.2, `keyring-core` 1, persistence `Local` on Windows) (chosen) | a vault opens in both apps without the code | two apps write one entry; mitigated by the union rule (keys only added) and "unusable is never overwritten" |
+| Writing next to Hangar | trust atomic renames only (Hangar today) | nothing new | two apps saving one note lose a version silently |
+| | an OS file lock `hangar-notes.lock` in the repository's Git common dir, held for each write and each conflict resolution, plus a check that the file still has the bytes it was read with (chosen) | never inside the worktree, never tracked, one per repository for every worktree; the byte check covers a Hangar that does not take the lock yet | Hangar must adopt the lock to close the last window; proposed to Hangar as contract "shared-vault 1" |
+| Trash | Hangar's trash folder | one trash | Hangar's local data is Hangar's; it would couple two private folders |
+| | Hangar Note's own data folder, `shared/<vault>/.trash/` (chosen, as Hangar does in its own) | each app owns its data | a note deleted in Hangar is restored in Hangar |
+
+## Decision
+
+### Code and dependencies
+- `vendor/hangar-team-crypto` and `vendor/hangar-team-protocol`: unmodified copies of Hangar at
+  commit `eedbfa40224dbcd0c1970cc9b34a1b05793e4491`, MIT, with a `vendor/README.md` naming origin
+  and commit per crate. An update is a new copy of a newer commit, never an edit in place.
+- `hangar-note-core` gets the module `vault` (pure logic plus file and Git I/O, no Tauri):
+  locate, read `vault.json`, keychain, prepare and enable, unlock, list, read, create, save,
+  rename, delete into the trash, restore, move private and shared, conflict resolution, status.
+  Its tests carry Hangar's known answers ([[hangar-solo-vault-format]]).
+- Git is called as an argv array with Hangar's hardening (no hooks, no fsmonitor, no optional
+  locks, no lazy fetch, no protocols, filters neutralized, 10 s timeout for each call, also within
+  one status, where a shared deadline failed on a busy machine); its output is parsed, never
+  shown. On Windows every git call starts suspended inside a Job Object with
+  `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and runs only once it is in the job, so a timeout ends git
+  and every process it started (`TerminateJobObject`); Git for Windows' `cmd\git.exe` starts a
+  second `git.exe` a plain kill leaves running. Resuming checks that the opened thread belongs to
+  the started process (`GetProcessIdOfThread`), else git is not run. On Unix git leads its own
+  process group, which is signalled only while git is not reaped yet (its pid, and so the group
+  id, cannot belong to another process then).
+- Writing git calls run without any filter: a resolved file is staged with
+  `git hash-object -w --no-filters` and `git update-index --add --cacheinfo 100644,<oid>,<path>`,
+  never `git add`; the filter overrides remain only for `git status`.
+
+### Where shared notes show
+For every working folder Hangar Note knows (the scopes of the private notes root), the notes area
+shows a "Shared" group under that project once `vault.json` exists, or the action "Share notes
+through Git" when the folder is a Git repository without a vault. Team vaults show one calm line
+("These notes belong to a team; open them in Hangar") and are never written.
+
+### Turning on and unlocking
+As Hangar: two steps, the code shown once in 8 groups of 4, copy (clipboard cleared after 60 s if
+it still holds the code) and "Save as file" (refused inside any Git repository), "Turn on" only
+after "I have saved the code", the keychain written before the files, nothing staged or committed.
+A locked vault shows "Unlock with the recovery code"; a wrong code, a typo and a team code are
+three plain answers, never errors.
+
+### Writing next to Hangar (contract "shared-vault 1", agreed with Hangar, its ADR 0036)
+- Every write in `.hangar/notes` (save, create, rename, delete, restore, move, conflict
+  resolution, turning on) runs under an exclusive OS lock on `<git common dir>/hangar-notes.lock`,
+  taken with `fsio::take_lock` semantics: at most 2 s, tried every 10 ms (Hangar's `LOCK_TIMEOUT`
+  and `LOCK_PAUSE`); after that the answer is `busy` and nothing is written.
+- One hold covers exactly one note: read, version check, write. Sealing (encryption) always
+  happens before the lock is taken; re-encrypting several notes takes one hold per note, never a
+  whole batch under one hold.
+- The version of a note is the SHA-256 of the whole sealed file as 64 lower case hex digits. A
+  save re-reads the file under the lock and writes only if it still has the version the editor
+  opened; otherwise the editor's text becomes a new note titled `copy_title(title, label, by)`
+  (`"<title> (<label>)"`, or `"<title> (<label>, <by>)"` when the note names a last editor; the
+  label comes from the window), written as a new file that never replaces an existing one; the
+  other app's version stays.
+- Rename and delete carry the same version check: bytes that changed since the editor read them
+  are neither renamed nor deleted; the answer is `changed`.
+- Conflict resolution: each conflict is decided and its copy sealed outside the lock; under the
+  lock `git ls-files -u -- <path>` is asked again and the stages are read again. A path that is no
+  longer unmerged, or whose stages changed, is left alone (no copy). The working tree file must
+  still hold stage 2 as Git left it (or be missing when ours deleted it), or the kept bytes an
+  earlier run cut short wrote; a text saved into it while the conflict waited is never
+  overwritten, and the path stays for later. Writing the kept file, the copy and staging both
+  paths happen under the same hold; the copy is staged before the conflict path, so a run cut
+  short leaves the conflict open, never a resolved path without its copy. A hold that finds the
+  notes folder missing writes nothing (`check_notes_dir` answers `false`), and no write ever makes
+  the folder again.
+- The id of a conflict copy is the same for every run over the same conflict: the first 16 bytes
+  of SHA-256 over a fixed label, the vault id, the note id and both stages (each with a presence
+  byte and its length), with the version and variant bits of a UUID v4. A copy that already
+  exists and opens with the ring is only staged again; a run cut short (a locked index, a crash)
+  never makes a second copy. New files (notes, copies) are renamed into place only while the name
+  is free (`fsio::write_atomic_new`, `rename_no_replace`), never over an existing file.
+- After two branches turned notes on, the losing vault's id is recorded under the lock, before
+  anything is staged, in Hangar Note's data folder (`shared/<kept vault>/absorbed.json`, changed
+  by read, modify, write under its own lock). Then the loser's notes are sealed anew into the kept
+  vault, one hold per note; a note that fails is counted and logged, the others go on. Every
+  status seals anew the files whose header names a key of a recorded loser only, with the loser's
+  ring from this run or the keychain, so a restart finishes the work; a file of any other vault
+  this computer happens to know is never sealed into this one. The record is kept for good and
+  never pruned by itself: it holds vault ids only, and a note of an absorbed vault may still turn
+  up later (from another branch) and is then sealed anew as well.
+- Lock order: the private scope lock first, then `hangar-notes.lock`. Hangar Note never holds both
+  at once (a move takes and releases each in its own step).
+- Fail closed: the lock path is asked of git again for every write. If git is missing or times
+  out, the common dir fails Hangar's `gitdir_allowed` rule or is not the one the project was
+  located with, or `HEAD` or `objects` are missing there, the lock cannot be taken and nothing is
+  written (`lock-unavailable`). Without a valid git common dir nothing is written at all.
+
+### Security
+- The ring and the code live in `Zeroizing` buffers, never in `Debug`, logs, errors, the window or
+  `meta.json`. The window never receives key material; the code reaches it only to be shown once
+  during setup.
+- The window gets new commands only through a capability of its own, checked per window; paths
+  come only from scopes the backend knows, never from the window.
+- Only regular files, no links or junctions (Hangar's folder checks), read caps as Hangar. The
+  notes folder is made one level at a time (`fs::create_dir`, never `create_dir_all`), checked
+  before and looked at without following a link after each step.
+- The event `shared-changed` names a project by its scope key only, never a path or a title
+  (see "Commands").
+- A debug build keeps the key rings in memory only and never touches the keychain, unless
+  `HANGAR_NOTE_REAL_KEYCHAIN=1` is set; a release build uses Hangar's keychain entry.
+- A copied recovery code is cleared from the clipboard after 60 s, and when the app ends, if the
+  clipboard still holds it; the copy kept for that comparison is wiped once used.
+
+### Additional data
+Colors, sticky places and other Hangar Note data of shared notes stay personal in `meta.json`
+keyed by vault and note id; nothing is added to `vault.json` or the inner meta line
+([[0002-hangar-notes-takeover]], "Index files stay readable").
+
+## Consequences
+- The person reads and writes shared project notes without Hangar running.
+- Hangar must adopt "shared-vault 1" to close the window in which both apps save the same note at
+  once; until then the byte check catches all but a race of a few milliseconds.
+- Hangar keeps routing shared notes to itself until it decides otherwise (its
+  `hangar_note.rs:343-347`); both apps work on the same files.
+- Earlier versions ([[0019-earlier-versions]]) do not cover shared notes in this step: their plain
+  text would sit unencrypted in the data folder. A later decision may keep them sealed.
+- On macOS reading Hangar's keychain item may ask the person once (unverified, see
+  [[hangar-solo-vault-format]]).
+- Open: the shared trash `shared/<vault>/.trash/` keeps deleted notes without a time limit. The
+  private trash has no retention period either; once one is decided, it applies to both.
+
+## Evidence
+- [[hangar-solo-vault-format]]: Hangar's code at `eedbfa40`, its ADR 0006, its known answers.
+- The vendored copy in the Hangar relay (`hangar-server/vendor/`) as precedent.
+
+## Commands
+
+Built 2026-11-30 (`src-tauri/src/shared.rs`, core `crates/hangar-note-core/src/vault/`). Only the
+notes area (window label `hub`) may call them: capability `capabilities/shared-notes.json` and a
+label check in every command (`not-allowed` otherwise). Arguments are camelCase in `invoke`.
+
+`folderKey` is the scope key of a working folder (32 hex digits, `notes::folder_key`): the key
+of "This project" of the notes area or of a private scope whose `folder.json` names its folder.
+`general` and unknown keys answer `invalid`. The window never sends a path. The key of "This
+project" comes with `get_status` as `projectKey` (`string | null`, next to `project`), so a project
+Hangar opened (`open --folder`) has its shared group although it has no private notes yet and so
+no entry in `list_note_folders`. Chosen over adding the project to `list_note_folders`: that list
+counts private notes per scope, and an empty scope there would change the private notes area.
+
+`label` is the copy label (`sharedNotes.otherVersion`): trimmed, 1 to 40 characters, no control
+characters, no `(`, `)` or `,`. `untitled` is the title shown for a note whose title is refused.
+`version` is always the value the last read, create, save or rename returned.
+
+| Command | Arguments | Answer |
+| --- | --- | --- |
+| `shared_status` | `folderKey, label, untitled` | `SharedStatus` |
+| `shared_prepare` | `folderKey` | `string`: the recovery code (8 groups of 4, starts with `N`); the same while the setup waits (15 min) |
+| `shared_cancel` | `folderKey` | `null`; drops the waiting setup |
+| `shared_copy_code` | `folderKey` | `null`; code on the clipboard (excluded from clipboard history), cleared after 60 s if still there |
+| `shared_save_code` | `folderKey, heading` | `SaveCode`; opens the save dialog (`hangar-notes-recovery-code.txt`), writes `"{heading}
+
+{code}
+"` owner only |
+| `shared_enable` | `folderKey, label, untitled` | `SharedStatus` |
+| `shared_unlock` | `folderKey, code, label, untitled` | `Unlock` |
+| `shared_list` | `folderKey` | `SharedNoteRow[]`, changed last first, then title |
+| `shared_read` | `folderKey, id` | `SharedNote` |
+| `shared_create` | `folderKey, title` | `SharedNote` (empty text) |
+| `shared_save` | `folderKey, id, text, version, label` | `Saved` |
+| `shared_rename` | `folderKey, id, title, version` | `string`: the new version |
+| `shared_delete` | `folderKey, id, version` | `null`; into `<data>/shared/<vault>/.trash/` |
+| `shared_trash` | `folderKey` | `SharedTrashRow[]`, newest first |
+| `shared_restore` | `folderKey, id` | `string`: the id (a new one if the old id is taken) |
+| `shared_move_in` | `folderKey, id` (private note id) | `MovedIn`; emits `notes-changed` to `hub` |
+| `shared_move_out` | `folderKey, id` (shared note id) | `MovedOut`; emits `notes-changed` to `hub` |
+
+JSON forms (times are Unix milliseconds from inside the encryption):
+
+```ts
+type SharedStatus =
+  | { state: "unavailable" }                  // not a Git repository, or no git
+  | { state: "off" }                          // repository without vault.json: "Share notes through Git"
+  | { state: "locked"; reason: "needsCode" | "damaged" }
+  | { state: "newerFormat" }
+  | { state: "team" }                         // "These notes belong to a team; open them in Hangar"
+  | { state: "unlocked"; uncommitted: number; ignored: boolean; unreadable: number;
+      resolved: { title: string; copy: string | null }[] };
+type Unlock =
+  | { outcome: "unlocked"; status: SharedStatus }
+  | { outcome: "wrongCode" } | { outcome: "typo" } | { outcome: "teamCode" };
+type SaveCode =
+  | { outcome: "saved"; path: string } | { outcome: "cancelled" } | { outcome: "insideRepository" };
+type SharedNoteRow = { id: string; title: string; createdAt: number; updatedAt: number };
+type SharedNote = { id: string; title: string; text: string; version: string;
+                    createdAt: number; updatedAt: number };
+type Saved =
+  | { outcome: "saved"; version: string }
+  | { outcome: "savedAsCopy"; id: string; title: string; version: string }; // editor switches to it
+type SharedTrashRow = { id: string; title: string; deletedAt: number };
+type MovedIn = { id: string; sourceKept: boolean };   // sourceKept: the private note changed meanwhile
+type MovedOut = { id: string; sourceKept: boolean };  // id: the new private note
+```
+
+Error codes (a plain string, never a text or a path): `not-allowed`, `invalid` (unknown scope,
+label or heading), `not-repository`, `already-on`, `not-on`, `no-setup`, `locked`, `damaged`,
+`newer-format`, `team-vault`, `not-found`, `unreadable`, `invalid-id`, `invalid-title`,
+`too-large`, `unsafe-folder`, `keychain-unusable`, `keychain`, `busy`, `lock-unavailable`,
+`changed`, `git`, `crypto`, `on-desktop` (moving a note that sits on the desktop), `clipboard`,
+`not-a-path`, `task`, and the storage codes `denied`, `disk-full`, `io`.
+
+Event `shared-changed` to the notes area (`hub`), payload `{ folderKey: string }`: the shared
+notes of a project another program changed (Hangar saved, `git pull`, a checkout). Watched are the
+projects whose last `shared_status` found a `vault.json` (at most 32); one whose status is `off`
+or `unavailable` is dropped. The poll runs with the private notes' watcher, once a second, over
+`vault.json` and the note files (modification time and length); this app's own writes are left
+out (each hold of the lock records the states it left), and a burst of changes gives one event
+after a quiet second, or after three seconds of steady change. The window then calls
+`shared_status` and `shared_list` again, and an open editor reads its note again.
+
+A debug build keeps the key rings in memory only and never touches the keychain unless
+`HANGAR_NOTE_REAL_KEYCHAIN=1` is set. A conflict copy (`resolved[].copy`) has an id derived from
+the conflict, so the same conflict never yields two copies.

@@ -201,7 +201,7 @@ the proof covers `notesRoot`, so a program on the port cannot claim another root
 | `search` | `query` | `{ hits: [{ folderKey, path, id, title, excerpt, updatedAt, color, onDesktop, categories }] }`; `categories` (ids, [[0011-categories]]) added after 0.2.0, so a client ignores fields it does not know |
 | `excerpts` | `folder?`, `limit?` | `{ notes: [{ id, title, excerpt, updatedAt }] }`, newest first, at most 200 |
 | `flush` | none | `{ saved }`: every editor was asked to save, `true` once all answered saved |
-| `team/...` | | none in phase 1; takes `teamToken` only |
+| `team/...` | | none in phase 1; takes `teamToken` only. Hangar's side for phase 3 (`team/status`, `team/open`, `team/seal`) is drafted in [[team-routes-contract]], not yet agreed |
 
 Neither note text nor a token is ever logged; the request kinds log by name only. Both tokens,
 the proof key and the endpoint file's bytes are held in `Zeroizing` and never shown by `Debug`.
