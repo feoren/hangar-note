@@ -373,6 +373,35 @@ fn write_atomic_within(
     result
 }
 
+/// Like [`write_atomic`] for a file that must not exist yet: the temporary file is renamed to
+/// `path` only while nothing is there ([`rename_no_replace`]), so a file another program made
+/// under the name in the meantime is never replaced; [`io::ErrorKind::AlreadyExists`] then, and
+/// the temporary file goes. For new shared notes and conflict copies (ADR 0021, review N1).
+pub fn write_atomic_new(path: &Path, data: &[u8]) -> io::Result<()> {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "path without folder or file name",
+        ));
+    };
+    let temp = dir.join(atomic_temp_name(
+        &name.to_string_lossy(),
+        std::process::id(),
+        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed),
+    ));
+    let result = (|| {
+        let mut file = create_private_file(&temp)?;
+        file.write_all(data)?;
+        file.sync_all()?;
+        drop(file);
+        rename_no_replace(&temp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
 /// `fs::rename(from, to)`, tried again every [`RENAME_RETRY_STEP`] for at most `budget` while the
 /// error says another program holds a file open ([`is_held_open`]). Any other error, or the last
 /// one after the budget, is returned as is.
@@ -937,6 +966,17 @@ pub fn try_set_aside(path: &Path) -> io::Result<std::path::PathBuf> {
 mod tests {
     use super::*;
     use crate::test_support::TempDir;
+
+    #[test]
+    fn a_new_file_never_replaces_one_already_there() {
+        let dir = TempDir::new("fsio-new");
+        let path = dir.path().join("a.note");
+        write_atomic_new(&path, b"first").unwrap();
+        let error = write_atomic_new(&path, b"second").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&path).unwrap(), b"first");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
 
     fn names(dir: &Path) -> Vec<String> {
         let mut names: Vec<String> = fs::read_dir(dir)

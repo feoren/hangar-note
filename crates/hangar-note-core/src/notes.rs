@@ -2212,10 +2212,30 @@ impl NotesStore {
 
     /// Moves the file to `.trash/`; nothing that was ever written to is deleted for good.
     pub fn delete_note(&self, folder: &NoteFolder, id: &str) -> Result<(), NotesError> {
+        self.delete_note_checked(folder, id, None).map(drop)
+    }
+
+    /// [`Self::delete_note`] that, with `expected`, moves the note only while its file still
+    /// hashes to that [`content_version`], checked under the scope lock the move holds: the end
+    /// of moving a note into the shared notes (ADR 0021), so a text Hangar saved meanwhile is
+    /// never taken away. `Ok(false)` when the file changed: nothing moved.
+    pub fn delete_note_checked(
+        &self,
+        folder: &NoteFolder,
+        id: &str,
+        expected: Option<&str>,
+    ) -> Result<bool, NotesError> {
         self.check_writable()?;
         let _guard = lock(&self.guard);
         let mut opened = self.opened_for_change(folder)?;
         let entry = opened.entry(id)?.clone();
+        if let Some(expected) = expected {
+            let path = opened.file(&entry);
+            let current = read_capped(&path, MAX_NOTE_BYTES).map_err(io_error(&path))?;
+            if current.as_deref().map(content_version).as_deref() != Some(expected) {
+                return Ok(false);
+            }
+        }
         let trash = opened.dir.join(TRASH_DIR);
         if is_link(&trash) {
             return Err(NotesError::InvalidFolder(
@@ -2265,7 +2285,7 @@ impl NotesStore {
             &opened.dir.join(META_FILE),
             &trash.join(TRASH_META_FILE),
         ]);
-        Ok(())
+        Ok(true)
     }
 
     /// A record names a plain `.md` file inside `.trash/` and carries a valid ID. `trash.json` is

@@ -881,6 +881,33 @@ impl NotesService {
         self.delete_held(folder, &key)
     }
 
+    /// The end of moving a note into the shared notes (ADR 0021): into the trash only while its
+    /// file is still at `version`, the text that was copied, so a text Hangar saved meanwhile
+    /// stays where it is. A note on the desktop is refused (its sticky note is its editor).
+    /// Returns whether it was deleted.
+    pub fn delete_unchanged(
+        &self,
+        folder: &NoteFolder,
+        id: &str,
+        version: &str,
+    ) -> Result<bool, ServiceError> {
+        let key = Self::key(folder, id)?;
+        let _editors = lock(&self.editors);
+        if self.meta.get(&key.scope, &key.id).open {
+            return Err(ServiceError::OnDesktop);
+        }
+        if !self
+            .store
+            .delete_note_checked(folder, &key.id, Some(version))?
+        {
+            return Ok(false);
+        }
+        lock(&self.blank).remove(&key);
+        lock(&self.auto_titled).remove(&key);
+        lock(&self.new_today).remove(&key);
+        Ok(true)
+    }
+
     /// [`Self::delete`] for a caller that holds the editor lock.
     fn delete_held(&self, folder: &NoteFolder, key: &NoteKey) -> Result<(), ServiceError> {
         let blank = lock(&self.blank).contains(key);
