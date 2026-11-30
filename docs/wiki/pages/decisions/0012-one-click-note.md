@@ -6,7 +6,7 @@ superseded_by:
 tags: [cli, windows, taskbar, jump-list, global-shortcut, tray, installer, focus]
 sources: ["[[new-note-measurement]]", "[[onenote-shortcuts]]", "[[windows-shortcuts]]"]
 created: 2026-11-29
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # ADR 0012: A new note in one click
@@ -40,7 +40,8 @@ goes to the trash (`src/NoteWindow.tsx`). That path is reused, not built again.
 | | new note on click, notes area on double click | both on the icon | a double click sends two clicks first; telling them apart delays every click by the double-click time |
 
 ## Decision
-1. **`hangar-note new`** (`cli::CliCommand::New`, no options): a new, empty sticky note in General
+1. **`hangar-note new`** (`cli::CliCommand::New`, no options until the amendment of 2026-11-30
+   below): a new, empty sticky note in General
    through the existing `windows::create_sticky`, wrapped as `windows::new_sticky`. A cold start
    with `new` restores the sticky notes that were on the desktop and shows no notes area
    (`requests::hub_at_start` gives `Never`); a forwarded `new` leaves the notes area as it is
@@ -110,6 +111,18 @@ all runs ([[new-note-measurement]]).
 > That a click on the pinned shortcut or the jump list brings the note to the front without tao's
 > Alt fallback, and that the global shortcut's `WM_HOTKEY` gives the app the foreground right,
 > was not observed (no input on the desktop during the checks). Either way the fallback applies.
+
+## Amendment 2026-11-30: `new --folder`
+`new` takes one option, `--folder P`, for Hangar's notes panel (Hangar's ADR 0037);
+`cli::CliCommand::New { folder }`. Without it nothing above changes: the sticky note in General,
+the gate, no notes area at a cold start. With it, `new` is the notes area's quick note of that
+project (`requests::plan` gives the same request as `quick --folder P`): P becomes "This project",
+the notes area comes to the front with an empty private draft of that project and the cursor in
+its text, made a note on disk once something is typed, as "New note" in the notes area does. So
+an untouched draft leaves no empty file behind; `new --folder` does not pass the sticky note gate
+(`ui::new_note`), the notes area's draft rules apply instead. P must be absolute and on this computer (a share or device path
+is exit 2, `cli::local_folder`). `install.json` names the form `new-folder` in `commands`, so
+Hangar starts it only on builds that take it. Contract: [[local-channel]], "Command line".
 
 ## Consequences
 - Half a second from the command to a writable note with the app running, about 0.7 s without

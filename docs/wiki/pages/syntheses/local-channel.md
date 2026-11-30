@@ -15,7 +15,7 @@ Decision: [[0002-hangar-notes-takeover]] ("Detection and start", "Local channel"
 and `SO_EXCLUSIVEADDRUSE`), `crates/hangar-note-core/src/cli.rs`, `crates/hangar-note-core/src/install.rs`. Contract version 1.
 
 ## Files in Hangar Note's local data folder (`com.feoren.hangar-note`)
-- `install.json` `{ version: 1, contract: 1, exe, appVersion, notesRoot }`, written atomically on
+- `install.json` `{ version: 1, contract: 1, exe, appVersion, notesRoot, commands }`, written atomically on
   every start, except when the program lies in a folder Hangar Drive syncs (a folder
   `.hangar-drive` in its folder or any folder above it, or a path that cannot be checked;
   [[0013-hangar-family]], amendment of 2026-11-29): then nothing is written and an older file
@@ -23,7 +23,8 @@ and `SO_EXCLUSIVEADDRUSE`), `crates/hangar-note-core/src/cli.rs`, `crates/hangar
   such a folder; in a synced checkout a debug start writes no `install.json`, so Hangar finds the
   installed app's (or none) and never starts a debug build from there. `notesRoot` (`"hangar"` or
   `"development"`, see "Additions after 0.2.0") is for detection only; Hangar routes by the proven
-  hello, never by this file.
+  hello, never by this file. `commands` (see "Additions after 0.2.0", item 4) lists the command
+  line forms this build takes beyond the first ones: `["new-folder", "open-shared"]`.
 - `endpoint.json` `{ version: 1, port, pid, token, teamToken }`, written atomically on every
   start and removed on quit if it is still this run's. Owner only: 0600 on Unix; on Windows created
   through `CreateFileW` with the descriptor
@@ -38,20 +39,36 @@ and `SO_EXCLUSIVEADDRUSE`), `crates/hangar-note-core/src/cli.rs`, `crates/hangar
 ## Command line
 ```text
 hangar-note                                   the app
-hangar-note open [--folder P] [--shared] [--note ID]
+hangar-note open [--folder P] [--note ID]
+hangar-note open --shared --folder P --note ID  a shared project note on its page
 hangar-note quick [--folder P]
 hangar-note capture [--folder P] [--source S]  text on stdin, at most 1 MiB UTF-8
-hangar-note new                               a new, empty sticky note in General
+hangar-note new [--folder P]                  a new, empty note (General: a sticky note)
 hangar-note today                             the note of today in the notes area
 ```
-`new` ([[0012-one-click-note]]) takes no option; anything after it is a wrong command line
-(exit 2). It opens a new, empty sticky note in General in front with the cursor in it, the same
+`new` ([[0012-one-click-note]]) takes only `--folder`; anything else after it is a wrong command
+line (exit 2). Without `--folder` it opens a new, empty sticky note in General in front with the cursor in it, the same
 note the tray's "New note" makes. Started without a running app, the process becomes the app,
 brings back the sticky notes that were on the desktop and shows no notes area; handed to a
 running app, the notes area stays as it is. The Start menu shortcut "New note" and the jump
 list task of that name start it. A `new` within 500 ms of the last one does nothing, and while
 a new note nobody wrote in is open, `new` brings that one to the front instead of making another. It exits 0 once
 handed over (the plugin forwards arguments only, there is no answer to wait for).
+`new --folder P` (Hangar's notes panel, its ADR 0037) makes P "This project" and starts the
+notes area's quick note there: the area comes to the front with an empty private note of that
+project and the cursor in its text, made a note on disk once something is typed (as "New note"
+in the notes area). It is the same request as `quick --folder P`; read only, the project shows
+without a draft. P must be absolute and on this computer: a share (`\\server\share`,
+`\\?\UNC\...`) or a device path (`\\.\...`) is exit 2.
+`open --shared --folder P --note ID` ([[0021-solo-vaults]]) opens the shared project note ID
+(a vault note's UUID, any case, lower cased) of the working folder P on its page in the notes
+area. `--shared` without `--folder` or `--note`, an ID that is no UUID, a relative folder and a
+share or device path are exit 2. P becomes "This project"; the notes area gets the request
+`openShared` with P's scope key (`folderKey`) and the ID, never the path. Shared notes open: the
+page opens. Locked: the project shows with the line "Enter code", and the note opens once the
+person unlocks them there (unless they moved to another project meanwhile). Off, a team's,
+damaged, a newer format or any other line: the project shows with that line, nothing opens. A
+second start hands it over like every command; the running app does the same.
 `today` ([[0015-pin-today-templates]]) takes no option either (anything after it: exit 2). It opens
 the notes area with the note of today: the one recorded for the local day in General, else the
 newest note in General titled exactly with today's date in the app's language, else a new draft
@@ -65,8 +82,9 @@ It exits 0 once handed over. Additive: an older Hangar Note started with `today`
 app is logged and ignored there.
 `--folder` must be absolute and becomes "This project"; without it a capture lands in General.
 `--source` names where the text came from in the capture's heading (rule under "`capture`"
-below); a source that breaks the rule is a wrong command line (exit 2). `--shared` prints a notice and opens the
-private notes (shared notes come in phase 3). A second start hands its arguments to the running
+below); a source that breaks the rule is a wrong command line (exit 2). On the local channel,
+`/open` with `shared` still answers `"shared": "unavailable"` and shows the private notes with a
+notice; only the command line opens a shared note. A second start hands its arguments to the running
 app through the single-instance plugin; `capture` sends its text over the channel instead (argv on
 Windows is limited to 32 767 characters).
 
@@ -249,7 +267,7 @@ so no growing buffer leaves a copy behind. Test: after `read_head` the buffer no
 marker token.
 
 ## Additions after 0.2.0
-Three additive fields in contract 1, decided by the owner on 2026-11-29 for Hangar's phase 2; the
+Additive fields in contract 1, the first three decided by the owner on 2026-11-29 for Hangar's phase 2; the
 version stays 1 and clients ignore fields they do not know.
 1. **`notesRoot`** in the hello's body (covered by the proof) and in `install.json` (detection
    only): `"development"` exactly when a development root is active, taken from the notes root
@@ -260,6 +278,14 @@ version stays 1 and clients ignore fields they do not know.
 3. **`folder`** optional on `capture` and `--folder` optional on the command line: without it the
    note lands in General, its heading naming `source` or General. Exit 3 when no notes root
    resolves and a capture without a running app becoming the app work as before.
+4. **`commands`** in `install.json` (agreed with Hangar on 2026-11-30 for its notes panel, its
+   ADR 0037): an array of names of command line forms this build takes, written only by builds
+   that take them: `new-folder` for `new --folder P`, `open-shared` for
+   `open --shared --folder P --note ID` (`install::COMMANDS`, a test parses each name's form).
+   `version` stays 1. A reader ignores names it does not know; an absent, empty or malformed
+   list means none of them, never an invalid `install.json`. Hangar starts either form only
+   while its name is listed, so an older Hangar Note never gets a command it would refuse (a
+   detached start shows Hangar no exit code); without `new-folder` it starts `quick [--folder P]`.
 
 **Rule for Hangar:** route a capture or the daily review to Hangar Note only after a proven hello
 whose body says `"notesRoot": "hangar"`. Without the field (a Hangar Note from before these

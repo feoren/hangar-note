@@ -246,6 +246,20 @@ out (each hold of the lock records the states it left), and a burst of changes g
 after a quiet second, or after three seconds of steady change. The window then calls
 `shared_status` and `shared_list` again, and an open editor reads its note again.
 
+Command line (added 2026-11-30 for Hangar's notes panel, its ADR 0037; contract in
+[[local-channel]], "Command line"): `hangar-note open --shared --folder P --note ID` opens the
+shared note ID (a UUID, any case, lower cased by `vault::format::check_id`) of the working folder
+P on its page. A missing folder or note, an ID that is no UUID, a relative folder and a share or
+device path are exit 2 (`cli::CliCommand::OpenShared`). P becomes "This project"; the notes area
+gets the request `{ kind: "openShared", folderKey, id }` with P's scope key, never the path, and
+acts by `sharedNotes.ts` `pendingOpenStep`: open shared notes open the page; locked ones show the
+project with "Enter code" and open the note once unlocked there, unless the person moved to
+another project meanwhile; off, a team's and every other state show the project with its line and
+open nothing. A second start forwards it like every command. `install.json` lists the form as
+`open-shared` in `commands`. The local channel's `/open` with `shared` is unchanged (it still
+answers `"shared": "unavailable"`). `new` has no `--shared`: a shared note is created in the
+notes area only.
+
 A debug build keeps the key rings in memory only and never touches the keychain unless
 `HANGAR_NOTE_REAL_KEYCHAIN=1` is set. A conflict copy (`resolved[].copy`) has an id derived from
 the conflict, so the same conflict never yields two copies.
