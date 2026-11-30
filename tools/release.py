@@ -9,8 +9,13 @@ Usage:
   py -3 tools/release.py --next 0.2.0                    # after the release: the upcoming version
 
 The three steps are separate on purpose. --version builds and changes files in the repository,
---publish only uploads what release/<X.Y.Z-B>/ holds, and the script never commits: it prints the
-files to commit after --version and --next.
+--publish only uploads what <release folder>/<X.Y.Z-B>/ holds, and the script never commits: it
+prints the files to commit after --version and --next.
+
+Release folder: HANGAR_NOTE_RELEASE_DIR (environment, then the git-ignored .env in the repository
+root) names the folder that holds one <X.Y.Z-B>/ folder per release. Every mode needs it, a dry run
+too; there is no default. It must be an absolute path to a plain folder (no link or reparse point)
+outside the repository; a missing folder is created by the first build if a folder above it exists.
 
 Version scheme (docs/wiki/pages/decisions/0003-version-scheme.md): Major.Minor.Revision-Build.
 The build number B is `git rev-list --count HEAD` of the built state; Hangar Note has no base, so
@@ -20,7 +25,8 @@ turns it into the Windows file version X.Y.Z.B); shown and in file names it is X
 Rule "the code always carries the upcoming version": tauri.conf.json, package.json, Cargo.toml and
 Cargo.lock name the version that ships next, and it is the highest entry of src/changelog.json,
 still undated there. --version X.Y.Z must be that entry, must not be lower than the files and must
-be higher than the last release (the highest dated changelog entry or a folder under release/).
+be higher than the last release (the highest dated changelog entry or a folder in the release
+folder).
 --next X.Y.Z moves the files to the following version and adds it to the changelog, empty and
 undated; it is refused while the current top entry is not released.
 
@@ -33,15 +39,16 @@ undated; it is refused while the current top entry is not released.
   3. Runs `tauri build --bundles nsis` through node.exe and the CLI's tauri.js directly, never
      through the pnpm.cmd shim, so no argument passes cmd.exe. No build process sees a variable
      ending in _TOKEN, a Tauri signing key variable or the HANGAR_NOTE_* signing settings; the
-     Authenticode setting reaches Tauri as a --config file under release/, removed afterwards.
+     Authenticode setting reaches Tauri as a --config file under src-tauri/target/ (git-ignored,
+     never uploaded), removed afterwards.
   4. With Authenticode set up (see below), checks the signature of the installer and the program.
   5. Signs the installer for the updater (see "Updater signing" below) with
      `tauri signer sign --app-version X.Y.Z+B`, the only process that gets the key's path and
      password, and checks that the signature names the key the app trusts and that version. The
-     copy under release/ is then verified cryptographically, as installed copies do, by
+     copy in the release folder is then verified cryptographically, as installed copies do, by
      src-tauri/examples/verify_update_sig.rs (built before anything changes, with its hash
      checked before it runs); --publish verifies again before uploading.
-  6. Puts the files to upload under release/<X.Y.Z-B>/:
+  6. Puts the files to upload under <release folder>/<X.Y.Z-B>/:
        Hangar-Note_<X.Y.Z-B>_x64-setup.exe       the installer
        Hangar-Note_<X.Y.Z-B>_x64-setup.exe.sig   its updater signature
        SHA256SUMS.txt                            the installer's SHA-256 (sha256sum format, LF)
@@ -54,8 +61,8 @@ undated; it is refused while the current top entry is not released.
 --publish forgejo (the default target, always first):
   Needs the release commit: HEAD on main, clean, whose parent is BUILD_COMMIT and which changes
   nothing but the version files and the changelog. SHA256SUMS.txt must list exactly the installer,
-  every file must be a regular file (no link or reparse point) inside release/, and each file is
-  read once: the bytes whose SHA-256 was checked are the bytes uploaded. Then the script checks
+  every file must be a regular file (no link or reparse point) inside the release folder, and each
+  file is read once: the bytes whose SHA-256 was checked are the bytes uploaded. Then the script checks
   the installer's Authenticode signature and
   1. derives owner and repository from the fetch URL of the remote origin, whose host must be
      the host of the Forgejo URL (the project's own Forgejo instance),
@@ -78,7 +85,7 @@ undated; it is refused while the current top entry is not released.
   passed to a child process, and redirects are refused so it never reaches another host.
 
 --publish github (later, after the owner's go):
-  Uploads the same files of release/<X.Y.Z-B>/ without building again: checks them as above,
+  Uploads the same files of <release folder>/<X.Y.Z-B>/ without building again: checks them as above,
   needs the local tag vX.Y.Z from the Forgejo step (its parent must be BUILD_COMMIT), pushes that
   commit as main and the tag to the single push URL of the remote github, then runs
   `gh release create` as a draft with the files and publishes it with `gh release edit`. The
@@ -155,7 +162,15 @@ CRATE_NAME = "hangar-note"
 PRODUCT = "Hangar Note"
 BUNDLE_DIR = ROOT / "src-tauri" / "target" / "release" / "bundle" / "nsis"
 MAIN_EXE = ROOT / "src-tauri" / "target" / "release" / (CRATE_NAME + ".exe")
-RELEASE_DIR = ROOT / "release"
+# Set by main() from HANGAR_NOTE_RELEASE_DIR (see release_dir()); None until then, so nothing can
+# silently fall back to a folder in the repository.
+RELEASE_DIR = None
+RELEASE_DIR_VARIABLE = "HANGAR_NOTE_RELEASE_DIR"
+# Where the temporary Authenticode --config file lives during `tauri build`: git-ignored, local to
+# this machine and never uploaded (publishing reads only a version folder of the release folder,
+# which may also be shared or synced), and not the system temp folder. Tauri writes its build
+# output there anyway.
+SIGNING_CONFIG_DIR = ROOT / "src-tauri" / "target"
 CHECKSUMS_NAME = "SHA256SUMS.txt"
 NOTES_NAME = "release-notes.md"
 # The Tauri CLI's own entry point; run with node.exe, not through a .cmd shim.
@@ -757,7 +772,7 @@ def changelog_versions(entries):
 
 
 def release_folders(release_dir):
-    """{folder name: (X, Y, Z)} for every X.Y.Z-B or X.Y.Z folder under release/."""
+    """{folder name: (X, Y, Z)} for every X.Y.Z-B or X.Y.Z folder in the release folder."""
     found = {}
     if release_dir.is_dir():
         for child in release_dir.iterdir():
@@ -768,8 +783,8 @@ def release_folders(release_dir):
 
 
 def last_published(entries, release_dir):
-    """Highest released version: a dated changelog entry or a folder under release/ (missing in a
-    fresh clone, while the changelog date only arrives with the release commit)."""
+    """Highest released version: a dated changelog entry or a folder in the release folder (the
+    changelog date only arrives with the release commit)."""
     found = [version for version, date in changelog_versions(entries) if date is not None]
     found += list(release_folders(release_dir).values())
     return max(found) if found else None
@@ -783,7 +798,7 @@ def release_problem(version, file_version, entries, release_dir):
     new = tuple(int(part) for part in version.split("."))
     existing = sorted(name for name, found in release_folders(release_dir).items() if found == new)
     if existing:
-        return "release/%s exists already; delete it to build %s again." % (existing[0], version)
+        return "%s exists already; delete it to build %s again." % (Path(release_dir) / existing[0], version)
     versions = changelog_versions(entries)
     if not versions:
         return "src/changelog.json has no entry; add the upcoming version there."
@@ -873,6 +888,51 @@ def prepare_next(version, dry_run):
 
 
 # ---------------------------------------------------------------------------------------------
+# Release folder
+
+
+class ReleaseDirError(ValueError):
+    pass
+
+
+def release_dir(environ, dotenv, root):
+    """The release folder: HANGAR_NOTE_RELEASE_DIR from the environment first, then from .env.
+
+    A setting rather than a folder in the repository, because the releases are kept outside the
+    repository and that path must not appear in this public file. There is no fallback: a release
+    that silently landed in the repository could be committed or synced by accident. The folder
+    must be absolute, outside `root`, and a plain folder (no link or reparse point that could point
+    the upload elsewhere). A missing folder is fine when the closest existing path above it is a
+    folder; collect() creates it. Raises ReleaseDirError with the reason.
+    """
+    value = (environ.get(RELEASE_DIR_VARIABLE) or "").strip() or (dotenv.get(RELEASE_DIR_VARIABLE) or "").strip()
+    if not value:
+        raise ReleaseDirError(
+            "%s is not set; set it in the environment or in .env in the repository root to an absolute "
+            "folder outside the repository (see the top of tools/release.py)" % RELEASE_DIR_VARIABLE
+        )
+    if not Path(value).is_absolute():
+        raise ReleaseDirError("%s must be an absolute path, not %r" % (RELEASE_DIR_VARIABLE, value))
+    folder = Path(os.path.abspath(value))
+    root = Path(root)
+    # Both as written and with links resolved, so a junction above it cannot lead back inside.
+    if is_inside(folder, root) or is_inside(folder.resolve(), root.resolve()):
+        raise ReleaseDirError("%s must lie outside the repository: %s" % (RELEASE_DIR_VARIABLE, folder))
+    try:
+        problem = plain_stat_problem(os.lstat(folder), directory=True)
+    except FileNotFoundError:
+        above = next((parent for parent in folder.parents if os.path.lexists(parent)), None)
+        if above is None or not above.is_dir():
+            raise ReleaseDirError("%s %s cannot be created" % (RELEASE_DIR_VARIABLE, folder)) from None
+        return folder
+    except OSError as error:
+        raise ReleaseDirError("%s %s is not usable: %s" % (RELEASE_DIR_VARIABLE, folder, error.strerror)) from None
+    if problem:
+        raise ReleaseDirError("%s %s %s" % (RELEASE_DIR_VARIABLE, folder, problem))
+    return folder
+
+
+# ---------------------------------------------------------------------------------------------
 # Checksums
 
 
@@ -900,7 +960,7 @@ FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 
 def plain_stat_problem(st, directory=False):
     """Why a stat result (from os.lstat) is no plain file or folder, or None. Links and Windows
-    reparse points could point the upload at a file outside release/."""
+    reparse points could point the upload at a file outside the release folder."""
     if getattr(st, "st_file_attributes", 0) & FILE_ATTRIBUTE_REPARSE_POINT:
         return "is a link or reparse point"
     if directory and not stat.S_ISDIR(st.st_mode):
@@ -979,7 +1039,7 @@ def read_release_files(target, installer, release_root):
 
 
 def read_build_commit(target):
-    """The commit id release/<X.Y.Z-B>/BUILD_COMMIT names, or None."""
+    """The commit id <release folder>/<X.Y.Z-B>/BUILD_COMMIT names, or None."""
     try:
         text = read_plain_file(Path(target) / BUILD_COMMIT_NAME).decode("ascii").strip()
     except (ValueError, OSError, UnicodeDecodeError):
@@ -1451,10 +1511,10 @@ def build(signing):
     config_file = None
     try:
         if signing is not None:
-            # A file instead of a JSON argument keeps the thumbprint out of the process list; it
-            # lives in the git-ignored release/ folder rather than the system temp folder.
-            RELEASE_DIR.mkdir(exist_ok=True)
-            config_file = RELEASE_DIR / (".signing-config-%s.json" % secrets.token_hex(8))
+            # A file instead of a JSON argument keeps the thumbprint out of the process list; see
+            # SIGNING_CONFIG_DIR for why it does not go into the release folder.
+            SIGNING_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+            config_file = SIGNING_CONFIG_DIR / (".signing-config-%s.json" % secrets.token_hex(8))
             with open(config_file, "x", encoding="utf-8") as handle:
                 json.dump(signing, handle)
             command += ["--config", str(config_file)]
@@ -1477,12 +1537,21 @@ def find_setup(built_after):
 
 
 def collect(setup, expected_sha256, version, built_commit, signature, feed):
-    """Copies the installer under release/<X.Y.Z-B>/ and writes its updater signature,
+    """Copies the installer to <release folder>/<X.Y.Z-B>/ and writes its updater signature,
     SHA256SUMS.txt, latest.json and BUILD_COMMIT; the copy must have the hash taken right after the
     signature checks. SHA256SUMS.txt lists the installer only: the signature and latest.json are
     for the updater, which checks the installer against the signature itself."""
+    # main() checked the release folder minutes ago, before the build; check it again right before
+    # writing, so a folder swapped for a link meanwhile does not receive the installer.
+    RELEASE_DIR.mkdir(parents=True, exist_ok=True)
+    problem = plain_stat_problem(os.lstat(RELEASE_DIR), directory=True)
+    if problem:
+        fail("%s %s; nothing was collected" % (RELEASE_DIR, problem))
     target = RELEASE_DIR / display(version)
-    target.mkdir(parents=True, exist_ok=False)
+    target.mkdir(exist_ok=False)
+    problem = release_folder_problem(target, RELEASE_DIR)
+    if problem:
+        fail("%s; nothing was collected" % problem)
     name = installer_name(version)
     shutil.copy2(setup, target / name)
     if sha256_hex(target / name) != expected_sha256:
@@ -1533,8 +1602,14 @@ def release(version, allow_unsigned, dry_run):
         print("  run: tauri build --bundles nsis%s" % ("" if signing is None else " --config <signing>"))
         print("  sign the installer for the updater: tauri signer sign --app-version %s (key and password found)" % full)
         print(
-            "  write release/%s/%s, its %s, %s, %s and %s"
-            % (display(full), installer_name(full), SIGNATURE_SUFFIX, CHECKSUMS_NAME, LATEST_NAME, BUILD_COMMIT_NAME)
+            "  write %s, its %s, %s, %s and %s"
+            % (
+                RELEASE_DIR / display(full) / installer_name(full),
+                SIGNATURE_SUFFIX,
+                CHECKSUMS_NAME,
+                LATEST_NAME,
+                BUILD_COMMIT_NAME,
+            )
         )
         print("  %s announcing %s at %s" % (LATEST_NAME, full, url))
         if signing is None:
@@ -1988,7 +2063,7 @@ Release = collections.namedtuple("Release", "base full target")
 
 def resolve_release(explicit):
     """The built release to publish: X.Y.Z+B from the files while they carry a build number, or the
-    one folder release/X.Y.Z-B for `explicit` X.Y.Z (after --next)."""
+    one folder X.Y.Z-B in the release folder for `explicit` X.Y.Z (after --next)."""
     parsed = parse_version(current_version())
     if explicit is None:
         if parsed is None or parsed[1] is None:
@@ -2004,7 +2079,7 @@ def resolve_release(explicit):
                 name for name in release_folders(RELEASE_DIR) if re.match(r"^%s-\d+$" % re.escape(explicit), name)
             ]
             if len(names) != 1:
-                fail("expected exactly one folder release/%s-<build>, found: %d" % (explicit, len(names)))
+                fail("expected exactly one folder %s-<build> in %s, found: %d" % (explicit, RELEASE_DIR, len(names)))
             base, full = explicit, names[0].replace("-", "+", 1)
     target = RELEASE_DIR / display(full)
     if not target.is_dir():
@@ -2033,12 +2108,12 @@ def checked_files(rel):
             else:
                 recheck(rel, assets, "while its updater signature was verified")
     if problems:
-        fail("release/%s is not intact:\n  %s" % (rel.target.name, "\n  ".join(problems)))
+        fail("%s is not intact:\n  %s" % (rel.target, "\n  ".join(problems)))
     return assets
 
 
 def recheck(rel, assets, moment):
-    """Aborts when a file under release/ no longer has the bytes that were checked."""
+    """Aborts when a file in the release folder no longer has the bytes that were checked."""
     for asset in assets:
         try:
             data = read_plain_file(rel.target / asset.name)
@@ -2060,7 +2135,7 @@ def build_commit_problem(rel, parent):
     """Why `parent` (the commit before the release commit) is not the built commit, or None."""
     built = read_build_commit(rel.target)
     if built is None:
-        return "release/%s/%s is missing or unreadable" % (rel.target.name, BUILD_COMMIT_NAME)
+        return "%s is missing or unreadable" % (rel.target / BUILD_COMMIT_NAME)
     if parent != built:
         return "the release commit does not follow the built commit %s" % built[:12]
     return None
@@ -2316,6 +2391,13 @@ def main():
 
     if args.publish is None and (args.release or args.prerelease or args.draft):
         fail("--release, --prerelease and --draft work only with --publish")
+    # Every mode reads or writes the release folder (--next and --version compare with the
+    # released versions in it), so it is settled first, also for a dry run.
+    global RELEASE_DIR
+    try:
+        RELEASE_DIR = release_dir(os.environ, read_dotenv(DOTENV), ROOT)
+    except ReleaseDirError as error:
+        fail(str(error))
     if args.next is not None:
         if args.allow_unsigned:
             fail("--allow-unsigned does not apply to --next")

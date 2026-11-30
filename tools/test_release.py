@@ -677,9 +677,102 @@ class GithubCommandsTest(unittest.TestCase):
         self.assertEqual(len(self.commands(draft=True)), 1)
 
 
+class ReleaseDirTest(unittest.TestCase):
+    """HANGAR_NOTE_RELEASE_DIR: required, absolute, a plain folder outside the repository."""
+
+    def setUp(self):
+        base = fresh_folder("release-dir")
+        self.root = base / "repo"
+        self.outside = base / "releases"
+        self.root.mkdir()
+        self.outside.mkdir()
+
+    def find(self, environ=None, dotenv=None):
+        return release.release_dir(environ or {}, dotenv or {}, self.root)
+
+    def refused(self, environ=None, dotenv=None):
+        with self.assertRaises(release.ReleaseDirError) as caught:
+            self.find(environ, dotenv)
+        return str(caught.exception)
+
+    def test_missing_variable_is_refused_with_a_hint(self):
+        message = self.refused()
+        self.assertIn("HANGAR_NOTE_RELEASE_DIR is not set", message)
+        self.assertIn(".env", message)
+        self.assertIn("HANGAR_NOTE_RELEASE_DIR", self.refused({"HANGAR_NOTE_RELEASE_DIR": "  "}, {}))
+
+    def test_environment_wins_over_dotenv(self):
+        other = fresh_folder("release-dir-other")
+        found = self.find({"HANGAR_NOTE_RELEASE_DIR": str(self.outside)}, {"HANGAR_NOTE_RELEASE_DIR": str(other)})
+        self.assertEqual(found, self.outside)
+        self.assertEqual(self.find({}, {"HANGAR_NOTE_RELEASE_DIR": str(other)}), other)
+
+    def test_relative_path_is_refused(self):
+        self.assertIn("absolute", self.refused({"HANGAR_NOTE_RELEASE_DIR": "releases"}))
+        self.assertIn("absolute", self.refused({}, {"HANGAR_NOTE_RELEASE_DIR": "../releases"}))
+
+    def test_path_inside_the_repository_is_refused(self):
+        for inside in (self.root, self.root / "release", self.outside / ".." / "repo" / "release"):
+            self.assertIn("outside the repository", self.refused({"HANGAR_NOTE_RELEASE_DIR": str(inside)}))
+
+    def test_valid_folder_is_used(self):
+        self.assertEqual(self.find({"HANGAR_NOTE_RELEASE_DIR": str(self.outside)}), self.outside)
+
+    def test_missing_folder_below_an_existing_one_is_accepted_but_not_created(self):
+        missing = self.outside / "hangar-note"
+        self.assertEqual(self.find({"HANGAR_NOTE_RELEASE_DIR": str(missing)}), missing)
+        self.assertFalse(missing.exists())
+
+    def test_file_is_refused(self):
+        plain = self.outside / "file"
+        plain.write_text("x", encoding="utf-8")
+        self.assertIn("is not a folder", self.refused({"HANGAR_NOTE_RELEASE_DIR": str(plain)}))
+        self.assertIn("cannot be created", self.refused({"HANGAR_NOTE_RELEASE_DIR": str(plain / "below")}))
+
+    @unittest.skipUnless(release.os.name == "nt", "junctions are a Windows feature")
+    def test_junction_is_refused(self):
+        import _winapi
+
+        elsewhere = self.outside / "junction-to-elsewhere"
+        _winapi.CreateJunction(str(fresh_folder("release-dir-target")), str(elsewhere))
+        self.addCleanup(release.os.rmdir, elsewhere)
+        self.assertIn("link or reparse point", self.refused({"HANGAR_NOTE_RELEASE_DIR": str(elsewhere)}))
+        into_repo = self.outside / "junction-to-repo"
+        _winapi.CreateJunction(str(self.root), str(into_repo))
+        self.addCleanup(release.os.rmdir, into_repo)
+        self.assertIn("outside the repository", self.refused({"HANGAR_NOTE_RELEASE_DIR": str(into_repo / "out")}))
+
+    @unittest.skipUnless(release.os.name == "nt", "junctions are a Windows feature")
+    def test_collect_refuses_a_release_folder_swapped_for_a_junction_during_the_build(self):
+        import _winapi
+
+        elsewhere = fresh_folder("release-dir-swapped-target")
+        swapped = self.outside / "swapped"
+        _winapi.CreateJunction(str(elsewhere), str(swapped))
+        self.addCleanup(release.os.rmdir, swapped)
+        setup = self.outside / "setup.exe"
+        setup.write_bytes(b"installer")
+        with mock.patch.object(release, "RELEASE_DIR", swapped):
+            message = quiet_fail(
+                self, release.collect, setup, release.sha256_hex(setup), "9.9.0+1", "0" * 40, "sig", {}
+            )
+        self.assertIn("link or reparse point", message)
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_every_mode_needs_it_even_a_dry_run(self):
+        missing_env = fresh_folder("release-dir-env") / ".env"
+        for argv in (["--next", "9.9.0", "--dry-run"], ["--version", "9.9.0", "--dry-run"], ["--publish", "forgejo"]):
+            with mock.patch.object(release.sys, "argv", ["release.py", *argv]), mock.patch.object(
+                release, "DOTENV", missing_env
+            ), mock.patch.dict(release.os.environ, {"PATH": "p"}, clear=True):
+                self.assertIn("HANGAR_NOTE_RELEASE_DIR is not set", quiet_fail(self, release.main))
+            self.assertIsNone(release.RELEASE_DIR)
+
+
 class BuildTest(unittest.TestCase):
-    def test_signing_config_lives_under_release_and_the_build_sees_no_secret(self):
-        folder = fresh_folder("build-release")
+    def test_signing_config_stays_out_of_the_release_folder_and_the_build_sees_no_secret(self):
+        folder = fresh_folder("build-signing-config")
+        releases = fresh_folder("build-releases")
         seen = {}
 
         def fake_run(command, cwd, env, check):
@@ -691,9 +784,12 @@ class BuildTest(unittest.TestCase):
         environ = {"PATH": "p", "HANGAR_NOTE_CERT_THUMBPRINT": THUMB, "FORGEJO_TOKEN": FAKE_TOKEN}
         with mock.patch.object(release, "tauri_command", return_value=["node", "tauri.js", "build"]), mock.patch.object(
             release.subprocess, "run", fake_run
-        ), mock.patch.object(release, "RELEASE_DIR", folder), mock.patch.dict(release.os.environ, environ, clear=True):
+        ), mock.patch.object(release, "SIGNING_CONFIG_DIR", folder), mock.patch.object(
+            release, "RELEASE_DIR", releases
+        ), mock.patch.dict(release.os.environ, environ, clear=True):
             release.build(signing)
         self.assertTrue(release.is_inside(seen["config"], folder))
+        self.assertEqual(list(releases.iterdir()), [])
         self.assertFalse(seen["config"].exists())
         self.assertEqual(seen["data"], signing)
         self.assertEqual(seen["env"], {"PATH": "p"})
