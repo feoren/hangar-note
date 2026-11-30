@@ -10,12 +10,15 @@
 //! - **Events:** polled only while a send of its own waits, or while the notes area is shown and a
 //!   window read the sessions within [`Config::interest`]; one poll at a time, at most
 //!   [`client::MAX_WAIT_MS`], and also while the sink wants Hangar's team state
-//!   ([`LinkSink::team_wanted`]: a team area is shown or a save of a team note waits). `reset`
-//!   drops the cursor and reads the sessions again; another `instance` drops the cards of the run
-//!   before. `team-changed`, another `instance` and a Hangar that is gone tell the sink
-//!   ([`LinkSink::team_changed`]), which reads `team/status` again. After a failed poll the thread waits at least
-//!   [`MIN_FAILURE_PAUSE`]. Twice in a row no Hangar at all (no endpoint, nobody listening, no
-//!   proof): its cards are gone with it, and no note waits any more.
+//!   ([`LinkSink::team_wanted`]: a team area is shown or a save of a team note waits). The first
+//!   poll of a run (the start, after an idle time, a `reset` or a failure) takes only the cursor
+//!   with `waitMs` 0, before the sessions are read: Hangar's poll without a cursor swallows what
+//!   happens while it waits. `reset` drops the cursor and starts a new run; another `instance`
+//!   drops the cards of the run before. `team-changed`, another `instance` and a Hangar that is
+//!   gone tell the sink ([`LinkSink::team_changed`]), which reads `team/status` again. After a
+//!   failed poll the thread waits at least [`MIN_FAILURE_PAUSE`]. Twice in a row no Hangar at all
+//!   (no endpoint, nobody listening, no proof): its cards are gone with it, and no note waits any
+//!   more.
 //! - **Quitting** cuts the open poll short ([`StreamSlot::cancel`]) and joins the thread.
 
 use std::collections::HashMap;
@@ -576,9 +579,9 @@ struct Poll {
     /// The last run of Hangar the poll saw, kept across idle times: a new one tells the team
     /// area that its state may have changed.
     seen_instance: Option<String>,
-    /// The poll went idle since its last read of the sessions: the cursor was dropped, and a
-    /// `team-changed` of that time with it.
-    idled: bool,
+    /// The cursor was dropped within the run (an idle time, a `reset`) since the last read of the
+    /// sessions, and a `team-changed` of that time with it.
+    dropped: bool,
 }
 
 impl Worker {
@@ -636,7 +639,7 @@ impl Worker {
                 // A cursor kept across an idle time would only end in `reset`.
                 poll.instance = None;
                 poll.cursor = None;
-                poll.idled = true;
+                poll.dropped = true;
                 if !self.idle() {
                     return;
                 }
@@ -681,7 +684,8 @@ impl Worker {
 
     /// Reads the sessions for the run they belong to and keeps them. A run other than the last
     /// one seen (Hangar started anew) tells the team area, and so does the first read of the same
-    /// run after an idle time, whose dropped cursor may have taken a `team-changed` along.
+    /// run after an idle time or a `reset`, whose dropped cursor may have taken a `team-changed`
+    /// along.
     fn refresh(&self, client: &HangarClient, poll: &mut Poll) -> Result<String, LinkError> {
         // Through the poll's slot, so quitting cuts this read short as well (security review N1).
         let sessions = client.sessions(Some(&self.shared.events_slot))?;
@@ -693,44 +697,82 @@ impl Worker {
         if poll.seen_instance.as_deref() != Some(instance.as_str()) {
             poll.seen_instance = Some(instance.clone());
             self.shared.sink.team_run_changed();
-        } else if poll.idled {
+        } else if poll.dropped {
             self.shared.sink.team_changed();
         }
-        poll.idled = false;
+        poll.dropped = false;
         Ok(instance)
     }
 
-    /// One poll: the client and the run first if none is known, then `events`.
+    /// Starts a run of polls: the cursor first, then the sessions, the run they belong to and
+    /// what the sink is told of it. Hangar's poll without a cursor holds its whole wait and then
+    /// names only where its log stands; whatever happened meanwhile is in neither its answer nor
+    /// that cursor (seen against Hangar's real channel). So it does not wait, and it comes before
+    /// the read of the state: a change before the cursor is in the state read after it (the sink
+    /// reads `team/status` on its news), one after the cursor comes with the next poll.
+    fn begin(&self, client: &HangarClient, poll: &mut Poll) -> Result<(String, String), LinkError> {
+        let first = client.events(None, 0, Some(&self.shared.events_slot))?;
+        let Events::Changes {
+            cursor,
+            sessions_changed,
+            team_changed,
+            settled,
+        } = first
+        else {
+            // Nothing to drop without a cursor: an answer against the contract.
+            return Err(LinkError::Invalid);
+        };
+        let instance = self.refresh(client, poll)?;
+        // Hangar names no events here; should one come anyway, it is not lost.
+        self.take(&instance, sessions_changed, team_changed, &settled);
+        poll.instance = Some(instance.clone());
+        poll.cursor = Some(cursor.clone());
+        Ok((instance, cursor))
+    }
+
+    /// Passes the news of one answer on.
+    fn take(
+        &self,
+        instance: &str,
+        sessions_changed: bool,
+        team_changed: bool,
+        settled: &[(u64, Outcome)],
+    ) {
+        if lock(&self.shared.state).settle(instance, settled) {
+            self.shared.sink.waiting_changed();
+        }
+        if sessions_changed {
+            self.shared.sink.sessions_changed();
+        }
+        if team_changed {
+            self.shared.sink.team_changed();
+        }
+    }
+
+    /// One poll: the client and the start of a run first if no cursor is known, then the long
+    /// poll with the cursor.
     fn round(&self, poll: &mut Poll) -> Result<(), LinkError> {
         // Taken out while the round runs; kept only when it went well.
         let client = match poll.client.take() {
             Some(client) => client,
             None => HangarClient::from_dir(&self.dir)?,
         };
-        let instance = match poll.instance.clone() {
-            Some(instance) => instance,
-            None => {
-                // The run the first cursor belongs to; a `reset` later names a new one.
-                let instance = self.refresh(&client, poll)?;
-                poll.instance = Some(instance.clone());
-                poll.cursor = None;
-                instance
-            }
+        let (instance, cursor) = match (poll.instance.clone(), poll.cursor.clone()) {
+            (Some(instance), Some(cursor)) => (instance, cursor),
+            _ => self.begin(&client, poll)?,
         };
         match client.events(
-            poll.cursor.as_deref(),
+            Some(&cursor),
             self.config.wait_ms,
             Some(&self.shared.events_slot),
         )? {
             Events::Reset => {
+                // The next round starts anew: cursor, sessions, run. The same run then tells the
+                // team area, as a `team-changed` may have gone with the cursor (a new run tells
+                // it anyway).
+                poll.instance = None;
                 poll.cursor = None;
-                let before = poll.seen_instance.clone();
-                poll.instance = Some(self.refresh(&client, poll)?);
-                if poll.seen_instance == before {
-                    // The same run dropped the cursor: a `team-changed` may have been lost with it,
-                    // so the team area reads its state again (a new run told it in `refresh`).
-                    self.shared.sink.team_changed();
-                }
+                poll.dropped = true;
                 self.shared.sink.sessions_changed();
             }
             Events::Changes {
@@ -740,15 +782,7 @@ impl Worker {
                 settled,
             } => {
                 poll.cursor = Some(cursor);
-                if lock(&self.shared.state).settle(&instance, &settled) {
-                    self.shared.sink.waiting_changed();
-                }
-                if sessions_changed {
-                    self.shared.sink.sessions_changed();
-                }
-                if team_changed {
-                    self.shared.sink.team_changed();
-                }
+                self.take(&instance, sessions_changed, team_changed, &settled);
             }
         }
         poll.client = Some(client);

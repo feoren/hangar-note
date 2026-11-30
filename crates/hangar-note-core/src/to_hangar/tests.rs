@@ -97,6 +97,24 @@ impl FakeHangar {
         self.seen().iter().filter(|seen| seen.path == path).count()
     }
 
+    /// The bodies of the `events` polls, in order.
+    fn polls(&self) -> Vec<Value> {
+        self.seen()
+            .iter()
+            .filter(|seen| seen.path == "/events")
+            .map(|seen| serde_json::from_str(&seen.body).unwrap())
+            .collect()
+    }
+
+    /// The `events` polls that carried a cursor: an event queued from the start of one on reaches
+    /// the worker.
+    fn long_polls(&self) -> usize {
+        self.polls()
+            .iter()
+            .filter(|body| !body["cursor"].is_null())
+            .count()
+    }
+
     fn endpoint(&self, port: u16) -> EndpointFile {
         EndpointFile {
             version: 1,
@@ -300,7 +318,10 @@ fn eventually(limit: Duration, done: impl Fn() -> bool) -> bool {
 }
 
 /// The answers of a fake Hangar: `sessions` from a shared instance, `send` by session, `events`
-/// from a script (an empty answer after a short wait when the script is empty).
+/// from a script (an empty answer after a short wait when the script is empty). As Hangar does
+/// (seen against its real channel), a poll without a cursor waits its time and then only names
+/// where the log stands: every event queued before its answer is gone, in neither the answer nor
+/// the cursor.
 #[derive(Default)]
 struct Script {
     instance: Mutex<String>,
@@ -332,6 +353,15 @@ fn scripted(script: Arc<Script>) -> Box<Handler> {
         "/events" => {
             let wait = body.get("waitMs").and_then(Value::as_u64).unwrap_or(0);
             let until = Instant::now() + Duration::from_millis(wait.min(500));
+            if body.get("cursor").is_none_or(Value::is_null) {
+                thread::sleep(until.saturating_duration_since(Instant::now()));
+                lock(&script.events).clear();
+                let cursor = format!("{}-0", lock(&script.instance));
+                return (
+                    200,
+                    format!(r#"{{"version":1,"cursor":"{cursor}","events":[]}}"#),
+                );
+            }
             loop {
                 if let Some(answer) = lock(&script.events).pop_front() {
                     return (200, answer);
@@ -565,9 +595,7 @@ fn a_settled_card_ends_the_wait() {
     );
     assert_eq!(link.waiting().len(), 2);
     // The poll runs while a card waits, though the notes area is not shown.
-    assert!(eventually(Duration::from_secs(5), || server
-        .count("/events")
-        > 0));
+    assert!(eventually(Duration::from_secs(5), || server.long_polls() > 0));
     lock(&script.events).push_back(format!(
         r#"{{"version":1,"cursor":"{INSTANCE}-1","events":[
             {{"kind":"send-settled","id":40,"outcome":"pasted"}},{{"kind":"sessions-changed"}}]}}"#
@@ -612,9 +640,7 @@ fn a_reset_reads_the_sessions_again() {
     sink.shown.store(true, Ordering::SeqCst);
     assert!(matches!(link.sessions(), SessionsView::Ok { .. }));
     assert_eq!(link.send("hub", note("a"), "x", "T", 3), SendView::Waiting);
-    assert!(eventually(Duration::from_secs(5), || server
-        .count("/events")
-        > 0));
+    assert!(eventually(Duration::from_secs(5), || server.long_polls() > 0));
     let reads = server.count("/sessions");
     *lock(&script.instance) = NEXT_INSTANCE.to_owned();
     lock(&script.events).push_back(r#"{"version":1,"reset":true}"#.to_owned());
@@ -623,20 +649,21 @@ fn a_reset_reads_the_sessions_again() {
         .is_empty()));
     assert!(server.count("/sessions") > reads);
     assert!(sink.sessions_changed.load(Ordering::SeqCst) >= 1);
-    // The next poll after the reset starts without a cursor.
-    let after = server.count("/events");
+    // After the reset the run starts anew: a poll without a cursor that does not wait, then the
+    // long poll with the cursor of the new run.
+    let next = format!("{NEXT_INSTANCE}-0");
     assert!(eventually(Duration::from_secs(5), || server
-        .count("/events")
-        > after));
-    let last = server
-        .seen()
-        .into_iter()
-        .rev()
-        .find(|seen| seen.path == "/events")
+        .polls()
+        .iter()
+        .any(|body| body["cursor"] == next.as_str())));
+    let polls = server.polls();
+    let at = polls
+        .iter()
+        .position(|body| body["cursor"] == next.as_str())
         .unwrap();
-    let body: Value = serde_json::from_str(&last.body).unwrap();
-    assert!(body["cursor"].is_null() || body["cursor"] == format!("{NEXT_INSTANCE}-0"));
-    assert!(body["waitMs"].as_u64().unwrap() <= MAX_WAIT_MS);
+    assert!(polls[at - 1]["cursor"].is_null());
+    assert_eq!(polls[at - 1]["waitMs"], 0);
+    assert!(polls[at]["waitMs"].as_u64().unwrap() <= MAX_WAIT_MS);
     link.stop();
 }
 
@@ -838,7 +865,9 @@ fn stopping_cuts_the_workers_session_read_short() {
         .load(Ordering::SeqCst)
         >= 2));
     thread::sleep(Duration::from_millis(200));
-    assert_eq!(server.count("/events"), 0);
+    // Only the poll that takes the cursor came before that read; no long poll yet.
+    assert_eq!(server.count("/events"), 1);
+    assert_eq!(server.long_polls(), 0);
     let started = Instant::now();
     link.stop();
     assert!(
@@ -860,9 +889,7 @@ fn the_team_area_hears_team_changes_and_new_runs_of_hangar() {
     thread::sleep(Duration::from_millis(300));
     assert_eq!(server.count("/events"), 0, "nothing wanted, nothing polled");
     sink.team_wanted.store(true, Ordering::SeqCst);
-    assert!(eventually(Duration::from_secs(5), || server
-        .count("/events")
-        > 0));
+    assert!(eventually(Duration::from_secs(5), || server.long_polls() > 0));
     // The first run seen counts as a change: the team area may have shown "start Hangar".
     let first = sink.team_changed.load(Ordering::SeqCst);
     assert_eq!(first, 1);
@@ -898,6 +925,74 @@ fn the_team_area_hears_team_changes_and_new_runs_of_hangar() {
     assert_eq!(sink.team_runs.load(Ordering::SeqCst), 3);
     thread::sleep(Duration::from_millis(900));
     assert_eq!(sink.team_changed.load(Ordering::SeqCst), 5);
+    link.stop();
+}
+
+/// Hangar's poll without a cursor swallows what happens while it waits, so the worker's first
+/// poll of a run only takes the cursor (`waitMs` 0), and takes it before it reads the sessions: a
+/// `team-changed` right after the start reaches the sink, and so does one right after the poll
+/// came back from an idle time.
+#[test]
+fn a_team_change_right_after_the_start_reaches_the_sink() {
+    let script = Arc::new(Script::default());
+    let server = FakeHangar::start(Mode::Honest, scripted(script.clone()));
+    let dir = hangar_folder("to-hangar-team-start", &server, server.port);
+    let sink = Arc::new(Recorder::default());
+    let link = HangarLink::start_with(Some(dir.path().to_path_buf()), sink.clone(), quick());
+    sink.team_wanted.store(true, Ordering::SeqCst);
+    // The run was read and told: the cursor is known from here on.
+    assert!(eventually(Duration::from_secs(5), || sink
+        .team_changed
+        .load(Ordering::SeqCst)
+        == 1));
+    lock(&script.events).push_back(format!(
+        r#"{{"version":1,"cursor":"{INSTANCE}-1","events":[{{"kind":"team-changed"}}]}}"#
+    ));
+    assert!(
+        eventually(Duration::from_secs(5), || sink
+            .team_changed
+            .load(Ordering::SeqCst)
+            == 2),
+        "a team change right after the start was lost"
+    );
+    // The cursorless poll does not wait and comes before the read of the sessions; every later
+    // one carries the cursor.
+    let seen: Vec<String> = server
+        .seen()
+        .into_iter()
+        .map(|seen| seen.path)
+        .take(3)
+        .collect();
+    assert_eq!(seen, ["/events", "/sessions", "/events"]);
+    let polls = server.polls();
+    assert!(polls[0]["cursor"].is_null());
+    assert_eq!(polls[0]["waitMs"], 0);
+    assert!(polls[1..].iter().all(|body| !body["cursor"].is_null()));
+    assert!(polls[1..]
+        .iter()
+        .all(|body| body["waitMs"].as_u64() == Some(quick().wait_ms)));
+
+    // Idle, then wanted again: a change right after the poll came back reaches the sink too.
+    sink.team_wanted.store(false, Ordering::SeqCst);
+    thread::sleep(Duration::from_millis(1200));
+    let told = sink.team_changed.load(Ordering::SeqCst);
+    sink.team_wanted.store(true, Ordering::SeqCst);
+    // The first read of the same run after the idle time tells the sink once.
+    assert!(eventually(Duration::from_secs(5), || sink
+        .team_changed
+        .load(Ordering::SeqCst)
+        == told + 1));
+    lock(&script.events).push_back(format!(
+        r#"{{"version":1,"cursor":"{INSTANCE}-2","events":[{{"kind":"team-changed"}}]}}"#
+    ));
+    assert!(
+        eventually(Duration::from_secs(5), || sink
+            .team_changed
+            .load(Ordering::SeqCst)
+            == told + 2),
+        "a team change right after an idle time was lost"
+    );
+    assert_eq!(sink.team_runs.load(Ordering::SeqCst), 1);
     link.stop();
 }
 
