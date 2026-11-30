@@ -27,6 +27,7 @@ import {
   UnsavedMark,
 } from "./NoteParts";
 import { noteKey } from "./notes";
+import { SharedGroup } from "./SharedGroup";
 import type { NotesModel } from "./useNotesArea";
 
 /** The list, the column its edge sizes (`aria-controls`). */
@@ -61,6 +62,8 @@ export function HangarLayout({
                 {t("notes.new")}
               </button>
             )}
+            {/* A project without private notes yet can still hold shared ones (ADR 0021). */}
+            <SharedGroup m={m} />
           </div>
         ) : (
           <div className="list-wrap">
@@ -70,6 +73,7 @@ export function HangarLayout({
                 <NoteRowItem key={noteKey(row)} m={m} row={row} index={index} tools={false} />
               ))}
             </ul>
+            <SharedGroup m={m} />
           </div>
         )}
       </section>

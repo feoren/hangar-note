@@ -676,6 +676,101 @@ function driveView(): DriveSyncView {
   };
 }
 
+// ---- Shared project notes (ADR 0021) -----------------------------------------------------------
+
+/**
+ * The state of atlas-web's shared notes in the check scenes: a repository without them
+ * (`shared-setup`), locked on this computer (`shared-locked`), or open with three notes
+ * (`shared-open`, `shared-page`); `shared-unlock` is locked too. Every other folder, and every other scene, is no repository,
+ * so the README's images show no "Shared" group.
+ */
+const SHARED_SCENE =
+  SCENE === "shared-setup"
+    ? "off"
+    : SCENE === "shared-locked" || SCENE === "shared-unlock"
+      ? "locked"
+      : SCENE === "shared-open" || SCENE === "shared-page"
+        ? "open"
+        : null;
+/** A made-up recovery code of the right form; it opens nothing. */
+const MOCK_CODE = "N7QK-3M2D-ZX8P-4RTW-9HJA-B6CE-5FGV-1YS0";
+const SHARED_VERSION = "5".repeat(64);
+
+const SHARED_NOTES = [
+  {
+    id: "6a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    title: "Architecture decisions",
+    createdAt: ago(9 * DAY),
+    updatedAt: ago(40 * MINUTE),
+    text: lines(
+      "# Architecture decisions",
+      "",
+      "Shared with everyone who has the atlas-web repository.",
+      "",
+      "## Rendering",
+      "",
+      "- Server side for the landing pages",
+      "- The dashboard stays a single page app",
+      "",
+      "## Open questions",
+      "",
+      "- [ ] Cache the API answers at the edge?",
+      "- [x] Drop the old image proxy",
+    ),
+  },
+  {
+    id: "7b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e",
+    title: "Onboarding",
+    createdAt: ago(20 * DAY),
+    updatedAt: ago(DAY + 2 * HOUR),
+    text: lines("# Onboarding", "", "1. Clone the repository", "2. Run `make setup`"),
+  },
+  {
+    id: "8c3d4e5f-6a7b-4c8d-8e9f-1a2b3c4d5e6f",
+    title: "Release train",
+    createdAt: ago(30 * DAY),
+    updatedAt: ago(4 * DAY),
+    text: lines("# Release train", "", "Every second Thursday."),
+  },
+];
+
+function sharedState(args: Args): unknown {
+  if (args.folderKey !== FOLDER_KEYS[ATLAS_WEB] || SHARED_SCENE === null) {
+    return { state: "unavailable" };
+  }
+  if (SHARED_SCENE === "off") return { state: "off" };
+  if (SHARED_SCENE === "locked") return { state: "locked", reason: "needsCode" };
+  return { state: "unlocked", uncommitted: 2, ignored: false, unreadable: 0, resolved: [] };
+}
+
+function sharedNote(args: Args): unknown {
+  const note = SHARED_NOTES.find((each) => each.id === args.id);
+  if (!note) throw new Error("not-found");
+  return { ...note, version: SHARED_VERSION };
+}
+
+const sharedHandlers: Record<string, (args: Args) => unknown> = {
+  shared_status: sharedState,
+  shared_prepare: () => MOCK_CODE,
+  shared_cancel: () => null,
+  shared_copy_code: () => null,
+  shared_save_code: () => ({ outcome: "cancelled" }),
+  shared_enable: () => ({
+    state: "unlocked",
+    uncommitted: 1,
+    ignored: false,
+    unreadable: 0,
+    resolved: [],
+  }),
+  // Every code is a typo here: the locked scene shows the calm answer below the field.
+  shared_unlock: () => ({ outcome: "typo" }),
+  shared_list: () => SHARED_NOTES.map(({ text: _text, ...row }) => row),
+  shared_read: sharedNote,
+  // Nothing is ever written: a save answers the version it had and changes nothing.
+  shared_save: () => ({ outcome: "saved", version: SHARED_VERSION }),
+  shared_trash: () => [],
+};
+
 // ---- Commands ----------------------------------------------------------------------------------
 
 const handlers: Record<string, (args: Args) => unknown> = {
@@ -1002,6 +1097,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
     if (!DRIVE) throw new Error("unknown command");
     return driveView();
   },
+  ...sharedHandlers,
 };
 
 const callbacks = new Map<number, (value: unknown) => void>();

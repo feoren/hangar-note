@@ -24,6 +24,7 @@ import {
   Welcome,
 } from "./NoteParts";
 import { noteKey } from "./notes";
+import { SharedGroup } from "./SharedGroup";
 import { cardLines } from "./noteText";
 import { dotStyle, type NotesModel, type Row } from "./useNotesArea";
 
@@ -113,6 +114,7 @@ export function PaperLayout({ m }: { m: NotesModel }) {
                   <Card key={noteKey(row)} m={m} row={row} index={index} />
                 ))}
               </ul>
+              <SharedGroup m={m} />
             </section>
           </>
         )}

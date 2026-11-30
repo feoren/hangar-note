@@ -2,7 +2,9 @@
 // the notes are read only it says why nothing can be restored instead of hiding the buttons
 // silently; a failed load offers "Try again"; an empty trash says what it is for. Its rows look
 // like the list's: the color as a 3 px edge, the time as the list says it. Escape goes back,
-// wherever the focus is.
+// wherever the focus is. In the "Project" level the project's shared notes that were deleted here
+// (ADR 0021) are listed among them, marked "Shared"; they can be restored while the private notes
+// are read only, since they live in the repository.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -11,7 +13,8 @@ import type { AppSettings } from "./appSettings";
 import { noteTone } from "./colors";
 import { relativeTime } from "./format";
 import { useT } from "./i18n";
-import { BackIcon } from "./icons";
+import { BackIcon, LockIcon } from "./icons";
+import type { SharedTrashRow } from "./sharedNotes";
 
 export interface TrashProps {
   folders: readonly NoteFolder[];
@@ -22,13 +25,27 @@ export interface TrashProps {
   writable: boolean;
   projectLabel: (folder: NoteFolder) => string;
   onRestore: (folder: NoteFolder, id: string, title: string) => Promise<string | undefined>;
+  /** The deleted shared notes of the project shown, `null` while they are not open. */
+  shared?: {
+    list: () => Promise<SharedTrashRow[]>;
+    restore: (id: string, title: string) => Promise<string | undefined>;
+  } | null;
   onBack: () => void;
 }
 
-type Load = { state: "loading" } | { state: "failed" } | { state: "ready"; items: TrashRow[] };
+/** A row of the trash: a private note, or a shared note of the project. */
+type Item = { kind: "private"; row: TrashRow } | { kind: "shared"; row: SharedTrashRow };
+
+type Load = { state: "loading" } | { state: "failed" } | { state: "ready"; items: Item[] };
+
+function deletedAt(item: Item): number {
+  return item.row.deletedAt ?? 0;
+}
 
 export function Trash(props: TrashProps) {
   const { folders, mixed, language, now, theme, writable, projectLabel, onRestore, onBack } = props;
+  const shared = props.shared ?? null;
+  const sharedOn = shared !== null;
   const t = useT();
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -50,13 +67,17 @@ export function Trash(props: TrashProps) {
 
   useEffect(() => {
     let live = true;
-    Promise.all(folders.map((folder) => listTrash(folder)))
-      .then((lists) => {
+    Promise.all([
+      Promise.all(folders.map((folder) => listTrash(folder))),
+      shared === null ? Promise.resolve([]) : shared.list().catch(() => []),
+    ])
+      .then(([lists, sharedRows]) => {
         if (!live) return;
-        setLoad({
-          state: "ready",
-          items: lists.flat().sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0)),
-        });
+        const items: Item[] = [
+          ...lists.flat().map((row): Item => ({ kind: "private", row })),
+          ...sharedRows.map((row): Item => ({ kind: "shared", row })),
+        ];
+        setLoad({ state: "ready", items: items.sort((a, b) => deletedAt(b) - deletedAt(a)) });
       })
       .catch(() => {
         if (live) setLoad({ state: "failed" });
@@ -66,7 +87,7 @@ export function Trash(props: TrashProps) {
     };
     // `key` names the folders.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, attempt]);
+  }, [key, attempt, sharedOn]);
 
   useEffect(() => {
     back.current?.focus();
@@ -99,7 +120,7 @@ export function Trash(props: TrashProps) {
         <h1>{t("notes.trash")}</h1>
       </header>
       <div className="list-wrap single-wrap">
-        {!writable && load.state === "ready" && items.length > 0 && (
+        {!writable && load.state === "ready" && items.some((item) => item.kind === "private") && (
           <p className="notes-message">{t("notes.trashReadOnly")}</p>
         )}
         {load.state === "failed" && (
@@ -120,23 +141,55 @@ export function Trash(props: TrashProps) {
         )}
         <ul className="trash-list">
           {items.map((item) => {
-            const time = item.deletedAt === null ? "" : relativeTime(item.deletedAt, now, language);
-            // The note's color as the same 3 px edge its row had in the list.
+            const row = item.row;
+            const time = row.deletedAt === null ? "" : relativeTime(row.deletedAt, now, language);
+            // The note's color as the same 3 px edge its row had in the list; a shared note has
+            // none, it shows the quiet edge of the borders.
             const edge: Record<string, string> = {
-              "--note-edge": noteTone(item.color, theme).edge,
+              "--note-edge":
+                item.kind === "private" ? noteTone(item.row.color, theme).edge : "var(--border)",
+            };
+            const done = () => {
+              setLoad((old) =>
+                old.state === "ready"
+                  ? { state: "ready", items: old.items.filter((each) => each !== item) }
+                  : old,
+              );
+            };
+            const restore = () => {
+              const restored =
+                item.kind === "private"
+                  ? onRestore({ path: item.row.path }, item.row.id, item.row.title)
+                  : (shared?.restore(item.row.id, item.row.title) ?? Promise.resolve(undefined));
+              void restored.then((back) => {
+                if (back !== undefined) done();
+              });
             };
             return (
               <li
-                key={`${item.folderKey}
-${item.id}`}
+                key={
+                  item.kind === "private"
+                    ? `${item.row.folderKey}
+${item.row.id}`
+                    : `shared
+${item.row.id}`
+                }
                 className="trash-row"
                 style={edge}
               >
                 <span className="trash-text">
-                  <span className="note-row-title">{item.title}</span>
+                  <span className="note-row-title">{row.title}</span>
                   <span className="note-row-meta">
-                    {mixed && (
-                      <span className="note-row-project">{projectLabel({ path: item.path })}</span>
+                    {item.kind === "shared" && (
+                      <span className="trash-shared">
+                        <LockIcon size={12} />
+                        {t("sharedNotes.group")}
+                      </span>
+                    )}
+                    {mixed && item.kind === "private" && (
+                      <span className="note-row-project">
+                        {projectLabel({ path: item.row.path })}
+                      </span>
                     )}
                     {time !== "" && (
                       <span title={t("notes.deletedAgo", { time })}>
@@ -146,21 +199,12 @@ ${item.id}`}
                     )}
                   </span>
                 </span>
-                {writable && (
+                {(writable || item.kind === "shared") && (
                   <button
                     type="button"
                     className="secondary-button"
-                    aria-label={t("notes.restoreNamed", { title: item.title })}
-                    onClick={() => {
-                      void onRestore({ path: item.path }, item.id, item.title).then((restored) => {
-                        if (restored === undefined) return;
-                        setLoad((old) =>
-                          old.state === "ready"
-                            ? { state: "ready", items: old.items.filter((row) => row !== item) }
-                            : old,
-                        );
-                      });
-                    }}
+                    aria-label={t("notes.restoreNamed", { title: row.title })}
+                    onClick={restore}
                   >
                     {t("notes.restore")}
                   </button>

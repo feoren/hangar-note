@@ -26,7 +26,9 @@ let container: HTMLDivElement;
 const onBack = vi.fn();
 const onRestore = vi.fn();
 
-async function render(writable: boolean) {
+type SharedTrash = Parameters<typeof Trash>[0]["shared"];
+
+async function render(writable: boolean, shared: SharedTrash = null) {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -42,6 +44,7 @@ async function render(writable: boolean) {
           writable={writable}
           projectLabel={() => "Allgemein"}
           onRestore={onRestore}
+          shared={shared}
           onBack={onBack}
         />
       </I18nContext.Provider>,
@@ -71,6 +74,33 @@ afterEach(() => {
 });
 
 describe("trash", () => {
+  it("lists the project's deleted shared notes among the others and restores them", async () => {
+    const restore = vi.fn(() => Promise.resolve("0b7f6a0e-3c1d-4c5e-9a8b-1f2e3d4c5b6a"));
+    const shared: SharedTrash = {
+      list: () =>
+        Promise.resolve([
+          { id: "0b7f6a0e-3c1d-4c5e-9a8b-1f2e3d4c5b6a", title: "Architektur", deletedAt: 5 },
+        ]),
+      restore,
+    };
+    // Read only: private notes wait, shared ones live in the repository and come back.
+    await render(false, shared);
+    const titles = Array.from(container.querySelectorAll(".note-row-title")).map(
+      (each) => each.textContent,
+    );
+    expect(titles).toEqual(["Architektur", "Einkaufen"]);
+    expect(container.querySelector(".trash-shared")?.textContent).toBe(t("sharedNotes.group"));
+    const buttons = Array.from(container.querySelectorAll(".trash-row button"));
+    expect(buttons).toHaveLength(1);
+    await act(async () => {
+      buttons[0]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    expect(restore).toHaveBeenCalledWith("0b7f6a0e-3c1d-4c5e-9a8b-1f2e3d4c5b6a", "Architektur");
+    expect(onRestore).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain("Architektur");
+  });
+
   it("restores a note and takes it off the list", async () => {
     await render(true);
     const restore = button(t("notes.restore"));

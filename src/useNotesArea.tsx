@@ -156,6 +156,8 @@ import { lookToHold, opensOnlyByChoice } from "./paperSheet";
 import { PopupMenu, type MenuItem } from "./PopupMenu";
 import { rememberSession, resetSession, session } from "./hubSession";
 import { forgetColorSection } from "./sidebarColors";
+import { sharedFolderKey } from "./sharedNotes";
+import { useSharedNotes } from "./useSharedNotes";
 import {
   BUILT_IN_TEMPLATES,
   localDay,
@@ -251,7 +253,8 @@ export interface Row extends NoteRef {
   preview: string | null;
 }
 
-export type View = "browse" | "trash" | "settings" | "tasks" | "versions";
+/** "shared": the page of one shared project note (ADR 0021, SharedPage.tsx). */
+export type View = "browse" | "trash" | "settings" | "tasks" | "versions" | "shared";
 
 /**
  * The open menu: the project tab's project switch ("project"), the open note's "…" with or
@@ -272,7 +275,7 @@ export type MenuState =
 export type MenuKind = MenuState["kind"];
 
 /** Where the focus goes back to after the trash, the settings or the open tasks (`data-focus-id`). */
-export type ReturnFocus = "trash" | "settings" | "tasks" | "versions";
+export type ReturnFocus = "trash" | "settings" | "tasks" | "versions" | "shared";
 
 /** An entry of the sidebar: "All notes" or one project (which the "Project" level then shows). */
 export interface ScopeEntry {
@@ -418,6 +421,8 @@ export function useNotesArea(app: AppSettings) {
 
   const noteRef = useRef<Current | null>(null);
   const textRef = useRef("");
+  /** Saves what was typed into an open shared note (ADR 0021); set while its page is open. */
+  const sharedFlush = useRef<() => Promise<boolean>>(() => Promise.resolve(true));
   const pending = useRef<{ folder: NoteFolder; id: string; text: string } | null>(null);
   /** The version each note was last read or saved with (`noteKey`), sent as `expected`. */
   const versions = useRef(new Map<string, string>());
@@ -1614,7 +1619,8 @@ export function useNotesArea(app: AppSettings) {
       void (async () => {
         await (creating.current ?? Promise.resolve(true));
         const saved = await flush();
-        await noteFlushed(saved).catch(() => null);
+        const sharedSaved = await sharedFlush.current();
+        await noteFlushed(saved && sharedSaved).catch(() => null);
       })();
     }).catch(() => null);
     return () => {
@@ -2078,7 +2084,10 @@ export function useNotesArea(app: AppSettings) {
         return;
       }
       const target = event.target;
+      // Only keys typed into this area's own editor: the page of a shared note has an editor of
+      // its own, and the private one behind it must never take its keys (ADR 0021).
       if (!(target instanceof HTMLElement) || !target.closest(".note-editor")) return;
+      if (!(editorHost.current?.contains(target) ?? false)) return;
       const action = matchNoteShortcut(event, PLATFORM);
       if (action === null || action === "leave" || action === "newNote") return;
       event.preventDefault();
@@ -2716,6 +2725,28 @@ export function useNotesArea(app: AppSettings) {
     },
   ];
 
+  /**
+   * "Move to shared notes": a private note of the project shown, while its shared notes are open
+   * and the note is edited here (a note on the desktop has its sticky note as its editor).
+   */
+  const sharedMoveItem = (ref: NoteRef, title: string, onDesktop: boolean): MenuItem[] =>
+    shared.canMoveIn &&
+    writable &&
+    !onDesktop &&
+    ref.folder.path !== null &&
+    isProject(ref.folder, project)
+      ? [
+          {
+            type: "action",
+            key: "moveToShared",
+            label: t("sharedNotes.moveToShared"),
+            run: () => {
+              void shared.moveIn(ref, title);
+            },
+          },
+        ]
+      : [];
+
   const deleteItem = (run: () => void): MenuItem[] =>
     writable
       ? [
@@ -2770,6 +2801,7 @@ export function useNotesArea(app: AppSettings) {
             note.folderKey ?? keyOfFolder(note.folder),
           ),
           ...templateItem({ folder: note.folder, id: note.id }),
+          ...sharedMoveItem({ folder: note.folder, id: note.id }, note.title, note.onDesktop),
           ...fileItems({ folder: note.folder, id: note.id }),
           ...deleteItem(deleteCurrent),
         ];
@@ -2809,6 +2841,7 @@ export function useNotesArea(app: AppSettings) {
       : []),
     ...hangarItem({ folder: row.folder, id: row.id }, row.folderKey),
     ...templateItem(row),
+    ...sharedMoveItem(row, row.title, row.onDesktop),
     ...fileItems(row),
     ...deleteItem(() => {
       void deleteRef(row, row.title);
@@ -3293,7 +3326,44 @@ export function useNotesArea(app: AppSettings) {
     if (view !== next) leaveFor(next, next);
   };
   // The earlier versions belong to a note, not to a place of the sidebar.
-  const place: Place = view === "browse" || view === "versions" ? null : view;
+  const place: Place = view === "browse" || view === "versions" || view === "shared" ? null : view;
+
+  // ---- Shared project notes (ADR 0021) ---------------------------------------------------------
+
+  /**
+   * The scope key of the project the "Project" level shows: for "This project" the one the status
+   * names (it has one before it has private notes), else the folders list's.
+   */
+  const projectKey = sharedFolderKey(project, status, folders);
+  const shared = useSharedNotes({
+    folderKey: shownScope.kind === "project" ? projectKey : null,
+    projectName: projectName ?? "",
+    t,
+    language,
+    inform,
+    report,
+    showPage: () => {
+      if (view !== "shared") leaveFor("shared", "shared");
+    },
+    leavePage: () => {
+      backToNotes();
+    },
+    privateChanged: () => {
+      void reloadRef.current();
+      reloadFolders();
+    },
+    openPrivate: (id) => {
+      if (project !== null) void openNote({ folder: project, id }, true);
+    },
+    releasePrivate: async (ref) => {
+      if (!isOpen(ref)) return true;
+      if (!(await flush())) return false;
+      show(null, "", false);
+      setPane("list");
+      return true;
+    },
+    flushRef: sharedFlush,
+  });
 
   // ---- Earlier versions (ADR 0019) -------------------------------------------------------------
 
@@ -3748,6 +3818,9 @@ export function useNotesArea(app: AppSettings) {
     outsideChanges,
     openNoteAt,
     tickTask,
+    // Shared project notes (ADR 0021)
+    shared,
+    sharedDialog: shared.dialog,
     // Earlier versions (ADR 0019)
     versionsOf,
     restoreVersionOf,

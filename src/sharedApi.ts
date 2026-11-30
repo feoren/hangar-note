@@ -1,0 +1,140 @@
+// The commands of the shared project notes (ADR 0021, "Commands"; src-tauri/src/shared.rs). Only
+// the notes area may call them. A folder is named by its scope key, never by a path; every answer
+// is checked by sharedNotes.ts before the window uses it, and an answer that is not what the
+// backend promises rejects with an `Error`, so it reads as any other failure.
+
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+
+import {
+  parseMoved,
+  parseSaveCode,
+  parseSaved,
+  parseSharedNote,
+  parseSharedRows,
+  parseSharedStatus,
+  parseSharedTrash,
+  parseUnlock,
+  parseSharedChanged,
+  parseVersion,
+  SHARED_CHANGED_EVENT,
+  type Moved,
+  type SaveCodeOutcome,
+  type SavedOutcome,
+  type SharedNote,
+  type SharedNoteRow,
+  type SharedStatus,
+  type SharedTrashRow,
+  type UnlockOutcome,
+} from "./sharedNotes";
+
+function checked<T>(value: T | null): T {
+  if (value === null) throw new Error("The backend's answer is not what it promises");
+  return value;
+}
+
+export const sharedStatus = (folderKey: string, label: string, untitled: string) =>
+  invoke<unknown>("shared_status", { folderKey, label, untitled }).then((value): SharedStatus =>
+    checked(parseSharedStatus(value)),
+  );
+
+/**
+ * The recovery code of a new setup, the same while the setup waits. Shown once in the setup
+ * dialog and kept nowhere else.
+ */
+export const sharedPrepare = (folderKey: string) =>
+  invoke<unknown>("shared_prepare", { folderKey }).then((value): string =>
+    checked(typeof value === "string" ? value : null),
+  );
+
+export const sharedCancel = (folderKey: string) => invoke<null>("shared_cancel", { folderKey });
+
+/** The code onto the clipboard; the backend clears it after 60 s if it is still there. */
+export const sharedCopyCode = (folderKey: string) =>
+  invoke<null>("shared_copy_code", { folderKey });
+
+/** "Save as file": the backend's save dialog; refused inside any Git repository. */
+export const sharedSaveCode = (folderKey: string, heading: string) =>
+  invoke<unknown>("shared_save_code", { folderKey, heading }).then((value): SaveCodeOutcome =>
+    checked(parseSaveCode(value)),
+  );
+
+export const sharedEnable = (folderKey: string, label: string, untitled: string) =>
+  invoke<unknown>("shared_enable", { folderKey, label, untitled }).then((value): SharedStatus =>
+    checked(parseSharedStatus(value)),
+  );
+
+export const sharedUnlock = (folderKey: string, code: string, label: string, untitled: string) =>
+  invoke<unknown>("shared_unlock", { folderKey, code, label, untitled }).then(
+    (value): UnlockOutcome => checked(parseUnlock(value)),
+  );
+
+export const sharedList = (folderKey: string) =>
+  invoke<unknown>("shared_list", { folderKey }).then((value): SharedNoteRow[] =>
+    parseSharedRows(value),
+  );
+
+export const sharedRead = (folderKey: string, id: string) =>
+  invoke<unknown>("shared_read", { folderKey, id }).then((value): SharedNote =>
+    checked(parseSharedNote(value)),
+  );
+
+export const sharedCreate = (folderKey: string, title: string) =>
+  invoke<unknown>("shared_create", { folderKey, title }).then((value): SharedNote =>
+    checked(parseSharedNote(value)),
+  );
+
+export const sharedSave = (
+  folderKey: string,
+  id: string,
+  text: string,
+  version: string,
+  label: string,
+) =>
+  invoke<unknown>("shared_save", { folderKey, id, text, version, label }).then(
+    (value): SavedOutcome => checked(parseSaved(value)),
+  );
+
+/** A new title; answers the note's new version. */
+export const sharedRename = (folderKey: string, id: string, title: string, version: string) =>
+  invoke<unknown>("shared_rename", { folderKey, id, title, version }).then((value): string =>
+    checked(parseVersion(value)),
+  );
+
+/** Into Hangar Note's own trash of the shared notes, only while the note is still at `version`. */
+export const sharedDelete = (folderKey: string, id: string, version: string) =>
+  invoke<null>("shared_delete", { folderKey, id, version });
+
+export const sharedTrash = (folderKey: string) =>
+  invoke<unknown>("shared_trash", { folderKey }).then((value): SharedTrashRow[] =>
+    parseSharedTrash(value),
+  );
+
+/** Back from the trash; answers the id (a new one if the old id is taken meanwhile). */
+export const sharedRestore = (folderKey: string, id: string) =>
+  invoke<unknown>("shared_restore", { folderKey, id }).then((value): string =>
+    checked(typeof value === "string" && value !== "" ? value : null),
+  );
+
+/** A private note of the project into its shared notes. */
+export const sharedMoveIn = (folderKey: string, id: string) =>
+  invoke<unknown>("shared_move_in", { folderKey, id }).then((value): Moved =>
+    checked(parseMoved(value)),
+  );
+
+/** A shared note into the project's private notes; `id` of the answer is the private note. */
+export const sharedMoveOut = (folderKey: string, id: string) =>
+  invoke<unknown>("shared_move_out", { folderKey, id }).then((value): Moved =>
+    checked(parseMoved(value)),
+  );
+
+/**
+ * Another program changed the shared notes of the project `folderKey` names (Hangar saved, a
+ * `git pull`). Only the notes area hears it; a payload that is not one is left out.
+ */
+export function onSharedChanged(handler: (folderKey: string) => void): Promise<UnlistenFn> {
+  return listen<unknown>(SHARED_CHANGED_EVENT, (event) => {
+    const folderKey = parseSharedChanged(event.payload);
+    if (folderKey !== null) handler(folderKey);
+  });
+}

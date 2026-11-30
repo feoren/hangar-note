@@ -170,6 +170,20 @@
         "ru": "Отправить в Hangar: заметка ждёт у запущенного сеанса агента в Hangar, пока ты не вставишь её там одним кликом.",
         "tr": "Hangar'a gönder: not, Hangar'da çalışan bir ajan oturumunda bekler; orada tek tıkla yapıştırırsın.",
         "zh": "发送到 Hangar：笔记在 Hangar 中正在运行的智能体会话旁等待，你一键即可粘贴。"
+      },
+      {
+        "de": "Geteilte Projektnotizen: Die verschlüsselten Notizen im Repository öffnest und schreibst du auch ohne Hangar. Ein Code entsperrt sie auf jedem Computer.",
+        "en": "Shared project notes: open and write the encrypted notes in a repository without Hangar running. A recovery code unlocks them on any computer.",
+        "el": "Κοινόχρηστες σημειώσεις έργου: άνοιξε και γράψε τις κρυπτογραφημένες σημειώσεις του αποθετηρίου χωρίς το Hangar. Ένας κωδικός τις ξεκλειδώνει παντού.",
+        "es": "Notas de proyecto compartidas: abre y escribe las notas cifradas del repositorio sin Hangar. Un código de recuperación las desbloquea en cualquier equipo.",
+        "fr": "Notes de projet partagées : ouvre et écris les notes chiffrées du dépôt sans Hangar. Un code de récupération les déverrouille sur tout ordinateur.",
+        "it": "Note di progetto condivise: apri e scrivi le note cifrate di un repository anche senza Hangar. Un codice di recupero le sblocca su qualsiasi computer.",
+        "ja": "共有プロジェクトメモ: リポジトリ内の暗号化されたメモを、Hangar を起動しなくても開いて書けます。復元コードがあればどのコンピューターでもロックを解除できます。",
+        "pl": "Udostępnione notatki projektu: otwieraj i pisz zaszyfrowane notatki repozytorium bez Hangara. Kod odzyskiwania odblokuje je na każdym komputerze.",
+        "pt": "Notas de projeto compartilhadas: abra e escreva as notas criptografadas do repositório sem o Hangar. Um código de recuperação as libera em qualquer computador.",
+        "ru": "Общие заметки проекта: открывай и пиши зашифрованные заметки репозитория без запущенного Hangar. Код восстановления открывает их на любом компьютере.",
+        "tr": "Paylaşılan proje notları: bir depodaki şifreli notları Hangar çalışmadan aç ve yaz. Bir kurtarma kodu onları her bilgisayarda açar.",
+        "zh": "共享项目笔记：无需运行 Hangar，即可打开并编辑仓库中的加密笔记。恢复代码可在任何电脑上解锁它们。"
       }
     ]
   },

@@ -33,6 +33,7 @@ import { layoutFor, narrowRoom, navFolded, type Layout } from "./looks";
 import { LookSwitch } from "./LookSwitch";
 import { NotesSettings } from "./NotesSettings";
 import { PaperLayout } from "./PaperLayout";
+import { SharedPage } from "./SharedPage";
 import { matchSidebarShortcut, sidebarShortcutLabel } from "./shortcuts";
 import { EdgeToggle, Sidebar } from "./Sidebar";
 import { TasksPage } from "./TasksPage";
@@ -315,6 +316,7 @@ export function NotesArea({ app }: { app: AppSettings }) {
         />
       )}
       {m.hangarDialog}
+      {m.sharedDialog}
       {m.popup}
       {m.dragGhost}
     </div>
@@ -339,6 +341,16 @@ function View({
   /** The list's edge in hangar's two columns; the other layouts have no such edge. */
   listResize: ReactNode;
 }) {
+  // A shared project note (ADR 0021) on its own page, as the earlier versions are.
+  if (m.view === "shared") {
+    return (
+      <div className={layout === "paper" ? "notes-area single on-table" : "notes-area single"}>
+        <div className="single-main">
+          {m.shared.openedId !== null && <SharedPage key={m.shared.openedId} m={m} />}
+        </div>
+      </div>
+    );
+  }
   if (m.view === "settings" || m.view === "trash" || m.view === "tasks" || m.view === "versions") {
     return (
       <div className={layout === "paper" ? "notes-area single on-table" : "notes-area single"}>
@@ -382,6 +394,7 @@ ${m.versionsOf.id}`}
               writable={m.writable}
               projectLabel={m.projectLabel}
               onRestore={m.restore}
+              shared={m.shownScope.kind === "project" ? m.shared.trash : null}
               onBack={m.backToNotes}
             />
           )}

@@ -24,6 +24,7 @@ import {
   Welcome,
 } from "./NoteParts";
 import { noteKey } from "./notes";
+import { SharedGroup } from "./SharedGroup";
 import { dotStyle, type NotesModel } from "./useNotesArea";
 
 /**
@@ -53,6 +54,7 @@ export function HangarNarrowLayout({ m, narrow }: { m: NotesModel; narrow: boole
                 <NoteRowItem key={noteKey(row)} m={m} row={row} index={index} tools />
               ))}
             </ul>
+            <SharedGroup m={m} />
           </div>
         )}
       </section>

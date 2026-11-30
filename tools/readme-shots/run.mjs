@@ -425,6 +425,106 @@ const SCENES = [
       },
     ],
   },
+  {
+    // Check only (ADR 0021): atlas-web is a Git repository without shared notes. The group under
+    // its notes offers to share them; the setup dialog shows the code once in its 8 groups, with
+    // "I saved the code" ticked, so "Turn on" can be pressed. Language neutral (selectors only).
+    name: "shared-setup",
+    file: "hangar-note-shared-setup",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click(".nav-item", "atlas-web"), ready: shows(".shared-line .secondary-button") },
+      {
+        run: click(".shared-line .secondary-button"),
+        ready: shows(".shared-dialog .primary-button"),
+      },
+      {
+        run: click(".shared-dialog .shared-dialog-actions .primary-button"),
+        ready: count(".shared-code-group", 8),
+      },
+      {
+        run: click(".shared-confirm input"),
+        ready: `(${DOC}.querySelector(".shared-dialog-actions .primary-button")?.disabled === false)`,
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Check only (ADR 0021): the shared notes of atlas-web are locked on this computer: one calm
+    // line under its notes with "Enter code".
+    name: "shared-locked",
+    file: "hangar-note-shared-locked",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click(".nav-item", "atlas-web"), ready: shows(".shared-line .secondary-button") },
+      ...openNote("Deploy steps"),
+    ],
+  },
+  {
+    // Check only (ADR 0021): the unlock dialog after a code with a typo: the answer is a calm line
+    // below the field, not an error.
+    name: "shared-unlock",
+    file: "hangar-note-shared-unlock",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click(".nav-item", "atlas-web"), ready: shows(".shared-line .secondary-button") },
+      { run: click(".shared-line .secondary-button"), ready: shows(".shared-code-input") },
+      {
+        run: `(() => {
+          const input = ${DOC}.querySelector(".shared-code-input");
+          input.focus();
+          ${DOC}.execCommand("insertText", false, "N7QK-3M2D-ZX8P-4RTW-9HJA-B6CE-5FGV-1YSX");
+          return true;
+        })()`,
+        ready: `(${DOC}.querySelector(".shared-code-input")?.value.length > 30)`,
+      },
+      {
+        run: click('.shared-dialog button[type="submit"]'),
+        ready: `(${DOC}.querySelector(".shared-dialog-note")?.textContent.trim() !== "")`,
+      },
+    ],
+  },
+  {
+    // Check only (ADR 0021): the shared notes of atlas-web open, as rows under its private notes,
+    // with the quiet line of what is not committed yet; a private note open beside them.
+    name: "shared-open",
+    file: "hangar-note-shared-open",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click(".nav-item", "atlas-web"), ready: count(".shared-list .note-row", 3) },
+      { ready: shows(".shared-hints") },
+      ...openNote("Deploy steps"),
+    ],
+  },
+  {
+    // Check only (ADR 0021): one shared note on its own page, its text in the editor.
+    name: "shared-page",
+    file: "hangar-note-shared-page",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click(".nav-item", "atlas-web"), ready: count(".shared-list .note-row", 3) },
+      {
+        run: click(".shared-list .note-row", "Architecture decisions"),
+        ready: shows(".shared-page .cm-content", "Rendering"),
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
 ];
 
 function freePort() {

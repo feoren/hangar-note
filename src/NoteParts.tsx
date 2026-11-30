@@ -32,6 +32,7 @@ import {
   TrashIcon,
 } from "./icons";
 import { noteKey } from "./notes";
+import { SharedGroup } from "./SharedGroup";
 import { PLATFORM, type NotesModel, type Row } from "./useNotesArea";
 
 /** The note's color as a thin edge (a row, the top of the open note, a card's strip). */
@@ -713,6 +714,8 @@ export function Welcome({ m, mark }: { m: NotesModel; mark: React.ReactNode }) {
           <QuickHint m={m} />
         </>
       )}
+      {/* A project without private notes yet can still hold shared ones (ADR 0021). */}
+      <SharedGroup m={m} />
     </div>
   );
 }

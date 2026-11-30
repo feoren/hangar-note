@@ -1,0 +1,634 @@
+// Shared project notes in solo mode (ADR 0021): the backend's answers checked field by field, the
+// state of a project's "Shared" group as one explicit union, the sentence for each error code, and
+// the editing of a shared note against the version it was opened with. Pure logic without React;
+// the wording and the flows follow Hangar's src/sharedNotes.ts (MIT, same owner).
+//
+// The recovery code never passes through here except to be split into its groups for showing; it
+// is never stored, logged or kept longer than the setup dialog that shows it.
+
+import { STORAGE_ERROR_TEXTS, storageError } from "./api";
+import type { MessageKey } from "./i18n";
+import { isUntitled, nextAutoTitle, sameFolder } from "./notes";
+import { createSaver, type SaveState } from "./saver";
+
+/** Why a vault is locked: no key on this computer, or `vault.json` cannot be read. */
+export type LockReason = "needsCode" | "damaged";
+
+export interface ResolvedConflict {
+  title: string;
+  /** The title of the copy of the other version; `null` when none was needed. */
+  copy: string | null;
+}
+
+export interface UnlockedStatus {
+  state: "unlocked";
+  uncommitted: number;
+  ignored: boolean;
+  unreadable: number;
+  resolved: ResolvedConflict[];
+}
+
+/** `shared_status`, `shared_enable` and the status in `shared_unlock`. */
+export type SharedStatus =
+  | { state: "unavailable" }
+  | { state: "off" }
+  | { state: "locked"; reason: LockReason }
+  | { state: "newerFormat" }
+  | { state: "team" }
+  | UnlockedStatus;
+
+/** What typing a recovery code did; a code that does not open is an answer, never an error. */
+export type UnlockOutcome =
+  | { outcome: "unlocked"; status: SharedStatus }
+  | { outcome: "wrongCode" }
+  | { outcome: "typo" }
+  | { outcome: "teamCode" };
+
+/** What "Save as file" did. */
+export type SaveCodeOutcome =
+  { outcome: "saved"; path: string } | { outcome: "cancelled" } | { outcome: "insideRepository" };
+
+export interface SharedNoteRow {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SharedNote extends SharedNoteRow {
+  text: string;
+  /** The SHA-256 of the sealed file the text was read from; every write sends it back. */
+  version: string;
+}
+
+/** A save: written, or kept as a new note because the file changed elsewhere meanwhile. */
+export type SavedOutcome =
+  | { outcome: "saved"; version: string }
+  | { outcome: "savedAsCopy"; id: string; title: string; version: string };
+
+export interface SharedTrashRow {
+  id: string;
+  title: string;
+  deletedAt: number;
+}
+
+/** A move between the private and the shared notes; `sourceKept`: the source changed meanwhile. */
+export interface Moved {
+  id: string;
+  sourceKept: boolean;
+}
+
+// ---- Parsing ----------------------------------------------------------------------------------
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function count(value: unknown): number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
+function time(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+/** A note id as the backend makes them: a UUID in lower case, nothing that could name a path. */
+const NOTE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** A version: the SHA-256 of the sealed file as 64 lower case hex digits. */
+const VERSION = /^[0-9a-f]{64}$/;
+
+export function isNoteId(value: unknown): value is string {
+  return typeof value === "string" && NOTE_ID.test(value);
+}
+
+/** A version as the backend answers it, `null` for anything else. */
+export function parseVersion(value: unknown): string | null {
+  return typeof value === "string" && VERSION.test(value) ? value : null;
+}
+
+/** The backend's state of a folder's shared notes, or `null` when it is not one. */
+export function parseSharedStatus(value: unknown): SharedStatus | null {
+  if (!isRecord(value)) return null;
+  switch (value.state) {
+    case "unavailable":
+    case "off":
+    case "newerFormat":
+    case "team":
+      return { state: value.state };
+    case "locked":
+      return value.reason === "needsCode" || value.reason === "damaged"
+        ? { state: "locked", reason: value.reason }
+        : null;
+    case "unlocked": {
+      const resolved: ResolvedConflict[] = [];
+      for (const item of Array.isArray(value.resolved) ? value.resolved : []) {
+        if (!isRecord(item) || typeof item.title !== "string") continue;
+        resolved.push({
+          title: item.title,
+          copy: typeof item.copy === "string" ? item.copy : null,
+        });
+      }
+      return {
+        state: "unlocked",
+        uncommitted: count(value.uncommitted),
+        ignored: value.ignored === true,
+        unreadable: count(value.unreadable),
+        resolved,
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+export function parseUnlock(value: unknown): UnlockOutcome | null {
+  if (!isRecord(value)) return null;
+  const outcome = value.outcome;
+  if (outcome === "wrongCode" || outcome === "typo" || outcome === "teamCode") return { outcome };
+  if (outcome !== "unlocked") return null;
+  const status = parseSharedStatus(value.status);
+  return status === null ? null : { outcome, status };
+}
+
+export function parseSaveCode(value: unknown): SaveCodeOutcome | null {
+  if (!isRecord(value)) return null;
+  const outcome = value.outcome;
+  if (outcome === "cancelled" || outcome === "insideRepository") return { outcome };
+  return outcome === "saved" && typeof value.path === "string" && value.path !== ""
+    ? { outcome, path: value.path }
+    : null;
+}
+
+function parseRow(value: unknown): SharedNoteRow | null {
+  if (!isRecord(value) || !isNoteId(value.id) || typeof value.title !== "string") return null;
+  const createdAt = time(value.createdAt);
+  const updatedAt = time(value.updatedAt);
+  if (createdAt === null || updatedAt === null) return null;
+  return { id: value.id, title: value.title, createdAt, updatedAt };
+}
+
+/** The rows of `shared_list` that are well formed, in the backend's order. */
+export function parseSharedRows(value: unknown): SharedNoteRow[] {
+  const rows: SharedNoteRow[] = [];
+  for (const item of Array.isArray(value) ? value : []) {
+    const row = parseRow(item);
+    if (row !== null) rows.push(row);
+  }
+  return rows;
+}
+
+export function parseSharedNote(value: unknown): SharedNote | null {
+  const row = parseRow(value);
+  if (row === null || !isRecord(value) || typeof value.text !== "string") return null;
+  const version = parseVersion(value.version);
+  return version === null ? null : { ...row, text: value.text, version };
+}
+
+export function parseSaved(value: unknown): SavedOutcome | null {
+  if (!isRecord(value)) return null;
+  const version = parseVersion(value.version);
+  if (version === null) return null;
+  if (value.outcome === "saved") return { outcome: "saved", version };
+  if (value.outcome !== "savedAsCopy" || !isNoteId(value.id) || typeof value.title !== "string") {
+    return null;
+  }
+  return { outcome: "savedAsCopy", id: value.id, title: value.title, version };
+}
+
+export function parseSharedTrash(value: unknown): SharedTrashRow[] {
+  const rows: SharedTrashRow[] = [];
+  for (const item of Array.isArray(value) ? value : []) {
+    if (!isRecord(item) || !isNoteId(item.id) || typeof item.title !== "string") continue;
+    const deletedAt = time(item.deletedAt);
+    if (deletedAt !== null) rows.push({ id: item.id, title: item.title, deletedAt });
+  }
+  return rows;
+}
+
+export function parseMoved(value: unknown): Moved | null {
+  if (!isRecord(value) || typeof value.id !== "string" || value.id === "") return null;
+  return { id: value.id, sourceKept: value.sourceKept === true };
+}
+
+/** A folder key as the backend names a working folder: 32 hex digits (`notes::folder_key`). */
+const FOLDER_KEY = /^[0-9a-f]{32}$/;
+
+/** The key of "This project" from `get_status` (`projectKey`), `null` for none or a bad one. */
+export function parseProjectKey(value: unknown): string | null {
+  return typeof value === "string" && FOLDER_KEY.test(value) ? value : null;
+}
+
+/**
+ * The scope key of the project the "Project" level shows: "This project" has the key the status
+ * names (`projectKey`), also before it has private notes; another project the one of its entry in
+ * `list_note_folders`. `null` while neither is known: the group then shows nothing.
+ */
+export function sharedFolderKey(
+  project: { path: string | null } | null,
+  status: { project: string | null; projectKey?: unknown } | null,
+  folders: readonly { path: string | null; folderKey: string }[],
+): string | null {
+  if (project?.path == null) return null;
+  const path = project.path;
+  if (status?.project != null && sameFolder({ path: status.project }, { path })) {
+    const key = parseProjectKey(status.projectKey);
+    if (key !== null) return key;
+  }
+  return (
+    folders.find((info) => info.path !== null && sameFolder({ path: info.path }, { path }))
+      ?.folderKey ?? null
+  );
+}
+
+/** The event the backend sends when another program changed a project's shared notes. */
+export const SHARED_CHANGED_EVENT = "shared-changed";
+
+/** The folder key of a `shared-changed` payload (`{ folderKey }`), `null` for anything else. */
+export function parseSharedChanged(payload: unknown): string | null {
+  return isRecord(payload) ? parseProjectKey(payload.folderKey) : null;
+}
+
+// ---- The recovery code and the copy label ------------------------------------------------------
+
+/** The code as `shared_prepare` shows it: 8 groups of 4 Crockford characters, starting with N. */
+const CODE = /^N[0-9A-HJKMNP-TV-Z]{3}(?:-[0-9A-HJKMNP-TV-Z]{4}){7}$/;
+
+/** The code's 8 groups for showing, or `null` when it is not a notes recovery code. */
+export function codeGroups(code: string): string[] | null {
+  return CODE.test(code) ? code.split("-") : null;
+}
+
+/** The backend's limit of the copy label (`vault::format::MAX_LABEL_CHARS`). */
+export const MAX_LABEL_CHARS = 40;
+
+/** Whether the backend takes `label` for the title of a copy: "Title (label)". */
+export function isCopyLabel(label: string): boolean {
+  const trimmed = label.trim();
+  const chars = Array.from(trimmed);
+  if (chars.length === 0 || chars.length > MAX_LABEL_CHARS) return false;
+  return chars.every((char) => {
+    const code = char.codePointAt(0) ?? 0;
+    const control = code < 0x20 || (code >= 0x7f && code <= 0x9f);
+    return !control && char !== "(" && char !== ")" && char !== ",";
+  });
+}
+
+// ---- The "Shared" group of a project ----------------------------------------------------------
+
+/**
+ * What the "Shared" group of the project shown shows. `hidden`: no Git repository (or not known
+ * yet), nothing shows; `off`: a repository without shared notes, "Share notes through Git";
+ * `locked`: "Enter code"; `team`: one line that sends the person to Hangar; `open`: the notes.
+ * The others are one calm line each, `failed` with "Try again".
+ */
+export type SharedView =
+  | { kind: "hidden" }
+  | { kind: "loading" }
+  | { kind: "off" }
+  | { kind: "locked" }
+  | { kind: "damaged" }
+  | { kind: "newerFormat" }
+  | { kind: "team" }
+  | { kind: "unsafeFolder" }
+  | { kind: "lockUnavailable" }
+  | { kind: "keychainUnusable" }
+  | { kind: "failed"; key: MessageKey }
+  | { kind: "open"; status: UnlockedStatus };
+
+export function viewOfStatus(status: SharedStatus): SharedView {
+  switch (status.state) {
+    case "unavailable":
+      return { kind: "hidden" };
+    case "off":
+      return { kind: "off" };
+    case "locked":
+      return status.reason === "damaged" ? { kind: "damaged" } : { kind: "locked" };
+    case "newerFormat":
+      return { kind: "newerFormat" };
+    case "team":
+      return { kind: "team" };
+    case "unlocked":
+      return { kind: "open", status };
+  }
+}
+
+/** The group after `shared_status` failed with `error`. */
+export function viewOfError(error: unknown): SharedView {
+  switch (error) {
+    case "not-repository":
+      return { kind: "hidden" };
+    case "damaged":
+      return { kind: "damaged" };
+    case "newer-format":
+      return { kind: "newerFormat" };
+    case "team-vault":
+      return { kind: "team" };
+    case "locked":
+      return { kind: "locked" };
+    case "unsafe-folder":
+      return { kind: "unsafeFolder" };
+    case "lock-unavailable":
+      return { kind: "lockUnavailable" };
+    case "keychain-unusable":
+      return { kind: "keychainUnusable" };
+    default:
+      return { kind: "failed", key: sharedErrorKey(error) };
+  }
+}
+
+/** The one action a line offers; never more than one. */
+export type SharedAction = "turnOn" | "unlock" | "retry";
+
+export interface SharedLine {
+  text: MessageKey;
+  action: SharedAction | null;
+}
+
+/** The line the group shows instead of notes; `null` while it lists notes or shows nothing. */
+export function sharedLine(view: SharedView): SharedLine | null {
+  switch (view.kind) {
+    case "hidden":
+    case "loading":
+    case "open":
+      return null;
+    case "off":
+      return { text: "sharedNotes.offLine", action: "turnOn" };
+    case "locked":
+      return { text: "sharedNotes.lockedLine", action: "unlock" };
+    case "damaged":
+      return { text: "sharedNotes.damaged", action: null };
+    case "newerFormat":
+      return { text: "sharedNotes.newerFormat", action: null };
+    case "team":
+      return { text: "sharedNotes.teamLine", action: null };
+    case "unsafeFolder":
+      return { text: "sharedNotes.unsafeFolder", action: null };
+    case "lockUnavailable":
+      return { text: "sharedNotes.lockUnavailable", action: "retry" };
+    case "keychainUnusable":
+      return { text: "sharedNotes.keychainUnusable", action: null };
+    case "failed":
+      return { text: view.key, action: "retry" };
+  }
+}
+
+/** Whether shared notes can be listed, opened and written. */
+export function isOpen(view: SharedView): view is { kind: "open"; status: UnlockedStatus } {
+  return view.kind === "open";
+}
+
+/** One part of the quiet status line; `plural` names a pair `<key>.one` / `<key>.other`. */
+export type SharedHint =
+  | { kind: "text"; key: MessageKey; params?: Record<string, string | number> }
+  | { kind: "plural"; base: "sharedNotes.uncommitted" | "sharedNotes.unreadable"; count: number };
+
+/**
+ * The quiet line under the shared notes: a conflict that was resolved, what is not committed or
+ * kept out of Git, what cannot be read here. Empty when there is nothing to say.
+ */
+export function sharedHints(status: UnlockedStatus): SharedHint[] {
+  const hints: SharedHint[] = [];
+  const first = status.resolved[0];
+  if (first !== undefined) {
+    hints.push(
+      status.resolved.length === 1
+        ? { kind: "text", key: "sharedNotes.resolved", params: { title: first.title } }
+        : {
+            kind: "text",
+            key: "sharedNotes.resolvedMany",
+            params: { count: status.resolved.length },
+          },
+    );
+  }
+  if (status.ignored) hints.push({ kind: "text", key: "sharedNotes.ignored" });
+  else if (status.uncommitted > 0) {
+    hints.push({ kind: "plural", base: "sharedNotes.uncommitted", count: status.uncommitted });
+  }
+  if (status.unreadable > 0) {
+    hints.push({ kind: "plural", base: "sharedNotes.unreadable", count: status.unreadable });
+  }
+  return hints;
+}
+
+// ---- Errors ----------------------------------------------------------------------------------
+
+/** The sentence of each error code a shared notes command answers (ADR 0021, "Commands"). */
+export const SHARED_ERROR_TEXTS: Readonly<Record<string, MessageKey>> = {
+  "not-allowed": "error.notAllowed",
+  invalid: "error.invalid",
+  "not-repository": "sharedNotes.errorNotRepository",
+  "already-on": "sharedNotes.errorAlreadyOn",
+  "not-on": "sharedNotes.errorNotOn",
+  "no-setup": "sharedNotes.errorNoSetup",
+  locked: "sharedNotes.lockedLine",
+  damaged: "sharedNotes.damaged",
+  "newer-format": "sharedNotes.newerFormat",
+  "team-vault": "sharedNotes.teamLine",
+  unreadable: "sharedNotes.errorUnreadable",
+  "invalid-id": "error.invalidId",
+  "invalid-title": "notes.invalidTitle",
+  "unsafe-folder": "sharedNotes.unsafeFolder",
+  "keychain-unusable": "sharedNotes.keychainUnusable",
+  keychain: "sharedNotes.errorKeychain",
+  busy: "sharedNotes.errorBusy",
+  "lock-unavailable": "sharedNotes.lockUnavailable",
+  changed: "sharedNotes.errorChanged",
+  git: "sharedNotes.errorGit",
+  crypto: "sharedNotes.errorCrypto",
+  "on-desktop": "error.onDesktop",
+  clipboard: "error.clipboard",
+  "not-a-path": "error.notAPath",
+  task: "error.task",
+};
+
+/**
+ * The sentence for an error of a shared notes command: never the backend's text, a path or a
+ * code. A note that is gone says so in its own words; any other storage failure as the private
+ * notes say it.
+ */
+export function sharedErrorKey(error: unknown): MessageKey {
+  if (error === "not-found") return "sharedNotes.errorNotFound";
+  const storage = storageError(error);
+  if (storage !== null) return STORAGE_ERROR_TEXTS[storage];
+  if (typeof error === "string" && Object.hasOwn(SHARED_ERROR_TEXTS, error)) {
+    const key = SHARED_ERROR_TEXTS[error];
+    if (key !== undefined) return key;
+  }
+  return "error.failed";
+}
+
+/** The answer to a recovery code that did not open the notes; `null` when it did. */
+export function unlockHint(outcome: UnlockOutcome): MessageKey | null {
+  switch (outcome.outcome) {
+    case "unlocked":
+      return null;
+    case "wrongCode":
+      return "sharedNotes.wrongCode";
+    case "typo":
+      return "sharedNotes.typo";
+    case "teamCode":
+      return "sharedNotes.teamCode";
+  }
+}
+
+// ---- New notes and editing --------------------------------------------------------------------
+
+/** "Note 3": the base with the smallest number no shared note of the project is titled with. */
+export function newSharedTitle(base: string, rows: readonly { title: string }[]): string {
+  const taken = new Set(rows.map((row) => row.title.trim().toLocaleLowerCase()));
+  for (let n = 1; ; n += 1) {
+    const title = `${base} ${String(n)}`;
+    if (!taken.has(title.toLocaleLowerCase())) return title;
+  }
+}
+
+/**
+ * Whether the page of a shared note shows its title as a heading, by the rule of the private
+ * notes (`titleShown` in useNotesArea.tsx): not while it is still a new note's title ("Note 3",
+ * which follows the first line) and not while the first line reads as the title already
+ * (`firstTitle`: `titleFromText` of the text). "Rename" and F2 still show the title field.
+ */
+export function sharedTitleShown(
+  title: string,
+  firstTitle: string | null,
+  untitledBases: readonly string[],
+): boolean {
+  return !(isUntitled(title, untitledBases) || firstTitle === title);
+}
+
+/** What the editor of a shared note writes against: the note and the version it last read. */
+export interface SharedEditing {
+  id: string;
+  title: string;
+  version: string;
+}
+
+/**
+ * The editing after a save. Saved: the same note at its new version. Saved as a copy: the file was
+ * changed elsewhere, the text is now a new note and the editor goes on with that one; `copied` is
+ * its title, for the one sentence that says so.
+ */
+export function afterSave(
+  editing: SharedEditing,
+  saved: SavedOutcome,
+): { editing: SharedEditing; copied: string | null } {
+  if (saved.outcome === "saved") {
+    return { editing: { ...editing, version: saved.version }, copied: null };
+  }
+  return {
+    editing: { id: saved.id, title: saved.title, version: saved.version },
+    copied: saved.title,
+  };
+}
+
+export interface SharedSessionOptions {
+  start: SharedEditing;
+  save: (id: string, text: string, version: string) => Promise<SavedOutcome>;
+  rename: (id: string, title: string, version: string) => Promise<string>;
+  /** "Note" in every language: a title like "Note 3" follows the first line, as privately. */
+  untitledBases: readonly string[];
+  /** The note, its title or its version changed. */
+  onEditing: (editing: SharedEditing) => void;
+  /** The text went into a new note titled `title` (the note was changed elsewhere). */
+  onCopied: (title: string) => void;
+  onState: (state: SaveState, error?: unknown) => void;
+  delayMs?: number;
+}
+
+export interface SharedSession {
+  /** The text changed: saved after the quiet time, as a private note. */
+  change: (text: string) => void;
+  /** Everything typed on disk: `true`, or `false` when the last save failed. */
+  flush: () => Promise<boolean>;
+  /** The note as the session writes against it now. */
+  current: () => SharedEditing;
+  /** A title the person chose, after everything typed is saved. */
+  renameTo: (title: string) => Promise<void>;
+  /**
+   * The note again as another program left it (`shared-changed`), only while nothing typed here
+   * waits for its save, no save or rename is on its way and the last save went through: then the
+   * session goes on with the version read and the note comes back for the editor to show. With
+   * text of its own, `null`: that text is never thrown away, and its next save, refused for the
+   * old version, becomes a copy beside the other app's text. `null` too when nothing changed.
+   */
+  refresh: (read: (id: string) => Promise<SharedNote>) => Promise<SharedNote | null>;
+  dispose: () => void;
+}
+
+/**
+ * The editing of one shared note: the debounced saver of the private notes, each write sent with
+ * the version the last read, save or rename answered. A save the backend kept as a copy moves the
+ * session onto the copy, so the next keystroke writes there and never over the other version. A
+ * title still "Note 3" follows the first line after a save; a failed rename keeps the title.
+ */
+export function createSharedSession(options: SharedSessionOptions): SharedSession {
+  let editing = options.start;
+  /** The saver's last state; anything but "saved" means text of its own is not on disk. */
+  let state: SaveState = "saved";
+  let renaming = 0;
+  const busy = () => state !== "saved" || renaming > 0;
+  const set = (next: SharedEditing) => {
+    editing = next;
+    options.onEditing(next);
+  };
+  const saver = createSaver({
+    ...(options.delayMs === undefined ? {} : { delayMs: options.delayMs }),
+    onState: (next, error) => {
+      state = next;
+      options.onState(next, error);
+    },
+    save: async (text) => {
+      const saved = await options.save(editing.id, text, editing.version);
+      const step = afterSave(editing, saved);
+      set(step.editing);
+      if (step.copied !== null) {
+        options.onCopied(step.copied);
+        return;
+      }
+      const title = nextAutoTitle(
+        { title: editing.title, autoTitled: false },
+        text,
+        options.untitledBases,
+      );
+      if (title === null) return;
+      try {
+        const version = await options.rename(editing.id, title, editing.version);
+        set({ ...editing, title, version });
+      } catch {
+        // The title stays "Note 3"; the text is saved, which is what matters.
+      }
+    },
+  });
+  return {
+    change: saver.change,
+    flush: saver.flush,
+    current: () => editing,
+    renameTo: async (title) => {
+      renaming += 1;
+      try {
+        if (!(await saver.flush())) throw new Error("not-saved");
+        if (title === editing.title) return;
+        const version = await options.rename(editing.id, title, editing.version);
+        set({ ...editing, title, version });
+      } finally {
+        renaming -= 1;
+      }
+    },
+    refresh: async (read) => {
+      if (busy()) return null;
+      const before = editing;
+      let fresh: SharedNote;
+      try {
+        fresh = await read(before.id);
+      } catch {
+        // Gone or unreadable: the text stays as it is; the next save says why.
+        return null;
+      }
+      // Typed meanwhile, or another save moved the session on: the text here wins.
+      if (busy() || editing !== before || fresh.version === before.version) return null;
+      set({ id: fresh.id, title: fresh.title, version: fresh.version });
+      return fresh;
+    },
+    dispose: saver.dispose,
+  };
+}

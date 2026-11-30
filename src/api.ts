@@ -182,6 +182,11 @@ export interface Status {
   rootKind: "hangar" | "development";
   /** The folder "This project" stands for. */
   project: string | null;
+  /**
+   * The scope key of that folder (ADR 0021), also while it has no private notes; read through
+   * `sharedNotes.ts` `parseProjectKey`. Left out by an older backend.
+   */
+  projectKey?: unknown;
 }
 
 /**
