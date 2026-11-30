@@ -58,6 +58,8 @@ struct Inner {
     leaked: AtomicBool,
     /// Hangar quit: every connection closes unanswered.
     gone: AtomicBool,
+    /// This many connections to come close unanswered: a Hangar that is away for a moment.
+    refuse: Mutex<usize>,
     seen: Mutex<Vec<Seen>>,
 }
 
@@ -77,6 +79,7 @@ impl FakeHangar {
             hellos: AtomicUsize::new(0),
             leaked: AtomicBool::new(false),
             gone: AtomicBool::new(false),
+            refuse: Mutex::new(0),
             seen: Mutex::default(),
         });
         let accepting = inner.clone();
@@ -140,6 +143,13 @@ fn reply(status: u16, body: &str, proof: &str, keep_alive: bool) -> Vec<u8> {
 fn serve(stream: &TcpStream, inner: &Inner) {
     if inner.gone.load(Ordering::SeqCst) {
         return;
+    }
+    {
+        let mut left = lock(&inner.refuse);
+        if *left > 0 {
+            *left -= 1;
+            return;
+        }
     }
     let _ = stream.set_read_timeout(Some(Duration::from_secs(40)));
     let mut reader = WipingReader::new(stream);
@@ -327,12 +337,25 @@ struct Script {
     instance: Mutex<String>,
     events: Mutex<VecDeque<String>>,
     next_card: AtomicUsize,
+    /// This many `sessions` answers to come break the contract (no `instance`).
+    broken_sessions: Mutex<usize>,
 }
 
 fn scripted(script: Arc<Script>) -> Box<Handler> {
     *lock(&script.instance) = INSTANCE.to_owned();
     Box::new(move |path, body| match path {
-        "/sessions" => (200, sessions_answer(&lock(&script.instance))),
+        "/sessions" => {
+            let broken = {
+                let mut left = lock(&script.broken_sessions);
+                let broken = *left > 0;
+                *left = left.saturating_sub(1);
+                broken
+            };
+            if broken {
+                return (200, r#"{"version":1}"#.to_owned());
+            }
+            (200, sessions_answer(&lock(&script.instance)))
+        }
         "/send" => {
             if body.get("instance").and_then(Value::as_str) != Some(&*lock(&script.instance)) {
                 return (404, error("unknown-session"));
@@ -997,8 +1020,8 @@ fn a_team_change_right_after_the_start_reaches_the_sink() {
 }
 
 /// After an idle time the cursor is gone, and a `team-changed` sent meanwhile with it (Hangar's
-/// log moved on): the first read of the same run after the idle tells the team area once. A poll
-/// that only failed and started again without an idle time tells it nothing.
+/// log moved on): the first read of the same run after the idle tells the team area once. A failed
+/// poll drops the cursor too, so the first good read after it tells the team area once as well.
 #[test]
 fn the_first_poll_after_an_idle_time_tells_the_team_area_once() {
     let script = Arc::new(Script::default());
@@ -1028,14 +1051,97 @@ fn the_first_poll_after_an_idle_time_tells_the_team_area_once() {
         .team_changed
         .load(Ordering::SeqCst)
         == 2));
-    // A failed poll (an answer that breaks the contract) and a good one after it: no idle time,
-    // nothing to tell.
+    // A failed poll (an answer that breaks the contract) of the same run: a `team-changed` may
+    // have gone with its cursor, so the good read after it tells the team area once.
     let sessions = server.count("/sessions");
     lock(&script.events).push_back(r#"{"version":1}"#.to_owned());
     assert!(eventually(Duration::from_secs(5), || server
         .count("/sessions")
         > sessions));
+    assert!(eventually(Duration::from_secs(5), || sink
+        .team_changed
+        .load(Ordering::SeqCst)
+        == 3));
+    thread::sleep(Duration::from_millis(600));
+    assert_eq!(sink.team_changed.load(Ordering::SeqCst), 3);
+    assert_eq!(sink.team_runs.load(Ordering::SeqCst), 1);
+    link.stop();
+}
+
+/// The same run of Hangar away for one poll only (its connection closes unanswered: no proof,
+/// fewer than `GONE_AFTER` misses): its cursor went with the failure, and a `team-changed` of
+/// that moment with it, so the first good read after it tells the team area once; it is no new
+/// run and no Hangar gone.
+#[test]
+fn a_moment_without_hangar_tells_the_team_area_once() {
+    let script = Arc::new(Script::default());
+    let server = FakeHangar::start(Mode::Honest, scripted(script.clone()));
+    let dir = hangar_folder("to-hangar-team-moment", &server, server.port);
+    let sink = Arc::new(Recorder::default());
+    let link = HangarLink::start_with(Some(dir.path().to_path_buf()), sink.clone(), quick());
+    sink.team_wanted.store(true, Ordering::SeqCst);
+    assert!(eventually(Duration::from_secs(5), || sink
+        .team_changed
+        .load(Ordering::SeqCst)
+        == 1));
+    let sessions = server.count("/sessions");
+    *lock(&server.inner.refuse) = 1;
+    assert!(eventually(Duration::from_secs(5), || server
+        .count("/sessions")
+        > sessions));
+    assert_eq!(*lock(&server.inner.refuse), 0);
+    assert!(
+        eventually(Duration::from_secs(5), || sink
+            .team_changed
+            .load(Ordering::SeqCst)
+            == 2),
+        "a team change of a moment without Hangar was lost"
+    );
     thread::sleep(Duration::from_millis(600));
     assert_eq!(sink.team_changed.load(Ordering::SeqCst), 2);
+    assert_eq!(sink.team_runs.load(Ordering::SeqCst), 1);
+    link.stop();
+}
+
+/// A Hangar that keeps failing (here its `sessions` answer breaks the contract four times in a
+/// row) causes no flood: no news while it fails, one pause of at least the failure pause after
+/// each failure, and one `team_changed` once a read of the same run works again.
+#[test]
+fn a_failing_hangar_tells_the_team_area_once_when_it_answers_again() {
+    let script = Arc::new(Script::default());
+    let server = FakeHangar::start(Mode::Honest, scripted(script.clone()));
+    let dir = hangar_folder("to-hangar-team-flaky", &server, server.port);
+    let sink = Arc::new(Recorder::default());
+    let link = HangarLink::start_with(Some(dir.path().to_path_buf()), sink.clone(), quick());
+    sink.team_wanted.store(true, Ordering::SeqCst);
+    assert!(eventually(Duration::from_secs(5), || sink
+        .team_changed
+        .load(Ordering::SeqCst)
+        == 1));
+    const FAILURES: usize = 4;
+    let sessions = server.count("/sessions");
+    let started = Instant::now();
+    *lock(&script.broken_sessions) = FAILURES;
+    // A failed poll ends the run: the next one reads the sessions again, which fail in turn.
+    lock(&script.events).push_back(r#"{"version":1}"#.to_owned());
+    assert!(eventually(Duration::from_secs(10), || server
+        .count("/sessions")
+        > sessions + FAILURES));
+    // The first failure is the poll, each broken `sessions` answer one more, each followed by
+    // the failure pause.
+    let pause = quick().failure_pause;
+    let failures = u32::try_from(FAILURES).unwrap();
+    assert!(
+        started.elapsed() >= pause * failures,
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(eventually(Duration::from_secs(5), || sink
+        .team_changed
+        .load(Ordering::SeqCst)
+        == 2));
+    thread::sleep(Duration::from_millis(600));
+    assert_eq!(sink.team_changed.load(Ordering::SeqCst), 2);
+    assert_eq!(sink.team_runs.load(Ordering::SeqCst), 1);
     link.stop();
 }

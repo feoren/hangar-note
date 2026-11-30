@@ -15,9 +15,11 @@
 //!   with `waitMs` 0, before the sessions are read: Hangar's poll without a cursor swallows what
 //!   happens while it waits. `reset` drops the cursor and starts a new run; another `instance`
 //!   drops the cards of the run before. `team-changed`, another `instance` and a Hangar that is
-//!   gone tell the sink ([`LinkSink::team_changed`]), which reads `team/status` again. After a
-//!   failed poll the thread waits at least [`MIN_FAILURE_PAUSE`]. Twice in a row no Hangar at all
-//!   (no endpoint, nobody listening, no proof): its cards are gone with it, and no note waits any
+//!   gone tell the sink ([`LinkSink::team_changed`]), which reads `team/status` again; so does the
+//!   first good read of the same run after a dropped cursor (an idle time, a `reset`, any failed
+//!   poll, also a Hangar away for a moment), once however often it failed. After a failed poll
+//!   the thread waits at least [`MIN_FAILURE_PAUSE`]. Twice in a row no Hangar at all (no
+//!   endpoint, nobody listening, no proof): its cards are gone with it, and no note waits any
 //!   more.
 //! - **Quitting** cuts the open poll short ([`StreamSlot::cancel`]) and joins the thread.
 
@@ -579,8 +581,8 @@ struct Poll {
     /// The last run of Hangar the poll saw, kept across idle times: a new one tells the team
     /// area that its state may have changed.
     seen_instance: Option<String>,
-    /// The cursor was dropped within the run (an idle time, a `reset`) since the last read of the
-    /// sessions, and a `team-changed` of that time with it.
+    /// The cursor was dropped within the run (an idle time, a `reset`, a failed poll) since the
+    /// last read of the sessions, and a `team-changed` of that time with it.
     dropped: bool,
 }
 
@@ -661,6 +663,11 @@ impl Worker {
                     poll.client = None;
                     poll.instance = None;
                     poll.cursor = None;
+                    // Every failure drops the cursor, and a `team-changed` Hangar logged meanwhile
+                    // with it: the next good read of the same run tells the sink once, however
+                    // often it failed until then. A Hangar away for a moment (one miss, below
+                    // `GONE_AFTER`) counts too; a new run or a Hangar gone are told anyway.
+                    poll.dropped = true;
                     if matches!(error, LinkError::NotRunning | LinkError::NotProven) {
                         poll.misses = poll.misses.saturating_add(1);
                         if poll.misses >= GONE_AFTER && lock(&self.shared.state).forget() {
@@ -684,8 +691,8 @@ impl Worker {
 
     /// Reads the sessions for the run they belong to and keeps them. A run other than the last
     /// one seen (Hangar started anew) tells the team area, and so does the first read of the same
-    /// run after an idle time or a `reset`, whose dropped cursor may have taken a `team-changed`
-    /// along.
+    /// run after an idle time, a `reset` or a failure, whose dropped cursor may have taken a
+    /// `team-changed` along.
     fn refresh(&self, client: &HangarClient, poll: &mut Poll) -> Result<String, LinkError> {
         // Through the poll's slot, so quitting cuts this read short as well (security review N1).
         let sessions = client.sessions(Some(&self.shared.events_slot))?;

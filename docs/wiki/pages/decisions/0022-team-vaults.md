@@ -78,10 +78,10 @@ within 60 s and the notes area is shown, or a seal was refused within 90 s and n
 since; the window tries a waiting save every 30 s, so a save left behind stops the poll). The sink hears `team_changed` on
 `team-changed`, on a run of Hangar not seen before (another `instance`), on a `reset` of the same
 run (a `team-changed` may have gone with the cursor), on the first read of the same run after the
-poll was idle (its cursor was dropped, and a `team-changed` of that time with it; told once, not
-after a failed poll that started again without an idle time), and once when Hangar is gone (two
-failed polls). A new run and a Hangar gone come as `LinkSink::team_run_changed`: besides the
-change it makes the client forget the person's name of the run before (`TeamClient::new_run`,
+poll was idle (its cursor was dropped, and a `team-changed` of that time with it; told once), on
+the first good read of the same run after a failed poll (amendment below), and once when Hangar
+is gone (two failed polls). A new run and a Hangar gone come as `LinkSink::team_run_changed`:
+besides the change it makes the client forget the person's name of the run before (`TeamClient::new_run`,
 security review S-I4), so no copy is named after a person of another run. The app's sink counts
 the change in the client (cached verdicts are read again, local waits end) and sends the event
 `team-changed` without payload to the notes area, which asks `shared_status` again and retries a
@@ -99,6 +99,24 @@ starts the run anew (the same run tells `team_changed` once, a new one `team_run
 fake Hangar of `to_hangar/tests.rs` swallows a cursorless poll the same way; the test
 `a_team_change_right_after_the_start_reaches_the_sink` covers a change right after the start and
 right after an idle time.
+
+Amendment 2026-11-30, a failed poll: every failure drops the cursor, and with it a `team-changed`
+Hangar may have logged meanwhile. Until then a failure only counted when Hangar was not there at
+all for `GONE_AFTER` (two) polls; a passing failure of the same run (an answer against the
+contract, a poll cut off, a busy or refusing Hangar, a read that ran out of time, and also a
+Hangar away for one poll only, `NotRunning` or `NotProven` below `GONE_AFTER`) told the team area
+nothing, so a change of that moment was lost until the next one. Now every failure marks the
+cursor as dropped (`Poll::dropped` in `link.rs`), and the first good read of the same run after
+it tells `team_changed` once; a new run tells `team_run_changed` anyway, and a Hangar gone keeps
+its own rule (told once after two failed polls, then nothing until it answers again). It costs
+one more `team/status` after a failure.
+Flapping causes no flood: nothing is told while the polls fail, each failure is followed by at
+least `MIN_FAILURE_PAUSE` (5 s), and however many failures came in a row, the good read after
+them tells the sink once. Tests: `the_first_poll_after_an_idle_time_tells_the_team_area_once`
+(one failure, told once), `a_moment_without_hangar_tells_the_team_area_once` (one connection
+closed unanswered, `NotProven`: told once, no new run) and
+`a_failing_hangar_tells_the_team_area_once_when_it_answers_again` (four failures in a row, one
+pause each, told once).
 
 ### Store (`crates/hangar-note-core/src/vault/`)
 - `SharedNotes::with_team(client)`; an open vault carries `Keys::Solo(ring)` or

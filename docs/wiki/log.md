@@ -644,3 +644,9 @@ The end-to-end test against Hangar's real channel showed that `events` with `cur
 
 ## [2026-11-30] decision | Search excerpts without control characters
 [[0021-solo-vaults]], "Search and colors", states that every search excerpt, of private and shared notes alike, leaves out control and invisible characters (direction marks, ESC) but keeps the joiners, and is cut with the wiped lower case copy (`notes::excerpt_in`); a team hit has an empty excerpt. Pages changed: decisions/0021-solo-vaults.md.
+
+## [2026-11-30] decision | ADR 0022: a failed poll tells the team area once
+[[0022-team-vaults]], "Events", gains "Amendment 2026-11-30, a failed poll": a failure of the `events` poll other than `NotRunning` and `NotProven` drops the cursor and marks it dropped, so the first good read of the same run tells `team_changed` once and a `team-changed` of the failing moment is not lost; no flood, at most one notice after any number of failures, the 5 s failure pause stays. Pages changed: decisions/0022-team-vaults.md.
+
+## [2026-11-30] decision | ADR 0022: a Hangar away for a moment counts as a failed poll too
+[[0022-team-vaults]], "Amendment 2026-11-30, a failed poll", now covers every failure: also `NotRunning` and `NotProven` below `GONE_AFTER` (the same run away for one poll) mark the cursor dropped, so the first good read after it tells `team_changed` once; a Hangar gone keeps its rule of two failed polls. Test `a_moment_without_hangar_tells_the_team_area_once`. Pages changed: decisions/0022-team-vaults.md.
