@@ -6,7 +6,7 @@ superseded_by:
 tags: [hangar, shared-notes, vault, team, e2e, channel, security, ui, i18n]
 sources: []
 created: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 # ADR 0022: Team vaults through Hangar's team routes
@@ -199,6 +199,126 @@ poll running for the team state as a shown notes area does (`LinkSink::team_want
 `src-tauri/src/hangar.rs`), and `team-changed`, a new run of Hangar and a Hangar gone reach every
 shared sticky note as `shared-sticky-changed`: it asks its status again, shows Hangar's calm
 line while Hangar is away or the folder is not linked, and tries a waiting save at once.
+
+### Team level (amendment 2026-11-30)
+The "Team" level was a placeholder ("Team notes appear here once Hangar is connected") while team
+notes already opened in each project's "Shared" group. It is now the overview of the team notes
+of every project folder in the sidebar.
+
+| Question | Option | Advantage | Disadvantage |
+| --- | --- | --- | --- |
+| Source of the overview | the existing `shared_status` and `shared_list` per folder, from the window | no new backend surface; the level and the "Shared" group read the same answers | a status writes (below): asking it for every project of the sidebar writes into repositories the person did not open |
+| | a read-only `shared_team_overview` per folder (chosen) | reads only; a folder without team notes costs git calls only; the answers carry the group's reasons, rows and error codes, so the level never disagrees with the group | one more IPC command with its capability entry, and a second answer shape |
+| | one command that answers every folder at once | one call | the backend would have to know the sidebar's projects and order; one slow folder holds back the others |
+| Keeping `team-changed` coming while the level shows | ask the overview again every 50 s | no new command | a `team/status` (git and keychain work in Hangar) per team folder and minute, which the `events` design exists to avoid |
+| | the level tells the backend that it shows a team's folder (`shared_team_level`, chosen) | the long poll runs as long as the level shows, at no cost to Hangar beyond the poll | one more small command and a flag in the client |
+
+Why not `shared_status`: it is the status of a project the person looks at, and as such does more
+than answer (`src-tauri/src/shared.rs`, `shared_desk.rs`, `vault/conflict.rs`, `vault/team.rs`):
+`shared_desk::after_status` brings back the shared sticky notes an open vault left on the desktop
+(sticky note windows of several projects at once); `SharedNotes::status` resolves and stages Git
+conflicts of note files, a solo vault reseals the notes of a vault that lost a `vault.json`
+conflict (`reseal_foreign`) and a team vault reseals up to 8 known old-key notes; every project
+with a `vault.json` enters the watch list (at most 32, so the project shown could fall out) and,
+open, the search; and a solo vault asks the keychain only to answer whether it is a team's.
+
+Decision (`vault/overview.rs` `SharedNotes::team_overview`, the commands `shared_team_overview`
+and `shared_team_level`; `src/teamOverview.ts` pure, `src/useTeamLevel.ts`, `src/TeamLevel.tsx`):
+- `shared_team_overview(folderKey, untitled)` answers `notTeam`, `team` with the status's
+  `TeamReason`, `teamUnlocked` with `save`, `unreadable` and `notes` (the rows of `shared_list`:
+  title, times, color, `oldKey`, `onDesktop`), or `teamFailed` with the error code of a list that
+  fails. Hub only, the same scope key check as every `shared_*` command; capability
+  `shared-notes` only. It takes no `AppHandle`: it opens no window and emits no event (a test in
+  `shared.rs` keeps it so). No `label` is taken, since it names no copy.
+- It reads `vault.json` first, by the checks of every read: the folder absolute and not a share or
+  device path by its text (`git::is_remote`), the project located through git (the main worktree
+  only when its git common dir is the folder's own), `.hangar` and `.hangar/notes` real folders
+  inside it, `vault.json` a regular file of at most 2 MiB. No repository, no `vault.json`, a solo
+  vault, a damaged one or one of a newer format answer `notTeam` with nothing more asked: no
+  keychain, no Hangar. Such a folder costs the git calls of locating it (`rev-parse` and
+  `worktree list`), once per run, as the located project is kept.
+- A team vault asks `team/status` as the status does (`SharedNotes::team_gate`, shared with it),
+  then scans its notes through `team/open` as `shared_list` does. Nothing else: no `git status`
+  (which may refresh and rewrite the index), no `check-ignore`, no conflict resolved or staged, no
+  note resealed, no lock taken, nothing written to the trash, the history or `absorbed.json`; the
+  folder enters neither the watch list nor the search, and the window's title for untitled notes
+  is used for this answer only: it is not the store's (`State::untitled`), and the scan cache
+  keeps no title for a note whose own one is refused, only the mark, so each reader puts in its own
+  text and a copy named after such a note takes the store's (security review H1). A conflicted
+  note shows the side Git left in the working tree until the project's own status resolves it.
+- What it shares with a status, on purpose: the located project (`State::projects`, git's answer
+  for the folder, the same for every caller; every write asks git for the common dir again under
+  the lock) and the scan's verdicts (`State::meta`, keyed by the file's stamp, the vault and the
+  count of team changes). A later `shared_status` of the same folder takes from that cache exactly
+  what Hangar answered for the same bytes in the same team state, so it finds the same notes,
+  marks and `seen` verdicts it would have asked for, and still resolves and reseals what the
+  overview left. A cache of its own would ask Hangar twice for every note.
+- Effects in Hangar, named: `team/status` counts as interest in the team state
+  (`TeamClient::status`) and does Hangar's git and keychain work for the folder; `team/open` may
+  add files under the newest key to Hangar's seen ledger (`scans_are_known`, Hangar's ADR 0036),
+  as Hangar's own list and every scan of the group do; that only lets a later status move such a
+  note off a key once the key is old, and opening never seals. A `busy` answer holds the route
+  back locally for the group too, as Hangar asked.
+
+  > [!note] Seen ledger while saving is refused (read in Hangar's source, commit `5170947`,
+  > 2026-12-01; security review H3)
+  > `team/open` learns only while `Open::scans_are_known()` holds, which is
+  > `!team || (verified && !stale)` (`src-tauri/src/project_notes.rs:758` to `:762`), and only
+  > files that opened under the newest key (`channel_open`,
+  > `src-tauri/src/project_notes/channel.rs:396` to `:407`). `team/status` names the save rule
+  > from the same two flags (`channel.rs:330` to `:334`): `ok` is `!stale`, `renewing` is
+  > `stale && verified`, `stale` is `stale && !verified`. So while `save` is `renewing` or `stale`,
+  > the overview's `team/open` writes nothing into the ledger; with `ok` it learns only in a run
+  > whose team log is verified. Hangar's ADR 0036 states the same rule ("Recording", the rule of
+  > `ProjectNotes::scan_known`).
+- While the level shows at least one team folder, the window says so (`shared_team_level(true)`;
+  `false` when that ends, once at the start and when the notes area goes); `TeamClient::wanted`
+  then keeps the `events` poll running while the notes area is shown, also past the 60 s of
+  interest after the last `team/status`, so `team-changed` keeps reaching the level. A hidden
+  notes area keeps nothing running, and without a team folder the level keeps no poll. The link
+  hands the notes area and the shared sticky notes over apart (`wanted(area_shown,
+  sticky_shown)`): the level's flag counts only with the notes area shown, a shown sticky note
+  only with a fresh question of its own, a waiting save always (security review N1: a notes area
+  hidden in the tray keeps its level mounted and never says it went, so a sticky note alone must
+  not keep the level's poll).
+- The window asks every project of the sidebar whose scope key the backend knows
+  (`sharedFolderKey`, as the group uses it), at most 3 at once (`TEAM_PARALLEL`), and keeps the
+  answers in the notes area's model, one update per round, so the level never asks on a render and
+  its folders do not move while answers come in. Asked again when the level shows, when the
+  projects change, on `team-changed`, on `shared-changed` (that project only; only projects the
+  "Project" level watches send it, since the overview watches nothing) and on the window's focus;
+  nothing while another level shows.
+- A folder shows only when its notes are a team's (`team`, `teamUnlocked`, `teamFailed`), in the
+  sidebar's order: its name, then its notes as the rows of the "Shared" group (`SharedRowBody` is
+  shared) with the group's count of files that do not open here (`sharedNotes.unreadable`, so a
+  folder of only such files never reads as empty), or the group's own line for the reason or the
+  error (`teamLine`, `sharedLine`, the same text keys, without a button).
+- A click on a note goes the way of a search hit (`openSharedNote`): its project shows in the
+  "Project" level and the page opens through the group's waiting request (`pendingOpenStep`); the
+  group's own `shared_status` then does what a visit of the project always did.
+- `TeamState` is `loading` (blank, `aria-busy`, until every folder answered or a team folder did:
+  the empty state never flickers), `empty` (one sentence: link a project to a team in Hangar) or
+  `folders`. "New note" stays off on the level; a team note is written in its project.
+
+Tests: `vault/overview_tests.rs` (a team vault with a Git conflict and a known old-key note: after
+the overview no byte of the repository, its `.git` with the index, the app's data or Hangar's
+folder changed, nothing sealed, the conflict still unmerged, the folder neither watched nor
+searchable, no keychain call; a status afterwards resolves and reseals; a solo, plain, damaged,
+newer, oversized and missing folder answer `notTeam` with no keychain call, no call to Hangar and
+only `rev-parse` and `worktree list`, none at all the second time; a share path refused before
+git; a task worktree reads the main worktree's vault; a linked `.hangar` refused; the answer
+shapes and lines; a refused title shows the overview's text, leaves no title in the cache and a
+copy named after it takes the store's), `to_hangar/team.rs`
+(`the_team_level_keeps_the_poll_while_it_shows`, with the notes area hidden and a sticky note
+shown),
+`shared.rs` (the command reaches no window), `src/sharedNotes.test.ts` (`parseTeamOverview`),
+`src/teamOverview.test.ts`, `src/NotesArea.test.tsx` ("on the Team level": no `shared_status`, no
+`shared_list`, the level flag) and `src/securityConfig.test.ts` (both permissions only in
+`shared-notes`).
+
+> [!question] Unverified
+> - How long a round takes with many projects in large repositories (3 at once, `team/status`
+>   within 15 s each); not measured.
 
 ## Consequences
 - Team notes open and save in Hangar Note while Hangar runs; without it the team area says so and

@@ -330,6 +330,51 @@ export function parseSharedRows(value: unknown): SharedNoteRow[] {
   return rows;
 }
 
+/**
+ * `shared_team_overview` (ADR 0022, "Team level"): one project folder as the "Team" level sees it,
+ * read by the backend without writing anything. `notTeam`: its notes are no team's (no repository,
+ * no shared notes, a solo vault, a damaged or newer `vault.json`); `team`: a team's that do not open
+ * here, by the same reasons as the status; `teamUnlocked`: open through Hangar, with the rows of the
+ * "Shared" group; `teamFailed`: a team's whose files could not be read, with the error code a list
+ * that fails gives.
+ */
+export type TeamOverview =
+  | { state: "notTeam" }
+  | { state: "team"; reason: TeamReason }
+  | { state: "teamUnlocked"; save: TeamSave; unreadable: number; notes: SharedNoteRow[] }
+  | { state: "teamFailed"; error: string };
+
+/** An error code as the backend sends them: lower case words joined by "-", never a text. */
+const ERROR_CODE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/** The backend's overview of one folder for the "Team" level, or `null` when it is not one. */
+export function parseTeamOverview(value: unknown): TeamOverview | null {
+  if (!isRecord(value)) return null;
+  switch (value.state) {
+    case "notTeam":
+      return { state: "notTeam" };
+    case "team":
+      return isTeamReason(value.reason) ? { state: "team", reason: value.reason } : null;
+    case "teamUnlocked":
+      return isTeamSave(value.save) && Array.isArray(value.notes)
+        ? {
+            state: "teamUnlocked",
+            save: value.save,
+            unreadable: count(value.unreadable),
+            notes: parseSharedRows(value.notes),
+          }
+        : null;
+    case "teamFailed":
+      return typeof value.error === "string" &&
+        value.error.length <= 64 &&
+        ERROR_CODE.test(value.error)
+        ? { state: "teamFailed", error: value.error }
+        : null;
+    default:
+      return null;
+  }
+}
+
 export function parseSharedNote(value: unknown): SharedNote | null {
   const row = parseRow(value);
   if (row === null || !isRecord(value) || typeof value.text !== "string") return null;
@@ -492,6 +537,14 @@ export function isCopyLabel(label: string): boolean {
     const control = code < 0x20 || (code >= 0x7f && code <= 0x9f);
     return !control && char !== "(" && char !== ")" && char !== ",";
   });
+}
+
+/** The copy label if a dictionary ever had one the backend refuses (i18n.test.ts checks them). */
+const FALLBACK_LABEL = "other version";
+
+/** The label the backend gets for copies: the dictionary's `given`, else the English fallback. */
+export function copyLabel(given: string): string {
+  return isCopyLabel(given) ? given.trim() : FALLBACK_LABEL;
 }
 
 // ---- The "Shared" group of a project ----------------------------------------------------------

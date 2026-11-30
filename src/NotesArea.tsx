@@ -28,7 +28,7 @@ import {
   SIDEBAR_WIDTH_DEFAULT,
 } from "./columnWidth";
 import { KeysDialog } from "./KeysDialog";
-import { LEVEL_PANEL_ID, levelTabId, TeamLevel } from "./LevelBar";
+import { LEVEL_PANEL_ID, levelTabId } from "./LevelBar";
 import { layoutFor, narrowRoom, navFolded, type Layout } from "./looks";
 import { LookSwitch } from "./LookSwitch";
 import { NotesSettings } from "./NotesSettings";
@@ -37,6 +37,7 @@ import { SharedPage } from "./SharedPage";
 import { matchSidebarShortcut, sidebarShortcutLabel } from "./shortcuts";
 import { EdgeToggle, Sidebar } from "./Sidebar";
 import { TasksPage } from "./TasksPage";
+import { TeamLevel } from "./TeamLevel";
 import { Trash } from "./Trash";
 import { privateVersions, VersionsPage } from "./VersionsPage";
 import { PLATFORM, useNotesArea, type NotesModel } from "./useNotesArea";

@@ -15,12 +15,16 @@
 
 use std::collections::HashSet;
 use std::io;
+use std::path::Path;
+use std::sync::Arc;
 
-use super::format::{check_id, decode_plain, encode_plain, Plain};
+use super::format::{check_id, decode_plain_marked, encode_plain, Plain, Vault};
 use super::store::{note_file, read_file, require_notes_dir, write_file, Open, Scanned};
-use super::{SharedNotes, VaultError};
+use super::{SharedNotes, TeamReason, VaultError};
 use crate::fsio;
-use crate::to_hangar::team::{EntryError, Opened as Answer, Seal, TeamCode, TeamError};
+use crate::to_hangar::team::{
+    EntryError, Opened as Answer, SaveRule, Seal, TeamClient, TeamCode, TeamError, TeamState,
+};
 use hangar_team_crypto::notes::MAX_FILE_LEN;
 
 /// Re-encryptions one status makes at most, so a status after a key change stays quick.
@@ -34,6 +38,8 @@ pub(super) struct Opened {
     pub plain: Plain,
     pub old_key: bool,
     pub seen: bool,
+    /// The note's own title was refused: `plain` carries the caller's `untitled` instead.
+    pub untitled: bool,
 }
 
 /// Opens note files, each with its own result in the order given: with the solo ring here, or in
@@ -101,10 +107,11 @@ pub(super) fn open_batch(
         return Ok(files
             .iter()
             .map(|(id, bytes)| {
-                SharedNotes::decrypt_marked(open, id, bytes).map(|(plain, old_key)| Opened {
+                SharedNotes::decrypt_solo(open, id, bytes).map(|(plain, untitled)| Opened {
                     plain,
-                    old_key,
+                    old_key: false,
                     seen: false,
+                    untitled,
                 })
             })
             .collect());
@@ -140,10 +147,11 @@ pub(super) fn open_batch(
                     plain,
                     old_key,
                     seen,
-                } => decode_plain(&plain, &open.untitled).map(|plain| Opened {
+                } => decode_plain_marked(&plain, &open.untitled).map(|(plain, untitled)| Opened {
                     plain,
                     old_key,
                     seen,
+                    untitled,
                 }),
                 Answer::Failed(EntryError::NewerFormat) => Err(VaultError::NewerFormat),
                 Answer::Failed(EntryError::Unreadable | EntryError::UnknownKey) => {
@@ -238,6 +246,30 @@ pub(super) fn restore(
 }
 
 impl SharedNotes {
+    /// Hangar's `team/status` for `folder` as the window named it, held against the vault this
+    /// app read in `vault.json`: the client and Hangar's save rule while Hangar opens that very
+    /// vault here, else the one line the area shows. Asking counts as interest in the team state
+    /// (`TeamClient::status`).
+    pub(super) fn team_gate(
+        &self,
+        folder: &Path,
+        vault: &Vault,
+    ) -> Result<(Arc<TeamClient>, SaveRule), TeamReason> {
+        let client = self.team.clone().ok_or(TeamReason::HangarNotRunning)?;
+        let answer = client
+            .status(folder)
+            .map_err(|error| TeamReason::of(&error))?;
+        match answer.state {
+            TeamState::Unlocked {
+                vault: id, save, ..
+            } if id == vault.vault => Ok((client, save)),
+            TeamState::Locked { reason, vault: id } if id == vault.vault => {
+                Err(TeamReason::locked(reason))
+            }
+            _ => Err(TeamReason::Changed),
+        }
+    }
+
     /// Moves known notes off an old key (Hangar's `reseal_known`, ADR 0036 "Old keys stay
     /// marked"): only notes Hangar marked `oldKey` whose bytes are in its seen ledger, never one
     /// in a conflict, at most [`RESEALS_PER_STATUS`] per call and the client's pace a minute. Each

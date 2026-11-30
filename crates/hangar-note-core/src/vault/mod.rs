@@ -27,6 +27,7 @@ pub mod git;
 pub mod keychain;
 pub mod looks;
 pub mod moves;
+mod overview;
 mod proctree;
 pub mod search;
 mod store;
@@ -34,6 +35,8 @@ mod team;
 pub mod versions;
 mod watch;
 
+#[cfg(test)]
+mod overview_tests;
 #[cfg(test)]
 mod search_tests;
 #[cfg(test)]
@@ -51,6 +54,7 @@ use serde::Serialize;
 pub use format::{Vault, VaultFile, VaultMode};
 pub use git::GitError;
 pub use keychain::{KeyStore, KeychainError, MemoryKeyStore, OsKeyStore};
+pub use overview::TeamOverview;
 pub use store::{code_path_allowed, SharedNotes, CODE_FILE_EXTENSION, CODE_FILE_NAME};
 
 use crate::fsio::{self, StorageCode};

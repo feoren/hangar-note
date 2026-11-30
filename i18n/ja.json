@@ -233,7 +233,7 @@
   "level.noProject": "まだプロジェクトがありません。Hangar のプロジェクトから Hangar Note を開くと、そのメモがここに表示されます。",
   "level.emptyPrivate": "まだプライベートのメモはありません。",
   "team.title": "チームのメモ",
-  "team.needsHangar": "Hangar が接続されると、チームのメモがここに表示されます。",
+  "team.empty": "チームのメモがあるプロジェクトはまだありません。Hangar でプロジェクトをチームにリンクしてください。",
   "nav.toggle": "サイドバー",
   "nav.hide": "サイドバーを隠す",
   "nav.show": "サイドバーを表示",

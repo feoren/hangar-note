@@ -68,14 +68,20 @@ pub fn list(
     meta: &MetaStore,
     folder: &Path,
 ) -> Result<Vec<SharedNoteRow>, VaultError> {
-    let scope = scope_of(&shared.vault_id(folder)?);
+    let vault = shared.vault_id(folder)?;
     let mut rows = shared.list(folder)?;
-    for row in &mut rows {
+    with_looks(meta, &vault, &mut rows);
+    Ok(rows)
+}
+
+/// Fills in each row's color and desktop mark from `meta.json` as this run holds it; reads only.
+pub(super) fn with_looks(meta: &MetaStore, vault: &VaultId, rows: &mut [SharedNoteRow]) {
+    let scope = scope_of(vault);
+    for row in rows {
         let look = meta.get(&scope, &row.id);
         row.color = look.color;
         row.on_desktop = look.open;
     }
-    Ok(rows)
 }
 
 /// The deleted notes of `folder`'s vault with the colors they had.

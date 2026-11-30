@@ -233,7 +233,7 @@
   "level.noProject": "Pas encore de projet. Ouvre Hangar Note depuis un projet dans Hangar, et ses notes s’afficheront ici.",
   "level.emptyPrivate": "Pas encore de notes privées.",
   "team.title": "Notes d’équipe",
-  "team.needsHangar": "Les notes d’équipe apparaissent ici dès que Hangar est connecté.",
+  "team.empty": "Aucun de tes projets n’a encore de notes d’équipe. Lie un projet à une équipe dans Hangar.",
   "nav.toggle": "Barre latérale",
   "nav.hide": "Masquer la barre latérale",
   "nav.show": "Afficher la barre latérale",

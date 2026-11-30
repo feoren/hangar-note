@@ -164,7 +164,9 @@ import {
   sharedFolderKey,
   type SharedHit,
 } from "./sharedNotes";
+import { teamCandidates } from "./teamOverview";
 import { useSharedNotes } from "./useSharedNotes";
+import { useTeamLevel } from "./useTeamLevel";
 import {
   BUILT_IN_TEMPLATES,
   localDay,
@@ -319,13 +321,6 @@ export interface LevelTab {
   /** The tooltip: what the level holds (for "Project" its full path) and its shortcut. */
   title: string;
 }
-
-/**
- * What the team level can show. Team notes are opened and sealed through Hangar (ADR 0002), whose
- * team routes come in Hangar's phase 2; until then the level says that Hangar is needed. The
- * connected states (a list of the project's team notes) are added here when those routes exist.
- */
-export type TeamState = { kind: "needsHangar" };
 
 /** The sidebar entry shown as the current place besides the areas. */
 export type Place = "trash" | "settings" | "tasks" | null;
@@ -545,7 +540,6 @@ export function useNotesArea(app: AppSettings) {
   const canCreate = writable && newFolder !== null;
   const mixed = mixesScopes(shownScope);
   const level = levelOf(shownScope);
-  const team: TeamState = { kind: "needsHangar" };
   const general = t("notes.general");
   const preview =
     note?.id != null && !note.onDesktop && previewNotes.has(noteKey({ ...note, id: note.id }));
@@ -2190,7 +2184,7 @@ export function useNotesArea(app: AppSettings) {
       const hub = matchHubShortcut(event, PLATFORM);
       if (hub === "quickNote") {
         event.preventDefault();
-        // The team level has nowhere to write a note here yet.
+        // The team level has nowhere to write a note: team notes are written in their project.
         if (writableRef.current && newFolder !== null) {
           setQuery("");
           void startDraft(newFolder, true, true);
@@ -2398,6 +2392,17 @@ export function useNotesArea(app: AppSettings) {
       count: entry.count,
     })),
   ];
+  /**
+   * The team level: every project of the sidebar asked for its team notes while it shows
+   * (teamOverview.ts), by the scope key the "Shared" group would use for it.
+   */
+  const team = useTeamLevel({
+    shown: shownScope.kind === "team",
+    candidates: teamCandidates(projectFolders, (path) =>
+      sharedFolderKey({ path }, status, folders),
+    ),
+    t,
+  });
   const projectName =
     project === null
       ? null
@@ -3564,12 +3569,19 @@ export function useNotesArea(app: AppSettings) {
    * once the project's shared notes are open there (sharedNotes.ts `pendingOpenStep`).
    */
   const openSharedHit = (hit: SharedHit) => {
-    const path = folderOfKey(hit.folderKey, status, folders);
+    openSharedNote(hit.folderKey, hit.id);
+  };
+  /**
+   * The shared note `id` of the project `folderKey` (a search hit, a row of the team level): the
+   * project shows in the "Project" level, and the note's page opens there as its group allows.
+   */
+  const openSharedNote = (folderKey: string, id: string) => {
+    const path = folderOfKey(folderKey, status, folders);
     if (path === null) return;
     goTo({ kind: "project" }, () => {
       setChosen(path);
       rememberProject(path);
-      openSharedRef.current(hit.folderKey, hit.id);
+      openSharedRef.current(folderKey, id);
     });
   };
 
@@ -4057,6 +4069,7 @@ export function useNotesArea(app: AppSettings) {
     sharedVisibleHits,
     sharedVisibleRows,
     openSharedHit,
+    openSharedNote,
     openSharedColors,
     // Earlier versions (ADR 0019)
     versionsOf,

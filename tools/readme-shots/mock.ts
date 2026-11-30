@@ -686,8 +686,9 @@ function driveView(): DriveSyncView {
  * Hangar while its key is renewed, one note still sealed with an old key (`shared-team`,
  * `shared-team-page`), or a team's notes while Hangar is not running (`shared-team-off`). The
  * earlier versions of a shared note (ADR 0023) show open (`shared-versions`) and as a team's
- * (`shared-versions-team`). Every other folder, and every other scene, is no repository, so the
- * README's images show no "Shared" group.
+ * (`shared-versions-team`). The team level (`team-level`) shows atlas-web's team notes open
+ * and atlas-api's team notes while Hangar is not running. Every other folder, and every other
+ * scene, is no repository, so the README's images show no "Shared" group.
  */
 const SHARED_SCENE =
   SCENE === "shared-setup"
@@ -705,7 +706,9 @@ const SHARED_SCENE =
           ? "team"
           : SCENE === "shared-team-off"
             ? "teamOff"
-            : null;
+            : SCENE === "team-level"
+              ? "teamLevel"
+              : null;
 /**
  * A shared note on the desktop (ADR 0021 and 0022, "Sticky notes and sending"), in the window
  * `shared-note-0`: open with its text (`shared-sticky`), its vault locked on this computer
@@ -774,6 +777,20 @@ const SHARED_NOTES = [
 ];
 
 function sharedState(args: Args): unknown {
+  if (SHARED_SCENE === "teamLevel") {
+    if (args.folderKey === FOLDER_KEYS[ATLAS_API]) {
+      return { state: "team", reason: "hangarNotRunning" };
+    }
+    if (args.folderKey !== FOLDER_KEYS[ATLAS_WEB]) return { state: "unavailable" };
+    return {
+      state: "teamUnlocked",
+      save: "ok",
+      uncommitted: 0,
+      ignored: false,
+      unreadable: 0,
+      resolved: [],
+    };
+  }
   if (args.folderKey !== FOLDER_KEYS[ATLAS_WEB] || SHARED_SCENE === null) {
     return { state: "unavailable" };
   }
@@ -793,9 +810,28 @@ function sharedState(args: Args): unknown {
   return { state: "unlocked", uncommitted: 2, ignored: false, unreadable: 0, resolved: [] };
 }
 
+/**
+ * The Team level's read-only overview of a folder (`shared_team_overview`): in the team level
+ * scene atlas-web's team notes open and atlas-api's waiting for Hangar, else no team's notes.
+ */
+function teamOverview(args: Args): unknown {
+  if (SHARED_SCENE !== "teamLevel") return { state: "notTeam" };
+  if (args.folderKey === FOLDER_KEYS[ATLAS_API]) {
+    return { state: "team", reason: "hangarNotRunning" };
+  }
+  if (args.folderKey !== FOLDER_KEYS[ATLAS_WEB]) return { state: "notTeam" };
+  return { state: "teamUnlocked", save: "ok", unreadable: 0, notes: sharedRows() };
+}
+
+/** The rows of the shared notes as `shared_list` answers them. */
+function sharedRows(): unknown[] {
+  return SHARED_NOTES.map(({ text: _text, ...row }) => ({ ...row, oldKey: oldKey(row.id) }));
+}
+
 /** Whether `id` is still sealed with an old key: only in the team scenes, only one note. */
 function oldKey(id: string): boolean {
-  return (SHARED_SCENE === "team" || SHARED_STICKY === "team") && id === OLD_KEY_NOTE;
+  const team = SHARED_SCENE === "team" || SHARED_SCENE === "teamLevel" || SHARED_STICKY === "team";
+  return team && id === OLD_KEY_NOTE;
 }
 
 /** The state of the shared sticky note's vault. */
@@ -919,8 +955,9 @@ const sharedHandlers: Record<string, (args: Args) => unknown> = {
   }),
   // Every code is a typo here: the locked scene shows the calm answer below the field.
   shared_unlock: () => ({ outcome: "typo" }),
-  shared_list: () =>
-    SHARED_NOTES.map(({ text: _text, ...row }) => ({ ...row, oldKey: oldKey(row.id) })),
+  shared_list: sharedRows,
+  shared_team_overview: teamOverview,
+  shared_team_level: () => null,
   shared_read: sharedNote,
   // Nothing is ever written: a save answers the version it had and changes nothing.
   shared_save: () => ({ outcome: "saved", version: SHARED_VERSION }),

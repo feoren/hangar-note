@@ -19,7 +19,7 @@ import { noteTone, rowToneVariables, type NoteColor } from "./colors";
 import { relativeTime } from "./format";
 import { LockIcon, PlusIcon } from "./icons";
 import { plainExcerpt } from "./noteText";
-import { sharedLine, type SharedAction } from "./sharedNotes";
+import { sharedLine, type SharedAction, type SharedNoteRow } from "./sharedNotes";
 import { matchRowShortcut } from "./shortcuts";
 import type { NotesModel } from "./useNotesArea";
 
@@ -59,6 +59,28 @@ function colorMenu(
       m.openSharedColors(id, color, event.currentTarget);
     },
   };
+}
+
+/**
+ * What a shared note's row shows: its title and time, then whether it is still sealed with an old
+ * key and whether it sits on the desktop. The "Shared" group and the team level share it.
+ */
+export function SharedRowBody({ m, row }: { m: NotesModel; row: SharedNoteRow }) {
+  const { t } = m;
+  return (
+    <>
+      <span className="note-row-head">
+        <span className="note-row-title">{row.title}</span>
+        <span className="note-row-meta">{relativeTime(row.updatedAt, m.now, m.language)}</span>
+      </span>
+      {row.oldKey && (
+        <span className="note-row-excerpt shared-old-key">{t("sharedNotes.oldKeyLabel")}</span>
+      )}
+      {row.onDesktop && (
+        <span className="note-row-excerpt shared-on-desktop">{t("notes.onDesktop")}</span>
+      )}
+    </>
+  );
 }
 
 /** The shared notes the search found, in every project opened in this run. */
@@ -162,7 +184,6 @@ export function SharedGroup({ m }: { m: NotesModel }) {
       {open && rows.length > 0 && (
         <ul className="note-list shared-list" aria-labelledby={headingId}>
           {rows.map((row) => {
-            const time = relativeTime(row.updatedAt, m.now, m.language);
             const menu = colorMenu(m, row.id, row.color);
             return (
               <li
@@ -181,20 +202,7 @@ export function SharedGroup({ m }: { m: NotesModel }) {
                     shared.openNote(row.id);
                   }}
                 >
-                  <span className="note-row-head">
-                    <span className="note-row-title">{row.title}</span>
-                    <span className="note-row-meta">{time}</span>
-                  </span>
-                  {row.oldKey && (
-                    <span className="note-row-excerpt shared-old-key">
-                      {t("sharedNotes.oldKeyLabel")}
-                    </span>
-                  )}
-                  {row.onDesktop && (
-                    <span className="note-row-excerpt shared-on-desktop">
-                      {t("notes.onDesktop")}
-                    </span>
-                  )}
+                  <SharedRowBody m={m} row={row} />
                 </button>
               </li>
             );

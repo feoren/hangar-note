@@ -532,6 +532,8 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::send_sticky_to_hangar,
             commands::hangar_waiting,
             shared::shared_status,
+            shared::shared_team_overview,
+            shared::shared_team_level,
             shared::shared_prepare,
             shared::shared_cancel,
             shared::shared_copy_code,

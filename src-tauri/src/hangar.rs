@@ -45,11 +45,15 @@ impl LinkSink for LinkEvents {
             })
     }
 
-    /// A shown shared sticky note counts as a shown team area (ADR 0022, amended for sticky
-    /// notes): it follows Hangar's team state as the notes area does.
+    /// A shown shared sticky note follows Hangar's team state after its own question, as the
+    /// notes area does (ADR 0022, amended for sticky notes); the "Team" level's flag counts only
+    /// while the notes area itself is shown (security review N1), so both are told apart.
     fn team_wanted(&self) -> bool {
         self.team.as_ref().is_some_and(|team| {
-            team.wanted(self.area_shown() || crate::shared_desk::sticky_shown(&self.app))
+            team.wanted(
+                self.area_shown(),
+                crate::shared_desk::sticky_shown(&self.app),
+            )
         })
     }
 

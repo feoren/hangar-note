@@ -1023,6 +1023,21 @@ kbd {
   line-height: 1.5;
 }
 
+/* The team level with team notes (TeamLevel.tsx): one "Shared" group per project folder, in the
+   trash's centered column. */
+.team-overview {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.team-overview .team-folder:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
 /* Quiet: the panel tone, small type, one accent only on the current place. */
 .nav {
   display: flex;

@@ -17,9 +17,9 @@ use hangar_team_crypto::OsEntropy;
 use zeroize::Zeroizing;
 
 use super::format::{
-    self, check_id, check_label, copy_title, decode_plain, encode_plain, note_id_of, NoteMeta,
-    Plain, Vault, VaultFile, VaultMode, ATTRIBUTES, ATTRIBUTES_FILE, META_VERSION, NOTE_EXTENSION,
-    README, README_FILE, VAULT_FILE,
+    self, check_id, check_label, copy_title, decode_plain_marked, encode_plain, note_id_of,
+    NoteMeta, Plain, Vault, VaultFile, VaultMode, ATTRIBUTES, ATTRIBUTES_FILE, META_VERSION,
+    NOTE_EXTENSION, README, README_FILE, VAULT_FILE,
 };
 use super::git::{self, Git, GitError};
 use super::keychain::{KeyStore, ACCOUNT_PREFIX, MAX_VALUE_UNITS};
@@ -151,6 +151,20 @@ pub(super) struct CachedMeta {
     meta: Option<NoteMeta>,
     old_key: bool,
     seen: bool,
+    /// The note's own title was refused; `meta.title` is then empty, and each reader puts in its
+    /// own `untitled` (security review H1: no window's text stays in the cache).
+    untitled: bool,
+}
+
+impl CachedMeta {
+    /// The cached metadata with the reader's `untitled` for a refused title.
+    fn meta_for(&self, untitled: &str) -> Option<NoteMeta> {
+        let mut meta = self.meta.clone()?;
+        if self.untitled {
+            meta.title = untitled.to_owned();
+        }
+        Some(meta)
+    }
 }
 
 #[derive(Default)]
@@ -349,7 +363,7 @@ pub fn code_path_allowed(root: &Path, path: &Path) -> bool {
 
 /// A folder named by the backend: absolute and not a share or device path by its text, refused
 /// before anything touches it.
-fn folder_path(folder: &Path) -> Result<&Path, VaultError> {
+pub(super) fn folder_path(folder: &Path) -> Result<&Path, VaultError> {
     if folder.is_absolute() && !git::is_remote(folder) {
         Ok(folder)
     } else {
@@ -957,22 +971,29 @@ impl SharedNotes {
         bytes: &[u8],
     ) -> Result<(Plain, bool), VaultError> {
         match &open.keys {
-            Keys::Solo(ring) => {
-                let plain =
-                    crypto::open_note(ring, &open.vault.vault, id, bytes).map_err(|error| {
-                        match error {
-                            NotesCryptoError::NewerFormat(_) => VaultError::NewerFormat,
-                            _ => VaultError::Unreadable,
-                        }
-                    })?;
-                Ok((decode_plain(&plain, &open.untitled)?, false))
-            }
+            Keys::Solo(_) => Self::decrypt_solo(open, id, bytes).map(|(plain, _)| (plain, false)),
             Keys::Team(_) => match super::team::open_batch(open, &[(id, bytes)])?.pop() {
                 Some(Ok(note)) => Ok((note.plain, note.old_key)),
                 Some(Err(error)) => Err(error),
                 None => Err(VaultError::Unreadable),
             },
         }
+    }
+
+    /// A solo vault's note with the ring here, and whether its own title was refused
+    /// (`decode_plain_marked`). A team vault has no ring here: [`VaultError::Locked`].
+    pub(super) fn decrypt_solo(
+        open: &Open,
+        id: &str,
+        bytes: &[u8],
+    ) -> Result<(Plain, bool), VaultError> {
+        let ring = open.ring().ok_or(VaultError::Locked)?;
+        let plain =
+            crypto::open_note(ring, &open.vault.vault, id, bytes).map_err(|error| match error {
+                NotesCryptoError::NewerFormat(_) => VaultError::NewerFormat,
+                _ => VaultError::Unreadable,
+            })?;
+        decode_plain_marked(&plain, &open.untitled)
     }
 
     /// The first line of a note file names format 1 and a key of the ring (a team vault: format
@@ -1044,10 +1065,18 @@ impl SharedNotes {
             found.push((id, path, (modified, len), None));
         }
         // Opened one call's worth at a time; only the verdicts are kept, never a plaintext.
-        let mut opened: HashMap<String, (NoteMeta, bool, bool)> = HashMap::new();
+        let mut opened: HashMap<String, (NoteMeta, bool, bool, bool)> = HashMap::new();
         super::team::open_paths(open, &to_open, |id, result| {
             if let Ok(note) = result {
-                opened.insert(id.to_owned(), (note.plain.meta, note.old_key, note.seen));
+                let mut meta = note.plain.meta;
+                if note.untitled {
+                    // Kept without a title; `meta_for` puts in each reader's own.
+                    meta.title = String::new();
+                }
+                opened.insert(
+                    id.to_owned(),
+                    (meta, note.old_key, note.seen, note.untitled),
+                );
             }
         })?;
         let mut notes = Vec::new();
@@ -1061,12 +1090,13 @@ impl SharedNotes {
                     context: context.clone(),
                     old_key: verdict.as_ref().is_some_and(|v| v.1),
                     seen: verdict.as_ref().is_some_and(|v| v.2),
+                    untitled: verdict.as_ref().is_some_and(|v| v.3),
                     meta: verdict.map(|v| v.0),
                 };
                 fresh.push((path, entry.clone()));
                 entry
             });
-            match entry.meta {
+            match entry.meta_for(&open.untitled) {
                 Some(meta) => notes.push(Scanned {
                     id,
                     meta,
@@ -1103,7 +1133,7 @@ impl SharedNotes {
                 }
                 Some(Scanned {
                     id,
-                    meta: entry.meta.clone()?,
+                    meta: entry.meta_for(&open.untitled)?,
                     old_key: entry.old_key,
                     seen: entry.seen,
                 })
@@ -1124,11 +1154,13 @@ impl SharedNotes {
         lock(&self.state).rings.get(vault).cloned()
     }
 
-    /// The title a cached scan saw for a file, for a copy whose original is gone.
-    fn cached_title(&self, path: &Path) -> Option<String> {
+    /// The title a cached scan saw for a file, for a copy whose original is gone; `None` for a
+    /// note whose own title was refused, so the caller names it by its own `untitled`.
+    pub(super) fn cached_title(&self, path: &Path) -> Option<String> {
         lock(&self.state)
             .meta
             .get(path)
+            .filter(|cached| !cached.untitled)
             .and_then(|cached| cached.meta.as_ref())
             .map(|meta| meta.title.clone())
     }
@@ -1179,14 +1211,20 @@ impl SharedNotes {
     /// The notes of a vault, changed last first, then by title.
     pub fn list(&self, folder: &Path) -> Result<Vec<SharedNoteRow>, VaultError> {
         let open = self.open(folder)?;
-        let (mut notes, _) = self.scan(&open)?;
+        let (notes, _) = self.scan(&open)?;
+        Ok(Self::rows(notes))
+    }
+
+    /// The rows of scanned notes, changed last first, then by title; colors and the desktop
+    /// mark left at their defaults for `looks::with_looks`.
+    pub(super) fn rows(mut notes: Vec<Scanned>) -> Vec<SharedNoteRow> {
         notes.sort_by(|a, b| {
             b.meta
                 .updated
                 .cmp(&a.meta.updated)
                 .then_with(|| a.meta.title.cmp(&b.meta.title))
         });
-        Ok(notes
+        notes
             .into_iter()
             .map(|note| SharedNoteRow {
                 id: note.id,
@@ -1197,7 +1235,7 @@ impl SharedNotes {
                 color: NoteColor::default(),
                 on_desktop: false,
             })
-            .collect())
+            .collect()
     }
 
     pub(super) fn opened(id: String, plain: Plain, bytes: &[u8], old_key: bool) -> SharedNote {

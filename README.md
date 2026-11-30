@@ -82,8 +82,8 @@ is built and what is planned is listed below.
 ### Finding and sorting
 
 - **Three levels.** _Private_ holds notes that belong to no project, _Project_ the notes of a
-  project folder you work on in Hangar, and _Team_ is reserved for an overview of all team notes
-  (planned, see [Planned](#planned)). `Ctrl+1` to `Ctrl+3` switch between them.
+  project folder you work on in Hangar, and _Team_ shows the team notes of all your projects at
+  one glance; a click opens the note in its project. `Ctrl+1` to `Ctrl+3` switch between them.
 - **One search for all notes.** Search your private notes, the notes of every project and the
   shared notes you have opened at once.
 - **Quick search from anywhere.** `Win+Alt+F` opens a small search field over any program. Type,
@@ -275,7 +275,6 @@ These parts are decided but not built yet. Follow the progress in
 
 - **Hangar starts Hangar Note** from its own window, shows "Open in Hangar Note" and routes its
   daily review, capture and launcher search to it.
-- **The Team level** as an overview of the team notes of all your projects.
 - **macOS 13 or later** (Apple silicon and Intel) and **Linux x64** (X11 and Wayland).
 - **Signed installers.**
 

@@ -194,14 +194,14 @@ fn refusals_keep_their_meaning() {
     fake.side().save = SaveRule::Renewing;
     assert!(write(&client).unwrap_err().refused(TeamCode::Renewing));
     assert!(
-        client.wanted(false),
+        client.wanted(false, false),
         "a refused save keeps the poll running"
     );
     fake.side().save = SaveRule::Stale;
     assert!(write(&client).unwrap_err().refused(TeamCode::Stale));
     fake.side().save = SaveRule::Ok;
     write(&client).unwrap();
-    assert!(!client.wanted(false));
+    assert!(!client.wanted(false, false));
 
     for (reason, code) in [
         (LockedReason::Team, TeamCode::NotMember),

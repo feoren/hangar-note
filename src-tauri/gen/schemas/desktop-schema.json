@@ -813,6 +813,18 @@
           "markdownDescription": "Enables the shared_sticky_status command without any pre-configured scope."
         },
         {
+          "description": "Enables the shared_team_level command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-team-level",
+          "markdownDescription": "Enables the shared_team_level command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_team_overview command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-team-overview",
+          "markdownDescription": "Enables the shared_team_overview command without any pre-configured scope."
+        },
+        {
           "description": "Enables the shared_to_desktop command without any pre-configured scope.",
           "type": "string",
           "const": "allow-shared-to-desktop",
@@ -1525,6 +1537,18 @@
           "type": "string",
           "const": "deny-shared-sticky-status",
           "markdownDescription": "Denies the shared_sticky_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_team_level command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-team-level",
+          "markdownDescription": "Denies the shared_team_level command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_team_overview command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-team-overview",
+          "markdownDescription": "Denies the shared_team_overview command without any pre-configured scope."
         },
         {
           "description": "Denies the shared_to_desktop command without any pre-configured scope.",

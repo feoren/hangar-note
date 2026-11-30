@@ -26,6 +26,7 @@ import {
   parseVersionText,
   parseStickyLook,
   parseStickyNote,
+  parseTeamOverview,
   SHARED_CHANGED_EVENT,
   SHARED_STICKY_CHANGED_EVENT,
   TEAM_CHANGED_EVENT,
@@ -40,6 +41,7 @@ import {
   type StickyLook,
   type StickyLookChange,
   type StickyNote,
+  type TeamOverview,
   type UnlockOutcome,
 } from "./sharedNotes";
 
@@ -52,6 +54,22 @@ export const sharedStatus = (folderKey: string, label: string, untitled: string)
   invoke<unknown>("shared_status", { folderKey, label, untitled }).then((value): SharedStatus =>
     checked(parseSharedStatus(value)),
   );
+
+/**
+ * The "Team" level's view of one project folder (ADR 0022, "Team level"): whether its shared notes
+ * are a team's and, open, their rows. Unlike `sharedStatus` it only reads: nothing is resolved or
+ * sealed, the folder is neither watched nor searchable, and no sticky note comes back.
+ */
+export const sharedTeamOverview = (folderKey: string, untitled: string) =>
+  invoke<unknown>("shared_team_overview", { folderKey, untitled }).then((value): TeamOverview =>
+    checked(parseTeamOverview(value)),
+  );
+
+/**
+ * Whether the "Team" level shows a team's folder now: Hangar's team poll keeps running for as long
+ * as it does (and the notes area is shown), so the level hears `team-changed`.
+ */
+export const sharedTeamLevel = (shown: boolean) => invoke<null>("shared_team_level", { shown });
 
 /**
  * The recovery code of a new setup, the same while the setup waits. Shown once in the setup

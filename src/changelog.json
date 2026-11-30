@@ -2,7 +2,22 @@
   {
     "version": "0.5.0",
     "date": null,
-    "items": []
+    "items": [
+      {
+        "de": "Die Ebene „Team“ zeigt jetzt die Team-Notizen all deiner Projekte auf einen Blick; ein Klick öffnet die Notiz in ihrem Projekt.",
+        "en": "The Team level now shows the team notes of all your projects at one glance; a click opens the note in its project.",
+        "el": "Το επίπεδο «Ομάδα» δείχνει τώρα με μια ματιά τις σημειώσεις ομάδας όλων των έργων σου· ένα κλικ ανοίγει τη σημείωση στο έργο της.",
+        "es": "El nivel «Equipo» muestra ahora de un vistazo las notas del equipo de todos tus proyectos; un clic abre la nota en su proyecto.",
+        "fr": "Le niveau « Équipe » montre maintenant d’un coup d’œil les notes d’équipe de tous tes projets ; un clic ouvre la note dans son projet.",
+        "it": "Il livello «Team» ora mostra a colpo d’occhio le note del team di tutti i tuoi progetti; un clic apre la nota nel suo progetto.",
+        "ja": "「チーム」レベルで、すべてのプロジェクトのチームのメモをひと目で見られるようになりました。クリックするとそのプロジェクトでメモが開きます。",
+        "pl": "Poziom „Zespół” pokazuje teraz na jednym ekranie notatki zespołu ze wszystkich twoich projektów; kliknięcie otwiera notatkę w jej projekcie.",
+        "pt": "O nível “Equipe” agora mostra de relance as notas da equipe de todos os seus projetos; um clique abre a nota no projeto dela.",
+        "ru": "Уровень «Команда» теперь показывает заметки команды всех твоих проектов сразу; щелчок открывает заметку в её проекте.",
+        "tr": "“Ekip” düzeyi artık tüm projelerinin ekip notlarını tek bakışta gösteriyor; bir tık notu kendi projesinde açar.",
+        "zh": "“团队”层级现在一眼就能看到你所有项目的团队笔记；点击即可在所属项目中打开笔记。"
+      }
+    ]
   },
   {
     "version": "0.4.0",

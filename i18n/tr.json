@@ -233,7 +233,7 @@
   "level.noProject": "Henüz proje yok. Hangar Note’u Hangar’daki bir projeden aç, notları burada görünür.",
   "level.emptyPrivate": "Henüz özel not yok.",
   "team.title": "Ekip notları",
-  "team.needsHangar": "Hangar bağlandığında ekip notları burada görünür.",
+  "team.empty": "Projelerinin hiçbirinde henüz ekip notu yok. Hangar'da bir projeyi bir ekibe bağla.",
   "nav.toggle": "Kenar çubuğu",
   "nav.hide": "Kenar çubuğunu gizle",
   "nav.show": "Kenar çubuğunu göster",

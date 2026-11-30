@@ -777,7 +777,7 @@ impl LinkSink for ProbeSink {
         true
     }
     fn team_wanted(&self) -> bool {
-        self.client.wanted(true)
+        self.client.wanted(true, false)
     }
     fn team_changed(&self) {
         self.client.changed();

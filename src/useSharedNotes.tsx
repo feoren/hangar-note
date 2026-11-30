@@ -59,11 +59,11 @@ import {
 import { SharedCodeDialog, type CodeDialogMode } from "./SharedCodeDialog";
 import {
   asksOnFocus,
+  copyLabel,
   createSharedSession,
   editingOf,
   failedSave,
   followsTeam,
-  isCopyLabel,
   isOpen,
   newSharedTitle,
   NO_SAVE_FAILURES,
@@ -87,8 +87,6 @@ import {
 
 const HIDDEN: SharedView = { kind: "hidden" };
 const LOADING: SharedView = { kind: "loading" };
-/** The copy label if a dictionary ever had one the backend refuses (i18n.test.ts checks them). */
-const FALLBACK_LABEL = "other version";
 
 export interface SharedNotesOptions {
   /** The scope key of the project the "Project" level shows; `null` shows no group. */
@@ -164,10 +162,7 @@ export function useSharedNotes(options: SharedNotesOptions) {
     folderKey === null ? HIDDEN : loaded.key === folderKey ? loaded.view : LOADING;
   const rows = loaded.key === folderKey ? loaded.rows : null;
 
-  const label = (): string => {
-    const given = optionsRef.current.t("sharedNotes.otherVersion");
-    return isCopyLabel(given) ? given.trim() : FALLBACK_LABEL;
-  };
+  const label = (): string => copyLabel(optionsRef.current.t("sharedNotes.otherVersion"));
   const untitled = () => optionsRef.current.t("notes.untitled");
 
   /** The state and, while open, the notes of the project shown, from the backend. */
@@ -175,12 +170,14 @@ export function useSharedNotes(options: SharedNotesOptions) {
     const key = optionsRef.current.folderKey;
     const ask = ++asked.current;
     if (key === null) return;
-    const given = optionsRef.current.t("sharedNotes.otherVersion");
-    const copyLabel = isCopyLabel(given) ? given.trim() : FALLBACK_LABEL;
     let next: SharedView;
     try {
       next = viewOfStatus(
-        await sharedStatus(key, copyLabel, optionsRef.current.t("notes.untitled")),
+        await sharedStatus(
+          key,
+          copyLabel(optionsRef.current.t("sharedNotes.otherVersion")),
+          optionsRef.current.t("notes.untitled"),
+        ),
       );
     } catch (error) {
       next = viewOfError(error);
@@ -696,11 +693,7 @@ export function useSharedNotes(options: SharedNotesOptions) {
         folderKey={folderKey}
         project={options.projectName}
         t={t}
-        label={
-          isCopyLabel(t("sharedNotes.otherVersion"))
-            ? t("sharedNotes.otherVersion").trim()
-            : FALLBACK_LABEL
-        }
+        label={copyLabel(t("sharedNotes.otherVersion"))}
         untitled={t("notes.untitled")}
         onDone={(status) => {
           onOpened(status, dialog === "setup");

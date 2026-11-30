@@ -92,6 +92,8 @@ const COMMANDS: &[&str] = &[
     "send_sticky_to_hangar",
     "hangar_waiting",
     "shared_status",
+    "shared_team_overview",
+    "shared_team_level",
     "shared_prepare",
     "shared_cancel",
     "shared_copy_code",

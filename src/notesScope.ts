@@ -16,8 +16,9 @@ export type Level = "private" | "project" | "team";
 export const LEVELS: readonly Level[] = ["private", "project", "team"];
 
 /**
- * What the list shows. "general" is the "Private" level (the notes of no project), "project" and
- * "team" the project's private and team notes, "all" every private note of every project.
+ * What the list shows. "general" is the "Private" level (the notes of no project), "project" the
+ * project's private notes, "team" the team notes of every project (TeamLevel.tsx), "all" every
+ * private note of every project.
  */
 export type NotesScope =
   { kind: "all" } | { kind: "general" } | { kind: "project" } | { kind: "team" };
@@ -92,7 +93,8 @@ export function startScope(
 
 /**
  * Scopes whose notes the list shows. "All": General, every scope with notes and the project.
- * The team level lists none here: team notes are opened through Hangar (ADR 0002).
+ * The team level lists none here: it shows the team notes of every project on its own
+ * (teamOverview.ts).
  */
 export function scopeFolders(
   scope: NotesScope,

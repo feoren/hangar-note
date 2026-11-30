@@ -233,7 +233,7 @@
   "level.noProject": "Noch kein Projekt. Öffne Hangar Note aus einem Projekt in Hangar, dann stehen seine Notizen hier.",
   "level.emptyPrivate": "Noch keine privaten Notizen.",
   "team.title": "Team-Notizen",
-  "team.needsHangar": "Team-Notizen erscheinen hier, sobald Hangar verbunden ist.",
+  "team.empty": "Noch keines deiner Projekte hat Team-Notizen. Verknüpfe ein Projekt in Hangar mit einem Team.",
   "nav.toggle": "Seitenleiste",
   "nav.hide": "Seitenleiste ausblenden",
   "nav.show": "Seitenleiste einblenden",

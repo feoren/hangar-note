@@ -233,7 +233,7 @@
   "level.noProject": "还没有项目。从 Hangar 中的项目打开 Hangar Note，其笔记会显示在这里。",
   "level.emptyPrivate": "还没有私人笔记。",
   "team.title": "团队笔记",
-  "team.needsHangar": "Hangar 连接后，团队笔记会显示在这里。",
+  "team.empty": "你的项目还没有团队笔记。请在 Hangar 中将项目关联到团队。",
   "nav.toggle": "侧边栏",
   "nav.hide": "隐藏侧边栏",
   "nav.show": "显示侧边栏",

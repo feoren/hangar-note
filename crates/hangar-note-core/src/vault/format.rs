@@ -155,6 +155,13 @@ pub fn encode_plain(plain: &Plain) -> Result<Zeroizing<Vec<u8>>, VaultError> {
 /// Splits at the first line feed. Unknown meta fields are tolerated (and dropped on a rewrite), a
 /// missing one is unreadable; `untitled` is shown for a title the app would refuse.
 pub fn decode_plain(bytes: &[u8], untitled: &str) -> Result<Plain, VaultError> {
+    decode_plain_marked(bytes, untitled).map(|(plain, _)| plain)
+}
+
+/// [`decode_plain`], and whether the note's own title was refused and `untitled` shown instead:
+/// what the scan cache keeps is then no title at all, never the window's text (security review
+/// H1), so each caller shows its own.
+pub fn decode_plain_marked(bytes: &[u8], untitled: &str) -> Result<(Plain, bool), VaultError> {
     let split = bytes
         .iter()
         .position(|b| *b == b'\n')
@@ -168,12 +175,24 @@ pub fn decode_plain(bytes: &[u8], untitled: &str) -> Result<Plain, VaultError> {
             VaultError::Unreadable
         });
     }
-    meta.title = notes::validate_title(&meta.title).unwrap_or_else(|_| untitled.to_owned());
+    let refused = match notes::validate_title(&meta.title) {
+        Ok(title) => {
+            meta.title = title;
+            false
+        }
+        Err(_) => {
+            meta.title = untitled.to_owned();
+            true
+        }
+    };
     let body = std::str::from_utf8(&bytes[split + 1..]).map_err(|_| VaultError::Unreadable)?;
-    Ok(Plain {
-        meta,
-        body: Zeroizing::new(body.to_owned()),
-    })
+    Ok((
+        Plain {
+            meta,
+            body: Zeroizing::new(body.to_owned()),
+        },
+        refused,
+    ))
 }
 
 /// `<uuid>.note` directly in `.hangar/notes`: the note id, or `None`.

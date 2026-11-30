@@ -250,6 +250,8 @@ const shared = vi.hoisted(() => {
   const team: { handler: (() => void) | null } = { handler: null };
   return {
     sharedStatus: vi.fn(),
+    sharedTeamOverview: vi.fn(),
+    sharedTeamLevel: vi.fn(),
     sharedPrepare: vi.fn(),
     sharedCancel: vi.fn(),
     sharedCopyCode: vi.fn(),
@@ -548,19 +550,32 @@ beforeEach(() => {
   api.getStatus.mockResolvedValue(writable);
   api.takeHubRequests.mockResolvedValue([]);
   shared.sharedStatus.mockResolvedValue({ state: "unavailable" });
+  shared.sharedTeamOverview.mockResolvedValue({ state: "notTeam" });
+  shared.sharedTeamLevel.mockResolvedValue(null);
   shared.sharedList.mockResolvedValue([]);
   shared.sharedSearch.mockResolvedValue([]);
   shared.sharedTrash.mockResolvedValue([]);
   shared.sharedCancel.mockResolvedValue(null);
-  shared.changed.handler = null;
+  // Every part of the notes area that listens hears the event, as with Tauri's `listen`.
+  const changedHandlers = new Set<(folderKey: string) => void>();
+  shared.changed.handler = (folderKey) => {
+    for (const handler of [...changedHandlers]) handler(folderKey);
+  };
   shared.onSharedChanged.mockImplementation((handler: (folderKey: string) => void) => {
-    shared.changed.handler = handler;
-    return Promise.resolve(() => undefined);
+    changedHandlers.add(handler);
+    return Promise.resolve(() => {
+      changedHandlers.delete(handler);
+    });
   });
-  shared.team.handler = null;
+  const teamHandlers = new Set<() => void>();
+  shared.team.handler = () => {
+    for (const handler of [...teamHandlers]) handler();
+  };
   shared.onTeamChanged.mockImplementation((handler: () => void) => {
-    shared.team.handler = handler;
-    return Promise.resolve(() => undefined);
+    teamHandlers.add(handler);
+    return Promise.resolve(() => {
+      teamHandlers.delete(handler);
+    });
   });
   api.listNoteFolders.mockResolvedValue([]);
   api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint"), row(B, "Projekt", "sky")]);
@@ -3359,11 +3374,14 @@ describe.each(ALL_LOOKS)("notes area, the level tabs in the look %s", (look) => 
     expect(tab("private").title).toBe(`${t("notes.scopeGeneralTip")}\nStrg+1`);
   });
 
-  it("show the Team level as one plain sentence, nothing read only and no new note", async () => {
+  it("show the Team level without team notes as one plain sentence and no new note", async () => {
     withProjects();
     await render(look);
     await click(tab("team"));
-    expect(container.querySelector(".team-level")?.textContent).toContain(t("team.needsHangar"));
+    await settle();
+    // The project was asked; its notes are no team's, so the level says how to get some.
+    expect(shared.sharedTeamOverview).toHaveBeenCalledWith("s", "Notiz");
+    expect(container.querySelector(".team-level")?.textContent).toContain(t("team.empty"));
     expect(container.querySelector(".ro-chip")).toBeNull();
     expect(container.querySelector('input[type="search"]')).toBeNull();
     expect(container.querySelector('[data-focus-id="new"]')).toBeNull();
@@ -5558,6 +5576,216 @@ describe("notes area: shared project notes (ADR 0021)", () => {
       await click(menuItem(t("sharedNotes.moveToLocal")));
       expect(container.querySelector("[role='alertdialog']")).toBeNull();
       expect(shared.sharedMoveOut).toHaveBeenCalledWith("s", SHARED_ID);
+    });
+
+    describe("on the Team level", () => {
+      const DOCS = "C:\\Projekte\\docs";
+      const PLAN = {
+        id: SHARED_ID,
+        title: "Plan",
+        createdAt: 1,
+        updatedAt: 2,
+        oldKey: true,
+        color: "sky",
+      };
+
+      /** shop and docs as projects: shop's team notes open, docs' wait for Hangar. */
+      function withTeamProjects() {
+        withProjects();
+        api.listNoteFolders.mockResolvedValue([
+          { folderKey: "general", path: null, name: null, noteCount: 2, updatedAt: 3 },
+          { folderKey: "s", path: SHOP, name: "shop", noteCount: 1, updatedAt: 2 },
+          { folderKey: "d", path: DOCS, name: "docs", noteCount: 1, updatedAt: 1 },
+        ]);
+        shared.sharedTeamOverview.mockImplementation((key: string) =>
+          Promise.resolve(
+            key === "s"
+              ? { state: "teamUnlocked", save: "ok", unreadable: 0, notes: [PLAN] }
+              : key === "d"
+                ? { state: "team", reason: "hangarNotRunning" }
+                : { state: "notTeam" },
+          ),
+        );
+        // The project's own "Shared" group, which a note opens through.
+        shared.sharedStatus.mockImplementation((key: string) =>
+          Promise.resolve(key === "s" ? TEAM_OPEN : { state: "unavailable" }),
+        );
+        shared.sharedList.mockResolvedValue([PLAN]);
+      }
+
+      function teamLevel(): HTMLElement {
+        const found = container.querySelector<HTMLElement>("[data-team]");
+        if (!found) throw new Error("team level missing");
+        return found;
+      }
+
+      function folderGroups(): string[] {
+        return Array.from(container.querySelectorAll(".team-folder h2")).map(
+          (heading) => heading.textContent,
+        );
+      }
+
+      /** Lets every status that waits answer, round after round, until none waits. */
+      async function answerAll(waiting: (() => void)[]) {
+        while (waiting.length > 0) {
+          await act(async () => {
+            waiting.shift()?.();
+            await Promise.resolve();
+          });
+          await settle();
+        }
+      }
+
+      it("shows each project's team notes, or the line why they do not open", async () => {
+        withTeamProjects();
+        await render("hangar");
+        await click(tab("team"));
+        await settle();
+        expect(teamLevel().dataset.team).toBe("folders");
+        expect(folderGroups()).toEqual(["docs", "shop"]);
+        const [docs, shop] = Array.from(container.querySelectorAll<HTMLElement>(".team-folder"));
+        expect(docs?.textContent).toContain(t("sharedNotes.teamStartHangar"));
+        expect(docs?.querySelector(".note-row")).toBeNull();
+        expect(shop?.querySelector(".note-row-title")?.textContent).toBe("Plan");
+        expect(shop?.textContent).toContain(t("sharedNotes.oldKeyLabel"));
+        // Read only: no status (which resolves, re-encrypts, watches and brings sticky notes
+        // back) and no list for the level, nothing to write, no button but the note.
+        expect(shared.sharedStatus).not.toHaveBeenCalled();
+        expect(shared.sharedList).not.toHaveBeenCalled();
+        expect(container.querySelector('[data-focus-id="new"]')).toBeNull();
+        expect(teamLevel().querySelectorAll("button")).toHaveLength(1);
+      });
+
+      it("opens a team note on its project's page, through the project's group", async () => {
+        withTeamProjects();
+        shared.sharedRead.mockResolvedValue(teamNote(true));
+        await render("hangar");
+        await click(tab("team"));
+        await settle();
+        await click(rowButton("Plan"));
+        await settle();
+        expect(chosenTabs()).toEqual(["project"]);
+        expect(container.querySelector(".shared-page")).not.toBeNull();
+        expect(shared.sharedRead).toHaveBeenCalledWith("s", SHARED_ID);
+        await click(button(t("notes.backToNotes")));
+        expect(currentPlaces()).toContain("shop");
+      });
+
+      it("stays blank until the first answers, then says that none is there", async () => {
+        withProjects();
+        const waiting: (() => void)[] = [];
+        shared.sharedTeamOverview.mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              waiting.push(() => {
+                resolve({ state: "notTeam" });
+              });
+            }),
+        );
+        await render("hangar");
+        await click(tab("team"));
+        await settle();
+        expect(teamLevel().dataset.team).toBe("loading");
+        expect(teamLevel().getAttribute("aria-busy")).toBe("true");
+        expect(teamLevel().textContent).toBe("");
+        await answerAll(waiting);
+        expect(teamLevel().dataset.team).toBe("empty");
+        expect(teamLevel().textContent).toContain(t("team.empty"));
+      });
+
+      it("asks at most three projects at once, and again on Hangar's word while shown", async () => {
+        withProjects();
+        const keys = ["k1", "k2", "k3", "k4", "k5"];
+        api.listNoteFolders.mockResolvedValue([
+          { folderKey: "general", path: null, name: null, noteCount: 2, updatedAt: 3 },
+          ...keys.map((key) => ({
+            folderKey: key,
+            path: `C:\\Projekte\\${key}`,
+            name: key,
+            noteCount: 1,
+            updatedAt: 1,
+          })),
+        ]);
+        let running = 0;
+        let most = 0;
+        const waiting: (() => void)[] = [];
+        shared.sharedTeamOverview.mockImplementation(() => {
+          running += 1;
+          most = Math.max(most, running);
+          return new Promise((resolve) => {
+            waiting.push(() => {
+              running -= 1;
+              resolve({ state: "team", reason: "notLinked" });
+            });
+          });
+        });
+        await render("hangar");
+        const before = shared.sharedTeamOverview.mock.calls.length;
+        await click(tab("team"));
+        await settle();
+        expect(shared.sharedTeamOverview.mock.calls.length - before).toBe(3);
+        await answerAll(waiting);
+        expect(most).toBe(3);
+        expect(shared.sharedTeamOverview.mock.calls.length - before).toBe(5);
+        expect(folderGroups()).toEqual(keys);
+        // Hangar's word asks every project again; the folders stay meanwhile.
+        await teamChanged();
+        expect(folderGroups()).toEqual(keys);
+        await answerAll(waiting);
+        expect(shared.sharedTeamOverview.mock.calls.length - before).toBe(10);
+        // Another level shows: nothing is asked for the team level.
+        await click(tab("private"));
+        await teamChanged();
+        expect(shared.sharedTeamOverview.mock.calls.length - before).toBe(10);
+      });
+
+      it("keeps Hangar's team poll running only while it shows a team's folder", async () => {
+        withTeamProjects();
+        await render("hangar");
+        expect(shared.sharedTeamLevel).toHaveBeenLastCalledWith(false);
+        await click(tab("team"));
+        await settle();
+        expect(shared.sharedTeamLevel).toHaveBeenLastCalledWith(true);
+        await click(tab("private"));
+        await settle();
+        expect(shared.sharedTeamLevel).toHaveBeenLastCalledWith(false);
+        // Shown again, its folders no team's any more: no poll is kept for it.
+        shared.sharedTeamOverview.mockResolvedValue({ state: "notTeam" });
+        await click(tab("team"));
+        await settle();
+        expect(teamLevel().dataset.team).toBe("empty");
+        expect(shared.sharedTeamLevel).toHaveBeenLastCalledWith(false);
+      });
+
+      it("asks one project again when another program changed its shared notes", async () => {
+        withTeamProjects();
+        await render("hangar");
+        await click(tab("team"));
+        await settle();
+        shared.sharedTeamOverview.mockClear();
+        await changedElsewhere("d");
+        expect(shared.sharedTeamOverview).toHaveBeenCalledTimes(1);
+        expect(shared.sharedTeamOverview).toHaveBeenCalledWith("d", "Notiz");
+      });
+
+      it("says how many team notes do not open here, as the group does", async () => {
+        withTeamProjects();
+        shared.sharedTeamOverview.mockImplementation((key: string) =>
+          Promise.resolve(
+            key === "s"
+              ? { state: "teamUnlocked", save: "ok", unreadable: 2, notes: [] }
+              : { state: "notTeam" },
+          ),
+        );
+        await render("hangar");
+        await click(tab("team"));
+        await settle();
+        const [shop] = Array.from(container.querySelectorAll<HTMLElement>(".team-folder"));
+        expect(shop?.textContent).toContain(t("sharedNotes.empty"));
+        expect(shop?.querySelector(".shared-hints")?.textContent).toBe(
+          t("sharedNotes.unreadable.other", { count: 2 }),
+        );
+      });
     });
   });
 

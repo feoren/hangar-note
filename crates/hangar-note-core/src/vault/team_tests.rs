@@ -24,27 +24,27 @@ use crate::test_support::TempDir;
 use crate::to_hangar::team::{LockedReason, TeamClient};
 use crate::to_hangar::team_fake::{FakeTeam, Proving, Side};
 
-const NOTE: &str = "00112233-4455-4677-8899-aabbccddeeff";
+pub(super) const NOTE: &str = "00112233-4455-4677-8899-aabbccddeeff";
 
-struct Team {
-    dir: TempDir,
-    repo: PathBuf,
-    vault: VaultId,
-    fake: FakeTeam,
-    client: Arc<TeamClient>,
-    notes: SharedNotes,
+pub(super) struct Team {
+    pub(super) dir: TempDir,
+    pub(super) repo: PathBuf,
+    pub(super) vault: VaultId,
+    pub(super) fake: FakeTeam,
+    pub(super) client: Arc<TeamClient>,
+    pub(super) notes: SharedNotes,
     /// The earlier versions of the notes (ADR 0023), in the test's data folder.
     history: Arc<crate::history::HistoryStore>,
 }
 
-fn hangar_dir(dir: &TempDir) -> PathBuf {
+pub(super) fn hangar_dir(dir: &TempDir) -> PathBuf {
     let hangar = dir.path().join("hangar");
     fs::create_dir_all(&hangar).unwrap();
     hangar
 }
 
 /// A committed repository with a team vault, and a fake Hangar that knows its folder.
-fn team(name: &str) -> Option<Team> {
+pub(super) fn team(name: &str) -> Option<Team> {
     system_git()?;
     let dir = TempDir::new(name);
     let repo = committed_repo(dir.path());
@@ -100,7 +100,7 @@ fn plain(title: &str, updated: u64, by: &str, body: &str) -> Vec<u8> {
 
 impl Team {
     /// A note another member wrote, sealed with the team's newest key.
-    fn put(&self, id: &str, title: &str, body: &str) -> Vec<u8> {
+    pub(super) fn put(&self, id: &str, title: &str, body: &str) -> Vec<u8> {
         let file = self
             .fake
             .side()
@@ -109,7 +109,7 @@ impl Team {
         file
     }
 
-    fn file(&self, id: &str) -> Vec<u8> {
+    pub(super) fn file(&self, id: &str) -> Vec<u8> {
         fs::read(note_path(&self.repo, id)).unwrap()
     }
 
@@ -117,7 +117,7 @@ impl Team {
         self.notes.status(&self.repo, LABEL, UNTITLED).unwrap()
     }
 
-    fn version(&self, id: &str) -> String {
+    pub(super) fn version(&self, id: &str) -> String {
         self.notes.read(&self.repo, id).unwrap().version
     }
 }

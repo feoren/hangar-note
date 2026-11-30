@@ -714,6 +714,25 @@ const SCENES = [
       ...openNote("Deploy steps"),
     ],
   },
+  {
+    // Check only (ADR 0022, "Team level"): the Team level as the overview of the team notes:
+    // atlas-api while Hangar is not running (its calm line), atlas-web open with its three notes,
+    // "Onboarding" marked as sealed with an old key.
+    name: "team-level",
+    file: "hangar-note-team-level",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      {
+        run: click(".level-tab.level-team"),
+        ready: `(${count(".team-folder", 2)} && ${count(".team-folder .note-row", 3)})`,
+      },
+      { ready: shows(".team-folder .shared-old-key") },
+      { run: BLUR, ready: "true" },
+    ],
+  },
 ];
 
 function freePort() {

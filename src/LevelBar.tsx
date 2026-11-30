@@ -117,23 +117,3 @@ function LevelIcon({ level }: { level: Level }) {
       return <TeamIcon size={16} />;
   }
 }
-
-/**
- * The team level. Team notes are opened through Hangar, which is not connected yet (`m.team`):
- * one plain sentence says what is needed, nothing read only, no notes that are not there.
- */
-export function TeamLevel({ m }: { m: NotesModel }) {
-  const { t } = m;
-  // `m.team` has one state so far ("needsHangar"); a connected one adds its list here.
-  return (
-    <div className="team-level" data-team={m.team.kind}>
-      <div className="team-empty">
-        <span className="team-mark" aria-hidden="true">
-          <TeamIcon size={28} />
-        </span>
-        <h1 className="team-title">{t("team.title")}</h1>
-        <p>{t("team.needsHangar")}</p>
-      </div>
-    </div>
-  );
-}

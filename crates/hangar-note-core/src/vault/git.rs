@@ -196,6 +196,14 @@ impl Git {
     {
         let owned: Vec<S> = args.into_iter().collect();
         let args: Vec<&OsStr> = owned.iter().map(AsRef::as_ref).collect();
+        #[cfg(test)]
+        RAN.with(|ran| {
+            let line: Vec<String> = args
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            ran.borrow_mut().push(line.join(" "));
+        });
         execute(self.command(cwd, &args), deadline, limit)
     }
 
@@ -205,6 +213,19 @@ impl Git {
         let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
         self.command(cwd, &args)
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The arguments of every call this thread made through [`Git::run`], for the tests that
+    /// count which git calls a read makes (the Team level's overview, ADR 0022).
+    static RAN: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The git calls this thread made since the last call of this function, emptied.
+#[cfg(test)]
+pub(crate) fn take_ran() -> Vec<String> {
+    RAN.with(|ran| std::mem::take(&mut *ran.borrow_mut()))
 }
 
 /// `GIT_*` in any case (Windows variable names ignore case).

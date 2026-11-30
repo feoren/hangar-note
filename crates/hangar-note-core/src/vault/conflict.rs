@@ -24,7 +24,7 @@ use super::store::{
 use super::{LockReason, ResolvedConflict, SharedNotes, SharedStatus, TeamReason, VaultError};
 use crate::fsio::{self, lock};
 use crate::notes;
-use crate::to_hangar::team::{SaveRule, TeamState};
+use crate::to_hangar::team::SaveRule;
 
 /// The two sides of a conflict: ours (stage 2) and theirs (stage 3), `None` for a deleted side.
 pub(super) type Sides = (Option<Vec<u8>>, Option<Vec<u8>>);
@@ -291,21 +291,9 @@ impl SharedNotes {
         label: &str,
     ) -> Result<SharedStatus, VaultError> {
         let line = |reason| Ok(SharedStatus::Team { reason });
-        let Some(client) = self.team.clone() else {
-            return line(TeamReason::HangarNotRunning);
-        };
-        let answer = match client.status(folder) {
-            Ok(answer) => answer,
-            Err(error) => return line(TeamReason::of(&error)),
-        };
-        let save = match answer.state {
-            TeamState::Unlocked {
-                vault: id, save, ..
-            } if id == vault.vault => save,
-            TeamState::Locked { reason, vault: id } if id == vault.vault => {
-                return line(TeamReason::locked(reason))
-            }
-            _ => return line(TeamReason::Changed),
+        let (client, save) = match self.team_gate(folder, &vault) {
+            Ok(gate) => gate,
+            Err(reason) => return line(reason),
         };
         let open = Open {
             vault,

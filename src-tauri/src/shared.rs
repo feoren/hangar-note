@@ -32,8 +32,8 @@ use hangar_note_core::vault::moves::{self, MovedIn, MovedOut};
 use hangar_note_core::vault::search::SharedHit;
 use hangar_note_core::vault::versions::{self, SharedVersions, VersionText};
 use hangar_note_core::vault::{
-    SaveCode, Saved, SharedNote, SharedNoteRow, SharedNotes, SharedStatus, SharedTrashRow, Unlock,
-    CODE_FILE_EXTENSION, CODE_FILE_NAME, SHARED_CHANGED_EVENT,
+    SaveCode, Saved, SharedNote, SharedNoteRow, SharedNotes, SharedStatus, SharedTrashRow,
+    TeamOverview, Unlock, CODE_FILE_EXTENSION, CODE_FILE_NAME, SHARED_CHANGED_EVENT,
 };
 
 type Shared<'a> = State<'a, Arc<SharedNotes>>;
@@ -126,6 +126,45 @@ pub async fn shared_status(
         crate::shared_desk::after_status(&app, &folder_key, folder, &status);
     }
     Ok(status)
+}
+
+/// The "Team" level's view of one project folder (ADR 0022, "Team level"): whether its shared
+/// notes are a team's and, open through Hangar, their rows. It only reads
+/// (`SharedNotes::team_overview`): no conflict resolved, no note sealed, no keychain, neither
+/// watched nor searchable. It takes no `AppHandle`, so it brings no sticky note back onto the
+/// desktop and tells no window anything, unlike `shared_status`.
+#[tauri::command]
+pub async fn shared_team_overview(
+    window: WebviewWindow,
+    service: Service<'_>,
+    requests: State<'_, Requests>,
+    shared: Shared<'_>,
+    folder_key: String,
+    untitled: String,
+) -> Result<TeamOverview, AppError> {
+    run(
+        &window,
+        &service,
+        &requests,
+        &shared,
+        &folder_key,
+        move |s, n, f| Ok(s.team_overview(n.meta(), &f, &untitled)?),
+    )
+    .await
+}
+
+/// The "Team" level shows a team's folder (`true`) or no longer: Hangar's `events` poll then
+/// follows the team state for as long as it shows and the notes area is shown
+/// (`TeamClient::level_shown`), not only for a minute after the level's last question.
+#[tauri::command]
+pub fn shared_team_level(
+    window: WebviewWindow,
+    team: State<'_, Arc<TeamClient>>,
+    shown: bool,
+) -> Result<(), AppError> {
+    hub_only(&window)?;
+    team.level_shown(shown);
+    Ok(())
 }
 
 /// The recovery code of a new setup, to be shown once (the same code while the setup waits).
@@ -793,6 +832,29 @@ mod tests {
             serde_json::json!({ "folderKey": "0123456789abcdef0123456789abcdef" })
         );
         assert_eq!(SHARED_CHANGED_EVENT, "shared-changed");
+    }
+
+    /// ADR 0022, "Team level": the overview command reaches no window. It takes no `AppHandle`,
+    /// so it can neither bring a sticky note back (`shared_desk::after_status`) nor emit an event,
+    /// and it asks the store for the read-only overview, never for a status.
+    #[test]
+    fn the_team_overview_command_reaches_no_window() {
+        let source = include_str!("shared.rs");
+        let start = source
+            .find("pub async fn shared_team_overview(")
+            .expect("the command");
+        let rest = &source[start..];
+        let body = &rest[..rest.find("\n}\n").expect("its end")];
+        for word in [
+            "AppHandle",
+            "shared_desk",
+            "emit",
+            "after_status",
+            ".status(",
+        ] {
+            assert!(!body.contains(word), "{word}");
+        }
+        assert!(body.contains(".team_overview("));
     }
 
     #[test]

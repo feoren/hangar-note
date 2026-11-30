@@ -12,6 +12,7 @@ import {
   withSharedColor,
   asksBeforeMoveOut,
   codeGroups,
+  copyLabel,
   createSharedSession,
   editingOf,
   failedSave,
@@ -30,6 +31,7 @@ import {
   parseSharedStatus,
   parseSharedTrash,
   parseSharedVersions,
+  parseTeamOverview,
   parseUnlock,
   parseVersion,
   parseVersionText,
@@ -244,6 +246,43 @@ describe("parsing the backend's answers", () => {
         resolved: [{ title: 3 }, "Plan", { title: "Kept", copy: 7 }],
       }),
     ).toEqual(unlocked({ resolved: [{ title: "Kept", copy: null }] }));
+  });
+
+  it('reads the Team level\'s overview of a folder (ADR 0022, "Team level")', () => {
+    const row = {
+      id: "5e6f7a8b-0000-4000-8000-000000000001",
+      title: "Plan",
+      createdAt: 1,
+      updatedAt: 2,
+      oldKey: true,
+      color: "sky",
+      onDesktop: true,
+    };
+    expect(parseTeamOverview({ state: "notTeam" })).toEqual({ state: "notTeam" });
+    expect(parseTeamOverview({ state: "team", reason: "notLinked" })).toEqual({
+      state: "team",
+      reason: "notLinked",
+    });
+    expect(
+      parseTeamOverview({
+        state: "teamUnlocked",
+        save: "renewing",
+        unreadable: 2,
+        notes: [row, { id: "../x", title: "bad", createdAt: 1, updatedAt: 1 }],
+      }),
+    ).toEqual({ state: "teamUnlocked", save: "renewing", unreadable: 2, notes: [row] });
+    expect(parseTeamOverview({ state: "teamFailed", error: "io" })).toEqual({
+      state: "teamFailed",
+      error: "io",
+    });
+    // Anything the backend does not promise is no answer.
+    expect(parseTeamOverview(null)).toBeNull();
+    expect(parseTeamOverview({ state: "unlocked" })).toBeNull();
+    expect(parseTeamOverview({ state: "team", reason: "sleeping" })).toBeNull();
+    expect(parseTeamOverview({ state: "teamUnlocked", save: "ok" })).toBeNull();
+    expect(parseTeamOverview({ state: "teamUnlocked", save: "paused", notes: [] })).toBeNull();
+    expect(parseTeamOverview({ state: "teamFailed", error: "C:\\x" })).toBeNull();
+    expect(parseTeamOverview({ state: "teamFailed", error: "x".repeat(65) })).toBeNull();
   });
 
   it("reads what typing a code did", () => {
@@ -466,6 +505,12 @@ describe("the recovery code and the copy label", () => {
     expect(isCopyLabel("other (version)")).toBe(false);
     expect(isCopyLabel("other, version")).toBe(false);
     expect(isCopyLabel("other\nversion")).toBe(false);
+  });
+
+  it("falls back to the English label where a dictionary has one the backend refuses", () => {
+    expect(copyLabel("  andere Version  ")).toBe("andere Version");
+    expect(copyLabel("other (version)")).toBe("other version");
+    expect(copyLabel("")).toBe("other version");
   });
 
   it("has a copy label the backend takes in every language", () => {

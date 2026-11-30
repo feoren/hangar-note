@@ -166,7 +166,7 @@ export function emptyAreaText(m: NotesModel): string {
         ? m.t("level.noProject")
         : m.t("notes.emptyProject", { folder: m.shownScopeLabel });
     case "team":
-      return m.t("team.needsHangar");
+      return m.t("team.empty");
   }
 }
 

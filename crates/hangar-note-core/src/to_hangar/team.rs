@@ -634,6 +634,10 @@ struct Gate {
     not_before: [Option<Instant>; 3],
     /// When a team area last asked `team/status`.
     interest: Option<Instant>,
+    /// The notes area shows the "Team" level with a team's folder on it (ADR 0022, "Team
+    /// level"): it follows Hangar's team state for as long as it shows, not only for
+    /// [`INTEREST`] after its last question, since it asks no more than once per change.
+    level: bool,
     /// When a seal was last refused with `renewing`, `stale` or `busy`, unless one went through
     /// since.
     waiting_save: Option<Instant>,
@@ -891,14 +895,26 @@ impl TeamClient {
         result
     }
 
-    /// Whether the `events` poll should run for the team area: a seal was refused within
-    /// [`SAVE_INTEREST`] and none went through since, or a team area asked `team/status` within
-    /// [`INTEREST`] while the notes area is shown.
-    pub fn wanted(&self, area_shown: bool) -> bool {
+    /// Whether the `events` poll should run for the team state: a seal was refused within
+    /// [`SAVE_INTEREST`] and none went through since; or a team area asked `team/status` within
+    /// [`INTEREST`] while the notes area (`area_shown`) or a shared sticky note (`sticky_shown`)
+    /// is shown; or the "Team" level shows a team's folder while the notes area itself is shown.
+    /// The level's flag never counts for a sticky note: a notes area hidden in the tray keeps its
+    /// level mounted and never says it went (security review N1).
+    pub fn wanted(&self, area_shown: bool, sticky_shown: bool) -> bool {
         let gate = lock(&self.gate);
+        let asked = gate.interest.is_some_and(|at| at.elapsed() < INTEREST);
         gate.waiting_save
             .is_some_and(|at| at.elapsed() < SAVE_INTEREST)
-            || (area_shown && gate.interest.is_some_and(|at| at.elapsed() < INTEREST))
+            || (area_shown && (gate.level || asked))
+            || (sticky_shown && asked)
+    }
+
+    /// The notes area shows the "Team" level with at least one team's folder (`true`), or no
+    /// longer (`false`). Counts only while the notes area itself is shown ([`Self::wanted`]), so
+    /// a hidden window never keeps the poll running.
+    pub fn level_shown(&self, shown: bool) {
+        lock(&self.gate).level = shown;
     }
 
     /// Hangar's team state changed (`team-changed`), or a new run of Hangar (or none) answers:
@@ -1461,15 +1477,19 @@ mod tests {
             assert!(client.take_reseal());
         }
         assert!(!client.take_reseal());
-        assert!(!client.wanted(true));
+        assert!(!client.wanted(true, true));
         lock(&client.gate).interest = Some(Instant::now());
-        assert!(client.wanted(true));
-        assert!(!client.wanted(false));
+        assert!(client.wanted(true, false));
+        assert!(
+            client.wanted(false, true),
+            "a shown sticky note follows its own question"
+        );
+        assert!(!client.wanted(false, false));
         lock(&client.gate).waiting_save = Some(Instant::now());
-        assert!(client.wanted(false));
+        assert!(client.wanted(false, false));
         // A save nobody tries again (its page was left) stops the poll after a while.
         lock(&client.gate).waiting_save = Instant::now().checked_sub(SAVE_INTEREST);
-        assert!(!client.wanted(false));
+        assert!(!client.wanted(false, false));
         let before = client.generation();
         lock(&client.gate).person = Some("Ada".to_owned());
         client.changed();
@@ -1483,5 +1503,43 @@ mod tests {
             client.status(Path::new("C:\\x")),
             Err(TeamError::NotRunning)
         ));
+    }
+
+    /// ADR 0022, "Team level": the level keeps the poll running for as long as it shows a team's
+    /// folder and the notes area is shown, also long after its last `team/status`; hidden, or
+    /// with the notes area hidden, it keeps nothing running, not even while a shared sticky note
+    /// is shown (security review N1: the notes area in the tray keeps its level mounted and never
+    /// says it went). A sticky note keeps the poll only with its own fresh question, a waiting
+    /// save always.
+    #[test]
+    fn the_team_level_keeps_the_poll_while_it_shows() {
+        let client = TeamClient::new(None);
+        lock(&client.gate).interest = Instant::now().checked_sub(INTEREST);
+        assert!(!client.wanted(true, true));
+        client.level_shown(true);
+        assert!(client.wanted(true, false));
+        assert!(client.wanted(true, true));
+        assert!(
+            !client.wanted(false, false),
+            "a hidden notes area polls nothing"
+        );
+        assert!(
+            !client.wanted(false, true),
+            "a sticky note shown does not keep the hidden level's poll"
+        );
+        lock(&client.gate).interest = Some(Instant::now());
+        assert!(
+            client.wanted(false, true),
+            "the sticky note's own question does"
+        );
+        lock(&client.gate).interest = Instant::now().checked_sub(INTEREST);
+        lock(&client.gate).waiting_save = Some(Instant::now());
+        assert!(
+            client.wanted(false, false),
+            "a waiting save does, as before"
+        );
+        lock(&client.gate).waiting_save = None;
+        client.level_shown(false);
+        assert!(!client.wanted(true, true));
     }
 }

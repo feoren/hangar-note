@@ -233,7 +233,7 @@
   "level.noProject": "Nie ma jeszcze projektu. Otwórz Hangar Note z projektu w Hangar, a jego notatki pojawią się tutaj.",
   "level.emptyPrivate": "Nie ma jeszcze prywatnych notatek.",
   "team.title": "Notatki zespołu",
-  "team.needsHangar": "Notatki zespołu pojawią się tutaj, gdy Hangar zostanie połączony.",
+  "team.empty": "Żaden z twoich projektów nie ma jeszcze notatek zespołu. Połącz projekt z zespołem w Hangar.",
   "nav.toggle": "Pasek boczny",
   "nav.hide": "Ukryj pasek boczny",
   "nav.show": "Pokaż pasek boczny",
