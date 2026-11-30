@@ -18,6 +18,7 @@ import {
   parseSharedChanged,
   parseVersion,
   SHARED_CHANGED_EVENT,
+  TEAM_CHANGED_EVENT,
   type Moved,
   type SaveCodeOutcome,
   type SavedOutcome,
@@ -136,5 +137,15 @@ export function onSharedChanged(handler: (folderKey: string) => void): Promise<U
   return listen<unknown>(SHARED_CHANGED_EVENT, (event) => {
     const folderKey = parseSharedChanged(event.payload);
     if (folderKey !== null) handler(folderKey);
+  });
+}
+
+/**
+ * Hangar's team state changed, or Hangar started or quit (no payload): a team's shared notes may
+ * open, close or take saves again. Only the notes area hears it.
+ */
+export function onTeamChanged(handler: () => void): Promise<UnlistenFn> {
+  return listen<unknown>(TEAM_CHANGED_EVENT, () => {
+    handler();
   });
 }

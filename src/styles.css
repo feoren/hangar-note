@@ -5250,6 +5250,43 @@ p.shared-line {
   min-height: 44px;
 }
 
+/* A team note still sealed with an old key: a quiet second line under its title. */
+.shared-old-key {
+  font-size: 12px;
+}
+
+/* The same on the note's page, above its text, until the note is saved anew. */
+.shared-old-key-line {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* "Move to this computer" asks first for a note with an old key: the question under the page's
+   head, its two answers below it, the safe one first. */
+.shared-ask {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 10px 16px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  line-height: 1.45;
+}
+
+.shared-ask p {
+  max-width: 72ch;
+  margin: 0;
+}
+
+.shared-ask-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
 .shared-hints {
   margin: 6px 10px 4px;
   color: var(--muted);

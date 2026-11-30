@@ -1,9 +1,11 @@
 // The "Shared" group under the project's private notes (ADR 0021, "Where shared notes show"), the
 // same in every look: a small heading, then either the shared notes as rows with "+" for a new
 // one, or one calm line with at most one action ("Share notes through Git", "Enter code", "Try
-// again"). Under the notes, one quiet line says what is not committed, kept out of Git, unreadable
-// here or was resolved. A folder that is no Git repository shows nothing at all. It renders what
-// useSharedNotes.tsx offers and holds no logic of its own.
+// again"); a team's notes that do not open here say why in that line. A team note still sealed
+// with an old key says so under its title. Under the notes, one quiet line says that saving waits,
+// what is not committed, kept out of Git, unreadable here or was resolved. A folder that is no Git
+// repository shows nothing at all. It renders what useSharedNotes.tsx offers and holds no logic of
+// its own.
 
 import { useId } from "react";
 
@@ -92,6 +94,11 @@ export function SharedGroup({ m }: { m: NotesModel }) {
                     <span className="note-row-title">{row.title}</span>
                     <span className="note-row-meta">{time}</span>
                   </span>
+                  {row.oldKey && (
+                    <span className="note-row-excerpt shared-old-key">
+                      {t("sharedNotes.oldKeyLabel")}
+                    </span>
+                  )}
                 </button>
               </li>
             );

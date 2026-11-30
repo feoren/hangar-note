@@ -107,7 +107,7 @@ import {
   SendIcon,
   TemplateIcon,
 } from "./icons";
-import { createLeaveAnyway } from "./leaveAnyway";
+import { createLeaveAnyway, leaveStep } from "./leaveAnyway";
 import { linkable, linkSuggestions, normalizeTitle, resolveLink } from "./links";
 import {
   byLastChange,
@@ -359,6 +359,11 @@ export function useNotesArea(app: AppSettings) {
   /** A row dragged onto the categories: where the pointer is and the category under it. */
   const [drag, setDrag] = useState<{ row: Row; at: Point; over: string | null } | null>(null);
   const [view, setView] = useState<View>("browse");
+  /** The view now, for the steps that leave it after an await (`leaveShared`). */
+  const viewRef = useRef(view);
+  useEffect(() => {
+    viewRef.current = view;
+  });
   /** The note whose earlier versions the page shows (ADR 0019). */
   const [versionsOf, setVersionsOf] = useState<NoteRef | null>(null);
   /** The note "Send to Hangar" sends, `null` while its dialog is closed. */
@@ -421,8 +426,20 @@ export function useNotesArea(app: AppSettings) {
 
   const noteRef = useRef<Current | null>(null);
   const textRef = useRef("");
-  /** Saves what was typed into an open shared note (ADR 0021); set while its page is open. */
+  /** Saves what was typed into shared notes (ADR 0021); set once a shared note's page opened. */
   const sharedFlush = useRef<() => Promise<boolean>>(() => Promise.resolve(true));
+  /**
+   * The open shared note's text and the way to leave it without that text (useSharedNotes.tsx);
+   * filled once the hook below exists.
+   */
+  const sharedLeaving = useRef<{ text: () => string; letGo: () => void }>({
+    text: () => "",
+    letGo: () => undefined,
+  });
+  /** "Leave anyway" for a shared note's page, apart from the private note's (leaveAnyway.ts). */
+  const sharedLeaveAnyway = useRef(createLeaveAnyway());
+  /** The warning in the notices is a shared note's that cannot be saved, cleared when it goes. */
+  const sharedWarned = useRef(false);
   const pending = useRef<{ folder: NoteFolder; id: string; text: string } | null>(null);
   /** The version each note was last read or saved with (`noteKey`), sent as `expected`. */
   const versions = useRef(new Map<string, string>());
@@ -905,40 +922,46 @@ export function useNotesArea(app: AppSettings) {
    * try within 10 s leaves it without the unsaved text (leaveAnyway.ts). Requests from the
    * command line or Hangar use `leave` and never drop text.
    */
-  /** The open note cannot be saved: it stays, with a warning and "Copy as Markdown". */
-  const warnUnsaved = useCallback(() => {
-    const warning: Notice = {
-      message: t("notes.leaveUnsaved"),
-      action: {
-        label: t("notes.copyMarkdown"),
-        run: () => {
-          // The result shows inside the warning itself; an info would wait behind it.
-          void copyText(textRef.current).then((copied) => {
-            setNotices((slots) =>
-              slots.unsaved === null
-                ? slots
-                : {
-                    ...slots,
-                    unsaved: {
-                      ...slots.unsaved,
-                      detail: t(copied ? "notes.copied" : "notes.copyFailed"),
+  /**
+   * The open note cannot be saved: it stays, with a warning and "Copy as Markdown", which copies
+   * `text()`: the private note's text, unless a shared note's page asks.
+   */
+  const warnUnsaved = useCallback(
+    (text: () => string = () => textRef.current) => {
+      const warning: Notice = {
+        message: t("notes.leaveUnsaved"),
+        action: {
+          label: t("notes.copyMarkdown"),
+          run: () => {
+            // The result shows inside the warning itself; an info would wait behind it.
+            void copyText(text()).then((copied) => {
+              setNotices((slots) =>
+                slots.unsaved === null
+                  ? slots
+                  : {
+                      ...slots,
+                      unsaved: {
+                        ...slots.unsaved,
+                        detail: t(copied ? "notes.copied" : "notes.copyFailed"),
+                      },
                     },
-                  },
-            );
-          });
+              );
+            });
+          },
         },
-      },
-    };
-    setNotices((slots) => putNotice(slots, "unsaved", warning));
-  }, [t]);
+      };
+      setNotices((slots) => putNotice(slots, "unsaved", warning));
+    },
+    [t],
+  );
 
   const leaveByPerson = useCallback(async (): Promise<boolean> => {
-    if (await leave()) {
-      leaveAnyway.current.reset();
+    const step = leaveStep(await leave(), true, leaveAnyway.current);
+    if (step === "leave") {
       setNotices((slots) => clearNotice(slots, "unsaved"));
       return true;
     }
-    if (!leaveAnyway.current.refused()) {
+    if (step === "stay") {
       warnUnsaved();
       return false;
     }
@@ -955,6 +978,39 @@ export function useNotesArea(app: AppSettings) {
     setNotices((slots) => clearNotice(clearNotice(slots, "unsaved"), "error"));
     return true;
   }, [leave, warnUnsaved]);
+
+  /**
+   * Before the page of a shared note goes (ADR 0021): everything typed there is saved first. One
+   * that cannot be saved keeps the page with the warning and "Copy as Markdown", its save tried
+   * on; the person's second try within 10 s leaves without the text (leaveAnyway.ts). `byPerson`
+   * `false`, a request from the command line or Hangar, never drops text. `true` at once on any
+   * other view.
+   */
+  const leaveShared = useCallback(
+    async (byPerson: boolean): Promise<boolean> => {
+      if (viewRef.current !== "shared") return true;
+      const step = leaveStep(await sharedFlush.current(), byPerson, sharedLeaveAnyway.current);
+      const warned = sharedWarned.current;
+      if (step === "stay") {
+        warnUnsaved(() => sharedLeaving.current.text());
+        sharedWarned.current = true;
+        return false;
+      }
+      if (step === "drop") sharedLeaving.current.letGo();
+      sharedWarned.current = false;
+      if (warned) {
+        setNotices((slots) => {
+          const cleared = clearNotice(slots, "unsaved");
+          // Left without the text: the failed save's error goes with it.
+          return step === "drop" && cleared.error?.source === "save"
+            ? clearNotice(cleared, "error")
+            : cleared;
+        });
+      }
+      return true;
+    },
+    [warnUnsaved],
+  );
 
   // ---- The editor ------------------------------------------------------------------------------
 
@@ -1273,6 +1329,8 @@ export function useNotesArea(app: AppSettings) {
     async (ref: NoteRef, focus: boolean, byPerson = true, quiet = false) => {
       generation.current += 1;
       const mine = generation.current;
+      // A shared note's page first: its text is saved before another note shows.
+      if (!(await leaveShared(byPerson)) || mine !== generation.current) return;
       const open = noteRef.current;
       if (open?.id != null && sameNote({ folder: open.folder, id: open.id }, ref)) {
         await flush();
@@ -1294,7 +1352,7 @@ export function useNotesArea(app: AppSettings) {
         if (mine === generation.current && !quiet) fail(e);
       }
     },
-    [fail, flush, leave, leaveByPerson, remember, show],
+    [fail, flush, leave, leaveByPerson, leaveShared, remember, show],
   );
 
   /**
@@ -1314,6 +1372,7 @@ export function useNotesArea(app: AppSettings) {
     ): Promise<"draft" | "stayed"> => {
       generation.current += 1;
       const mine = generation.current;
+      if (!(await leaveShared(byPerson)) || mine !== generation.current) return "stayed";
       const left = await (byPerson ? leaveByPerson() : leave());
       if (!left || mine !== generation.current) return "stayed";
       setView("browse");
@@ -1337,7 +1396,7 @@ export function useNotesArea(app: AppSettings) {
       if (held !== "") setHeld(true);
       return "draft";
     },
-    [leave, leaveByPerson, settings?.newNoteColor, show],
+    [leave, leaveByPerson, leaveShared, settings?.newNoteColor, show],
   );
 
   /**
@@ -1484,6 +1543,8 @@ export function useNotesArea(app: AppSettings) {
             setQuery("");
             break;
           case "openNote": {
+            // A shared note's page that cannot save stays, and so does the level it shows.
+            if (!(await leaveShared(false))) break;
             const folder = { path: request.folder };
             if (request.folder === null) setScope(scopeForFolder(folder));
             else followHangar(request.folder);
@@ -1495,6 +1556,7 @@ export function useNotesArea(app: AppSettings) {
             break;
           }
           case "quick": {
+            if (!(await leaveShared(false))) break;
             setQuery("");
             // Into Hangar's project, else into the level shown; the team level has no notes to
             // write here, so the quick note goes to the private ones.
@@ -1512,11 +1574,13 @@ export function useNotesArea(app: AppSettings) {
             break;
           }
           case "today":
+            if (!(await leaveShared(false))) break;
             if (opensOnlyByChoice(lookRef.current)) await closeForList(false);
             await openTodayRef.current(false);
             break;
           case "link":
             // A link followed in a sticky note: resolved from that note's scope (ADR 0016).
+            if (!(await leaveShared(false))) break;
             setQuery("");
             await followLinkFromRef.current(request.title, { path: request.folder }, false);
             break;
@@ -1560,7 +1624,8 @@ export function useNotesArea(app: AppSettings) {
           case "openShared":
             // A shared note Hangar named (ADR 0021): its project shows, and its page opens once
             // the project's shared notes are open; locked, off or a team's, the project shows
-            // with the group's line instead.
+            // with the group's line instead. An open shared note that cannot save stays.
+            if (!(await leaveShared(false))) break;
             if (opensOnlyByChoice(lookRef.current)) await closeForList(false);
             if (fresh.project !== null) followHangar(fresh.project);
             setQuery("");
@@ -1582,6 +1647,7 @@ export function useNotesArea(app: AppSettings) {
       language,
       openNote,
       inform,
+      leaveShared,
       rememberProject,
       reloadFolders,
       report,
@@ -3230,7 +3296,8 @@ export function useNotesArea(app: AppSettings) {
    */
   const leaveFor = (next: Exclude<View, "browse">, from: ReturnFocus) => {
     returnFocus.current = from;
-    void leaveByPerson().then((left) => {
+    void (async () => {
+      const left = (await leaveShared(true)) && (await leaveByPerson());
       if (!left) return;
       // Paper opens a note only by choice: on the way back it shows the cards.
       if (opensOnlyByChoice(lookRef.current) && noteRef.current !== null) {
@@ -3239,7 +3306,7 @@ export function useNotesArea(app: AppSettings) {
         setPane("list");
       }
       setView(next);
-    });
+    })();
   };
 
   /**
@@ -3267,6 +3334,16 @@ export function useNotesArea(app: AppSettings) {
 
   /** Back from the trash, the settings or the open tasks: the focus goes where they were opened from. */
   const backToNotes = () => {
+    // A shared note's page saves first and stays while it cannot (`leaveShared`).
+    if (viewRef.current === "shared") {
+      void leaveShared(true).then((left) => {
+        if (left) backToNotesNow();
+      });
+      return;
+    }
+    backToNotesNow();
+  };
+  const backToNotesNow = () => {
     setView("browse");
     void reloadRef.current();
     reloadTemplates();
@@ -3285,7 +3362,21 @@ export function useNotesArea(app: AppSettings) {
    * An area of the sidebar: its notes in the list, from the trash or the settings too. A search
    * ends (it spans all notes, the area would not show), and a narrow window shows the list.
    */
-  const goTo = (next: NotesScope) => {
+  const goTo = (next: NotesScope, before?: () => void) => {
+    const go = () => {
+      before?.();
+      goToNowRef.current(next);
+    };
+    // A shared note's page saves first and stays, with its level and project, while it cannot.
+    if (viewRef.current === "shared") {
+      void leaveShared(true).then((left) => {
+        if (left) go();
+      });
+      return;
+    }
+    go();
+  };
+  const goToNow = (next: NotesScope) => {
     // Paper opens a note only by choice: another area shows its cards, the open note is saved and
     // closed first, and stays open if it cannot be saved.
     if (opensOnlyByChoice(lookRef.current) && noteRef.current !== null) {
@@ -3308,9 +3399,10 @@ export function useNotesArea(app: AppSettings) {
   };
   /** A project from the project menu or the sidebar: the "Project" level shows it from now on. */
   const chooseProject = (path: string) => {
-    setChosen(path);
-    rememberProject(path);
-    goTo({ kind: "project" });
+    goTo({ kind: "project" }, () => {
+      setChosen(path);
+      rememberProject(path);
+    });
   };
   /** A sidebar entry: "All notes", or a project in the "Project" level. */
   const goToEntry = (entry: ScopeEntry) => {
@@ -3318,8 +3410,10 @@ export function useNotesArea(app: AppSettings) {
     else chooseProject(entry.path);
   };
   const goToRef = useRef(goTo);
+  const goToNowRef = useRef(goToNow);
   useEffect(() => {
     goToRef.current = goTo;
+    goToNowRef.current = goToNow;
   });
 
   // Ctrl+1 to Ctrl+3 (Cmd on macOS): the levels in the order of their tabs, from anywhere.
@@ -3379,6 +3473,20 @@ export function useNotesArea(app: AppSettings) {
       return true;
     },
     flushRef: sharedFlush,
+    saveWorks: () => {
+      // A shared note's save went through again (Hangar answered): its error goes, as here, and
+      // so does the warning that leaving it would lose text.
+      const warned = sharedWarned.current;
+      sharedWarned.current = false;
+      sharedLeaveAnyway.current.reset();
+      setNotices((slots) => {
+        const cleared = warned ? clearNotice(slots, "unsaved") : slots;
+        return cleared.error?.source === "save" ? clearNotice(cleared, "error") : cleared;
+      });
+    },
+  });
+  useEffect(() => {
+    sharedLeaving.current = { text: shared.text, letGo: shared.letGo };
   });
   useEffect(() => {
     openSharedRef.current = shared.openOnRequest;

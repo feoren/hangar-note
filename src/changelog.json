@@ -4,6 +4,20 @@
     "date": null,
     "items": [
       {
+        "de": "Team-Notizen öffnest und speicherst du jetzt in Hangar Note, solange Hangar läuft; alte Schlüssel bleiben markiert, bis du die Notiz bearbeitest.",
+        "en": "Open and save team notes in Hangar Note while Hangar runs; notes under an old key stay marked until you edit them.",
+        "el": "Άνοιξε και αποθήκευσε σημειώσεις ομάδας στο Hangar Note όσο τρέχει το Hangar· οι σημειώσεις με παλιό κλειδί μένουν σημαδεμένες ώσπου να τις αλλάξεις.",
+        "es": "Abre y guarda notas de equipo en Hangar Note mientras Hangar esté abierto; las de una clave antigua siguen marcadas hasta que las edites.",
+        "fr": "Ouvre et enregistre les notes d’équipe dans Hangar Note tant que Hangar tourne ; celles d’une ancienne clé restent marquées jusqu’à ta modification.",
+        "it": "Apri e salva le note di team in Hangar Note mentre Hangar è attivo; quelle con una chiave vecchia restano segnate finché non le modifichi.",
+        "ja": "Hangar の実行中は Hangar Note でチームのメモを開いて保存できます。古いキーのメモは編集するまで印が付いたままです。",
+        "pl": "Otwieraj i zapisuj notatki zespołu w Hangar Note, gdy działa Hangar; notatki ze starym kluczem są oznaczone, dopóki ich nie edytujesz.",
+        "pt": "Abra e salve notas de equipe no Hangar Note enquanto o Hangar estiver aberto; as de chave antiga ficam marcadas até você editá-las.",
+        "ru": "Открывай и сохраняй заметки команды в Hangar Note, пока работает Hangar; заметки со старым ключом отмечены, пока ты их не изменишь.",
+        "tr": "Hangar çalışırken ekip notlarını Hangar Note'ta aç ve kaydet; eski anahtarlı notlar sen düzenleyene kadar işaretli kalır.",
+        "zh": "Hangar 运行时，可在 Hangar Note 中打开并保存团队笔记；旧密钥写的笔记在你编辑前会一直带有标记。"
+      },
+      {
         "de": "Updates mit einem Klick: Hangar Note sucht einmal am Tag nach einer neuen Version und installiert sie erst, wenn du willst und deine Notizen gespeichert sind.",
         "en": "Updates in one click: Hangar Note looks for a new version once a day and installs it only when you say so, after saving your notes.",
         "el": "Ενημερώσεις με ένα κλικ: το Hangar Note ψάχνει νέα έκδοση μία φορά τη μέρα και την εγκαθιστά μόνο όταν το θέλεις, αφού αποθηκεύσει τις σημειώσεις σου.",

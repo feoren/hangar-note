@@ -6,7 +6,15 @@
 //
 // The state is asked again whenever the project changes and whenever the backend says another
 // program changed the shared notes (`shared-changed`); a project without them yet also when the
-// window gets the focus back, since a `git pull` can bring them unannounced.
+// window gets the focus back, since a `git pull` can bring them unannounced. A team's notes, open
+// or not, are asked again on the focus too and whenever Hangar's team state changed
+// (`team-changed`), which also tries a save again that waits for Hangar (sharedNotes.ts
+// `saveRetry`); this hook only plans those tries.
+//
+// Text is never dropped without the person's word (leaveAnyway.ts): the notes area flushes before
+// it leaves the page and stays while that fails. A page that goes anyway keeps its session alive
+// with its tries until a save works; only `letGo`, the person's second try to leave, ends it
+// without the text.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
@@ -18,6 +26,7 @@ import {
   sharedCreate,
   sharedDelete,
   onSharedChanged,
+  onTeamChanged,
   sharedList,
   sharedMoveIn,
   sharedMoveOut,
@@ -31,9 +40,13 @@ import {
 import { SharedCodeDialog, type CodeDialogMode } from "./SharedCodeDialog";
 import {
   createSharedSession,
+  editingOf,
+  failedSave,
+  followsTeam,
   isCopyLabel,
   isOpen,
   newSharedTitle,
+  NO_SAVE_FAILURES,
   pendingOpenStep,
   sharedErrorKey,
   sharedHints,
@@ -74,8 +87,13 @@ export interface SharedNotesOptions {
   openPrivate: (id: string) => void;
   /** Saves and closes the private note `ref` if the editor holds it; `false` if it could not. */
   releasePrivate: (ref: NoteRef) => Promise<boolean>;
-  /** Where the notes area asks the open shared note to save everything (quitting). */
+  /**
+   * Where the notes area asks the shared notes to save everything (leaving the page, quitting):
+   * the open note's and every one whose page went before it saved.
+   */
   flushRef: RefObject<() => Promise<boolean>>;
+  /** A save works again: the error a failed one left in the notices goes. */
+  saveWorks: () => void;
 }
 
 /** What the page of an open shared note gets: the note to open and what it can do. */
@@ -101,6 +119,12 @@ export function useSharedNotes(options: SharedNotesOptions) {
   /** The shared note the page shows, by its id; `note` once it was created here. */
   const [opened, setOpened] = useState<{ id: string; note: SharedNote | null } | null>(null);
   const asked = useRef(0);
+  /** The session of the page shown, `null` without one. */
+  const active = useRef<SharedSession | null>(null);
+  /** The session the person chose to leave without its text (`letGo`); never saved again. */
+  const dropped = useRef<SharedSession | null>(null);
+  /** Sessions whose page went before their text was saved: tried on until a save works. */
+  const lingering = useRef(new Set<SharedSession>());
 
   // What the group shows: what the backend answered for this very project, else "loading".
   const view: SharedView =
@@ -161,9 +185,27 @@ export function useSharedNotes(options: SharedNotesOptions) {
     };
   }, [load]);
 
+  // Hangar's team state changed, or Hangar started or quit: a team's notes are asked for again, and
+  // every save that waits for Hangar is tried at once.
+  const teamWaiters = useRef(new Set<() => void>());
+  const viewRef = useRef(view);
+  useEffect(() => {
+    viewRef.current = view;
+  });
+  useEffect(() => {
+    const stop = onTeamChanged(() => {
+      if (followsTeam(viewRef.current)) void load();
+      for (const again of [...teamWaiters.current]) again();
+    }).catch(() => null);
+    return () => {
+      void stop.then((unlisten) => unlisten?.());
+    };
+  }, [load]);
+
   // Without a vault nothing is watched, and one can arrive with a pull: asked again when the
-  // window gets the focus back, which the backend answers without running Git.
-  const unwatched = view.kind === "off";
+  // window gets the focus back, which the backend answers without running Git. A team's notes
+  // too, since the person may have started Hangar or linked the folder there meanwhile.
+  const unwatched = view.kind === "off" || followsTeam(view);
   useEffect(() => {
     if (!unwatched) return;
     const again = () => {
@@ -248,12 +290,31 @@ export function useSharedNotes(options: SharedNotesOptions) {
 
   /**
    * The editing of an opened note: saved as private notes are, each write against the version it
-   * read. Registered as what the notes area flushes when the app quits.
+   * read. Registered as what the notes area flushes when the app quits. A save Hangar refused for
+   * now keeps its text and is tried again as `failedSave` plans it; only the first failure of a
+   * row (or one with another sentence) speaks.
    */
   const startSession = (note: SharedNote, handlers: SharedPageHandlers): SharedSession => {
     const key = optionsRef.current.folderKey ?? "";
+    // Set below; the state callback needs it to end a session that went on after its page.
+    let wrapped: SharedSession | null = null;
+    let failures = NO_SAVE_FAILURES;
+    let timer: number | null = null;
+    let waiter: (() => void) | null = null;
+    let ended = false;
+    const stopRetry = () => {
+      if (timer !== null) window.clearTimeout(timer);
+      timer = null;
+      if (waiter !== null) teamWaiters.current.delete(waiter);
+      waiter = null;
+    };
+    const tryAgain = () => {
+      stopRetry();
+      if (!ended) void session.flush();
+    };
     const session = createSharedSession({
-      start: { id: note.id, title: note.title, version: note.version },
+      start: editingOf(note),
+      text: note.text,
       save: (id, text, version) => sharedSave(key, id, text, version, label()),
       rename: (id, title, version) => sharedRename(key, id, title, version),
       untitledBases: [untitled()],
@@ -266,25 +327,103 @@ export function useSharedNotes(options: SharedNotesOptions) {
       },
       onState: (state, error) => {
         handlers.onState(state);
-        if (state === "failed") {
-          optionsRef.current.report({
-            message: optionsRef.current.t(sharedErrorKey(error)),
-            source: "save",
-          });
+        if (state === "saved") {
+          if (failures.count > 0) optionsRef.current.saveWorks();
+          failures = NO_SAVE_FAILURES;
+          stopRetry();
+          // Its page went before it saved: now that everything is on disk, it ends.
+          if (wrapped !== null && lingering.current.has(wrapped)) {
+            lingering.current.delete(wrapped);
+            wrapped.dispose();
+            void load();
+          }
+          return;
+        }
+        // A keystroke or a flush writes now anyway; a planned try would only come twice.
+        if (state !== "failed") {
+          stopRetry();
+          return;
+        }
+        const step = failedSave(failures, error);
+        failures = step.failures;
+        if (step.report) {
+          optionsRef.current.report({ message: optionsRef.current.t(step.key), source: "save" });
+        }
+        stopRetry();
+        if (step.retry === null || ended) return;
+        timer = window.setTimeout(tryAgain, step.retry.delayMs);
+        if (step.retry.onTeamChange) {
+          waiter = tryAgain;
+          teamWaiters.current.add(waiter);
         }
       },
     });
-    optionsRef.current.flushRef.current = session.flush;
-    return session;
+    wrapped = {
+      ...session,
+      change: (text) => {
+        // Typed again after the person let it go but stayed (another note held the window):
+        // this text counts again.
+        if (dropped.current === wrapped) dropped.current = null;
+        session.change(text);
+      },
+      dispose: () => {
+        ended = true;
+        stopRetry();
+        session.dispose();
+      },
+    };
+    active.current = wrapped;
+    optionsRef.current.flushRef.current = flushAll;
+    return wrapped;
   };
 
-  /** The page went: what was typed is saved, the list follows. */
+  /**
+   * Everything typed in shared notes on disk: the open note's and that of every page that went
+   * before it saved. `true` only when all of it is; the one the person let go does not count.
+   */
+  const flushAll = async (): Promise<boolean> => {
+    const sessions = [...lingering.current];
+    if (active.current !== null && active.current !== dropped.current) {
+      sessions.push(active.current);
+    }
+    const saved = await Promise.all(sessions.map((each) => each.flush()));
+    return saved.every(Boolean);
+  };
+
+  /**
+   * The page went: what was typed is saved, the list follows. A save that fails never ends the
+   * session unless the person let it go (`letGo`): it stays with its tries until one works, and
+   * the next flush (leaving, quitting) tries it too.
+   */
   const endSession = (session: SharedSession) => {
-    void session.flush().finally(() => {
+    if (active.current === session) active.current = null;
+    if (dropped.current === session) {
+      dropped.current = null;
       session.dispose();
       void load();
-    });
-    optionsRef.current.flushRef.current = () => Promise.resolve(true);
+      return;
+    }
+    void session.flush().then(
+      (saved) => {
+        if (saved) {
+          session.dispose();
+          void load();
+        } else {
+          lingering.current.add(session);
+        }
+      },
+      () => {
+        lingering.current.add(session);
+      },
+    );
+  };
+
+  /**
+   * The person left the open note a second time while it could not be saved (leaveAnyway.ts): its
+   * text goes with the page, and no flush tries it again.
+   */
+  const letGo = () => {
+    dropped.current = active.current;
   };
 
   /** A title the person typed; `false` when it was refused (the field stays). */
@@ -457,6 +596,9 @@ export function useSharedNotes(options: SharedNotesOptions) {
     /** Whether a private note of the project can move into its shared notes now. */
     canMoveIn: isOpen(view),
     reload: () => void load(),
+    /** The open note's text now, saved or not; empty without one ("Copy as Markdown"). */
+    text: (): string => active.current?.text() ?? "",
+    letGo,
   };
 }
 

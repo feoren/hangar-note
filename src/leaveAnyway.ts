@@ -15,6 +15,27 @@ export interface LeaveAnyway {
   reset: () => void;
 }
 
+/**
+ * What a try to leave a note does once its flush answered `saved`. `leave`: everything is on disk.
+ * `stay`: the note stays open with its warning and "Copy as Markdown", its save tried on.
+ * `drop`: the person's second try within `LEAVE_ANYWAY_MS`, so the note goes without its text.
+ */
+export type LeaveStep = "leave" | "stay" | "drop";
+
+/**
+ * The step of one try to leave a private or a shared note. Only the person (`byPerson`) can drop
+ * text, and only on the second try; a request from the command line or Hangar always stays, and
+ * never counts as a first try either.
+ */
+export function leaveStep(saved: boolean, byPerson: boolean, guard: LeaveAnyway): LeaveStep {
+  if (saved) {
+    guard.reset();
+    return "leave";
+  }
+  if (!byPerson) return "stay";
+  return guard.refused() ? "drop" : "stay";
+}
+
 export function createLeaveAnyway(now: () => number = () => Date.now()): LeaveAnyway {
   let refusedAt: number | null = null;
   return {

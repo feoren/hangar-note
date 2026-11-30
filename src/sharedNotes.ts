@@ -1,7 +1,8 @@
-// Shared project notes in solo mode (ADR 0021): the backend's answers checked field by field, the
-// state of a project's "Shared" group as one explicit union, the sentence for each error code, and
-// the editing of a shared note against the version it was opened with. Pure logic without React;
-// the wording and the flows follow Hangar's src/sharedNotes.ts (MIT, same owner).
+// Shared project notes (ADR 0021), in solo mode and as a team's through Hangar (Hangar's ADR 0036):
+// the backend's answers checked field by field, the state of a project's "Shared" group as one
+// explicit union, the sentence for each error code, when a refused save of a team note is tried
+// again, and the editing of a shared note against the version it was opened with. Pure logic
+// without React; the wording and the flows follow Hangar's src/sharedNotes.ts (MIT, same owner).
 //
 // The recovery code never passes through here except to be split into its groups for showing; it
 // is never stored, logged or kept longer than the setup dialog that shows it.
@@ -28,14 +29,55 @@ export interface UnlockedStatus {
   resolved: ResolvedConflict[];
 }
 
+/**
+ * Why a team's shared notes do not open here: Hangar is not running or too old, does not know the
+ * folder, the person is not in the team, the folder is not linked to it, this computer waits to be
+ * connected, the team server is too old, Hangar did not answer in time, or the vault changed
+ * between two questions.
+ */
+export type TeamReason =
+  | "hangarNotRunning"
+  | "hangarOutdated"
+  | "unknownFolder"
+  | "notMember"
+  | "notLinked"
+  | "waiting"
+  | "oldServer"
+  | "hangarBusy"
+  | "changed";
+
+const TEAM_REASONS: readonly TeamReason[] = [
+  "hangarNotRunning",
+  "hangarOutdated",
+  "unknownFolder",
+  "notMember",
+  "notLinked",
+  "waiting",
+  "oldServer",
+  "hangarBusy",
+  "changed",
+];
+
+/** Whether a save of a team note goes through: yes, paused while the key is renewed, or waiting. */
+export type TeamSave = "ok" | "renewing" | "stale";
+
+/** A team's shared notes, open through Hangar: listed and written as a solo vault's. */
+export interface TeamUnlockedStatus extends Omit<UnlockedStatus, "state"> {
+  state: "teamUnlocked";
+  save: TeamSave;
+}
+
+/** Shared notes that can be listed, opened and written: a solo vault's or a team's. */
+export type OpenStatus = UnlockedStatus | TeamUnlockedStatus;
+
 /** `shared_status`, `shared_enable` and the status in `shared_unlock`. */
 export type SharedStatus =
   | { state: "unavailable" }
   | { state: "off" }
   | { state: "locked"; reason: LockReason }
   | { state: "newerFormat" }
-  | { state: "team" }
-  | UnlockedStatus;
+  | { state: "team"; reason: TeamReason }
+  | OpenStatus;
 
 /** What typing a recovery code did; a code that does not open is an answer, never an error. */
 export type UnlockOutcome =
@@ -53,6 +95,11 @@ export interface SharedNoteRow {
   title: string;
   createdAt: number;
   updatedAt: number;
+  /**
+   * A team note sealed with a key older than the newest: its origin is uncertain until someone
+   * saves it again. Always `false` in solo mode.
+   */
+  oldKey: boolean;
 }
 
 export interface SharedNote extends SharedNoteRow {
@@ -88,6 +135,32 @@ function count(value: unknown): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 
+function isTeamReason(value: unknown): value is TeamReason {
+  return TEAM_REASONS.some((reason) => reason === value);
+}
+
+function isTeamSave(value: unknown): value is TeamSave {
+  return value === "ok" || value === "renewing" || value === "stale";
+}
+
+/** The counts and resolved conflicts of an open status, cleaned of what cannot be trusted. */
+function openParts(value: Record<string, unknown>): Omit<UnlockedStatus, "state"> {
+  const resolved: ResolvedConflict[] = [];
+  for (const item of Array.isArray(value.resolved) ? value.resolved : []) {
+    if (!isRecord(item) || typeof item.title !== "string") continue;
+    resolved.push({
+      title: item.title,
+      copy: typeof item.copy === "string" ? item.copy : null,
+    });
+  }
+  return {
+    uncommitted: count(value.uncommitted),
+    ignored: value.ignored === true,
+    unreadable: count(value.unreadable),
+    resolved,
+  };
+}
+
 function time(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
@@ -113,29 +186,20 @@ export function parseSharedStatus(value: unknown): SharedStatus | null {
     case "unavailable":
     case "off":
     case "newerFormat":
-    case "team":
       return { state: value.state };
+    case "team":
+      // A team's notes without a known reason say nothing the window could show.
+      return isTeamReason(value.reason) ? { state: "team", reason: value.reason } : null;
     case "locked":
       return value.reason === "needsCode" || value.reason === "damaged"
         ? { state: "locked", reason: value.reason }
         : null;
-    case "unlocked": {
-      const resolved: ResolvedConflict[] = [];
-      for (const item of Array.isArray(value.resolved) ? value.resolved : []) {
-        if (!isRecord(item) || typeof item.title !== "string") continue;
-        resolved.push({
-          title: item.title,
-          copy: typeof item.copy === "string" ? item.copy : null,
-        });
-      }
-      return {
-        state: "unlocked",
-        uncommitted: count(value.uncommitted),
-        ignored: value.ignored === true,
-        unreadable: count(value.unreadable),
-        resolved,
-      };
-    }
+    case "unlocked":
+      return { state: "unlocked", ...openParts(value) };
+    case "teamUnlocked":
+      return isTeamSave(value.save)
+        ? { state: "teamUnlocked", save: value.save, ...openParts(value) }
+        : null;
     default:
       return null;
   }
@@ -164,7 +228,8 @@ function parseRow(value: unknown): SharedNoteRow | null {
   const createdAt = time(value.createdAt);
   const updatedAt = time(value.updatedAt);
   if (createdAt === null || updatedAt === null) return null;
-  return { id: value.id, title: value.title, createdAt, updatedAt };
+  // An older backend sends no `oldKey`: nothing is marked then.
+  return { id: value.id, title: value.title, createdAt, updatedAt, oldKey: value.oldKey === true };
 }
 
 /** The rows of `shared_list` that are well formed, in the backend's order. */
@@ -243,6 +308,12 @@ export function sharedFolderKey(
 /** The event the backend sends when another program changed a project's shared notes. */
 export const SHARED_CHANGED_EVENT = "shared-changed";
 
+/**
+ * The event the backend sends, without a payload, when Hangar's team state changed or Hangar
+ * started or quit: a team's shared notes may open, close or save again.
+ */
+export const TEAM_CHANGED_EVENT = "team-changed";
+
 /** The folder key of a `shared-changed` payload (`{ folderKey }`), `null` for anything else. */
 export function parseSharedChanged(payload: unknown): string | null {
   return isRecord(payload) ? parseProjectKey(payload.folderKey) : null;
@@ -278,8 +349,9 @@ export function isCopyLabel(label: string): boolean {
 /**
  * What the "Shared" group of the project shown shows. `hidden`: no Git repository (or not known
  * yet), nothing shows; `off`: a repository without shared notes, "Share notes through Git";
- * `locked`: "Enter code"; `team`: one line that sends the person to Hangar; `open`: the notes.
- * The others are one calm line each, `failed` with "Try again".
+ * `locked`: "Enter code"; `team`: a team's notes that do not open here, one line that says why;
+ * `open`: the notes, a solo vault's or a team's. The others are one calm line each, `failed` with
+ * "Try again".
  */
 export type SharedView =
   | { kind: "hidden" }
@@ -288,12 +360,12 @@ export type SharedView =
   | { kind: "locked" }
   | { kind: "damaged" }
   | { kind: "newerFormat" }
-  | { kind: "team" }
+  | { kind: "team"; reason: TeamReason }
   | { kind: "unsafeFolder" }
   | { kind: "lockUnavailable" }
   | { kind: "keychainUnusable" }
   | { kind: "failed"; key: MessageKey }
-  | { kind: "open"; status: UnlockedStatus };
+  | { kind: "open"; status: OpenStatus };
 
 export function viewOfStatus(status: SharedStatus): SharedView {
   switch (status.state) {
@@ -306,8 +378,9 @@ export function viewOfStatus(status: SharedStatus): SharedView {
     case "newerFormat":
       return { kind: "newerFormat" };
     case "team":
-      return { kind: "team" };
+      return { kind: "team", reason: status.reason };
     case "unlocked":
+    case "teamUnlocked":
       return { kind: "open", status };
   }
 }
@@ -321,8 +394,22 @@ export function viewOfError(error: unknown): SharedView {
       return { kind: "damaged" };
     case "newer-format":
       return { kind: "newerFormat" };
+    // A solo step met a team's vault, the vault changed between two questions, or it was locked
+    // meanwhile (the code does not say why: not in the team, not linked, waiting, an old server):
+    // asked again, the status says what it is now.
     case "team-vault":
-      return { kind: "team" };
+    case "vault-changed":
+    case "team-locked":
+      return { kind: "team", reason: "changed" };
+    case "hangar-not-running":
+      return { kind: "team", reason: "hangarNotRunning" };
+    case "hangar-outdated":
+      return { kind: "team", reason: "hangarOutdated" };
+    case "hangar-busy":
+    case "not-delivered":
+      return { kind: "team", reason: "hangarBusy" };
+    case "unknown-folder":
+      return { kind: "team", reason: "unknownFolder" };
     case "locked":
       return { kind: "locked" };
     case "unsafe-folder":
@@ -360,7 +447,7 @@ export function sharedLine(view: SharedView): SharedLine | null {
     case "newerFormat":
       return { text: "sharedNotes.newerFormat", action: null };
     case "team":
-      return { text: "sharedNotes.teamLine", action: null };
+      return teamLine(view.reason);
     case "unsafeFolder":
       return { text: "sharedNotes.unsafeFolder", action: null };
     case "lockUnavailable":
@@ -370,6 +457,42 @@ export function sharedLine(view: SharedView): SharedLine | null {
     case "failed":
       return { text: view.key, action: "retry" };
   }
+}
+
+/**
+ * The line of a team's notes that do not open here. Only Hangar not answering and a vault that
+ * changed meanwhile offer "Try again"; every other reason is solved in Hangar, and the group asks
+ * again by itself when the window gets the focus back or Hangar says its team state changed.
+ */
+export function teamLine(reason: TeamReason): SharedLine {
+  switch (reason) {
+    case "hangarNotRunning":
+      return { text: "sharedNotes.teamStartHangar", action: null };
+    case "hangarOutdated":
+      return { text: "sharedNotes.teamUpdateHangar", action: null };
+    case "unknownFolder":
+      return { text: "sharedNotes.teamUnknownFolder", action: null };
+    case "notMember":
+      return { text: "sharedNotes.teamLocked", action: null };
+    case "notLinked":
+      return { text: "sharedNotes.teamNotLinked", action: null };
+    case "waiting":
+      return { text: "sharedNotes.teamWaiting", action: null };
+    case "oldServer":
+      return { text: "sharedNotes.oldServer", action: null };
+    case "hangarBusy":
+      return { text: "sharedNotes.teamHangarBusy", action: "retry" };
+    case "changed":
+      return { text: "sharedNotes.teamChanged", action: "retry" };
+  }
+}
+
+/**
+ * Whether the group shows a team's notes, open or not: Hangar's word that its team state changed
+ * (`team-changed`) and the window getting the focus back then ask for the state again.
+ */
+export function followsTeam(view: SharedView): boolean {
+  return view.kind === "team" || (view.kind === "open" && view.status.state === "teamUnlocked");
 }
 
 /**
@@ -413,7 +536,7 @@ export function pendingOpenStep(
 }
 
 /** Whether shared notes can be listed, opened and written. */
-export function isOpen(view: SharedView): view is { kind: "open"; status: UnlockedStatus } {
+export function isOpen(view: SharedView): view is { kind: "open"; status: OpenStatus } {
   return view.kind === "open";
 }
 
@@ -423,11 +546,18 @@ export type SharedHint =
   | { kind: "plural"; base: "sharedNotes.uncommitted" | "sharedNotes.unreadable"; count: number };
 
 /**
- * The quiet line under the shared notes: a conflict that was resolved, what is not committed or
- * kept out of Git, what cannot be read here. Empty when there is nothing to say.
+ * The quiet line under the shared notes: that saving a team's notes waits (first, since it is what
+ * matters while typing), a conflict that was resolved, what is not committed or kept out of Git,
+ * what cannot be read here. Empty when there is nothing to say.
  */
-export function sharedHints(status: UnlockedStatus): SharedHint[] {
+export function sharedHints(status: OpenStatus): SharedHint[] {
   const hints: SharedHint[] = [];
+  if (status.state === "teamUnlocked" && status.save !== "ok") {
+    hints.push({
+      kind: "text",
+      key: status.save === "renewing" ? "sharedNotes.renewing" : "sharedNotes.stale",
+    });
+  }
   const first = status.resolved[0];
   if (first !== undefined) {
     hints.push(
@@ -463,7 +593,7 @@ export const SHARED_ERROR_TEXTS: Readonly<Record<string, MessageKey>> = {
   locked: "sharedNotes.lockedLine",
   damaged: "sharedNotes.damaged",
   "newer-format": "sharedNotes.newerFormat",
-  "team-vault": "sharedNotes.teamLine",
+  "team-vault": "sharedNotes.teamChanged",
   unreadable: "sharedNotes.errorUnreadable",
   "invalid-id": "error.invalidId",
   "invalid-title": "notes.invalidTitle",
@@ -479,15 +609,52 @@ export const SHARED_ERROR_TEXTS: Readonly<Record<string, MessageKey>> = {
   clipboard: "error.clipboard",
   "not-a-path": "error.notAPath",
   task: "error.task",
+  // A team's notes, written through Hangar (Hangar's ADR 0036).
+  "hangar-not-running": "sharedNotes.teamStartHangar",
+  "hangar-busy": "sharedNotes.errorHangarBusy",
+  "not-delivered": "sharedNotes.errorNotDelivered",
+  "hangar-outdated": "sharedNotes.teamUpdateHangar",
+  renewing: "sharedNotes.renewing",
+  stale: "sharedNotes.stale",
+  "unknown-folder": "sharedNotes.teamUnknownFolder",
+  "vault-changed": "sharedNotes.teamChanged",
+  "team-locked": "sharedNotes.teamChanged",
+  "old-key": "sharedNotes.restoreOldKey",
+  "hangar-refused": "sharedNotes.errorRefused",
+};
+
+/**
+ * The codes whose save sentence promises that the text is saved again by itself. Any other step
+ * (a new note, a rename, a move) is not tried again, so it says what happened in its own words.
+ */
+const NOT_A_SAVE_TEXTS: Readonly<Record<string, MessageKey>> = {
+  "hangar-busy": "sharedNotes.teamHangarBusy",
+  "not-delivered": "sharedNotes.errorNotConfirmed",
+};
+
+/**
+ * The codes whose save sentence differs from the one of every other step: a save that waits for
+ * Hangar keeps its text on the page and is written once Hangar runs, which the sentence promises.
+ */
+const SAVE_TEXTS: Readonly<Record<string, MessageKey>> = {
+  "hangar-not-running": "sharedNotes.errorStartHangarSave",
 };
 
 /**
  * The sentence for an error of a shared notes command: never the backend's text, a path or a
  * code. A note that is gone says so in its own words; any other storage failure as the private
- * notes say it.
+ * notes say it. `step` "save": the failure of an editor's save, which may be tried again by itself.
  */
-export function sharedErrorKey(error: unknown): MessageKey {
+export function sharedErrorKey(error: unknown, step: "save" | "other" = "other"): MessageKey {
   if (error === "not-found") return "sharedNotes.errorNotFound";
+  if (step === "save" && typeof error === "string" && Object.hasOwn(SAVE_TEXTS, error)) {
+    const key = SAVE_TEXTS[error];
+    if (key !== undefined) return key;
+  }
+  if (step === "other" && typeof error === "string" && Object.hasOwn(NOT_A_SAVE_TEXTS, error)) {
+    const key = NOT_A_SAVE_TEXTS[error];
+    if (key !== undefined) return key;
+  }
   const storage = storageError(error);
   if (storage !== null) return STORAGE_ERROR_TEXTS[storage];
   if (typeof error === "string" && Object.hasOwn(SHARED_ERROR_TEXTS, error)) {
@@ -495,6 +662,67 @@ export function sharedErrorKey(error: unknown): MessageKey {
     if (key !== undefined) return key;
   }
   return "error.failed";
+}
+
+// ---- Saving a team note again ------------------------------------------------------------------
+
+/** The waits after Hangar was busy or did not confirm: 1, 2, 4, 8 and 16 s, then every 30 s. */
+const BUSY_RETRY_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 16_000];
+/** The wait while the key is renewed, Hangar has not reached the team or does not run. */
+export const SLOW_RETRY_MS = 30_000;
+
+/**
+ * When a refused save is tried again: after `delayMs`, and at once when Hangar says its team
+ * state changed (`onTeamChange`), since that is what the save waits for.
+ */
+export interface SaveRetry {
+  delayMs: number;
+  onTeamChange: boolean;
+}
+
+/**
+ * The next try of a save that failed with `error`, after `failed` failures in a row before this
+ * one; `null` for a failure that waiting does not mend (the note stays "Not saved" until the next
+ * keystroke, as in solo mode). The text is never dropped and never written anywhere else.
+ */
+export function saveRetry(error: unknown, failed: number): SaveRetry | null {
+  switch (error) {
+    case "hangar-busy":
+    case "not-delivered":
+      return { delayMs: BUSY_RETRY_MS[failed] ?? SLOW_RETRY_MS, onTeamChange: false };
+    case "renewing":
+    case "stale":
+    case "hangar-not-running":
+      return { delayMs: SLOW_RETRY_MS, onTeamChange: true };
+    default:
+      return null;
+  }
+}
+
+/** The failed saves of an editor in a row, and the sentence the last one said. */
+export interface SaveFailures {
+  count: number;
+  key: MessageKey | null;
+}
+
+export const NO_SAVE_FAILURES: SaveFailures = { count: 0, key: null };
+
+/**
+ * One more failed save: the new count, whether to say so (only the first failure of a row, or one
+ * whose sentence differs from the last, so a save tried every 30 s does not speak every time), the
+ * sentence, and when to try again.
+ */
+export function failedSave(
+  before: SaveFailures,
+  error: unknown,
+): { failures: SaveFailures; report: boolean; key: MessageKey; retry: SaveRetry | null } {
+  const key = sharedErrorKey(error, "save");
+  return {
+    failures: { count: before.count + 1, key },
+    report: before.count === 0 || before.key !== key,
+    key,
+    retry: saveRetry(error, before.count),
+  };
 }
 
 /** The answer to a recovery code that did not open the notes; `null` when it did. */
@@ -536,33 +764,52 @@ export function sharedTitleShown(
   return !(isUntitled(title, untitledBases) || firstTitle === title);
 }
 
-/** What the editor of a shared note writes against: the note and the version it last read. */
+/**
+ * What the editor of a shared note writes against: the note and the version it last read, and
+ * whether it is still sealed with an old key (until a save or a rename seals it anew).
+ */
 export interface SharedEditing {
   id: string;
   title: string;
   version: string;
+  oldKey: boolean;
+}
+
+/** The editing of a note as it was read or created. */
+export function editingOf(note: SharedNote): SharedEditing {
+  return { id: note.id, title: note.title, version: note.version, oldKey: note.oldKey };
+}
+
+/**
+ * Whether "Move to this computer" asks first: a note with an old key loses its mark there, so the
+ * person checks it before, as in Hangar.
+ */
+export function asksBeforeMoveOut(editing: SharedEditing): boolean {
+  return editing.oldKey;
 }
 
 /**
  * The editing after a save. Saved: the same note at its new version. Saved as a copy: the file was
  * changed elsewhere, the text is now a new note and the editor goes on with that one; `copied` is
- * its title, for the one sentence that says so.
+ * its title, for the one sentence that says so. Either way it is sealed with the newest key now.
  */
 export function afterSave(
   editing: SharedEditing,
   saved: SavedOutcome,
 ): { editing: SharedEditing; copied: string | null } {
   if (saved.outcome === "saved") {
-    return { editing: { ...editing, version: saved.version }, copied: null };
+    return { editing: { ...editing, version: saved.version, oldKey: false }, copied: null };
   }
   return {
-    editing: { id: saved.id, title: saved.title, version: saved.version },
+    editing: { id: saved.id, title: saved.title, version: saved.version, oldKey: false },
     copied: saved.title,
   };
 }
 
 export interface SharedSessionOptions {
   start: SharedEditing;
+  /** The text the note was opened with; `text()` answers it until the first change. */
+  text?: string;
   save: (id: string, text: string, version: string) => Promise<SavedOutcome>;
   rename: (id: string, title: string, version: string) => Promise<string>;
   /** "Note" in every language: a title like "Note 3" follows the first line, as privately. */
@@ -582,6 +829,8 @@ export interface SharedSession {
   flush: () => Promise<boolean>;
   /** The note as the session writes against it now. */
   current: () => SharedEditing;
+  /** The text in the editor now, saved or not ("Copy as Markdown" when it cannot be saved). */
+  text: () => string;
   /** A title the person chose, after everything typed is saved. */
   renameTo: (title: string) => Promise<void>;
   /**
@@ -603,6 +852,8 @@ export interface SharedSession {
  */
 export function createSharedSession(options: SharedSessionOptions): SharedSession {
   let editing = options.start;
+  /** What the editor holds now, saved or not. */
+  let shown = options.text ?? "";
   /** The saver's last state; anything but "saved" means text of its own is not on disk. */
   let state: SaveState = "saved";
   let renaming = 0;
@@ -633,23 +884,27 @@ export function createSharedSession(options: SharedSessionOptions): SharedSessio
       if (title === null) return;
       try {
         const version = await options.rename(editing.id, title, editing.version);
-        set({ ...editing, title, version });
+        set({ ...editing, title, version, oldKey: false });
       } catch {
         // The title stays "Note 3"; the text is saved, which is what matters.
       }
     },
   });
   return {
-    change: saver.change,
+    change: (next) => {
+      shown = next;
+      saver.change(next);
+    },
     flush: saver.flush,
     current: () => editing,
+    text: () => shown,
     renameTo: async (title) => {
       renaming += 1;
       try {
         if (!(await saver.flush())) throw new Error("not-saved");
         if (title === editing.title) return;
         const version = await options.rename(editing.id, title, editing.version);
-        set({ ...editing, title, version });
+        set({ ...editing, title, version, oldKey: false });
       } finally {
         renaming -= 1;
       }
@@ -666,7 +921,8 @@ export function createSharedSession(options: SharedSessionOptions): SharedSessio
       }
       // Typed meanwhile, or another save moved the session on: the text here wins.
       if (busy() || editing !== before || fresh.version === before.version) return null;
-      set({ id: fresh.id, title: fresh.title, version: fresh.version });
+      set(editingOf(fresh));
+      shown = fresh.text;
       return fresh;
     },
     dispose: saver.dispose,

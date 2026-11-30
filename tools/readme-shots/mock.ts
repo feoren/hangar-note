@@ -681,8 +681,11 @@ function driveView(): DriveSyncView {
 /**
  * The state of atlas-web's shared notes in the check scenes: a repository without them
  * (`shared-setup`), locked on this computer (`shared-locked`), or open with three notes
- * (`shared-open`, `shared-page`); `shared-unlock` is locked too. Every other folder, and every other scene, is no repository,
- * so the README's images show no "Shared" group.
+ * (`shared-open`, `shared-page`); `shared-unlock` is locked too. A team's notes open through
+ * Hangar while its key is renewed, one note still sealed with an old key (`shared-team`,
+ * `shared-team-page`), or a team's notes while Hangar is not running (`shared-team-off`). Every
+ * other folder, and every other scene, is no repository, so the README's images show no "Shared"
+ * group.
  */
 const SHARED_SCENE =
   SCENE === "shared-setup"
@@ -691,7 +694,13 @@ const SHARED_SCENE =
       ? "locked"
       : SCENE === "shared-open" || SCENE === "shared-page"
         ? "open"
-        : null;
+        : SCENE === "shared-team" || SCENE === "shared-team-page"
+          ? "team"
+          : SCENE === "shared-team-off"
+            ? "teamOff"
+            : null;
+/** The team note sealed with an old key in the team scenes. */
+const OLD_KEY_NOTE = "7b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e";
 /** A made-up recovery code of the right form; it opens nothing. */
 const MOCK_CODE = "N7QK-3M2D-ZX8P-4RTW-9HJA-B6CE-5FGV-1YS0";
 const SHARED_VERSION = "5".repeat(64);
@@ -740,13 +749,29 @@ function sharedState(args: Args): unknown {
   }
   if (SHARED_SCENE === "off") return { state: "off" };
   if (SHARED_SCENE === "locked") return { state: "locked", reason: "needsCode" };
+  if (SHARED_SCENE === "teamOff") return { state: "team", reason: "hangarNotRunning" };
+  if (SHARED_SCENE === "team") {
+    return {
+      state: "teamUnlocked",
+      save: "renewing",
+      uncommitted: 0,
+      ignored: false,
+      unreadable: 0,
+      resolved: [],
+    };
+  }
   return { state: "unlocked", uncommitted: 2, ignored: false, unreadable: 0, resolved: [] };
+}
+
+/** Whether `id` is still sealed with an old key: only in the team scenes, only one note. */
+function oldKey(id: string): boolean {
+  return SHARED_SCENE === "team" && id === OLD_KEY_NOTE;
 }
 
 function sharedNote(args: Args): unknown {
   const note = SHARED_NOTES.find((each) => each.id === args.id);
   if (!note) throw new Error("not-found");
-  return { ...note, version: SHARED_VERSION };
+  return { ...note, version: SHARED_VERSION, oldKey: oldKey(note.id) };
 }
 
 const sharedHandlers: Record<string, (args: Args) => unknown> = {
@@ -764,7 +789,8 @@ const sharedHandlers: Record<string, (args: Args) => unknown> = {
   }),
   // Every code is a typo here: the locked scene shows the calm answer below the field.
   shared_unlock: () => ({ outcome: "typo" }),
-  shared_list: () => SHARED_NOTES.map(({ text: _text, ...row }) => row),
+  shared_list: () =>
+    SHARED_NOTES.map(({ text: _text, ...row }) => ({ ...row, oldKey: oldKey(row.id) })),
   shared_read: sharedNote,
   // Nothing is ever written: a save answers the version it had and changes nothing.
   shared_save: () => ({ outcome: "saved", version: SHARED_VERSION }),

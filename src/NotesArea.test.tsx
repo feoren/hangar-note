@@ -246,6 +246,8 @@ vi.mock("./clipboard", () => ({ copyText: api.copyText }));
 const shared = vi.hoisted(() => {
   /** The notes area's listener of `shared-changed`, once it listens. */
   const changed: { handler: ((folderKey: string) => void) | null } = { handler: null };
+  /** The notes area's listener of `team-changed`, once it listens. */
+  const team: { handler: (() => void) | null } = { handler: null };
   return {
     sharedStatus: vi.fn(),
     sharedPrepare: vi.fn(),
@@ -266,6 +268,8 @@ const shared = vi.hoisted(() => {
     sharedMoveOut: vi.fn(),
     changed,
     onSharedChanged: vi.fn(),
+    team,
+    onTeamChanged: vi.fn(),
   };
 });
 
@@ -543,6 +547,11 @@ beforeEach(() => {
   shared.changed.handler = null;
   shared.onSharedChanged.mockImplementation((handler: (folderKey: string) => void) => {
     shared.changed.handler = handler;
+    return Promise.resolve(() => undefined);
+  });
+  shared.team.handler = null;
+  shared.onTeamChanged.mockImplementation((handler: () => void) => {
+    shared.team.handler = handler;
     return Promise.resolve(() => undefined);
   });
   api.listNoteFolders.mockResolvedValue([]);
@@ -4807,6 +4816,16 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     return found;
   }
 
+  /** The "Copy as Markdown" button of the warning that leaving would lose text. */
+  function copyButton(): HTMLButtonElement {
+    const warning = container.querySelector<HTMLElement>(".notes-stuck");
+    const found = Array.from(warning?.querySelectorAll("button") ?? []).find(
+      (element) => element.textContent === t("notes.copyMarkdown"),
+    );
+    if (!found) throw new Error("copy button missing");
+    return found;
+  }
+
   async function openRowMenu(title: string) {
     const item = rowButton(title).closest("li");
     if (!item) throw new Error("row missing");
@@ -4898,10 +4917,10 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     expect(dialog().querySelector("[role='alert']")?.textContent).toBe("");
   });
 
-  it("says that a team's notes open in Hangar, and offers nothing else", async () => {
-    shared.sharedStatus.mockResolvedValue({ state: "team" });
+  it("says why a team's notes do not open here, and offers nothing else", async () => {
+    shared.sharedStatus.mockResolvedValue({ state: "team", reason: "hangarNotRunning" });
     await showShop();
-    expect(group()?.textContent).toContain(t("sharedNotes.teamLine"));
+    expect(group()?.textContent).toContain(t("sharedNotes.teamStartHangar"));
     expect(group()?.querySelectorAll("button")).toHaveLength(0);
   });
 
@@ -4934,6 +4953,303 @@ describe("notes area: shared project notes (ADR 0021)", () => {
       t("sharedNotes.otherVersion"),
     );
     expect(container.querySelector(".shared-page")).toBeNull();
+  });
+
+  it("keeps the page of a solo note that cannot be saved, until a second try within 10 s", async () => {
+    shared.sharedStatus.mockResolvedValue(OPEN);
+    shared.sharedList.mockResolvedValue([
+      { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2 },
+    ]);
+    shared.sharedRead.mockResolvedValue({
+      id: SHARED_ID,
+      title: "Plan",
+      text: "Hallo",
+      version: V1,
+      createdAt: 1,
+      updatedAt: 2,
+    });
+    shared.sharedSave.mockRejectedValue("io");
+    const now = vi.spyOn(Date, "now").mockReturnValue(5_000_000);
+    await showShop();
+    await click(rowButton("Plan"));
+    await type("Hallo Welt");
+    await click(button(t("notes.backToNotes")));
+    expect(container.querySelector(".shared-page")).not.toBeNull();
+    expect(container.querySelector(".notes-stuck")?.textContent).toContain(t("notes.leaveUnsaved"));
+    await click(copyButton());
+    expect(api.copyText).toHaveBeenCalledWith("Hallo Welt");
+    // The session lives on: what is typed now is saved as before.
+    const saves = shared.sharedSave.mock.calls.length;
+    await type("Hallo Welt und mehr");
+    await flushHub();
+    expect(shared.sharedSave.mock.calls.length).toBeGreaterThan(saves);
+    expect(shared.sharedSave).toHaveBeenLastCalledWith(
+      "s",
+      SHARED_ID,
+      "Hallo Welt und mehr",
+      V1,
+      t("sharedNotes.otherVersion"),
+    );
+    // A request from Hangar never leaves it, and does not count as a try either.
+    api.takeHubRequests.mockResolvedValue([{ kind: "quick" }]);
+    await act(async () => {
+      api.handlers.get("hub-requests")?.();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(container.querySelector(".shared-page")).not.toBeNull();
+    // The person's second try within 10 s leaves.
+    now.mockReturnValue(5_009_999);
+    await click(button(t("notes.backToNotes")));
+    expect(container.querySelector(".shared-page")).toBeNull();
+    expect(container.querySelector(".notes-stuck")).toBeNull();
+    now.mockRestore();
+  });
+
+  it("leaves the page of a shared note at once when the save works again", async () => {
+    shared.sharedStatus.mockResolvedValue(OPEN);
+    shared.sharedList.mockResolvedValue([
+      { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2 },
+    ]);
+    shared.sharedRead.mockResolvedValue({
+      id: SHARED_ID,
+      title: "Plan",
+      text: "Hallo",
+      version: V1,
+      createdAt: 1,
+      updatedAt: 2,
+    });
+    shared.sharedSave.mockRejectedValue("io");
+    const now = vi.spyOn(Date, "now").mockReturnValue(6_000_000);
+    await showShop();
+    await click(rowButton("Plan"));
+    await type("Hallo Welt");
+    // Another project from the sidebar is a way out too: it stays, and so does the project.
+    await click(navItem("shop"));
+    expect(container.querySelector(".shared-page")).not.toBeNull();
+    expect(shared.sharedSave).toHaveBeenCalled();
+    expect(container.querySelector(".shared-page")).not.toBeNull();
+    // After 10 s a try counts as a first one again; once a save works, leaving works.
+    now.mockReturnValue(6_010_000);
+    shared.sharedSave.mockResolvedValue({ outcome: "saved", version: V2 });
+    await click(button(t("notes.backToNotes")));
+    expect(container.querySelector(".shared-page")).toBeNull();
+    expect(container.querySelector(".notes-stuck")).toBeNull();
+    now.mockRestore();
+  });
+
+  describe("a team's shared notes (Hangar's ADR 0036)", () => {
+    const TEAM_OPEN = { ...OPEN, state: "teamUnlocked", save: "ok" };
+    const OTHER_ID = "5e6f7a8b-0000-4000-8000-000000000002";
+
+    function teamNote(oldKey: boolean) {
+      return {
+        id: SHARED_ID,
+        title: "Plan",
+        text: "Hallo",
+        version: V1,
+        createdAt: 1,
+        updatedAt: 2,
+        oldKey,
+      };
+    }
+
+    async function teamChanged() {
+      await act(async () => {
+        shared.team.handler?.();
+        await Promise.resolve();
+      });
+      await settle();
+    }
+
+    it("lists them as a solo vault's, marks an old key and says that saving waits", async () => {
+      shared.sharedStatus.mockResolvedValue({ ...TEAM_OPEN, save: "renewing" });
+      shared.sharedList.mockResolvedValue([
+        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: true },
+        { id: OTHER_ID, title: "Ideen", createdAt: 1, updatedAt: 2, oldKey: false },
+      ]);
+      await showShop();
+      expect(rowButton("Plan").textContent).toContain(t("sharedNotes.oldKeyLabel"));
+      expect(rowButton("Ideen").textContent).not.toContain(t("sharedNotes.oldKeyLabel"));
+      expect(group()?.querySelector(".shared-hints")?.textContent).toContain(
+        t("sharedNotes.renewing"),
+      );
+      expect(button(t("sharedNotes.new"))).not.toBeNull();
+    });
+
+    it("asks again on Hangar's word and on the focus, until the notes open", async () => {
+      shared.sharedStatus.mockResolvedValue({ state: "team", reason: "hangarNotRunning" });
+      await showShop();
+      expect(group()?.textContent).toContain(t("sharedNotes.teamStartHangar"));
+      shared.sharedStatus.mockResolvedValue({ state: "team", reason: "waiting" });
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+        await Promise.resolve();
+      });
+      await settle();
+      expect(group()?.textContent).toContain(t("sharedNotes.teamWaiting"));
+      shared.sharedStatus.mockResolvedValue(TEAM_OPEN);
+      shared.sharedList.mockResolvedValue([
+        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: false },
+      ]);
+      await teamChanged();
+      expect(rowButton("Plan")).not.toBeNull();
+    });
+
+    it("offers Try again only where Hangar did not answer", async () => {
+      shared.sharedStatus.mockResolvedValue({ state: "team", reason: "hangarBusy" });
+      await showShop();
+      expect(group()?.textContent).toContain(t("sharedNotes.teamHangarBusy"));
+      shared.sharedStatus.mockResolvedValue(TEAM_OPEN);
+      await click(button(t("notes.retry")));
+      expect(group()?.textContent).toContain(t("sharedNotes.empty"));
+    });
+
+    it("leaves a solo vault alone when Hangar's team state changes", async () => {
+      shared.sharedStatus.mockResolvedValue(OPEN);
+      await showShop();
+      const asked = shared.sharedStatus.mock.calls.length;
+      await teamChanged();
+      expect(shared.sharedStatus.mock.calls.length).toBe(asked);
+    });
+
+    it("keeps the text of a refused save and saves it again on Hangar's word", async () => {
+      shared.sharedStatus.mockResolvedValue(TEAM_OPEN);
+      shared.sharedList.mockResolvedValue([
+        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: false },
+      ]);
+      shared.sharedRead.mockResolvedValue(teamNote(false));
+      shared.sharedSave
+        .mockRejectedValueOnce("renewing")
+        .mockResolvedValueOnce({ outcome: "saved", version: V2 });
+      await showShop();
+      await click(rowButton("Plan"));
+      await type("Hallo Team");
+      await flushHub();
+      expect(alertText()).toContain(t("sharedNotes.renewing"));
+      expect(container.querySelector(".shared-save-state")?.textContent).toBe(t("notes.unsaved"));
+      await teamChanged();
+      expect(shared.sharedSave).toHaveBeenCalledTimes(2);
+      expect(shared.sharedSave).toHaveBeenLastCalledWith(
+        "s",
+        SHARED_ID,
+        "Hallo Team",
+        V1,
+        t("sharedNotes.otherVersion"),
+      );
+      expect(container.querySelector(".shared-save-state")?.textContent).toBe(t("notes.saved"));
+      expect(alertText()).not.toContain(t("sharedNotes.renewing"));
+    });
+
+    it("keeps the page while its save waits, and leaves on a second try within 10 s", async () => {
+      shared.sharedStatus.mockResolvedValue(TEAM_OPEN);
+      shared.sharedList.mockResolvedValue([
+        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: false },
+      ]);
+      shared.sharedRead.mockResolvedValue(teamNote(false));
+      shared.sharedSave.mockRejectedValue("renewing");
+      const now = vi.spyOn(Date, "now").mockReturnValue(4_000_000);
+      await showShop();
+      await click(rowButton("Plan"));
+      await type("Hallo Team");
+      await click(button(t("notes.backToNotes")));
+      // The first try: the page stays with its text, and says so with "Copy as Markdown".
+      expect(container.querySelector(".shared-page")).not.toBeNull();
+      expect(container.querySelector(".notes-stuck")?.textContent).toContain(
+        t("notes.leaveUnsaved"),
+      );
+      await click(copyButton());
+      expect(api.copyText).toHaveBeenCalledWith("Hallo Team");
+      // Its tries go on: Hangar's word saves it again.
+      const saves = shared.sharedSave.mock.calls.length;
+      await teamChanged();
+      expect(shared.sharedSave.mock.calls.length).toBeGreaterThan(saves);
+      expect(shared.sharedSave).toHaveBeenLastCalledWith(
+        "s",
+        SHARED_ID,
+        "Hallo Team",
+        V1,
+        t("sharedNotes.otherVersion"),
+      );
+      // The second try within 10 s leaves without the text, and the warning goes.
+      now.mockReturnValue(4_009_999);
+      await click(button(t("notes.backToNotes")));
+      expect(container.querySelector(".shared-page")).toBeNull();
+      expect(container.querySelector(".notes-stuck")).toBeNull();
+      // The text the person let go is never written later, not even before quitting.
+      const left = shared.sharedSave.mock.calls.length;
+      await teamChanged();
+      await flushHub();
+      expect(shared.sharedSave).toHaveBeenCalledTimes(left);
+      expect(api.noteFlushed).toHaveBeenLastCalledWith(true);
+      now.mockRestore();
+    });
+
+    it("says that a save waits for Hangar to start, and that the text stays", async () => {
+      shared.sharedStatus.mockResolvedValue(TEAM_OPEN);
+      shared.sharedList.mockResolvedValue([
+        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: false },
+      ]);
+      shared.sharedRead.mockResolvedValue(teamNote(false));
+      shared.sharedSave.mockRejectedValue("hangar-not-running");
+      await showShop();
+      await click(rowButton("Plan"));
+      await type("Hallo Team");
+      await flushHub();
+      expect(alertText()).toContain(t("sharedNotes.errorStartHangarSave"));
+    });
+
+    it("says on the page that a note has an old key, and asks before moving it", async () => {
+      shared.sharedStatus.mockResolvedValue(TEAM_OPEN);
+      shared.sharedList.mockResolvedValue([
+        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: true },
+      ]);
+      shared.sharedRead.mockResolvedValue(teamNote(true));
+      shared.sharedMoveOut.mockResolvedValue({ id: A, sourceKept: false });
+      await showShop();
+      await click(rowButton("Plan"));
+      const page = container.querySelector(".shared-page");
+      expect(page?.textContent).toContain(t("sharedNotes.oldKey"));
+      const more = page?.querySelector<HTMLButtonElement>(
+        '.pane-head button[aria-haspopup="menu"]',
+      );
+      if (!more) throw new Error("menu button missing");
+      await click(more);
+      await click(menuItem(t("sharedNotes.moveToLocal")));
+      const ask = container.querySelector("[role='alertdialog']");
+      expect(ask?.textContent).toContain(t("sharedNotes.oldKeyMove"));
+      expect(document.activeElement?.textContent).toBe(t("sharedNotes.cancel"));
+      expect(shared.sharedMoveOut).not.toHaveBeenCalled();
+      await click(button(t("sharedNotes.cancel")));
+      expect(container.querySelector("[role='alertdialog']")).toBeNull();
+      expect(shared.sharedMoveOut).not.toHaveBeenCalled();
+      await click(more);
+      await click(menuItem(t("sharedNotes.moveToLocal")));
+      await click(button(t("sharedNotes.moveAnyway")));
+      expect(shared.sharedMoveOut).toHaveBeenCalledWith("s", SHARED_ID);
+    });
+
+    it("moves a note without an old key at once", async () => {
+      shared.sharedStatus.mockResolvedValue(TEAM_OPEN);
+      shared.sharedList.mockResolvedValue([
+        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: false },
+      ]);
+      shared.sharedRead.mockResolvedValue(teamNote(false));
+      shared.sharedMoveOut.mockResolvedValue({ id: A, sourceKept: false });
+      await showShop();
+      await click(rowButton("Plan"));
+      expect(container.querySelector(".shared-page")?.textContent).not.toContain(
+        t("sharedNotes.oldKey"),
+      );
+      const more = container.querySelector<HTMLButtonElement>(
+        '.shared-page .pane-head button[aria-haspopup="menu"]',
+      );
+      if (!more) throw new Error("menu button missing");
+      await click(more);
+      await click(menuItem(t("sharedNotes.moveToLocal")));
+      expect(container.querySelector("[role='alertdialog']")).toBeNull();
+      expect(shared.sharedMoveOut).toHaveBeenCalledWith("s", SHARED_ID);
+    });
   });
 
   it("names a shared note once: no heading where its first line is the title", async () => {
@@ -5169,10 +5485,10 @@ describe("notes area: shared project notes (ADR 0021)", () => {
 
     it("shows a team's project with its line, and nothing opens", async () => {
       asked();
-      shared.sharedStatus.mockResolvedValue({ state: "team" });
+      shared.sharedStatus.mockResolvedValue({ state: "team", reason: "notLinked" });
       api.takeHubRequests.mockResolvedValue([request]);
       await render("hangar");
-      expect(group()?.textContent).toContain(t("sharedNotes.teamLine"));
+      expect(group()?.textContent).toContain(t("sharedNotes.teamNotLinked"));
       expect(shared.sharedRead).not.toHaveBeenCalled();
       expect(container.querySelector(".shared-page")).toBeNull();
     });

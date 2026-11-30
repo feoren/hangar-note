@@ -525,6 +525,59 @@ const SCENES = [
       { run: BLUR, ready: "true" },
     ],
   },
+  {
+    // Check only (Hangar's ADR 0036): a team's shared notes open through Hangar while its key is
+    // renewed: the rows as a solo vault's, "Onboarding" marked as sealed with an old key, and the
+    // quiet line that saving is paused; a private note open beside them.
+    name: "shared-team",
+    file: "hangar-note-shared-team",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click(".nav-item", "atlas-web"), ready: count(".shared-list .note-row", 3) },
+      { ready: shows(".shared-old-key") },
+      { ready: shows(".shared-hints") },
+      ...openNote("Deploy steps"),
+    ],
+  },
+  {
+    // Check only (Hangar's ADR 0036): the team note with an old key on its page: the quiet line
+    // above its text, then the question "Move to this computer" asks first.
+    name: "shared-team-page",
+    file: "hangar-note-shared-team-page",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click(".nav-item", "atlas-web"), ready: count(".shared-list .note-row", 3) },
+      {
+        run: click(".shared-list .note-row", "Onboarding"),
+        ready: shows(".shared-page .shared-old-key-line"),
+      },
+      {
+        run: click('.shared-page .pane-head button[aria-haspopup="menu"]'),
+        ready: shows('[data-menu-key="moveOut"]'),
+      },
+      { run: click('[data-menu-key="moveOut"]'), ready: shows(".shared-ask") },
+    ],
+  },
+  {
+    // Check only (Hangar's ADR 0036): a team's shared notes while Hangar is not running: one calm
+    // line under the project's notes, without a button.
+    name: "shared-team-off",
+    file: "hangar-note-shared-team-off",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click(".nav-item", "atlas-web"), ready: shows(".shared-line p") },
+      ...openNote("Deploy steps"),
+    ],
+  },
 ];
 
 function freePort() {

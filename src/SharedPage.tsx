@@ -5,10 +5,12 @@
 // notes' rule (sharedNotes.ts `sharedTitleShown`): not where the first line already reads as it.
 // A click on the heading, "Rename" or F2 renames it (Enter keeps it, Escape leaves it). When
 // another program changes the note, it is read again while nothing typed here waits for its save.
-// What the page does goes through useSharedNotes.tsx, which writes every change against the
-// version it read.
+// A team note still sealed with an old key says so in a quiet line above the text until it is
+// saved, and "Move to this computer" asks first for it, as in Hangar (sharedNotes.ts
+// `asksBeforeMoveOut`). What the page does goes through useSharedNotes.tsx, which writes every
+// change against the version it read.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { createNoteEditor, type NoteEditor } from "./editor";
 import { BackIcon, MoreIcon } from "./icons";
@@ -17,6 +19,7 @@ import type { SaveState } from "./saver";
 import { UNTITLED_TITLES } from "./i18n";
 import { titleFromText } from "./notes";
 import {
+  asksBeforeMoveOut,
   sharedErrorKey,
   sharedTitleShown,
   type SharedEditing,
@@ -40,6 +43,10 @@ export function SharedPage({ m }: { m: NotesModel }) {
   /** The title field was finished (Enter, Escape); its blur afterwards changes nothing more. */
   const renameDone = useRef(false);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
+  /** "Move to this computer" waits for the person's answer about the old key. */
+  const [askMove, setAskMove] = useState(false);
+  const askId = useId();
+  const askCancel = useRef<HTMLButtonElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const session = useRef<SharedSession | null>(null);
   const editor = useRef<NoteEditor | null>(null);
@@ -114,6 +121,23 @@ export function SharedPage({ m }: { m: NotesModel }) {
     if (load.state === "failed") back.current?.focus();
   }, [load.state]);
 
+  // The question takes the focus on its safe answer, so Enter never moves by accident.
+  useEffect(() => {
+    if (askMove) askCancel.current?.focus();
+  }, [askMove]);
+
+  const closeAsk = () => {
+    setAskMove(false);
+    editor.current?.focus();
+  };
+
+  const moveOut = () => {
+    const started = session.current;
+    if (started === null) return;
+    if (asksBeforeMoveOut(started.current())) setAskMove(true);
+    else void shared.moveOut(started);
+  };
+
   const startRename = () => {
     renameDone.current = false;
     setRenaming(true);
@@ -164,9 +188,7 @@ export function SharedPage({ m }: { m: NotesModel }) {
       type: "action",
       key: "moveOut",
       label: t("sharedNotes.moveToLocal"),
-      run: () => {
-        if (session.current !== null) void shared.moveOut(session.current);
-      },
+      run: moveOut,
     },
     { type: "separator", key: "sep-delete" },
     {
@@ -217,6 +239,37 @@ export function SharedPage({ m }: { m: NotesModel }) {
           </>
         )}
       </header>
+      {askMove && load.state === "ready" && (
+        <div
+          className="shared-ask"
+          role="alertdialog"
+          aria-label={t("sharedNotes.moveToLocal")}
+          aria-describedby={askId}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            event.stopPropagation();
+            closeAsk();
+          }}
+        >
+          <p id={askId}>{t("sharedNotes.oldKeyMove")}</p>
+          <div className="shared-ask-actions">
+            <button ref={askCancel} type="button" className="secondary-button" onClick={closeAsk}>
+              {t("sharedNotes.cancel")}
+            </button>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => {
+                setAskMove(false);
+                if (session.current !== null) void shared.moveOut(session.current);
+              }}
+            >
+              {t("sharedNotes.moveAnyway")}
+            </button>
+          </div>
+        </div>
+      )}
       {load.state === "failed" && (
         <div className="notes-empty single-wrap" role="alert">
           <p>{load.message}</p>
@@ -274,6 +327,9 @@ export function SharedPage({ m }: { m: NotesModel }) {
                   </h2>
                 )
               ))}
+            {load.state === "ready" && editing?.oldKey === true && (
+              <p className="shared-old-key-line">{t("sharedNotes.oldKey")}</p>
+            )}
             {load.state === "loading" && <p className="muted">{t("note.loading")}</p>}
             <div
               className="note-editor"

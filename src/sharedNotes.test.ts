@@ -6,9 +6,14 @@ import { LANGUAGES, UNTITLED_TITLES, type MessageKey } from "./i18n";
 import { titleFromText } from "./notes";
 import {
   afterSave,
+  asksBeforeMoveOut,
   codeGroups,
   createSharedSession,
+  editingOf,
+  failedSave,
+  followsTeam,
   isCopyLabel,
+  NO_SAVE_FAILURES,
   newSharedTitle,
   parseMoved,
   parseProjectKey,
@@ -22,11 +27,14 @@ import {
   parseUnlock,
   parseVersion,
   pendingOpenStep,
+  saveRetry,
   sharedErrorKey,
   sharedFolderKey,
   sharedHints,
   sharedLine,
   sharedTitleShown,
+  SLOW_RETRY_MS,
+  teamLine,
   unlockHint,
   viewOfError,
   viewOfStatus,
@@ -34,6 +42,8 @@ import {
   type SharedEditing,
   type SharedNote,
   type SharedView,
+  type TeamReason,
+  type TeamUnlockedStatus,
   type UnlockedStatus,
 } from "./sharedNotes";
 
@@ -55,12 +65,42 @@ function unlocked(extra: Partial<UnlockedStatus> = {}): UnlockedStatus {
   };
 }
 
+function teamOpen(extra: Partial<TeamUnlockedStatus> = {}): TeamUnlockedStatus {
+  return {
+    state: "teamUnlocked",
+    save: "ok",
+    uncommitted: 0,
+    ignored: false,
+    unreadable: 0,
+    resolved: [],
+    ...extra,
+  };
+}
+
+/** Every reason a team's notes do not open here, as the backend sends it. */
+const TEAM_REASONS: TeamReason[] = [
+  "hangarNotRunning",
+  "hangarOutdated",
+  "unknownFolder",
+  "notMember",
+  "notLinked",
+  "waiting",
+  "oldServer",
+  "hangarBusy",
+  "changed",
+];
+
 describe("parsing the backend's answers", () => {
   it("reads every state of a folder's shared notes", () => {
     expect(parseSharedStatus({ state: "unavailable" })).toEqual({ state: "unavailable" });
     expect(parseSharedStatus({ state: "off" })).toEqual({ state: "off" });
     expect(parseSharedStatus({ state: "newerFormat" })).toEqual({ state: "newerFormat" });
-    expect(parseSharedStatus({ state: "team" })).toEqual({ state: "team" });
+    for (const reason of TEAM_REASONS) {
+      expect(parseSharedStatus({ state: "team", reason }), reason).toEqual({
+        state: "team",
+        reason,
+      });
+    }
     expect(parseSharedStatus({ state: "locked", reason: "needsCode" })).toEqual({
       state: "locked",
       reason: "needsCode",
@@ -91,6 +131,41 @@ describe("parsing the backend's answers", () => {
         ],
       }),
     );
+  });
+
+  it("reads a team's open notes with whether saving goes through", () => {
+    expect(
+      parseSharedStatus({
+        state: "teamUnlocked",
+        save: "renewing",
+        uncommitted: 1,
+        ignored: false,
+        unreadable: 2,
+        resolved: [{ title: "Plan", copy: null }],
+      }),
+    ).toEqual(
+      teamOpen({
+        save: "renewing",
+        uncommitted: 1,
+        unreadable: 2,
+        resolved: [{ title: "Plan", copy: null }],
+      }),
+    );
+    expect(parseSharedStatus({ state: "teamUnlocked", save: "stale" })).toEqual(
+      teamOpen({ save: "stale" }),
+    );
+    expect(parseSharedStatus({ state: "teamUnlocked", save: "ok", uncommitted: -3 })).toEqual(
+      teamOpen(),
+    );
+  });
+
+  it("refuses a team's state without a reason or a save it knows", () => {
+    expect(parseSharedStatus({ state: "team" })).toBeNull();
+    expect(parseSharedStatus({ state: "team", reason: "sleeping" })).toBeNull();
+    expect(parseSharedStatus({ state: "team", reason: "toString" })).toBeNull();
+    expect(parseSharedStatus({ state: "teamUnlocked" })).toBeNull();
+    expect(parseSharedStatus({ state: "teamUnlocked", save: "paused" })).toBeNull();
+    expect(parseUnlock({ outcome: "unlocked", status: { state: "team" } })).toBeNull();
   });
 
   it("refuses what is not one and cleans what it cannot trust", () => {
@@ -135,7 +210,7 @@ describe("parsing the backend's answers", () => {
   });
 
   it("keeps the well formed rows of the list and of the trash only", () => {
-    const row = { id: ID, title: "Plan", createdAt: 1, updatedAt: 2 };
+    const row = { id: ID, title: "Plan", createdAt: 1, updatedAt: 2, oldKey: false };
     expect(
       parseSharedRows([
         row,
@@ -155,8 +230,27 @@ describe("parsing the backend's answers", () => {
     ).toEqual([{ id: ID, title: "Gone", deletedAt: 5 }]);
   });
 
+  it("marks a note with an old key only when the backend says so, never by default", () => {
+    const row = { id: ID, title: "Plan", createdAt: 1, updatedAt: 2 };
+    expect(parseSharedRows([{ ...row, oldKey: true }])).toEqual([{ ...row, oldKey: true }]);
+    // An older backend sends no field; anything but `true` is no mark.
+    expect(parseSharedRows([row])).toEqual([{ ...row, oldKey: false }]);
+    expect(parseSharedRows([{ ...row, oldKey: "yes" }])).toEqual([{ ...row, oldKey: false }]);
+    const note = { ...row, text: "Hi", version: V1 };
+    expect(parseSharedNote({ ...note, oldKey: true })).toEqual({ ...note, oldKey: true });
+    expect(parseSharedNote(note)).toEqual({ ...note, oldKey: false });
+  });
+
   it("reads a note only with its text and a version of 64 hex digits", () => {
-    const note = { id: ID, title: "Plan", text: "Hello", version: V1, createdAt: 1, updatedAt: 2 };
+    const note = {
+      id: ID,
+      title: "Plan",
+      text: "Hello",
+      version: V1,
+      createdAt: 1,
+      updatedAt: 2,
+      oldKey: false,
+    };
     expect(parseSharedNote(note)).toEqual(note);
     expect(parseSharedNote({ ...note, version: "v1" })).toBeNull();
     expect(parseSharedNote({ ...note, version: V1.toUpperCase() })).toBeNull();
@@ -290,7 +384,7 @@ describe("the Shared group", () => {
     { kind: "locked" },
     { kind: "damaged" },
     { kind: "newerFormat" },
-    { kind: "team" },
+    { kind: "team", reason: "notMember" },
     { kind: "unsafeFolder" },
     { kind: "lockUnavailable" },
     { kind: "keychainUnusable" },
@@ -298,13 +392,63 @@ describe("the Shared group", () => {
     { kind: "open", status: unlocked() },
   ];
 
+  it("shows a team's notes that do not open here with their reason, and open ones as notes", () => {
+    for (const reason of TEAM_REASONS) {
+      expect(viewOfStatus({ state: "team", reason }), reason).toEqual({ kind: "team", reason });
+    }
+    expect(viewOfStatus(teamOpen({ save: "stale" }))).toEqual({
+      kind: "open",
+      status: teamOpen({ save: "stale" }),
+    });
+  });
+
+  it("says in one line why a team's notes do not open here, as Hangar words it", () => {
+    const lines = TEAM_REASONS.map((reason) => [reason, sharedLine({ kind: "team", reason })]);
+    expect(lines).toEqual([
+      ["hangarNotRunning", { text: "sharedNotes.teamStartHangar", action: null }],
+      ["hangarOutdated", { text: "sharedNotes.teamUpdateHangar", action: null }],
+      ["unknownFolder", { text: "sharedNotes.teamUnknownFolder", action: null }],
+      ["notMember", { text: "sharedNotes.teamLocked", action: null }],
+      ["notLinked", { text: "sharedNotes.teamNotLinked", action: null }],
+      ["waiting", { text: "sharedNotes.teamWaiting", action: null }],
+      ["oldServer", { text: "sharedNotes.oldServer", action: null }],
+      ["hangarBusy", { text: "sharedNotes.teamHangarBusy", action: "retry" }],
+      ["changed", { text: "sharedNotes.teamChanged", action: "retry" }],
+    ]);
+    const keys = Object.keys(en);
+    for (const reason of TEAM_REASONS) expect(keys).toContain(teamLine(reason).text);
+  });
+
+  it("follows Hangar's team state only for a team's notes", () => {
+    expect(followsTeam({ kind: "team", reason: "hangarNotRunning" })).toBe(true);
+    expect(followsTeam({ kind: "open", status: teamOpen() })).toBe(true);
+    expect(followsTeam({ kind: "open", status: unlocked() })).toBe(false);
+    expect(followsTeam({ kind: "off" })).toBe(false);
+    expect(followsTeam({ kind: "locked" })).toBe(false);
+    expect(followsTeam({ kind: "hidden" })).toBe(false);
+  });
+
+  it("says first that saving a team's notes waits, then the rest", () => {
+    expect(sharedHints(teamOpen())).toEqual([]);
+    expect(sharedHints(teamOpen({ save: "renewing", uncommitted: 2 }))).toEqual([
+      { kind: "text", key: "sharedNotes.renewing" },
+      { kind: "plural", base: "sharedNotes.uncommitted", count: 2 },
+    ]);
+    expect(sharedHints(teamOpen({ save: "stale" }))).toEqual([
+      { kind: "text", key: "sharedNotes.stale" },
+    ]);
+  });
+
   it("shows each state of the backend as its own view", () => {
     expect(viewOfStatus({ state: "unavailable" })).toEqual({ kind: "hidden" });
     expect(viewOfStatus({ state: "off" })).toEqual({ kind: "off" });
     expect(viewOfStatus({ state: "locked", reason: "needsCode" })).toEqual({ kind: "locked" });
     expect(viewOfStatus({ state: "locked", reason: "damaged" })).toEqual({ kind: "damaged" });
     expect(viewOfStatus({ state: "newerFormat" })).toEqual({ kind: "newerFormat" });
-    expect(viewOfStatus({ state: "team" })).toEqual({ kind: "team" });
+    expect(viewOfStatus({ state: "team", reason: "waiting" })).toEqual({
+      kind: "team",
+      reason: "waiting",
+    });
     expect(viewOfStatus(unlocked({ uncommitted: 1 }))).toEqual({
       kind: "open",
       status: unlocked({ uncommitted: 1 }),
@@ -316,7 +460,14 @@ describe("the Shared group", () => {
     expect(viewOfError("unsafe-folder")).toEqual({ kind: "unsafeFolder" });
     expect(viewOfError("lock-unavailable")).toEqual({ kind: "lockUnavailable" });
     expect(viewOfError("keychain-unusable")).toEqual({ kind: "keychainUnusable" });
-    expect(viewOfError("team-vault")).toEqual({ kind: "team" });
+    expect(viewOfError("team-vault")).toEqual({ kind: "team", reason: "changed" });
+    expect(viewOfError("vault-changed")).toEqual({ kind: "team", reason: "changed" });
+    expect(viewOfError("hangar-not-running")).toEqual({ kind: "team", reason: "hangarNotRunning" });
+    expect(viewOfError("hangar-outdated")).toEqual({ kind: "team", reason: "hangarOutdated" });
+    expect(viewOfError("hangar-busy")).toEqual({ kind: "team", reason: "hangarBusy" });
+    expect(viewOfError("not-delivered")).toEqual({ kind: "team", reason: "hangarBusy" });
+    expect(viewOfError("unknown-folder")).toEqual({ kind: "team", reason: "unknownFolder" });
+    expect(viewOfError("team-locked")).toEqual({ kind: "team", reason: "changed" });
     expect(viewOfError("git")).toEqual({ kind: "failed", key: "sharedNotes.errorGit" });
     expect(viewOfError(new Error("boom"))).toEqual({ kind: "failed", key: "error.failed" });
   });
@@ -337,7 +488,6 @@ describe("the Shared group", () => {
       ["failed", "retry"],
       ["open", null],
     ]);
-    expect(sharedLine({ kind: "team" })?.text).toBe("sharedNotes.teamLine");
     expect(sharedLine({ kind: "off" })?.text).toBe("sharedNotes.offLine");
   });
 
@@ -402,15 +552,55 @@ describe("errors", () => {
     "denied",
     "disk-full",
     "io",
+    // A team's notes through Hangar (Hangar's ADR 0036).
+    "hangar-not-running",
+    "hangar-busy",
+    "not-delivered",
+    "hangar-outdated",
+    "renewing",
+    "stale",
+    "unknown-folder",
+    "vault-changed",
+    "team-locked",
+    "old-key",
+    "hangar-refused",
   ];
 
   it("has its own sentence for every code, never the general one", () => {
     const keys = Object.keys(en);
     for (const code of CODES) {
-      const key = sharedErrorKey(code);
-      expect(key, code).not.toBe("error.failed");
-      expect(keys, code).toContain(key);
+      for (const step of ["save", "other"] as const) {
+        const key = sharedErrorKey(code, step);
+        expect(key, code).not.toBe("error.failed");
+        expect(keys, code).toContain(key);
+      }
     }
+  });
+
+  it("words the refusals of a team's saves as Hangar does", () => {
+    expect(sharedErrorKey("renewing", "save")).toBe("sharedNotes.renewing");
+    expect(sharedErrorKey("stale", "save")).toBe("sharedNotes.stale");
+    expect(sharedErrorKey("hangar-not-running", "save")).toBe("sharedNotes.errorStartHangarSave");
+    expect(sharedErrorKey("hangar-busy", "save")).toBe("sharedNotes.errorHangarBusy");
+    expect(sharedErrorKey("not-delivered", "save")).toBe("sharedNotes.errorNotDelivered");
+    expect(sharedErrorKey("old-key")).toBe("sharedNotes.restoreOldKey");
+    expect(sharedErrorKey("hangar-refused")).toBe("sharedNotes.errorRefused");
+    expect(sharedErrorKey("team-locked")).toBe("sharedNotes.teamChanged");
+    expect(sharedErrorKey("team-vault")).toBe("sharedNotes.teamChanged");
+  });
+
+  it("promises a second save only for a save, never for a step that is not tried again", () => {
+    expect(sharedErrorKey("hangar-busy")).toBe("sharedNotes.teamHangarBusy");
+    expect(sharedErrorKey("not-delivered")).toBe("sharedNotes.errorNotConfirmed");
+    // The others read the same either way.
+    expect(sharedErrorKey("renewing")).toBe(sharedErrorKey("renewing", "save"));
+    expect(sharedErrorKey("io")).toBe(sharedErrorKey("io", "save"));
+  });
+
+  it("says for a save that waits for Hangar that the text stays and is saved once it runs", () => {
+    expect(sharedErrorKey("hangar-not-running", "save")).toBe("sharedNotes.errorStartHangarSave");
+    // Any other step only asks to start Hangar, as the team area's line does.
+    expect(sharedErrorKey("hangar-not-running")).toBe("sharedNotes.teamStartHangar");
   });
 
   it("says a general sentence for anything else, never the backend's text", () => {
@@ -433,6 +623,76 @@ describe("errors", () => {
       "sharedNotes.teamCode",
       null,
     ]);
+  });
+});
+
+describe("saving a team note again", () => {
+  it("tries again after 1, 2, 4, 8 and 16 s when Hangar was busy, then every 30 s", () => {
+    for (const code of ["hangar-busy", "not-delivered"]) {
+      const waits = [0, 1, 2, 3, 4, 5, 6, 20].map((failed) => saveRetry(code, failed)?.delayMs);
+      expect(waits, code).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000]);
+      expect(saveRetry(code, 0)?.onTeamChange, code).toBe(false);
+    }
+  });
+
+  it("tries every 30 s and at once on Hangar's word while the save waits for the team", () => {
+    for (const code of ["renewing", "stale", "hangar-not-running"]) {
+      expect(saveRetry(code, 0), code).toEqual({ delayMs: SLOW_RETRY_MS, onTeamChange: true });
+      expect(saveRetry(code, 9), code).toEqual({ delayMs: SLOW_RETRY_MS, onTeamChange: true });
+    }
+    expect(SLOW_RETRY_MS).toBe(30_000);
+  });
+
+  it("does not try again what waiting does not mend", () => {
+    for (const code of ["io", "changed", "hangar-refused", "team-locked", "old-key", undefined]) {
+      expect(saveRetry(code, 0), String(code)).toBeNull();
+    }
+    expect(saveRetry(new Error("hangar-busy"), 0)).toBeNull();
+  });
+
+  it("speaks once for a row of the same failure, again when the reason changes", () => {
+    const first = failedSave(NO_SAVE_FAILURES, "hangar-busy");
+    expect(first).toEqual({
+      failures: { count: 1, key: "sharedNotes.errorHangarBusy" },
+      report: true,
+      key: "sharedNotes.errorHangarBusy",
+      retry: { delayMs: 1000, onTeamChange: false },
+    });
+    const second = failedSave(first.failures, "hangar-busy");
+    expect(second.report).toBe(false);
+    expect(second.retry?.delayMs).toBe(2000);
+    const third = failedSave(second.failures, "renewing");
+    expect(third.report).toBe(true);
+    expect(third.key).toBe("sharedNotes.renewing");
+    expect(third.retry).toEqual({ delayMs: SLOW_RETRY_MS, onTeamChange: true });
+    expect(failedSave(third.failures, "renewing").report).toBe(false);
+  });
+});
+
+describe("a note with an old key", () => {
+  const note: SharedNote = {
+    id: ID,
+    title: "Plan",
+    text: "x",
+    version: V1,
+    createdAt: 1,
+    updatedAt: 2,
+    oldKey: true,
+  };
+
+  it("asks before it moves to this computer, and only then", () => {
+    expect(asksBeforeMoveOut(editingOf(note))).toBe(true);
+    expect(asksBeforeMoveOut(editingOf({ ...note, oldKey: false }))).toBe(false);
+  });
+
+  it("loses its mark once saved, also as a copy", () => {
+    const editing = editingOf(note);
+    expect(editing).toEqual({ id: ID, title: "Plan", version: V1, oldKey: true });
+    expect(afterSave(editing, { outcome: "saved", version: V2 }).editing.oldKey).toBe(false);
+    expect(
+      afterSave(editing, { outcome: "savedAsCopy", id: COPY_ID, title: "Plan (x)", version: V3 })
+        .editing.oldKey,
+    ).toBe(false);
   });
 });
 
@@ -460,9 +720,9 @@ describe("new notes and editing", () => {
   });
 
   it("goes on with the new version after a save, and with the copy after a copy", () => {
-    const editing: SharedEditing = { id: ID, title: "Plan", version: V1 };
+    const editing: SharedEditing = { id: ID, title: "Plan", version: V1, oldKey: false };
     expect(afterSave(editing, { outcome: "saved", version: V2 })).toEqual({
-      editing: { id: ID, title: "Plan", version: V2 },
+      editing: { id: ID, title: "Plan", version: V2, oldKey: false },
       copied: null,
     });
     expect(
@@ -473,7 +733,7 @@ describe("new notes and editing", () => {
         version: V3,
       }),
     ).toEqual({
-      editing: { id: COPY_ID, title: "Plan (other version)", version: V3 },
+      editing: { id: COPY_ID, title: "Plan (other version)", version: V3, oldKey: false },
       copied: "Plan (other version)",
     });
   });
@@ -486,13 +746,13 @@ describe("new notes and editing", () => {
       vi.useRealTimers();
     });
 
-    function session(answers: SavedOutcome[], title = "Plan") {
+    function session(answers: SavedOutcome[], title = "Plan", oldKey = false) {
       const saves: { id: string; text: string; version: string }[] = [];
       const renames: { id: string; title: string; version: string }[] = [];
       const copied: string[] = [];
       const states: string[] = [];
       const started = createSharedSession({
-        start: { id: ID, title, version: V1 },
+        start: { id: ID, title, version: V1, oldKey },
         save: (id, text, version) => {
           saves.push({ id, text, version });
           const answer = answers.shift();
@@ -511,6 +771,25 @@ describe("new notes and editing", () => {
       return { started, saves, renames, copied, states };
     }
 
+    it("answers the text in the editor, saved or not, for Copy as Markdown", async () => {
+      const opened = createSharedSession({
+        start: { id: ID, title: "Plan", version: V1, oldKey: false },
+        text: "Hallo",
+        save: () => Promise.reject(new Error("io")),
+        rename: () => Promise.resolve(V4),
+        untitledBases: ["Note"],
+        onEditing: () => undefined,
+        onCopied: () => undefined,
+        onState: () => undefined,
+        delayMs: 100,
+      });
+      expect(opened.text()).toBe("Hallo");
+      opened.change("Hallo Welt");
+      expect(await opened.flush()).toBe(false);
+      expect(opened.text()).toBe("Hallo Welt");
+      opened.dispose();
+    });
+
     it("saves after the quiet time with the version it read, then with each new one", async () => {
       const s = session([
         { outcome: "saved", version: V2 },
@@ -524,7 +803,7 @@ describe("new notes and editing", () => {
       s.started.change("one two three");
       expect(await s.started.flush()).toBe(true);
       expect(s.saves[1]).toEqual({ id: ID, text: "one two three", version: V2 });
-      expect(s.started.current()).toEqual({ id: ID, title: "Plan", version: V3 });
+      expect(s.started.current()).toEqual({ id: ID, title: "Plan", version: V3, oldKey: false });
     });
 
     it("writes into the copy after a save kept as a copy, never over the other version", async () => {
@@ -546,7 +825,12 @@ describe("new notes and editing", () => {
       s.started.change("# Release plan\nFriday");
       await s.started.flush();
       expect(s.renames).toEqual([{ id: ID, title: "Release plan", version: V2 }]);
-      expect(s.started.current()).toEqual({ id: ID, title: "Release plan", version: V4 });
+      expect(s.started.current()).toEqual({
+        id: ID,
+        title: "Release plan",
+        version: V4,
+        oldKey: false,
+      });
     });
 
     it("renames after everything typed is saved, with the version that save answered", async () => {
@@ -559,7 +843,7 @@ describe("new notes and editing", () => {
     });
 
     function fresh(version: string, text = "From Hangar"): SharedNote {
-      return { id: ID, title: "Plan", text, version, createdAt: 1, updatedAt: 3 };
+      return { id: ID, title: "Plan", text, version, createdAt: 1, updatedAt: 3, oldKey: false };
     }
 
     it("reads the note again while nothing waits, and saves against the version read", async () => {
@@ -567,7 +851,7 @@ describe("new notes and editing", () => {
       const read = vi.fn(() => Promise.resolve(fresh(V3)));
       expect(await s.started.refresh(read)).toEqual(fresh(V3));
       expect(read).toHaveBeenCalledWith(ID);
-      expect(s.started.current()).toEqual({ id: ID, title: "Plan", version: V3 });
+      expect(s.started.current()).toEqual({ id: ID, title: "Plan", version: V3, oldKey: false });
       s.started.change("From Hangar, and me");
       await s.started.flush();
       expect(s.saves).toEqual([{ id: ID, text: "From Hangar, and me", version: V3 }]);
@@ -616,6 +900,45 @@ describe("new notes and editing", () => {
       await expect(s.started.renameTo("Other")).rejects.toThrow();
       expect(s.renames).toEqual([]);
     });
+
+    it("keeps a refused save's text for the next try, which writes it", async () => {
+      const s = session([]);
+      s.started.change("my text");
+      expect(await s.started.flush()).toBe(false);
+      // The try a refusal plans is a flush: the same text, against the same version.
+      expect(await s.started.flush()).toBe(false);
+      expect(s.saves.map((save) => save.text)).toEqual(["my text", "my text"]);
+      expect(s.saves.every((save) => save.version === V1)).toBe(true);
+    });
+
+    it("keeps the old key's mark until a save or a rename seals the note anew", async () => {
+      const saved = session([{ outcome: "saved", version: V2 }], "Plan", true);
+      expect(saved.started.current().oldKey).toBe(true);
+      saved.started.change("checked");
+      await saved.started.flush();
+      expect(saved.started.current().oldKey).toBe(false);
+
+      const renamed = session([], "Plan", true);
+      await renamed.started.renameTo("Plan B");
+      expect(renamed.started.current()).toEqual({
+        id: ID,
+        title: "Plan B",
+        version: V4,
+        oldKey: false,
+      });
+
+      const failed = session([], "Plan", true);
+      failed.started.change("x");
+      await failed.started.flush();
+      expect(failed.started.current().oldKey).toBe(true);
+    });
+
+    it("takes the mark of the note as read again", async () => {
+      const s = session([]);
+      const read = () => Promise.resolve({ ...fresh(V3), oldKey: true });
+      expect((await s.started.refresh(read))?.oldKey).toBe(true);
+      expect(s.started.current().oldKey).toBe(true);
+    });
   });
 });
 
@@ -660,7 +983,7 @@ describe("a shared note asked for by Hangar (open --shared)", () => {
     const others: SharedView[] = [
       { kind: "hidden" },
       { kind: "off" },
-      { kind: "team" },
+      { kind: "team", reason: "waiting" },
       { kind: "damaged" },
       { kind: "newerFormat" },
       { kind: "unsafeFolder" },
