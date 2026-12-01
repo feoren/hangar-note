@@ -4,7 +4,7 @@ type: decision
 status: accepted
 superseded_by:
 tags: [notes, tasks, links, editor, preview, ui, i18n, dependencies]
-sources: []
+sources: ["[[default-ignorable-width-measurement]]"]
 created: 2026-12-01
 updated: 2026-12-01
 ---
@@ -155,8 +155,9 @@ failed in WebView2.
   `span.md-hidden-char` around the character itself (the copy stays exact), a dot before it, and
   `unicode-bidi: isolate`, so an override cannot turn the code around. Tags are skipped whole, so
   an info string never gets markup. Prose in the preview stays unmarked: it has no copy button.
-  The zero width joiner and non-joiner (U+200C, U+200D) stay unmarked on purpose: emoji
-  sequences, Persian and the Indic scripts need them, and neither reorders text.
+  The zero width joiner and non-joiner (U+200C, U+200D) stay unmarked one at a time on purpose:
+  emoji sequences, Persian and the Indic scripts need them, and neither reorders text (runs of
+  them: see the second amendment below).
 - **Hidden characters, amended 2026-12-01** (security review, low findings):
   - Both lists also hold the word joiner and the invisible math operators (U+2060 to U+2064), the
     Mongolian vowel separator (U+180E), the Hangul fillers (U+115F, U+1160, U+3164, U+FFA0) and
@@ -165,11 +166,9 @@ failed in WebView2.
     smuggling"). CodeMirror matches its list with the `u` flag and reads the code point with
     `codePointAt`, so a tag (a surrogate pair) becomes one widget, one dot and the tooltip
     "Hidden character U+E0072"; `editor.test.ts` checks this and that the editor marks every
-    character the preview marks, now over all code points. Cost: the three flag emoji built from
-    tags (England, Scotland, Wales) show dots after the black flag. The variation selectors
-    (U+FE00 to U+FE0F, and U+E0100 onward) stay unmarked with the joiners: emoji and CJK variants
-    need them. A Hangul filler keeps its blank width in the preview after the dot, since the
-    character itself stays for the copy.
+    character the preview marks, now over all code points. The flags and the variation selectors
+    are settled by the second amendment below. A Hangul filler keeps its blank width in the
+    preview after the dot, since the character itself stays for the copy.
   - The preview marks inline code (`code_inline`) and indented code blocks (`code_block`, no copy
     button) as it marks fenced blocks. Isolating `.note-preview code` alone (`unicode-bidi:
     isolate`) was the other option: it keeps an override from reaching the prose after the code,
@@ -183,6 +182,42 @@ failed in WebView2.
     `content` is `"•" / ""`, the text of the code unchanged. A plain `content: "2"` comes
     first, so an engine without alternative text in `content` (older WebKit on macOS and Linux)
     drops only the second declaration and still draws the dot.
+- **Hidden characters, second amendment 2026-12-01** (security review, finding N1, "emoji
+  smuggling": invisible characters carrying text into terminals and agent CLIs through the copy
+  button):
+  - Both lists also hold the combining grapheme joiner (U+034F), the Khmer inherent vowels
+    (U+17B4, U+17B5), the Mongolian free variation selectors (U+180B to U+180D, U+180F, next to
+    U+180E), the deprecated format characters (U+206A to U+206F), the shorthand format controls
+    (U+1BCA0 to U+1BCA3) and the musical format controls (U+1D173 to U+1D17A). Each is marked
+    wherever it stands.
+  - After security finding L1 both lists also hold the unassigned code points Unicode reserves as
+    default ignorable: U+2065, U+FFF0 to U+FFF8, U+E0080 to U+E00FF and U+E01F0 to U+E0FFF.
+    Measured in headless Edge (Chromium, the engine of WebView2): each adds a width of 0 in
+    Consolas, Segoe UI and the default monospace font ([[default-ignorable-width-measurement]]),
+    so it was a channel larger than the tags.
+    No text needs them; they stay apart from the tags and selectors judged by their neighbours.
+  - Three groups are marked by where they stand (`contextualHiddenChars` in
+    `src/hiddenChars.ts`, one pure function for editor and preview): a tag character
+    (U+E0000 to U+E007F) everywhere except inside one of the three fixed RGI flag sequences,
+    U+1F3F4 with the tags `gbeng`, `gbsct` or `gbwls` and U+E007F (England, Scotland, Wales);
+    no grammar of tag sequences is followed, since any tags after a black flag would be a channel
+    again, so every other tag stays a dot, also in a nearly valid flag. A variation selector
+    (U+FE00 to U+FE0F, U+E0100 to U+E01EF) right after another one, since a character takes one
+    at most; an ideographic one (U+E0100 onward) also when no `\p{Ideographic}` character stands
+    right before it. The joiners U+200C and U+200D in a run of two or more, each of the run. A
+    single emoji selector, an ideographic variation after its ideograph and one joiner at a time
+    (emoji sequences, Persian, the Indic scripts) stay unmarked.
+  - Every rule looks at the next neighbour, a flag at 14 UTF-16 units, so the editor reads each
+    line in view with 16 units around the part in view. CodeMirror's `MatchDecorator` (inside
+    `highlightSpecialChars`) reads a changed stretch alone and has no hook for the text around
+    it, so a selector typed before another one would leave the second unmarked; the editor
+    therefore draws these three groups with a view plugin of its own, judged anew on every change
+    of the text or the view, with the same dot, `role="img"` and name as CodeMirror's widget.
+  - The preview judges the text of code across its tags, so a sequence split by markup is judged
+    as it is copied. Tests: the three flags 0 dots, a black flag with other tags a dot per tag, a
+    lone tag one dot, chains of selectors and joiners marked, a single selector, an ideographic
+    variation and a family emoji free, editor and preview equal on these texts and over all code
+    points (each after a letter), the copy exact.
 - **Links from elsewhere**: under "Links to this note" a note from another scope than the open
   note names its project or level after the title, small in the muted tone and not underlined
   (`backlinkPlaces` in `src/links.ts`), so two notes of one title stay apart.
@@ -237,8 +272,8 @@ failed in WebView2.
   `notes.rs` (`scan_stamped`), `service.rs` (`backlinks`); `src-tauri/src/commands.rs`
   (`note_backlinks`), `capabilities/hub.json`.
 - Tests: `noteText.test.ts`, `editor.test.ts` (one undo, read only, the copy button in happy-dom),
-  `codeColors.test.ts`, `markdownPreview.test.ts`, `NotesArea.test.tsx`, `NoteWindow.test.tsx`,
-  `links.test.ts` (places, long lines), `securityConfig.test.ts` (titles and backlinks hub only);
+  `codeColors.test.ts`, `markdownPreview.test.ts`, `hiddenChars.test.ts`, `NotesArea.test.tsx`,
+  `NoteWindow.test.tsx`, `links.test.ts` (places, long lines), `securityConfig.test.ts` (titles and backlinks hub only);
   core `links::tests`, `service::tests::backlinks_name_the_notes_that_link_here`; after the low
   findings `notes::tests::scan_reads_count_against_the_budget`,
   `scan_reads_skip_large_files_unread`, `service::tests::a_newer_backlinks_look_stops_the_older_one`,
