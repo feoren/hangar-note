@@ -877,6 +877,8 @@ function hiddenChars(name: ((code: string) => string) | undefined): Extension {
               span.textContent = shown;
               const said = name(codePointName(code));
               span.title = said;
+              // An image to assistive technology: its name is read, not the dot.
+              span.setAttribute("role", "img");
               span.setAttribute("aria-label", said);
               return span;
             },

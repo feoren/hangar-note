@@ -15,9 +15,10 @@
 //
 // A fenced code block gets a copy button (ADR 0024) when the caller names it: a plain button
 // with a fixed icon and the escaped label; the window copies the block's text on a click. Hidden
-// characters in a fenced block (controls, zero width, direction marks; hiddenChars.ts) show as a
-// marked dot around the character itself, so the copy stays exact and what is seen is what is
-// copied; the mark isolates its direction, so an override cannot turn the code around.
+// characters in code, fenced, indented or inline (controls, zero width, direction marks, tags;
+// hiddenChars.ts), show as a marked dot around the character itself, so the copy stays exact and
+// what is seen is what is copied; the mark isolates its direction, so an override cannot turn
+// the code around.
 
 import MarkdownIt from "markdown-it";
 
@@ -59,13 +60,25 @@ function createRenderer(editableTasks: boolean) {
 
   md.renderer.rules.link_close = () => "</span>";
 
+  /** Rendered code with its hidden characters as marked dots (hiddenChars.ts). */
+  const marked = (html: string) =>
+    markHiddenChars(html, (code) => escape(hiddenName === undefined ? code : hiddenName(code)));
+
+  // Inline code is marked as a code block is: it is copied into terminals just as often, and an
+  // override inside it would turn the code around. Prose stays as it is, since the direction
+  // marks belong in ordinary Arabic and Hebrew text.
+  const codeInline = md.renderer.rules.code_inline;
+  md.renderer.rules.code_inline = (tokens, index, options, env, self) =>
+    marked(codeInline ? codeInline(tokens, index, options, env, self) : "");
+  // An indented code block is code as a fenced one is, only without a copy button.
+  const codeBlock = md.renderer.rules.code_block;
+  md.renderer.rules.code_block = (tokens, index, options, env, self) =>
+    marked(codeBlock ? codeBlock(tokens, index, options, env, self) : "");
+
   const fence = md.renderer.rules.fence;
   md.renderer.rules.fence = (tokens, index, options, env, self) => {
-    // Hidden characters show as marked dots (hiddenChars.ts): the copy button copies them too.
-    const name = hiddenName ?? ((code: string) => code);
-    const block = markHiddenChars(fence ? fence(tokens, index, options, env, self) : "", (code) =>
-      escape(name(code)),
-    );
+    // Hidden characters show as marked dots: the copy button copies them too.
+    const block = marked(fence ? fence(tokens, index, options, env, self) : "");
     if (copyLabel === undefined) return block;
     const label = escape(copyLabel);
     return `<div class="md-code"><button type="button" class="md-code-copy" title="${label}" aria-label="${label}">${COPY_ICON}<span></span></button>${block}</div>\n`;
@@ -164,7 +177,7 @@ const readOnly = createRenderer(false);
 /**
  * Markdown as HTML for `dangerouslySetInnerHTML`; contains no links, no images, no raw HTML, only
  * the task checkboxes (disabled with `readOnlyTasks`), the spans of links to other notes, the
- * marked hidden characters in fenced code (their tooltip from `hiddenChar`, given the code point
+ * marked hidden characters in code (their tooltip from `hiddenChar`, given the code point
  * as `U+202E`) and, with `copyCode` (the button's label), a copy button on each fenced code block,
  * drawn here.
  */

@@ -400,15 +400,18 @@ describe("code blocks (ADR 0024)", () => {
 });
 
 describe("hidden characters (ADR 0024)", () => {
-  /** The characters the preview marks in code (hiddenChars.ts), every one of them. */
+  /** The characters the preview marks in code (hiddenChars.ts), every one of them, astral too. */
   const previewMarks = (): string[] => {
-    const found: string[] = [];
-    for (let code = 0; code <= 0xffff; code += 1) {
-      if (code >= 0xd800 && code <= 0xdfff) continue;
-      const char = String.fromCharCode(code);
-      if (markHiddenChars(char, (name) => name) !== char) found.push(char);
+    let all = "";
+    for (let code = 0; code <= 0x10ffff; code += 1) {
+      // Surrogates are no characters; "<" would open a tag, which the marking skips.
+      if ((code >= 0xd800 && code <= 0xdfff) || code === 0x3c) continue;
+      all += String.fromCodePoint(code);
     }
-    return found;
+    const marked = markHiddenChars(all, (name) => name);
+    return Array.from(marked.matchAll(/<span class="md-hidden-char"[^>]*>([^<]*)<\/span>/gu), (m) =>
+      String(m[1]),
+    );
   };
 
   it("shows direction overrides, embeddings, isolates and zero width characters as named dots", () => {
@@ -430,6 +433,7 @@ describe("hidden characters (ADR 0024)", () => {
       "Hidden character U+202E",
     ]);
     expect(marks[0]?.getAttribute("aria-label")).toBe("Hidden character U+200B");
+    expect(marks[0]?.getAttribute("role")).toBe("img");
     // Drawn as a dot: the character itself is not in the page, so it cannot turn text around.
     expect(parent.querySelector(".cm-content")?.textContent).not.toMatch(
       /[\u202a-\u202e\u2066-\u2069]/u,
@@ -440,12 +444,36 @@ describe("hidden characters (ADR 0024)", () => {
     parent.remove();
   });
 
-  it("leaves the joiners of emoji and scripts alone", () => {
+  it("draws a tag character as one dot named by its code point", () => {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    // "rm" spelled in tag characters, which most fonts draw as nothing ("ASCII smuggling").
+    const editor = createNoteEditor(parent, {
+      ...options,
+      text: "ls\u{e0072}\u{e006d} \u2060\u3164",
+      hiddenChar: (code) => `Hidden character ${code}`,
+    });
+    const marks = Array.from(parent.querySelectorAll<HTMLElement>(".cm-specialChar"));
+    expect(marks.map((mark) => mark.title)).toEqual([
+      "Hidden character U+E0072",
+      "Hidden character U+E006D",
+      "Hidden character U+2060",
+      "Hidden character U+3164",
+    ]);
+    expect(marks.map((mark) => mark.textContent)).toEqual(["\u2022", "\u2022", "\u2022", "\u2022"]);
+    // Neither half of a tag character is left in the page.
+    expect(parent.querySelector(".cm-content")?.textContent).not.toMatch(/[\ud800-\udfff]/);
+    expect(viewIn(parent).state.doc.toString()).toBe("ls\u{e0072}\u{e006d} \u2060\u3164");
+    editor.destroy();
+    parent.remove();
+  });
+
+  it("leaves the joiners and variation selectors of emoji and scripts alone", () => {
     const parent = document.createElement("div");
     document.body.append(parent);
     const editor = createNoteEditor(parent, {
       ...options,
-      text: "\u{1f469}\u200d\u{1f4bb} \u0645\u06cc\u200c\u062e\u0648\u0627\u0645",
+      text: "\u{1f469}\u200d\u{1f4bb} \u2764\ufe0f \u0645\u06cc\u200c\u062e\u0648\u0627\u0645",
     });
     expect(parent.querySelector(".cm-specialChar")).toBeNull();
     editor.destroy();
@@ -461,6 +489,9 @@ describe("hidden characters (ADR 0024)", () => {
     expect(chars).toContain("\u202e");
     expect(chars).not.toContain("\n");
     expect(chars).not.toContain("\t");
+    expect(chars).toContain("\u{e0041}");
+    expect(chars).not.toContain("\ufe0f");
+    expect(chars).not.toContain("\u200d");
     // On one line, each after a letter, so no two of them meet.
     const editor = createNoteEditor(parent, {
       ...options,

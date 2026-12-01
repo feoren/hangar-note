@@ -123,32 +123,88 @@ describe("copy buttons on code blocks (ADR 0024)", () => {
     expect(html).toContain("<code>inline</code>");
   });
 
-  it("marks hidden characters in fenced code and keeps them for the copy (ADR 0024)", () => {
+  const mark = (char: string, code: string) =>
+    `<span class="md-hidden-char" role="img" title="Hidden &lt;${code}&gt;" aria-label="Hidden &lt;${code}&gt;">${char}</span>`;
+
+  it("marks hidden characters in code and keeps them for the copy (ADR 0024)", () => {
     const html = renderMarkdown(
-      "```sh\u202e\necho ok\u202e\u2066 && rm\u200b -rf\n```\n\nprose\u202e and `inline\u200b`",
+      "```sh\u202e\necho ok\u202e\u2066 && rm\u200b -rf\n```\n\nprose\u202e and `inline\u202e\u200b`",
       false,
       undefined,
       "Copy code",
       (code) => `Hidden <${code}>`,
     );
-    const mark = (char: string, code: string) =>
-      `<span class="md-hidden-char" title="Hidden &lt;${code}&gt;">${char}</span>`;
     expect(html).toContain(
       `echo ok${mark("\u202e", "U+202E")}${mark("\u2066", "U+2066")} &amp;&amp; rm${mark("\u200b", "U+200B")} -rf`,
     );
     // The language in the class attribute stays as it is: no markup inside a tag.
     expect(html).toContain('<code class="language-sh\u202e">');
-    // Outside fenced code nothing is marked.
-    expect(html.match(/md-hidden-char/gu)).toHaveLength(3);
+    // Inline code is marked as a block is, so an override cannot turn it around either.
+    expect(html).toContain(
+      `<code>inline${mark("\u202e", "U+202E")}${mark("\u200b", "U+200B")}</code>`,
+    );
+    // Prose stays as it is: direction marks belong in ordinary Arabic and Hebrew text.
+    expect(html).toContain("<p>prose\u202e and ");
+    expect(html.match(/md-hidden-char/gu)).toHaveLength(5);
     // Without the marks, the text is the same: the copy button copies exactly what the note holds.
     const code = /<code[^>]*>([^]*?)<\/code><\/pre>/u.exec(html)?.[1] ?? "";
     expect(code.replace(/<[^>]*>/gu, "")).toBe("echo ok\u202e\u2066 &amp;&amp; rm\u200b -rf\n");
   });
 
+  it("marks hidden characters in an indented code block too, the copy unchanged", () => {
+    const html = renderMarkdown(
+      "text\n\n    echo ok‮ && rm\u{e0072}\n\nprose‮",
+      false,
+      undefined,
+      "Copy code",
+      (code) => `Hidden <${code}>`,
+    );
+    expect(html).toContain(
+      `<pre><code>echo ok${mark("‮", "U+202E")} &amp;&amp; rm${mark("\u{e0072}", "U+E0072")}\n</code></pre>`,
+    );
+    // No copy button on an indented block, and the prose after it stays unmarked.
+    expect(html).not.toContain("md-code-copy");
+    expect(html).toContain("<p>prose‮</p>");
+    expect(html.match(/md-hidden-char/gu)).toHaveLength(2);
+  });
+
   it("names a hidden character by its code point without a label", () => {
     expect(renderMarkdown("```\na\u202eb\n```")).toContain(
-      '<span class="md-hidden-char" title="U+202E">\u202e</span>',
+      '<span class="md-hidden-char" role="img" title="U+202E" aria-label="U+202E">\u202e</span>',
     );
+  });
+
+  it("marks tag characters, word joiners and Hangul fillers, a tag as one character", () => {
+    // "rm" spelled in tag characters, which most fonts draw as nothing ("ASCII smuggling").
+    const html = renderMarkdown(
+      "`ls\u{e0072}\u{e006d}`\n\n```\na\u2060b\u2064c\u180ed\u115fe\u1160f\u3164g\uffa0h\u{e0001}\n```",
+      false,
+      undefined,
+      undefined,
+      (code) => `Hidden <${code}>`,
+    );
+    expect(html).toContain(
+      `<code>ls${mark("\u{e0072}", "U+E0072")}${mark("\u{e006d}", "U+E006D")}</code>`,
+    );
+    const block: [string, string][] = [
+      ["\u2060", "U+2060"],
+      ["\u2064", "U+2064"],
+      ["\u180e", "U+180E"],
+      ["\u115f", "U+115F"],
+      ["\u1160", "U+1160"],
+      ["\u3164", "U+3164"],
+      ["\uffa0", "U+FFA0"],
+      ["\u{e0001}", "U+E0001"],
+    ];
+    for (const [char, code] of block) expect(html).toContain(mark(char, code));
+    expect(html.match(/md-hidden-char/gu)).toHaveLength(10);
+  });
+
+  it("leaves emoji, their joiners and variation selectors, and right-to-left text alone", () => {
+    const text =
+      "\u{1f469}\u200d\u{1f4bb} \u2764\ufe0f \u845b\u{e0100} \u05e9\u05dc\u05d5\u05dd \u0645\u06cc\u200c\u062e";
+    const html = renderMarkdown(`\`${text}\`\n\n\`\`\`\n${text}\n\`\`\`\n\nprose\u200f ${text}`);
+    expect(html).not.toContain("md-hidden-char");
   });
 
   it("leave code blocks plain without a label", () => {

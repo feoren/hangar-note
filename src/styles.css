@@ -2797,16 +2797,21 @@ kbd {
   outline-offset: 1px;
 }
 
-/* A hidden character in a code block (ADR 0024, hiddenChars.ts): a dot in the ink of numbers in
-   code (codeColors.ts, "number"), as the editor shows it. The character stays for the copy; its
-   own direction is isolated, so an override cannot turn the code around it. */
+/* A hidden character in code (ADR 0024, hiddenChars.ts): a dot in the ink of numbers in code
+   (codeColors.ts, "number"), as the editor shows it. The character stays for the copy; its own
+   direction is isolated, so an override cannot turn the code around it. The dot's alternative
+   text is empty: assistive technology reads the span's name instead ("Hidden character U+202E"),
+   and no text is added to the page that a copy would carry. */
 .note-preview .md-hidden-char {
   unicode-bidi: isolate;
   color: color-mix(in srgb, var(--error) 70%, var(--note-text));
 }
 
+/* The plain dot first: an engine without alternative text in `content` (older WebKit on macOS and
+   Linux) drops the second declaration whole and still draws the dot. */
 .note-preview .md-hidden-char::before {
   content: "\2022";
+  content: "\2022" / "";
 }
 
 /* A link to another note in the preview: a plain click opens it (ADR 0016). */
