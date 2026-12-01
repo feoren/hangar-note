@@ -106,3 +106,54 @@ describe("links to other notes (ADR 0016)", () => {
     expect(html).toContain('title="Anna"');
   });
 });
+
+describe("copy buttons on code blocks (ADR 0024)", () => {
+  it("wrap each fenced block with a button named by the caller, escaped", () => {
+    const html = renderMarkdown(
+      "```ts\nconst a = '<b>';\n```\n\n`inline`",
+      false,
+      undefined,
+      'Copy "code"',
+    );
+    expect(html.match(/class="md-code-copy"/g)).toHaveLength(1);
+    expect(html).toContain('aria-label="Copy &quot;code&quot;"');
+    expect(html).toContain('<div class="md-code"><button type="button"');
+    expect(html).toContain("const a = '&lt;b&gt;';");
+    // Inline code gets no button.
+    expect(html).toContain("<code>inline</code>");
+  });
+
+  it("marks hidden characters in fenced code and keeps them for the copy (ADR 0024)", () => {
+    const html = renderMarkdown(
+      "```sh\u202e\necho ok\u202e\u2066 && rm\u200b -rf\n```\n\nprose\u202e and `inline\u200b`",
+      false,
+      undefined,
+      "Copy code",
+      (code) => `Hidden <${code}>`,
+    );
+    const mark = (char: string, code: string) =>
+      `<span class="md-hidden-char" title="Hidden &lt;${code}&gt;">${char}</span>`;
+    expect(html).toContain(
+      `echo ok${mark("\u202e", "U+202E")}${mark("\u2066", "U+2066")} &amp;&amp; rm${mark("\u200b", "U+200B")} -rf`,
+    );
+    // The language in the class attribute stays as it is: no markup inside a tag.
+    expect(html).toContain('<code class="language-sh\u202e">');
+    // Outside fenced code nothing is marked.
+    expect(html.match(/md-hidden-char/gu)).toHaveLength(3);
+    // Without the marks, the text is the same: the copy button copies exactly what the note holds.
+    const code = /<code[^>]*>([^]*?)<\/code><\/pre>/u.exec(html)?.[1] ?? "";
+    expect(code.replace(/<[^>]*>/gu, "")).toBe("echo ok\u202e\u2066 &amp;&amp; rm\u200b -rf\n");
+  });
+
+  it("names a hidden character by its code point without a label", () => {
+    expect(renderMarkdown("```\na\u202eb\n```")).toContain(
+      '<span class="md-hidden-char" title="U+202E">\u202e</span>',
+    );
+  });
+
+  it("leave code blocks plain without a label", () => {
+    const html = renderMarkdown("```\nx\n```");
+    expect(html).not.toContain("md-code-copy");
+    expect(html).toContain("<pre><code>x\n</code></pre>");
+  });
+});

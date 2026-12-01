@@ -96,10 +96,16 @@ vi.mock("./sharedApi", () => ({
 vi.mock("./clipboard", () => ({ copyText: vi.fn(() => Promise.resolve(true)) }));
 
 const editor = vi.hoisted(() => {
-  const state: { options: EditorOptions | null; created: number; loads: string[] } = {
+  const state: {
+    options: EditorOptions | null;
+    created: number;
+    loads: string[];
+    unticked: number;
+  } = {
     options: null,
     created: 0,
     loads: [],
+    unticked: 0,
   };
   return state;
 });
@@ -118,6 +124,10 @@ vi.mock("./editor", () => ({
         editor.loads.push(text);
       },
       setLineNumbers: vi.fn(),
+      untickAll: () => {
+        editor.unticked += 1;
+        return 1;
+      },
       destroy: () => {
         content.remove();
       },
@@ -224,6 +234,7 @@ afterEach(() => {
   editor.options = null;
   editor.created = 0;
   editor.loads = [];
+  editor.unticked = 0;
   vi.clearAllMocks();
 });
 
@@ -364,6 +375,26 @@ describe("a shared note on the desktop", () => {
     if (!onTop) throw new Error("keep on top missing");
     await press(onTop);
     expect(api.setLook).toHaveBeenCalledWith({ kind: "onTop", on: true });
+  });
+});
+
+describe("untick all on a shared sticky note (ADR 0024)", () => {
+  function menuLabels(): (string | null)[] {
+    return Array.from(container.querySelectorAll('[role="menuitem"]')).map(
+      (each) => each.textContent,
+    );
+  }
+
+  it("offers it only while a task is ticked, and unticks through the editor", async () => {
+    await render();
+    await openMenu();
+    expect(menuLabels()).not.toContain(t("tasks.untickAll"));
+    await openMenu();
+    await type("Plan\n- [x] Milch\n- [ ] Brot");
+    await openMenu();
+    await press(menuItem(t("tasks.untickAll")));
+    expect(editor.unticked).toBe(1);
+    expect(menuLabels()).not.toContain(t("tasks.untickAll"));
   });
 });
 

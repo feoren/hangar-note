@@ -40,6 +40,7 @@ import {
   onNotesChanged,
   moveCategory,
   noteTitles,
+  noteBacklinks,
   readNote,
   renameNote,
   restoreCategory,
@@ -108,7 +109,7 @@ import {
   TemplateIcon,
 } from "./icons";
 import { createLeaveAnyway, leaveStep } from "./leaveAnyway";
-import { linkable, linkSuggestions, normalizeTitle, resolveLink } from "./links";
+import { backlinkPlaces, linkable, linkSuggestions, normalizeTitle, resolveLink } from "./links";
 import {
   byLastChange,
   cleanTitle,
@@ -194,6 +195,10 @@ import {
 const SAVE_DELAY_MS = 500;
 /** Word count, progress and preview follow the text after a short pause. */
 const STATS_DELAY_MS = 250;
+/** How long a copy button of the preview says "Copied" (ADR 0024), as the editor's does. */
+const COPIED_MS = 1500;
+/** The running "Copied" moment of each copy button in the preview. */
+const copiedTimers = new WeakMap<HTMLButtonElement, number>();
 const SEARCH_DELAY_MS = 200;
 const HUB_LABEL = "hub";
 export const PLATFORM = currentPlatform();
@@ -365,6 +370,11 @@ export function useNotesArea(app: AppSettings) {
    * marked as missing.
    */
   const [targets, setTargets] = useState<LinkTarget[] | null>(null);
+  /**
+   * The notes that link to the open note (ADR 0024), with the note they were asked for, so a
+   * list asked for another note is never shown under this one.
+   */
+  const [backlinks, setBacklinks] = useState<{ key: string; notes: LinkTarget[] } | null>(null);
   /** Counts changes from outside, so the page of open tasks loads again. */
   const [outsideChanges, setOutsideChanges] = useState(0);
   const [chosenCategories, setChosenCategories] = useState<ReadonlySet<string>>(session.categories);
@@ -716,6 +726,31 @@ export function useNotesArea(app: AppSettings) {
     tRef.current = t;
     editor.current?.refreshLinks();
   }, [t, targets]);
+
+  // "Links to this note" (ADR 0024): asked when another note opens and with every list load
+  // (the titles are read anew then), never while typing; the backend reads only changed notes.
+  const openKey = note?.id == null ? null : noteKey({ folder: note.folder, id: note.id });
+  const backlinkFolder = note?.folder;
+  const backlinkId = note?.id ?? null;
+  useEffect(() => {
+    if (openKey === null || backlinkFolder === undefined || backlinkId === null) return;
+    let live = true;
+    void noteBacklinks(backlinkFolder, backlinkId)
+      .then((list) => {
+        if (live) setBacklinks({ key: openKey, notes: Array.isArray(list) ? list : [] });
+      })
+      // An older backend has none: nothing is shown.
+      .catch(() => null);
+    return () => {
+      live = false;
+    };
+    // The folder object changes with every note it is part of; its key names it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openKey, targets]);
+  const shownBacklinks =
+    backlinks !== null && backlinks.key === openKey && note?.onDesktop !== true
+      ? backlinks.notes
+      : [];
 
   const foldersSeen = useRef(folders);
   useEffect(() => {
@@ -1096,6 +1131,8 @@ export function useNotesArea(app: AppSettings) {
           tRef.current(exists === false ? "links.missing" : "links.open", { title }),
         platform: PLATFORM,
       },
+      codeCopy: { label: t("code.copy"), copied: t("code.copied"), copy: copyText },
+      hiddenChar: (code) => tRef.current("code.hiddenChar", { code }),
     });
     return editor.current;
   }, [flush, t, cursor, linkScope]);
@@ -1763,14 +1800,20 @@ export function useNotesArea(app: AppSettings) {
         if (!live) return;
         const known = targetsRef.current;
         setPreviewHtml(
-          renderMarkdown(textRef.current, !writable, {
-            exists: (title) =>
-              known === null
-                ? null
-                : known.some((target) => normalizeTitle(target.title) === normalizeTitle(title)),
-            hint: (title, exists) =>
-              t(exists === false ? "links.missing" : "links.open", { title }),
-          }),
+          renderMarkdown(
+            textRef.current,
+            !writable,
+            {
+              exists: (title) =>
+                known === null
+                  ? null
+                  : known.some((target) => normalizeTitle(target.title) === normalizeTitle(title)),
+              hint: (title, exists) =>
+                t(exists === false ? "links.missing" : "links.open", { title }),
+            },
+            t("code.copy"),
+            (code) => t("code.hiddenChar", { code }),
+          ),
         );
       })
       .catch(() => {
@@ -1979,6 +2022,28 @@ export function useNotesArea(app: AppSettings) {
     setPreviewTick((tick) => tick + 1);
   };
 
+  /** A copy button of the preview says "Copied" for a moment, then its label again. */
+  const showCopied = (button: HTMLButtonElement, label: string, copied: string) => {
+    const said = button.querySelector("span");
+    const set = (done: boolean) => {
+      button.classList.toggle("md-code-copied", done);
+      button.title = done ? copied : label;
+      button.setAttribute("aria-label", done ? copied : label);
+      if (said !== null) said.textContent = done ? copied : "";
+    };
+    set(true);
+    // A second click within the moment starts the moment again, as the editor's button does.
+    const running = copiedTimers.get(button);
+    if (running !== undefined) window.clearTimeout(running);
+    copiedTimers.set(
+      button,
+      window.setTimeout(() => {
+        copiedTimers.delete(button);
+        set(false);
+      }, COPIED_MS),
+    );
+  };
+
   /** The link of the preview an event landed on (ADR 0016), `null` for anything else. */
   const previewLink = (target: EventTarget): string | null => {
     if (!(target instanceof Element)) return null;
@@ -1995,12 +2060,24 @@ export function useNotesArea(app: AppSettings) {
     followLinkRef.current(title);
   };
 
-  /** A click on a checkbox in the preview ticks the task in the text, through the editor. */
+  /**
+   * A click on a checkbox in the preview ticks the task in the text, through the editor; one on a
+   * code block's copy button copies the block (ADR 0024) and says "Copied" on the button a moment.
+   */
   const onPreviewClick = (event: React.MouseEvent<HTMLDivElement>) => {
     const title = previewLink(event.target);
     if (title !== null) {
       event.preventDefault();
       followLinkRef.current(title);
+      return;
+    }
+    const copy = event.target instanceof Element ? event.target.closest(".md-code-copy") : null;
+    if (copy instanceof HTMLButtonElement) {
+      event.preventDefault();
+      const code = copy.parentElement?.querySelector("pre code")?.textContent ?? "";
+      void copyText(code.endsWith("\n") ? code.slice(0, -1) : code).then((done) => {
+        if (done) showCopied(copy, t("code.copy"), t("code.copied"));
+      });
       return;
     }
     const target = event.target;
@@ -2083,6 +2160,25 @@ export function useNotesArea(app: AppSettings) {
     }
   };
 
+  /** A note a link names, opened in its level (the list of all notes stays as it is). */
+  const openInLevel = async (found: LinkTarget, byPerson: boolean) => {
+    if (shownScope.kind !== "all") {
+      if (found.path === null) {
+        setScope({ kind: "general" });
+      } else {
+        setChosen(found.path);
+        rememberProject(found.path);
+        setScope({ kind: "project" });
+      }
+    }
+    await openNote({ folder: { path: found.path }, id: found.id }, true, byPerson);
+  };
+
+  /** A note under "Links to this note" (ADR 0024): it opens as a followed link does. */
+  const openBacklink = (found: LinkTarget) => {
+    void openInLevel(found, true);
+  };
+
   /**
    * Follows a link from a note in `from`: the note it names opens in its level (the list of all
    * notes stays as it is), with the titles read anew so a note made a moment ago elsewhere counts.
@@ -2103,16 +2199,7 @@ export function useNotesArea(app: AppSettings) {
     }
     const found = resolveLink(known, keyOfFolder(from), title);
     if (found !== null) {
-      if (shownScope.kind !== "all") {
-        if (found.path === null) {
-          setScope({ kind: "general" });
-        } else {
-          setChosen(found.path);
-          rememberProject(found.path);
-          setScope({ kind: "project" });
-        }
-      }
-      await openNote({ folder: { path: found.path }, id: found.id }, true, byPerson);
+      await openInLevel(found, byPerson);
       return;
     }
     if (!writableRef.current || !linkable(title)) {
@@ -2899,6 +2986,44 @@ export function useNotesArea(app: AppSettings) {
       ? undefined
       : allRows.find((row) => sameNote(row, { folder: note.folder, id: note.id ?? "" }));
 
+  /**
+   * "Untick all" (ADR 0024): only while the open note can be written here and has a ticked task.
+   * The editor makes it one change, so Ctrl+Z (or "Undo" in the notice) brings every tick back.
+   */
+  const untickItem = (): MenuItem[] =>
+    writable &&
+    note?.id != null &&
+    !note.onDesktop &&
+    editor.current !== null &&
+    checklistProgress(textRef.current).done > 0
+      ? [
+          {
+            type: "action",
+            key: "untickAll",
+            label: t("tasks.untickAll"),
+            run: () => {
+              const open = editor.current;
+              if (open === null || open.untickAll() === 0) return;
+              const after = textRef.current;
+              computeStats(after, noteRef.current);
+              setPreviewTick((tick) => tick + 1);
+              const notice: Notice = {
+                message: t("tasks.unticked"),
+                action: {
+                  label: t("notes.undo"),
+                  run: () => {
+                    setNotices((slots) => clearNotice(slots, "info", notice));
+                    // Only the untick itself: anything typed since stays as it is.
+                    if (editor.current === open && textRef.current === after) open.edit("undo");
+                  },
+                },
+              };
+              inform(notice);
+            },
+          },
+        ]
+      : [];
+
   const noteMenu = (withColors: boolean): MenuItem[] =>
     note?.id == null
       ? []
@@ -2921,6 +3046,7 @@ export function useNotesArea(app: AppSettings) {
                 },
               ]
             : []),
+          ...untickItem(),
           ...versionsItem({ folder: note.folder, id: note.id }),
           ...hangarItem(
             { folder: note.folder, id: note.id },
@@ -3852,16 +3978,15 @@ export function useNotesArea(app: AppSettings) {
 
   /** Whether a note waits in Hangar as a card. */
   const rowWaiting = (row: Row): boolean => isWaiting(hangarNotes.waiting, row.folderKey, row.id);
-  const openWaiting =
-    note?.id != null &&
-    isWaiting(
-      hangarNotes.waiting,
-      note.folderKey ??
+  /** The open note's scope key, `null` before the folders are known. */
+  const openScopeKey =
+    note === null
+      ? null
+      : (note.folderKey ??
         (note.folder.path === null
           ? "general"
-          : (folders.find((info) => info.path === note.folder.path)?.folderKey ?? null)),
-      note.id,
-    );
+          : (folders.find((info) => info.path === note.folder.path)?.folderKey ?? null)));
+  const openWaiting = note?.id != null && isWaiting(hangarNotes.waiting, openScopeKey, note.id);
 
   const popup: ReactNode =
     menu !== null ? (
@@ -4059,8 +4184,18 @@ export function useNotesArea(app: AppSettings) {
     todayLabel: todayTitle(new Date(now), language),
     setRowPinned,
     saveAsTemplate,
-    // Links and open tasks (ADR 0016)
+    // Links and open tasks (ADR 0016), links to the open note (ADR 0024)
     outsideChanges,
+    // A note from another project or level names it, so two notes of one title stay apart.
+    backlinks: backlinkPlaces(
+      shownBacklinks,
+      {
+        key: openScopeKey,
+        path: note?.folder.path ?? null,
+      },
+      (path) => projectLabel({ path }),
+    ),
+    openBacklink,
     openNoteAt,
     tickTask,
     // Shared project notes (ADR 0021)

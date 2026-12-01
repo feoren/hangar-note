@@ -159,6 +159,8 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
    */
   const [file] = useState(createFileState);
   const [progress, setProgress] = useState<ChecklistProgress>({ done: 0, total: 0 });
+  /** The note had a ticked task when its menu opened: the menu offers "Untick all". */
+  const [canUntick, setCanUntick] = useState(false);
   const synced = useNoteSynced(note?.folderKey ?? null, note?.id ?? null);
   /** The cursor's numbers for the status line; only the status line renders when they change. */
   const [cursor] = useState(createCursorStore);
@@ -275,6 +277,12 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
             hint: (title) => latest.current.t("links.open", { title }),
             platform: PLATFORM,
           },
+          codeCopy: {
+            label: latest.current.t("code.copy"),
+            copied: latest.current.t("code.copied"),
+            copy: copyText,
+          },
+          hiddenChar: (code) => latest.current.t("code.hiddenChar", { code }),
         });
         // An empty note is there to be written in.
         if (content.text === "" && canWrite) editor.current.focus();
@@ -570,6 +578,16 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
         ? t("notes.saved")
         : t("notes.saving");
   const progressText = t("notes.progress", { done: progress.done, total: progress.total });
+
+  /** "Untick all" (ADR 0024): one change in the editor, so Ctrl+Z brings every tick back. */
+  const untickAll = () => {
+    setMenuOpen(false);
+    const open = editor.current;
+    if (open === null) return;
+    open.untickAll();
+    setProgress(checklistProgress(textRef.current));
+    open.focus();
+  };
   const newButton = (
     <button
       key="new"
@@ -639,6 +657,8 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           onClick={() => {
+            // Read now, not while drawing: whether "Untick all" has anything to do (ADR 0024).
+            setCanUntick(checklistProgress(textRef.current).done > 0);
             setMenuOpen((open) => !open);
           }}
         >
@@ -714,6 +734,18 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
             </span>
             {t("note.seeThrough")}
           </button>
+          {writable && canUntick && (
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-item"
+              data-menu-key="untickAll"
+              onClick={untickAll}
+            >
+              <span className="menu-check" />
+              {t("tasks.untickAll")}
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"

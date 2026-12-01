@@ -827,6 +827,9 @@ export const setTaskDone = (
 ) => invoke<string>("set_task_done", { folder, id, line, done, expected });
 /** Every note's title for links (ADR 0016). */
 export const noteTitles = () => invoke<LinkTarget[]>("note_titles");
+/** The notes that link to the note `id` in `folder`, newest first (ADR 0024). */
+export const noteBacklinks = (folder: NoteFolder, id: string) =>
+  invoke<LinkTarget[]>("note_backlinks", { folder, id });
 /** The note titled `title` in `folder` for a link without a target, made unless it exists. */
 export const createLinkedNote = (folder: NoteFolder, title: string) =>
   invoke<LinkedNote>("create_linked_note", { folder, title });

@@ -9,6 +9,9 @@
 // at the cursor follow it as well. Typing `[[` offers titles where the window knows them (the notes
 // area; a sticky note learns nothing about other notes).
 //
+// Hidden characters (controls, zero width characters, direction marks; hiddenChars.ts) show as a
+// marked dot whose tooltip names them, so a copied code block holds nothing that was out of sight.
+//
 // The note's shortcuts (Ctrl+B and friends) are not bound here: they live in shortcuts.ts and the
 // windows call the formatting functions below. The same editor serves the sticky notes and the
 // notes area; `load` puts another note in, `setReadOnly` locks it while the notes are read only.
@@ -20,12 +23,14 @@ import {
   historyKeymap,
   indentLess,
   indentMore,
+  isolateHistory,
   redo,
   selectAll,
   undo,
 } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
+import { languages } from "@codemirror/language-data";
 import {
   Compartment,
   EditorSelection,
@@ -33,12 +38,15 @@ import {
   StateEffect,
   type Extension,
   type Range,
+  type RangeSet,
   type Text,
 } from "@codemirror/state";
 import {
+  BlockWrapper,
   Decoration,
   EditorView,
   highlightActiveLineGutter,
+  highlightSpecialChars,
   keymap,
   lineNumbers as lineNumberGutter,
   placeholder,
@@ -49,7 +57,9 @@ import {
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 
+import { codeInk, codeTint } from "./codeColors";
 import { countChars, countLines, type CursorStats } from "./cursorStats";
+import { codePointName, EDITOR_EXTRA_HIDDEN } from "./hiddenChars";
 import {
   LINK_DOUBLE_CLICK_MS,
   linkAt,
@@ -59,7 +69,14 @@ import {
   typedLink,
   type LinkSpan,
 } from "./links";
-import { editorText, taskMarkOffset, toggleLinePrefix, toggleWrap } from "./noteText";
+import {
+  editorText,
+  fencedBody,
+  taskMarkOffset,
+  tickedMarkOffsets,
+  toggleLinePrefix,
+  toggleWrap,
+} from "./noteText";
 import { isFollowClick, matchFollowLinkShortcut, type Platform } from "./shortcuts";
 
 /**
@@ -94,6 +111,11 @@ export interface NoteEditor {
   refreshLinks: () => void;
   /** Puts the cursor on line `index` (0-based; after a task's box) and scrolls it into view. */
   revealLine: (index: number) => void;
+  /**
+   * Unticks every ticked task (ADR 0024) as one change, so one undo brings all ticks back; code
+   * blocks stay as they are. Answers how many were unticked: 0 while read only or with none.
+   */
+  untickAll: () => number;
   destroy: () => void;
 }
 
@@ -108,6 +130,16 @@ export interface EditorLinks {
   /** A link's tooltip. */
   hint: (title: string, exists: boolean | null) => string;
   platform: Platform;
+}
+
+/** The copy button of a code block (ADR 0024). */
+export interface EditorCodeCopy {
+  /** The button's name and tooltip: "Copy code". */
+  label: string;
+  /** What the button says for a moment after copying: "Copied". */
+  copied: string;
+  /** Puts the text on the clipboard; `true` when it got there. */
+  copy: (text: string) => Promise<boolean>;
 }
 
 export type EditCommand = "undo" | "redo" | "selectAll";
@@ -137,6 +169,13 @@ export interface EditorOptions {
   onCursor?: (stats: CursorStats) => void;
   /** Links to other notes; without it `[[...]]` is plain text. */
   links?: EditorLinks;
+  /** A copy button on every code block; without it code blocks have none. */
+  codeCopy?: EditorCodeCopy;
+  /**
+   * The tooltip of a hidden character (hiddenChars.ts), given its code point as `U+202E`;
+   * without it, CodeMirror's own English one.
+   */
+  hiddenChar?: (code: string) => string;
 }
 
 /** Texts up to this many UTF-16 units are recounted at once; longer ones after a pause. */
@@ -165,6 +204,29 @@ const highlight = HighlightStyle.define([
     tag: [tags.processingInstruction, tags.contentSeparator, tags.meta],
     color: "var(--note-muted)",
   },
+  // Code inside fenced blocks (ADR 0024): few calm inks from the tokens (codeColors.ts).
+  {
+    tag: [tags.keyword, tags.operatorKeyword, tags.modifier, tags.self, tags.tagName],
+    color: codeInk("keyword"),
+  },
+  {
+    tag: [tags.string, tags.special(tags.string), tags.regexp, tags.attributeValue],
+    color: codeInk("string"),
+  },
+  {
+    tag: [tags.number, tags.bool, tags.null, tags.atom, tags.unit, tags.constant(tags.name)],
+    color: codeInk("number"),
+  },
+  {
+    tag: [tags.typeName, tags.className, tags.namespace, tags.attributeName, tags.annotation],
+    color: codeInk("type"),
+  },
+  {
+    tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.macroName],
+    fontWeight: "600",
+  },
+  { tag: [tags.comment, tags.docComment], color: "var(--note-muted)", fontStyle: "italic" },
+  { tag: tags.invalid, textDecoration: "underline wavy" },
 ]);
 
 const theme = EditorView.theme({
@@ -561,6 +623,269 @@ function linkCompletion(suggest: (typed: string) => string[]): Extension {
   ];
 }
 
+// ---- Code blocks (ADR 0024) --------------------------------------------------------------------
+
+// A fenced code block sits on a faint tint of the note's text color, in the monospaced font; its
+// copy button waits in the top right corner and shows while the pointer is over the block, the
+// cursor stands in it, or the button has the keyboard focus.
+const codeTheme = EditorView.theme({
+  ".cm-code-block": {
+    position: "relative",
+    margin: "2px 0",
+    padding: "2px 10px",
+    borderRadius: "6px",
+    backgroundColor: codeTint(),
+  },
+  ".cm-code-line": { fontFamily: "var(--mono)", fontSize: "0.92em" },
+  ".cm-code-copy": {
+    position: "absolute",
+    top: "3px",
+    insetInlineEnd: "4px",
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "4px",
+    minWidth: "26px",
+    height: "26px",
+    padding: "0 6px",
+    border: "1px solid color-mix(in srgb, var(--note-muted) 35%, transparent)",
+    borderRadius: "6px",
+    backgroundColor: "var(--note-bg, transparent)",
+    color: "var(--note-muted)",
+    fontFamily: "inherit",
+    fontSize: "12px",
+    lineHeight: "1",
+    cursor: "pointer",
+    opacity: "0",
+    userSelect: "none",
+  },
+  ".cm-code-copy svg": { flex: "none" },
+  ".cm-code-copy:hover": { color: "var(--note-text)" },
+  ".cm-code-copy:focus-visible": {
+    outline: "2px solid var(--note-accent)",
+    outlineOffset: "1px",
+  },
+  ".cm-code-block:hover .cm-code-copy, .cm-code-block-active .cm-code-copy, .cm-code-copy:focus-visible, .cm-code-copy.cm-code-copied":
+    { opacity: "1" },
+  ".cm-code-copied": { color: "var(--note-text)" },
+});
+
+const SVG = "http://www.w3.org/2000/svg";
+
+/** A 14 px line icon: two sheets for "copy", a check for "copied". */
+function copyIcon(copied: boolean): SVGSVGElement {
+  const svg = document.createElementNS(SVG, "svg");
+  for (const [name, value] of [
+    ["width", "14"],
+    ["height", "14"],
+    ["viewBox", "0 0 16 16"],
+    ["fill", "none"],
+    ["stroke", "currentColor"],
+    ["stroke-width", "1.5"],
+    ["stroke-linecap", "round"],
+    ["stroke-linejoin", "round"],
+    ["aria-hidden", "true"],
+  ] as const) {
+    svg.setAttribute(name, value);
+  }
+  const shapes: [string, Record<string, string>][] = copied
+    ? [["path", { d: "M3.5 8.5l3 3 6-7" }]]
+    : [
+        ["rect", { x: "5.5", y: "5.5", width: "8", height: "8", rx: "1.5" }],
+        ["path", { d: "M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2" }],
+      ];
+  for (const [tag, attributes] of shapes) {
+    const shape = document.createElementNS(SVG, tag);
+    for (const [name, value] of Object.entries(attributes)) shape.setAttribute(name, value);
+    svg.append(shape);
+  }
+  return svg;
+}
+
+/** How long the copy button says "Copied". */
+const COPIED_MS = 1500;
+
+/** The content of the fenced code block that starts on the line at `pos`, `null` without one. */
+function codeBodyAt(state: EditorState, pos: number): string | null {
+  const line = state.doc.lineAt(pos);
+  const ends: number[] = [];
+  syntaxTree(state).iterate({
+    from: line.from,
+    to: line.to,
+    enter: (node) => {
+      if (ends.length > 0) return false;
+      if (node.name !== "FencedCode" || node.from < line.from || node.from > line.to) return;
+      ends.push(state.doc.lineAt(node.to).to);
+      return false;
+    },
+  });
+  const end = ends[0];
+  return end === undefined ? null : fencedBody(state.sliceDoc(line.from, end));
+}
+
+class CopyWidget extends WidgetType {
+  constructor(readonly copy: EditorCodeCopy) {
+    super();
+  }
+
+  override eq(other: CopyWidget): boolean {
+    return other.copy.label === this.copy.label && other.copy.copied === this.copy.copied;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const { label, copied } = this.copy;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "cm-code-copy";
+    // Outside the editable text, so the button takes the keyboard focus as any button does.
+    button.contentEditable = "false";
+    const said = document.createElement("span");
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const show = (done: boolean) => {
+      button.classList.toggle("cm-code-copied", done);
+      said.textContent = done ? copied : "";
+      button.replaceChildren(copyIcon(done), said);
+      button.title = done ? copied : label;
+      button.setAttribute("aria-label", done ? copied : label);
+    };
+    show(false);
+    // The cursor and the focus stay where they are on a click; Tab and Enter reach the button.
+    button.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+    });
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      const body = codeBodyAt(view.state, view.posAtDOM(button));
+      if (body === null) return;
+      void this.copy.copy(body).then((done) => {
+        if (!done || !button.isConnected) return;
+        if (timer !== null) clearTimeout(timer);
+        show(true);
+        timer = setTimeout(() => {
+          timer = null;
+          show(false);
+        }, COPIED_MS);
+      });
+    });
+    return button;
+  }
+
+  override ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+/** Every fenced code block in view: its lines marked, its wrapper and its copy button. */
+interface CodeBlocks {
+  decorations: DecorationSet;
+  wrappers: RangeSet<BlockWrapper>;
+}
+
+const codeLine = Decoration.line({ class: "cm-code-line" });
+
+function codeBlocks(view: EditorView, copy: EditorCodeCopy | undefined): CodeBlocks {
+  const { state } = view;
+  const { doc } = state;
+  const head = state.selection.main.head;
+  const lines: Range<Decoration>[] = [];
+  const wrappers: Range<BlockWrapper>[] = [];
+  let last = -1;
+  for (const { from, to } of view.visibleRanges) {
+    syntaxTree(state).iterate({
+      from,
+      to,
+      enter: (node) => {
+        if (node.name !== "FencedCode") return;
+        if (node.from <= last) return false;
+        last = node.from;
+        const first = doc.lineAt(node.from);
+        const end = doc.lineAt(node.to);
+        const active = head >= first.from && head <= end.to;
+        // A wrapper holds the lines that start inside it, so it reaches to the next line.
+        wrappers.push(
+          BlockWrapper.create({
+            tagName: "div",
+            attributes: { class: active ? "cm-code-block cm-code-block-active" : "cm-code-block" },
+          }).range(first.from, Math.min(end.to + 1, doc.length)),
+        );
+        for (let number = first.number; number <= end.number; number += 1) {
+          lines.push(codeLine.range(doc.line(number).from));
+        }
+        if (copy !== undefined) {
+          lines.push(
+            Decoration.widget({ widget: new CopyWidget(copy), side: -1 }).range(first.from),
+          );
+        }
+        return false;
+      },
+    });
+  }
+  return { decorations: Decoration.set(lines, true), wrappers: BlockWrapper.set(wrappers, true) };
+}
+
+function codeBlockPlugin(copy: EditorCodeCopy | undefined): Extension {
+  const plugin = ViewPlugin.fromClass(
+    class {
+      blocks: CodeBlocks;
+      constructor(view: EditorView) {
+        this.blocks = codeBlocks(view, copy);
+      }
+      update(update: ViewUpdate) {
+        if (
+          update.docChanged ||
+          update.selectionSet ||
+          update.viewportChanged ||
+          syntaxTree(update.startState) !== syntaxTree(update.state)
+        ) {
+          this.blocks = codeBlocks(update.view, copy);
+        }
+      }
+    },
+    {
+      decorations: (value) => value.blocks.decorations,
+      provide: (self) =>
+        EditorView.blockWrappers.of(
+          (view) => view.plugin(self)?.blocks.wrappers ?? BlockWrapper.set([]),
+        ),
+    },
+  );
+  return [plugin, codeTheme];
+}
+
+// ---- Hidden characters (ADR 0024, hiddenChars.ts) ----------------------------------------------
+
+// A hidden character shows as a dot in the ink of numbers in code (codeColors.ts), whose contrast
+// on every note tone is tested; `&.cm-editor` outweighs CodeMirror's own red for light and dark.
+const hiddenTheme = EditorView.theme({
+  "&.cm-editor .cm-specialChar": { color: codeInk("number") },
+});
+
+/**
+ * Controls, zero width characters and direction marks show as a marked dot, in the text and in
+ * code alike: what a copy carries, a terminal for example, is in sight, and no override can turn
+ * the text around, since the character itself is drawn as the dot.
+ */
+function hiddenChars(name: ((code: string) => string) | undefined): Extension {
+  return [
+    highlightSpecialChars({
+      addSpecialChars: EDITOR_EXTRA_HIDDEN,
+      ...(name === undefined
+        ? {}
+        : {
+            render: (code: number, _description: string | null, shown: string) => {
+              const span = document.createElement("span");
+              span.className = "cm-specialChar";
+              span.textContent = shown;
+              const said = name(codePointName(code));
+              span.title = said;
+              span.setAttribute("aria-label", said);
+              return span;
+            },
+          }),
+    }),
+    hiddenTheme,
+  ];
+}
+
 function isListLine(line: string): boolean {
   return /^\s*(?:[-*+]|\d+[.)])(?:\s|$)/.test(line);
 }
@@ -684,9 +1009,13 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
           ...defaultKeymap,
           ...historyKeymap,
         ]),
-        markdown({ base: markdownLanguage }),
+        // Code in fenced blocks is colored by its language, each one loaded only once a block
+        // names it (ADR 0024): the descriptions are small, the parsers come in chunks of their own.
+        markdown({ base: markdownLanguage, codeLanguages: languages }),
         syntaxHighlighting(highlight),
         taskPlugin(options.taskLabel),
+        codeBlockPlugin(options.codeCopy),
+        hiddenChars(options.hiddenChar),
         options.links === undefined ? [] : linkPlugin(options.links),
         options.links?.suggest === undefined ? [] : linkCompletion(options.links.suggest),
         EditorView.lineWrapping,
@@ -751,6 +1080,19 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
         effects: EditorView.scrollIntoView(at, { y: "center" }),
       });
       view.focus();
+    },
+    untickAll: () => {
+      // A dispatch is not stopped by `readOnly`, so a read-only note keeps its ticks.
+      if (view.state.readOnly) return 0;
+      const offsets = tickedMarkOffsets(view.state.doc.toString());
+      if (offsets.length === 0) return 0;
+      view.dispatch({
+        changes: offsets.map((at) => ({ from: at, to: at + 1, insert: " " })),
+        userEvent: "input.untick",
+        // One step of its own in the history: one undo brings every tick back, nothing else.
+        annotations: isolateHistory.of("full"),
+      });
+      return offsets.length;
     },
     destroy: () => {
       cursor.stop();

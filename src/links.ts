@@ -44,60 +44,68 @@ export function linkable(title: string): boolean {
   );
 }
 
-/** The ranges of inline code spans: a run of backticks up to the next run of the same length. */
+/**
+ * The ranges of inline code spans, in order: a run of backticks up to the next run of the same
+ * length; a run without one is plain text. Linear in the line's length: the runs are listed once,
+ * and each run learns the next one of its length from a pass backwards, so a run that never closes
+ * does not search the rest of the line again.
+ */
 function codeSpans(line: string): [number, number][] {
+  const runs: [number, number][] = [];
+  for (let at = line.indexOf("`"); at >= 0; at = line.indexOf("`", at)) {
+    let end = at + 1;
+    while (line[end] === "`") end += 1;
+    runs.push([at, end]);
+    at = end;
+  }
+  const next: number[] = new Array<number>(runs.length).fill(-1);
+  const seen = new Map<number, number>();
+  for (let index = runs.length - 1; index >= 0; index -= 1) {
+    const [from, to] = runs[index] ?? [0, 0];
+    next[index] = seen.get(to - from) ?? -1;
+    seen.set(to - from, index);
+  }
   const spans: [number, number][] = [];
-  let at = 0;
-  while (at < line.length) {
-    if (line[at] !== "`") {
-      at += 1;
-      continue;
-    }
-    let run = 0;
-    while (line[at + run] === "`") run += 1;
-    let look = at + run;
-    let closed: number | null = null;
-    while (look < line.length) {
-      if (line[look] === "`") {
-        let other = 0;
-        while (line[look + other] === "`") other += 1;
-        if (other === run) {
-          closed = look + other;
-          break;
-        }
-        look += other;
-      } else {
-        look += 1;
-      }
-    }
-    if (closed === null) {
-      at += run;
-    } else {
-      spans.push([at, closed]);
-      at = closed;
-    }
+  for (let index = 0; index < runs.length; index += 1) {
+    const closing = next[index] ?? -1;
+    if (closing < 0) continue;
+    spans.push([runs[index]?.[0] ?? 0, runs[closing]?.[1] ?? 0]);
+    index = closing;
   }
   return spans;
 }
 
-/** The links of one line, offsets within the line (UTF-16 units). */
+/**
+ * The links of one line, offsets within the line (UTF-16 units). Linear in the line's length: the
+ * `[[` are visited in order, so the code span holding one, the next `]]` and the next `[` are each
+ * found by moving forward from where the last search stopped, never from the start again.
+ */
 export function lineLinks(line: string): LinkSpan[] {
   if (!line.includes("[[")) return [];
   const spans = codeSpans(line);
-  const inCode = (at: number) => spans.some(([from, to]) => at >= from && at < to);
+  let span = 0;
+  const inCode = (at: number) => {
+    while ((spans[span]?.[1] ?? Infinity) <= at) span += 1;
+    const [from, to] = spans[span] ?? [Infinity, Infinity];
+    return at >= from && at < to;
+  };
+  // The first `]]` and the first `[` at or after the last searched position; -1 for none.
+  let close = -2;
+  let bracket = -2;
   const links: LinkSpan[] = [];
   let from = 0;
   for (;;) {
     const open = line.indexOf("[[", from);
     if (open < 0) break;
     const start = open + 2;
-    const close = line.indexOf("]]", start);
+    if (close !== -1 && close < start) close = line.indexOf("]]", start);
     if (close < 0) break;
-    const target = line.slice(start, close);
-    if (target.includes("[") || inCode(open)) {
+    if (bracket !== -1 && bracket < start) bracket = line.indexOf("[", start);
+    if ((bracket >= 0 && bracket < close) || inCode(open)) {
       from = open + 1;
       continue;
     }
+    const target = line.slice(start, close);
     if (linkable(target)) links.push({ from: start, to: close, target });
     from = close + 2;
   }
@@ -163,6 +171,30 @@ export function resolveLink(
   if (wanted === "") return null;
   const matching = targets.filter((target) => normalizeTitle(target.title) === wanted);
   return newest(matching.filter((target) => target.folderKey === fromKey)) ?? newest(matching);
+}
+
+/** A note under "Links to this note" (ADR 0024) with the place to name beside its title. */
+export interface Backlink {
+  note: LinkTarget;
+  /** The project or level it lies in when that is another than the open note's; else `null`. */
+  place: string | null;
+}
+
+/**
+ * The notes under "Links to this note" (ADR 0024), each named with its place when it lies in
+ * another scope than the open note, so two notes of one title from different projects stay
+ * apart; beside the open note the title says enough. `open` is the open note's scope key, or,
+ * while that is not known yet, its folder path (`null` for General); `placeOf` names a folder.
+ */
+export function backlinkPlaces(
+  found: readonly LinkTarget[],
+  open: { key: string | null; path: string | null },
+  placeOf: (path: string | null) => string,
+): Backlink[] {
+  return found.map((note) => {
+    const elsewhere = open.key === null ? note.path !== open.path : note.folderKey !== open.key;
+    return { note, place: elsewhere ? placeOf(note.path) : null };
+  });
 }
 
 /**

@@ -586,13 +586,59 @@ export function NotePage({ m, heading = true }: { m: NotesModel; heading?: boole
           onClick={m.onPreviewClick}
           onKeyDown={m.onPreviewKeyDown}
           // Safe: markdownPreview.ts renders with html: false, without links or images; the
-          // only elements it adds are the task checkboxes and the spans of links to other notes,
-          // whose titles it escapes.
+          // only elements it adds are the task checkboxes, the spans of links to other notes,
+          // whose titles it escapes, the marks of hidden characters in code (a fixed class and
+          // the escaped name) and the code blocks' copy buttons (a fixed icon and the escaped
+          // label).
           dangerouslySetInnerHTML={{ __html: m.previewHtml ?? "" }}
         />
       )}
       <EditorHost attach={m.attachEditorHost} hidden={m.preview} />
+      <Backlinks m={m} />
     </div>
+  );
+}
+
+/**
+ * "Links to this note" under the open note's text (ADR 0024): the notes whose `[[...]]` name it,
+ * each one click away; one from another project or level names it, small and quiet after the
+ * title. Nothing at all while no note links here.
+ */
+function Backlinks({ m }: { m: NotesModel }) {
+  const heading = useId();
+  if (m.backlinks.length === 0) return null;
+  return (
+    <nav className="note-backlinks" aria-labelledby={heading}>
+      <h3 id={heading} className="note-backlinks-heading">
+        {m.t("links.backlinks")}
+      </h3>
+      <ul className="note-backlinks-list">
+        {m.backlinks.map(({ note: found, place }) => (
+          <li key={`${found.folderKey}/${found.id}`}>
+            <button
+              type="button"
+              className="note-backlink"
+              title={
+                place === null
+                  ? m.t("links.open", { title: found.title })
+                  : `${m.t("links.open", { title: found.title })}\n${found.path ?? place}`
+              }
+              onClick={() => {
+                m.openBacklink(found);
+              }}
+            >
+              <span className="note-backlink-title">{found.title}</span>
+              {place !== null && (
+                <span className="note-backlink-place">
+                  <span className="sr-only">, </span>
+                  {place}
+                </span>
+              )}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }
 

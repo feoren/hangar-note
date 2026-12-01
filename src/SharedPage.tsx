@@ -25,6 +25,8 @@ import { PopupMenu, type MenuItem } from "./PopupMenu";
 import type { SaveState } from "./saver";
 import { UNTITLED_TITLES } from "./i18n";
 import { titleFromText } from "./notes";
+import { checklistProgress } from "./noteText";
+import { copyText } from "./clipboard";
 import {
   oldKeyQuestion,
   sharedErrorKey,
@@ -95,6 +97,8 @@ export function SharedPage({ m }: { m: NotesModel }) {
           onFocus: () => undefined,
           // As the private notes have them in the notes area (useNotesArea.tsx).
           lineNumbers: true,
+          codeCopy: { label: t("code.copy"), copied: t("code.copied"), copy: copyText },
+          hiddenChar: (code) => t("code.hiddenChar", { code }),
         });
         setLoad({ state: "ready" });
         editor.current.focus();
@@ -226,6 +230,20 @@ export function SharedPage({ m }: { m: NotesModel }) {
       shortcut: "F2",
       run: startRename,
     },
+    // One change in the editor (ADR 0024): Ctrl+Z brings every tick back.
+    ...(checklistProgress(session.current?.text() ?? "").done > 0
+      ? [
+          {
+            type: "action" as const,
+            key: "untickAll",
+            label: t("tasks.untickAll"),
+            run: () => {
+              editor.current?.untickAll();
+              editor.current?.focus();
+            },
+          },
+        ]
+      : []),
     {
       type: "action",
       key: "versions",

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { LinkTarget } from "./api";
 import {
+  backlinkPlaces,
   linkable,
   linkAt,
   lineLinks,
@@ -74,6 +75,141 @@ describe("finding links (ADR 0016, the same rules as links.rs)", () => {
     expect(linkable(" ")).toBe(false);
     expect(linkable("a\u2028b")).toBe(false);
     expect(normalizeTitle("  IDEAS ")).toBe("ideas");
+  });
+});
+
+/**
+ * The rules of `lineLinks` written down plainly, without regard to speed: every inline code span
+ * found by scanning for the closing run, and for each `[[` the first `]]` after it. The real one
+ * must find exactly the same links.
+ */
+function plainLineLinks(line: string): { from: number; to: number; target: string }[] {
+  const spans: [number, number][] = [];
+  let at = 0;
+  while (at < line.length) {
+    if (line[at] !== "`") {
+      at += 1;
+      continue;
+    }
+    let run = 0;
+    while (line[at + run] === "`") run += 1;
+    let look = at + run;
+    let closed: number | null = null;
+    while (look < line.length) {
+      let other = 0;
+      while (line[look + other] === "`") other += 1;
+      if (other === run) {
+        closed = look + other;
+        break;
+      }
+      look += Math.max(other, 1);
+    }
+    if (closed === null) at += run;
+    else {
+      spans.push([at, closed]);
+      at = closed;
+    }
+  }
+  const links: { from: number; to: number; target: string }[] = [];
+  let from = 0;
+  for (;;) {
+    const open = line.indexOf("[[", from);
+    if (open < 0) break;
+    const close = line.indexOf("]]", open + 2);
+    if (close < 0) break;
+    const target = line.slice(open + 2, close);
+    if (target.includes("[") || spans.some(([a, b]) => open >= a && open < b)) {
+      from = open + 1;
+      continue;
+    }
+    if (linkable(target)) links.push({ from: open + 2, to: close, target });
+    from = close + 2;
+  }
+  return links;
+}
+
+/** A small seeded generator (mulberry32), so every run tests the same lines. */
+function seeded(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+describe("finding links in long lines", () => {
+  const MIB = 1024 * 1024;
+
+  it("finds the same links as the plain rules in many mixed lines", () => {
+    const random = seeded(24);
+    const pieces = ["`", "``", "[", "[[", "]", "]]", "a", "b ", "\t", "[[x]]", "`a`"];
+    for (let round = 0; round < 3000; round += 1) {
+      const length = 1 + Math.floor(random() * 30);
+      let line = "";
+      for (let i = 0; i < length; i += 1) {
+        line += pieces[Math.floor(random() * pieces.length)] ?? "";
+      }
+      expect(lineLinks(line), JSON.stringify(line)).toEqual(plainLineLinks(line));
+    }
+  });
+
+  // Each line once took time growing with the square of its length: every link was checked
+  // against every code span of the line, and every "[[" searched to the end again. A 1 MiB line
+  // now takes milliseconds; the bound leaves room for a slow machine but not for the square.
+  it("reads a 1 MiB line of code spans and links in linear time", () => {
+    const numbered = Array.from({ length: MIB / 8 }, (_, i) => `[[t${String(i)}]]`).join("");
+    // Code spans that never close, each of another length: each one used to search to the end.
+    const unclosed = Array.from({ length: 1000 }, (_, i) => `${"`".repeat(i + 1)}a`).join("");
+    const cases: [string, string, number][] = [
+      ["code spans and links", "`a`[[x]]".repeat(MIB / 8), MIB / 8],
+      ["numbered links", numbered, MIB / 8],
+      ["openings without an end", `${"[[a".repeat(MIB / 3)}]]`, 1],
+      ["unclosed code spans", `[[x]]${unclosed}${"a".repeat(MIB / 2)}[[y]]`, 2],
+    ];
+    for (const [name, line, links] of cases) {
+      const started = performance.now();
+      const found = lineLinks(line);
+      const took = performance.now() - started;
+      expect(
+        took,
+        `${name}: ${String(line.length)} units, ${String(Math.round(took))} ms`,
+      ).toBeLessThan(1500);
+      expect(found, name).toHaveLength(links);
+    }
+    expect(lineLinks("`a`[[x]]".repeat(4)).map((link) => link.target)).toEqual([
+      "x",
+      "x",
+      "x",
+      "x",
+    ]);
+  }, 120_000);
+});
+
+describe("where a note linking here lies (ADR 0024)", () => {
+  const placeOf = (path: string | null) => (path === null ? "Private" : path.slice(3));
+  const here = target("general", "a", "Plan", 1);
+  const atlas = target("atlas", "b", "Plan", 2);
+  const shop = target("shop", "c", "Ideas", 3);
+
+  it("names the project or level only for a note from elsewhere", () => {
+    const rows = backlinkPlaces([here, atlas, shop], { key: "general", path: null }, placeOf);
+    expect(rows.map((row) => [row.note.id, row.place])).toEqual([
+      ["a", null],
+      ["b", "atlas"],
+      ["c", "shop"],
+    ]);
+  });
+
+  it("names General when the open note lies in a project", () => {
+    const rows = backlinkPlaces([here, atlas], { key: "atlas", path: atlas.path }, placeOf);
+    expect(rows.map((row) => row.place)).toEqual(["Private", null]);
+  });
+
+  it("compares the folders while the open note's key is not known yet", () => {
+    const rows = backlinkPlaces([here, atlas], { key: null, path: atlas.path }, placeOf);
+    expect(rows.map((row) => row.place)).toEqual(["Private", null]);
   });
 });
 

@@ -12,9 +12,16 @@
 // Links to other notes (`[[Title]]`, ADR 0016, rules in links.ts) become a span with the title as
 // escaped text and in `data-note-link`, never an <a>, an address or a path: the notes area looks
 // the title up in its list of notes on a click. Code keeps them as text.
+//
+// A fenced code block gets a copy button (ADR 0024) when the caller names it: a plain button
+// with a fixed icon and the escaped label; the window copies the block's text on a click. Hidden
+// characters in a fenced block (controls, zero width, direction marks; hiddenChars.ts) show as a
+// marked dot around the character itself, so the copy stays exact and what is seen is what is
+// copied; the mark isolates its direction, so an override cannot turn the code around.
 
 import MarkdownIt from "markdown-it";
 
+import { markHiddenChars } from "./hiddenChars";
 import { lineLinks } from "./links";
 
 /** What the preview needs to mark links whose note is missing. */
@@ -30,6 +37,14 @@ export interface PreviewLinks {
  * `renderMarkdown` call; markdown-it's own `env` is an untyped record.
  */
 let rendering: PreviewLinks | undefined;
+/** The copy button's label for the render in progress; without one, code blocks have none. */
+let copyLabel: string | undefined;
+/** The tooltip of a hidden character in code for the render in progress (`U+202E` without). */
+let hiddenName: ((code: string) => string) | undefined;
+
+/** The copy icon of the code blocks' button: fixed markup, no data in it. */
+const COPY_ICON =
+  '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg>';
 
 const TASK = /^\[([ xX])\]\s+/;
 
@@ -43,6 +58,18 @@ function createRenderer(editableTasks: boolean) {
   };
 
   md.renderer.rules.link_close = () => "</span>";
+
+  const fence = md.renderer.rules.fence;
+  md.renderer.rules.fence = (tokens, index, options, env, self) => {
+    // Hidden characters show as marked dots (hiddenChars.ts): the copy button copies them too.
+    const name = hiddenName ?? ((code: string) => code);
+    const block = markHiddenChars(fence ? fence(tokens, index, options, env, self) : "", (code) =>
+      escape(name(code)),
+    );
+    if (copyLabel === undefined) return block;
+    const label = escape(copyLabel);
+    return `<div class="md-code"><button type="button" class="md-code-copy" title="${label}" aria-label="${label}">${COPY_ICON}<span></span></button>${block}</div>\n`;
+  };
 
   md.renderer.rules.image = (tokens, index) => {
     const token = tokens[index];
@@ -136,14 +163,26 @@ const readOnly = createRenderer(false);
 
 /**
  * Markdown as HTML for `dangerouslySetInnerHTML`; contains no links, no images, no raw HTML, only
- * the task checkboxes (disabled with `readOnlyTasks`) and the spans of links to other notes drawn
- * here.
+ * the task checkboxes (disabled with `readOnlyTasks`), the spans of links to other notes, the
+ * marked hidden characters in fenced code (their tooltip from `hiddenChar`, given the code point
+ * as `U+202E`) and, with `copyCode` (the button's label), a copy button on each fenced code block,
+ * drawn here.
  */
-export function renderMarkdown(text: string, readOnlyTasks = false, links?: PreviewLinks): string {
+export function renderMarkdown(
+  text: string,
+  readOnlyTasks = false,
+  links?: PreviewLinks,
+  copyCode?: string,
+  hiddenChar?: (code: string) => string,
+): string {
   rendering = links;
+  copyLabel = copyCode;
+  hiddenName = hiddenChar;
   try {
     return (readOnlyTasks ? readOnly : editable).render(text);
   } finally {
     rendering = undefined;
+    copyLabel = undefined;
+    hiddenName = undefined;
   }
 }

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cursorStats, type CursorStats } from "./cursorStats";
 import { createNoteEditor, styleNonce } from "./editor";
+import { markHiddenChars } from "./hiddenChars";
 
 const options = {
   text: "",
@@ -297,5 +298,176 @@ describe("one click on a link (ADR 0016)", () => {
     expect(follow).toHaveBeenCalledTimes(1);
     parent.remove();
     vi.useRealTimers();
+  });
+});
+
+/** The view behind an editor made in `parent`. */
+function viewIn(parent: HTMLElement): EditorView {
+  const content = parent.querySelector(".cm-content");
+  if (!(content instanceof HTMLElement)) throw new Error("no editor");
+  const view = EditorView.findFromDOM(content);
+  if (view === null) throw new Error("no view");
+  return view;
+}
+
+describe("untick all (ADR 0024)", () => {
+  it("unticks every task in one change that one undo takes back, code untouched", () => {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const text = "# Pack\n- [x] tent\n  * [X] pegs\n- [ ] food\n```\n- [x] code\n```";
+    const editor = createNoteEditor(parent, { ...options, text });
+    const view = viewIn(parent);
+    view.dispatch({ selection: EditorSelection.cursor(3) });
+    expect(editor.untickAll()).toBe(2);
+    expect(view.state.doc.toString()).toBe(
+      "# Pack\n- [ ] tent\n  * [ ] pegs\n- [ ] food\n```\n- [x] code\n```",
+    );
+    // The cursor stays where it was.
+    expect(view.state.selection.main.head).toBe(3);
+    expect(editor.untickAll()).toBe(0);
+    undo(view);
+    expect(view.state.doc.toString()).toBe(text);
+    editor.destroy();
+    parent.remove();
+  });
+
+  it("changes nothing while read only", () => {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const editor = createNoteEditor(parent, { ...options, text: "- [x] a", readOnly: true });
+    expect(editor.untickAll()).toBe(0);
+    expect(viewIn(parent).state.doc.toString()).toBe("- [x] a");
+    editor.destroy();
+    parent.remove();
+  });
+});
+
+describe("code blocks (ADR 0024)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("wrap each fenced block and give it a copy button that copies its content", async () => {
+    vi.useFakeTimers();
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const copied: string[] = [];
+    const editor = createNoteEditor(parent, {
+      ...options,
+      text: "Intro\n```ts\nconst a = 1;\n```\n\n~~~\nplain\n~~~",
+      codeCopy: {
+        label: "Copy code",
+        copied: "Copied",
+        copy: (text) => {
+          copied.push(text);
+          return Promise.resolve(true);
+        },
+      },
+    });
+    const buttons = Array.from(parent.querySelectorAll<HTMLButtonElement>(".cm-code-copy"));
+    expect(buttons).toHaveLength(2);
+    expect(parent.querySelectorAll(".cm-code-block")).toHaveLength(2);
+    const [first, second] = buttons;
+    if (first === undefined || second === undefined) throw new Error("no buttons");
+    expect(first.getAttribute("aria-label")).toBe("Copy code");
+    expect(first.contentEditable).toBe("false");
+    first.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(copied).toEqual(["const a = 1;"]);
+    expect(first.getAttribute("aria-label")).toBe("Copied");
+    expect(first.textContent).toBe("Copied");
+    await vi.advanceTimersByTimeAsync(1600);
+    expect(first.getAttribute("aria-label")).toBe("Copy code");
+    expect(first.textContent).toBe("");
+    second.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(copied).toEqual(["const a = 1;", "plain"]);
+    // Copying never changes the note.
+    expect(viewIn(parent).state.doc.toString()).toContain("```ts");
+    editor.destroy();
+    parent.remove();
+  });
+
+  it("draws no copy button without the window's copy", () => {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const editor = createNoteEditor(parent, { ...options, text: "```\nx\n```" });
+    expect(parent.querySelector(".cm-code-copy")).toBeNull();
+    expect(parent.querySelector(".cm-code-block")).not.toBeNull();
+    editor.destroy();
+    parent.remove();
+  });
+});
+
+describe("hidden characters (ADR 0024)", () => {
+  /** The characters the preview marks in code (hiddenChars.ts), every one of them. */
+  const previewMarks = (): string[] => {
+    const found: string[] = [];
+    for (let code = 0; code <= 0xffff; code += 1) {
+      if (code >= 0xd800 && code <= 0xdfff) continue;
+      const char = String.fromCharCode(code);
+      if (markHiddenChars(char, (name) => name) !== char) found.push(char);
+    }
+    return found;
+  };
+
+  it("shows direction overrides, embeddings, isolates and zero width characters as named dots", () => {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const hidden = ["\u200b", "\u200e", "\u200f", "\u202a", "\u202b", "\u202c", "\u202d", "\u202e"];
+    hidden.push("\u2066", "\u2067", "\u2068", "\u2069", "\ufeff");
+    const editor = createNoteEditor(parent, {
+      ...options,
+      text: `rm -rf ./a${hidden.join("x")}\n\`\`\`sh\necho "ok\u202e"\n\`\`\``,
+      hiddenChar: (code) => `Hidden character ${code}`,
+    });
+    const marks = Array.from(parent.querySelectorAll<HTMLElement>(".cm-specialChar"));
+    expect(marks.map((mark) => mark.title)).toEqual([
+      ...hidden.map(
+        (char) =>
+          `Hidden character U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`,
+      ),
+      "Hidden character U+202E",
+    ]);
+    expect(marks[0]?.getAttribute("aria-label")).toBe("Hidden character U+200B");
+    // Drawn as a dot: the character itself is not in the page, so it cannot turn text around.
+    expect(parent.querySelector(".cm-content")?.textContent).not.toMatch(
+      /[\u202a-\u202e\u2066-\u2069]/u,
+    );
+    // The text itself stays as it is.
+    expect(viewIn(parent).state.doc.toString()).toContain("\u202e");
+    editor.destroy();
+    parent.remove();
+  });
+
+  it("leaves the joiners of emoji and scripts alone", () => {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const editor = createNoteEditor(parent, {
+      ...options,
+      text: "\u{1f469}\u200d\u{1f4bb} \u0645\u06cc\u200c\u062e\u0648\u0627\u0645",
+    });
+    expect(parent.querySelector(".cm-specialChar")).toBeNull();
+    editor.destroy();
+    parent.remove();
+  });
+
+  it("marks every character the preview marks in code", () => {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    // A carriage return ends a line in the editor (the preview never sees one: markdown-it makes
+    // every line end a line break).
+    const chars = previewMarks().filter((char) => char !== "\r");
+    expect(chars).toContain("\u202e");
+    expect(chars).not.toContain("\n");
+    expect(chars).not.toContain("\t");
+    // On one line, each after a letter, so no two of them meet.
+    const editor = createNoteEditor(parent, {
+      ...options,
+      text: chars.map((c) => `a${c}`).join(""),
+    });
+    expect(parent.querySelectorAll(".cm-specialChar")).toHaveLength(chars.length);
+    editor.destroy();
+    parent.remove();
   });
 });

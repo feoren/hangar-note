@@ -16,6 +16,48 @@
         "ru": "Уровень «Команда» теперь показывает заметки команды всех твоих проектов сразу; щелчок открывает заметку в её проекте.",
         "tr": "“Ekip” düzeyi artık tüm projelerinin ekip notlarını tek bakışta gösteriyor; bir tık notu kendi projesinde açar.",
         "zh": "“团队”层级现在一眼就能看到你所有项目的团队笔记；点击即可在所属项目中打开笔记。"
+      },
+      {
+        "de": "„Alle Haken entfernen“ im Menü einer Notiz setzt eine Checkliste mit einem Klick zurück; Strg+Z holt alle Haken wieder.",
+        "en": "“Untick all” in a note’s menu resets a checklist in one click; Ctrl+Z brings every tick back.",
+        "el": "Το «Ξετσεκάρισμα όλων» στο μενού μιας σημείωσης μηδενίζει μια λίστα με ένα κλικ· το Ctrl+Z επαναφέρει όλα τα τσεκ.",
+        "es": "«Desmarcar todo» en el menú de una nota reinicia una lista con un clic; Ctrl+Z devuelve todas las marcas.",
+        "fr": "« Tout décocher » dans le menu d’une note remet une liste à zéro en un clic ; Ctrl+Z rétablit toutes les cases.",
+        "it": "«Togli tutte le spunte» nel menu di una nota azzera una checklist con un clic; Ctrl+Z riporta tutte le spunte.",
+        "ja": "メモのメニューの「すべてのチェックを外す」で、チェックリストをワンクリックでリセットできます。Ctrl+Z ですべて元に戻ります。",
+        "pl": "„Odznacz wszystko” w menu notatki zeruje listę jednym kliknięciem; Ctrl+Z przywraca wszystkie zaznaczenia.",
+        "pt": "“Desmarcar tudo” no menu de uma nota zera uma checklist com um clique; Ctrl+Z traz todas as marcas de volta.",
+        "ru": "«Снять все отметки» в меню заметки сбрасывает список одним щелчком; Ctrl+Z возвращает все отметки.",
+        "tr": "Bir notun menüsündeki “Tüm işaretleri kaldır” bir listeyi tek tıkla sıfırlar; Ctrl+Z tüm işaretleri geri getirir.",
+        "zh": "笔记菜单中的“取消全部勾选”一键重置清单；按 Ctrl+Z 即可恢复所有勾选。"
+      },
+      {
+        "de": "Im Hauptfenster stehen unter einer Notiz jetzt die Notizen, die per [[Titel]] auf sie verweisen; ein Klick öffnet sie.",
+        "en": "In the main window, a note now lists the notes that link to it with [[Title]] below its text; a click opens one.",
+        "el": "Στο κύριο παράθυρο, κάτω από μια σημείωση βλέπεις τώρα τις σημειώσεις που παραπέμπουν σε αυτή με [[Τίτλος]]· ένα κλικ τις ανοίγει.",
+        "es": "En la ventana principal, debajo de una nota ves ahora las notas que enlazan a ella con [[Título]]; un clic abre una.",
+        "fr": "Dans la fenêtre principale, sous une note s’affichent maintenant les notes qui y renvoient avec [[Titre]] ; un clic en ouvre une.",
+        "it": "Nella finestra principale, sotto una nota ora vedi le note che rimandano a essa con [[Titolo]]; un clic ne apre una.",
+        "ja": "メインウィンドウでは、メモの下に [[タイトル]] でそのメモへリンクしているメモが表示されるようになりました。クリックで開きます。",
+        "pl": "W oknie głównym pod notatką widać teraz notatki, które odsyłają do niej przez [[Tytuł]]; kliknięcie otwiera jedną z nich.",
+        "pt": "Na janela principal, abaixo de uma nota agora aparecem as notas que apontam para ela com [[Título]]; um clique abre uma delas.",
+        "ru": "В главном окне под заметкой теперь видны заметки, которые ссылаются на неё через [[Название]]; щелчок открывает их.",
+        "tr": "Ana pencerede bir notun altında artık ona [[Başlık]] ile bağlanan notlar görünüyor; bir tık birini açar.",
+        "zh": "在主窗口中，笔记下方现在会列出用 [[标题]] 链接到它的笔记；点击即可打开。"
+      },
+      {
+        "de": "Codeblöcke zeigen Syntaxfarben für gängige Sprachen und haben einen Knopf, der ihren Inhalt kopiert.",
+        "en": "Code blocks show syntax colors for common languages and have a button that copies their content.",
+        "el": "Τα μπλοκ κώδικα δείχνουν χρώματα σύνταξης για συνηθισμένες γλώσσες και έχουν κουμπί που αντιγράφει το περιεχόμενό τους.",
+        "es": "Los bloques de código muestran colores de sintaxis para los lenguajes habituales y tienen un botón que copia su contenido.",
+        "fr": "Les blocs de code affichent la coloration syntaxique des langages courants et ont un bouton qui copie leur contenu.",
+        "it": "I blocchi di codice mostrano i colori della sintassi per i linguaggi più comuni e hanno un pulsante che ne copia il contenuto.",
+        "ja": "コードブロックが主な言語の構文を色分けし、内容をコピーするボタンが付きました。",
+        "pl": "Bloki kodu pokazują kolory składni popularnych języków i mają przycisk, który kopiuje ich zawartość.",
+        "pt": "Os blocos de código mostram cores de sintaxe para as linguagens mais comuns e têm um botão que copia o conteúdo.",
+        "ru": "Блоки кода подсвечивают синтаксис распространённых языков и получили кнопку, которая копирует их содержимое.",
+        "tr": "Kod blokları yaygın diller için sözdizimi renkleri gösteriyor ve içeriklerini kopyalayan bir düğmeleri var.",
+        "zh": "代码块现在为常见语言显示语法高亮，并有一个复制其内容的按钮。"
       }
     ]
   },

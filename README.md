@@ -51,6 +51,10 @@ is built and what is planned is listed below.
 - **Markdown with live styling.** Headings, bold, italic, strikethrough, lists and checklists show
   as you type, and the content stays plain Markdown. A preview shows the rendered note.
 - **Checklists that count.** Tick items right in the text; the note shows how many are done.
+  _Untick all_ in the note's menu resets a checklist for the next round, and `Ctrl+Z` brings the
+  ticks back.
+- **Code blocks.** Fenced code shows the colors of its language, and a small button copies the
+  block without its fences.
 - **A format bar and shortcuts.** Bold, italic, strikethrough, bulleted list and checklist item, by
   button or by key.
 - **Quick notes.** `Ctrl+Shift+N` starts a new note that takes its title from its first line until
@@ -74,7 +78,9 @@ is built and what is planned is listed below.
   name of the program in front and the time. It shows briefly without taking the focus. Images,
   files and text a password manager marks as private never become a note.
 - **Links between notes.** `[[Title]]` points to another note and opens it with one click. Typing
-  `[[` suggests titles, and renaming a note updates the links to it.
+  `[[` suggests titles, and renaming a note updates the links to it. In the main window, _Links to
+  this note_ under the open note lists the notes that point to it, naming the project of one from
+  elsewhere.
 - **Earlier versions.** Hangar Note keeps the last states of each note on this computer, in its own
   folder and never in Hangar's. Text you deleted by mistake comes back with one click, and the text
   you had before restoring is kept as a version too. A switch in the settings turns this off.

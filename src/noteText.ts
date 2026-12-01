@@ -75,6 +75,43 @@ export function toggleTaskAtLine(text: string, index: number): string {
   return parts.join("");
 }
 
+/**
+ * The offsets in `text` (UTF-16 units) of the mark inside every ticked box (`x` or `X` of `[x]`),
+ * outside fenced code blocks, in order. Any indentation and every list marker count, as for
+ * `checklistProgress`; line endings stay as they are.
+ */
+export function tickedMarkOffsets(text: string): number[] {
+  const offsets: number[] = [];
+  const starts: number[] = [];
+  let start = 0;
+  for (const line of text.split("\n")) {
+    starts.push(start);
+    start += line.length + 1;
+  }
+  forEachLine(text, (line, index) => {
+    const match = TASK_LINE.exec(line);
+    if (match?.[1] === undefined || match[2] === " ") return;
+    offsets.push((starts[index] ?? 0) + match[1].length + 1);
+  });
+  return offsets;
+}
+
+/**
+ * Every ticked task unticked (`[x]` and `[X]` become `[ ]`), for "Untick all" in a note's menu.
+ * Code blocks, the rest of each line and the line endings stay untouched.
+ */
+export function untickAll(text: string): string {
+  const offsets = tickedMarkOffsets(text);
+  if (offsets.length === 0) return text;
+  let next = "";
+  let last = 0;
+  for (const at of offsets) {
+    next += `${text.slice(last, at)} `;
+    last = at + 1;
+  }
+  return next + text.slice(last);
+}
+
 /** Offset in `line` of the character inside `[ ]`, or `null` if it is no task line. */
 export function taskMarkOffset(line: string): number | null {
   const match = TASK_LINE.exec(line);
@@ -176,6 +213,30 @@ export function plainExcerpt(excerpt: string, title: string): string {
     if (rest === "" || rest.startsWith(" ")) return rest.trim();
   }
   return plain;
+}
+
+/**
+ * The content of a fenced code block (` ``` ` or `~~~`) as the copy button of a code block takes
+ * it: `block` holds the block's whole lines, from its opening fence to its closing one (or to the
+ * end of the note when none closes it). The fence lines go; inside, as CommonMark has it, up to as
+ * many leading spaces as the opening fence was indented by. Text that does not start with a fence
+ * comes back as it is.
+ */
+export function fencedBody(block: string): string {
+  const lines = block.split(/\r?\n/);
+  const opening = /^( {0,3})(`{3,}|~{3,})/.exec(lines[0] ?? "");
+  if (opening?.[1] === undefined || opening[2] === undefined) return block;
+  const indent = opening[1].length;
+  const marker = opening[2];
+  const body = lines.slice(1);
+  const last = body.at(-1);
+  if (last !== undefined) {
+    const closing = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(last)?.[1];
+    if (closing !== undefined && closing[0] === marker[0] && closing.length >= marker.length) {
+      body.pop();
+    }
+  }
+  return body.map((line) => line.replace(new RegExp(`^ {0,${String(indent)}}`), "")).join("\n");
 }
 
 /** A code fence that does not occur in `text`, so the captured output cannot end it early. */

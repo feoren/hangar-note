@@ -302,6 +302,61 @@ const SCENES = [
     ],
   },
   {
+    // Links to this note (ADR 0024): the project's deploy steps, linked from the release checklist
+    // in "Private"; the quiet line under the text names it.
+    name: "backlinks",
+    file: "hangar-note-backlinks",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      {
+        run: click(".nav-item", "atlas-web"),
+        ready: shows(".note-row", "Deploy steps"),
+      },
+      ...openNote("Deploy steps"),
+      { ready: shows(".note-backlinks .note-backlink", "Release checklist") },
+      {
+        run: `(() => { ${DOC}.querySelector(".note-backlinks").scrollIntoView({ block: "end" }); return true; })()`,
+        ready: "true",
+      },
+    ],
+  },
+  {
+    // Code blocks (ADR 0024): a TypeScript block in its colors, its copy button reached by the
+    // keyboard and pressed, saying "Copied"; then the preview with its own copy button in focus.
+    name: "code",
+    file: "hangar-note-code",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("API ideas"),
+      // The TypeScript parser comes in its own chunk: the keyword is colored once it is there.
+      { ready: shows(".cm-code-block .cm-code-line span", "await") },
+      {
+        run: `(() => { ${DOC}.querySelector(".cm-code-copy").focus(); return true; })()`,
+        ready: `(${DOC}.activeElement?.classList.contains("cm-code-copy") === true)`,
+      },
+      {
+        run: `(() => { ${DOC}.activeElement.click(); return true; })()`,
+        ready: shows(".cm-code-copy.cm-code-copied"),
+      },
+      // The same block in the preview, its copy button reached by the keyboard as well. The
+      // preview's switch is the head's only toggle (language neutral, so --lang works).
+      {
+        run: `(() => { ${DOC}.querySelector(".hangar-head .icon-button.toggle").click(); return true; })()`,
+        ready: shows(".note-preview .md-code-copy"),
+      },
+      {
+        run: `(() => { ${DOC}.querySelector(".note-preview .md-code-copy").focus(); return true; })()`,
+        ready: `(${DOC}.activeElement?.matches(".note-preview .md-code-copy") === true)`,
+      },
+    ],
+  },
+  {
     // Quick search (ADR 0017): the quick search over a calm desktop, first with the notes changed
     // last, then with "deploy" typed: the hits of two projects, the second one chosen.
     name: "search",

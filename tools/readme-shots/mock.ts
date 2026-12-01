@@ -24,6 +24,7 @@ import type {
   Template,
 } from "../../src/api";
 import { isNoteColor, type NoteColor } from "../../src/colors";
+import { resolveLink, textLinks } from "../../src/links";
 import { LANGUAGES } from "../../src/i18n";
 import type { NoteVersions, VersionRow } from "../../src/versions";
 
@@ -154,6 +155,12 @@ const PRIVATE: MockNote[] = [
       "- A `dryRun` flag on every write",
       "- Webhooks with signed payloads, see [[Webhook design]]",
       "- Rate limits per token, not per address",
+      "",
+      "```ts",
+      "// Paging by cursor: 50 orders at a time",
+      'const page = await api.orders.list({ after: cursor, limit: 50, status: "open" });',
+      "if (page.next === null) return page.items;",
+      "```",
     ),
   },
   {
@@ -455,6 +462,28 @@ function linkTargets(): LinkTarget[] {
     title: note.title,
     updatedAt: note.updatedAt,
   }));
+}
+
+/** The notes linking to a note (ADR 0024), by the rule of ADR 0016, newest first. */
+function backlinksOf(path: string | null, id: unknown): LinkTarget[] {
+  const key = folderKeyOf(path);
+  const targets = linkTargets();
+  return allNotes()
+    .filter(({ path: from, note }) => {
+      if (folderKeyOf(from) === key && note.id === id) return false;
+      return textLinks(note.text).some((link) => {
+        const found = resolveLink(targets, folderKeyOf(from), link.target);
+        return found?.folderKey === key && found.id === id;
+      });
+    })
+    .map(({ path: from, note }) => ({
+      folderKey: folderKeyOf(from),
+      path: from,
+      id: note.id,
+      title: note.title,
+      updatedAt: note.updatedAt,
+    }))
+    .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
 }
 
 /** The open tasks as the backend finds them: unticked boxes outside fenced code, newest first. */
@@ -1210,6 +1239,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
     return kept.template;
   },
   note_titles: () => linkTargets(),
+  note_backlinks: (args) => backlinksOf(folderPath(args), args.id),
   open_tasks: (args) => {
     const folders = Array.isArray(args.folders) ? args.folders : [];
     return openTasksOf(folders.map((folder) => folderPath({ folder })));

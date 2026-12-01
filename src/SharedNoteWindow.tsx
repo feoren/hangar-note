@@ -23,6 +23,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { noteFlushed, onCloseRequested, onFlushRequested, openHub, windowReady } from "./api";
 import { copyText } from "./clipboard";
+import { checklistProgress } from "./noteText";
 import {
   colorName,
   NOTE_COLORS,
@@ -112,6 +113,8 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
   const [hovered, setHovered] = useState(false);
   const [windowFocused, setWindowFocused] = useState(() => document.hasFocus());
   const [menuOpen, setMenuOpen] = useState(false);
+  /** The note had a ticked task when its menu opened: the menu offers "Untick all". */
+  const [canUntick, setCanUntick] = useState(false);
   /** Hangar's question about an old key waits for the person's answer. */
   const [asking, setAsking] = useState(false);
   /** "Send to Hangar": its dialog is open; `confirmed` once the person answered the question. */
@@ -234,6 +237,12 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
       onFocus: (has) => {
         if (!has) void started.flush();
       },
+      codeCopy: {
+        label: latest.current.t("code.copy"),
+        copied: latest.current.t("code.copied"),
+        copy: copyText,
+      },
+      hiddenChar: (code) => latest.current.t("code.hiddenChar", { code }),
     });
   }, [leaveAnyway]);
 
@@ -499,6 +508,8 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           onClick={() => {
+            // Read now, not while drawing: whether "Untick all" has anything to do (ADR 0024).
+            setCanUntick(checklistProgress(session.current?.text() ?? "").done > 0);
             setMenuOpen((value) => !value);
           }}
         >
@@ -576,6 +587,23 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
             <span className="menu-check">{stickyLook.seeThrough && <CheckIcon size={14} />}</span>
             {t("note.seeThrough")}
           </button>
+          {open && canUntick && (
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-item"
+              data-menu-key="untickAll"
+              onClick={() => {
+                // One change in the editor (ADR 0024): Ctrl+Z brings every tick back.
+                setMenuOpen(false);
+                editor.current?.untickAll();
+                editor.current?.focus();
+              }}
+            >
+              <span className="menu-check" />
+              {t("tasks.untickAll")}
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"

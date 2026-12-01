@@ -110,7 +110,8 @@ const editor = vi.hoisted(() => {
     loads: string[];
     created: number;
     numbers: boolean[];
-  } = { options: null, loads: [], created: 0, numbers: [] };
+    unticked: number;
+  } = { options: null, loads: [], created: 0, numbers: [], unticked: 0 };
   return state;
 });
 
@@ -132,6 +133,10 @@ vi.mock("./editor", () => ({
         editor.loads.push(text);
       },
       toggleTask: vi.fn(),
+      untickAll: () => {
+        editor.unticked += 1;
+        return 1;
+      },
       setReadOnly: vi.fn(),
       setLineNumbers: (on: boolean) => {
         editor.numbers.push(on);
@@ -987,5 +992,41 @@ describe("sticky note: send to Hangar", () => {
     });
     await settle();
     expect(container.querySelector(".to-hangar-dialog")).toBeNull();
+  });
+});
+
+describe("sticky note: untick all (ADR 0024)", () => {
+  function menuItemNamed(label: string): HTMLButtonElement | undefined {
+    return Array.from(container.querySelectorAll<HTMLButtonElement>(".note-menu .menu-item")).find(
+      (item) => item.textContent === label,
+    );
+  }
+  async function openMenu() {
+    const more = container.querySelector<HTMLButtonElement>(
+      `.note-head button[aria-label="${t("note.menu")}"]`,
+    );
+    if (!more) throw new Error("menu button missing");
+    await act(async () => {
+      more.click();
+      await Promise.resolve();
+    });
+  }
+
+  it("offers it only while a task is ticked, and unticks through the editor", async () => {
+    editor.unticked = 0;
+    await render();
+    await openMenu();
+    expect(menuItemNamed(t("tasks.untickAll"))).toBeUndefined();
+    await openMenu();
+    await type("Einkaufen\n- [x] Milch");
+    await openMenu();
+    const item = menuItemNamed(t("tasks.untickAll"));
+    if (!item) throw new Error("untick missing");
+    await act(async () => {
+      item.click();
+      await Promise.resolve();
+    });
+    expect(editor.unticked).toBe(1);
+    expect(container.querySelector(".note-menu")).toBeNull();
   });
 });

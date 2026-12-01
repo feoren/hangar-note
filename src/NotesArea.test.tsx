@@ -113,6 +113,7 @@ const api = vi.hoisted(() => ({
   listTemplates: vi.fn(),
   saveTemplate: vi.fn(),
   noteTitles: vi.fn(),
+  noteBacklinks: vi.fn(),
   openTasks: vi.fn(),
   setTaskDone: vi.fn(),
   createLinkedNote: vi.fn(),
@@ -212,6 +213,7 @@ vi.mock("./api", async (importOriginal) => ({
   listTemplates: api.listTemplates,
   saveTemplate: api.saveTemplate,
   noteTitles: api.noteTitles,
+  noteBacklinks: api.noteBacklinks,
   openTasks: api.openTasks,
   setTaskDone: api.setTaskDone,
   createLinkedNote: api.createLinkedNote,
@@ -291,11 +293,14 @@ const editor = vi.hoisted(
     revealed: number | null;
     /** Every `format` call, with the element of the editor it went to. */
     formatted: { parent: HTMLElement; format: unknown }[];
+    /** Every `edit` call (undo, redo, select all). */
+    edits: unknown[];
   } => ({
     options: null,
     text: "",
     revealed: null,
     formatted: [],
+    edits: [],
   }),
 );
 
@@ -323,6 +328,18 @@ vi.mock("./editor", () => ({
       refreshLinks: vi.fn(),
       revealLine: (line: number) => {
         editor.revealed = line;
+      },
+      edit: (command: unknown) => {
+        editor.edits.push(command);
+      },
+      // As the real editor: every ticked box unticked in one change.
+      untickAll: () => {
+        const next = editor.text.replace(/\[[xX]\]/g, "[ ]");
+        const count = (editor.text.match(/\[[xX]\]/g) ?? []).length;
+        if (count === 0) return 0;
+        editor.text = next;
+        options.onChange(next);
+        return count;
       },
       destroy: () => {
         content.remove();
@@ -623,6 +640,8 @@ beforeEach(() => {
     { folderKey: "general", path: null, id: A, title: "Einkaufen", updatedAt: 1 },
     { folderKey: "general", path: null, id: B, title: "Projekt", updatedAt: 1 },
   ]);
+  api.noteBacklinks.mockResolvedValue([]);
+  editor.edits = [];
   api.openTasks.mockResolvedValue({ notes: [], cut: false } satisfies OpenTasks);
   api.setTaskDone.mockResolvedValue("v-ticked");
   api.createLinkedNote.mockImplementation((_folder: unknown, title: string) =>
@@ -4619,6 +4638,122 @@ describe("notes area: open tasks and links between notes (ADR 0016)", () => {
     expect(container.querySelector(".notice-float")?.textContent).toContain(
       t("links.relinkSkipped", { count: 2 }),
     );
+  });
+});
+
+describe("notes area: untick all and links to this note (ADR 0024)", () => {
+  it("unticks every task from the note's menu, as one change with Undo beside it", async () => {
+    api.readNote.mockImplementation((_folder: unknown, id: string) =>
+      Promise.resolve(opened(id, "Einkaufen", { text: "Einkaufen\n- [x] Milch\n- [ ] Brot" })),
+    );
+    await render();
+    await click(rowButton("Einkaufen"));
+    await click(button(t("notes.more")));
+    await click(menuItem(t("tasks.untickAll")));
+    expect(editor.text).toBe("Einkaufen\n- [ ] Milch\n- [ ] Brot");
+    const notice = container.querySelector(".notice-float");
+    expect(notice?.textContent).toContain(t("tasks.unticked"));
+    // Nothing is ticked any more, so the menu no longer offers it.
+    await click(button(t("notes.more")));
+    expect(
+      Array.from(document.querySelectorAll(".popup-menu .menu-label")).map((e) => e.textContent),
+    ).not.toContain(t("tasks.untickAll"));
+    await press(document.body, "Escape");
+    await click(button(t("notes.undo")));
+    expect(editor.edits).toEqual(["undo"]);
+  });
+
+  it("copies a code block from the preview and says so on its button", async () => {
+    api.readNote.mockImplementation((_folder: unknown, id: string) =>
+      Promise.resolve(opened(id, "Einkaufen", { text: "Einkaufen\n\n```sh\npnpm build\n```" })),
+    );
+    await render();
+    await click(rowButton("Einkaufen"));
+    await click(button(t("notes.preview")));
+    await act(async () => {
+      await import("./markdownPreview");
+    });
+    await settle();
+    const copy = container.querySelector<HTMLButtonElement>(".note-preview .md-code-copy");
+    if (!copy) throw new Error("no copy button");
+    expect(copy.getAttribute("aria-label")).toBe(t("code.copy"));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await click(copy);
+      expect(api.copyText).toHaveBeenLastCalledWith("pnpm build");
+      expect(copy.getAttribute("aria-label")).toBe(t("code.copied"));
+      expect(copy.textContent).toBe(t("code.copied"));
+      // A second click within the moment starts it again: "Copied" stays 1.5 s from there.
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      await click(copy);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(copy.getAttribute("aria-label")).toBe(t("code.copied"));
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+      expect(copy.getAttribute("aria-label")).toBe(t("code.copy"));
+      expect(copy.textContent).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("offers no untick without a ticked task", async () => {
+    await render();
+    await click(rowButton("Einkaufen"));
+    await click(button(t("notes.more")));
+    const labels = Array.from(document.querySelectorAll(".popup-menu .menu-label")).map(
+      (element) => element.textContent,
+    );
+    expect(labels).toContain(t("versions.open"));
+    expect(labels).not.toContain(t("tasks.untickAll"));
+  });
+
+  it("lists the notes linking here under the text, and a click opens one", async () => {
+    api.noteBacklinks.mockImplementation((_folder: unknown, id: string) =>
+      Promise.resolve(
+        id === A
+          ? [{ folderKey: "general", path: null, id: B, title: "Projekt", updatedAt: 2 }]
+          : [],
+      ),
+    );
+    await render();
+    await click(rowButton("Einkaufen"));
+    expect(api.noteBacklinks).toHaveBeenCalledWith(GENERAL, A);
+    const region = container.querySelector<HTMLElement>(".note-backlinks");
+    expect(region?.textContent).toContain(t("links.backlinks"));
+    const link = container.querySelector<HTMLButtonElement>(".note-backlink");
+    expect(link?.textContent).toBe("Projekt");
+    expect(link?.title).toBe(t("links.open", { title: "Projekt" }));
+    if (!link) throw new Error("no link");
+    await click(link);
+    expect(api.readNote).toHaveBeenLastCalledWith(GENERAL, B);
+    // "Projekt" has no notes linking to it: nothing is shown, not even the heading.
+    expect(container.querySelector(".note-backlinks")).toBeNull();
+  });
+
+  it("names the project of a note linking here from elsewhere, quietly after its title", async () => {
+    api.noteBacklinks.mockImplementation((_folder: unknown, id: string) =>
+      Promise.resolve(
+        id === A
+          ? [
+              { folderKey: "general", path: null, id: B, title: "Plan", updatedAt: 2 },
+              { folderKey: "s", path: SHOP, id: C, title: "Plan", updatedAt: 3 },
+            ]
+          : [],
+      ),
+    );
+    await render();
+    await click(rowButton("Einkaufen"));
+    const links = Array.from(container.querySelectorAll<HTMLButtonElement>(".note-backlink"));
+    expect(links.map((link) => link.textContent)).toEqual(["Plan", "Plan, shop"]);
+    expect(links[0]?.querySelector(".note-backlink-place")).toBeNull();
+    expect(links[1]?.querySelector(".note-backlink-place")?.textContent).toBe(", shop");
+    expect(links[1]?.title).toBe(`${t("links.open", { title: "Plan" })}\n${SHOP}`);
   });
 });
 

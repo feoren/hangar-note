@@ -6,6 +6,7 @@ import {
   cardLines,
   checklistProgress,
   editorText,
+  fencedBody,
   isListLine,
   isTaskLine,
   EXCERPT_ITEM_SEPARATOR,
@@ -15,6 +16,8 @@ import {
   toggleLinePrefix,
   toggleTaskAtLine,
   toggleWrap,
+  tickedMarkOffsets,
+  untickAll,
 } from "./noteText";
 
 describe("plainExcerpt (ADR 0017)", () => {
@@ -90,6 +93,89 @@ describe("checklists", () => {
     expect(isListLine("  12. a")).toBe(true);
     expect(isListLine("-a")).toBe(false);
     expect(isListLine("text")).toBe(false);
+  });
+});
+
+describe("untickAll (ADR 0024)", () => {
+  it("unticks every ticked task, at any depth, with any marker and either case", () => {
+    const text = "# Pack\n- [x] tent\n  * [X] pegs\n\t+ [x] rope\n1. [x] map\n2) [ ] food\n";
+    expect(untickAll(text)).toBe(
+      "# Pack\n- [ ] tent\n  * [ ] pegs\n\t+ [ ] rope\n1. [ ] map\n2) [ ] food\n",
+    );
+    expect(checklistProgress(untickAll(text))).toEqual({ done: 0, total: 5 });
+  });
+
+  it("leaves code blocks, other boxes and the rest of each line alone", () => {
+    const text = [
+      "- [x] real [x] stays in the text",
+      "```md",
+      "- [x] code",
+      "```",
+      "~~~~",
+      "- [X] tilde code",
+      "```",
+      "- [x] still code: a shorter or other fence does not close it",
+      "~~~~",
+      "[x] no list marker",
+      "-[x] no space",
+      "- [x]no space after",
+      "- [x]",
+    ].join("\n");
+    expect(untickAll(text).split("\n")).toEqual([
+      "- [ ] real [x] stays in the text",
+      "```md",
+      "- [x] code",
+      "```",
+      "~~~~",
+      "- [X] tilde code",
+      "```",
+      "- [x] still code: a shorter or other fence does not close it",
+      "~~~~",
+      "[x] no list marker",
+      "-[x] no space",
+      "- [x]no space after",
+      "- [ ]",
+    ]);
+  });
+
+  it("keeps CRLF line endings and answers the text itself when nothing is ticked", () => {
+    expect(untickAll("a\r\n- [x] b\r\n  - [X] c\r\n")).toBe("a\r\n- [ ] b\r\n  - [ ] c\r\n");
+    const open = "- [ ] a\n- [ ] b";
+    expect(untickAll(open)).toBe(open);
+    expect(untickAll("")).toBe("");
+  });
+
+  it("names the offset of each ticked mark, for one change in the editor", () => {
+    const text = "x\n- [x] a\n  - [ ] b\n  - [X] c";
+    const offsets = tickedMarkOffsets(text);
+    expect(offsets.map((at) => text[at])).toEqual(["x", "X"]);
+    expect(offsets).toEqual([text.indexOf("[x]") + 1, text.indexOf("[X]") + 1]);
+    const crlf = "a\r\n- [x] b";
+    expect(tickedMarkOffsets(crlf).map((at) => crlf[at])).toEqual(["x"]);
+  });
+});
+
+describe("fencedBody (ADR 0024)", () => {
+  it("takes the lines between the fences", () => {
+    expect(fencedBody("```ts\nconst a = 1;\n  return a;\n```")).toBe("const a = 1;\n  return a;");
+    expect(fencedBody("~~~~\nx\n~~~~~")).toBe("x");
+    expect(fencedBody("```\n```")).toBe("");
+  });
+
+  it("keeps a closing line that is no matching fence, and runs to the end without one", () => {
+    expect(fencedBody("````\na\n```")).toBe("a\n```");
+    expect(fencedBody("```\na\n~~~")).toBe("a\n~~~");
+    expect(fencedBody("```\na\nb")).toBe("a\nb");
+    expect(fencedBody("```\n``` not a fence")).toBe("``` not a fence");
+  });
+
+  it("drops the opening fence's indentation from the content, not more", () => {
+    expect(fencedBody("  ```\n    deep\n  flat\n x\n  ```")).toBe("  deep\nflat\nx");
+  });
+
+  it("reads CRLF and answers text without a fence as it is", () => {
+    expect(fencedBody("```\r\na\r\nb\r\n```")).toBe("a\nb");
+    expect(fencedBody("plain")).toBe("plain");
   });
 });
 
