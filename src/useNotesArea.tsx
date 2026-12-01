@@ -200,6 +200,8 @@ const COPIED_MS = 1500;
 /** The running "Copied" moment of each copy button in the preview. */
 const copiedTimers = new WeakMap<HTMLButtonElement, number>();
 const SEARCH_DELAY_MS = 200;
+/** "Links to this note" are asked once another note stayed open this long (ADR 0024). */
+export const BACKLINKS_DELAY_MS = 200;
 const HUB_LABEL = "hub";
 export const PLATFORM = currentPlatform();
 
@@ -727,22 +729,27 @@ export function useNotesArea(app: AppSettings) {
     editor.current?.refreshLinks();
   }, [t, targets]);
 
-  // "Links to this note" (ADR 0024): asked when another note opens and with every list load
-  // (the titles are read anew then), never while typing; the backend reads only changed notes.
+  // "Links to this note" (ADR 0024): asked a moment after another note opens and with every list
+  // load (the titles are read anew then), never while typing; the backend reads only changed notes.
   const openKey = note?.id == null ? null : noteKey({ folder: note.folder, id: note.id });
   const backlinkFolder = note?.folder;
   const backlinkId = note?.id ?? null;
   useEffect(() => {
     if (openKey === null || backlinkFolder === undefined || backlinkId === null) return;
     let live = true;
-    void noteBacklinks(backlinkFolder, backlinkId)
-      .then((list) => {
-        if (live) setBacklinks({ key: openKey, notes: Array.isArray(list) ? list : [] });
-      })
-      // An older backend has none: nothing is shown.
-      .catch(() => null);
+    // Asked only once the open note stays a moment: holding an arrow key in the list would
+    // otherwise start a scan of every note for each note passed on the way.
+    const timer = setTimeout(() => {
+      void noteBacklinks(backlinkFolder, backlinkId)
+        .then((list) => {
+          if (live) setBacklinks({ key: openKey, notes: Array.isArray(list) ? list : [] });
+        })
+        // An older backend has none: nothing is shown.
+        .catch(() => null);
+    }, BACKLINKS_DELAY_MS);
     return () => {
       live = false;
+      clearTimeout(timer);
     };
     // The folder object changes with every note it is part of; its key names it.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -349,7 +349,7 @@ vi.mock("./editor", () => ({
 }));
 
 const { NotesArea } = await import("./NotesArea");
-const { forgetSession } = await import("./useNotesArea");
+const { BACKLINKS_DELAY_MS, forgetSession } = await import("./useNotesArea");
 const { restoreSession } = await import("./hubSession");
 const { hubMemory, searchNotes } = await import("./api");
 
@@ -4713,6 +4713,14 @@ describe("notes area: untick all and links to this note (ADR 0024)", () => {
     expect(labels).not.toContain(t("tasks.untickAll"));
   });
 
+  /** Waits until the open note stayed long enough for the notes linking to it to be asked. */
+  async function backlinksAsked() {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, BACKLINKS_DELAY_MS + 20));
+    });
+    await settle();
+  }
+
   it("lists the notes linking here under the text, and a click opens one", async () => {
     api.noteBacklinks.mockImplementation((_folder: unknown, id: string) =>
       Promise.resolve(
@@ -4723,6 +4731,7 @@ describe("notes area: untick all and links to this note (ADR 0024)", () => {
     );
     await render();
     await click(rowButton("Einkaufen"));
+    await backlinksAsked();
     expect(api.noteBacklinks).toHaveBeenCalledWith(GENERAL, A);
     const region = container.querySelector<HTMLElement>(".note-backlinks");
     expect(region?.textContent).toContain(t("links.backlinks"));
@@ -4749,11 +4758,34 @@ describe("notes area: untick all and links to this note (ADR 0024)", () => {
     );
     await render();
     await click(rowButton("Einkaufen"));
+    await backlinksAsked();
     const links = Array.from(container.querySelectorAll<HTMLButtonElement>(".note-backlink"));
     expect(links.map((link) => link.textContent)).toEqual(["Plan", "Plan, shop"]);
     expect(links[0]?.querySelector(".note-backlink-place")).toBeNull();
     expect(links[1]?.querySelector(".note-backlink-place")?.textContent).toBe(", shop");
     expect(links[1]?.title).toBe(`${t("links.open", { title: "Plan" })}\n${SHOP}`);
+  });
+
+  it("asks for the notes linking here once, after quick moves from note to note", async () => {
+    await render();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      for (const title of ["Einkaufen", "Projekt", "Einkaufen", "Projekt"]) {
+        await click(rowButton(title));
+        act(() => {
+          vi.advanceTimersByTime(BACKLINKS_DELAY_MS / 4);
+        });
+      }
+      expect(api.noteBacklinks).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(BACKLINKS_DELAY_MS);
+      });
+      await settle();
+      expect(api.noteBacklinks).toHaveBeenCalledTimes(1);
+      expect(api.noteBacklinks).toHaveBeenCalledWith(GENERAL, B);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
