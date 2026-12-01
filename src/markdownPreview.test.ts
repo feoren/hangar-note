@@ -153,18 +153,18 @@ describe("copy buttons on code blocks (ADR 0024)", () => {
 
   it("marks hidden characters in an indented code block too, the copy unchanged", () => {
     const html = renderMarkdown(
-      "text\n\n    echo ok‮ && rm\u{e0072}\n\nprose‮",
+      "text\n\n    echo ok\u202e && rm\u{e0072}\n\nprose\u202e",
       false,
       undefined,
       "Copy code",
       (code) => `Hidden <${code}>`,
     );
     expect(html).toContain(
-      `<pre><code>echo ok${mark("‮", "U+202E")} &amp;&amp; rm${mark("\u{e0072}", "U+E0072")}\n</code></pre>`,
+      `<pre><code>echo ok${mark("\u202e", "U+202E")} &amp;&amp; rm${mark("\u{e0072}", "U+E0072")}\n</code></pre>`,
     );
     // No copy button on an indented block, and the prose after it stays unmarked.
     expect(html).not.toContain("md-code-copy");
-    expect(html).toContain("<p>prose‮</p>");
+    expect(html).toContain("<p>prose\u202e</p>");
     expect(html.match(/md-hidden-char/gu)).toHaveLength(2);
   });
 
@@ -205,6 +205,59 @@ describe("copy buttons on code blocks (ADR 0024)", () => {
       "\u{1f469}\u200d\u{1f4bb} \u2764\ufe0f \u845b\u{e0100} \u05e9\u05dc\u05d5\u05dd \u0645\u06cc\u200c\u062e";
     const html = renderMarkdown(`\`${text}\`\n\n\`\`\`\n${text}\n\`\`\`\n\nprose\u200f ${text}`);
     expect(html).not.toContain("md-hidden-char");
+  });
+
+  /** The code points marked in the code of `source`, in order, and the code without the marks. */
+  const codeMarks = (source: string) => {
+    const html = renderMarkdown(source, false, undefined, "Copy code", (code) => code);
+    const code = /<code[^>]*>([^]*?)<\/code><\/pre>/u.exec(html)?.[1] ?? "";
+    return {
+      names: Array.from(html.matchAll(/aria-label="(U\+[0-9A-F]+)"/gu), (match) =>
+        String(match[1]),
+      ),
+      copy: code.replace(/<[^>]*>/gu, ""),
+    };
+  };
+
+  const ENGLAND = "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}";
+  const SCOTLAND = "\u{1f3f4}\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}";
+  const WALES = "\u{1f3f4}\u{e0067}\u{e0062}\u{e0077}\u{e006c}\u{e0073}\u{e007f}";
+
+  it("leaves the three tag flags in code alone and marks every other tag", () => {
+    const flags = `${ENGLAND} ${SCOTLAND} ${WALES}`;
+    expect(codeMarks(`\`\`\`\n${flags}\n\`\`\``)).toEqual({ names: [], copy: `${flags}\n` });
+    expect(
+      renderMarkdown(`\`${flags}\``, false, undefined, undefined, (code) => code),
+    ).not.toContain("md-hidden-char");
+    // A black flag with tags that make no RGI flag: each tag a dot, the copy exact.
+    const almost = "\u{1f3f4}\u{e0072}\u{e006d}\u{e007f}";
+    expect(codeMarks(`\`\`\`\n${almost}\n\`\`\``)).toEqual({
+      names: ["U+E0072", "U+E006D", "U+E007F"],
+      copy: `${almost}\n`,
+    });
+    expect(codeMarks("```\na\u{e0041}b\n```").names).toEqual(["U+E0041"]);
+    expect(codeMarks(`\`\`\`\n${WALES}\u{e0041}\n\`\`\``).names).toEqual(["U+E0041"]);
+  });
+
+  it("marks chains of variation selectors and joiners in code, not a single one", () => {
+    const text =
+      "\u2764\ufe0f\ufe0f \u845b\u{e0100}\u{e0101} a\u{e0100} x\u200d\u200dy \u{1f468}\u200d\u{1f469}\u200d\u{1f467}";
+    expect(codeMarks(`\`\`\`\n${text}\n\`\`\``)).toEqual({
+      names: ["U+FE0F", "U+E0101", "U+E0100", "U+200D", "U+200D"],
+      copy: `${text}\n`,
+    });
+  });
+
+  it("marks the further invisible format characters in code", () => {
+    const chars = [0x34f, 0x17b4, 0x17b5, 0x180b, 0x180c, 0x180d, 0x180f, 0x206a, 0x206f];
+    chars.push(0x1bca0, 0x1bca3, 0x1d173, 0x1d17a);
+    // Unassigned but default ignorable: a browser draws them as nothing.
+    chars.push(0x2065, 0xfff0, 0xfff8, 0xe0080, 0xe00ff, 0xe01f0, 0xe0fff);
+    const text = chars.map((code) => `a${String.fromCodePoint(code)}`).join("");
+    expect(codeMarks(`\`\`\`\n${text}\n\`\`\``)).toEqual({
+      names: chars.map((code) => `U+${code.toString(16).toUpperCase().padStart(4, "0")}`),
+      copy: `${text}\n`,
+    });
   });
 
   it("leave code blocks plain without a label", () => {

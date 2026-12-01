@@ -9,8 +9,8 @@
 // at the cursor follow it as well. Typing `[[` offers titles where the window knows them (the notes
 // area; a sticky note learns nothing about other notes).
 //
-// Hidden characters (controls, zero width characters, direction marks; hiddenChars.ts) show as a
-// marked dot whose tooltip names them, so a copied code block holds nothing that was out of sight.
+// Hidden characters (controls, zero width characters, direction marks, tags; hiddenChars.ts) show
+// as a marked dot whose tooltip names them, so a copied code block holds nothing out of sight.
 //
 // The note's shortcuts (Ctrl+B and friends) are not bound here: they live in shortcuts.ts and the
 // windows call the formatting functions below. The same editor serves the sticky notes and the
@@ -59,7 +59,12 @@ import { tags } from "@lezer/highlight";
 
 import { codeInk, codeTint } from "./codeColors";
 import { countChars, countLines, type CursorStats } from "./cursorStats";
-import { codePointName, EDITOR_EXTRA_HIDDEN } from "./hiddenChars";
+import {
+  codePointName,
+  contextualHiddenChars,
+  EDITOR_EXTRA_HIDDEN,
+  HIDDEN_CONTEXT_UNITS,
+} from "./hiddenChars";
 import {
   LINK_DOUBLE_CLICK_MS,
   linkAt,
@@ -859,31 +864,114 @@ const hiddenTheme = EditorView.theme({
   "&.cm-editor .cm-specialChar": { color: codeInk("number") },
 });
 
+/** A hidden character as drawn: `shown` (a dot) named `said`, as CodeMirror's own widget is. */
+function hiddenDot(shown: string, said: string): HTMLElement {
+  const span = document.createElement("span");
+  span.className = "cm-specialChar";
+  span.textContent = shown;
+  span.title = said;
+  // An image to assistive technology: its name is read, not the dot.
+  span.setAttribute("role", "img");
+  span.setAttribute("aria-label", said);
+  return span;
+}
+
+/** What CodeMirror draws for a character of 32 and above. */
+const HIDDEN_DOT = "\u2022";
+
+/** A character hidden by where it stands (`contextualHiddenChars`), drawn as a dot. */
+class HiddenCharWidget extends WidgetType {
+  constructor(
+    readonly code: number,
+    readonly name: ((code: string) => string) | undefined,
+  ) {
+    super();
+  }
+
+  override eq(other: HiddenCharWidget): boolean {
+    return other.code === this.code;
+  }
+
+  override toDOM(): HTMLElement {
+    const code = codePointName(this.code);
+    return hiddenDot(HIDDEN_DOT, this.name === undefined ? code : this.name(code));
+  }
+
+  override ignoreEvent(): boolean {
+    return false;
+  }
+}
+
+/**
+ * The characters in view that are hidden by where they stand. Each line in view is read with
+ * `HIDDEN_CONTEXT_UNITS` around the part in view, so every mark is judged by its true neighbours,
+ * and anew on each change: CodeMirror's `MatchDecorator` reads a changed stretch alone, so a
+ * selector typed before another one would leave the second unmarked.
+ */
+function contextualHiddenMarks(
+  view: EditorView,
+  name: ((code: string) => string) | undefined,
+): DecorationSet {
+  const { doc } = view.state;
+  const marks: Range<Decoration>[] = [];
+  for (const { from, to } of view.visibleRanges) {
+    for (let pos = from; pos <= to;) {
+      const line = doc.lineAt(pos);
+      const start = Math.max(line.from, from - HIDDEN_CONTEXT_UNITS);
+      const text = doc.sliceString(start, Math.min(line.to, to + HIDDEN_CONTEXT_UNITS));
+      for (const offset of contextualHiddenChars(text)) {
+        const at = start + offset;
+        // Only the part in view: a character in the context read around it may lack a neighbour.
+        if (at < from || at >= to) continue;
+        const code = text.codePointAt(offset) ?? 0;
+        marks.push(
+          Decoration.replace({ widget: new HiddenCharWidget(code, name) }).range(
+            at,
+            at + (code > 0xffff ? 2 : 1),
+          ),
+        );
+      }
+      pos = line.to + 1;
+    }
+  }
+  return Decoration.set(marks);
+}
+
 /**
  * Controls, zero width characters and direction marks show as a marked dot, in the text and in
  * code alike: what a copy carries, a terminal for example, is in sight, and no override can turn
- * the text around, since the character itself is drawn as the dot.
+ * the text around, since the character itself is drawn as the dot. CodeMirror's
+ * `highlightSpecialChars` draws those that are hidden wherever they stand, a plugin of the same
+ * look those hidden by their neighbours (tags, selectors, joiners; hiddenChars.ts).
  */
 function hiddenChars(name: ((code: string) => string) | undefined): Extension {
+  const contextual = ViewPlugin.fromClass(
+    class {
+      marks: DecorationSet;
+
+      constructor(view: EditorView) {
+        this.marks = contextualHiddenMarks(view, name);
+      }
+
+      update(update: ViewUpdate) {
+        if (update.docChanged || update.viewportChanged) {
+          this.marks = contextualHiddenMarks(update.view, name);
+        }
+      }
+    },
+    { decorations: (value) => value.marks },
+  );
   return [
     highlightSpecialChars({
       addSpecialChars: EDITOR_EXTRA_HIDDEN,
       ...(name === undefined
         ? {}
         : {
-            render: (code: number, _description: string | null, shown: string) => {
-              const span = document.createElement("span");
-              span.className = "cm-specialChar";
-              span.textContent = shown;
-              const said = name(codePointName(code));
-              span.title = said;
-              // An image to assistive technology: its name is read, not the dot.
-              span.setAttribute("role", "img");
-              span.setAttribute("aria-label", said);
-              return span;
-            },
+            render: (code: number, _description: string | null, shown: string) =>
+              hiddenDot(shown, name(codePointName(code))),
           }),
     }),
+    contextual,
     hiddenTheme,
   ];
 }

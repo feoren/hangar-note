@@ -400,13 +400,17 @@ describe("code blocks (ADR 0024)", () => {
 });
 
 describe("hidden characters (ADR 0024)", () => {
-  /** The characters the preview marks in code (hiddenChars.ts), every one of them, astral too. */
+  /**
+   * The characters the preview marks in code (hiddenChars.ts), every one of them, astral too,
+   * each after a letter, as the editor test below places them: some are judged by their
+   * neighbours.
+   */
   const previewMarks = (): string[] => {
     let all = "";
     for (let code = 0; code <= 0x10ffff; code += 1) {
       // Surrogates are no characters; "<" would open a tag, which the marking skips.
       if ((code >= 0xd800 && code <= 0xdfff) || code === 0x3c) continue;
-      all += String.fromCodePoint(code);
+      all += `a${String.fromCodePoint(code)}`;
     }
     const marked = markHiddenChars(all, (name) => name);
     return Array.from(marked.matchAll(/<span class="md-hidden-char"[^>]*>([^<]*)<\/span>/gu), (m) =>
@@ -490,6 +494,21 @@ describe("hidden characters (ADR 0024)", () => {
     expect(chars).not.toContain("\n");
     expect(chars).not.toContain("\t");
     expect(chars).toContain("\u{e0041}");
+    expect(chars).toContain("\u206a");
+    expect(chars).toContain("\u{1d173}");
+    // Unassigned but default ignorable: drawn as nothing, so marked as well.
+    for (const unassigned of [
+      "\u2065",
+      "\ufff0",
+      "\ufff8",
+      "\u{e0080}",
+      "\u{e01f0}",
+      "\u{e0fff}",
+    ]) {
+      expect(chars).toContain(unassigned);
+    }
+    // After a letter: a lone selector or joiner stays unmarked, an ideographic selector not.
+    expect(chars).toContain("\u{e0100}");
     expect(chars).not.toContain("\ufe0f");
     expect(chars).not.toContain("\u200d");
     // On one line, each after a letter, so no two of them meet.
@@ -499,6 +518,92 @@ describe("hidden characters (ADR 0024)", () => {
     });
     expect(parent.querySelectorAll(".cm-specialChar")).toHaveLength(chars.length);
     editor.destroy();
+    parent.remove();
+  });
+
+  const ENGLAND = "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}";
+  const SCOTLAND = "\u{1f3f4}\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}";
+  const WALES = "\u{1f3f4}\u{e0067}\u{e0062}\u{e0077}\u{e006c}\u{e0073}\u{e007f}";
+  const FAMILY = "\u{1f468}\u200d\u{1f469}\u200d\u{1f467}";
+
+  /** The names of the dots the editor draws for `text`, in order. */
+  const editorMarks = (text: string): string[] => {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const editor = createNoteEditor(parent, { ...options, text, hiddenChar: (code) => code });
+    const marks = Array.from(parent.querySelectorAll<HTMLElement>(".cm-specialChar"), (mark) =>
+      mark.getAttribute("aria-label"),
+    );
+    // The text itself stays as it is: a copy is exact.
+    expect(viewIn(parent).state.doc.toString()).toBe(text);
+    editor.destroy();
+    parent.remove();
+    return marks.map((mark) => String(mark));
+  };
+
+  /** The names of the marks the preview's code gets for `text` (no "<" in it), in order. */
+  const previewNames = (text: string): string[] =>
+    Array.from(markHiddenChars(text, (name) => name).matchAll(/aria-label="([^"]*)"/gu), (match) =>
+      String(match[1]),
+    );
+
+  it("leaves the three tag flags alone and marks every other tag", () => {
+    expect(editorMarks(`${ENGLAND} ${SCOTLAND} ${WALES}`)).toEqual([]);
+    // A black flag with tags that make no RGI flag: each tag a dot.
+    expect(editorMarks("\u{1f3f4}\u{e0072}\u{e006d}\u{e007f}")).toEqual([
+      "U+E0072",
+      "U+E006D",
+      "U+E007F",
+    ]);
+    expect(editorMarks("a\u{e0041}b")).toEqual(["U+E0041"]);
+    // A tag after a whole flag, and a flag with one tag too many inside.
+    expect(editorMarks(`${ENGLAND}\u{e0041}`)).toEqual(["U+E0041"]);
+    expect(
+      editorMarks("\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e0041}\u{e007f}"),
+    ).toHaveLength(7);
+  });
+
+  it("marks chains of variation selectors and joiners, not a single one", () => {
+    // One emoji selector and one ideographic variation stay as they are.
+    expect(editorMarks("\u2764\ufe0f \u845b\u{e0100}")).toEqual([]);
+    // A second selector after the first one.
+    expect(editorMarks("\u2764\ufe0f\ufe0f\ufe0e")).toEqual(["U+FE0F", "U+FE0E"]);
+    expect(editorMarks("\u845b\u{e0100}\u{e0101}")).toEqual(["U+E0101"]);
+    // An ideographic selector after no ideograph.
+    expect(editorMarks("a\u{e0100}")).toEqual(["U+E0100"]);
+    // Two or more joiners in a row, each of them; a family emoji has single ones.
+    expect(editorMarks("a\u200d\u200c\u200db")).toEqual(["U+200D", "U+200C", "U+200D"]);
+    expect(editorMarks(`${FAMILY} a\u200cb`)).toEqual([]);
+  });
+
+  it("marks what the preview marks in code, also where neighbours decide", () => {
+    const texts = [
+      `${ENGLAND}${SCOTLAND}${WALES}`,
+      "\u{1f3f4}\u{e0072}\u{e006d}\u{e007f}",
+      `x\u{e0041}${ENGLAND}\u{e0041}`,
+      "\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}",
+      "\u2764\ufe0f\ufe0f \u845b\u{e0100}\u{e0101} a\u{e0100} \u{e0100}",
+      `${FAMILY} \u200d\u200d\u200c a\u200c\u2060\u200d`,
+      "\u206a\u206f\u034f\u17b4\u17b5\u180b\u180c\u180d\u180f\u{1bca0}\u{1bca3}\u{1d173}\u{1d17a}",
+    ];
+    for (const text of texts) expect(editorMarks(text)).toEqual(previewNames(text));
+  });
+
+  it("judges a character anew when its neighbour changes", () => {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    createNoteEditor(parent, { ...options, text: "\u845b\u{e0100} \u2764\ufe0f" });
+    const view = viewIn(parent);
+    const names = () =>
+      Array.from(parent.querySelectorAll(".cm-specialChar"), (mark) => mark.getAttribute("title"));
+    expect(names()).toEqual([]);
+    // A selector typed before the emoji's one: the old one is the second now.
+    view.dispatch({ changes: { from: 5, insert: "\ufe0e" } });
+    expect(names()).toEqual(["U+FE0F"]);
+    // The ideograph gone, its selector follows nothing.
+    view.dispatch({ changes: { from: 0, to: 1 } });
+    expect(names()).toEqual(["U+E0100", "U+FE0F"]);
+    view.destroy();
     parent.remove();
   });
 });
