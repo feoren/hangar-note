@@ -99,13 +99,28 @@ failed in WebView2.
   listed note whose cached targets contain it and, per scope, whose links resolve to it; a note
   whose file state changed is read anew, one gone leaves the cache. Newest first, at most 200. A
   note not listed (in the trash) has none.
+- **Reads and looks, amended 2026-12-01** (security review, low findings L1 and L2):
+  - Every scan (search, open tasks, backlinks) reads a note through `notes::read_within`: a file
+    whose opened length is above `MAX_NOTE_BYTES` is answered without reading a byte, one that
+    does not fit the budget left is not read (a later smaller one still can be), and every byte
+    read counts against the budget, also those of a file that grew while it was read. The answer
+    is a `ScanRead`: `Text`, `Unreadable` (too large or not UTF-8 in this file state) or
+    `Skipped` (I/O error, changed while read, no room left).
+  - `backlinks` keeps an `Unreadable` note as linking nowhere for its file state, so it is
+    neither read nor counted again until the file changes; a `Skipped` note is never kept and is
+    tried on the next look.
+  - The latest look wins (`backlinks_generation`): a look that a newer one replaced stops at its
+    next note, answers an empty list and leaves the cache as the newer look kept it. This relies
+    on the notes area being the only caller (`hub_only`) and dropping every answer but the latest.
 - **Command** `note_backlinks(folder, id)`, the notes area only (`hub_only`, `allow-note-backlinks`
   in `capabilities/hub.json`), on a blocking thread. It answers `LinkTarget`s, the same fields as
   `note_titles`.
-- **Window** (`useNotesArea.tsx`, `NoteParts.tsx`): asked when another note opens and with every
-  list load (when the titles are read anew), never while typing; an answer for another note is
-  never shown. Under the text (editor and preview) a `nav` "Links to this note" lists the titles as
-  link buttons in the note's accent; a click opens the note as a followed link does
+- **Window** (`useNotesArea.tsx`, `NoteParts.tsx`): asked 200 ms after another note opens
+  (`BACKLINKS_DELAY_MS`; a further switch within that time cancels the question, so holding an
+  arrow key in the list scans once, not 20 to 30 times a second) and with every list load (when
+  the titles are read anew), never while typing; an answer for another note is never shown. Under
+  the text (editor and preview) a `nav` "Links to this note" lists the titles as link buttons in
+  the note's accent; a click opens the note as a followed link does
   (`openInLevel`). Nothing is drawn without any. A note on the desktop shows none here.
 - **Shared notes** have no links today (their editors get no `links`, ADR 0016 covers the private
   notes only), so they get no list either.
@@ -142,6 +157,32 @@ failed in WebView2.
   an info string never gets markup. Prose in the preview stays unmarked: it has no copy button.
   The zero width joiner and non-joiner (U+200C, U+200D) stay unmarked on purpose: emoji
   sequences, Persian and the Indic scripts need them, and neither reorders text.
+- **Hidden characters, amended 2026-12-01** (security review, low findings):
+  - Both lists also hold the word joiner and the invisible math operators (U+2060 to U+2064), the
+    Mongolian vowel separator (U+180E), the Hangul fillers (U+115F, U+1160, U+3164, U+FFA0) and
+    the Unicode tag characters (U+E0000 to U+E007F). Tags draw as nothing and spell ASCII, so a
+    note can hide text that an agent CLI reads once the code reaches a terminal ("ASCII
+    smuggling"). CodeMirror matches its list with the `u` flag and reads the code point with
+    `codePointAt`, so a tag (a surrogate pair) becomes one widget, one dot and the tooltip
+    "Hidden character U+E0072"; `editor.test.ts` checks this and that the editor marks every
+    character the preview marks, now over all code points. Cost: the three flag emoji built from
+    tags (England, Scotland, Wales) show dots after the black flag. The variation selectors
+    (U+FE00 to U+FE0F, and U+E0100 onward) stay unmarked with the joiners: emoji and CJK variants
+    need them. A Hangul filler keeps its blank width in the preview after the dot, since the
+    character itself stays for the copy.
+  - The preview marks inline code (`code_inline`) and indented code blocks (`code_block`, no copy
+    button) as it marks fenced blocks. Isolating `.note-preview code` alone (`unicode-bidi:
+    isolate`) was the other option: it keeps an override from reaching the prose after the code,
+    but the code itself still reads turned around, which is the attack. Marking isolates each character in its own span, so the override
+    works on nothing, and the copy stays exact. Prose stays unmarked: the direction marks belong
+    in ordinary Arabic and Hebrew text there, and an override in prose ends with its paragraph.
+  - The dot is CSS generated content with an empty alternative text (`content: "\2022" / ""`), so
+    a screen reader no longer reads "bullet". The span is `role="img"` with `aria-label` (the
+    tooltip's text), as the editor's widget now is too; both are attributes, so `textContent`,
+    which the copy button copies, stays exact. Checked in headless Chromium (Edge): the computed
+    `content` is `"•" / ""`, the text of the code unchanged. A plain `content: "2"` comes
+    first, so an engine without alternative text in `content` (older WebKit on macOS and Linux)
+    drops only the second declaration and still draws the dot.
 - **Links from elsewhere**: under "Links to this note" a note from another scope than the open
   note names its project or level after the title, small in the muted tone and not underlined
   (`backlinkPlaces` in `src/links.ts`), so two notes of one title stay apart.
@@ -198,7 +239,10 @@ failed in WebView2.
 - Tests: `noteText.test.ts`, `editor.test.ts` (one undo, read only, the copy button in happy-dom),
   `codeColors.test.ts`, `markdownPreview.test.ts`, `NotesArea.test.tsx`, `NoteWindow.test.tsx`,
   `links.test.ts` (places, long lines), `securityConfig.test.ts` (titles and backlinks hub only);
-  core `links::tests`, `service::tests::backlinks_name_the_notes_that_link_here`.
+  core `links::tests`, `service::tests::backlinks_name_the_notes_that_link_here`; after the low
+  findings `notes::tests::scan_reads_count_against_the_budget`,
+  `scan_reads_skip_large_files_unread`, `service::tests::a_newer_backlinks_look_stops_the_older_one`,
+  `backlinks_remember_notes_that_cannot_be_read`, `backlinks_try_a_held_note_again` (Windows).
 - Checked on 2026-12-01 in the README harness (check scenes `backlinks` and `code`, headless Edge,
   1296 px, light and dark): the project's deploy steps with "Links to this note: Release checklist"
   under the text; a TypeScript block in its colors with the copy button focused by keyboard and
