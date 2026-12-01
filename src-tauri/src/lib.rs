@@ -503,6 +503,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::open_tasks,
             commands::set_task_done,
             commands::note_titles,
+            commands::note_backlinks,
             commands::create_linked_note,
             commands::follow_link,
             commands::set_new_note_shortcut,

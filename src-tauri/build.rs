@@ -63,6 +63,7 @@ const COMMANDS: &[&str] = &[
     "open_tasks",
     "set_task_done",
     "note_titles",
+    "note_backlinks",
     "create_linked_note",
     "follow_link",
     "set_new_note_shortcut",

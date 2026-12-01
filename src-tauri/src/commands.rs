@@ -1119,6 +1119,24 @@ pub async fn note_titles(
     )
 }
 
+/// The notes that link to the note `id` in `folder` (ADR 0024), for "Links to this note" under
+/// the open note in the notes area. Read on a blocking thread, as a search reads.
+#[tauri::command]
+pub async fn note_backlinks(
+    window: WebviewWindow,
+    service: Service<'_>,
+    folder: NoteFolder,
+    id: String,
+) -> Result<Vec<LinkTarget>, AppError> {
+    hub_only(&window)?;
+    let worker = Arc::clone(service.inner());
+    Ok(
+        tauri::async_runtime::spawn_blocking(move || worker.backlinks(&folder, &id))
+            .await
+            .map_err(|error| AppError::Task(error.to_string()))??,
+    )
+}
+
 /// "Create note" for a link without a target (ADR 0016): the note titled `title` in `folder`,
 /// made in the color of new notes unless one of that title is there already.
 #[tauri::command]

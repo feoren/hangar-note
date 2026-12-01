@@ -71,7 +71,7 @@ use crate::fsio::{
 use crate::naming::{
     is_reserved_on_windows, is_title_control, without_invisible, FORBIDDEN_CHARS, JOINERS,
 };
-use crate::watch::{stat_version, Watch};
+use crate::watch::{stat_version, state_of, Watch};
 use zeroize::Zeroizing;
 
 pub const GENERAL_KEY: &str = "general";
@@ -2743,6 +2743,48 @@ impl NotesStore {
                     title: note.title,
                 };
                 if !visit(&listed, &text, version) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// As [`Self::scan_texts`] over every scope, but a note's text is read only when `visit` asks
+    /// for it (ADR 0024): `visit` gets the note, the cheap state of its file ([`state_of`]: its
+    /// modification time and length) and a way to read its text, so a caller that keeps what it
+    /// learned per state reads only the files changed since. The byte budget counts the files
+    /// read; a file that is gone, not regular, too large or not UTF-8 reads as `None`. Answers
+    /// whether every note was looked at.
+    pub fn scan_stamped(
+        &self,
+        mut visit: impl FnMut(&ListedNote, &str, &mut dyn FnMut() -> Option<String>) -> bool,
+    ) -> Result<bool, NotesError> {
+        let mut files = 0usize;
+        let mut budget = MAX_SEARCH_BYTES;
+        for scope in self.listed_scopes(None)? {
+            for note in scope.notes {
+                if files >= MAX_SEARCH_FILES || budget == 0 {
+                    return Ok(false);
+                }
+                files += 1;
+                let file = scope.dir.join(&note.file);
+                let Some(stamp) = state_of(&file) else {
+                    continue;
+                };
+                let listed = ListedNote {
+                    updated_at: modified(&file),
+                    scope: scope.key.clone(),
+                    path: scope.path.clone(),
+                    id: note.id,
+                    title: note.title,
+                };
+                let mut read = || {
+                    let bytes = read_capped(&file, MAX_NOTE_BYTES.min(budget)).ok()??;
+                    budget -= bytes.len();
+                    String::from_utf8(bytes).ok()
+                };
+                if !visit(&listed, &stamp, &mut read) {
                     return Ok(true);
                 }
             }

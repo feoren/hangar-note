@@ -243,6 +243,42 @@ describe("earlier versions", () => {
   });
 });
 
+/**
+ * ADR 0016 and 0024: every note's title and the notes linking to one are read by the notes area
+ * only; a sticky note, the quick search and the shared notes' windows learn nothing about other
+ * notes.
+ */
+describe("links between notes", () => {
+  const permissionsOf = (name: string): unknown[] => {
+    const permissions = field(readConfig(name), "permissions");
+    if (!Array.isArray(permissions)) throw new Error(`${name} has no permissions`);
+    return permissions;
+  };
+  const hubOnly = ["allow-note-titles", "allow-note-backlinks"];
+
+  it("lets only the notes area read the titles and the notes linking to one", () => {
+    expect(field(readConfig("capabilities/hub.json"), "windows")).toEqual(["hub"]);
+    for (const permission of hubOnly) {
+      expect(permissionsOf("capabilities/hub.json")).toContain(permission);
+      for (const name of [
+        "capabilities/note.json",
+        "capabilities/search.json",
+        "capabilities/shared-note.json",
+        "capabilities/shared-notes.json",
+      ]) {
+        expect(permissionsOf(name), name).not.toContain(permission);
+      }
+    }
+  });
+
+  it("names the notes linking here in the notes area's description", () => {
+    const description = field(readConfig("capabilities/hub.json"), "description");
+    expect(typeof description === "string" ? description : "").toContain(
+      "the notes whose links name the open note",
+    );
+  });
+});
+
 /** ADR 0020: sending to Hangar; a sticky note sends only its own note, the search nothing. */
 describe("sending a note to Hangar", () => {
   const permissionsOf = (name: string): unknown[] => {

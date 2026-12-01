@@ -393,6 +393,12 @@
           "markdownDescription": "Enables the new_sticky command without any pre-configured scope."
         },
         {
+          "description": "Enables the note_backlinks command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-note-backlinks",
+          "markdownDescription": "Enables the note_backlinks command without any pre-configured scope."
+        },
+        {
           "description": "Enables the note_flushed command without any pre-configured scope.",
           "type": "string",
           "const": "allow-note-flushed",
@@ -1117,6 +1123,12 @@
           "type": "string",
           "const": "deny-new-sticky",
           "markdownDescription": "Denies the new_sticky command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the note_backlinks command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-note-backlinks",
+          "markdownDescription": "Denies the note_backlinks command without any pre-configured scope."
         },
         {
           "description": "Denies the note_flushed command without any pre-configured scope.",

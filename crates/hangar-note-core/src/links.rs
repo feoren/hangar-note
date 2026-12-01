@@ -11,10 +11,19 @@
 //! - Hangar knows no such links and shows them as the text they are (checked in Hangar's
 //!   `src/markdownPreview.ts`): the files stay plain Markdown.
 
+use std::collections::{HashMap, HashSet};
+
 use crate::notes::MAX_TITLE_CHARS;
 
 /// Longest link target in characters: a note title is at most this long.
 pub const MAX_TARGET_CHARS: usize = MAX_TITLE_CHARS;
+
+/// At most this many different targets of one note count for backlinks ([`link_targets`],
+/// security review M1); links to further ones are not seen there. A note written by people links
+/// to tens of notes, an index note to some hundreds; a 1 MiB note from an untrusted folder can
+/// name over 100,000, and each kept target costs memory in the service's cache. Renaming
+/// ([`relink`]) is not bounded by it: it rewrites every link.
+pub const MAX_TARGETS_PER_NOTE: usize = 1000;
 
 /// A link in a text: the byte range of its target between the brackets.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,76 +68,117 @@ fn fence(line: &str) -> Option<(u8, usize)> {
     (length >= 3).then_some((first, length))
 }
 
-/// The byte ranges of inline code spans in `line`: a run of backticks up to the next run of the
-/// same length. A run without its partner is plain text, as CommonMark has it.
+/// The byte ranges of inline code spans in `line`, in order: a run of backticks up to the next
+/// run of the same length. A run without its partner is plain text, as CommonMark has it.
+///
+/// Linear in the line (security review M1): every run's partner is found in one backward pass
+/// instead of by scanning on from each run, which an untrusted note of runs of distinct lengths
+/// (none with a partner) made cost the line's length once per run.
 fn code_spans(line: &str) -> Vec<(usize, usize)> {
     let bytes = line.as_bytes();
-    let mut spans = Vec::new();
+    // Every maximal run of backticks: where it starts and how long it is.
+    let mut runs: Vec<(usize, usize)> = Vec::new();
     let mut at = 0;
     while at < bytes.len() {
-        if bytes[at] != b'`' {
+        if bytes[at] == b'`' {
+            let run = bytes[at..].iter().take_while(|b| **b == b'`').count();
+            runs.push((at, run));
+            at += run;
+        } else {
             at += 1;
-            continue;
         }
-        let run = bytes[at..].iter().take_while(|b| **b == b'`').count();
-        let mut look = at + run;
-        let mut closed = None;
-        while look < bytes.len() {
-            if bytes[look] == b'`' {
-                let other = bytes[look..].iter().take_while(|b| **b == b'`').count();
-                if other == run {
-                    closed = Some(look + other);
-                    break;
-                }
-                look += other;
-            } else {
-                look += 1;
+    }
+    // The next run of the same length after each run: its partner, if it has one.
+    let mut partner: Vec<Option<usize>> = vec![None; runs.len()];
+    let mut next_of_length: HashMap<usize, usize> = HashMap::new();
+    for (index, (_, run)) in runs.iter().enumerate().rev() {
+        partner[index] = next_of_length.insert(*run, index);
+    }
+    // From the first run on, a run with a partner opens a span that ends with it, and the runs
+    // between are code; one without is text, and the next run is looked at.
+    let mut spans = Vec::new();
+    let mut index = 0;
+    while let Some((from, _)) = runs.get(index) {
+        match partner[index] {
+            Some(closing) => {
+                let (to, run) = runs[closing];
+                spans.push((*from, to + run));
+                index = closing + 1;
             }
-        }
-        match closed {
-            Some(end) => {
-                spans.push((at, end));
-                at = end;
-            }
-            None => at += run,
+            None => index += 1,
         }
     }
     spans
 }
 
-/// The links of one line, offsets within the line.
-fn line_links(line: &str) -> Vec<Link> {
-    let spans = code_spans(line);
-    let in_code = |at: usize| spans.iter().any(|(from, to)| at >= *from && at < *to);
-    let mut links = Vec::new();
+/// The code spans of a line, asked about positions that never go back: each question moves the
+/// cursor on past the spans that end before it, so checking every link of a line costs one walk
+/// over its spans, not one per link (security review M1).
+struct CodeCursor {
+    spans: Vec<(usize, usize)>,
+    next: usize,
+}
+
+impl CodeCursor {
+    fn new(line: &str) -> Self {
+        Self {
+            spans: code_spans(line),
+            next: 0,
+        }
+    }
+
+    /// Whether `at` lies in a code span; `at` is at least the position of the last question.
+    fn contains(&mut self, at: usize) -> bool {
+        while self.spans.get(self.next).is_some_and(|(_, to)| *to <= at) {
+            self.next += 1;
+        }
+        self.spans
+            .get(self.next)
+            .is_some_and(|(from, _)| *from <= at)
+    }
+}
+
+/// Hands every link of one line to `visit` as the byte range of its target within the line,
+/// in order, until `visit` answers `false`; answers whether it went through the whole line.
+///
+/// Linear in the line (security review M1): the openings only move forward, so code spans are
+/// asked through a [`CodeCursor`], and the first `]]` after an opening is found again only once
+/// the one found before lies behind it. Before, an untrusted line of `` `a`[[x]] `` or of many
+/// `[[` before one `]]` cost the line's length once per opening.
+fn line_links(line: &str, visit: &mut impl FnMut(usize, usize) -> bool) -> bool {
+    let mut code = CodeCursor::new(line);
+    // The first "]]" at or after the last opening's target: still the first one for any later
+    // opening up to it, as no "]]" starts in between.
+    let mut closing: Option<usize> = None;
     let mut from = 0;
     while let Some(found) = line[from..].find("[[") {
         let open = from + found;
         let start = open + 2;
-        let Some(close) = line[start..].find("]]").map(|at| start + at) else {
-            break;
+        let close = match closing {
+            Some(close) if close >= start => close,
+            _ => match line[start..].find("]]") {
+                Some(at) => start + at,
+                None => break,
+            },
         };
+        closing = Some(close);
         let target = &line[start..close];
-        if target.contains('[') || in_code(open) {
+        if target.contains('[') || code.contains(open) {
             // "[[[x]]" or a link in code: look again one bracket further on.
             from = open + 1;
             continue;
         }
-        if linkable(target) {
-            links.push(Link {
-                start,
-                end: close,
-                target: target.to_owned(),
-            });
+        if linkable(target) && !visit(start, close) {
+            return false;
         }
         from = close + 2;
     }
-    links
+    true
 }
 
-/// Every link of `text` outside fenced code blocks, in order; offsets in `text`.
-pub fn links(text: &str) -> Vec<Link> {
-    let mut found = Vec::new();
+/// Hands every link of `text` outside fenced code blocks to `visit` as the byte range of its
+/// target in `text`, in order, until `visit` answers `false`.
+fn each_link(text: &str, mut visit: impl FnMut(usize, usize) -> bool) {
     let mut open: Option<(u8, usize)> = None;
     let mut offset = 0;
     for raw in text.split('\n') {
@@ -146,12 +196,24 @@ pub fn links(text: &str) -> Vec<Link> {
         if open.is_some() || !line.contains("[[") {
             continue;
         }
-        found.extend(line_links(line).into_iter().map(|link| Link {
-            start: start + link.start,
-            end: start + link.end,
-            target: link.target,
-        }));
+        let went_through = line_links(line, &mut |from, to| visit(start + from, start + to));
+        if !went_through {
+            return;
+        }
     }
+}
+
+/// Every link of `text` outside fenced code blocks, in order; offsets in `text`.
+pub fn links(text: &str) -> Vec<Link> {
+    let mut found = Vec::new();
+    each_link(text, |start, end| {
+        found.push(Link {
+            start,
+            end,
+            target: text[start..end].to_owned(),
+        });
+        true
+    });
     found
 }
 
@@ -180,6 +242,37 @@ pub fn resolve<'a>(
         .filter(|candidate| candidate.scope == from_scope)
         .max_by(better)
         .or_else(|| matching().max_by(better))
+}
+
+/// The targets `text` links to (ADR 0024), normalized and each once, in the order they first
+/// appear, at most [`MAX_TARGETS_PER_NOTE`]; links in code do not count. What a note links to,
+/// kept per file state by the service.
+pub fn link_targets(text: &str) -> Vec<String> {
+    let mut targets: Vec<String> = Vec::new();
+    let mut known: HashSet<String> = HashSet::new();
+    each_link(text, |start, end| {
+        let target = normalize(&text[start..end]);
+        if !target.is_empty() && known.insert(target.clone()) {
+            targets.push(target);
+        }
+        targets.len() < MAX_TARGETS_PER_NOTE
+    });
+    targets
+}
+
+/// Whether a note in `from_scope` whose links go to `targets` (as [`link_targets`] gives them)
+/// links to `note` (ADR 0024): one of them is its title, and from `from_scope` that title resolves
+/// to `note` by the rule of [`resolve`], not to another note of the same title.
+pub fn links_to(
+    targets: &[String],
+    from_scope: &str,
+    note: &Candidate,
+    candidates: &[Candidate],
+) -> bool {
+    let wanted = normalize(&note.title);
+    targets.contains(&wanted)
+        && resolve(&wanted, from_scope, candidates)
+            .is_some_and(|found| found.scope == note.scope && found.id == note.id)
 }
 
 /// `text` with every link whose target is `old` (compared normalized) naming `new` instead;
@@ -326,11 +419,187 @@ mod tests {
     }
 
     #[test]
+    fn link_targets_are_normalized_once_each_and_skip_code() {
+        let text =
+            "[[Ideas]] and [[ ideas ]]\n`[[Code]]`\n```\n[[Fenced]]\n```\n[[Plan B]] [[IDEAS]]";
+        assert_eq!(link_targets(text), vec!["ideas", "plan b"]);
+        assert!(link_targets("no links [[]]").is_empty());
+    }
+
+    #[test]
+    fn links_to_follows_the_resolving_rule() {
+        let general = candidate("general", "1", "Ideas", 50);
+        let project = candidate("aaaa", "2", "ideas", 10);
+        let all = vec![general.clone(), project.clone()];
+        let targets = vec!["ideas".to_owned()];
+        // From General and from a scope without its own "Ideas": the General one, the newer.
+        assert!(links_to(&targets, "general", &general, &all));
+        assert!(links_to(&targets, "bbbb", &general, &all));
+        assert!(!links_to(&targets, "bbbb", &project, &all));
+        // The project's links name its own "Ideas".
+        assert!(links_to(&targets, "aaaa", &project, &all));
+        assert!(!links_to(&targets, "aaaa", &general, &all));
+        // Another title is no link to it.
+        assert!(!links_to(&["plan".to_owned()], "general", &general, &all));
+        assert!(!links_to(&[], "general", &general, &all));
+    }
+
+    #[test]
     fn relink_keeps_line_endings() {
         assert_eq!(
             relink("a\r\n[[Old]]\r\nb", "old", "Neu").as_deref(),
             Some("a\r\n[[Neu]]\r\nb")
         );
+    }
+
+    /// The code spans as found before security review M1, scanning on from every run: the
+    /// reference the linear [`code_spans`] has to agree with.
+    fn code_spans_by_scanning(line: &str) -> Vec<(usize, usize)> {
+        let bytes = line.as_bytes();
+        let mut spans = Vec::new();
+        let mut at = 0;
+        while at < bytes.len() {
+            if bytes[at] != b'`' {
+                at += 1;
+                continue;
+            }
+            let run = bytes[at..].iter().take_while(|b| **b == b'`').count();
+            let mut look = at + run;
+            let mut closed = None;
+            while look < bytes.len() {
+                if bytes[look] == b'`' {
+                    let other = bytes[look..].iter().take_while(|b| **b == b'`').count();
+                    if other == run {
+                        closed = Some(look + other);
+                        break;
+                    }
+                    look += other;
+                } else {
+                    look += 1;
+                }
+            }
+            match closed {
+                Some(end) => {
+                    spans.push((at, end));
+                    at = end;
+                }
+                None => at += run,
+            }
+        }
+        spans
+    }
+
+    /// The links of a line as found before security review M1: the reference for [`line_links`].
+    fn line_links_by_scanning(line: &str) -> Vec<(usize, usize)> {
+        let spans = code_spans_by_scanning(line);
+        let in_code = |at: usize| spans.iter().any(|(from, to)| at >= *from && at < *to);
+        let mut links = Vec::new();
+        let mut from = 0;
+        while let Some(found) = line[from..].find("[[") {
+            let open = from + found;
+            let start = open + 2;
+            let Some(close) = line[start..].find("]]").map(|at| start + at) else {
+                break;
+            };
+            let target = &line[start..close];
+            if target.contains('[') || in_code(open) {
+                from = open + 1;
+                continue;
+            }
+            if linkable(target) {
+                links.push((start, close));
+            }
+            from = close + 2;
+        }
+        links
+    }
+
+    /// Every string of `length` characters from `alphabet`.
+    fn every_line(alphabet: &[char], length: usize) -> Vec<String> {
+        let mut lines = vec![String::new()];
+        for _ in 0..length {
+            lines = lines
+                .iter()
+                .flat_map(|line| {
+                    alphabet.iter().map(move |c| {
+                        let mut next = line.clone();
+                        next.push(*c);
+                        next
+                    })
+                })
+                .collect();
+        }
+        lines
+    }
+
+    /// Security review M1: the linear code spans and links agree with the former scanning on
+    /// every short line of backticks, brackets and text, so `links` and `relink` behave as before.
+    #[test]
+    fn linear_scans_agree_with_the_former_ones() {
+        for length in 0..=10 {
+            for line in every_line(&['`', 'a'], length) {
+                assert_eq!(code_spans(&line), code_spans_by_scanning(&line), "{line:?}");
+            }
+        }
+        for length in 0..=8 {
+            for line in every_line(&['[', ']', '`', 'a'], length) {
+                let mut found = Vec::new();
+                line_links(&line, &mut |start, end| {
+                    found.push((start, end));
+                    true
+                });
+                assert_eq!(found, line_links_by_scanning(&line), "{line:?}");
+            }
+        }
+    }
+
+    /// Security review M1: a 1 MiB note of distinct links yields at most
+    /// [`MAX_TARGETS_PER_NOTE`] targets, the first ones, each once.
+    #[test]
+    fn link_targets_stop_at_their_limit() {
+        let mut text = String::new();
+        let mut count = 0;
+        while text.len() < 1024 * 1024 - 32 {
+            text.push_str(&format!("[[t{count}]]"));
+            count += 1;
+        }
+        assert!(count > 100 * MAX_TARGETS_PER_NOTE);
+        let found = link_targets(&text);
+        assert_eq!(found.len(), MAX_TARGETS_PER_NOTE);
+        assert_eq!(found[0], "t0");
+        assert_eq!(
+            found[MAX_TARGETS_PER_NOTE - 1],
+            format!("t{}", MAX_TARGETS_PER_NOTE - 1)
+        );
+        // Repeats do not use up the limit.
+        let repeated = "[[a]] [[A]] ".repeat(50_000) + "[[b]]";
+        assert_eq!(link_targets(&repeated), vec!["a", "b"]);
+    }
+
+    /// Security review M1: lines that cost one scan per link before (a code span beside each
+    /// link, many openings before one closing, backtick runs without partners) are read in one
+    /// pass and give the same links. Quadratic again, these take minutes in a debug build.
+    #[test]
+    fn hostile_lines_are_read_in_one_pass() {
+        let spans = "`a`[[x]]".repeat(1024 * 1024 / 8);
+        assert_eq!(links(&spans).len(), 1024 * 1024 / 8);
+        assert_eq!(link_targets(&spans), vec!["x"]);
+        let renamed = relink(&spans, "X", "y").unwrap();
+        assert_eq!(renamed, "`a`[[y]]".repeat(1024 * 1024 / 8));
+
+        let openings = "[[".repeat(512 * 1024) + "x]]";
+        assert_eq!(targets(&openings), vec!["x"]);
+
+        let mut runs = String::from("[[x]] ");
+        let mut run = 1;
+        while runs.len() < 1024 * 1024 {
+            runs.push_str(&"`".repeat(run));
+            runs.push_str(" [[y]] ");
+            run += 1;
+        }
+        // Every run has a length of its own: no partner, so no code, and every link counts.
+        assert_eq!(links(&runs).len(), run);
+        assert_eq!(link_targets(&runs), vec!["x", "y"]);
     }
 
     #[test]

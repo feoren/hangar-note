@@ -57,6 +57,111 @@ pub const MAX_OPEN_TASKS: usize = 1000;
 pub const MAX_TASKS_PER_NOTE: usize = 200;
 /// At most this many notes in [`NotesService::note_titles`]: four full scopes and more.
 pub const MAX_LINK_TARGETS: usize = 20_000;
+/// At most this many notes in one answer of [`NotesService::backlinks`] (ADR 0024).
+pub const MAX_BACKLINKS: usize = 200;
+
+/// At most this many bytes in [`LinkCache`] (security review M1). The notes folder is untrusted
+/// and the scan's read budget counts only files read, not those answered from the cache, so
+/// without a bound every look could add up to its full budget. A note in the cache costs its keys,
+/// its file state and its targets, a few hundred bytes for a usual note: 8 MiB keeps the links of
+/// thousands of notes, while one note can take at most about 1 MiB of it
+/// ([`links::MAX_TARGETS_PER_NOTE`] targets of up to 200 characters).
+const MAX_LINK_CACHE_BYTES: usize = 8 * 1024 * 1024;
+
+/// A scope key and note ID.
+type NoteAt = (String, String);
+
+/// What a note linked to when its file was in the state `stamp`.
+#[derive(Debug)]
+struct CachedLinks {
+    stamp: String,
+    targets: Box<[String]>,
+    /// What this entry counts against [`LinkCache::limit`].
+    bytes: usize,
+}
+
+/// What each note links to, by scope key and note ID: the state of its file when it was read
+/// ([`crate::watch::state_of`]) and its link targets ([`links::link_targets`]). Bounded by
+/// bytes; a note that no longer fits is not kept, so it is read again on the next look, which
+/// costs time but never memory.
+#[derive(Debug)]
+struct LinkCache {
+    entries: HashMap<NoteAt, CachedLinks>,
+    /// The sum of the entries' `bytes`.
+    bytes: usize,
+    limit: usize,
+}
+
+impl Default for LinkCache {
+    fn default() -> Self {
+        Self::with_limit(MAX_LINK_CACHE_BYTES)
+    }
+}
+
+impl LinkCache {
+    fn with_limit(limit: usize) -> Self {
+        Self {
+            entries: HashMap::new(),
+            bytes: 0,
+            limit,
+        }
+    }
+
+    /// Whether the note `at`, its file in state `stamp`, links to `wanted`; `None` when its links
+    /// for that state are not kept.
+    fn links_to(&self, at: &NoteAt, stamp: &str, wanted: &str) -> Option<bool> {
+        let entry = self.entries.get(at).filter(|entry| entry.stamp == stamp)?;
+        Some(entry.targets.iter().any(|target| target == wanted))
+    }
+
+    /// Keeps `targets` for the note `at` in state `stamp` in place of what was kept for it, if
+    /// the cache has room.
+    fn insert(&mut self, at: NoteAt, stamp: &str, targets: Vec<String>) {
+        self.remove(&at);
+        // Approximately what the entry holds in memory: the strings' bytes and headers, the
+        // boxed slice and the map's key and value, so many tiny entries count too.
+        let bytes = at.0.len()
+            + at.1.len()
+            + stamp.len()
+            + targets
+                .iter()
+                .map(|target| target.len() + std::mem::size_of::<String>())
+                .sum::<usize>()
+            + std::mem::size_of::<NoteAt>()
+            + std::mem::size_of::<CachedLinks>();
+        if self.bytes.saturating_add(bytes) > self.limit {
+            return;
+        }
+        self.bytes += bytes;
+        self.entries.insert(
+            at,
+            CachedLinks {
+                stamp: stamp.to_owned(),
+                targets: targets.into_boxed_slice(),
+                bytes,
+            },
+        );
+    }
+
+    fn remove(&mut self, at: &NoteAt) {
+        if let Some(entry) = self.entries.remove(at) {
+            self.bytes -= entry.bytes;
+        }
+    }
+
+    /// Drops the entries of notes not in `seen`: gone, in the trash or past the scan's budget.
+    fn retain_seen(&mut self, seen: &HashSet<NoteAt>) {
+        let mut freed = 0;
+        self.entries.retain(|at, entry| {
+            let keep = seen.contains(at);
+            if !keep {
+                freed += entry.bytes;
+            }
+            keep
+        });
+        self.bytes -= freed;
+    }
+}
 
 /// What the notes area receives when it tries to write a note that sits on the desktop.
 pub const ON_DESKTOP_CODE: &str = "on-desktop";
@@ -338,6 +443,9 @@ pub struct NotesService {
     /// left. One lock for all notes: an editor writes a note in milliseconds, and the windows
     /// write one at a time anyway.
     editors: Mutex<()>,
+    /// The links of every note as last read (ADR 0024), so [`Self::backlinks`] reads only the
+    /// notes changed since. In memory for this run, at most [`MAX_LINK_CACHE_BYTES`].
+    link_cache: Mutex<LinkCache>,
     /// Tests only: called between the notes area's editor check and its write, so a test can
     /// put the switch onto the desktop exactly there (B2).
     #[cfg(test)]
@@ -364,6 +472,7 @@ impl NotesService {
             new_today: Mutex::default(),
             deleted_templates: Mutex::default(),
             editors: Mutex::default(),
+            link_cache: Mutex::default(),
             #[cfg(test)]
             after_hub_check: None,
         }
@@ -1325,6 +1434,86 @@ impl NotesService {
                 updated_at: note.updated_at,
             })
             .collect())
+    }
+
+    /// The notes that link to the note `id` in `folder` (ADR 0024): every listed note but itself
+    /// with a `[[...]]` that names it from that note's scope ([`links::links_to`], the rule of
+    /// ADR 0016), newest first, at most [`MAX_BACKLINKS`]. Read as a search reads (bounded,
+    /// outside the lock); what a note links to is kept per file state, so a second look reads
+    /// only the notes changed since. A note that is not listed (in the trash, gone) has none.
+    pub fn backlinks(
+        &self,
+        folder: &NoteFolder,
+        id: &str,
+    ) -> Result<Vec<LinkTarget>, ServiceError> {
+        let key = Self::key(folder, id)?;
+        let candidates = self.link_candidates()?;
+        let Some(target) = candidates
+            .iter()
+            .find(|candidate| candidate.scope == key.scope && candidate.id == key.id)
+            .cloned()
+        else {
+            return Ok(Vec::new());
+        };
+        let wanted = links::normalize(&target.title);
+        let mut seen: HashSet<NoteAt> = HashSet::new();
+        let mut named_from: HashMap<String, bool> = HashMap::new();
+        let mut found = Vec::new();
+        self.store.scan_stamped(|note, stamp, read| {
+            let at = (note.scope.clone(), note.id.clone());
+            seen.insert(at.clone());
+            // The cache is locked only to look up and to keep, never while a file is read or
+            // parsed (security review M1), so looks from several windows run side by side
+            // instead of queueing behind one another. Two of them may read the same changed note;
+            // both keep the same answer.
+            let kept = lock(&self.link_cache).links_to(&at, stamp, &wanted);
+            let links_here = match kept {
+                Some(links_here) => links_here,
+                None => match read() {
+                    Some(text) => {
+                        let targets = links::link_targets(&text);
+                        let links_here = targets.contains(&wanted);
+                        lock(&self.link_cache).insert(at, stamp, targets);
+                        links_here
+                    }
+                    None => {
+                        lock(&self.link_cache).remove(&at);
+                        false
+                    }
+                },
+            };
+            if !links_here || (note.scope == key.scope && note.id == key.id) {
+                return true;
+            }
+            // Whether the title names this note is the same for every note of one scope.
+            let names = *named_from.entry(note.scope.clone()).or_insert_with(|| {
+                links::links_to(
+                    std::slice::from_ref(&wanted),
+                    &note.scope,
+                    &target,
+                    &candidates,
+                )
+            });
+            if names {
+                found.push(LinkTarget {
+                    folder_key: note.scope.clone(),
+                    path: note.path.clone(),
+                    id: note.id.clone(),
+                    title: note.title.clone(),
+                    updated_at: note.updated_at,
+                });
+            }
+            true
+        })?;
+        lock(&self.link_cache).retain_seen(&seen);
+        found.sort_by(|a, b| {
+            b.updated_at
+                .cmp(&a.updated_at)
+                .then_with(|| a.title.cmp(&b.title))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        found.truncate(MAX_BACKLINKS);
+        Ok(found)
     }
 
     /// "Create note" for a link without a target: an empty note titled `title` in `folder`, in
@@ -2702,6 +2891,171 @@ mod tests {
             .collect();
         fields.sort_unstable();
         assert_eq!(fields, ["folderKey", "id", "path", "title", "updatedAt"]);
+    }
+
+    /// ADR 0024: the notes linking to a note, by the rule of ADR 0016, newest first; never the note
+    /// itself, a link in code or a link to another note of the same title; a changed note is
+    /// read anew.
+    #[test]
+    fn backlinks_name_the_notes_that_link_here() {
+        let dir = TempDir::new("service-backlinks");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        let project = NoteFolder::at(dir.path().join("work"));
+        let target = service
+            .create_with_text(
+                &general,
+                "Ideas",
+                "[[Ideas]] links itself",
+                NoteColor::Lemon,
+            )
+            .unwrap();
+        // The project has an "Ideas" of its own: its links name that one.
+        let project_ideas = service
+            .create_with_text(&project, "Ideas", "project ideas", NoteColor::Lemon)
+            .unwrap();
+        let index = service
+            .create_with_text(&general, "Index", "See [[ ideas ]].", NoteColor::Lemon)
+            .unwrap();
+        service
+            .create_with_text(
+                &general,
+                "Code",
+                "`[[Ideas]]`\n```\n[[Ideas]]\n```",
+                NoteColor::Lemon,
+            )
+            .unwrap();
+        let work = service
+            .create_with_text(&project, "Work", "Mine: [[Ideas]]", NoteColor::Lemon)
+            .unwrap();
+        let other = service
+            .create_with_text(&general, "Other", "nothing yet", NoteColor::Lemon)
+            .unwrap();
+
+        let ids = |found: Vec<LinkTarget>| found.into_iter().map(|t| t.id).collect::<Vec<_>>();
+        assert_eq!(
+            ids(service.backlinks(&general, &target).unwrap()),
+            vec![index.clone()]
+        );
+        assert_eq!(
+            ids(service.backlinks(&project, &project_ideas).unwrap()),
+            vec![work]
+        );
+        assert!(service.backlinks(&general, &other).unwrap().is_empty());
+
+        // A note that links later is found on the next look; one that stops linking is gone.
+        // The file times are set apart, so the state of each changed file differs for sure.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        service
+            .write(Editor::Hub, &general, &other, "now [[IDEAS]]", None)
+            .unwrap();
+        service
+            .write(Editor::Hub, &general, &index, "no link any more", None)
+            .unwrap();
+        let found = service.backlinks(&general, &target).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, other);
+        assert_eq!(found[0].title, "Other");
+        assert_eq!(found[0].folder_key, "general");
+
+        // A note in the trash has none, and its links no longer count.
+        service.delete(&general, &other).unwrap();
+        assert!(service.backlinks(&general, &target).unwrap().is_empty());
+        assert!(service.backlinks(&general, &other).unwrap().is_empty());
+    }
+
+    /// The bytes the cache counts are what its entries hold.
+    fn counted(cache: &LinkCache) -> usize {
+        cache.entries.values().map(|entry| entry.bytes).sum()
+    }
+
+    /// Security review M1: the link cache never holds more than its limit over many looks, a note
+    /// it has no room for is still answered (read anew each time), and the notes that are gone
+    /// leave it.
+    #[test]
+    fn the_link_cache_stays_within_its_limit() {
+        let dir = TempDir::new("service-backlinks-cache");
+        let mut service = service(&dir);
+        // Room for about two of the notes below.
+        let limit = 8 * 1024;
+        service.link_cache = Mutex::new(LinkCache::with_limit(limit));
+        let general = NoteFolder::general();
+        let target = service
+            .create_with_text(&general, "Ideas", "the ideas", NoteColor::Lemon)
+            .unwrap();
+        let mut linking = Vec::new();
+        for note in 0..6 {
+            // 60 targets of about 40 bytes each: some 3.8 KiB in the cache.
+            let mut text = String::from("[[Ideas]]");
+            for link in 0..60 {
+                text.push_str(&format!(" [[note {note} link {link} with a longer title]]"));
+            }
+            linking.push(
+                service
+                    .create_with_text(
+                        &general,
+                        &format!("Linking {note}"),
+                        &text,
+                        NoteColor::Lemon,
+                    )
+                    .unwrap(),
+            );
+        }
+        linking.sort();
+
+        for _ in 0..4 {
+            let mut found: Vec<String> = service
+                .backlinks(&general, &target)
+                .unwrap()
+                .into_iter()
+                .map(|t| t.id)
+                .collect();
+            found.sort();
+            assert_eq!(found, linking);
+            let cache = lock(&service.link_cache);
+            assert!(cache.bytes <= limit, "{} > {limit}", cache.bytes);
+            assert_eq!(cache.bytes, counted(&cache));
+            // Not every linking note fits, but some do.
+            assert!(cache.entries.len() < linking.len() + 1);
+            assert!(!cache.entries.is_empty());
+        }
+
+        // Notes in the trash leave the cache and free their room.
+        for id in &linking {
+            service.delete(&general, id).unwrap();
+        }
+        assert!(service.backlinks(&general, &target).unwrap().is_empty());
+        let cache = lock(&service.link_cache);
+        assert_eq!(cache.entries.len(), 1);
+        assert!(cache
+            .entries
+            .contains_key(&(GENERAL_KEY.to_owned(), target)));
+        assert_eq!(cache.bytes, counted(&cache));
+    }
+
+    /// Security review M1: a note that changes takes the room of what was kept for it, so the
+    /// count never drifts.
+    #[test]
+    fn the_link_cache_counts_replaced_entries_once() {
+        let mut cache = LinkCache::with_limit(1024);
+        let at = ("general".to_owned(), "a".to_owned());
+        cache.insert(at.clone(), "1", vec!["x".to_owned(); 3]);
+        let first = cache.bytes;
+        assert!(first > 0);
+        cache.insert(at.clone(), "2", vec!["x".to_owned(); 3]);
+        assert_eq!(cache.bytes, first);
+        assert_eq!(cache.links_to(&at, "2", "x"), Some(true));
+        assert_eq!(cache.links_to(&at, "1", "x"), None);
+        assert_eq!(cache.links_to(&at, "2", "y"), Some(false));
+        // Too large for the room: not kept, and the old entry is gone, so nothing stale answers.
+        cache.insert(at.clone(), "3", vec!["y".repeat(100); 20]);
+        assert_eq!(cache.links_to(&at, "3", "x"), None);
+        assert_eq!(cache.links_to(&at, "2", "x"), None);
+        assert_eq!(cache.bytes, 0);
+        cache.insert(at.clone(), "4", Vec::new());
+        cache.retain_seen(&HashSet::new());
+        assert!(cache.entries.is_empty());
+        assert_eq!(cache.bytes, 0);
     }
 
     /// ADR 0016: a rename by the person rewrites the links that named the note, in every scope
