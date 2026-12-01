@@ -52,7 +52,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io;
+use std::io::{self, Read as _};
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -64,8 +64,8 @@ use sha2::{Digest, Sha256};
 
 use crate::fsio::{
     create_private_dir, is_atomic_temp_name, is_hidden_or_temp, is_link_meta, is_regular_file,
-    lock, log_cause, millis, read_capped, read_prefix, rename_no_replace, storage_log,
-    storage_log_io, take_lock_with, try_set_aside, utf8_prefix, write_atomic,
+    lock, log_cause, millis, open_regular, read_capped, read_prefix, rename_no_replace,
+    storage_log, storage_log_io, take_lock_with, try_set_aside, utf8_prefix, write_atomic,
     write_atomic_versioned, HeldLock, StorageCode,
 };
 use crate::naming::{
@@ -185,6 +185,20 @@ pub struct ListedNote {
     pub id: String,
     pub title: String,
     pub updated_at: Option<u64>,
+}
+
+/// What reading one note's file within a scan's byte budget gave ([`NotesStore::scan_stamped`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScanRead {
+    Text(String),
+    /// The file, as it is now, can never be read as a note: larger than [`MAX_NOTE_BYTES`] or not
+    /// UTF-8. Only a change of the file can make it readable, so a caller may remember this per
+    /// file state and not read it again.
+    Unreadable,
+    /// Not read this time, and worth another try: an I/O error (another program holds the file,
+    /// it went away meanwhile), the file changed while it was read, or it does not fit the bytes
+    /// left of the scan's budget.
+    Skipped,
 }
 
 /// A scope with its listed notes, read only.
@@ -1485,6 +1499,47 @@ fn original_offset(text: &str, lower_pos: usize) -> usize {
     text.len()
 }
 
+/// Reads the note `file` for a scan (search, open tasks, backlinks) that may still read `budget`
+/// bytes, and takes what it read off the budget. A file whose length is above [`MAX_NOTE_BYTES`]
+/// is answered from the opened file's length without reading a byte of it; one that does not fit
+/// the budget left is not read either, so a later smaller note still can be.
+fn read_within(file: &Path, budget: &mut usize) -> ScanRead {
+    let Ok(handle) = open_regular(file) else {
+        return ScanRead::Skipped;
+    };
+    let Ok(meta) = handle.metadata() else {
+        return ScanRead::Skipped;
+    };
+    read_counted(&handle, meta.len(), budget)
+}
+
+/// [`read_within`] once the file is open: `len` is its length when opened, `source` its content.
+/// Every byte read counts against `budget`, also those of a file that turned out larger than it
+/// was (it grew meanwhile), so no file read up to its cap is ever free.
+fn read_counted(source: impl io::Read, len: u64, budget: &mut usize) -> ScanRead {
+    if len > MAX_NOTE_BYTES as u64 {
+        return ScanRead::Unreadable;
+    }
+    let cap = MAX_NOTE_BYTES.min(*budget);
+    if len > cap as u64 {
+        return ScanRead::Skipped;
+    }
+    let mut bytes = Vec::new();
+    let read = source
+        .take(u64::try_from(cap).unwrap_or(u64::MAX).saturating_add(1))
+        .read_to_end(&mut bytes);
+    *budget = budget.saturating_sub(bytes.len());
+    // A file longer than its length said changed while it was read: what was read belongs to no
+    // state the caller saw, so it is tried again rather than taken as "too large" for good.
+    if read.is_err() || bytes.len() > cap {
+        return ScanRead::Skipped;
+    }
+    match String::from_utf8(bytes) {
+        Ok(text) => ScanRead::Text(text),
+        Err(_) => ScanRead::Unreadable,
+    }
+}
+
 /// The characters of `text` as an excerpt shows them: runs of whitespace as one space, none at
 /// either end, and no control character (ESC, line and paragraph separators). Lazy, so a long text
 /// is never copied whole.
@@ -2712,7 +2767,8 @@ impl NotesStore {
     /// Reads the listed notes of `only` (or of every scope) one after the other, outside the lock,
     /// as the search does, and hands each one's text and [`content_version`] to `visit` until it
     /// answers `false`. At most as many files and bytes as a search reads; files above
-    /// [`MAX_NOTE_BYTES`] or not UTF-8 are skipped. Answers whether every note was read.
+    /// [`MAX_NOTE_BYTES`] or not UTF-8 are skipped ([`read_within`]). Answers whether every note
+    /// was read.
     pub fn scan_texts(
         &self,
         only: Option<&[String]>,
@@ -2727,14 +2783,10 @@ impl NotesStore {
                 }
                 files += 1;
                 let file = scope.dir.join(&note.file);
-                let Ok(Some(bytes)) = read_capped(&file, MAX_NOTE_BYTES.min(budget)) else {
+                let ScanRead::Text(text) = read_within(&file, &mut budget) else {
                     continue;
                 };
-                budget -= bytes.len();
-                let version = content_version(&bytes);
-                let Ok(text) = String::from_utf8(bytes) else {
-                    continue;
-                };
+                let version = content_version(text.as_bytes());
                 let listed = ListedNote {
                     updated_at: modified(&file),
                     scope: scope.key.clone(),
@@ -2753,12 +2805,13 @@ impl NotesStore {
     /// As [`Self::scan_texts`] over every scope, but a note's text is read only when `visit` asks
     /// for it (ADR 0024): `visit` gets the note, the cheap state of its file ([`state_of`]: its
     /// modification time and length) and a way to read its text, so a caller that keeps what it
-    /// learned per state reads only the files changed since. The byte budget counts the files
-    /// read; a file that is gone, not regular, too large or not UTF-8 reads as `None`. Answers
-    /// whether every note was looked at.
+    /// learned per state reads only the files changed since. The byte budget counts the bytes
+    /// read ([`read_within`]); a file too large or not UTF-8 reads as [`ScanRead::Unreadable`],
+    /// one that could not be read this time as [`ScanRead::Skipped`]. Answers whether every note
+    /// was looked at.
     pub fn scan_stamped(
         &self,
-        mut visit: impl FnMut(&ListedNote, &str, &mut dyn FnMut() -> Option<String>) -> bool,
+        mut visit: impl FnMut(&ListedNote, &str, &mut dyn FnMut() -> ScanRead) -> bool,
     ) -> Result<bool, NotesError> {
         let mut files = 0usize;
         let mut budget = MAX_SEARCH_BYTES;
@@ -2779,11 +2832,7 @@ impl NotesStore {
                     id: note.id,
                     title: note.title,
                 };
-                let mut read = || {
-                    let bytes = read_capped(&file, MAX_NOTE_BYTES.min(budget)).ok()??;
-                    budget -= bytes.len();
-                    String::from_utf8(bytes).ok()
-                };
+                let mut read = || read_within(&file, &mut budget);
                 if !visit(&listed, &stamp, &mut read) {
                     return Ok(true);
                 }
@@ -2793,8 +2842,8 @@ impl NotesStore {
     }
 
     /// Case-insensitive substring search in titles and contents of all scopes, read only (no
-    /// folder is synced or rewritten). Files above [`MAX_NOTE_BYTES`] or not UTF-8 are skipped.
-    /// Title hits come first, then by modification time, newest first.
+    /// folder is synced or rewritten). Files above [`MAX_NOTE_BYTES`] or not UTF-8 are skipped
+    /// ([`read_within`]). Title hits come first, then by modification time, newest first.
     pub fn search(&self, query: &str) -> Result<Vec<SearchHit>, NotesError> {
         let Some(query) = validate_query(query)? else {
             return Ok(Vec::new());
@@ -2830,11 +2879,7 @@ impl NotesStore {
                 }
                 files += 1;
                 let file = dir.join(&note.file);
-                let Ok(Some(bytes)) = read_capped(&file, MAX_NOTE_BYTES.min(budget)) else {
-                    continue;
-                };
-                budget -= bytes.len();
-                let Ok(content) = String::from_utf8(bytes) else {
+                let ScanRead::Text(content) = read_within(&file, &mut budget) else {
                     continue;
                 };
                 let in_title = note.title.to_lowercase().contains(&query);
@@ -5465,5 +5510,57 @@ mod tests {
         assert_eq!(mode(&dir), 0o700);
         assert_eq!(mode(&dir.join("x.md")), 0o600);
         assert_eq!(mode(&dir.join(META_FILE)), 0o600);
+    }
+
+    /// A scan's read counts every byte it reads against the budget, reads no file it can tell is
+    /// too large or does not fit, and tells "never readable in this state" (too large, not UTF-8)
+    /// apart from "not this time" (no room left, changed while read).
+    #[test]
+    fn scan_reads_count_against_the_budget() {
+        let read = |content: &[u8], len: usize, budget: usize| {
+            let mut left = budget;
+            let answer = read_counted(content, len as u64, &mut left);
+            (answer, budget - left)
+        };
+        assert_eq!(read(b"note", 4, 100), (ScanRead::Text("note".into()), 4));
+        assert_eq!(read(b"note", 4, 4), (ScanRead::Text("note".into()), 4));
+        assert_eq!(read(&[b'a', 0xff, 0xfe], 3, 100), (ScanRead::Unreadable, 3));
+        // Too large by its length: not a byte read, nothing taken off.
+        let big = vec![b'x'; MAX_NOTE_BYTES + 1];
+        assert_eq!(read(&big, big.len(), usize::MAX), (ScanRead::Unreadable, 0));
+        // A note that does not fit the budget left is not read; a smaller one later still is.
+        assert_eq!(read(b"note", 4, 3), (ScanRead::Skipped, 0));
+        // A file that grew past its length while read: what was read up to the cap counts, and
+        // it is tried again rather than taken as too large for this state.
+        assert_eq!(
+            read(&big, 4, usize::MAX),
+            (ScanRead::Skipped, MAX_NOTE_BYTES + 1)
+        );
+        assert_eq!(read(b"a longer note", 4, 6), (ScanRead::Skipped, 6));
+    }
+
+    /// The file side of [`read_within`]: a file above the limit is answered from its length (the
+    /// budget is untouched, so not a byte was read), one that is gone or no file is skipped.
+    #[test]
+    fn scan_reads_skip_large_files_unread() {
+        let dir = crate::test_support::TempDir::new("notes-read-within");
+        let large = dir.path().join("large.md");
+        fs::write(&large, vec![b'x'; MAX_NOTE_BYTES + 1]).unwrap();
+        let mut budget = 10;
+        assert_eq!(read_within(&large, &mut budget), ScanRead::Unreadable);
+        assert_eq!(budget, 10);
+        let small = dir.path().join("small.md");
+        fs::write(&small, "small").unwrap();
+        assert_eq!(
+            read_within(&small, &mut budget),
+            ScanRead::Text("small".into())
+        );
+        assert_eq!(budget, 5);
+        assert_eq!(
+            read_within(&dir.path().join("gone.md"), &mut budget),
+            ScanRead::Skipped
+        );
+        assert_eq!(read_within(dir.path(), &mut budget), ScanRead::Skipped);
+        assert_eq!(budget, 5);
     }
 }

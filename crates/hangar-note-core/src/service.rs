@@ -23,6 +23,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::{Serialize, Serializer};
@@ -35,7 +36,7 @@ use crate::marks::{valid_day, MarkError, MarkStore};
 use crate::meta::{MetaError, MetaStore, NoteColor, NoteLook};
 use crate::notes::{
     check_id, excerpt, folder_key, validate_title, FolderInfo, NoteFolder, NotesError, NotesStore,
-    SearchHit, GENERAL_KEY, MAX_NOTE_BYTES, MAX_SCOPES,
+    ScanRead, SearchHit, GENERAL_KEY, MAX_NOTE_BYTES, MAX_SCOPES,
 };
 use crate::tasks;
 use crate::templates::{
@@ -446,10 +447,45 @@ pub struct NotesService {
     /// The links of every note as last read (ADR 0024), so [`Self::backlinks`] reads only the
     /// notes changed since. In memory for this run, at most [`MAX_LINK_CACHE_BYTES`].
     link_cache: Mutex<LinkCache>,
+    /// The number of the latest [`Self::backlinks`] look. The notes area asks anew on every note
+    /// it opens and drops the answers it no longer needs, so a look that a newer one replaced
+    /// stops at its next note instead of reading on (each look reads up to the search's budget).
+    backlinks_generation: AtomicU64,
     /// Tests only: called between the notes area's editor check and its write, so a test can
     /// put the switch onto the desktop exactly there (B2).
     #[cfg(test)]
     after_hub_check: Option<TestHook>,
+    /// Tests only: called at every step of a [`Self::backlinks`] scan, so a test can count the
+    /// files read and start a newer look in the middle of one.
+    #[cfg(test)]
+    backlinks_step: Option<BacklinksHook>,
+}
+
+/// A step of a [`NotesService::backlinks`] scan, for [`BacklinksHook`].
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BacklinksStep {
+    /// A note is looked at, before the scan checks whether a newer look replaced it.
+    Visit,
+    /// A note's file is about to be read: its links for the file's state are not kept.
+    Read,
+}
+
+/// What a [`BacklinksHook`] calls: the service, the note and the step.
+#[cfg(test)]
+pub type BacklinksFn =
+    dyn Fn(&NotesService, &crate::notes::ListedNote, BacklinksStep) + Send + Sync;
+
+/// Tests only: see [`NotesService::backlinks_step`].
+#[cfg(test)]
+#[derive(Clone)]
+pub struct BacklinksHook(pub Arc<BacklinksFn>);
+
+#[cfg(test)]
+impl std::fmt::Debug for BacklinksHook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("BacklinksHook")
+    }
 }
 
 impl NotesService {
@@ -473,8 +509,11 @@ impl NotesService {
             deleted_templates: Mutex::default(),
             editors: Mutex::default(),
             link_cache: Mutex::default(),
+            backlinks_generation: AtomicU64::new(0),
             #[cfg(test)]
             after_hub_check: None,
+            #[cfg(test)]
+            backlinks_step: None,
         }
     }
 
@@ -1440,12 +1479,18 @@ impl NotesService {
     /// with a `[[...]]` that names it from that note's scope ([`links::links_to`], the rule of
     /// ADR 0016), newest first, at most [`MAX_BACKLINKS`]. Read as a search reads (bounded,
     /// outside the lock); what a note links to is kept per file state, so a second look reads
-    /// only the notes changed since. A note that is not listed (in the trash, gone) has none.
+    /// only the notes changed since, and a note that cannot be read as text (too large, not UTF-8)
+    /// is not read again until its file changes. A note that is not listed (in the trash, gone)
+    /// has none. The latest look wins: one that a newer look replaced stops at its next note and
+    /// answers nothing, as the notes area has dropped its answer already.
     pub fn backlinks(
         &self,
         folder: &NoteFolder,
         id: &str,
     ) -> Result<Vec<LinkTarget>, ServiceError> {
+        // Relaxed is enough: the number orders nothing else, it only tells a look whether a newer
+        // one has started since.
+        let generation = self.backlinks_generation.fetch_add(1, Ordering::Relaxed) + 1;
         let key = Self::key(folder, id)?;
         let candidates = self.link_candidates()?;
         let Some(target) = candidates
@@ -1459,28 +1504,45 @@ impl NotesService {
         let mut seen: HashSet<NoteAt> = HashSet::new();
         let mut named_from: HashMap<String, bool> = HashMap::new();
         let mut found = Vec::new();
+        let mut superseded = false;
         self.store.scan_stamped(|note, stamp, read| {
+            #[cfg(test)]
+            self.backlinks_step(note, BacklinksStep::Visit);
+            if self.backlinks_generation.load(Ordering::Relaxed) != generation {
+                superseded = true;
+                return false;
+            }
             let at = (note.scope.clone(), note.id.clone());
             seen.insert(at.clone());
             // The cache is locked only to look up and to keep, never while a file is read or
-            // parsed (security review M1), so looks from several windows run side by side
-            // instead of queueing behind one another. Two of them may read the same changed note;
-            // both keep the same answer.
+            // parsed (security review M1), so a look never waits behind another one's reads. Two
+            // looks may read the same changed note; both keep the same answer.
             let kept = lock(&self.link_cache).links_to(&at, stamp, &wanted);
             let links_here = match kept {
                 Some(links_here) => links_here,
-                None => match read() {
-                    Some(text) => {
-                        let targets = links::link_targets(&text);
-                        let links_here = targets.contains(&wanted);
-                        lock(&self.link_cache).insert(at, stamp, targets);
-                        links_here
+                None => {
+                    #[cfg(test)]
+                    self.backlinks_step(note, BacklinksStep::Read);
+                    match read() {
+                        ScanRead::Text(text) => {
+                            let targets = links::link_targets(&text);
+                            let links_here = targets.contains(&wanted);
+                            lock(&self.link_cache).insert(at, stamp, targets);
+                            links_here
+                        }
+                        // Kept as linking nowhere for this state of the file, so it is neither
+                        // read nor counted against the budget again until it changes.
+                        ScanRead::Unreadable => {
+                            lock(&self.link_cache).insert(at, stamp, Vec::new());
+                            false
+                        }
+                        // Never kept: the next look tries the file again.
+                        ScanRead::Skipped => {
+                            lock(&self.link_cache).remove(&at);
+                            false
+                        }
                     }
-                    None => {
-                        lock(&self.link_cache).remove(&at);
-                        false
-                    }
-                },
+                }
             };
             if !links_here || (note.scope == key.scope && note.id == key.id) {
                 return true;
@@ -1505,6 +1567,11 @@ impl NotesService {
             }
             true
         })?;
+        if superseded {
+            // `seen` holds only the notes looked at so far: dropping everything else would throw
+            // away what the newer look has just kept.
+            return Ok(Vec::new());
+        }
         lock(&self.link_cache).retain_seen(&seen);
         found.sort_by(|a, b| {
             b.updated_at
@@ -1514,6 +1581,13 @@ impl NotesService {
         });
         found.truncate(MAX_BACKLINKS);
         Ok(found)
+    }
+
+    #[cfg(test)]
+    fn backlinks_step(&self, note: &crate::notes::ListedNote, step: BacklinksStep) {
+        if let Some(hook) = &self.backlinks_step {
+            (hook.0)(self, note, step);
+        }
     }
 
     /// "Create note" for a link without a target: an empty note titled `title` in `folder`, in
@@ -2962,6 +3036,203 @@ mod tests {
         service.delete(&general, &other).unwrap();
         assert!(service.backlinks(&general, &target).unwrap().is_empty());
         assert!(service.backlinks(&general, &other).unwrap().is_empty());
+    }
+
+    /// What a [`BacklinksHook`] saw: each step with whether it belonged to a look started inside
+    /// another one, and the note's ID.
+    type Steps = Arc<Mutex<Vec<(bool, BacklinksStep, String)>>>;
+
+    /// A hook that records every step into the returned list.
+    fn recording(service: &mut NotesService) -> Steps {
+        let steps: Steps = Arc::default();
+        let into = Arc::clone(&steps);
+        service.backlinks_step = Some(BacklinksHook(Arc::new(move |_, note, step| {
+            lock(&into).push((false, step, note.id.clone()));
+        })));
+        steps
+    }
+
+    /// How often the note `id` was read in `steps`.
+    fn reads_of(steps: &Steps, id: &str) -> usize {
+        lock(steps)
+            .iter()
+            .filter(|(_, step, note)| *step == BacklinksStep::Read && note == id)
+            .count()
+    }
+
+    /// Security review (backlinks L1): the latest look wins. A look that a newer one replaced
+    /// reads no file after that, answers nothing and leaves the cache as the newer look kept it.
+    #[test]
+    fn a_newer_backlinks_look_stops_the_older_one() {
+        let dir = TempDir::new("service-backlinks-latest");
+        let mut service = service(&dir);
+        let general = NoteFolder::general();
+        let target = service
+            .create_with_text(&general, "Ideas", "the ideas", NoteColor::Lemon)
+            .unwrap();
+        let mut linking = Vec::new();
+        for note in 0..4 {
+            linking.push(
+                service
+                    .create_with_text(
+                        &general,
+                        &format!("Linking {note}"),
+                        "see [[Ideas]]",
+                        NoteColor::Lemon,
+                    )
+                    .unwrap(),
+            );
+        }
+        linking.sort();
+
+        // At the older look's first read, a newer look runs to its end.
+        let steps: Steps = Arc::default();
+        let newer: Arc<Mutex<Option<Vec<String>>>> = Arc::default();
+        let nested = Arc::new(AtomicBool::new(false));
+        let (into, answer, inside) = (Arc::clone(&steps), Arc::clone(&newer), Arc::clone(&nested));
+        let wanted = target.clone();
+        service.backlinks_step = Some(BacklinksHook(Arc::new(move |service, note, step| {
+            let is_nested = inside.load(std::sync::atomic::Ordering::SeqCst);
+            lock(&into).push((is_nested, step, note.id.clone()));
+            if !is_nested && step == BacklinksStep::Read && lock(&answer).is_none() {
+                inside.store(true, std::sync::atomic::Ordering::SeqCst);
+                let found = service.backlinks(&NoteFolder::general(), &wanted).unwrap();
+                *lock(&answer) = Some(found.into_iter().map(|t| t.id).collect());
+                inside.store(false, std::sync::atomic::Ordering::SeqCst);
+            }
+        })));
+
+        let older = service.backlinks(&general, &target).unwrap();
+        assert!(older.is_empty(), "{older:?}");
+        let mut newer = lock(&newer).take().unwrap();
+        newer.sort();
+        assert_eq!(newer, linking);
+        // The older look read the one file it was at and stopped at the next note.
+        let outer: Vec<BacklinksStep> = lock(&steps)
+            .iter()
+            .filter(|(nested, _, _)| !nested)
+            .map(|(_, step, _)| *step)
+            .collect();
+        assert_eq!(
+            outer,
+            [
+                BacklinksStep::Visit,
+                BacklinksStep::Read,
+                BacklinksStep::Visit
+            ]
+        );
+        // What the newer look kept is all still there: the older one dropped none of it.
+        assert_eq!(lock(&service.link_cache).entries.len(), linking.len() + 1);
+
+        // The next look answers from the cache alone.
+        let steps = recording(&mut service);
+        let mut again: Vec<String> = service
+            .backlinks(&general, &target)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
+        again.sort();
+        assert_eq!(again, linking);
+        assert!(lock(&steps)
+            .iter()
+            .all(|(_, step, _)| *step == BacklinksStep::Visit));
+    }
+
+    /// Security review (backlinks L2): a note too large or not UTF-8 is kept as linking nowhere
+    /// for its file's state, so the next look neither reads it nor counts it against the budget
+    /// again; once the file changes, it is read anew.
+    #[test]
+    fn backlinks_remember_notes_that_cannot_be_read() {
+        let dir = TempDir::new("service-backlinks-unreadable");
+        let mut service = service(&dir);
+        let general = NoteFolder::general();
+        let target = service
+            .create_with_text(&general, "Ideas", "the ideas", NoteColor::Lemon)
+            .unwrap();
+        let big = service
+            .create_with_text(&general, "Big", "small for now", NoteColor::Lemon)
+            .unwrap();
+        let binary = service
+            .create_with_text(&general, "Binary", "text for now", NoteColor::Lemon)
+            .unwrap();
+        let fine = service
+            .create_with_text(&general, "Fine", "[[Ideas]]", NoteColor::Lemon)
+            .unwrap();
+        let big_path = service.store().note_path(&general, &big).unwrap();
+        let binary_path = service.store().note_path(&general, &binary).unwrap();
+        let mut large = b"[[Ideas]] ".to_vec();
+        large.resize(MAX_NOTE_BYTES + 1, b'x');
+        std::fs::write(&big_path, &large).unwrap();
+        std::fs::write(&binary_path, b"[[Ideas]] \xff\xfe").unwrap();
+        let steps = recording(&mut service);
+
+        let ids = |found: Vec<LinkTarget>| found.into_iter().map(|t| t.id).collect::<Vec<_>>();
+        for _ in 0..3 {
+            assert_eq!(
+                ids(service.backlinks(&general, &target).unwrap()),
+                vec![fine.clone()]
+            );
+        }
+        // Each read once, on the first look only.
+        for id in [&target, &big, &binary, &fine] {
+            assert_eq!(reads_of(&steps, id), 1, "{id}");
+        }
+        {
+            let cache = lock(&service.link_cache);
+            for id in [&big, &binary] {
+                let entry = &cache.entries[&(GENERAL_KEY.to_owned(), id.clone())];
+                assert!(entry.targets.is_empty());
+            }
+        }
+
+        // A changed file is read again: now as text, it links here.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&binary_path, "[[Ideas]] fixed").unwrap();
+        let mut found = ids(service.backlinks(&general, &target).unwrap());
+        found.sort();
+        let mut wanted = vec![binary.clone(), fine.clone()];
+        wanted.sort();
+        assert_eq!(found, wanted);
+        assert_eq!(reads_of(&steps, &binary), 2);
+        assert_eq!(reads_of(&steps, &big), 1);
+    }
+
+    /// Security review (backlinks L2): a note another program holds open (Windows sharing) could
+    /// not be read this time; that is never kept, so the next look reads it and finds its link.
+    #[cfg(windows)]
+    #[test]
+    fn backlinks_try_a_held_note_again() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let dir = TempDir::new("service-backlinks-held");
+        let mut service = service(&dir);
+        let general = NoteFolder::general();
+        let target = service
+            .create_with_text(&general, "Ideas", "the ideas", NoteColor::Lemon)
+            .unwrap();
+        let held = service
+            .create_with_text(&general, "Held", "[[Ideas]]", NoteColor::Lemon)
+            .unwrap();
+        let path = service.store().note_path(&general, &held).unwrap();
+        let steps = recording(&mut service);
+
+        // No sharing at all: every other open of the file fails while this handle lives.
+        let handle = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+        assert!(service.backlinks(&general, &target).unwrap().is_empty());
+        assert_eq!(reads_of(&steps, &held), 1);
+        assert!(!lock(&service.link_cache)
+            .entries
+            .contains_key(&(GENERAL_KEY.to_owned(), held.clone())));
+
+        drop(handle);
+        let found = service.backlinks(&general, &target).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, held);
+        assert_eq!(reads_of(&steps, &held), 2);
     }
 
     /// The bytes the cache counts are what its entries hold.
