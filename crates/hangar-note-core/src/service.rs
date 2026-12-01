@@ -3235,6 +3235,52 @@ mod tests {
         assert_eq!(reads_of(&steps, &held), 2);
     }
 
+    /// Security review (backlinks H1): a note rewritten between the look at its file's state and
+    /// the read is not kept under the state seen before, neither with the links of the new content
+    /// nor as linking nowhere. The next look reads it again and keeps it under its new state.
+    #[test]
+    fn backlinks_keep_nothing_for_a_note_changed_before_its_read() {
+        let dir = TempDir::new("service-backlinks-swapped");
+        let mut service = service(&dir);
+        let general = NoteFolder::general();
+        let target = service
+            .create_with_text(&general, "Ideas", "the ideas", NoteColor::Lemon)
+            .unwrap();
+        let swapped = service
+            .create_with_text(&general, "Swapped", "nothing yet", NoteColor::Lemon)
+            .unwrap();
+        let path = service.store().note_path(&general, &swapped).unwrap();
+        let steps: Steps = Arc::default();
+        let (into, wanted, file) = (Arc::clone(&steps), swapped.clone(), path.clone());
+        let rewritten = Arc::new(AtomicBool::new(false));
+        let once = Arc::clone(&rewritten);
+        service.backlinks_step = Some(BacklinksHook(Arc::new(move |_, note, step| {
+            lock(&into).push((false, step, note.id.clone()));
+            // Another length, so the file's state differs even on a coarse file clock.
+            if step == BacklinksStep::Read
+                && note.id == wanted
+                && !once.swap(true, std::sync::atomic::Ordering::SeqCst)
+            {
+                std::fs::write(&file, "now [[Ideas]] here").unwrap();
+            }
+        })));
+
+        assert!(service.backlinks(&general, &target).unwrap().is_empty());
+        assert!(rewritten.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(!lock(&service.link_cache)
+            .entries
+            .contains_key(&(GENERAL_KEY.to_owned(), swapped.clone())));
+
+        let found = service.backlinks(&general, &target).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, swapped);
+        assert_eq!(reads_of(&steps, &swapped), 2);
+        let state = crate::watch::state_of(&path).unwrap();
+        let cache = lock(&service.link_cache);
+        let entry = &cache.entries[&(GENERAL_KEY.to_owned(), swapped.clone())];
+        assert_eq!(entry.stamp, state);
+    }
+
     /// The bytes the cache counts are what its entries hold.
     fn counted(cache: &LinkCache) -> usize {
         cache.entries.values().map(|entry| entry.bytes).sum()

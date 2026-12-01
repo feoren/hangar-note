@@ -1503,14 +1503,31 @@ fn original_offset(text: &str, lower_pos: usize) -> usize {
 /// bytes, and takes what it read off the budget. A file whose length is above [`MAX_NOTE_BYTES`]
 /// is answered from the opened file's length without reading a byte of it; one that does not fit
 /// the budget left is not read either, so a later smaller note still can be.
-fn read_within(file: &Path, budget: &mut usize) -> ScanRead {
+///
+/// With a `stamp` (the file's [`state_of`] the caller keeps the answer under), the opened file
+/// must still be in that state, before and after the read; otherwise it is skipped. A file
+/// swapped or rewritten after the caller took the stamp would else leave the answer for a
+/// foreign content (links, or "unreadable") under a state it never had (security review H1).
+fn read_within(file: &Path, stamp: Option<&str>, budget: &mut usize) -> ScanRead {
     let Ok(handle) = open_regular(file) else {
         return ScanRead::Skipped;
     };
+    let in_stamp = |meta: &fs::Metadata| stamp.is_none_or(|stamp| stat_version(meta) == stamp);
     let Ok(meta) = handle.metadata() else {
         return ScanRead::Skipped;
     };
-    read_counted(&handle, meta.len(), budget)
+    if !in_stamp(&meta) {
+        return ScanRead::Skipped;
+    }
+    let read = read_counted(&handle, meta.len(), budget);
+    // Written to while it was read, at the same length: what was read may mix two contents.
+    if stamp.is_some()
+        && read != ScanRead::Skipped
+        && !handle.metadata().is_ok_and(|meta| in_stamp(&meta))
+    {
+        return ScanRead::Skipped;
+    }
+    read
 }
 
 /// [`read_within`] once the file is open: `len` is its length when opened, `source` its content.
@@ -1529,9 +1546,10 @@ fn read_counted(source: impl io::Read, len: u64, budget: &mut usize) -> ScanRead
         .take(u64::try_from(cap).unwrap_or(u64::MAX).saturating_add(1))
         .read_to_end(&mut bytes);
     *budget = budget.saturating_sub(bytes.len());
-    // A file longer than its length said changed while it was read: what was read belongs to no
-    // state the caller saw, so it is tried again rather than taken as "too large" for good.
-    if read.is_err() || bytes.len() > cap {
+    // A file longer or shorter than its length said changed while it was read: what was read
+    // belongs to no state the caller saw, so it is tried again rather than taken as "too large"
+    // or as a text for good.
+    if read.is_err() || bytes.len() as u64 != len {
         return ScanRead::Skipped;
     }
     match String::from_utf8(bytes) {
@@ -2783,7 +2801,7 @@ impl NotesStore {
                 }
                 files += 1;
                 let file = scope.dir.join(&note.file);
-                let ScanRead::Text(text) = read_within(&file, &mut budget) else {
+                let ScanRead::Text(text) = read_within(&file, None, &mut budget) else {
                     continue;
                 };
                 let version = content_version(text.as_bytes());
@@ -2807,8 +2825,9 @@ impl NotesStore {
     /// modification time and length) and a way to read its text, so a caller that keeps what it
     /// learned per state reads only the files changed since. The byte budget counts the bytes
     /// read ([`read_within`]); a file too large or not UTF-8 reads as [`ScanRead::Unreadable`],
-    /// one that could not be read this time as [`ScanRead::Skipped`]. Answers whether every note
-    /// was looked at.
+    /// one that could not be read this time, or is no longer in the state handed to `visit`, as
+    /// [`ScanRead::Skipped`]. So whatever the read answers belongs to that state. Answers whether
+    /// every note was looked at.
     pub fn scan_stamped(
         &self,
         mut visit: impl FnMut(&ListedNote, &str, &mut dyn FnMut() -> ScanRead) -> bool,
@@ -2832,7 +2851,7 @@ impl NotesStore {
                     id: note.id,
                     title: note.title,
                 };
-                let mut read = || read_within(&file, &mut budget);
+                let mut read = || read_within(&file, Some(&stamp), &mut budget);
                 if !visit(&listed, &stamp, &mut read) {
                     return Ok(true);
                 }
@@ -2879,7 +2898,7 @@ impl NotesStore {
                 }
                 files += 1;
                 let file = dir.join(&note.file);
-                let ScanRead::Text(content) = read_within(&file, &mut budget) else {
+                let ScanRead::Text(content) = read_within(&file, None, &mut budget) else {
                     continue;
                 };
                 let in_title = note.title.to_lowercase().contains(&query);
@@ -5537,6 +5556,10 @@ mod tests {
             (ScanRead::Skipped, MAX_NOTE_BYTES + 1)
         );
         assert_eq!(read(b"a longer note", 4, 6), (ScanRead::Skipped, 6));
+        // A file that shrank below its length while read is tried again as well: its text is
+        // not the one of the state it was opened in (security review H1).
+        assert_eq!(read(b"no", 4, 100), (ScanRead::Skipped, 2));
+        assert_eq!(read(b"", 4, 100), (ScanRead::Skipped, 0));
     }
 
     /// The file side of [`read_within`]: a file above the limit is answered from its length (the
@@ -5547,20 +5570,70 @@ mod tests {
         let large = dir.path().join("large.md");
         fs::write(&large, vec![b'x'; MAX_NOTE_BYTES + 1]).unwrap();
         let mut budget = 10;
-        assert_eq!(read_within(&large, &mut budget), ScanRead::Unreadable);
+        assert_eq!(read_within(&large, None, &mut budget), ScanRead::Unreadable);
         assert_eq!(budget, 10);
         let small = dir.path().join("small.md");
         fs::write(&small, "small").unwrap();
         assert_eq!(
-            read_within(&small, &mut budget),
+            read_within(&small, None, &mut budget),
             ScanRead::Text("small".into())
         );
         assert_eq!(budget, 5);
         assert_eq!(
-            read_within(&dir.path().join("gone.md"), &mut budget),
+            read_within(&dir.path().join("gone.md"), None, &mut budget),
             ScanRead::Skipped
         );
-        assert_eq!(read_within(dir.path(), &mut budget), ScanRead::Skipped);
+        assert_eq!(
+            read_within(dir.path(), None, &mut budget),
+            ScanRead::Skipped
+        );
         assert_eq!(budget, 5);
+    }
+
+    /// Security review H1: with a stamp, only a file still in that state is read. One in another
+    /// state (swapped or rewritten since the stamp was taken) is skipped before a byte is read, so
+    /// neither its text nor "unreadable" is answered for a state it does not have.
+    #[test]
+    fn scan_reads_only_the_stamped_state() {
+        let dir = crate::test_support::TempDir::new("notes-read-stamped");
+        let note = dir.path().join("note.md");
+        fs::write(&note, "[[Ideas]]").unwrap();
+        let stamp = state_of(&note).unwrap();
+        let mut budget = 100;
+        assert_eq!(
+            read_within(&note, Some(&stamp), &mut budget),
+            ScanRead::Text("[[Ideas]]".into())
+        );
+        assert_eq!(budget, 91);
+
+        // Rewritten after the stamp: another length, so another state on any file clock.
+        fs::write(&note, "something else").unwrap();
+        assert_eq!(
+            read_within(&note, Some(&stamp), &mut budget),
+            ScanRead::Skipped
+        );
+        assert_eq!(budget, 91);
+        // Too large now: not answered as unreadable for the stamp of the small file.
+        fs::write(&note, vec![b'x'; MAX_NOTE_BYTES + 1]).unwrap();
+        assert_eq!(
+            read_within(&note, Some(&stamp), &mut budget),
+            ScanRead::Skipped
+        );
+        // Swapped for another file by a rename: skipped as well.
+        let other = dir.path().join("other.md");
+        fs::write(&other, "foreign").unwrap();
+        fs::rename(&other, &note).unwrap();
+        assert_eq!(
+            read_within(&note, Some(&stamp), &mut budget),
+            ScanRead::Skipped
+        );
+        assert_eq!(budget, 91);
+        // Its own state reads it.
+        let stamp = state_of(&note).unwrap();
+        assert_eq!(
+            read_within(&note, Some(&stamp), &mut budget),
+            ScanRead::Text("foreign".into())
+        );
+        assert_eq!(budget, 84);
     }
 }
