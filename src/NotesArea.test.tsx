@@ -2780,6 +2780,170 @@ describe("notes area: the app's own updates", () => {
   });
 });
 
+describe("notes area: Help's Check for updates", () => {
+  const BASE = { enabled: true, current: "0.4.0-60" } as const;
+  const UP_TO_DATE: UpdateView = { ...BASE, phase: "upToDate" };
+  const AVAILABLE: UpdateView = { ...BASE, phase: "available", version: "0.5.0-70" };
+
+  function updateSection(): HTMLElement | null {
+    return container.querySelector<HTMLElement>(".updates");
+  }
+
+  function helpLabels(): string[] {
+    return Array.from(container.querySelectorAll(".menu-panel .menu-panel .menu-label")).map(
+      (element) => element.textContent,
+    );
+  }
+
+  /** Runs `body` with `scrollIntoView` (missing in jsdom) recorded; answers the scrolled elements. */
+  async function scrolling(body: (scrolled: () => unknown[]) => Promise<void>) {
+    const scroll = vi
+      .spyOn(HTMLElement.prototype, "scrollIntoView")
+      .mockImplementation(() => undefined);
+    try {
+      await body(() => scroll.mock.contexts);
+    } finally {
+      scroll.mockRestore();
+    }
+  }
+
+  async function chooseCheck() {
+    await openAppMenu(t("menu.help"));
+    await click(appMenuItem(t("update.check")));
+    await frames();
+  }
+
+  it("is not in Help in a build that does not update itself", async () => {
+    await render("hangar");
+    await openAppMenu(t("menu.help"));
+    expect(helpLabels()).toEqual([t("menu.keys"), t("menu.licenses")]);
+  });
+
+  it.each(ALL_LOOKS)(
+    "opens the settings at the updates and checks once, in the look %s",
+    async (look) => {
+      api.getUpdateStatus.mockResolvedValue(UP_TO_DATE);
+      api.checkUpdate.mockResolvedValue(AVAILABLE);
+      await scrolling(async (scrolled) => {
+        await render(look);
+        await openAppMenu(t("menu.help"));
+        expect(helpLabels()).toEqual([t("menu.keys"), t("update.check"), t("menu.licenses")]);
+        await click(appMenuItem(t("update.check")));
+        await frames();
+        expect(currentPlaces()).toEqual([t("notes.settings")]);
+        const section = updateSection();
+        if (!section) throw new Error("no section on updates");
+        expect(new Set(scrolled())).toEqual(new Set([section]));
+        expect(document.activeElement).toBe(section);
+        expect(api.checkUpdate).toHaveBeenCalledTimes(1);
+        // The answer stands where the settings' button puts it, with its "Install".
+        expect(section.querySelector("[role=status]")?.textContent).toBe(
+          t("update.available", { version: "0.5.0-70" }),
+        );
+        expect(
+          Array.from(section.querySelectorAll("button")).map((button) => button.textContent),
+        ).toEqual([t("update.install", { version: "0.5.0-70" }), t("update.check")]);
+      });
+    },
+  );
+
+  it("checks again from settings that are open already, and not on a later visit", async () => {
+    api.getUpdateStatus.mockResolvedValue(UP_TO_DATE);
+    api.checkUpdate.mockResolvedValue(UP_TO_DATE);
+    await scrolling(async (scrolled) => {
+      await render("hangar");
+      await click(navItem(t("notes.settings")));
+      expect(scrolled()).toEqual([]);
+      await chooseCheck();
+      expect(api.checkUpdate).toHaveBeenCalledTimes(1);
+      await chooseCheck();
+      expect(api.checkUpdate).toHaveBeenCalledTimes(2);
+      expect(new Set(scrolled())).toEqual(new Set([updateSection()]));
+      expect(document.activeElement).toBe(updateSection());
+      // Back to the notes and into the settings by hand: nothing scrolls (the section is no
+      // longer kept at the top once the settings go), nothing is checked.
+      const back = container.querySelector<HTMLButtonElement>(".pane-head button");
+      if (!back) throw new Error("no back button");
+      await click(back);
+      const before = scrolled().length;
+      await frames();
+      await click(navItem(t("notes.settings")));
+      await frames();
+      expect(scrolled()).toHaveLength(before);
+      expect(api.checkUpdate).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  const RUNNING: readonly UpdateView[] = [
+    { ...BASE, phase: "checking" },
+    { ...BASE, phase: "installing", version: "0.5.0-70" },
+  ];
+
+  it.each(RUNNING)("only opens the section while one runs ($phase)", async (running) => {
+    api.getUpdateStatus.mockResolvedValue(running);
+    await scrolling(async () => {
+      await render("hangar");
+      await chooseCheck();
+      expect(currentPlaces()).toEqual([t("notes.settings")]);
+      expect(document.activeElement).toBe(updateSection());
+      expect(api.checkUpdate).not.toHaveBeenCalled();
+    });
+  });
+
+  it("stays with an unsaved note and leaves no request behind for a later visit", async () => {
+    api.getUpdateStatus.mockResolvedValue(UP_TO_DATE);
+    api.checkUpdate.mockResolvedValue(UP_TO_DATE);
+    const now = vi.spyOn(Date, "now").mockReturnValue(3_000_000);
+    try {
+      await scrolling(async (scrolled) => {
+        await render("hangar");
+        await click(rowButton("Einkaufen"));
+        await type("Einkaufen\nneu");
+        api.writeNote.mockRejectedValue("disk full");
+        await chooseCheck();
+        expect(container.querySelector(".note-pane")?.getAttribute("aria-label")).toBe("Einkaufen");
+        expect(container.querySelector(".notes-stuck")?.textContent).toContain(
+          t("notes.leaveUnsaved"),
+        );
+        expect(updateSection()).toBeNull();
+        expect(api.checkUpdate).not.toHaveBeenCalled();
+        // Saving works again: the settings by hand neither scroll nor check.
+        now.mockReturnValue(3_020_000);
+        api.writeNote.mockResolvedValue("v-saved");
+        await click(navItem(t("notes.settings")));
+        await frames();
+        expect(currentPlaces()).toEqual([t("notes.settings")]);
+        expect(scrolled()).toEqual([]);
+        expect(api.checkUpdate).not.toHaveBeenCalled();
+      });
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("closes a narrow window's sidebar first and leads to the section", async () => {
+    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(500);
+    api.getUpdateStatus.mockResolvedValue(UP_TO_DATE);
+    api.checkUpdate.mockResolvedValue(UP_TO_DATE);
+    try {
+      await scrolling(async (scrolled) => {
+        await render();
+        await click(edgeToggle());
+        await chooseCheck();
+        await frames();
+        expect(container.querySelector('[role="dialog"]')).toBeNull();
+        expect(container.querySelector(".shell-main")?.hasAttribute("inert")).toBe(false);
+        const section = updateSection();
+        expect(new Set(scrolled())).toEqual(new Set([section]));
+        expect(document.activeElement).toBe(section);
+        expect(api.checkUpdate).toHaveBeenCalledTimes(1);
+      });
+    } finally {
+      width.mockRestore();
+    }
+  });
+});
+
 describe.each(ALL_LOOKS)("notes area, the sidebar in the look %s", (look) => {
   it("lists All and every project by its name, with counts, and marks the place", async () => {
     withProjects();

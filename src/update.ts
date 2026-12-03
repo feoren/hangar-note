@@ -6,6 +6,7 @@
 import { useSyncExternalStore } from "react";
 
 import {
+  checkUpdate,
   getUpdateStatus,
   NO_UPDATES,
   onUpdateChanged,
@@ -142,6 +143,21 @@ function snapshot(): UpdateView {
 /** Takes the view a command answered (a check), before its event arrives. */
 export function applyUpdateView(view: UpdateView): void {
   publish(view);
+}
+
+/**
+ * "Check for updates", from the settings' button and from Help's entry alike: asks the backend
+ * unless a check or an installation runs already (`canCheck` of `view`, the state this window
+ * shows), and shows its answer at once, before its event. `null` when no check started; the
+ * promise settles once the answer is shown and never rejects.
+ */
+export function checkForUpdates(view: UpdateView): Promise<void> | null {
+  if (!canCheck(view)) return null;
+  return checkUpdate()
+    .then(applyUpdateView)
+    .catch(() => {
+      // The state arrives through its event; a refused call has nothing more to say.
+    });
 }
 
 /** The state of the app's updates, kept up to date in this window. */

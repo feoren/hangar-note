@@ -3,13 +3,17 @@
 // switch for the automatic check. The backend does the work; installing saves every open note
 // first and ends the app, so the button is only ever a click away, never a question. Away
 // entirely in a build that does not update itself (a debug build, a platform without updates).
+// Help's "Check for updates" leads here (`reveal`): the section scrolls to the top (and stays
+// there while the settings fill in, revealAtTop.ts), takes the focus and starts a check as its
+// button does, unless one or an installation runs already.
 
-import { useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
-import { checkUpdate, installUpdate, setUpdateChecks, type SettingsView } from "./api";
+import { installUpdate, setUpdateChecks, type SettingsView, type UpdateView } from "./api";
 import { relativeTime } from "./format";
 import { useT, type Language } from "./i18n";
-import { applyUpdateView, canCheck, offeredVersion, updateStatusText, useUpdate } from "./update";
+import { revealAtTop } from "./revealAtTop";
+import { canCheck, checkForUpdates, offeredVersion, updateStatusText, useUpdate } from "./update";
 
 /** How often "Last checked" is told again, as for Hangar Drive's "Last synced". */
 const CHECK_TIME_REFRESH_MS = 30_000;
@@ -21,9 +25,19 @@ interface Props {
   onUpdateChecks: (enabled: boolean) => void;
   /** A change of the switch failed. */
   onFailed: (error: unknown) => void;
+  /** Help's "Check for updates" asks for this section; `onRevealed` takes the request back. */
+  reveal: boolean;
+  onRevealed: () => void;
 }
 
-export function UpdateSection({ settings, language, onUpdateChecks, onFailed }: Props) {
+export function UpdateSection({
+  settings,
+  language,
+  onUpdateChecks,
+  onFailed,
+  reveal,
+  onRevealed,
+}: Props) {
   const t = useT();
   const titleId = useId();
   const view = useUpdate();
@@ -31,6 +45,48 @@ export function UpdateSection({ settings, language, onUpdateChecks, onFailed }: 
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const lastCheck = view.lastCheckMs ?? null;
+  const section = useRef<HTMLElement>(null);
+  /** The state shown last, for a request that arrives between two renders. */
+  const shown = useRef(view);
+  /** The request was handled: StrictMode runs the effect twice, a check runs once. */
+  const handled = useRef(false);
+  /**
+   * Ends keeping the section at the top (revealAtTop.ts) for the next request. Not on unmount:
+   * StrictMode's trial unmount would end it at once, and it ends by itself once the section is
+   * gone.
+   */
+  const release = useRef<(() => void) | null>(null);
+
+  const check = useCallback((from: UpdateView) => {
+    const running = checkForUpdates(from);
+    if (running === null) return;
+    setBusy(true);
+    void running.finally(() => {
+      setBusy(false);
+    });
+  }, []);
+
+  useEffect(() => {
+    shown.current = view;
+  });
+
+  useEffect(() => {
+    if (!reveal) {
+      handled.current = false;
+      return;
+    }
+    if (handled.current) return;
+    handled.current = true;
+    onRevealed();
+    const element = section.current;
+    if (element === null) return;
+    release.current?.();
+    release.current = revealAtTop(element);
+    // The section, not its button: the button is greyed out while the check runs and would
+    // drop the focus. The sentence below is a live region and tells the answer.
+    element.focus({ preventScroll: true });
+    check(shown.current);
+  }, [reveal, onRevealed, check]);
 
   useEffect(() => {
     // A check newer than `now` reads as "now" until the next tick (relativeTime clamps it).
@@ -49,18 +105,6 @@ export function UpdateSection({ settings, language, onUpdateChecks, onFailed }: 
   const sentence = updateStatusText(view);
   const installing = view.phase === "installing";
 
-  const check = () => {
-    setBusy(true);
-    checkUpdate()
-      .then(applyUpdateView)
-      .catch(() => {
-        // The state arrives through its event; a refused call has nothing more to say.
-      })
-      .finally(() => {
-        setBusy(false);
-      });
-  };
-
   const install = () => {
     setBusy(true);
     // Answers only when nothing was installed; the state and its sentence come with the event.
@@ -72,7 +116,7 @@ export function UpdateSection({ settings, language, onUpdateChecks, onFailed }: 
   };
 
   return (
-    <section className="field updates" aria-labelledby={titleId}>
+    <section ref={section} className="field updates" aria-labelledby={titleId} tabIndex={-1}>
       <span id={titleId}>{t("settings.updates")}</span>
       <p className="update-status">
         {view.current !== "" && (
@@ -106,7 +150,9 @@ export function UpdateSection({ settings, language, onUpdateChecks, onFailed }: 
           type="button"
           className="secondary-button"
           disabled={busy || !canCheck(view)}
-          onClick={check}
+          onClick={() => {
+            check(view);
+          }}
         >
           {t("update.check")}
         </button>

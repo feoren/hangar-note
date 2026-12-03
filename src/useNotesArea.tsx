@@ -3678,9 +3678,10 @@ export function useNotesArea(app: AppSettings) {
 
   /**
    * The trash and the settings replace the notes; an unsaved note keeps the window where it is.
-   * `from` names the control the focus returns to on the way back.
+   * `from` names the control the focus returns to on the way back; `shown` runs once `next`
+   * shows, never when the window stayed.
    */
-  const leaveFor = (next: Exclude<View, "browse">, from: ReturnFocus) => {
+  const leaveFor = (next: Exclude<View, "browse">, from: ReturnFocus, shown?: () => void) => {
     returnFocus.current = from;
     void (async () => {
       const left = (await leaveShared(true)) && (await leaveByPerson());
@@ -3692,6 +3693,7 @@ export function useNotesArea(app: AppSettings) {
         setPane("list");
       }
       setView(next);
+      shown?.();
     })();
   };
 
@@ -3817,9 +3819,14 @@ export function useNotesArea(app: AppSettings) {
     };
   }, []);
 
-  /** The trash, the settings or the open tasks, from the sidebar; the focus comes back to that entry. */
-  const openPlace = (next: ReturnFocus) => {
-    if (view !== next) leaveFor(next, next);
+  /**
+   * The trash, the settings or the open tasks, from the sidebar; the focus comes back to that
+   * entry. `shown` runs once the place shows (at once when it shows already), as Help's "Check
+   * for updates" needs to lead into the settings' section on updates.
+   */
+  const openPlace = (next: ReturnFocus, shown?: () => void) => {
+    if (view !== next) leaveFor(next, next, shown);
+    else shown?.();
   };
   // The earlier versions belong to a note, not to a place of the sidebar.
   const place: Place =

@@ -4263,6 +4263,22 @@ pre.versions-text {
   gap: 8px;
 }
 
+/* Help's "Check for updates" scrolls the section to the top, a little room above it, and puts
+   the focus on it: a ring only when the menu was used by keyboard. */
+.updates {
+  scroll-margin-top: var(--space-2);
+}
+
+.updates:focus {
+  outline: none;
+}
+
+.updates:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: var(--space-1);
+  border-radius: var(--radius);
+}
+
 /* The Hangar family: one calm row per sister app, its logo on its own tile, the name over one
    sentence, one button at the end that never wraps away from its row. */
 .family-list {

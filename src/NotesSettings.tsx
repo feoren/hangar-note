@@ -4,7 +4,7 @@
 // ADR 0017), the templates (TemplatesSection.tsx, ADR 0015), earlier versions of the notes
 // (VersionsSection.tsx, ADR 0019) and "Start with the system". A change is saved
 // at once and takes effect at once in every window. Then the app's own updates (UpdateSection.tsx,
-// ADR 0014), and where syncing through Hangar Drive
+// ADR 0014; Help's "Check for updates" leads there), and where syncing through Hangar Drive
 // stands: shown only, since it is confirmed and turned off in Hangar Drive. At the end the Hangar
 // family, Hangar and Hangar Drive (FamilySection.tsx, ADR 0013).
 
@@ -123,7 +123,18 @@ export function settingsError(error: unknown): MessageKey {
   return message === null || message.key === "error.failed" ? "settings.failed" : message.key;
 }
 
-export function NotesSettings({ app, onBack }: { app: AppSettings; onBack: () => void }) {
+export function NotesSettings({
+  app,
+  onBack,
+  revealUpdates,
+  onUpdatesRevealed,
+}: {
+  app: AppSettings;
+  onBack: () => void;
+  /** Help's "Check for updates" asks for the section on updates (UpdateSection.tsx). */
+  revealUpdates: boolean;
+  onUpdatesRevealed: () => void;
+}) {
   const t = useT();
   /** The sentence of the last failed change, `null` while everything worked. */
   const [failed, setFailed] = useState<MessageKey | null>(null);
@@ -400,6 +411,8 @@ export function NotesSettings({ app, onBack }: { app: AppSettings; onBack: () =>
           onFailed={(e: unknown) => {
             setFailed(settingsError(e));
           }}
+          reveal={revealUpdates}
+          onRevealed={onUpdatesRevealed}
         />
 
         <DriveSyncSection language={app.language} />

@@ -12,7 +12,7 @@
 // exception: its sheet opens only by choice, so the open note is saved and closed first
 // (useNotesArea.tsx, `m.look`).
 
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { setListWidth, setSidebarOpen, setSidebarWidth } from "./api";
 import type { AppSettings } from "./appSettings";
@@ -39,6 +39,7 @@ import { EdgeToggle, Sidebar } from "./Sidebar";
 import { TasksPage } from "./TasksPage";
 import { TeamLevel } from "./TeamLevel";
 import { Trash } from "./Trash";
+import { useUpdate } from "./update";
 import { privateVersions, VersionsPage } from "./VersionsPage";
 import { PLATFORM, useNotesArea, type NotesModel } from "./useNotesArea";
 
@@ -126,6 +127,16 @@ export function NotesArea({ app }: { app: AppSettings }) {
 
   const [keysShown, setKeysShown] = useState(false);
   const [licensesShown, setLicensesShown] = useState(false);
+  const updates = useUpdate();
+  /**
+   * Help's "Check for updates" waits here until the settings show its section, which takes the
+   * request back (UpdateSection.tsx). Set only once the settings show: an unsaved note that keeps
+   * the window where it is leaves nothing behind for a later visit.
+   */
+  const [updatesAsked, setUpdatesAsked] = useState(false);
+  const updatesRevealed = useCallback(() => {
+    setUpdatesAsked(false);
+  }, []);
   /**
    * Whether the round edge button takes the focus once the sidebar opened or folded away: a focus
    * inside the folded sidebar would otherwise fall to the page.
@@ -238,17 +249,20 @@ export function NotesArea({ app }: { app: AppSettings }) {
   /** Built when the menu opens, so it always shows the current state. */
   const menu = () => fromOverlay(menuGroups());
   const menuGroups = (): AppMenuGroup[] =>
-    appMenuGroups(
-      m,
-      { shown: folded ? shownOverlay : side.open, toggle: toggleSide },
-      m.look,
-      () => {
+    appMenuGroups(m, { shown: folded ? shownOverlay : side.open, toggle: toggleSide }, m.look, {
+      showKeys: () => {
         setKeysShown(true);
       },
-      () => {
+      showLicenses: () => {
         setLicensesShown(true);
       },
-    );
+      updates: updates.enabled,
+      checkUpdates: () => {
+        m.openPlace("settings", () => {
+          setUpdatesAsked(true);
+        });
+      },
+    });
   /** Whether the sidebar is shown beside the notes, where the edge button folds it away. */
   const besideShown = !folded && side.open;
 
@@ -298,7 +312,15 @@ export function NotesArea({ app }: { app: AppSettings }) {
           role={m.level === null || m.view !== "browse" || !sideShown ? undefined : "tabpanel"}
           aria-labelledby={m.level === null || !sideShown ? undefined : levelTabId(m.level)}
         >
-          <View m={m} app={app} layout={layout} narrow={narrow} listResize={listResize} />
+          <View
+            m={m}
+            app={app}
+            layout={layout}
+            narrow={narrow}
+            listResize={listResize}
+            revealUpdates={updatesAsked}
+            onUpdatesRevealed={updatesRevealed}
+          />
         </div>
         {/* The one notice place, floating at the bottom; the paper look's sheet holds its own. */}
         {!behindSheet && <div className="notice-float">{m.noticeSlot}</div>}
@@ -353,6 +375,8 @@ function View({
   layout,
   narrow,
   listResize,
+  revealUpdates,
+  onUpdatesRevealed,
 }: {
   m: NotesModel;
   app: AppSettings;
@@ -360,6 +384,9 @@ function View({
   narrow: boolean;
   /** The list's edge in hangar's two columns; the other layouts have no such edge. */
   listResize: ReactNode;
+  /** Help's "Check for updates" asks the settings for their section on updates. */
+  revealUpdates: boolean;
+  onUpdatesRevealed: () => void;
 }) {
   // A shared project note (ADR 0021) on its own page, as the earlier versions are.
   if (m.view === "shared") {
@@ -386,7 +413,12 @@ function View({
       <div className={layout === "paper" ? "notes-area single on-table" : "notes-area single"}>
         <div className="single-main">
           {m.view === "settings" ? (
-            <NotesSettings app={app} onBack={m.backToNotes} />
+            <NotesSettings
+              app={app}
+              onBack={m.backToNotes}
+              revealUpdates={revealUpdates}
+              onUpdatesRevealed={onUpdatesRevealed}
+            />
           ) : m.view === "sharedVersions" ? (
             sharedVersions !== null && (
               <VersionsPage

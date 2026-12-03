@@ -161,6 +161,18 @@ const importOpen = () => [
   },
 ];
 
+/** The app menu's Help open, up to its "Check for updates" (only in a build that updates itself). */
+const helpOpen = () => [
+  {
+    run: click(".nav-head .menu-button"),
+    ready: shows(".menu-panel .menu-label", uiText("menu.help")),
+  },
+  {
+    run: click(".menu-panel button", uiText("menu.help")),
+    ready: shows(".menu-panel .menu-label", uiText("update.check")),
+  },
+];
+
 /**
  * The scenes, in README order. `file`: the image name without scheme; `maxBytes`: the size limit
  * of one image; `page`: the harness page to load (default index.html, the main window); `look`:
@@ -432,6 +444,39 @@ const SCENES = [
           return true;
         })()`,
         ready: "true",
+      },
+    ],
+  },
+  {
+    // Check only (ADR 0014): Help open, "Check for updates" between "Keyboard shortcuts" and
+    // "Third-party licenses" (the mock's build updates itself). Runs with --lang as well.
+    name: "help-menu",
+    file: "hangar-note-help-menu",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [{ ready: count(".note-row", 7) }, ...helpOpen()],
+  },
+  {
+    // Check only (ADR 0014): Help > "Check for updates" leads into the settings, the section on
+    // updates scrolled up as far as the page goes, with the focus and the check's answer in its
+    // sentence (the mock finds nothing new). Runs with --lang as well.
+    name: "check-updates",
+    file: "hangar-note-check-updates",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...helpOpen(),
+      {
+        run: click(".menu-panel button", uiText("update.check")),
+        ready: `(() => {
+          const doc = ${DOC};
+          const section = doc.querySelector(".updates");
+          const sentence = section?.querySelector("[role=status]")?.textContent;
+          return doc.activeElement === section && sentence === ${JSON.stringify(uiText("update.upToDate"))};
+        })()`,
       },
     ],
   },

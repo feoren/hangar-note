@@ -6,7 +6,7 @@ superseded_by:
 tags: [updater, release, version, signing, windows, security]
 sources: ["[[updater-code-reading]]"]
 created: 2026-11-29
-updated: 2026-11-29
+updated: 2026-12-03
 ---
 
 # ADR 0014: Updates of the app itself
@@ -49,7 +49,7 @@ Authenticode signature for now and to keep the updater key in the release machin
   of the last check that went through is `lastUpdateCheck` in `settings.json`; a failed one is
   tried again after an hour), only while "Look for updates automatically" is on (`updateChecks`,
   on by default, read tolerantly, its own command `set_update_checks`). And when the person clicks
-  "Check for updates" in the settings. A failed background check shows nothing.
+  "Check for updates" in the settings or under Help. A failed background check shows nothing.
 - **No network without need.** Debug builds reach the update server only with
   `HANGAR_NOTE_UPDATES=1` (like `HANGAR_NOTE_DATA_DIR`), so no test and no development start goes
   to the network; platforms without published updates (all but Windows for now) never check.
@@ -77,6 +77,16 @@ Authenticode signature for now and to keep the updater key in the release machin
   went through ("Last checked: 2 hours ago", `lastCheckMs` of the view). The tray menu starts with
   "Install update X.Y.Z-B" while one is on offer. Never a dialog, nothing installs without a
   click.
+- **Help > "Check for updates"** (added in 0.6.0, the owner's wish of 2026-12-03). The app menu's
+  Help group has the entry only where the view is `enabled` (no debug build, no platform without
+  updates), between "Keyboard shortcuts" and "Third-party licenses". It is no second place for
+  updates: it opens the settings (`openPlace("settings", shown)`, so an unsaved note that keeps the
+  window where it is leaves no request behind), scrolls the section on updates to the top, puts the
+  focus on the section (its button is greyed out while the check runs and would drop the focus)
+  and starts a check through the same `checkForUpdates` of `src/update.ts` as the section's
+  button. While a check or an installation runs (`canCheck` false) it only opens the section. The
+  entry is never greyed out and has no shortcut; from settings that are open already it checks
+  again, and a later visit to the settings neither scrolls nor checks.
 - **Installing.** Download first (the plugin checks the signature and the signed version), then
   every editor saves as on "Quit" (`windows::save_before_update`), but without "Quit anyway": a
   note that cannot save, or does not answer within the reply timeout, comes to the front and the
@@ -143,7 +153,8 @@ Authenticode signature for now and to keep the updater key in the release machin
 - Code: `crates/hangar-note-core/src/update.rs` (versions, schedule, network gate, states, codes,
   tests), `crates/hangar-note-core/src/settings.rs` (`updateChecks`, `lastUpdateCheck`),
   `src-tauri/src/updates.rs`, `src-tauri/src/tray.rs`, `src-tauri/src/windows.rs`
-  (`save_before_update`), `src/update.ts`, `src/UpdateSection.tsx`, `src/securityConfig.test.ts`
+  (`save_before_update`), `src/update.ts`, `src/UpdateSection.tsx`, `src/appMenuItems.ts`
+  (`helpItems`), `src/securityConfig.test.ts`
   (endpoint, key, no updater permission), `tools/release.py`, `tools/test_release.py`,
   `src-tauri/examples/verify_update_sig.rs` (throwaway test vectors).
 - tauri-plugin-updater 2.14.1 (read 2026-11-29): `src/updater.rs:42` (user agent

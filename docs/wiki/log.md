@@ -761,3 +761,9 @@ pages/syntheses/release-process.md: the ten README scenes of 0.5.0 (new `links`,
 `links`, `code`, `branch` and `search` kept as `link-suggestions`, `code-copy`, `branch-draft` and
 `quick-search`), the images placed in the README's feature sections, why the Team level overview
 stays out, and the `licenses` check scene timing out with smooth scrolling in headless Edge.
+
+## [2026-12-03] decision | ADR 0014: Help > "Check for updates"
+[[0014-updater]]: the app menu's Help group gets "Check for updates" where the build updates
+itself; it opens the settings at the section on updates, focuses it and checks through the shared
+`checkForUpdates` (`src/update.ts`), or only opens it while a check or an installation runs.
+Pages changed: decisions/0014-updater.md, index.md.

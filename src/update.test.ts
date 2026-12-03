@@ -1,15 +1,23 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NO_UPDATES, parseUpdateView, UPDATE_ERRORS, type UpdateView } from "./api";
 import { COMMAND_ERROR_TEXTS } from "./errors";
 import {
   canCheck,
+  checkForUpdates,
   noticeKey,
   offeredVersion,
   UPDATE_ERROR_TEXTS,
   updateNotice,
   updateStatusText,
 } from "./update";
+
+// Hoisted above the imports: "Check for updates" reaches no backend here.
+const api = vi.hoisted(() => ({ checkUpdate: vi.fn<() => Promise<UpdateView>>() }));
+vi.mock("./api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./api")>()),
+  checkUpdate: api.checkUpdate,
+}));
 
 const BASE = { enabled: true, current: "0.4.0-60" } as const;
 
@@ -110,6 +118,37 @@ describe("the update texts", () => {
     expect(canCheck({ ...BASE, phase: "checking" })).toBe(false);
     expect(canCheck({ ...BASE, phase: "installing", version: "0.5.0-70" })).toBe(false);
     expect(canCheck(NO_UPDATES)).toBe(false);
+  });
+});
+
+describe("checkForUpdates", () => {
+  beforeEach(() => {
+    api.checkUpdate.mockReset();
+  });
+
+  it("asks the backend once, from the settings' button and Help's entry alike", async () => {
+    api.checkUpdate.mockResolvedValue({ ...BASE, phase: "upToDate" });
+    const running = checkForUpdates({ ...BASE, phase: "idle" });
+    expect(running).not.toBeNull();
+    await running;
+    expect(api.checkUpdate).toHaveBeenCalledTimes(1);
+    // After a check and after a failed one it may ask again.
+    expect(checkForUpdates({ ...BASE, phase: "upToDate" })).not.toBeNull();
+    expect(checkForUpdates(CHECK_FAILED)).not.toBeNull();
+    expect(checkForUpdates(AVAILABLE)).not.toBeNull();
+    expect(api.checkUpdate).toHaveBeenCalledTimes(4);
+  });
+
+  it("starts nothing while a check or an installation runs, nor in a build without updates", () => {
+    expect(checkForUpdates({ ...BASE, phase: "checking" })).toBeNull();
+    expect(checkForUpdates({ ...BASE, phase: "installing", version: "0.5.0-70" })).toBeNull();
+    expect(checkForUpdates(NO_UPDATES)).toBeNull();
+    expect(api.checkUpdate).not.toHaveBeenCalled();
+  });
+
+  it("never rejects when the backend refuses", async () => {
+    api.checkUpdate.mockRejectedValue("update-off");
+    await expect(checkForUpdates({ ...BASE, phase: "idle" })).resolves.toBeUndefined();
   });
 });
 

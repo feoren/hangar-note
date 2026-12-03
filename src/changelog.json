@@ -2,7 +2,22 @@
   {
     "version": "0.6.0",
     "date": null,
-    "items": []
+    "items": [
+      {
+        "de": "„Nach Updates suchen“ steht jetzt auch im Menü unter Hilfe: Ein Klick öffnet die Einstellungen bei den Updates und sucht sofort.",
+        "en": "“Check for updates” is now also in the Help menu: one click opens the settings at Updates and checks right away.",
+        "el": "Το «Έλεγχος για ενημερώσεις» βρίσκεται τώρα και στο μενού Βοήθεια: ένα κλικ ανοίγει τις ρυθμίσεις στις Ενημερώσεις και ελέγχει αμέσως.",
+        "es": "«Buscar actualizaciones» está ahora también en el menú Ayuda: un clic abre los ajustes en Actualizaciones y busca al momento.",
+        "fr": "« Rechercher des mises à jour » est maintenant aussi dans le menu Aide : un clic ouvre les réglages aux Mises à jour et lance la recherche aussitôt.",
+        "it": "«Cerca aggiornamenti» ora è anche nel menu Aiuto: un clic apre le impostazioni agli Aggiornamenti e cerca subito.",
+        "ja": "「アップデートを確認」がヘルプメニューにも加わりました。クリックすると設定のアップデートが開き、すぐに確認します。",
+        "pl": "„Sprawdź aktualizacje” jest teraz także w menu Pomoc: jedno kliknięcie otwiera ustawienia przy Aktualizacjach i od razu sprawdza.",
+        "pt": "“Procurar atualizações” agora também está no menu Ajuda: um clique abre as configurações em Atualizações e procura na hora.",
+        "ru": "«Проверить обновления» теперь есть и в меню «Справка»: щелчок открывает настройки на разделе «Обновления» и сразу проверяет.",
+        "tr": "“Güncellemeleri denetle” artık Yardım menüsünde de var: bir tık ayarları Güncellemeler bölümünde açar ve hemen denetler.",
+        "zh": "“检查更新”现在也在“帮助”菜单中：点击即可在设置中打开“更新”部分并立即检查。"
+      }
+    ]
   },
   {
     "version": "0.5.0",

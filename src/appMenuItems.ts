@@ -5,8 +5,12 @@
 // licenses (ADR 0026). Items that need an open note are greyed out while none is open; the note of
 // the project's branch (ADR 0027) is offered only while the project has a branch checked out.
 // "Import notes" (ADR 0029) brings a folder of Markdown files into where "New note" writes.
+// Help's "Check for updates" (ADR 0014) is there only in a build that updates itself (no debug
+// build, no platform without updates); it opens the settings at their section on updates and
+// starts a check there, never a second place or dialog for it.
 
 import type { AppMenuGroup, AppMenuItem } from "./AppMenu";
+import type { Translate } from "./i18n";
 import { LOOK_NAMES, LOOKS, type Look } from "./looks";
 import {
   editShortcutLabel,
@@ -21,16 +25,43 @@ export interface SidebarState {
   toggle: () => void;
 }
 
-/**
- * `showKeys`: Help's "Keyboard shortcuts"; `showLicenses`: Help's "Third-party licenses" (both
- * dialogs live in NotesArea.tsx).
- */
+/** What Help's items do; the dialogs and the way into the settings live in NotesArea.tsx. */
+export interface HelpActions {
+  /** "Keyboard shortcuts". */
+  showKeys: () => void;
+  /** "Third-party licenses". */
+  showLicenses: () => void;
+  /** Whether this build updates itself (`UpdateView.enabled`): "Check for updates" only then. */
+  updates: boolean;
+  /** "Check for updates". */
+  checkUpdates: () => void;
+}
+
+/** Help: the shortcuts, then "Check for updates" where the build has updates, then the licenses. */
+export function helpItems(t: Translate, help: HelpActions): AppMenuItem[] {
+  const separator = (key: string): AppMenuItem => ({ type: "separator", key });
+  return [
+    { type: "action", label: t("menu.keys"), run: help.showKeys },
+    ...(help.updates
+      ? [
+          separator("sep-updates"),
+          {
+            type: "action",
+            label: t("update.check"),
+            run: help.checkUpdates,
+          } satisfies AppMenuItem,
+        ]
+      : []),
+    separator("sep-licenses"),
+    { type: "action", label: t("menu.licenses"), run: help.showLicenses },
+  ];
+}
+
 export function appMenuGroups(
   m: NotesModel,
   side: SidebarState,
   look: Look,
-  showKeys: () => void,
-  showLicenses: () => void,
+  help: HelpActions,
 ): AppMenuGroup[] {
   const { t } = m;
   const separator = (key: string): AppMenuItem => ({ type: "separator", key });
@@ -140,13 +171,6 @@ export function appMenuGroups(
     { label: t("menu.file"), items: file },
     { label: t("menu.edit"), items: edit },
     { label: t("menu.view"), items: view },
-    {
-      label: t("menu.help"),
-      items: [
-        { type: "action", label: t("menu.keys"), run: showKeys },
-        separator("sep-licenses"),
-        { type: "action", label: t("menu.licenses"), run: showLicenses },
-      ],
-    },
+    { label: t("menu.help"), items: helpItems(t, help) },
   ];
 }
