@@ -1180,5 +1180,49 @@ class VerifierTest(unittest.TestCase):
         self.assertEqual(len(seen), 1)
 
 
+class NoticesProblemTest(unittest.TestCase):
+    """--version refuses to build while THIRD_PARTY_NOTICES.md does not match the lock files, on
+    copies of the repository's files under tests/.tmp."""
+
+    def setUp(self):
+        self.root = fresh_folder("notices")
+        (self.root / "src-tauri").mkdir()
+        for name in ("THIRD_PARTY_NOTICES.md", "src-tauri/Cargo.lock", "pnpm-lock.yaml"):
+            shutil.copyfile(release.ROOT / name, self.root / name)
+        self.lock = self.root / "src-tauri" / "Cargo.lock"
+
+    def test_the_repository_files_pass(self):
+        self.assertIsNone(release.notices_problem(self.root))
+
+    def test_the_release_version_in_cargo_lock_passes(self):
+        bumped = release.replace_lock_version(self.lock.read_text(encoding="utf-8"), "9.8.7+654")
+        self.assertIsNotNone(bumped)
+        self.lock.write_text(bumped, encoding="utf-8", newline="\n")
+        self.assertIsNone(release.notices_problem(self.root))
+
+    def test_a_new_crate_fails(self):
+        with open(self.lock, "a", encoding="utf-8", newline="\n") as handle:
+            handle.write(
+                '\n[[package]]\nname = "newcrate"\nversion = "1.0.0"\n'
+                'source = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "00"\n'
+            )
+        problem = release.notices_problem(self.root)
+        self.assertIn("src-tauri/Cargo.lock changed since the file was generated", problem)
+
+    def test_a_new_npm_package_fails(self):
+        lock = self.root / "pnpm-lock.yaml"
+        text = lock.read_text(encoding="utf-8")
+        anchor = "\n  .:\n    dependencies:\n"
+        self.assertIn(anchor, text)
+        text = text.replace(anchor, anchor + "      zz-new:\n        specifier: ^1.0.0\n        version: 1.0.0\n", 1)
+        text += "\n  zz-new@1.0.0: {}\n"
+        lock.write_text(text, encoding="utf-8", newline="\n")
+        self.assertIn("npm package zz-new 1.0.0 of pnpm-lock.yaml is missing", release.notices_problem(self.root))
+
+    def test_a_missing_file_fails(self):
+        (self.root / "THIRD_PARTY_NOTICES.md").unlink()
+        self.assertIsNotNone(release.notices_problem(self.root))
+
+
 if __name__ == "__main__":
     unittest.main()

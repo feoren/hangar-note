@@ -34,7 +34,9 @@ undated; it is refused while the current top entry is not released.
   1. Checks the version rules, a clean working tree (untracked files included, git's fsmonitor,
      hooks and filters switched off) and build inputs Git does not see: Tauri config overrides
      next to tauri.conf.json, Cargo configs and rust-toolchain files in src-tauri, the repository
-     and every folder above it, and an .npmrc in the repository.
+     and every folder above it, and an .npmrc in the repository. THIRD_PARTY_NOTICES.md, which the
+     installer ships, must match src-tauri/Cargo.lock and pnpm-lock.yaml (the offline check of
+     tools/third_party_notices.py --check-locks; ADR 0026).
   2. Dates the changelog entry and writes X.Y.Z+B into the four version files.
   3. Runs `tauri build --bundles nsis` through node.exe and the CLI's tauri.js directly, never
      through the pnpm.cmd shim, so no argument passes cmd.exe. No build process sees a variable
@@ -140,6 +142,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+import third_party_notices
 
 ROOT = Path(__file__).resolve().parent.parent
 TAURI_CONF = ROOT / "src-tauri" / "tauri.conf.json"
@@ -602,6 +606,25 @@ def check_build_inputs():
             "these files would change the build but Git does not check them; move them away or "
             "release from a fresh clone:\n  %s" % "\n  ".join(str(path) for path in found)
         )
+
+
+def notices_problem(root):
+    """Why THIRD_PARTY_NOTICES.md under `root` would ship out of date, or None (ADR 0026). The
+    offline check: it needs no cargo-about, so a release depends on nothing new; building the file
+    again stays a separate step."""
+    try:
+        problems = third_party_notices.lock_problems(
+            (root / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8"),
+            (root / "src-tauri" / "Cargo.lock").read_text(encoding="utf-8"),
+            (root / "pnpm-lock.yaml").read_text(encoding="utf-8"),
+        )
+    except (third_party_notices.NoticesError, OSError, ValueError) as error:
+        problems = [str(error)]
+    if not problems:
+        return None
+    return "THIRD_PARTY_NOTICES.md does not match the lock files (run py -3 tools/third_party_notices.py):\n  %s" % (
+        "\n  ".join(problems)
+    )
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1591,6 +1614,9 @@ def release(version, allow_unsigned, dry_run):
     if working_tree_dirty():
         fail("the working tree is not clean; commit first, so the build number names the built source")
     check_build_inputs()
+    problem = notices_problem(ROOT)
+    if problem:
+        fail(problem)
 
     full = "%s+%d" % (version, build_number())
     built_commit = git("rev-parse", "HEAD")
