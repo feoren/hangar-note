@@ -143,6 +143,8 @@ export interface SharedHit {
   excerpt: string;
   updatedAt: number;
   color: NoteColor;
+  /** The note lies on the desktop as a shared sticky note (ADR 0025, the filter `open:`). */
+  onDesktop: boolean;
 }
 
 /** A move between the private and the shared notes; `sourceKept`: the source changed meanwhile. */
@@ -423,6 +425,8 @@ export function parseSharedHits(value: unknown): SharedHit[] {
       excerpt: typeof item.excerpt === "string" ? item.excerpt : "",
       updatedAt,
       color: colorOf(item.color),
+      // Only a backend that says so puts a hit on the desktop; an older one sends nothing.
+      onDesktop: item.onDesktop === true,
     });
   }
   return hits;
@@ -475,6 +479,27 @@ export function folderOfKey(
 ): string | null {
   if (status?.project != null && parseProjectKey(status.projectKey) === key) return status.project;
   return folders.find((info) => info.path !== null && info.folderKey === key)?.path ?? null;
+}
+
+/**
+ * The listed shared notes of the open project as search hits, for filters without a text
+ * (ADR 0025): they come from the list the window holds already, without an excerpt.
+ */
+export function hitsOfRows(
+  rows: readonly SharedNoteRow[],
+  folderKey: string,
+  project: string,
+): SharedHit[] {
+  return rows.map((row) => ({
+    folderKey,
+    id: row.id,
+    title: row.title,
+    project,
+    excerpt: "",
+    updatedAt: row.updatedAt,
+    color: row.color,
+    onDesktop: row.onDesktop,
+  }));
 }
 
 /**

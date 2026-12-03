@@ -71,7 +71,8 @@ is built and what is planned is listed below.
   in the notes area and in every sticky note. Sticky notes show line numbers when you switch them
   on at the bottom left of their status line; the choice applies to every sticky note.
 - **Templates.** The arrow beside _+_ starts a checklist, a meeting or a day plan. Save any note as
-  a template of your own, rename it or delete it.
+  a template of your own, rename it or delete it. `{{date}}`, `{{time}}` and `{{project}}` in a
+  template become today's date, the time and the project's name when a note is made from it.
 - **A note for today.** One click on the calendar, in the notification area or the jump list opens
   the day's note, titled with the date (`hangar-note today` does the same).
 - **A note from the clipboard.** `Win+Alt+V` turns the copied text into a note at once, with the
@@ -92,6 +93,9 @@ is built and what is planned is listed below.
   one glance; a click opens the note in its project. `Ctrl+1` to `Ctrl+3` switch between them.
 - **One search for all notes.** Search your private notes, the notes of every project and the
   shared notes you have opened at once.
+- **Search filters.** Narrow a search with `color:mint`, `in:private` or `in:` and the start of a
+  project's name, and `open:` for notes on the desktop, in the notes area and in the quick search.
+  Colors go by their name in your language too, or by a name you gave them.
 - **Quick search from anywhere.** `Win+Alt+F` opens a small search field over any program. Type,
   press `Enter`, and the note is open.
 - **All open tasks at a glance.** Every unticked checklist item of your notes in one list, grouped

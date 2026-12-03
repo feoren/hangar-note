@@ -58,6 +58,34 @@
         "ru": "Блоки кода подсвечивают синтаксис распространённых языков и получили кнопку, которая копирует их содержимое.",
         "tr": "Kod blokları yaygın diller için sözdizimi renkleri gösteriyor ve içeriklerini kopyalayan bir düğmeleri var.",
         "zh": "代码块现在为常见语言显示语法高亮，并有一个复制其内容的按钮。"
+      },
+      {
+        "de": "Vorlagen füllen {{date}}, {{time}} und {{project}} aus, wenn du eine Notiz daraus anlegst: Datum, Uhrzeit und den Namen des Projekts.",
+        "en": "Templates fill in {{date}}, {{time}} and {{project}} when you make a note from them: the date, the time and the project’s name.",
+        "el": "Τα πρότυπα συμπληρώνουν τα {{date}}, {{time}} και {{project}} όταν φτιάχνεις σημείωση από αυτά: την ημερομηνία, την ώρα και το όνομα του έργου.",
+        "es": "Las plantillas rellenan {{date}}, {{time}} y {{project}} cuando creas una nota con ellas: la fecha, la hora y el nombre del proyecto.",
+        "fr": "Les modèles remplissent {{date}}, {{time}} et {{project}} quand tu en crées une note : la date, l’heure et le nom du projet.",
+        "it": "I modelli compilano {{date}}, {{time}} e {{project}} quando ne crei una nota: la data, l’ora e il nome del progetto.",
+        "ja": "テンプレートからメモを作ると、{{date}}、{{time}}、{{project}} が日付、時刻、プロジェクト名に置き換わります。",
+        "pl": "Szablony wypełniają {{date}}, {{time}} i {{project}}, gdy tworzysz z nich notatkę: datą, godziną i nazwą projektu.",
+        "pt": "Os modelos preenchem {{date}}, {{time}} e {{project}} quando você cria uma nota a partir deles: a data, a hora e o nome do projeto.",
+        "ru": "Шаблоны заполняют {{date}}, {{time}} и {{project}}, когда ты создаёшь из них заметку: дату, время и имя проекта.",
+        "tr": "Şablonlar, onlardan not oluşturduğunda {{date}}, {{time}} ve {{project}} alanlarını tarih, saat ve proje adıyla doldurur.",
+        "zh": "用模板新建笔记时，{{date}}、{{time}} 和 {{project}} 会自动填入日期、时间和项目名称。"
+      },
+      {
+        "de": "Beide Suchen verstehen Filter: color:minze, in:privat oder in: mit dem Anfang eines Projektnamens, und open: für Notizen auf dem Desktop.",
+        "en": "Both searches understand filters: color:mint, in:private or in: with the start of a project’s name, and open: for notes on the desktop.",
+        "el": "Και οι δύο αναζητήσεις δέχονται φίλτρα: color:μέντα, in:ιδιωτικά ή in: με την αρχή ονόματος έργου, και open: για σημειώσεις στην επιφάνεια.",
+        "es": "Las dos búsquedas entienden filtros: color:menta, in:privado o in: con el comienzo del nombre de un proyecto, y open: para las notas en el escritorio.",
+        "fr": "Les deux recherches comprennent des filtres : color:menthe, in:privé ou in: avec le début du nom d’un projet, et open: pour les notes sur le bureau.",
+        "it": "Entrambe le ricerche capiscono i filtri: color:menta, in:privato o in: con l’inizio del nome di un progetto, e open: per le note sul desktop.",
+        "ja": "どちらの検索でもフィルターが使えます。「color:ミント」、「in:プライベート」またはプロジェクト名の先頭を付けた「in:」、デスクトップ上のメモには「open:」です。",
+        "pl": "Oba wyszukiwania rozumieją filtry: color:mięta, in:prywatne albo in: z początkiem nazwy projektu oraz open: dla notatek na pulpicie.",
+        "pt": "As duas buscas entendem filtros: color:menta, in:privado ou in: com o início do nome de um projeto, e open: para notas na área de trabalho.",
+        "ru": "Оба поиска понимают фильтры: color:мята, in:личное или in: с началом имени проекта и open: для заметок на рабочем столе.",
+        "tr": "İki arama da filtreleri anlar: color:nane, in:özel ya da bir proje adının başıyla in:, masaüstündeki notlar için open:.",
+        "zh": "两种搜索都支持筛选：“color:薄荷”、“in:私人”或“in:”加项目名称的开头，以及用“open:”查找桌面上的笔记。"
       }
     ]
   },

@@ -56,6 +56,8 @@ pub struct SharedHit {
     pub excerpt: String,
     pub updated_at: u64,
     pub color: NoteColor,
+    /// The note lies on the desktop as a shared sticky note (ADR 0025, the filter `open:`).
+    pub on_desktop: bool,
     /// The title matched: such hits come first.
     #[serde(skip)]
     pub in_title: bool,
@@ -182,15 +184,19 @@ impl SharedNotes {
             };
             let scope = scope_of(&open.vault.vault);
             let project = project_name(folder);
-            hits.extend(found.into_iter().map(|found| SharedHit {
-                color: meta.get(&scope, &found.id).color,
-                folder_key: key.clone(),
-                id: found.id,
-                title: found.title,
-                project: project.clone(),
-                excerpt: found.excerpt,
-                updated_at: found.updated_at,
-                in_title: found.in_title,
+            hits.extend(found.into_iter().map(|found| {
+                let look = meta.get(&scope, &found.id);
+                SharedHit {
+                    color: look.color,
+                    on_desktop: look.open,
+                    folder_key: key.clone(),
+                    id: found.id,
+                    title: found.title,
+                    project: project.clone(),
+                    excerpt: found.excerpt,
+                    updated_at: found.updated_at,
+                    in_title: found.in_title,
+                }
             }));
         }
         hits.sort_by(|a, b| {

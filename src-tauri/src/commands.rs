@@ -146,21 +146,29 @@ pub async fn search_settings(
 }
 
 /// The hits of `query` in every scope and in the shared notes opened in this run, or the notes
-/// changed last for an empty one (ADR 0017). Read on a blocking thread, as a search reads many
-/// files.
+/// changed last for an empty one (ADR 0017), narrowed by its filter words in the language the
+/// window shows (ADR 0025). Read on a blocking thread, as a search reads many files.
 #[tauri::command]
 pub async fn quick_search(
     app: AppHandle,
     window: WebviewWindow,
     service: Service<'_>,
+    settings: State<'_, SettingsStore>,
     query: String,
 ) -> Result<Vec<QuickHit>, AppError> {
     search_only(&window)?;
     let worker = Arc::clone(service.inner());
+    let color_names = settings.get().color_names;
+    let language =
+        crate::tray::settings_language(&app).unwrap_or(hangar_note_core::i18n::Language::En);
     Ok(tauri::async_runtime::spawn_blocking(move || {
-        let shared =
-            crate::shared::search_hits(&app, &query, hangar_note_core::quick_search::QUICK_HITS);
-        hangar_note_core::quick_search::quick_search(&worker, &query, shared)
+        let words = hangar_note_core::quick_search::SearchWords {
+            language,
+            color_names: &color_names,
+        };
+        hangar_note_core::quick_search::quick_search(&worker, &query, words, |text| {
+            crate::shared::search_hits(&app, text, hangar_note_core::quick_search::QUICK_HITS)
+        })
     })
     .await
     .map_err(|error| AppError::Task(error.to_string()))??)

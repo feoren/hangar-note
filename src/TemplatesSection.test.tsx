@@ -113,6 +113,21 @@ describe("the templates in the settings (ADR 0015)", () => {
     expect(container.querySelector(".template-list")).toBeNull();
   });
 
+  it("explain the placeholders in one quiet line, with or without templates (ADR 0025)", async () => {
+    const hint = () => container.querySelector(".templates-placeholders")?.textContent;
+    api.listTemplates.mockResolvedValue([]);
+    await render();
+    expect(hint()).toBe(t("templates.placeholdersHint"));
+    expect(hint()).toContain("{{date}}");
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+    api.listTemplates.mockResolvedValue([WEEK]);
+    await render();
+    expect(hint()).toBe(t("templates.placeholdersHint"));
+  });
+
   it("rename with Enter, trimmed", async () => {
     await render();
     await typeAndPress(field("Woche"), "  Wochenplan ", "Enter");

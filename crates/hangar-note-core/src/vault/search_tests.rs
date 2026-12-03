@@ -73,6 +73,7 @@ fn a_search_finds_titles_first_then_texts_of_open_vaults_only() {
             "excerpt",
             "folderKey",
             "id",
+            "onDesktop",
             "project",
             "title",
             "updatedAt"
@@ -242,6 +243,23 @@ fn colors_stay_personal_and_survive_the_trash_copies_and_moves() {
         .unwrap();
     let moved = moves::move_to_shared(&service, &notes, &repo, &out.id).unwrap();
     assert_eq!(meta.get(&scope, &moved.id).color, NoteColor::Mint);
+}
+
+/// ADR 0025, the filter `open:`: a hit says whether its note lies on the desktop.
+#[test]
+fn a_hit_knows_whether_its_note_is_on_the_desktop() {
+    if system_git().is_none() {
+        return;
+    }
+    let dir = TempDir::new("vault-search-desk");
+    let (repo, notes, _, _) = enabled(dir.path());
+    let meta = meta(dir.path());
+    let note = notes.create_with(&repo, "Marker-d9", "body").unwrap();
+    let on_desktop =
+        |notes: &SharedNotes| notes.search("marker-d9", &meta, resolver(&repo))[0].on_desktop;
+    assert!(!on_desktop(&notes));
+    super::desk::put_on_desktop(&notes, &meta, &repo, &key(&repo), &note.id).unwrap();
+    assert!(on_desktop(&notes));
 }
 
 /// A search opens at most so many files and sealed bytes over all solo vaults

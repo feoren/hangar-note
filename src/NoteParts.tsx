@@ -32,6 +32,7 @@ import {
   TrashIcon,
 } from "./icons";
 import { noteKey } from "./notes";
+import { MAX_SEARCH_CHARS } from "./quickSearch";
 import { SharedGroup } from "./SharedGroup";
 import { PLATFORM, type NotesModel, type Row } from "./useNotesArea";
 
@@ -51,6 +52,9 @@ export function SearchField({ m, placeholder }: { m: NotesModel; placeholder?: s
         value={query}
         placeholder={placeholder ?? t("notes.searchShort")}
         aria-label={t("notes.search")}
+        // The filters (ADR 0025), told once the pointer rests on the field.
+        title={t("search.filtersTip")}
+        maxLength={MAX_SEARCH_CHARS}
         onChange={(event) => {
           m.setQuery(event.currentTarget.value);
         }}
@@ -100,7 +104,11 @@ export function ListMessages({ m }: { m: NotesModel }) {
         allRows.length === 0 &&
         m.sharedVisibleHits.length === 0 && (
           <div className="notes-empty">
-            <p>{t("notes.noHits", { query: m.query.trim() })}</p>
+            <p>
+              {t(m.searchFiltered ? "notes.noFilterHits" : "notes.noHits", {
+                query: m.query.trim(),
+              })}
+            </p>
             <button
               type="button"
               className="secondary-button"

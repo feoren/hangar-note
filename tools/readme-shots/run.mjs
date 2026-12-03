@@ -664,6 +664,29 @@ const SCENES = [
     ],
   },
   {
+    // Check only (ADR 0025): "color:sky in:private" typed into the notes area's search: filters
+    // alone list the private sky note "API ideas", the lemon "Release checklist" not, and the field
+    // names the filters in its tooltip. Language neutral (the English keys work in every language).
+    name: "search-filters",
+    file: "hangar-note-search-filters",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      {
+        run: `(() => {
+          const input = ${DOC}.querySelector('input[type="search"]');
+          input.focus();
+          ${DOC}.execCommand("insertText", false, "color:sky in:private");
+          return true;
+        })()`,
+        ready: `(${shows(".note-row", "API ideas")} && !${shows(".note-row", "Release checklist")} && ${DOC}.querySelector('input[type="search"]').title.includes("color:"))`,
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
     // Check only (Hangar's ADR 0036): a team's shared notes open through Hangar while its key is
     // renewed: the rows as a solo vault's, "Onboarding" marked as sealed with an old key, and the
     // quiet line that saving is paused; a private note open beside them.

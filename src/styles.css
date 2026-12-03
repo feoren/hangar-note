@@ -5174,6 +5174,12 @@ pre.versions-text {
   outline: none;
 }
 
+/* The placeholders (ADR 0025): one quiet line under the list, with room above it. */
+.templates-placeholders {
+  max-width: 420px;
+  margin-top: 10px;
+}
+
 .templates-deleted {
   display: flex;
   align-items: center;

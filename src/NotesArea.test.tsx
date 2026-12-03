@@ -984,6 +984,18 @@ describe("notes area: pins, the note of the day and templates (ADR 0015)", () =>
     expect(api.createNote).toHaveBeenCalledWith(GENERAL, "Notiz");
   });
 
+  it("fills the placeholders of a template as its draft starts (ADR 0025)", async () => {
+    api.listTemplates.mockResolvedValue([
+      { id: "t1", name: "Stand", text: "# Stand {{date}}\n\n{{time}} {{project}}{{branch}}" },
+    ]);
+    await render("hangar");
+    await click(button(t("templates.newFrom")));
+    await click(menuItem("Stand"));
+    // The private notes of no project fill nothing in; an unknown name stays as written.
+    expect(editor.text).toMatch(/^# Stand \d{4}-\d{2}-\d{2}\n\n\d{2}:\d{2} \{\{branch\}\}$/);
+    expect(api.createNote).not.toHaveBeenCalled();
+  });
+
   it("saves a note as a template from its row's menu", async () => {
     await render("hangar");
     const item = rowButton("Einkaufen").closest("li");
@@ -4987,6 +4999,7 @@ describe("notes area: send to Hangar", () => {
 
 describe("notes area: shared project notes (ADR 0021)", () => {
   const SHARED_ID = "5e6f7a8b-0000-4000-8000-000000000001";
+  const SHARED_DESK_ID = "5e6f7a8b-0000-4000-8000-000000000002";
   const V1 = "1".repeat(64);
   const V2 = "2".repeat(64);
   const CODE = "N7QK-3M2D-ZX8P-4RTW-9HJA-B6CE-5FGV-1YS0";
@@ -5102,6 +5115,104 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     await settle();
     expect(shared.sharedRead).toHaveBeenCalledWith("s", SHARED_ID);
     expect(container.querySelector(".shared-page")).not.toBeNull();
+  });
+
+  it("narrows the search with filters and lists every note by filters alone (ADR 0025)", async () => {
+    withProjects();
+    shared.sharedStatus.mockResolvedValue(OPEN);
+    shared.sharedSearch.mockResolvedValue([
+      {
+        folderKey: "s",
+        id: SHARED_ID,
+        title: "Plan",
+        project: "shop",
+        excerpt: "plan",
+        updatedAt: 2,
+        color: "rose",
+        onDesktop: false,
+      },
+      {
+        folderKey: "s",
+        id: SHARED_DESK_ID,
+        title: "Plan am Desktop",
+        project: "shop",
+        excerpt: "plan",
+        updatedAt: 1,
+        color: "lemon",
+        onDesktop: true,
+      },
+    ]);
+    vi.mocked(searchNotes).mockResolvedValue([
+      {
+        folderKey: "general",
+        path: null,
+        id: A,
+        title: "Einkaufen",
+        excerpt: "plan",
+        updatedAt: 1,
+        color: "mint",
+        onDesktop: false,
+        categories: [],
+        pinned: false,
+      },
+    ]);
+    await render();
+    // The filter's word is not searched for; the shared rose note does not pass "mint".
+    await searchFor("plan color:minze");
+    expect(searchNotes).toHaveBeenLastCalledWith("plan");
+    expect(shared.sharedSearch).toHaveBeenLastCalledWith("plan");
+    expect(titles()).toEqual(["Einkaufen"]);
+    // A shared note is never private.
+    await searchFor("plan in:privat");
+    expect(titles()).toEqual(["Einkaufen"]);
+    await searchFor("plan in:sh");
+    expect(titles()).toEqual(["Plan", "Plan am Desktop"]);
+    // A shared sticky note on the desktop passes "open:" as a private one does.
+    await searchFor("plan open:");
+    expect(titles()).toEqual(["Plan am Desktop"]);
+    // Nothing passes: "matches", not "contains".
+    await searchFor("plan open: color:minze");
+    expect(titles()).toEqual([]);
+    expect(container.textContent).toContain(
+      t("notes.noFilterHits", { query: "plan open: color:minze" }),
+    );
+    // Filters alone list the private notes that pass them, without a text search.
+    vi.mocked(searchNotes).mockClear();
+    await searchFor("color:sky");
+    expect(searchNotes).not.toHaveBeenCalled();
+    expect(titles()).toEqual(["Ideen"]);
+    await searchFor("in:SHOP");
+    expect(titles()).toEqual(["Kunden"]);
+    // An unknown color is plain text.
+    await searchFor("color:teal");
+    expect(searchNotes).toHaveBeenLastCalledWith("color:teal");
+    expect(shared.sharedSearch).toHaveBeenLastCalledWith("color:teal");
+    expect(titles()).toEqual(["Einkaufen", "Plan", "Plan am Desktop"]);
+  });
+
+  it("lists the open project's shared notes too for filters alone (ADR 0025)", async () => {
+    shared.sharedStatus.mockResolvedValue(OPEN);
+    shared.sharedList.mockResolvedValue([
+      {
+        id: SHARED_ID,
+        title: "Geteilter Plan",
+        createdAt: 1,
+        updatedAt: 2,
+        oldKey: false,
+        color: "rose",
+      },
+    ]);
+    await showShop();
+    vi.mocked(searchNotes).mockClear();
+    shared.sharedSearch.mockClear();
+    await searchFor("in:shop");
+    expect(searchNotes).not.toHaveBeenCalled();
+    expect(shared.sharedSearch).not.toHaveBeenCalled();
+    expect(titles()).toEqual(["Kunden", "Geteilter Plan"]);
+    expect(group()?.querySelector(".note-row-project")?.textContent).toBe("shop");
+    // Its filters hold for them as for private notes.
+    await searchFor("in:shop color:sky");
+    expect(group()).toBeNull();
   });
 
   it("gives a shared note a color from its row and filters the group by it", async () => {

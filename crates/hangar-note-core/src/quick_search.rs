@@ -7,18 +7,24 @@
 //!   shows by the last part of its folder), no category or pin.
 //! - [`quick_search`]: the hits of a text through the notes area's own search, merged with the
 //!   shared notes the shared store found (`vault::search`), or, for an empty field, the private
-//!   notes changed last.
+//!   notes changed last; filter words (`color:`, `in:`, `open:`, ADR 0025, [`crate::search_filters`])
+//!   narrow either, and the text without them is what is searched for.
 //! - [`target`]: the note a row names, checked again against the store: the folder key and the
 //!   ID come from the window, so they are normalized and must name a note that exists.
 //! - [`place`]: where the window stands on the monitor of the pointer.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::Serialize;
 
 use crate::bounds::Area;
+use crate::i18n::Language;
 use crate::meta::NoteColor;
 use crate::notes::{check_id, excerpt, is_folder_key, validate_query, NoteFolder, NotesError};
+use crate::search_filters::{
+    names_a_place, parse_search, FilterRow, SearchFilters, SearchVocabulary,
+};
 use crate::service::{NoteKey, NotesService, ServiceError, MAX_LINK_TARGETS};
 use crate::vault::search::SharedHit;
 
@@ -98,25 +104,65 @@ fn shared_row(hit: SharedHit) -> QuickHit {
         excerpt: hit.excerpt,
         updated_at: Some(hit.updated_at),
         color: hit.color,
-        on_desktop: false,
+        on_desktop: hit.on_desktop,
         shared: true,
     }
 }
 
-/// The hits of `query` in every scope and in `shared` (the shared notes the shared store found
-/// for the same text), title hits first, then the newest, at most [`QUICK_HITS`]; an empty or
-/// blank `query` answers the private notes changed last.
+/// What the filter words may name besides the projects: the app's language and the person's own
+/// color names (`settings.json`).
+#[derive(Debug, Clone, Copy)]
+pub struct SearchWords<'a> {
+    pub language: Language,
+    pub color_names: &'a BTreeMap<NoteColor, String>,
+}
+
+/// Whether `hit` passes `filters`.
+fn passes(filters: Option<&SearchFilters>, hit: &QuickHit) -> bool {
+    filters.is_none_or(|filters| {
+        filters.matches(FilterRow {
+            color: hit.color,
+            on_desktop: hit.on_desktop,
+            // A shared note always names its project, so it is never a private one.
+            project: hit.project.as_deref(),
+        })
+    })
+}
+
+/// The hits of `query` in every scope and in the shared notes `shared` finds for the same text
+/// (asked only for a text), title hits first, then the newest, at most [`QUICK_HITS`]; an empty
+/// or blank `query` answers the private notes changed last. Filter words (ADR 0025) narrow the
+/// hits; filters without a text narrow the private notes changed last.
 pub fn quick_search(
     service: &NotesService,
     query: &str,
-    shared: Vec<SharedHit>,
+    words: SearchWords<'_>,
+    shared: impl FnOnce(&str) -> Vec<SharedHit>,
 ) -> Result<Vec<QuickHit>, ServiceError> {
-    let Some(lower) = validate_query(query)? else {
-        return recent(service);
+    if validate_query(query)?.is_none() {
+        return recent(service, None);
+    }
+    // The folders are listed only for an `in:` word (security review of ADR 0025).
+    let projects: Vec<String> = if names_a_place(query) {
+        service
+            .store()
+            .list_folders()?
+            .into_iter()
+            .filter_map(|info| info.path.as_deref().map(project_name))
+            .collect()
+    } else {
+        Vec::new()
     };
+    let vocabulary = SearchVocabulary::new(words.language, words.color_names, projects);
+    let parsed = parse_search(query, &vocabulary);
+    let filters = parsed.filters.as_ref();
+    let Some(lower) = validate_query(&parsed.text)? else {
+        return recent(service, filters);
+    };
+    let text = parsed.text.trim();
     let mut ranked: Vec<(bool, QuickHit)> = service
         .store()
-        .search(query)?
+        .search(text)?
         .into_iter()
         .map(|hit| {
             let in_title = hit.title.to_lowercase().contains(&lower);
@@ -133,10 +179,11 @@ pub fn quick_search(
         })
         .collect();
     ranked.extend(
-        shared
+        shared(text)
             .into_iter()
             .map(|hit| (hit.in_title, shared_row(hit))),
     );
+    ranked.retain(|(_, hit)| passes(filters, hit));
     // Stable: equal ranks keep the order each search gave.
     ranked.sort_by(|(a_title, a), (b_title, b)| {
         b_title
@@ -150,9 +197,13 @@ pub fn quick_search(
         .collect())
 }
 
-/// The [`QUICK_HITS`] notes changed last, newest first, each with the start of its text. The
-/// titles and times come from the indexes and file times; only the notes shown are read.
-fn recent(service: &NotesService) -> Result<Vec<QuickHit>, ServiceError> {
+/// The [`QUICK_HITS`] notes changed last that pass `filters`, newest first, each with the start
+/// of its text. The titles and times come from the indexes and file times, color and place from
+/// the metadata; only the notes shown are read.
+fn recent(
+    service: &NotesService,
+    filters: Option<&SearchFilters>,
+) -> Result<Vec<QuickHit>, ServiceError> {
     let mut listed = service.store().note_titles(MAX_LINK_TARGETS)?;
     // Newest first; a note without a time last, ties by scope and ID so the order is stable.
     listed.sort_by(|a, b| {
@@ -165,6 +216,18 @@ fn recent(service: &NotesService) -> Result<Vec<QuickHit>, ServiceError> {
     for note in listed {
         if rows.len() >= QUICK_HITS {
             break;
+        }
+        if let Some(filters) = filters {
+            let look = service.meta().get(&note.scope, &note.id);
+            let project = note.path.as_deref().map(project_name);
+            let passes = filters.matches(FilterRow {
+                color: look.color,
+                on_desktop: look.open,
+                project: project.as_deref(),
+            });
+            if !passes {
+                continue;
+            }
         }
         let folder = NoteFolder {
             path: note.path.clone(),
@@ -237,6 +300,16 @@ mod tests {
         NotesService::new(store, meta, categories, marks, templates)
     }
 
+    /// A search in English without own color names; `shared` answers any text.
+    fn search(service: &NotesService, query: &str, shared: Vec<SharedHit>) -> Vec<QuickHit> {
+        let names = BTreeMap::new();
+        let words = SearchWords {
+            language: Language::En,
+            color_names: &names,
+        };
+        quick_search(service, query, words, |_| shared).unwrap()
+    }
+
     fn project() -> PathBuf {
         PathBuf::from(if cfg!(windows) {
             r"C:\Projects\atlas-web"
@@ -265,7 +338,7 @@ mod tests {
         service
             .create_with_text(&general, "Other", "nothing here", NoteColor::Lemon)
             .unwrap();
-        let hits = quick_search(&service, "MARKER-q7", Vec::new()).unwrap();
+        let hits = search(&service, "MARKER-q7", Vec::new());
         assert_eq!(hits.len(), 2);
         let private = hits.iter().find(|hit| hit.title == "Marker plan").unwrap();
         assert_eq!(private.folder_key, GENERAL_KEY);
@@ -317,19 +390,19 @@ mod tests {
             excerpt: String::new(),
             updated_at,
             color: NoteColor::Rose,
+            on_desktop: false,
             in_title,
         };
         let title_id = "00112233-4455-4677-8899-aabbccddeeff";
         let old_id = "00112233-4455-4677-8899-000000000001";
-        let hits = quick_search(
+        let hits = search(
             &service,
             "marker-m3",
             vec![
                 shared(old_id, "Old", false, 1),
                 shared(title_id, "Marker-M3 shared", true, 1),
             ],
-        )
-        .unwrap();
+        );
         let ids: Vec<&str> = hits.iter().map(|hit| hit.id.as_str()).collect();
         assert_eq!(ids, [title_id, private_text.as_str(), old_id]);
         assert!(hits[0].shared && !hits[1].shared);
@@ -337,12 +410,9 @@ mod tests {
         assert_eq!(hits[0].color, NoteColor::Rose);
         assert!(!hits[0].on_desktop);
         // An empty field lists private notes only.
-        assert!(
-            quick_search(&service, " ", vec![shared(old_id, "Old", true, 9)])
-                .unwrap()
-                .iter()
-                .all(|hit| !hit.shared)
-        );
+        assert!(search(&service, " ", vec![shared(old_id, "Old", true, 9)])
+            .iter()
+            .all(|hit| !hit.shared));
     }
 
     #[test]
@@ -375,7 +445,7 @@ mod tests {
             )
             .unwrap();
         for blank in ["", "   "] {
-            let rows = quick_search(&service, blank, Vec::new()).unwrap();
+            let rows = search(&service, blank, Vec::new());
             assert_eq!(rows.len(), QUICK_HITS);
             assert_eq!(rows[0].id, ids[0]);
             assert_eq!(rows[0].excerpt, "fresh text");
@@ -384,6 +454,99 @@ mod tests {
             sorted.sort_by(|a, b| b.cmp(a));
             assert_eq!(times, sorted);
         }
+    }
+
+    /// ADR 0025: filter words narrow the hits, only the text is searched for, also in the shared
+    /// notes; filters alone narrow the notes changed last; an unknown filter is text.
+    #[test]
+    fn filter_words_narrow_the_hits() {
+        let dir = TempDir::new("quick-search-filters");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        let atlas = NoteFolder::at(project());
+        let mint = service
+            .create_with_text(&general, "Plan mint", "marker-f4", NoteColor::Mint)
+            .unwrap();
+        let sky = service
+            .create_with_text(&atlas, "Plan sky", "marker-f4", NoteColor::Sky)
+            .unwrap();
+        service
+            .set_open(&NotesService::key(&atlas, &sky).unwrap(), true)
+            .unwrap();
+        let shared_hit = SharedHit {
+            folder_key: "0123456789abcdef0123456789abcdef".to_owned(),
+            id: "00112233-4455-4677-8899-aabbccddeeff".to_owned(),
+            title: "Shared".to_owned(),
+            project: "atlas-web".to_owned(),
+            excerpt: String::new(),
+            updated_at: 1,
+            color: NoteColor::Mint,
+            on_desktop: false,
+            in_title: false,
+        };
+        // A shared sticky note on the desktop passes `open:` as a private one does.
+        let shared_desk = SharedHit {
+            id: "00112233-4455-4677-8899-000000000002".to_owned(),
+            title: "Shared desk".to_owned(),
+            color: NoteColor::Lemon,
+            on_desktop: true,
+            ..shared_hit.clone()
+        };
+        let ids = |query: &str| -> Vec<String> {
+            let mut asked = Vec::new();
+            let names = BTreeMap::from([(NoteColor::Sky, "Work".to_owned())]);
+            let words = SearchWords {
+                language: Language::De,
+                color_names: &names,
+            };
+            let hits = quick_search(&service, query, words, |text| {
+                asked.push(text.to_owned());
+                vec![shared_hit.clone(), shared_desk.clone()]
+            })
+            .unwrap();
+            // Only a text is searched for, and without the filter words.
+            assert!(
+                asked.iter().all(|text| text == "marker-f4"),
+                "{query}: {asked:?}"
+            );
+            hits.into_iter().map(|hit| hit.id).collect()
+        };
+        let shared_id = shared_hit.id.clone();
+        let desk_id = shared_desk.id.clone();
+        let mut both = ids("marker-f4 color:minze");
+        both.sort();
+        let mut expected = vec![mint.clone(), shared_id.clone()];
+        expected.sort();
+        assert_eq!(both, expected);
+        assert_eq!(ids("color:work marker-f4"), [sky.as_str()]);
+        assert_eq!(ids("marker-f4 in:privat"), [mint.as_str()]);
+        let mut atlas_ids = ids("marker-f4 in:ATLAS");
+        atlas_ids.sort();
+        let mut expected = vec![sky.clone(), shared_id, desk_id.clone()];
+        expected.sort();
+        assert_eq!(atlas_ids, expected);
+        let mut open_ids = ids("open: marker-f4");
+        open_ids.sort();
+        let mut expected = vec![sky.clone(), desk_id];
+        expected.sort();
+        assert_eq!(open_ids, expected);
+        // Filters alone: the notes changed last that pass them, no shared ones.
+        assert_eq!(ids("open:"), [sky.as_str()]);
+        assert_eq!(ids("in:privat"), [mint]);
+        // Unknown or incomplete: the whole text is searched for and finds nothing.
+        let names = BTreeMap::new();
+        let words = SearchWords {
+            language: Language::En,
+            color_names: &names,
+        };
+        let mut asked = Vec::new();
+        let hits = quick_search(&service, "color:teal", words, |text| {
+            asked.push(text.to_owned());
+            Vec::new()
+        })
+        .unwrap();
+        assert!(hits.is_empty());
+        assert_eq!(asked, ["color:teal"]);
     }
 
     #[test]

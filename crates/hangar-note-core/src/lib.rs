@@ -30,6 +30,7 @@ pub mod notes;
 pub mod quick_search;
 pub mod replies;
 pub mod requests;
+pub mod search_filters;
 pub mod service;
 pub mod settings;
 pub mod sync_root;

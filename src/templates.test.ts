@@ -3,8 +3,13 @@ import { describe, expect, it } from "vitest";
 import { createTranslator } from "./i18n";
 import {
   BUILT_IN_TEMPLATES,
+  fillPlaceholders,
   localDay,
+  localTime,
+  MAX_PROJECT_PLACEHOLDER_CHARS,
   ownTemplates,
+  placeholderValues,
+  projectPlaceholder,
   templateText,
   todayText,
   todayTitle,
@@ -64,5 +69,78 @@ describe("templates", () => {
     expect(ownTemplates([good, { id: "2", name: "No text" }, null, "x"])).toEqual([good]);
     expect(ownTemplates({ templates: [] })).toEqual([]);
     expect(ownTemplates(undefined)).toEqual([]);
+  });
+});
+
+describe("placeholders", () => {
+  const values = placeholderValues(new Date(2026, 11, 1, 9, 5), "atlas-web");
+  const LIMIT = 1024 * 1024;
+
+  it("stand for the local day, the local time and the area's name", () => {
+    expect(values).toEqual({ date: "2026-12-01", time: "09:05", project: "atlas-web" });
+    expect(localTime(new Date(2026, 11, 1, 23, 59))).toBe("23:59");
+    expect(localTime(new Date(2026, 11, 2, 0, 0))).toBe("00:00");
+    expect(placeholderValues(new Date(2026, 11, 1), "").project).toBe("");
+  });
+
+  it("name the project as the sidebar does, and nothing for the private notes", () => {
+    expect(projectPlaceholder({ path: "C:\\Projects\\atlas-web\\" })).toBe("atlas-web");
+    expect(projectPlaceholder({ path: "/srv/demo" })).toBe("demo");
+    expect(projectPlaceholder({ path: null })).toBe("");
+  });
+
+  it("give a project's name as one clean line of at most a row's length", () => {
+    // The path comes from an untrusted folder.json: breaks and control characters become spaces.
+    expect(projectPlaceholder({ path: "/srv/a\nb\r\u2028c\u2029d\u0007e\u0085f" })).toBe(
+      "a b  c d e f",
+    );
+    expect(projectPlaceholder({ path: "/srv/\nshop\t" })).toBe("shop");
+    const long = "x".repeat(MAX_PROJECT_PLACEHOLDER_CHARS + 20);
+    const cut = projectPlaceholder({ path: `/srv/${long}` });
+    expect(Array.from(cut)).toHaveLength(MAX_PROJECT_PLACEHOLDER_CHARS);
+    expect(cut).toBe(`${"x".repeat(MAX_PROJECT_PLACEHOLDER_CHARS - 1)}…`);
+    // Counted in characters, not UTF-16 units.
+    const wide = "😀".repeat(MAX_PROJECT_PLACEHOLDER_CHARS);
+    expect(projectPlaceholder({ path: `/srv/${wide}` })).toBe(wide);
+  });
+
+  it("are filled in the title line and the text, every time they stand there", () => {
+    expect(
+      fillPlaceholders("# Meeting {{date}}\n\n{{time}} in {{project}}, {{date}}", values, LIMIT),
+    ).toBe("# Meeting 2026-12-01\n\n09:05 in atlas-web, 2026-12-01");
+    // The private notes of no project fill nothing in.
+    expect(fillPlaceholders("Project: {{project}}.", { ...values, project: "" }, LIMIT)).toBe(
+      "Project: .",
+    );
+  });
+
+  it("leave unknown names and other spellings as written", () => {
+    for (const kept of ["{{branch}}", "{{weather}}", "{{ date }}", "{{Date}}", "{date}", "{{}}"]) {
+      expect(fillPlaceholders(kept, values, LIMIT), kept).toBe(kept);
+    }
+    expect(fillPlaceholders("{{{date}}}", values, LIMIT)).toBe("{2026-12-01}");
+  });
+
+  it("fill in one pass, so a value is never read as a placeholder again", () => {
+    expect(fillPlaceholders("{{project}}", { ...values, project: "{{time}}" }, LIMIT)).toBe(
+      "{{time}}",
+    );
+  });
+
+  it("never make a note longer than a note may be", () => {
+    const long = "x".repeat(100);
+    const text = "{{project}}".repeat(5);
+    // Room for three of the five names: the rest stay as written.
+    const limit = text.length + 3 * (long.length - "{{project}}".length);
+    const filled = fillPlaceholders(text, { ...values, project: long }, limit);
+    expect(filled).toBe(long.repeat(3) + "{{project}}".repeat(2));
+    expect(new TextEncoder().encode(filled).length).toBeLessThanOrEqual(limit);
+    // Counted in UTF-8 bytes, not characters.
+    expect(fillPlaceholders("{{project}}", { ...values, project: "ü".repeat(6) }, 11)).toBe(
+      "{{project}}",
+    );
+    expect(fillPlaceholders("{{project}}", { ...values, project: "ü".repeat(5) }, 11)).toBe(
+      "ü".repeat(5),
+    );
   });
 });

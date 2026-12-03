@@ -153,6 +153,7 @@ export function TemplatesSection({
             ))}
           </ul>
         )}
+        <p className="field-hint templates-placeholders">{t("templates.placeholdersHint")}</p>
         {deleted !== null && (
           <p className="templates-deleted" role="status">
             {t("templates.deleted", { name: deleted.name })}{" "}

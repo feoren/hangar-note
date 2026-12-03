@@ -69,6 +69,7 @@ import {
   type HubRequest,
   type LinkTarget,
   type NoteFolder,
+  type NoteRow,
   type OpenedNote,
   type Status,
   type Template,
@@ -156,10 +157,12 @@ import type { TaskGroup } from "./openTasks";
 import { lookToHold, opensOnlyByChoice } from "./paperSheet";
 import { PopupMenu, type MenuItem } from "./PopupMenu";
 import { rememberSession, resetSession, session } from "./hubSession";
+import { matchesFilters, parseSearch, searchVocabulary, type SearchFilters } from "./searchFilters";
 import { forgetColorSection } from "./sidebarColors";
 import { sharedSearch } from "./sharedApi";
 import {
   filterShared,
+  hitsOfRows,
   folderOfKey,
   parseProjectKey,
   sharedFolderKey,
@@ -170,8 +173,11 @@ import { useSharedNotes } from "./useSharedNotes";
 import { useTeamLevel } from "./useTeamLevel";
 import {
   BUILT_IN_TEMPLATES,
+  fillPlaceholders,
   localDay,
   ownTemplates,
+  placeholderValues,
+  projectPlaceholder,
   templateText,
   todayText,
   todayTitle,
@@ -267,6 +273,37 @@ export interface Row extends NoteRef {
   progress: ChecklistProgress | null;
   /** The start of the content for a card; `null` for a search hit, which has only its excerpt. */
   preview: string | null;
+}
+
+/** The rows of listed notes: pinned ones on top, each group by its last change (ADR 0015). */
+function listedRows(listed: readonly NoteRow[]): Row[] {
+  return pinnedFirst(
+    byLastChange(
+      listed.map((row): Row => ({
+        folder: { path: row.path },
+        folderKey: row.folderKey,
+        id: row.id,
+        title: row.title,
+        updatedAt: row.updatedAt,
+        color: row.color,
+        onDesktop: row.onDesktop,
+        categories: row.categories ?? [],
+        pinned: row.pinned ?? false,
+        excerpt: noteExcerpt(row.preview, row.title),
+        progress: checklistProgress(row.preview),
+        preview: row.preview,
+      })),
+    ),
+  );
+}
+
+/** The rows the search's filters let through (ADR 0025); all of them without filters. */
+function filteredRows<T>(
+  rows: readonly T[],
+  filters: SearchFilters | null,
+  look: (row: T) => { color: NoteColor; onDesktop: boolean; project: string | null },
+): T[] {
+  return filters === null ? [...rows] : rows.filter((row) => matchesFilters(look(row), filters));
 }
 
 /**
@@ -593,6 +630,26 @@ export function useNotesArea(app: AppSettings) {
   useEffect(() => {
     foldersRef.current = listFolders;
   });
+
+  /**
+   * The search's words (ADR 0025): the text the backend searches for, and the filters that narrow
+   * what it finds. `in:` knows the projects the notes folder knows, as the sidebar names them.
+   * The color names go in as stored, not as `colorNames` (a fresh `{}` without any): React's
+   * compiler would count that object as changed by the call and give up memoizing this hook.
+   */
+  const searched = parseSearch(
+    query,
+    searchVocabulary(t, settings?.colorNames, [
+      ...folders.flatMap((info) =>
+        info.path === null ? [] : [info.name ?? folderName(info.path)],
+      ),
+      ...[opened, project?.path ?? null].flatMap((path) =>
+        path === null ? [] : [folderName(path)],
+      ),
+    ]),
+  );
+  const searchText = searched.text.trim();
+  const projectPath = project?.path ?? null;
 
   /** A quiet info, e.g. "Deleted" with "Undo"; it goes after a few seconds. */
   const inform = useCallback((notice: Notice) => {
@@ -1220,25 +1277,7 @@ export function useNotesArea(app: AppSettings) {
   const reloadList = useCallback(async () => {
     try {
       const lists = await Promise.all(foldersRef.current.map((folder) => listNotes(folder)));
-      // Pinned notes on top, each group by its last change (ADR 0015).
-      const next = pinnedFirst(
-        byLastChange(
-          lists.flat().map((row): Row => ({
-            folder: { path: row.path },
-            folderKey: row.folderKey,
-            id: row.id,
-            title: row.title,
-            updatedAt: row.updatedAt,
-            color: row.color,
-            onDesktop: row.onDesktop,
-            categories: row.categories ?? [],
-            pinned: row.pinned ?? false,
-            excerpt: noteExcerpt(row.preview, row.title),
-            progress: checklistProgress(row.preview),
-            preview: row.preview,
-          })),
-        ),
-      );
+      const next = listedRows(lists.flat());
       setList(next);
       setListFailed(false);
       // The titles for links follow every list (ADR 0016): made, renamed, deleted notes.
@@ -1344,32 +1383,43 @@ export function useNotesArea(app: AppSettings) {
     };
   }, [loadStatus, reloadFolders, reloadCategories, reloadTemplates]);
 
-  // Search across all notes, shortly after the last keystroke.
+  // Search across all notes, shortly after the last keystroke. Filters without a text (ADR 0025)
+  // look through every private note, as "All notes" lists them; the rows show filtered.
   useEffect(() => {
     const trimmed = query.trim();
     if (trimmed === "") return;
     let live = true;
     const timer = window.setTimeout(() => {
-      searchNotes(trimmed)
-        .then((found) => {
-          if (!live) return;
-          setHits({
-            query: trimmed,
-            rows: found.map((hit) => ({
-              folder: { path: hit.path },
-              folderKey: hit.folderKey,
-              id: hit.id,
-              title: hit.title,
-              updatedAt: hit.updatedAt,
-              color: hit.color,
-              onDesktop: hit.onDesktop,
-              categories: hit.categories ?? [],
-              pinned: hit.pinned ?? false,
-              excerpt: plainExcerpt(hit.excerpt, hit.title),
-              progress: null,
-              preview: null,
-            })),
-          });
+      // Every scope with notes, as "All notes" lists them.
+      const every = scopeFolders(
+        { kind: "all" },
+        projectPath === null ? null : { path: projectPath },
+        folders,
+      );
+      const found: Promise<Row[]> =
+        searchText === ""
+          ? Promise.all(every.map((folder) => listNotes(folder))).then((lists) =>
+              listedRows(lists.flat()),
+            )
+          : searchNotes(searchText).then((rows) =>
+              rows.map((hit) => ({
+                folder: { path: hit.path },
+                folderKey: hit.folderKey,
+                id: hit.id,
+                title: hit.title,
+                updatedAt: hit.updatedAt,
+                color: hit.color,
+                onDesktop: hit.onDesktop,
+                categories: hit.categories ?? [],
+                pinned: hit.pinned ?? false,
+                excerpt: plainExcerpt(hit.excerpt, hit.title),
+                progress: null,
+                preview: null,
+              })),
+            );
+      found
+        .then((rows) => {
+          if (live) setHits({ query: trimmed, rows });
         })
         .catch((e: unknown) => {
           if (live) fail(e);
@@ -1379,16 +1429,17 @@ export function useNotesArea(app: AppSettings) {
       live = false;
       window.clearTimeout(timer);
     };
-  }, [query, fail, list]);
+  }, [query, searchText, folders, projectPath, fail, list]);
 
   // The shared notes beside them: a search that fails finds none here, as the private search
   // already says what went wrong with the text.
+  // Filters without a text ask for none: they look through the shared rows listed already.
   useEffect(() => {
     const trimmed = query.trim();
-    if (trimmed === "") return;
+    if (searchText === "") return;
     let live = true;
     const timer = window.setTimeout(() => {
-      void sharedSearch(trimmed)
+      void sharedSearch(searchText)
         .catch((): SharedHit[] => [])
         .then((found) => {
           if (live) setSharedHits({ query: trimmed, rows: found });
@@ -1398,7 +1449,7 @@ export function useNotesArea(app: AppSettings) {
       live = false;
       window.clearTimeout(timer);
     };
-  }, [query, list]);
+  }, [query, searchText, list]);
 
   // ---- Opening and creating --------------------------------------------------------------------
 
@@ -1506,7 +1557,11 @@ export function useNotesArea(app: AppSettings) {
         return;
       }
       await startDraft(GENERAL_FOLDER, true, byPerson, "", {
-        text: todayText(settings?.todayTemplate, t),
+        text: fillPlaceholders(
+          todayText(settings?.todayTemplate, t),
+          placeholderValues(now, projectPlaceholder(GENERAL_FOLDER)),
+          MAX_NOTE_BYTES,
+        ),
         today: { day, title },
       });
     },
@@ -1594,11 +1649,16 @@ export function useNotesArea(app: AppSettings) {
     void startDraft(newFolder, true, true);
   };
 
-  /** "New note from template": a draft with the template's text, made once you type. */
+  /**
+   * "New note from template": a draft with the template's text, its placeholders filled for now
+   * and the area it goes to (ADR 0025), made once you type.
+   */
   const newNoteFrom = (choice: TemplateChoice) => {
     if (!writable || newFolder === null) return;
     setQuery("");
-    void startDraft(newFolder, true, true, "", { text: templateText(choice, t) });
+    const values = placeholderValues(new Date(), projectPlaceholder(newFolder));
+    const text = fillPlaceholders(templateText(choice, t), values, MAX_NOTE_BYTES);
+    void startDraft(newFolder, true, true, "", { text });
   };
 
   // Requests from the command line and from Hangar: quick note, open a note, and a captured text
@@ -2402,7 +2462,16 @@ export function useNotesArea(app: AppSettings) {
   // ---- What the list shows ---------------------------------------------------------------------
 
   const searching = query.trim() !== "";
-  const shownHits = searching && hits?.query === query.trim() ? hits.rows : null;
+  /** The search holds filters (ADR 0025): "nothing found" then says "matches", not "contains". */
+  const searchFiltered = searched.filters !== null;
+  const shownHits =
+    searching && hits?.query === query.trim()
+      ? filteredRows(hits.rows, searched.filters, (row) => ({
+          color: row.color,
+          onDesktop: row.onDesktop,
+          project: row.folder.path === null ? null : folderName(row.folder.path),
+        }))
+      : null;
   const allRows = shownHits ?? (searching ? [] : (list ?? []));
   /** The chosen categories that still exist. */
   const shownCategories = liveChoice(chosenCategories, categories);
@@ -3675,10 +3744,25 @@ export function useNotesArea(app: AppSettings) {
     openSharedRef.current = shared.openOnRequest;
   });
 
-  /** The shared notes the search found, while it searches; none otherwise. */
+  /**
+   * The shared notes the search found, while it searches; none otherwise. Filters without a text
+   * (ADR 0025) look through the shared notes this window has listed already (the open project's),
+   * as no search for a text runs then. A shared note is never a private one.
+   */
   const noSharedHits: SharedHit[] = [];
-  const shownSharedHits =
-    searching && sharedHits?.query === query.trim() ? sharedHits.rows : noSharedHits;
+  const foundShared =
+    searching && searchText === ""
+      ? shared.view.kind === "open" && projectKey !== null
+        ? hitsOfRows(shared.rows ?? [], projectKey, projectName ?? "")
+        : noSharedHits
+      : searching && sharedHits?.query === query.trim()
+        ? sharedHits.rows
+        : noSharedHits;
+  const shownSharedHits = filteredRows(foundShared, searched.filters, (hit) => ({
+    color: hit.color,
+    onDesktop: hit.onDesktop,
+    project: hit.project,
+  }));
   /** The shared notes of the project shown, while they are listed (not while searching). */
   const listedShared =
     !searching && shownScope.kind === "project" && shared.view.kind === "open"
@@ -4130,6 +4214,7 @@ export function useNotesArea(app: AppSettings) {
     query,
     setQuery,
     searching,
+    searchFiltered,
     shownHits,
     attachSearch,
     focusSearch,

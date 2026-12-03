@@ -125,16 +125,21 @@ pub fn untitled_label<R: Runtime>(app: &AppHandle<R>) -> String {
     if labels != TrayLabels::default() {
         return labels.untitled;
     }
+    settings_language(app)
+        .map(|language| Translator::new(language).t(Key::NotesUntitled).to_owned())
+        .unwrap_or(labels.untitled)
+}
+
+/// The language of `settings.json`; while that follows the system, the system's UI language.
+/// `None` where neither is one the app speaks.
+pub fn settings_language<R: Runtime>(app: &AppHandle<R>) -> Option<Language> {
     let chosen = app
         .try_state::<SettingsStore>()
         .and_then(|settings| settings.get().language);
-    let language = match chosen {
+    match chosen {
         Some(code) => Language::from_code(&code),
         None => system_language(),
-    };
-    language
-        .map(|language| Translator::new(language).t(Key::NotesUntitled).to_owned())
-        .unwrap_or(labels.untitled)
+    }
 }
 
 /// The UI language of the system, as far as the app speaks it.

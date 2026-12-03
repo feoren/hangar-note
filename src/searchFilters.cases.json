@@ -1,0 +1,164 @@
+{
+  "about": "Test cases of the search filters (ADR 0025), read by src/searchFilters.test.ts and by crates/hangar-note-core/src/search_filters.rs, so both searches follow the same rules.",
+  "vocabulary": {
+    "colors": {
+      "lemon": ["lemon", "zitrone"],
+      "peach": ["peach", "pfirsich"],
+      "mint": ["mint", "minze"],
+      "sky": ["sky", "himmel", "arbeit"],
+      "lilac": ["lilac", "flieder"],
+      "rose": ["rose", "rose", "mint"],
+      "sand": ["sand", "sand"],
+      "slate": ["slate", "schiefer"]
+    },
+    "privateNames": ["private", "privat"],
+    "projects": ["atlas-web", "atlas-api", "shop", "ünterwegs"]
+  },
+  "parse": [
+    { "query": "plan", "text": "plan", "filters": null },
+    { "query": "  two   spaces ", "text": "  two   spaces ", "filters": null },
+    {
+      "query": "color:mint plan",
+      "text": "plan",
+      "filters": { "colors": ["mint", "rose"], "places": [], "open": false }
+    },
+    {
+      "query": "COLOR:Minze",
+      "text": "",
+      "filters": { "colors": ["mint"], "places": [], "open": false }
+    },
+    {
+      "query": "color:arbeit color:lemon",
+      "text": "",
+      "filters": { "colors": ["lemon", "sky"], "places": [], "open": false }
+    },
+    { "query": "color:teal plan", "text": "color:teal plan", "filters": null },
+    { "query": "color: plan", "text": "color: plan", "filters": null },
+    { "query": "color", "text": "color", "filters": null },
+    { "query": ":mint", "text": ":mint", "filters": null },
+    {
+      "query": "open:",
+      "text": "",
+      "filters": { "colors": [], "places": [], "open": true }
+    },
+    { "query": "open:yes", "text": "open:yes", "filters": null },
+    {
+      "query": "in:atlas deploy  notes",
+      "text": "deploy notes",
+      "filters": {
+        "colors": [],
+        "places": [{ "prefix": "atlas", "private": false, "projects": true }],
+        "open": false
+      }
+    },
+    {
+      "query": "in:Privat",
+      "text": "",
+      "filters": {
+        "colors": [],
+        "places": [{ "prefix": "privat", "private": true, "projects": false }],
+        "open": false
+      }
+    },
+    {
+      "query": "in:s",
+      "text": "",
+      "filters": {
+        "colors": [],
+        "places": [{ "prefix": "s", "private": false, "projects": true }],
+        "open": false
+      }
+    },
+    {
+      "query": "in:ÜNTER",
+      "text": "",
+      "filters": {
+        "colors": [],
+        "places": [{ "prefix": "ünter", "private": false, "projects": true }],
+        "open": false
+      }
+    },
+    { "query": "in:nowhere", "text": "in:nowhere", "filters": null },
+    { "query": "in:", "text": "in:", "filters": null },
+    { "query": "tag:x", "text": "tag:x", "filters": null },
+    {
+      "query": "open: in:shop in:private color:sky a:b",
+      "text": "a:b",
+      "filters": {
+        "colors": ["sky"],
+        "places": [
+          { "prefix": "shop", "private": false, "projects": true },
+          { "prefix": "private", "private": true, "projects": false }
+        ],
+        "open": true
+      }
+    }
+  ],
+  "match": [
+    {
+      "query": "color:minze",
+      "row": { "color": "mint", "onDesktop": false, "project": null },
+      "matches": true
+    },
+    {
+      "query": "color:minze",
+      "row": { "color": "sky", "onDesktop": false, "project": null },
+      "matches": false
+    },
+    {
+      "query": "color:minze color:sky",
+      "row": { "color": "sky", "onDesktop": false, "project": "shop" },
+      "matches": true
+    },
+    {
+      "query": "open:",
+      "row": { "color": "lemon", "onDesktop": false, "project": null },
+      "matches": false
+    },
+    {
+      "query": "open:",
+      "row": { "color": "lemon", "onDesktop": true, "project": "shop" },
+      "matches": true
+    },
+    {
+      "query": "in:priv",
+      "row": { "color": "lemon", "onDesktop": false, "project": null },
+      "matches": true
+    },
+    {
+      "query": "in:priv",
+      "row": { "color": "lemon", "onDesktop": false, "project": "shop" },
+      "matches": false
+    },
+    {
+      "query": "in:atlas",
+      "row": { "color": "lemon", "onDesktop": false, "project": "Atlas-API" },
+      "matches": true
+    },
+    {
+      "query": "in:atlas",
+      "row": { "color": "lemon", "onDesktop": false, "project": null },
+      "matches": false
+    },
+    {
+      "query": "in:s",
+      "row": { "color": "lemon", "onDesktop": false, "project": "shared-only" },
+      "matches": true
+    },
+    {
+      "query": "in:shop in:private",
+      "row": { "color": "lemon", "onDesktop": false, "project": null },
+      "matches": true
+    },
+    {
+      "query": "in:shop color:sky open:",
+      "row": { "color": "sky", "onDesktop": true, "project": "shop" },
+      "matches": true
+    },
+    {
+      "query": "in:shop color:sky open:",
+      "row": { "color": "sky", "onDesktop": false, "project": "shop" },
+      "matches": false
+    }
+  ]
+}

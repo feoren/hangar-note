@@ -141,6 +141,8 @@ export function QuickSearch({ look }: { look: Look }) {
           aria-autocomplete="list"
           aria-label={t("search.label")}
           placeholder={t("search.label")}
+          // The filters (ADR 0025), told once the pointer rests on the field.
+          title={t("search.filtersTip")}
           maxLength={MAX_SEARCH_CHARS}
           spellCheck={false}
           autoComplete="off"

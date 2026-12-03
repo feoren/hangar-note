@@ -33,15 +33,17 @@ export function folderName(path: string): string {
 export function cleanTitle(text: string): string | null {
   const title = text.trim();
   if (title.length === 0 || Array.from(title).length > MAX_TITLE_LENGTH) return null;
-  // The backend rejects control characters (line breaks included) and the line and paragraph
-  // separators U+2028 and U+2029 (`naming::is_title_control`).
-  for (const char of title) {
-    const code = char.codePointAt(0) ?? 0;
-    if (code < 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029) {
-      return null;
-    }
-  }
+  for (const char of title) if (isTitleControl(char)) return null;
   return title;
+}
+
+/**
+ * Whether `char` may not stand in a title: the backend rejects control characters (line breaks
+ * included) and the line and paragraph separators U+2028 and U+2029 (`naming::is_title_control`).
+ */
+export function isTitleControl(char: string): boolean {
+  const code = char.codePointAt(0) ?? 0;
+  return code < 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029;
 }
 
 /** Longest title derived from the text itself; the list truncates anyway. */

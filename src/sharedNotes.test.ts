@@ -7,6 +7,7 @@ import { titleFromText } from "./notes";
 import {
   afterSave,
   filterShared,
+  hitsOfRows,
   folderOfKey,
   parseSharedHits,
   withSharedColor,
@@ -353,6 +354,7 @@ describe("parsing the backend's answers", () => {
       excerpt: "the plan",
       updatedAt: 3,
       color: "sky",
+      onDesktop: true,
     };
     const hits = parseSharedHits([
       { ...hit, path: "/secret/path" },
@@ -360,10 +362,10 @@ describe("parsing the backend's answers", () => {
       { ...hit, id: "../x" },
       { ...hit, project: null },
       { ...hit, updatedAt: "soon" },
-      { ...hit, excerpt: 5, color: "neon" },
+      { ...hit, excerpt: 5, color: "neon", onDesktop: "yes" },
       null,
     ]);
-    expect(hits).toEqual([hit, { ...hit, excerpt: "", color: "lemon" }]);
+    expect(hits).toEqual([hit, { ...hit, excerpt: "", color: "lemon", onDesktop: false }]);
     expect(Object.keys(hits[0] ?? {})).not.toContain("path");
     expect(parseSharedHits({ hits: [hit] })).toEqual([]);
   });
@@ -1189,6 +1191,30 @@ describe("search and colors of shared notes", () => {
     expect(folderOfKey("general", null, folders)).toBeNull();
     expect(folderOfKey(OTHER, { project: null, projectKey: OTHER }, folders)).toBeNull();
     expect(folderOfKey(OTHER, { project: "/here", projectKey: "bad" }, folders)).toBeNull();
+  });
+
+  it("turns the listed shared notes into hits for filters without a text (ADR 0025)", () => {
+    const row = {
+      id: "a",
+      title: "Plan",
+      createdAt: 1,
+      updatedAt: 2,
+      oldKey: false,
+      color: "rose" as const,
+      onDesktop: true,
+    };
+    expect(hitsOfRows([row], KEY, "atlas")).toEqual([
+      {
+        folderKey: KEY,
+        id: "a",
+        title: "Plan",
+        project: "atlas",
+        excerpt: "",
+        updatedAt: 2,
+        color: "rose",
+        onDesktop: true,
+      },
+    ]);
   });
 
   it("lets the color filter act on shared notes, and a chosen category leaves none", () => {
