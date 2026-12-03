@@ -2118,9 +2118,16 @@ mod tests {
                     body.len()
                 );
                 let _ = stream.write_all(answer.as_bytes());
-                stream
+                // macOS refuses a new timeout with EINVAL once the client has closed its end,
+                // which is what a client that rejects the proof does; then there is nothing
+                // more to read.
+                if stream
                     .set_read_timeout(Some(Duration::from_millis(300)))
-                    .unwrap();
+                    .is_err()
+                {
+                    seen.push(got);
+                    continue;
+                }
                 while let Ok(n) = stream.read(&mut buffer) {
                     if n == 0 {
                         break;
