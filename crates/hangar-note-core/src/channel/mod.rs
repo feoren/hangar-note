@@ -2095,9 +2095,15 @@ mod tests {
                 let Ok((mut stream, _)) = listener.accept() else {
                     break;
                 };
-                stream
+                // The test's own wake-up connection closes at once; on macOS a timeout on a
+                // socket whose peer is gone fails with EINVAL, and such a socket has nothing to
+                // read anyway.
+                if stream
                     .set_read_timeout(Some(Duration::from_millis(500)))
-                    .unwrap();
+                    .is_err()
+                {
+                    continue;
+                }
                 let mut buffer = vec![0u8; 64 * 1024];
                 let mut got = Vec::new();
                 while let Ok(n) = stream.read(&mut buffer) {

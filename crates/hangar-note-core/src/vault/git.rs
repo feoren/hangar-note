@@ -716,6 +716,17 @@ mod tree_tests {
     use super::{execute, GitError};
     use crate::test_support::TempDir;
 
+    /// How long the git call may run. The spawner and the sleeper are each a start of the whole
+    /// test binary, which takes seconds while the rest of the suite runs in parallel; with a
+    /// shorter deadline the call could time out before the sleeper exists, and the test would
+    /// fail without the tree having outlived anything.
+    const DEADLINE: Duration = Duration::from_secs(15);
+    /// How long the helpers would live on their own: far past the deadline, so only the tree
+    /// kill can end them in time.
+    const HELPER_LIFE: Duration = Duration::from_secs(60);
+    /// How long the ended tree may take to be gone; a loaded machine needs more than a moment.
+    const GONE_WITHIN: Duration = Duration::from_secs(10);
+
     const MODE: &str = "HANGAR_NOTE_TREE_HELPER";
     const PID_FILE: &str = "HANGAR_NOTE_TREE_PID_FILE";
     const HELPER: &str = "vault::git::tree_tests::tree_helper";
@@ -735,14 +746,14 @@ mod tree_tests {
         match std::env::var(MODE).as_deref() {
             Ok("spawn") => {
                 let mut sleeper = helper("sleep").spawn().unwrap();
-                std::thread::sleep(Duration::from_secs(30));
+                std::thread::sleep(HELPER_LIFE);
                 let _ = sleeper.kill();
                 let _ = sleeper.wait();
             }
             Ok("sleep") => {
                 let file = std::env::var(PID_FILE).unwrap();
                 std::fs::write(file, std::process::id().to_string()).unwrap();
-                std::thread::sleep(Duration::from_secs(30));
+                std::thread::sleep(HELPER_LIFE);
             }
             _ => {}
         }
@@ -775,19 +786,19 @@ mod tree_tests {
             .env(PID_FILE, &pid_file)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let result = execute(command, Instant::now() + Duration::from_secs(4), 1 << 20);
+        let result = execute(command, Instant::now() + DEADLINE, 1 << 20);
         assert!(matches!(result, Err(GitError::Timeout)), "{result:?}");
         let pid: u32 = std::fs::read_to_string(&pid_file)
             .expect("the sleeper started")
             .parse()
             .unwrap();
-        let until = Instant::now() + Duration::from_secs(3);
+        let until = Instant::now() + GONE_WITHIN;
         while alive(pid) && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(50));
         }
         let left = alive(pid);
         if left {
-            // Do not leave it behind for 30 s when the test fails.
+            // Do not leave it behind for a minute when the test fails.
             let _ = Command::new("taskkill")
                 .args(["/F", "/PID", &pid.to_string()])
                 .output();
