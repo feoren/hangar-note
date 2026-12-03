@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import {
   arrangeStickies,
   copyNote,
+  createBranchNote,
   createCategory,
   createLinkedNote,
   createNote,
@@ -23,6 +24,7 @@ import {
   deleteCategory,
   deleteNote,
   exportNote,
+  findBranchNote,
   findTodayNote,
   fromDesktop,
   getStatus,
@@ -41,6 +43,7 @@ import {
   moveCategory,
   noteTitles,
   noteBacklinks,
+  projectBranch,
   readNote,
   renameNote,
   restoreCategory,
@@ -64,6 +67,7 @@ import {
   utf8Bytes,
   windowReady,
   writeNote,
+  type BranchLookup,
   type Category,
   type FolderInfo,
   type HubRequest,
@@ -71,6 +75,7 @@ import {
   type NoteFolder,
   type NoteRow,
   type OpenedNote,
+  type ProjectBranch,
   type Status,
   type Template,
   type TodayNote,
@@ -152,6 +157,7 @@ import {
   toggleTaskAtLine,
   type ChecklistProgress,
 } from "./noteText";
+import { gatedRead } from "./gatedRead";
 import type { Look } from "./looks";
 import type { TaskGroup } from "./openTasks";
 import { lookToHold, opensOnlyByChoice } from "./paperSheet";
@@ -172,6 +178,7 @@ import { teamCandidates } from "./teamOverview";
 import { useSharedNotes } from "./useSharedNotes";
 import { useTeamLevel } from "./useTeamLevel";
 import {
+  branchPlaceholder,
   BUILT_IN_TEMPLATES,
   fillPlaceholders,
   localDay,
@@ -206,6 +213,8 @@ const COPIED_MS = 1500;
 /** The running "Copied" moment of each copy button in the preview. */
 const copiedTimers = new WeakMap<HTMLButtonElement, number>();
 const SEARCH_DELAY_MS = 200;
+/** The project's branch is read at most this often (ADR 0027). */
+const BRANCH_READ_GAP_MS = 1000;
 /** "Links to this note" are asked once another note stayed open this long (ADR 0024). */
 export const BACKLINKS_DELAY_MS = 200;
 const HUB_LABEL = "hub";
@@ -242,12 +251,21 @@ export interface Current {
    * you type; left empty it goes, as a quick note does. Absent for every other note.
    */
   today?: string;
+  /**
+   * The note of this branch of its project (ADR 0027): as a draft it is made as that branch's note
+   * once you type; left empty it goes, as a quick note does. Absent for every other note.
+   */
+  branch?: string;
 }
 
-/** What a new draft starts with: a template's text, and for the note of the day its day and title. */
+/**
+ * What a new draft starts with: a template's text, and for the note of the day its day and title,
+ * for the note of a branch the branch and its title.
+ */
 interface DraftStart {
   text: string;
   today?: { day: string; title: string };
+  branch?: ProjectBranch;
 }
 
 export interface Stats {
@@ -651,6 +669,60 @@ export function useNotesArea(app: AppSettings) {
   const searchText = searched.text.trim();
   const projectPath = project?.path ?? null;
 
+  /**
+   * The branch the project has checked out (ADR 0027), with the project it was read for: read anew
+   * when the project changes and whenever the window gets the focus, since a branch is switched
+   * in a terminal or in Hangar, never here. An older backend answers nothing, so no branch.
+   */
+  const [branchRead, setBranchRead] = useState<{
+    path: string;
+    branch: ProjectBranch | null;
+  } | null>(null);
+  useEffect(() => {
+    if (projectPath === null) return;
+    const path = projectPath;
+    let live = true;
+    // The same answer as before keeps the state as it is: a focus without a branch switch must
+    // not render the whole notes area again.
+    const keep = (branch: ProjectBranch | null) => {
+      if (!live) return;
+      setBranchRead((before) =>
+        before !== null &&
+        before.path === path &&
+        before.branch?.branch === branch?.branch &&
+        before.branch?.title === branch?.title
+          ? before
+          : { path, branch },
+      );
+    };
+    // One read at a time and at most one a second: focus events come in bursts, and each read
+    // takes a blocking thread in the backend.
+    const reads = gatedRead(
+      () =>
+        projectBranch({ path })
+          .then(keep)
+          .catch(() => {
+            keep(null);
+          }),
+      BRANCH_READ_GAP_MS,
+    );
+    reads.request();
+    window.addEventListener("focus", reads.request);
+    return () => {
+      live = false;
+      reads.stop();
+      window.removeEventListener("focus", reads.request);
+    };
+  }, [projectPath]);
+  /** The branch of the project shown now; an answer for another project counts as none. */
+  const branch = branchRead !== null && branchRead.path === projectPath ? branchRead.branch : null;
+  /**
+   * The branch `folder` has checked out, as far as this window knows: only the project's, as the
+   * backend's title of it, whose invisible and direction characters are gone (ADR 0027).
+   */
+  const branchOfFolder = (folder: NoteFolder): string | null =>
+    folder.path !== null && folder.path === projectPath ? (branch?.title ?? null) : null;
+
   /** A quiet info, e.g. "Deleted" with "Undo"; it goes after a few seconds. */
   const inform = useCallback((notice: Notice) => {
     setNotices((slots) => putNotice(slots, "info", notice));
@@ -938,17 +1010,21 @@ export function useNotesArea(app: AppSettings) {
       try {
         let made: OpenedNote;
         let existed = false;
-        if (draft.today === undefined) {
-          made = await createNote(draft.folder, t("notes.untitled"));
-        } else {
+        if (draft.today !== undefined) {
           const answer = await createTodayNote(draft.today, draft.title);
           made = answer.note;
           existed = answer.existed;
+        } else if (draft.branch !== undefined) {
+          const answer = await createBranchNote(draft.folder, draft.branch);
+          made = answer.note;
+          existed = answer.existed;
+        } else {
+          made = await createNote(draft.folder, t("notes.untitled"));
         }
         if (existed && made.onDesktop) {
-          // The note of the day sits on the desktop, where its sticky note is its only editor:
-          // a save here would be refused. It comes to the front there, and what was typed stays
-          // in this draft, held with "Copy as Markdown", never lost (ADR 0015).
+          // The note of the day or of the branch sits on the desktop, where its sticky note is
+          // its only editor: a save here would be refused. It comes to the front there, and what
+          // was typed stays in this draft, held with "Copy as Markdown", never lost (ADR 0015).
           heldDraft.current = draft;
           if (noteRef.current === draft) setHeld(true);
           void toDesktop(made.path === null ? GENERAL_FOLDER : { path: made.path }, made.id).catch(
@@ -957,16 +1033,17 @@ export function useNotesArea(app: AppSettings) {
           return false;
         }
         remember(made);
-        // A note of the day that was there already (made elsewhere meanwhile, or found by its
-        // title) keeps its text: what was typed here goes below it, and it is no new note, so
-        // emptying it never deletes it (ADR 0015).
+        // A note of the day or of the branch that was there already (made elsewhere meanwhile,
+        // or found by its title) keeps its text: what was typed here goes below it, and it is no
+        // new note, so emptying it never deletes it (ADR 0015, ADR 0027).
         const text = existed
           ? mergedDraft(made.text, textRef.current, draftStart.current)
           : textRef.current;
-        const created: Current =
-          draft.today === undefined || existed
-            ? current(made)
-            : { ...current(made), today: draft.today };
+        const created: Current = {
+          ...current(made),
+          ...(existed || draft.today === undefined ? {} : { today: draft.today }),
+          ...(existed || draft.branch === undefined ? {} : { branch: draft.branch }),
+        };
         // The window may already show another note; then the new one is only saved.
         if (noteRef.current === draft) {
           noteRef.current = created;
@@ -1010,8 +1087,11 @@ export function useNotesArea(app: AppSettings) {
     }
     const content = textRef.current;
     try {
-      // A new note of the day left empty goes as well: it held nothing.
-      if (content.trim() === "" && (open.autoTitled || open.today !== undefined)) {
+      // A new note of the day or of a branch left empty goes as well: it held nothing.
+      if (
+        content.trim() === "" &&
+        (open.autoTitled || open.today !== undefined || open.branch !== undefined)
+      ) {
         await deleteNote(open.folder, open.id);
         return true;
       }
@@ -1507,17 +1587,19 @@ export function useNotesArea(app: AppSettings) {
       setView("browse");
       setPane("note");
       const today = start?.today;
+      const branch = start?.branch;
       draftStart.current = held !== "" ? held : (start?.text ?? "");
       show(
         {
           folder,
           folderKey: null,
           id: null,
-          title: today?.title ?? "",
-          autoTitled: today === undefined,
+          title: today?.title ?? branch?.title ?? "",
+          autoTitled: today === undefined && branch === undefined,
           onDesktop: false,
           color: settings?.newNoteColor ?? "lemon",
           ...(today === undefined ? {} : { today: today.day }),
+          ...(branch === undefined ? {} : { branch: branch.branch }),
         },
         held !== "" ? held : (start?.text ?? ""),
         focus,
@@ -1559,7 +1641,7 @@ export function useNotesArea(app: AppSettings) {
       await startDraft(GENERAL_FOLDER, true, byPerson, "", {
         text: fillPlaceholders(
           todayText(settings?.todayTemplate, t),
-          placeholderValues(now, projectPlaceholder(GENERAL_FOLDER)),
+          placeholderValues(now, projectPlaceholder(GENERAL_FOLDER), branchPlaceholder(null)),
           MAX_NOTE_BYTES,
         ),
         today: { day, title },
@@ -1571,6 +1653,56 @@ export function useNotesArea(app: AppSettings) {
   useEffect(() => {
     openTodayRef.current = openToday;
   });
+
+  /**
+   * The note of the branch the shown project has checked out (ADR 0027): the one the backend
+   * finds for that branch of the repository, in whichever of its worktrees' projects it was made,
+   * or a new draft titled with the branch, which becomes the branch's note once you type. Another
+   * branch checked out leads to another note; without a branch a quiet line says so. A branch's
+   * note on the desktop comes to the front there.
+   */
+  const openBranch = async (byPerson: boolean) => {
+    if (projectPath === null) return;
+    const path = projectPath;
+    const folder: NoteFolder = { path };
+    let found: BranchLookup | null;
+    try {
+      found = await findBranchNote(folder);
+    } catch (e) {
+      fail(e);
+      return;
+    }
+    setBranchRead({
+      path,
+      branch: found === null ? null : { branch: found.branch, title: found.title },
+    });
+    if (found === null) {
+      inform({ message: t("branch.none") });
+      return;
+    }
+    setQuery("");
+    setScope({ kind: "project" });
+    const note = found.note;
+    if (note !== null) {
+      const at: NoteFolder = { path: note.path };
+      // Made in another worktree of the repository: its project shows, where the note lives.
+      if (!sameFolder(at, folder)) {
+        setChosen(note.path);
+        rememberProject(note.path);
+      }
+      if (note.onDesktop) void toDesktop(at, note.id).catch(fail);
+      await openNote({ folder: at, id: note.id }, !note.onDesktop, byPerson);
+      return;
+    }
+    if (!writableRef.current) {
+      inform({ message: t("branch.readOnly") });
+      return;
+    }
+    await startDraft(folder, true, byPerson, "", {
+      text: "",
+      branch: { branch: found.branch, title: found.title },
+    });
+  };
 
   /** The focus onto a row, else onto the search, else onto "New note". */
   const focusRow = (key: string | null) => {
@@ -1656,7 +1788,11 @@ export function useNotesArea(app: AppSettings) {
   const newNoteFrom = (choice: TemplateChoice) => {
     if (!writable || newFolder === null) return;
     setQuery("");
-    const values = placeholderValues(new Date(), projectPlaceholder(newFolder));
+    const values = placeholderValues(
+      new Date(),
+      projectPlaceholder(newFolder),
+      branchPlaceholder(branchOfFolder(newFolder)),
+    );
     const text = fillPlaceholders(templateText(choice, t), values, MAX_NOTE_BYTES);
     void startDraft(newFolder, true, true, "", { text });
   };
@@ -4274,6 +4410,10 @@ export function useNotesArea(app: AppSettings) {
     openToday: () => void openToday(true),
     /** The title the note of the day has now, in the app's language. */
     todayLabel: todayTitle(new Date(now), language),
+    // The note of the project's branch (ADR 0027)
+    openBranch: () => void openBranch(true),
+    /** The branch the project has checked out, as its note's title; `null` without one. */
+    branchLabel: branch?.title ?? null,
     setRowPinned,
     saveAsTemplate,
     // Links and open tasks (ADR 0016), links to the open note (ADR 0024)

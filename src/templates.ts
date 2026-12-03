@@ -4,7 +4,8 @@
 // app's language, and lives in General; it is found again by the backend (`find_today_note`),
 // by its ID, and by this title only when no record names it. A new note from a template, the note
 // of the day's day plan included, gets its placeholders filled as its draft starts (ADR 0025):
-// every template reaches a note here, never through the backend. Pure, so every rule is tested.
+// every template reaches a note here, never through the backend. `{{branch}}` takes the branch
+// the backend read for the note's project (ADR 0027). Pure, so every rule is tested.
 
 import type { NoteFolder, Template, TodayTemplate } from "./api";
 import type { MessageKey, Translate } from "./i18n";
@@ -53,40 +54,66 @@ export function localTime(date: Date): string {
 }
 
 /**
- * The placeholders a template's text may hold (ADR 0025), each written exactly so: `{{date}}`.
- * A further one (the branch, later) is a name here and a value in `placeholderValues`.
+ * The placeholders a template's text may hold (ADR 0025, `{{branch}}` ADR 0027), each written
+ * exactly so: `{{date}}`. A further one is a name here and a value in `placeholderValues`.
  */
-export const PLACEHOLDER_NAMES = ["date", "time", "project"] as const;
+export const PLACEHOLDER_NAMES = ["date", "time", "project", "branch"] as const;
 export type PlaceholderName = (typeof PLACEHOLDER_NAMES)[number];
 export type PlaceholderValues = Readonly<Record<PlaceholderName, string>>;
 
 /**
  * What the placeholders stand for in a note made at `now` in the area named `project` (`""` for
- * the private notes of no project): the local day as `YYYY-MM-DD` and the local time as `HH:MM`,
- * the same in every language, so a template reads alike whichever language made the note.
+ * the private notes of no project), whose folder has `branch` checked out (`""` without one): the
+ * local day as `YYYY-MM-DD` and the local time as `HH:MM`, the same in every language, so a
+ * template reads alike whichever language made the note.
  */
-export function placeholderValues(now: Date, project: string): PlaceholderValues {
-  return { date: localDay(now), time: localTime(now), project };
+export function placeholderValues(now: Date, project: string, branch: string): PlaceholderValues {
+  return { date: localDay(now), time: localTime(now), project, branch };
 }
 
-/** The longest name `{{project}}` gives, as a quick search row (`MAX_PROJECT_CHARS`). */
+/** The longest name `{{project}}` and `{{branch}}` give, as a quick search row (`MAX_PROJECT_CHARS`). */
 export const MAX_PROJECT_PLACEHOLDER_CHARS = 80;
 
 /**
- * The name `{{project}}` stands for in a note of `folder`: the project's name as the sidebar
- * shows it, nothing for the private notes of no project ("Private" is a level, not a project, and
- * a word of the app's language would stay in the note when the language changes). The path comes
- * from an untrusted `folder.json`, so a control character or a line break in the name becomes a
- * space (as `cleanTitle` refuses them), and a name longer than a row's is cut with an ellipsis.
+ * Invisible characters that can turn or hide text: direction marks, embeddings, overrides and
+ * isolates, zero width space, word joiner and its kin, the byte order mark and the soft hyphen.
+ * The joiners U+200C and U+200D stay: scripts and emoji need them.
  */
-export function projectPlaceholder(folder: NoteFolder): string {
-  if (folder.path === null) return "";
-  const chars = Array.from(folderName(folder.path), (char) => (isTitleControl(char) ? " " : char));
+const INVISIBLE = /[\u00AD\u061C\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/gu;
+
+/**
+ * A name from outside as a placeholder's value: invisible and direction characters dropped (so
+ * no U+202E turns the note's text around), a control character or a line break becomes a space
+ * (as `cleanTitle` refuses them), and a name longer than a row's is cut with an ellipsis.
+ */
+function placeholderName(text: string): string {
+  const chars = Array.from(text.replace(INVISIBLE, ""), (char) =>
+    isTitleControl(char) ? " " : char,
+  );
   const name = chars.join("").trim();
   const kept = Array.from(name);
   return kept.length > MAX_PROJECT_PLACEHOLDER_CHARS
     ? `${kept.slice(0, MAX_PROJECT_PLACEHOLDER_CHARS - 1).join("")}…`
     : name;
+}
+
+/**
+ * The name `{{project}}` stands for in a note of `folder`: the project's name as the sidebar
+ * shows it, nothing for the private notes of no project ("Private" is a level, not a project, and
+ * a word of the app's language would stay in the note when the language changes). The path comes
+ * from an untrusted `folder.json`, so it is cleaned as every name from outside (`placeholderName`).
+ */
+export function projectPlaceholder(folder: NoteFolder): string {
+  return folder.path === null ? "" : placeholderName(folderName(folder.path));
+}
+
+/**
+ * What `{{branch}}` stands for: the branch the note's project folder has checked out, as the
+ * backend read it from the folder's git files (ADR 0027), cleaned as every name from outside;
+ * nothing without one (the private notes, no repository, a detached HEAD).
+ */
+export function branchPlaceholder(branch: string | null): string {
+  return branch === null ? "" : placeholderName(branch);
 }
 
 const PLACEHOLDER = /\{\{([a-z]+)\}\}/g;

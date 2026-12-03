@@ -279,6 +279,42 @@ describe("links between notes", () => {
   });
 });
 
+/**
+ * ADR 0027: the branch a project folder has checked out and that branch's note. The backend reads
+ * the folder's git files itself, without a process; only the notes area asks, for a folder it
+ * names, so no other window may.
+ */
+describe("the note of a branch", () => {
+  const permissionsOf = (name: string): unknown[] => {
+    const permissions = field(readConfig(name), "permissions");
+    if (!Array.isArray(permissions)) throw new Error(`${name} has no permissions`);
+    return permissions;
+  };
+  const hubOnly = ["allow-project-branch", "allow-find-branch-note", "allow-create-branch-note"];
+
+  it("lets only the notes area read a project's branch and find or create its note", () => {
+    expect(field(readConfig("capabilities/hub.json"), "windows")).toEqual(["hub"]);
+    for (const permission of hubOnly) {
+      expect(permissionsOf("capabilities/hub.json")).toContain(permission);
+      for (const name of [
+        "capabilities/note.json",
+        "capabilities/search.json",
+        "capabilities/shared-note.json",
+        "capabilities/shared-notes.json",
+      ]) {
+        expect(permissionsOf(name), name).not.toContain(permission);
+      }
+    }
+  });
+
+  it("says in the notes area's description that no process runs for it", () => {
+    const description = field(readConfig("capabilities/hub.json"), "description");
+    expect(typeof description === "string" ? description : "").toContain(
+      "the branch a project folder has checked out (read from its git files, no process)",
+    );
+  });
+});
+
 /** ADR 0020: sending to Hangar; a sticky note sends only its own note, the search nothing. */
 describe("sending a note to Hangar", () => {
   const permissionsOf = (name: string): unknown[] => {

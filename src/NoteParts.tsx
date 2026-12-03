@@ -17,6 +17,7 @@ import { CursorFooter } from "./CursorFooter";
 import { useNoteSynced } from "./driveSync";
 import { relativeTime } from "./format";
 import {
+  BranchIcon,
   CalendarIcon,
   ChevronDownIcon,
   CloseIcon,
@@ -180,7 +181,8 @@ export function emptyAreaText(m: NotesModel): string {
 
 /**
  * The top of the notes, inside the list itself (no bar across the window): the search, the small
- * "Read only" chip while the notes cannot be written, "Today" as a calendar (ADR 0015), and "New
+ * "Read only" chip while the notes cannot be written, "Today" as a calendar (ADR 0015), in a
+ * project whose folder has a branch checked out the branch's note (ADR 0027), and "New
  * note" as a "+" with a small arrow beside it for a template; the "+" itself stays one click
  * without a question. The area's name is the page's heading for screen readers; on screen the
  * sidebar marks it.
@@ -215,6 +217,18 @@ export function ListTop({
           onClick={m.openToday}
         >
           <CalendarIcon size={16} />
+        </button>
+      )}
+      {!emptyMode && m.level === "project" && m.branchLabel !== null && (
+        <button
+          type="button"
+          className="icon-button list-branch"
+          data-focus-id="branch"
+          aria-label={t("branch.open")}
+          title={t("branch.hint", { branch: m.branchLabel })}
+          onClick={m.openBranch}
+        >
+          <BranchIcon size={16} />
         </button>
       )}
       {!emptyMode && (

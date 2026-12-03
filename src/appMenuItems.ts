@@ -2,7 +2,8 @@
 // Only what works in this window: no item for something the window cannot do (no "Quit": the tray
 // quits the app; no cut, copy and paste: the editor's own keys do that, and a menu cannot read the
 // clipboard; no "About": the sidebar's header shows the version). Help also opens the third-party
-// licenses (ADR 0026). Items that need an open note are greyed out while none is open.
+// licenses (ADR 0026). Items that need an open note are greyed out while none is open; the note of
+// the project's branch (ADR 0027) is offered only while the project has a branch checked out.
 
 import type { AppMenuGroup, AppMenuItem } from "./AppMenu";
 import { LOOK_NAMES, LOOKS, type Look } from "./looks";
@@ -44,6 +45,10 @@ export function appMenuGroups(
       run: m.newNote,
     },
     { type: "action", label: t("tray.today"), run: m.openToday },
+    // Only while the project has a branch checked out (ADR 0027): nothing to grey out otherwise.
+    ...(m.branchLabel === null
+      ? []
+      : [{ type: "action", label: t("branch.open"), run: m.openBranch } satisfies AppMenuItem]),
     {
       type: "action",
       label: t("notes.export"),

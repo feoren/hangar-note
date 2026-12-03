@@ -167,6 +167,34 @@ export interface TodayNote {
   onDesktop: boolean;
 }
 
+/**
+ * The branch a project folder has checked out (`ProjectBranch` in service.rs, ADR 0027): the
+ * name as git has it, and the title its note gets, which is also what the window shows of it.
+ */
+export interface ProjectBranch {
+  branch: string;
+  title: string;
+}
+
+/** A branch's note where it lives: the project of the worktree it was made in. */
+export interface BranchNote {
+  path: string;
+  id: string;
+  onDesktop: boolean;
+}
+
+/** The branch of a project with its note, `null` while it has none (`BranchLookup`). */
+export interface BranchLookup extends ProjectBranch {
+  note: BranchNote | null;
+}
+
+/** What making a branch's note answered (`BranchCreated` in service.rs). */
+export interface BranchCreated {
+  note: OpenedNote;
+  /** It was there already: its text is the file's, never to be written over. */
+  existed: boolean;
+}
+
 /** What deleting a category took away; handed back as it is to undo it. */
 export interface DeletedCategory {
   category: Category;
@@ -992,6 +1020,15 @@ export const findTodayNote = (day: string, title: string) =>
 /** The note of `day`, made unless it exists already; `existed` says which. */
 export const createTodayNote = (day: string, title: string) =>
   invoke<TodayCreated>("create_today_note", { day, title });
+/** The branch the project folder has checked out, `null` without one (ADR 0027). */
+export const projectBranch = (folder: NoteFolder) =>
+  invoke<ProjectBranch | null>("project_branch", { folder });
+/** The branch of the project folder with its note, `null` without a branch. */
+export const findBranchNote = (folder: NoteFolder) =>
+  invoke<BranchLookup | null>("find_branch_note", { folder });
+/** The note of `branch` in the project, made unless it exists already; `existed` says which. */
+export const createBranchNote = (folder: NoteFolder, branch: string) =>
+  invoke<BranchCreated>("create_branch_note", { folder, branch });
 export const listTemplates = () => invoke<Template[]>("list_templates");
 /** A note's saved text as a new template named after its title. */
 export const saveTemplate = (folder: NoteFolder, id: string) =>

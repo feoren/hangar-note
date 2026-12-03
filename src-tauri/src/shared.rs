@@ -77,6 +77,24 @@ pub(crate) fn folder_of(
         .ok_or_else(unknown)
 }
 
+/// The project folder the window names by its path, held to what [`folder_of`] allows: a valid
+/// project path (`settings::valid_project`: absolute, bounded, no control characters) that is
+/// "This project" or a scope whose `folder.json` names it. The answer is the path as the app
+/// knows it, so nothing reads at a path only the window gave (ADR 0027).
+pub(crate) fn project_folder(
+    service: &NotesService,
+    requests: &Requests,
+    folder: &NoteFolder,
+) -> Result<NoteFolder, AppError> {
+    let unknown = || AppError::from(NotesError::InvalidFolder("unknown scope"));
+    let path = folder.path.as_deref().ok_or_else(unknown)?;
+    if !hangar_note_core::settings::valid_project(path) {
+        return Err(unknown());
+    }
+    let key = notes::folder_key(folder).map_err(|_| unknown())?;
+    folder_of(service, requests, &key).map(NoteFolder::at)
+}
+
 /// The window check and the folder, then `work` on a blocking thread.
 async fn run<T, F>(
     window: &WebviewWindow,
@@ -855,6 +873,51 @@ mod tests {
             assert!(!body.contains(word), "{word}");
         }
         assert!(body.contains(".team_overview("));
+    }
+
+    /// Security review N1 of ADR 0027: the branch commands read only at "This project" or at a
+    /// project the notes folder knows, never at any path the window names.
+    #[test]
+    fn a_branch_is_read_only_in_a_project_the_app_knows() {
+        use std::sync::atomic::AtomicBool;
+        let dir = hangar_note_core::test_support::TempDir::new("shared-project-folder");
+        let store = hangar_note_core::notes::NotesStore::new(
+            &dir.path().join("notes"),
+            Arc::new(AtomicBool::new(true)),
+        );
+        let meta = hangar_note_core::meta::MetaStore::open(
+            &dir.path().join("meta.json"),
+            hangar_note_core::meta::MetaWrites::Allowed,
+        );
+        let categories = hangar_note_core::categories::CategoryStore::open(
+            &dir.path().join("categories.json"),
+            hangar_note_core::meta::MetaWrites::Allowed,
+        );
+        let (marks, templates) = hangar_note_core::test_support::own_stores(dir.path());
+        let service = NotesService::new(store, meta, categories, marks, templates);
+        let requests = Requests::default();
+        let known = dir.path().join("known");
+        let hangar = dir.path().join("from-hangar");
+        let stranger = dir.path().join("stranger");
+        for folder in [&known, &hangar, &stranger] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        service
+            .store()
+            .create_note(&NoteFolder::at(&known), "Note")
+            .unwrap();
+        assert!(requests.set_project(hangar.clone()));
+
+        let allowed = |path: &std::path::Path| {
+            project_folder(&service, &requests, &NoteFolder::at(path)).map(|f| f.path)
+        };
+        assert_eq!(allowed(&known).unwrap(), Some(known.clone()));
+        assert_eq!(allowed(&hangar).unwrap(), Some(hangar.clone()));
+        assert!(allowed(&stranger).is_err());
+        assert!(allowed(std::path::Path::new("relative")).is_err());
+        assert!(allowed(&dir.path().join("known\nx")).is_err());
+        assert!(allowed(&dir.path().join("x".repeat(5000))).is_err());
+        assert!(project_folder(&service, &requests, &NoteFolder { path: None }).is_err());
     }
 
     #[test]

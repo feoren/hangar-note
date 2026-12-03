@@ -111,6 +111,9 @@ const api = vi.hoisted(() => ({
   setNotePinned: vi.fn(),
   findTodayNote: vi.fn<(day: string, title: string) => Promise<unknown>>(),
   createTodayNote: vi.fn(),
+  projectBranch: vi.fn(),
+  findBranchNote: vi.fn(),
+  createBranchNote: vi.fn(),
   listTemplates: vi.fn(),
   saveTemplate: vi.fn(),
   noteTitles: vi.fn(),
@@ -212,6 +215,9 @@ vi.mock("./api", async (importOriginal) => ({
   setNotePinned: api.setNotePinned,
   findTodayNote: api.findTodayNote,
   createTodayNote: api.createTodayNote,
+  projectBranch: api.projectBranch,
+  findBranchNote: api.findBranchNote,
+  createBranchNote: api.createBranchNote,
   listTemplates: api.listTemplates,
   saveTemplate: api.saveTemplate,
   noteTitles: api.noteTitles,
@@ -639,6 +645,15 @@ beforeEach(() => {
   api.createTodayNote.mockImplementation((_day: string, title: string) =>
     Promise.resolve({ note: opened(A, title, { text: "" }), existed: false }),
   );
+  // No project folder is a repository unless a test says so (ADR 0027).
+  api.projectBranch.mockResolvedValue(null);
+  api.findBranchNote.mockResolvedValue(null);
+  api.createBranchNote.mockImplementation((folder: { path: string | null }, branch: string) =>
+    Promise.resolve({
+      note: opened(C, branch, { text: "", path: folder.path, folderKey: "s" }),
+      existed: false,
+    }),
+  );
   api.listTemplates.mockResolvedValue([]);
   api.saveTemplate.mockResolvedValue({ id: "t1", name: "Einkaufen", text: "x" });
   api.noteTitles.mockResolvedValue([
@@ -991,13 +1006,17 @@ describe("notes area: pins, the note of the day and templates (ADR 0015)", () =>
 
   it("fills the placeholders of a template as its draft starts (ADR 0025)", async () => {
     api.listTemplates.mockResolvedValue([
-      { id: "t1", name: "Stand", text: "# Stand {{date}}\n\n{{time}} {{project}}{{branch}}" },
+      {
+        id: "t1",
+        name: "Stand",
+        text: "# Stand {{date}}\n\n{{time}} {{project}}{{branch}}{{weather}}",
+      },
     ]);
     await render("hangar");
     await click(button(t("templates.newFrom")));
     await click(menuItem("Stand"));
-    // The private notes of no project fill nothing in; an unknown name stays as written.
-    expect(editor.text).toMatch(/^# Stand \d{4}-\d{2}-\d{2}\n\n\d{2}:\d{2} \{\{branch\}\}$/);
+    // The private notes of no project or branch fill nothing in; an unknown name stays as written.
+    expect(editor.text).toMatch(/^# Stand \d{4}-\d{2}-\d{2}\n\n\d{2}:\d{2} \{\{weather\}\}$/);
     expect(api.createNote).not.toHaveBeenCalled();
   });
 
@@ -3547,6 +3566,166 @@ describe("notes area: the project of the Project level", () => {
     expect(chosenTabs()).toEqual(["project"]);
     expect(heading()).toBe("homepage");
     expect(api.setLastProject).toHaveBeenLastCalledWith(WEB);
+  });
+});
+
+/**
+ * The window gets the focus again a while after the last read of the project's branch, which is
+ * read at most once a second (ADR 0027).
+ */
+async function refocusLater(afterMs = 2000) {
+  const later = Date.now() + afterMs;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await Promise.resolve();
+  });
+  await settle();
+  clock.mockRestore();
+}
+
+describe("notes area: the note of a branch (ADR 0027)", () => {
+  const BRANCH = { branch: "feature/login", title: "feature/login" };
+
+  /** The project "shop" has `feature/login` checked out; no other folder is a repository. */
+  function shopOnBranch() {
+    withProjects();
+    api.projectBranch.mockImplementation((folder: { path: string | null }) =>
+      Promise.resolve(folder.path === SHOP ? BRANCH : null),
+    );
+    api.findBranchNote.mockImplementation((folder: { path: string | null }) =>
+      Promise.resolve(folder.path === SHOP ? { ...BRANCH, note: null } : null),
+    );
+  }
+
+  function branchButton(): HTMLButtonElement | null {
+    return container.querySelector<HTMLButtonElement>(".list-branch");
+  }
+
+  it("is offered beside Today only in a project with a branch checked out", async () => {
+    withProjects();
+    await render();
+    await click(tab("project"));
+    expect(api.projectBranch).toHaveBeenCalledWith({ path: SHOP });
+    expect(branchButton()).toBeNull();
+    shopOnBranch();
+    // The branch is switched outside, so the window reads it again when it gets the focus.
+    await refocusLater();
+    expect(branchButton()?.getAttribute("aria-label")).toBe(t("branch.open"));
+    expect(branchButton()?.title).toBe(t("branch.hint", { branch: "feature/login" }));
+    await click(tab("private"));
+    expect(branchButton()).toBeNull();
+  });
+
+  it("reads the branch once at a time and at most once a second, however often focused", async () => {
+    shopOnBranch();
+    await render();
+    const reads = () => api.projectBranch.mock.calls.length;
+    const first = reads();
+    expect(first).toBeGreaterThan(0);
+    for (let each = 0; each < 5; each += 1) {
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+        await Promise.resolve();
+      });
+    }
+    await settle();
+    // Within the second: none of the five started a read of their own.
+    expect(reads()).toBe(first);
+    await refocusLater();
+    expect(reads()).toBe(first + 1);
+  });
+
+  it("starts the branch's note as a draft titled with the branch and makes it once you type", async () => {
+    shopOnBranch();
+    await render();
+    await click(tab("project"));
+    const open = branchButton();
+    if (!open) throw new Error("branch button missing");
+    await click(open);
+    expect(api.findBranchNote).toHaveBeenCalledWith({ path: SHOP });
+    expect(container.querySelector(".note-pane")?.getAttribute("aria-label")).toBe("feature/login");
+    // Left as it began, nothing is made.
+    await click(button(t("notes.backToList")));
+    expect(api.createBranchNote).not.toHaveBeenCalled();
+    // Typed into, it is made as the branch's note and keeps the branch as title.
+    await click(open);
+    await type("Check the login");
+    expect(api.createBranchNote).toHaveBeenCalledWith({ path: SHOP }, "feature/login");
+    expect(api.createNote).not.toHaveBeenCalled();
+    // Emptied again and left, the new note held nothing and goes.
+    await type("");
+    await click(button(t("notes.backToList")));
+    expect(api.deleteNote).toHaveBeenCalledWith({ path: SHOP }, C);
+    expect(api.renameNote).not.toHaveBeenCalled();
+  });
+
+  it("opens the branch's note that exists, in the worktree's project where it was made", async () => {
+    withTwoProjects();
+    api.getStatus.mockResolvedValue({ ...writable, project: WEB });
+    api.takeHubRequests.mockResolvedValue([{ kind: "showProject" }]);
+    api.projectBranch.mockResolvedValue(BRANCH);
+    api.findBranchNote.mockResolvedValue({
+      ...BRANCH,
+      note: { path: SHOP, id: B, onDesktop: false },
+    });
+    await render();
+    expect(heading()).toBe("homepage");
+    const open = branchButton();
+    if (!open) throw new Error("branch button missing");
+    await click(open);
+    expect(api.findBranchNote).toHaveBeenCalledWith({ path: WEB });
+    expect(api.readNote).toHaveBeenCalledWith({ path: SHOP }, B);
+    expect(projectTabLabel()).toBe("shop");
+    expect(api.createBranchNote).not.toHaveBeenCalled();
+  });
+
+  it("says so calmly when the branch is gone meanwhile, and stops offering it", async () => {
+    shopOnBranch();
+    await render();
+    await click(tab("project"));
+    const open = branchButton();
+    if (!open) throw new Error("branch button missing");
+    api.findBranchNote.mockResolvedValue(null);
+    await click(open);
+    expect(container.querySelector(".notice-float")?.textContent).toContain(t("branch.none"));
+    expect(container.querySelector(".cm-content")).toBeNull();
+    expect(branchButton()).toBeNull();
+  });
+
+  it("starts no draft while the notes are read only and the branch has no note yet", async () => {
+    shopOnBranch();
+    api.getStatus.mockResolvedValue(readOnly);
+    await render();
+    await click(tab("project"));
+    const open = branchButton();
+    if (!open) throw new Error("branch button missing");
+    await click(open);
+    expect(container.querySelector(".notice-float")?.textContent).toContain(t("branch.readOnly"));
+    expect(container.querySelector(".cm-content")).toBeNull();
+    expect(api.createBranchNote).not.toHaveBeenCalled();
+  });
+
+  it("is in the File menu while there is a branch, and fills {{branch}} in templates", async () => {
+    withProjects();
+    api.listTemplates.mockResolvedValue([{ id: "t1", name: "Review", text: "# {{branch}}" }]);
+    await render();
+    await openAppMenu(t("menu.file"));
+    expect(container.querySelector(".menu-panel")?.textContent).not.toContain(t("branch.open"));
+    await click(menuButton());
+    shopOnBranch();
+    await refocusLater();
+    // From any level: the item opens the note of the branch of the project the Project level
+    // shows, and goes there.
+    await openAppMenu(t("menu.file"));
+    await click(appMenuItem(t("branch.open")));
+    expect(api.findBranchNote).toHaveBeenCalledWith({ path: SHOP });
+    expect(chosenTabs()).toEqual(["project"]);
+    expect(container.querySelector(".note-pane")?.getAttribute("aria-label")).toBe("feature/login");
+    await click(button(t("notes.backToList")));
+    await click(button(t("templates.newFrom")));
+    await click(menuItem("Review"));
+    expect(editor.text).toBe("# feature/login");
   });
 });
 

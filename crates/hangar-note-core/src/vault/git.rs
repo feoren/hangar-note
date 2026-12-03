@@ -345,8 +345,9 @@ pub fn key_within(key: &str, folder: &str) -> bool {
 }
 
 /// The text of a `.git` file or `commondir` as git takes it: the content with the line breaks at
-/// its end removed; `None` when a line break or NUL remains inside, or it is not UTF-8.
-fn pointer_text(bytes: &[u8]) -> Option<String> {
+/// its end removed; `None` when a line break or NUL remains inside, or it is not UTF-8. Also the
+/// reading of `HEAD` for the branch of a project (`branch.rs`).
+pub(crate) fn pointer_text(bytes: &[u8]) -> Option<String> {
     let end = bytes
         .iter()
         .rposition(|b| !matches!(b, b'\n' | b'\r'))
@@ -418,14 +419,21 @@ pub fn check_folder(path: &Path) -> Result<(), GitError> {
     if !fs::metadata(path).is_ok_and(|meta| meta.is_dir()) {
         return Err(GitError::ForeignWorkTree);
     }
-    if fs::canonicalize(path).is_ok_and(|real| is_remote_real(&real)) {
+    if really_remote(path) {
         return Err(GitError::RemoteGitDir);
     }
     check_git_links(path)
 }
 
+/// A path that reads local but really lies on a share or device: a mapped network drive, or a
+/// link or junction on the way to one, resolves to `\\?\UNC\...`. Call it only for a path that is
+/// local by its text ([`is_remote`]), so resolving it never reaches another host first.
+pub(crate) fn really_remote(path: &Path) -> bool {
+    fs::canonicalize(path).is_ok_and(|real| is_remote_real(&real))
+}
+
 /// A canonical path (`\\?\C:\...` on Windows) on a share or device.
-fn is_remote_real(real: &Path) -> bool {
+pub(crate) fn is_remote_real(real: &Path) -> bool {
     use std::path::Prefix;
     match real.components().next() {
         Some(Component::Prefix(prefix)) => {

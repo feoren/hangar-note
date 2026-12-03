@@ -13,7 +13,8 @@
 //!   notes can be written.
 //! - Pins and the note of the day come from `marks.json`, the person's templates from
 //!   `templates.json` (ADR 0015): Hangar Note's own files, changed by the same rules as the
-//!   categories.
+//!   categories. So does the note of a project's branch (ADR 0027), found by the branch git's own
+//!   files name (`branch.rs`).
 //! - Open tasks and links between notes (ADR 0016) live in the notes' own text: ticking a task
 //!   and rewriting a link after a rename go through [`NotesService::write`] with the version the
 //!   text was read with, so nothing is ever written over a change made meanwhile.
@@ -28,6 +29,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Serialize, Serializer};
 
+use crate::branch::{branch_title, read_head, valid_branch, Head};
 use crate::categories::{Category, CategoryError, CategoryStore, DeletedCategory};
 use crate::fsio::{lock, now_ms};
 use crate::history::{HistoryError, HistoryStore, HistorySummary, VersionKind, VersionRow};
@@ -192,6 +194,9 @@ pub enum ServiceError {
     /// The line to tick is no task of the note as it was read (ADR 0016).
     #[error("The line is no task")]
     NotATask,
+    /// The project folder lies in no repository that can be read (ADR 0027).
+    #[error("The project folder is in no readable repository")]
+    NoRepository,
 }
 
 impl ServiceError {
@@ -206,7 +211,7 @@ impl ServiceError {
             Self::History(error) => error.code(),
             Self::OnDesktop => ON_DESKTOP_CODE,
             Self::NotOpen => NOT_OPEN_CODE,
-            Self::NotATask => crate::notes::INVALID_CODE,
+            Self::NotATask | Self::NoRepository => crate::notes::INVALID_CODE,
         }
     }
 }
@@ -274,6 +279,44 @@ pub struct TodayCreated {
 pub struct TodayNote {
     pub id: String,
     pub on_desktop: bool,
+}
+
+/// The branch a project folder has checked out (ADR 0027), as the notes area shows it: the name
+/// checked by `branch::valid_branch`, and the title its note has (`branch::branch_title`), which is
+/// also what the window shows of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectBranch {
+    pub branch: String,
+    pub title: String,
+}
+
+/// A branch's note where it lives: the project of the worktree it was made in, which may be
+/// another worktree of the same repository than the one shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchNote {
+    pub path: PathBuf,
+    pub id: String,
+    pub on_desktop: bool,
+}
+
+/// What looking for the note of a project's branch found: the branch, and its note if there is one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchLookup {
+    #[serde(flatten)]
+    pub branch: ProjectBranch,
+    pub note: Option<BranchNote>,
+}
+
+/// What `create_branch` answers: the branch's note, and whether it was there already, so the
+/// notes area never writes its draft over it (as [`TodayCreated`]).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchCreated {
+    pub note: OpenedNote,
+    pub existed: bool,
 }
 
 /// A note with everything an editor needs.
@@ -432,9 +475,10 @@ pub struct NotesService {
     /// Never wider than [`Self::auto_titled`]; in memory, and found again by [`Self::readopt_blank`]
     /// after a restart.
     blank: Mutex<HashSet<NoteKey>>,
-    /// Notes of the day made in this run (ADR 0015): one still empty when the app quits goes, as
-    /// an empty new note does (ADR 0012, R1). Not auto titled: their title stays the date.
-    new_today: Mutex<HashSet<NoteKey>>,
+    /// Notes of the day (ADR 0015) and notes of a branch (ADR 0027) made in this run: one still
+    /// empty when the app quits goes, as an empty new note does (ADR 0012, R1). Not auto titled:
+    /// their title stays the date or the branch.
+    new_marked: Mutex<HashSet<NoteKey>>,
     /// Deleted templates with their unknown fields, for "Undo" (security review N1): a window
     /// names one by its ID and never hands a template back.
     deleted_templates: Mutex<Vec<DeletedTemplate>>,
@@ -505,7 +549,7 @@ impl NotesService {
             history: Arc::new(HistoryStore::off()),
             auto_titled: Mutex::default(),
             blank: Mutex::default(),
-            new_today: Mutex::default(),
+            new_marked: Mutex::default(),
             deleted_templates: Mutex::default(),
             editors: Mutex::default(),
             link_cache: Mutex::default(),
@@ -958,7 +1002,7 @@ impl NotesService {
     fn end_auto_title(&self, key: &NoteKey) {
         lock(&self.auto_titled).remove(key);
         lock(&self.blank).remove(key);
-        lock(&self.new_today).remove(key);
+        lock(&self.new_marked).remove(key);
     }
 
     /// Every listed note as a link target, with the title it has now.
@@ -1059,7 +1103,7 @@ impl NotesService {
         }
         lock(&self.blank).remove(&key);
         lock(&self.auto_titled).remove(&key);
-        lock(&self.new_today).remove(&key);
+        lock(&self.new_marked).remove(&key);
         Ok(true)
     }
 
@@ -1071,7 +1115,7 @@ impl NotesService {
         }
         lock(&self.blank).remove(key);
         lock(&self.auto_titled).remove(key);
-        lock(&self.new_today).remove(key);
+        lock(&self.new_marked).remove(key);
         if self.meta.get(&key.scope, &key.id).open {
             self.meta
                 .update(&key.scope, &key.id, |look| look.open = false)?;
@@ -1117,11 +1161,12 @@ impl NotesService {
 
     /// On quit, once every editor saved (ADR 0012, R1): notes with a provisional title and no text
     /// go, as closing them empty would, so a one-click note left empty does not stay for good; so
-    /// does a note of the day made in this run and left empty (ADR 0015). Returns how many went;
+    /// does a note of the day (ADR 0015) or of a branch (ADR 0027) made in this run and left
+    /// empty. Returns how many went;
     /// a note that cannot be deleted is logged and kept.
     pub fn remove_empty_new_notes(&self) -> usize {
         let mut keys: Vec<NoteKey> = lock(&self.auto_titled).iter().cloned().collect();
-        keys.extend(lock(&self.new_today).iter().cloned());
+        keys.extend(lock(&self.new_marked).iter().cloned());
         keys.sort_by(|a, b| (&a.scope, &a.id).cmp(&(&b.scope, &b.id)));
         keys.dedup();
         let mut removed = 0;
@@ -1288,9 +1333,159 @@ impl NotesService {
         self.meta
             .update(GENERAL_KEY, &id, |look| look.color = color)?;
         self.record_today(day, &id);
-        lock(&self.new_today).insert(key);
+        lock(&self.new_marked).insert(key);
         Ok(TodayCreated {
             note: self.open_note(&general, &id)?,
+            existed: false,
+        })
+    }
+
+    // ---- The note of a branch (ADR 0027) -----------------------------------------------------------
+
+    /// The branch the project folder of `folder` has checked out, read from its git files without
+    /// starting git (`branch.rs`); `None` for General, outside a repository, at a detached HEAD and
+    /// when HEAD cannot be read safely. Reads no note and writes nothing.
+    pub fn project_branch(&self, folder: &NoteFolder) -> Option<ProjectBranch> {
+        Self::branch_of(folder).map(|(_, branch)| branch)
+    }
+
+    /// The repository's key and the branch of a project folder.
+    fn branch_of(folder: &NoteFolder) -> Option<(String, ProjectBranch)> {
+        let path = folder.path.as_deref()?;
+        let Head::Branch { repository, name } = read_head(path) else {
+            return None;
+        };
+        let title = branch_title(&name)?;
+        Some((
+            repository,
+            ProjectBranch {
+                branch: name,
+                title,
+            },
+        ))
+    }
+
+    /// The note of the branch the project folder has checked out; `None` without a branch
+    /// ([`Self::project_branch`]). First the note recorded for that branch of the repository, in
+    /// whichever of its worktrees' projects it was made, while it is listed there (not in the
+    /// trash), however it was renamed; without one (a lost record, a note made on another PC or
+    /// in Hangar) the newest note of this project titled exactly as the branch, which is then
+    /// recorded: a lookup that writes, as the note of the day's does (ADR 0015, review N2).
+    pub fn find_branch(&self, folder: &NoteFolder) -> Result<Option<BranchLookup>, ServiceError> {
+        let Some((repository, branch)) = Self::branch_of(folder) else {
+            return Ok(None);
+        };
+        let note = self.branch_note(folder, &repository, &branch)?;
+        Ok(Some(BranchLookup { branch, note }))
+    }
+
+    /// The rule of [`Self::find_branch`] for a known repository and branch.
+    fn branch_note(
+        &self,
+        folder: &NoteFolder,
+        repository: &str,
+        branch: &ProjectBranch,
+    ) -> Result<Option<BranchNote>, ServiceError> {
+        let scope = folder_key(folder)?;
+        let recorded = self
+            .marks
+            .refresh()
+            .branch(repository, &branch.branch)
+            .cloned();
+        if let Some(record) = recorded {
+            let at = if record.scope == scope {
+                Some(folder.clone())
+            } else {
+                self.store.folder_for_key(&record.scope)
+            };
+            // Another worktree's project that cannot be listed now does not stop the lookup.
+            let listed = at.filter(|at| {
+                self.store
+                    .list_notes(at)
+                    .is_ok_and(|notes| notes.iter().any(|note| note.id == record.note))
+            });
+            if let Some(found) = listed.and_then(|at| self.branch_note_at(at, &record.note)) {
+                return Ok(Some(found));
+            }
+        }
+        let by_title = self
+            .store
+            .list_notes(folder)?
+            .into_iter()
+            .filter(|note| note.title == branch.title)
+            .max_by_key(|note| note.updated_at)
+            .map(|note| note.id);
+        let Some(id) = by_title else {
+            return Ok(None);
+        };
+        self.record_branch(repository, &branch.branch, &scope, &id);
+        Ok(self.branch_note_at(folder.clone(), &id))
+    }
+
+    /// A listed note of a project as [`BranchNote`]; `None` for General.
+    fn branch_note_at(&self, at: NoteFolder, id: &str) -> Option<BranchNote> {
+        let scope = folder_key(&at).ok()?;
+        Some(BranchNote {
+            on_desktop: self.meta.get(&scope, id).open,
+            path: at.path?,
+            id: id.to_owned(),
+        })
+    }
+
+    /// The record of a branch's note helps to find it, it is not the note: a failed write is
+    /// logged, and nothing is written while the notes are read only.
+    fn record_branch(&self, repository: &str, branch: &str, scope: &str, id: &str) {
+        if !self.store.writable() {
+            return;
+        }
+        if let Err(error) = self
+            .marks
+            .change(|marks| marks.set_branch(repository, branch, scope, id))
+        {
+            eprintln!("hangar-note: note of a branch not recorded: {error}");
+        }
+    }
+
+    /// The note of `branch` in the project of `folder`, made now unless it exists already
+    /// ([`Self::find_branch`] for that branch), in `color`, and recorded as that branch's. The
+    /// notes area calls this once the person wrote the first character into the branch's draft,
+    /// with the branch the draft was opened for: a branch switched meanwhile does not move what
+    /// was typed to another branch's note. The folder must still lie in a repository, for its key.
+    /// `existed` says the note was there already: its text is the file's, never to be replaced.
+    pub fn create_branch(
+        &self,
+        folder: &NoteFolder,
+        branch: &str,
+        color: NoteColor,
+    ) -> Result<BranchCreated, ServiceError> {
+        self.check_writable()?;
+        if !valid_branch(branch) {
+            return Err(MarkError::InvalidBranch.into());
+        }
+        let title = branch_title(branch).ok_or(MarkError::InvalidBranch)?;
+        let path = folder.path.as_deref().ok_or(ServiceError::NoRepository)?;
+        let repository = read_head(path)
+            .repository()
+            .map(str::to_owned)
+            .ok_or(ServiceError::NoRepository)?;
+        let wanted = ProjectBranch {
+            branch: branch.to_owned(),
+            title,
+        };
+        if let Some(found) = self.branch_note(folder, &repository, &wanted)? {
+            return Ok(BranchCreated {
+                note: self.open_note(&NoteFolder::at(found.path), &found.id)?,
+                existed: true,
+            });
+        }
+        let id = self.store.create_note(folder, &wanted.title)?;
+        let key = Self::key(folder, &id)?;
+        self.meta
+            .update(&key.scope, &key.id, |look| look.color = color)?;
+        self.record_branch(&repository, branch, &key.scope, &id);
+        lock(&self.new_marked).insert(key);
+        Ok(BranchCreated {
+            note: self.open_note(folder, &id)?,
             existed: false,
         })
     }
@@ -1996,6 +2191,255 @@ mod tests {
             .note;
         service.rename(&folder, &other.id, "Plan", true).unwrap();
         assert_eq!(service.remove_empty_new_notes(), 0);
+    }
+
+    /// A repository as git lays it out, its HEAD naming `head` (ADR 0027): files only, no git.
+    fn git_repository(at: &std::path::Path, head: &str) -> std::path::PathBuf {
+        let git = at.join(".git");
+        std::fs::create_dir_all(git.join("refs/heads")).unwrap();
+        std::fs::create_dir_all(git.join("objects")).unwrap();
+        std::fs::write(git.join("HEAD"), head).unwrap();
+        git
+    }
+
+    /// ADR 0027: the note of a project's branch is found by its record however it is renamed,
+    /// else by its exact title; it is made only when asked, once, with the branch as its title and
+    /// a file name without the slash; another branch leads to another note, and a note in the
+    /// trash is none.
+    #[test]
+    fn the_note_of_a_branch_is_found_and_made_once() {
+        let dir = TempDir::new("service-branch");
+        let service = service(&dir);
+        let project = dir.path().join("web app");
+        let git = git_repository(&project, "ref: refs/heads/feature/login\n");
+        let repository = crate::branch::repository_key(&git);
+        let folder = NoteFolder::at(&project);
+        let shown = service.project_branch(&folder).unwrap();
+        assert_eq!(shown.branch, "feature/login");
+        assert_eq!(shown.title, "feature/login");
+        let looked = service.find_branch(&folder).unwrap().unwrap();
+        assert_eq!(looked.branch, shown);
+        assert_eq!(looked.note, None);
+        // Looking made nothing.
+        assert!(service.list_notes(&folder).unwrap().is_empty());
+
+        let made = service
+            .create_branch(&folder, "feature/login", NoteColor::Mint)
+            .unwrap();
+        assert!(!made.existed);
+        assert_eq!(made.note.title, "feature/login");
+        assert_eq!(made.note.color, NoteColor::Mint);
+        assert!(!made.note.auto_titled);
+        let file = service.store().note_path(&folder, &made.note.id).unwrap();
+        assert_eq!(file.file_name().unwrap(), "feature_login.md");
+        assert_eq!(
+            service
+                .marks()
+                .refresh()
+                .branch(&repository, "feature/login")
+                .map(|record| record.note.clone()),
+            Some(made.note.id.clone())
+        );
+        // Twice is once, and the answer says it was there, with its text.
+        service
+            .write(Editor::Hub, &folder, &made.note.id, "Plan", None)
+            .unwrap();
+        let again = service
+            .create_branch(&folder, "feature/login", NoteColor::Mint)
+            .unwrap();
+        assert!(again.existed);
+        assert_eq!(again.note.id, made.note.id);
+        assert_eq!(again.note.text, "Plan");
+        // Renamed, it is still the branch's.
+        service
+            .rename(&folder, &made.note.id, "Login form", true)
+            .unwrap();
+        let found = service.find_branch(&folder).unwrap().unwrap().note.unwrap();
+        assert_eq!(found.id, made.note.id);
+        assert_eq!(found.path, project);
+        assert!(!found.on_desktop);
+
+        // The branch switched: another note, none yet.
+        std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        assert_eq!(service.find_branch(&folder).unwrap().unwrap().note, None);
+        // One made by hand or in Hangar under the branch's name is found, then recorded.
+        let by_hand = service
+            .create_with_text(&folder, "main", "x", NoteColor::Lemon)
+            .unwrap();
+        let by_title = service.find_branch(&folder).unwrap().unwrap().note.unwrap();
+        assert_eq!(by_title.id, by_hand);
+        assert_eq!(
+            service
+                .marks()
+                .refresh()
+                .branch(&repository, "main")
+                .map(|record| record.note.clone()),
+            Some(by_hand.clone())
+        );
+        // In the trash it is none.
+        service.delete(&folder, &by_hand).unwrap();
+        assert_eq!(service.find_branch(&folder).unwrap().unwrap().note, None);
+
+        // Back on the first branch, its note is there again.
+        std::fs::write(git.join("HEAD"), "ref: refs/heads/feature/login\n").unwrap();
+        let back = service.find_branch(&folder).unwrap().unwrap().note.unwrap();
+        assert_eq!(back.id, made.note.id);
+    }
+
+    /// ADR 0027: no branch, no offer: General, a detached HEAD, a branch git would refuse; a
+    /// branch's note is made only for a branch git accepts and a folder in a repository.
+    #[test]
+    fn without_a_branch_there_is_no_note_of_one() {
+        let dir = TempDir::new("service-branch-none");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        assert_eq!(service.project_branch(&general), None);
+        assert_eq!(service.find_branch(&general).unwrap(), None);
+        let code = |error: ServiceError| error.code();
+        assert_eq!(
+            code(
+                service
+                    .create_branch(&general, "main", NoteColor::Lemon)
+                    .unwrap_err()
+            ),
+            "invalid"
+        );
+        let project = dir.path().join("detached");
+        let git = git_repository(&project, "0123456789abcdef0123456789abcdef01234567\n");
+        let folder = NoteFolder::at(&project);
+        assert_eq!(service.project_branch(&folder), None);
+        assert_eq!(service.find_branch(&folder).unwrap(), None);
+        // A draft opened for a branch is still made once HEAD moved on: the repository is known.
+        let made = service
+            .create_branch(&folder, "topic", NoteColor::Lemon)
+            .unwrap();
+        assert_eq!(made.note.title, "topic");
+        std::fs::write(git.join("HEAD"), "ref: refs/heads/.invalid\n").unwrap();
+        assert_eq!(service.project_branch(&folder), None);
+        for bad in ["", "a..b", "-x", "a b", "x\u{0}"] {
+            assert_eq!(
+                code(
+                    service
+                        .create_branch(&folder, bad, NoteColor::Lemon)
+                        .unwrap_err()
+                ),
+                "invalid",
+                "{bad:?}"
+            );
+        }
+        // A folder that is no repository (its own `.git` is not a git folder or file of git's).
+        let plain = dir.path().join("plain");
+        std::fs::create_dir_all(&plain).unwrap();
+        std::fs::write(plain.join(".git"), "not a pointer").unwrap();
+        assert_eq!(
+            code(
+                service
+                    .create_branch(&NoteFolder::at(&plain), "main", NoteColor::Lemon)
+                    .unwrap_err()
+            ),
+            "invalid"
+        );
+    }
+
+    /// ADR 0027: worktrees of one repository share the notes of their branches; the note opens
+    /// in the project of the worktree it was made in.
+    #[test]
+    fn worktrees_share_the_notes_of_their_branches() {
+        let dir = TempDir::new("service-branch-worktrees");
+        let service = service(&dir);
+        let main = dir.path().join("main");
+        let git = git_repository(&main, "ref: refs/heads/main\n");
+        let linked = git.join("worktrees").join("wt");
+        std::fs::create_dir_all(&linked).unwrap();
+        std::fs::write(linked.join("HEAD"), "ref: refs/heads/feature/x\n").unwrap();
+        std::fs::write(linked.join("commondir"), "../..\n").unwrap();
+        // Git names the worktree's `.git` file back; only then is it the repository's.
+        std::fs::write(linked.join("gitdir"), "../../../../wt/.git\n").unwrap();
+        let worktree = dir.path().join("wt");
+        std::fs::create_dir_all(&worktree).unwrap();
+        std::fs::write(worktree.join(".git"), "gitdir: ../main/.git/worktrees/wt\n").unwrap();
+        let in_worktree = NoteFolder::at(&worktree);
+        let made = service
+            .create_branch(&in_worktree, "feature/x", NoteColor::Sky)
+            .unwrap();
+        assert!(!made.existed);
+
+        // The branch is checked out in the main folder now (the worktree was removed).
+        std::fs::write(git.join("HEAD"), "ref: refs/heads/feature/x\n").unwrap();
+        let in_main = NoteFolder::at(&main);
+        let found = service
+            .find_branch(&in_main)
+            .unwrap()
+            .unwrap()
+            .note
+            .unwrap();
+        assert_eq!(found.id, made.note.id);
+        assert_eq!(found.path, worktree);
+        let again = service
+            .create_branch(&in_main, "feature/x", NoteColor::Sky)
+            .unwrap();
+        assert!(again.existed);
+        assert_eq!(again.note.path.as_deref(), Some(worktree.as_path()));
+        assert!(service.list_notes(&in_main).unwrap().is_empty());
+    }
+
+    /// ADR 0027 with ADR 0015's rules: read only makes no note of a branch and records nothing;
+    /// one made in this run and left empty goes on quit; a full project refuses a new one.
+    #[test]
+    fn notes_of_branches_keep_the_rules_of_new_notes() {
+        let dir = TempDir::new("service-branch-rules");
+        let writable = Arc::new(AtomicBool::new(true));
+        let store = NotesStore::new(&dir.path().join("notes"), writable.clone()).with_max_notes(2);
+        let meta = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Allowed);
+        let categories =
+            CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Allowed);
+        let (marks, templates) = crate::test_support::own_stores(dir.path());
+        let service = NotesService::new(store, meta, categories, marks, templates);
+        let project = dir.path().join("p");
+        let git = git_repository(&project, "ref: refs/heads/main\n");
+        let folder = NoteFolder::at(&project);
+
+        let made = service
+            .create_branch(&folder, "main", NoteColor::Lemon)
+            .unwrap()
+            .note;
+        assert_eq!(service.remove_empty_new_notes(), 1);
+        assert!(service.list_notes(&folder).unwrap().is_empty());
+        assert!(service
+            .list_trash(&folder)
+            .unwrap()
+            .iter()
+            .any(|row| row.id == made.id));
+
+        // At the limit of notes per project, as every new note.
+        service
+            .create_with_text(&folder, "one", "1", NoteColor::Lemon)
+            .unwrap();
+        service
+            .create_with_text(&folder, "two", "2", NoteColor::Lemon)
+            .unwrap();
+        let full = service
+            .create_branch(&folder, "main", NoteColor::Lemon)
+            .unwrap_err();
+        assert_eq!(full.code(), "too-large");
+
+        // Read only: found by its title, recorded nowhere; made nowhere.
+        std::fs::write(git.join("HEAD"), "ref: refs/heads/two\n").unwrap();
+        writable.store(false, std::sync::atomic::Ordering::SeqCst);
+        let marks_before = std::fs::read(dir.path().join("marks.json")).ok();
+        let found = service.find_branch(&folder).unwrap().unwrap().note;
+        assert!(found.is_some());
+        assert_eq!(
+            std::fs::read(dir.path().join("marks.json")).ok(),
+            marks_before
+        );
+        assert_eq!(
+            service
+                .create_branch(&folder, "other", NoteColor::Lemon)
+                .unwrap_err()
+                .code(),
+            "read-only"
+        );
     }
 
     /// ADR 0012, R3: a new note nothing was written into goes without the trash; one that ever

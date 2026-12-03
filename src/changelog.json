@@ -4,6 +4,20 @@
     "date": null,
     "items": [
       {
+        "de": "Neben dem Kalender öffnet in Git-Projekten ein Knopf die Notiz des ausgecheckten Branches oder legt sie an; {{branch}} in Vorlagen wird zum Branch.",
+        "en": "In Git projects, a button beside the calendar opens the note of the checked out branch or starts it; {{branch}} in a template becomes the branch.",
+        "el": "Σε έργα Git, ένα κουμπί δίπλα στο ημερολόγιο ανοίγει ή δημιουργεί τη σημείωση του ενεργού κλάδου· το {{branch}} σε πρότυπο γίνεται ο κλάδος.",
+        "es": "En proyectos Git, un botón junto al calendario abre o empieza la nota de la rama activa; {{branch}} en una plantilla se convierte en la rama.",
+        "fr": "Dans un projet Git, un bouton à côté du calendrier ouvre ou commence la note de la branche extraite ; {{branch}} dans un modèle devient la branche.",
+        "it": "Nei progetti Git, un pulsante accanto al calendario apre o crea la nota del branch attivo; {{branch}} in un modello diventa il branch.",
+        "ja": "Git のプロジェクトでは、カレンダーの横のボタンでチェックアウト中のブランチのメモを開くか作成します。テンプレートの {{branch}} はブランチ名になります。",
+        "pl": "W projektach Git przycisk obok kalendarza otwiera lub zaczyna notatkę bieżącej gałęzi; {{branch}} w szablonie staje się nazwą gałęzi.",
+        "pt": "Em projetos Git, um botão ao lado do calendário abre ou começa a nota do branch ativo; {{branch}} em um modelo vira o branch.",
+        "ru": "В проектах Git кнопка рядом с календарём открывает или начинает заметку текущей ветки; {{branch}} в шаблоне становится именем ветки.",
+        "tr": "Git projelerinde takvimin yanındaki düğme etkin dalın notunu açar ya da başlatır; şablondaki {{branch}} dalın adına dönüşür.",
+        "zh": "在 Git 项目中，日历旁的按钮会打开或新建当前检出分支的笔记；模板中的 {{branch}} 会变成分支名。"
+      },
+      {
         "de": "Die Ebene „Team“ zeigt jetzt die Team-Notizen all deiner Projekte auf einen Blick; ein Klick öffnet die Notiz in ihrem Projekt.",
         "en": "The Team level now shows the team notes of all your projects at one glance; a click opens the note in its project.",
         "el": "Το επίπεδο «Ομάδα» δείχνει τώρα με μια ματιά τις σημειώσεις ομάδας όλων των έργων σου· ένα κλικ ανοίγει τη σημείωση στο έργο της.",

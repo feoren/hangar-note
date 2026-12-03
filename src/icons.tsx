@@ -199,6 +199,15 @@ export function CalendarIcon(props: IconProps) {
   );
 }
 
+/** Two commits and a line branching off: the note of the project's branch (ADR 0027). */
+export function BranchIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M5 5.5v5M11 5.5c0 2.75-6 1.75-6 5M6.5 4a1.5 1.5 0 1 1-3 0a1.5 1.5 0 1 1 3 0M6.5 12a1.5 1.5 0 1 1-3 0a1.5 1.5 0 1 1 3 0M12.5 4a1.5 1.5 0 1 1-3 0a1.5 1.5 0 1 1 3 0" />
+    </Svg>
+  );
+}
+
 /** A small template sheet with lines: a new note from a template (ADR 0015). */
 export function TemplateIcon(props: IconProps) {
   return (

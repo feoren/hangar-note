@@ -213,6 +213,12 @@
           "markdownDescription": "Enables the copy_text command without any pre-configured scope."
         },
         {
+          "description": "Enables the create_branch_note command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-create-branch-note",
+          "markdownDescription": "Enables the create_branch_note command without any pre-configured scope."
+        },
+        {
           "description": "Enables the create_category command without any pre-configured scope.",
           "type": "string",
           "const": "allow-create-category",
@@ -277,6 +283,12 @@
           "type": "string",
           "const": "allow-family-apps",
           "markdownDescription": "Enables the family_apps command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the find_branch_note command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-find-branch-note",
+          "markdownDescription": "Enables the find_branch_note command without any pre-configured scope."
         },
         {
           "description": "Enables the find_today_note command without any pre-configured scope.",
@@ -439,6 +451,12 @@
           "type": "string",
           "const": "allow-open-tasks",
           "markdownDescription": "Enables the open_tasks command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the project_branch command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-project-branch",
+          "markdownDescription": "Enables the project_branch command without any pre-configured scope."
         },
         {
           "description": "Enables the quick_search command without any pre-configured scope.",
@@ -951,6 +969,12 @@
           "markdownDescription": "Denies the copy_text command without any pre-configured scope."
         },
         {
+          "description": "Denies the create_branch_note command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-create-branch-note",
+          "markdownDescription": "Denies the create_branch_note command without any pre-configured scope."
+        },
+        {
           "description": "Denies the create_category command without any pre-configured scope.",
           "type": "string",
           "const": "deny-create-category",
@@ -1015,6 +1039,12 @@
           "type": "string",
           "const": "deny-family-apps",
           "markdownDescription": "Denies the family_apps command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the find_branch_note command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-find-branch-note",
+          "markdownDescription": "Denies the find_branch_note command without any pre-configured scope."
         },
         {
           "description": "Denies the find_today_note command without any pre-configured scope.",
@@ -1177,6 +1207,12 @@
           "type": "string",
           "const": "deny-open-tasks",
           "markdownDescription": "Denies the open_tasks command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the project_branch command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-project-branch",
+          "markdownDescription": "Denies the project_branch command without any pre-configured scope."
         },
         {
           "description": "Denies the quick_search command without any pre-configured scope.",

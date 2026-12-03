@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-find-branch-note"
+description = "Enables the find_branch_note command without any pre-configured scope."
+commands.allow = ["find_branch_note"]
+
+[[permission]]
+identifier = "deny-find-branch-note"
+description = "Denies the find_branch_note command without any pre-configured scope."
+commands.deny = ["find_branch_note"]

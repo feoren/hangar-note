@@ -207,11 +207,12 @@ impl From<&ServiceError> for ErrorCode {
             | ServiceError::Templates(_)
             | ServiceError::History(_) => Self::Internal,
             // Editor rules of the windows; no route writes an open note or ticks a task
-            // (ADR 0016).
+            // (ADR 0016), or makes the note of a branch (ADR 0027).
             ServiceError::Notes(NotesError::Changed)
             | ServiceError::OnDesktop
             | ServiceError::NotOpen
-            | ServiceError::NotATask => Self::Internal,
+            | ServiceError::NotATask
+            | ServiceError::NoRepository => Self::Internal,
         }
     }
 }

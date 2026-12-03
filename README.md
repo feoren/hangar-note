@@ -71,10 +71,16 @@ is built and what is planned is listed below.
   in the notes area and in every sticky note. Sticky notes show line numbers when you switch them
   on at the bottom left of their status line; the choice applies to every sticky note.
 - **Templates.** The arrow beside _+_ starts a checklist, a meeting or a day plan. Save any note as
-  a template of your own, rename it or delete it. `{{date}}`, `{{time}}` and `{{project}}` in a
-  template become today's date, the time and the project's name when a note is made from it.
+  a template of your own, rename it or delete it. `{{date}}`, `{{time}}`, `{{project}}` and
+  `{{branch}}` in a template become today's date, the time, the project's name and its checked out
+  Git branch when a note is made from it.
 - **A note for today.** One click on the calendar, in the notification area or the jump list opens
   the day's note, titled with the date (`hangar-note today` does the same).
+- **A note for each branch.** In a project that is a Git repository, the branch button beside the
+  calendar opens the note of the branch checked out right now, or starts it, titled with the
+  branch. Switch branches and the same click leads to the other branch's note; worktrees of one
+  repository share them. Hangar Note reads the branch from the repository's files and runs no Git
+  command.
 - **A note from the clipboard.** `Win+Alt+V` turns the copied text into a note at once, with the
   name of the program in front and the time. It shows briefly without taking the focus. Images,
   files and text a password manager marks as private never become a note.

@@ -1710,11 +1710,44 @@ kbd {
   border-end-start-radius: 0;
 }
 
-/* "Today" (ADR 0015): a quiet calendar beside the "+", as tall as it. */
-.list-today {
+/* "Today" (ADR 0015) and the branch's note (ADR 0027): quiet icons beside the "+", as tall as it. */
+.list-today,
+.list-branch {
   flex: none;
   width: 34px;
   min-height: 34px;
+}
+
+/* A narrow list (down to its least width, 240 px) with the branch's button too: the empty search
+   rests as its magnifier, a square like the buttons beside it, and opens on a click or Tab, its
+   name read out from the field as always. Once it holds a search it takes the calendar's and the
+   branch's room, so what is typed never shrinks to a few letters; the row keeps its one height. */
+@container (max-width: 280px) {
+  .list-top:has(.list-branch) .search:not(:focus-within, :has(input:not(:placeholder-shown))) {
+    flex: 0 0 34px;
+    justify-content: center;
+    gap: 0;
+    padding: 0;
+    cursor: text;
+  }
+
+  .list-top:has(.list-branch)
+    .search:not(:focus-within, :has(input:not(:placeholder-shown)))
+    input {
+    flex: 0 0 0;
+    width: 0;
+    padding: 0;
+  }
+
+  /* "+" stays at the row's end, where it stands in a wider list. */
+  .list-top:has(.list-branch) .list-new-group {
+    margin-inline-start: auto;
+  }
+
+  .list-top:has(.list-branch):has(.search input:not(:placeholder-shown))
+    :is(.list-today, .list-branch) {
+    display: none;
+  }
 }
 
 /* A pinned note's pushpin, in the row's own muted tone like the desktop mark. */

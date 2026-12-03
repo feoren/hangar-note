@@ -1679,7 +1679,7 @@ impl NotesStore {
 
     /// The same store with another limit of notes per scope, so a test of it stays small.
     #[cfg(test)]
-    fn with_max_notes(mut self, max: usize) -> Self {
+    pub(crate) fn with_max_notes(mut self, max: usize) -> Self {
         self.max_notes = max;
         self
     }

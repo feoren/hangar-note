@@ -2106,6 +2106,7 @@ mod tests {
             AppError::Service(ServiceError::OnDesktop),
             AppError::Service(ServiceError::NotOpen),
             AppError::Service(ServiceError::NotATask),
+            AppError::Service(ServiceError::NoRepository),
             categories(CategoryError::InvalidName("too long")),
             categories(CategoryError::Exists),
             categories(CategoryError::Limit),
@@ -2117,6 +2118,8 @@ mod tests {
             }),
             AppError::Service(ServiceError::Marks(MarkError::InvalidId)),
             AppError::Service(ServiceError::Marks(MarkError::InvalidDay)),
+            AppError::Service(ServiceError::Marks(MarkError::InvalidBranch)),
+            AppError::Service(ServiceError::Marks(MarkError::TooManyBranches)),
             AppError::Service(ServiceError::Marks(MarkError::Io(DocIo {
                 path: path(),
                 source: io(),
@@ -2274,6 +2277,7 @@ mod tests {
             AppError::Service(service) => match service {
                 ServiceError::OnDesktop
                 | ServiceError::NotATask
+                | ServiceError::NoRepository
                 | ServiceError::NotOpen
                 | ServiceError::Meta(MetaError::InvalidBounds | MetaError::Io { .. })
                 | ServiceError::Categories(
@@ -2285,7 +2289,11 @@ mod tests {
                     | CategoryError::Io { .. },
                 )
                 | ServiceError::Marks(
-                    MarkError::InvalidId | MarkError::InvalidDay | MarkError::Io(_),
+                    MarkError::InvalidId
+                    | MarkError::InvalidDay
+                    | MarkError::InvalidBranch
+                    | MarkError::TooManyBranches
+                    | MarkError::Io(_),
                 )
                 | ServiceError::Templates(
                     TemplateError::InvalidName(_)
@@ -2354,6 +2362,7 @@ mod tests {
             "on-desktop",
             "not-open",
             "invalid",
+            "invalid",
             "invalid-title",
             "category-exists",
             "category-limit",
@@ -2362,6 +2371,8 @@ mod tests {
             "io",
             "invalid-id",
             "invalid",
+            "invalid",
+            "too-large",
             "io",
             "invalid-title",
             "template-exists",

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-project-branch"
+description = "Enables the project_branch command without any pre-configured scope."
+commands.allow = ["project_branch"]
+
+[[permission]]
+identifier = "deny-project-branch"
+description = "Denies the project_branch command without any pre-configured scope."
+commands.deny = ["project_branch"]

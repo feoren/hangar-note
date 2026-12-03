@@ -6,6 +6,7 @@
 
 pub mod access;
 pub mod bounds;
+pub mod branch;
 pub mod capture;
 pub mod categories;
 pub mod channel;

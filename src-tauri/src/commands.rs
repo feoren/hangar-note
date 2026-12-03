@@ -33,8 +33,8 @@ use hangar_note_core::quick_search::QuickHit;
 use hangar_note_core::replies::{NoteReply, Replies};
 use hangar_note_core::requests::{HubRequest, LinkGate, Requests};
 use hangar_note_core::service::{
-    Editor, HitRow, LinkTarget, LinkedNote, NoteRow, NoteVersions, NotesService, OpenTasks,
-    OpenedNote, Renamed, TodayCreated, TodayNote, TrashRow,
+    BranchCreated, BranchLookup, Editor, HitRow, LinkTarget, LinkedNote, NoteRow, NoteVersions,
+    NotesService, OpenTasks, OpenedNote, ProjectBranch, Renamed, TodayCreated, TodayNote, TrashRow,
 };
 use hangar_note_core::settings::{Look, Settings, SettingsStore, Theme};
 use hangar_note_core::templates::{DeletedTemplateRef, TemplateView};
@@ -1021,6 +1021,81 @@ pub async fn create_today_note(
 ) -> Result<TodayCreated, AppError> {
     hub_only(&window)?;
     Ok(service.create_today(&day, &title, settings.get().new_note_color)?)
+}
+
+/// The window check and the project folder (`shared::project_folder`: "This project" or a scope
+/// whose `folder.json` names it), then `work` on a blocking thread: it reads git's files and the
+/// notes folder, which must not hold up the async runtime (ADR 0027).
+async fn on_project<T, F>(
+    window: &WebviewWindow,
+    service: &Service<'_>,
+    requests: &State<'_, Requests>,
+    folder: &NoteFolder,
+    work: F,
+) -> Result<T, AppError>
+where
+    T: Send + 'static,
+    F: FnOnce(&NotesService, NoteFolder) -> Result<T, AppError> + Send + 'static,
+{
+    hub_only(window)?;
+    let folder = crate::shared::project_folder(service, requests, folder)?;
+    let service = Arc::clone(service.inner());
+    tauri::async_runtime::spawn_blocking(move || work(&service, folder))
+        .await
+        .map_err(|error| AppError::Task(error.to_string()))?
+}
+
+/// The branch the project folder `folder` has checked out, `null` without one (ADR 0027). Reads
+/// the folder's git files only, never starts git, and writes nothing.
+#[tauri::command]
+pub async fn project_branch(
+    window: WebviewWindow,
+    service: Service<'_>,
+    requests: State<'_, Requests>,
+    folder: NoteFolder,
+) -> Result<Option<ProjectBranch>, AppError> {
+    on_project(&window, &service, &requests, &folder, |service, folder| {
+        Ok(service.project_branch(&folder))
+    })
+    .await
+}
+
+/// The branch of `folder` with its note, `null` without a branch (ADR 0027). A note found by its
+/// title is recorded as the branch's, as `find_today_note` records the note of the day.
+#[tauri::command]
+pub async fn find_branch_note(
+    window: WebviewWindow,
+    service: Service<'_>,
+    requests: State<'_, Requests>,
+    folder: NoteFolder,
+) -> Result<Option<BranchLookup>, AppError> {
+    on_project(&window, &service, &requests, &folder, |service, folder| {
+        Ok(service.find_branch(&folder)?)
+    })
+    .await
+}
+
+/// The note of `branch` in the project `folder`, made in the color of new notes unless it exists
+/// already (ADR 0027); the answer says which. The notes area calls this once the person typed the
+/// first character into the branch's draft; the branch is checked as git checks one.
+#[tauri::command]
+pub async fn create_branch_note(
+    window: WebviewWindow,
+    service: Service<'_>,
+    requests: State<'_, Requests>,
+    settings: State<'_, SettingsStore>,
+    folder: NoteFolder,
+    branch: String,
+) -> Result<BranchCreated, AppError> {
+    let color = settings.get().new_note_color;
+    on_project(
+        &window,
+        &service,
+        &requests,
+        &folder,
+        move |service, folder| Ok(service.create_branch(&folder, &branch, color)?),
+    )
+    .await
 }
 
 /// The person's own templates in their order (ADR 0015), read anew from disk.

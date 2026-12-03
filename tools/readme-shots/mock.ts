@@ -66,6 +66,12 @@ const LANGUAGE = LANGUAGES.find((code) => code === stored("readmeShots.language"
 const DRIVE = SCENE === "drive" || SCENE === "settings";
 /** The scenes of "Send to Hangar"; in the others no note waits there. */
 const TO_HANGAR = SCENE === "to-hangar" || SCENE === "to-hangar-sticky";
+/**
+ * The branch atlas-web has checked out in the scene of the branch's note (ADR 0027); in the others
+ * no project folder is a repository, so no branch button shows.
+ */
+const BRANCH =
+  SCENE === "branch" ? { branch: "feature/login-form", title: "feature/login-form" } : null;
 /** The sticky note's frame (sticky.html) loads the app with `?window=<label>`. */
 const LABEL = new URLSearchParams(location.search).get("window") ?? "hub";
 
@@ -1203,6 +1209,20 @@ const handlers: Record<string, (args: Args) => unknown> = {
     note: opened(null, {
       id: "d0d1d2d3d4d5",
       title: typeof args.title === "string" ? args.title : "Today",
+      color: settings.newNoteColor,
+      updatedAt: SHOT_TIME,
+      text: "",
+    }),
+  }),
+  project_branch: (args) => (folderPath(args) === ATLAS_WEB ? BRANCH : null),
+  // No note of the branch yet: the button starts its draft, titled with the branch.
+  find_branch_note: (args) =>
+    folderPath(args) === ATLAS_WEB && BRANCH !== null ? { ...BRANCH, note: null } : null,
+  create_branch_note: (args) => ({
+    existed: false,
+    note: opened(folderPath(args), {
+      id: "b0b1b2b3b4b5",
+      title: typeof args.branch === "string" ? args.branch : "branch",
       color: settings.newNoteColor,
       updatedAt: SHOT_TIME,
       text: "",

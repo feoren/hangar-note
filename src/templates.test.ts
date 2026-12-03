@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createTranslator } from "./i18n";
 import {
+  branchPlaceholder,
   BUILT_IN_TEMPLATES,
   fillPlaceholders,
   localDay,
@@ -73,14 +74,40 @@ describe("templates", () => {
 });
 
 describe("placeholders", () => {
-  const values = placeholderValues(new Date(2026, 11, 1, 9, 5), "atlas-web");
+  const values = placeholderValues(new Date(2026, 11, 1, 9, 5), "atlas-web", "feature/login");
   const LIMIT = 1024 * 1024;
 
-  it("stand for the local day, the local time and the area's name", () => {
-    expect(values).toEqual({ date: "2026-12-01", time: "09:05", project: "atlas-web" });
+  it("stand for the local day, the local time, the area's name and its branch", () => {
+    expect(values).toEqual({
+      date: "2026-12-01",
+      time: "09:05",
+      project: "atlas-web",
+      branch: "feature/login",
+    });
     expect(localTime(new Date(2026, 11, 1, 23, 59))).toBe("23:59");
     expect(localTime(new Date(2026, 11, 2, 0, 0))).toBe("00:00");
-    expect(placeholderValues(new Date(2026, 11, 1), "").project).toBe("");
+    expect(placeholderValues(new Date(2026, 11, 1), "", "").project).toBe("");
+  });
+
+  it("name the branch the backend read, and nothing without one (ADR 0027)", () => {
+    expect(branchPlaceholder("feature/login")).toBe("feature/login");
+    expect(branchPlaceholder(null)).toBe("");
+    // Cleaned as every name from outside: one line, at most a row's length.
+    expect(branchPlaceholder("fix\n\u2028x\u0007")).toBe("fix  x");
+    // Nothing invisible reaches the note: no override turns its text, no isolate hides any.
+    expect(branchPlaceholder("fix/\u202Etxt.exe\u202C")).toBe("fix/txt.exe");
+    expect(branchPlaceholder("a\u2066b\u2069\u200Bc\u200Ed\uFEFF\u00AD")).toBe("abcd");
+    // Joiners stay where emoji and scripts need them.
+    expect(branchPlaceholder("👩\u200D💻")).toBe("👩\u200D💻");
+    const long = "b".repeat(MAX_PROJECT_PLACEHOLDER_CHARS + 5);
+    expect(branchPlaceholder(long)).toBe(`${"b".repeat(MAX_PROJECT_PLACEHOLDER_CHARS - 1)}…`);
+    expect(fillPlaceholders("# Review of {{branch}} in {{project}}", values, LIMIT)).toBe(
+      "# Review of feature/login in atlas-web",
+    );
+    // Without a branch (the private notes, no repository, a detached HEAD) it fills nothing in.
+    expect(fillPlaceholders("Branch: {{branch}}.", { ...values, branch: "" }, LIMIT)).toBe(
+      "Branch: .",
+    );
   });
 
   it("name the project as the sidebar does, and nothing for the private notes", () => {
@@ -115,7 +142,7 @@ describe("placeholders", () => {
   });
 
   it("leave unknown names and other spellings as written", () => {
-    for (const kept of ["{{branch}}", "{{weather}}", "{{ date }}", "{{Date}}", "{date}", "{{}}"]) {
+    for (const kept of ["{{Branch}}", "{{weather}}", "{{ date }}", "{{Date}}", "{date}", "{{}}"]) {
       expect(fillPlaceholders(kept, values, LIMIT), kept).toBe(kept);
     }
     expect(fillPlaceholders("{{{date}}}", values, LIMIT)).toBe("{2026-12-01}");

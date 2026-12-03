@@ -304,6 +304,26 @@ const SCENES = [
     ],
   },
   {
+    // Check only (ADR 0027): atlas-web has the branch feature/login-form checked out, so a branch
+    // button stands beside "Today"; pressed, the branch's note starts as a draft titled with it.
+    name: "branch",
+    file: "hangar-note-branch",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      {
+        run: click(".nav-item", "atlas-web"),
+        ready: `(${shows(".note-row", "Bug triage")} && ${shows(".list-branch")})`,
+      },
+      {
+        run: click(".list-branch"),
+        ready: shows(".hangar-title", "feature/login-form"),
+      },
+    ],
+  },
+  {
     // Open tasks (ADR 0016): the open tasks of "All notes", grouped by note in their colors, one of
     // them ticked and struck through.
     name: "tasks",
