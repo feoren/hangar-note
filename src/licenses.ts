@@ -96,15 +96,16 @@ export function linkAnchors(root: HTMLElement): number {
 }
 
 /**
- * Follows the reference a click under `root` landed on: scrolls its heading to the top of the
- * scrolling text, smoothly unless the system asks for less motion, and puts the focus on the
- * heading, so Tab and a screen reader go on from there. Returns the heading, or `null` when the
- * click was not on a reference.
+ * Follows the reference a click under `root` landed on: jumps its heading to the top of the
+ * scrolling text and puts the focus on the heading, so Tab and a screen reader go on from there.
+ * Returns the heading, or `null` when the click was not on a reference.
+ *
+ * The jump is never smooth: the license texts render lazily (`content-visibility`), so a smooth
+ * scroll is planned against their placeholder heights and stops far short of the heading.
  */
 export function followReference(
   root: HTMLElement,
   clicked: EventTarget | null,
-  reduceMotion: boolean,
 ): HTMLElement | null {
   if (!(clicked instanceof Element)) return null;
   const button = clicked.closest(`button.${JUMP}`);
@@ -113,8 +114,7 @@ export function followReference(
   const heading = key === undefined ? undefined : headingsByAnchor(root).get(key);
   if (heading === undefined) return null;
   heading.tabIndex = -1;
-  heading.scrollIntoView({ block: "start", behavior: reduceMotion ? "auto" : "smooth" });
-  // The focus must not scroll on its own: that would cut the smooth scroll short.
+  heading.scrollIntoView({ block: "start", behavior: "auto" });
   heading.focus({ preventScroll: true });
   return heading;
 }

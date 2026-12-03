@@ -171,18 +171,14 @@ describe("followReference", () => {
     return { root, button, heading, scroll };
   }
 
-  it("scrolls the heading to the top smoothly and focuses it", () => {
+  it("jumps the heading to the top at once and focuses it", () => {
     const { root, button, heading, scroll } = jumpable();
-    expect(followReference(root, button, false)).toBe(heading);
-    expect(scroll).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
+    expect(followReference(root, button)).toBe(heading);
+    // A smooth scroll is planned once against the placeholder heights of the license texts not
+    // yet rendered (content-visibility) and stops far short of the heading; a jump lands on it.
+    expect(scroll).toHaveBeenCalledWith({ block: "start", behavior: "auto" });
     expect(heading.tabIndex).toBe(-1);
     expect(document.activeElement).toBe(heading);
-  });
-
-  it("jumps without motion when the system asks for less", () => {
-    const { root, button, scroll } = jumpable();
-    followReference(root, button, true);
-    expect(scroll).toHaveBeenCalledWith({ block: "start", behavior: "auto" });
   });
 
   it("follows a click on the text inside the button too", () => {
@@ -190,18 +186,18 @@ describe("followReference", () => {
     const inner = document.createElement("strong");
     inner.append(...button.childNodes);
     button.append(inner);
-    expect(followReference(root, inner, false)).toBe(heading);
+    expect(followReference(root, inner)).toBe(heading);
   });
 
   it("ignores clicks elsewhere and references outside the text", () => {
     const { root, scroll } = jumpable();
-    expect(followReference(root, root.querySelector("h1"), false)).toBeNull();
-    expect(followReference(root, null, false)).toBeNull();
+    expect(followReference(root, root.querySelector("h1"))).toBeNull();
+    expect(followReference(root, null)).toBeNull();
     const stray = document.createElement("button");
     stray.className = "licenses-jump";
     stray.dataset["anchor"] = "mit-10";
     document.body.append(stray);
-    expect(followReference(root, stray, false)).toBeNull();
+    expect(followReference(root, stray)).toBeNull();
     expect(scroll).not.toHaveBeenCalled();
     expect(window.location.hash).toBe("");
   });

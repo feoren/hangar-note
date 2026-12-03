@@ -98,11 +98,7 @@ export function LicensesDialog({ m, onClose }: { m: NotesModel; onClose: () => v
             tabIndex={0}
             aria-label={t("menu.licenses")}
             onClick={(event) => {
-              followReference(
-                event.currentTarget,
-                event.target,
-                window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-              );
+              followReference(event.currentTarget, event.target);
             }}
             // Safe whatever the file holds: markdownPreview.ts renders with html: false, so any
             // HTML in it shows as text, and without links or images; read only, so no task
