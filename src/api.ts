@@ -740,6 +740,8 @@ export const CHANGED_OUTSIDE_EVENT = "note-changed-outside";
 export const DRIVE_SYNC_CHANGED_EVENT = "drive-sync-changed";
 /** To every window: the state of the app's own updates changed (`UpdateView`). */
 export const UPDATE_CHANGED_EVENT = "update-changed";
+/** How far an import runs (ADR 0029), to the notes area: `{ done, total }`, a few a second. */
+export const IMPORT_PROGRESS_EVENT = "import-progress";
 /** The agent sessions running in Hangar changed; an open dialog asks for them again. */
 export const HANGAR_SESSIONS_CHANGED_EVENT = "hangar-sessions-changed";
 /** The notes waiting in Hangar changed; every window asks `hangar_waiting` again. */
@@ -1006,6 +1008,19 @@ export const getThirdPartyNotices = () =>
     if (typeof text !== "string") throw new Error("third_party_notices answered no text");
     return text;
   });
+/**
+ * "Import notes" (ADR 0029): the backend opens the folder dialog and answers what importing the
+ * chosen folder into `folder` would do, `null` when the dialog was cancelled (`importFlow.ts`
+ * reads the answer). Writes nothing.
+ */
+export const importPreview = (folder: NoteFolder) => invoke<unknown>("import_preview", { folder });
+/** Imports the folder of the preview `token` names; answers what was made (`importFlow.ts`). */
+export const importRun = (token: string) => invoke<unknown>("import_run", { token });
+/**
+ * `null`: stops the reading of the preview under way. A token: stops that run before its next
+ * batch (what it made stays), or drops that prepared import when the dialog closes.
+ */
+export const importCancel = (token: string | null) => invoke<null>("import_cancel", { token });
 /** Looks for an update now; answers the state after it (a failure is part of it). */
 export const checkUpdate = () => invoke<unknown>("check_update").then(parseUpdateView);
 /**
@@ -1139,6 +1154,17 @@ export function onDriveSyncChanged(handler: (view: DriveSyncView) => void): Prom
   return listen<unknown>(DRIVE_SYNC_CHANGED_EVENT, (event) => {
     handler(parseDriveSyncView(event.payload));
   });
+}
+
+/** An import's progress (ADR 0029); the notes area reads the payload (`importFlow.ts`). */
+export function onImportProgress(handler: (payload: unknown) => void): Promise<UnlistenFn> {
+  return listen<unknown>(
+    IMPORT_PROGRESS_EVENT,
+    (event) => {
+      handler(event.payload);
+    },
+    { target: "hub" },
+  );
 }
 
 // Requests to one window are sent with `emit_to` its label. A plain `listen` hears events to

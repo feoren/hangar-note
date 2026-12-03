@@ -1269,7 +1269,18 @@ pub fn display_name(path: &Path) -> String {
 /// Creates an empty file in `dir` under the name `pick` returns, never over a file that is
 /// already there: a name found free can be taken by Hangar before the file is made, and an atomic
 /// write would replace that note. On [`io::ErrorKind::AlreadyExists`] `pick` runs again.
-fn create_free_file(dir: &Path, mut pick: impl FnMut() -> String) -> io::Result<String> {
+fn create_free_file(dir: &Path, pick: impl FnMut() -> String) -> io::Result<String> {
+    create_free_file_with(dir, pick, |file| file.sync_all())
+}
+
+/// [`create_free_file`] that hands the new file to `fill` before it returns (the import writes
+/// the note's text into it, ADR 0029). When `fill` fails, the file made for it is removed again:
+/// no entry names it yet, so nobody else wrote into it.
+fn create_free_file_with(
+    dir: &Path,
+    mut pick: impl FnMut() -> String,
+    mut fill: impl FnMut(&mut fs::File) -> io::Result<()>,
+) -> io::Result<String> {
     let mut last = None;
     for _ in 0..MAX_MOVE_ATTEMPTS {
         let name = pick();
@@ -1280,9 +1291,14 @@ fn create_free_file(dir: &Path, mut pick: impl FnMut() -> String) -> io::Result<
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);
         }
-        match options.open(dir.join(&name)) {
-            Ok(file) => {
-                file.sync_all()?;
+        let path = dir.join(&name);
+        match options.open(&path) {
+            Ok(mut file) => {
+                if let Err(error) = fill(&mut file) {
+                    drop(file);
+                    let _ = fs::remove_file(&path);
+                    return Err(error);
+                }
                 return Ok(name);
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => last = Some(error),
@@ -1687,7 +1703,7 @@ impl NotesStore {
     /// The same store with another size limit of written index files, so a test of it stays
     /// small. Reading keeps [`MAX_META_BYTES`].
     #[cfg(test)]
-    fn with_max_index_bytes(mut self, max: usize) -> Self {
+    pub(crate) fn with_max_index_bytes(mut self, max: usize) -> Self {
         self.max_index_bytes = max;
         self
     }
@@ -2211,6 +2227,114 @@ impl NotesStore {
         }
         self.own(&[&path, &opened.dir.join(META_FILE)]);
         Ok(id)
+    }
+
+    /// Bytes `folder.json` of `folder` can still grow by before it reaches the limit it is read
+    /// back with ([`MAX_META_BYTES`]), for the Markdown import's preview (ADR 0029): with
+    /// [`Self::new_entry_bytes`] it finds the notes an index could not take before any is made.
+    /// The full limit for a scope that does not exist yet.
+    pub fn index_room(&self, folder: &NoteFolder) -> Result<usize, NotesError> {
+        let _guard = lock(&self.guard);
+        let used = match self.open(folder, false, Hold::WhileSyncing)? {
+            Some(opened) => pretty_len(&opened.meta),
+            None => 0,
+        };
+        Ok(self
+            .max_index_bytes
+            .saturating_sub(used)
+            .saturating_sub(INDEX_SLACK))
+    }
+
+    /// An upper bound of the bytes a new note titled `title` adds to its `folder.json`: its entry
+    /// with the longest file name [`Self::create_note`] could give it (a ` (n)` suffix up to four
+    /// digits) and the largest order.
+    pub fn new_entry_bytes(title: &str) -> usize {
+        let file = format!("{} (9999).md", file_stem(title));
+        entry_bytes(&NoteEntry::new(new_id(), title.to_owned(), file, u32::MAX))
+    }
+
+    /// Several new notes with their texts under one hold of the scope lock, for the Markdown
+    /// import (ADR 0029): each one as [`Self::create_note`] makes it (a free file name, never over
+    /// a file that is there, an entry at the end of the order), its text written into the file it
+    /// just created and synced, and `folder.json` saved once for all of them instead of once per
+    /// note, which made a large import grow with the square of its size. The caller keeps a batch
+    /// small, so Hangar never waits long for the lock.
+    ///
+    /// Answers one result per note in order: its ID, or why it was not made. Once the scope is
+    /// full ([`NotesError::IndexFull`]) the rest get that error too. A failure to save the index
+    /// removes the files of this call again, so none of them comes back as an adopted note, and is
+    /// the error of the whole call.
+    pub fn create_notes(
+        &self,
+        folder: &NoteFolder,
+        notes: &[(String, String)],
+    ) -> Result<Vec<Result<String, NotesError>>, NotesError> {
+        use std::io::Write as _;
+        self.check_writable()?;
+        let _guard = lock(&self.guard);
+        let mut opened = self
+            .open(folder, true, Hold::ForIndex)?
+            .ok_or(NotesError::InvalidFolder("cannot be created"))?;
+        let mut results = Vec::with_capacity(notes.len());
+        let mut made: Vec<PathBuf> = Vec::new();
+        for (title, text) in notes {
+            let title = match validate_title(title) {
+                Ok(title) => title,
+                Err(error) => {
+                    results.push(Err(error));
+                    continue;
+                }
+            };
+            if text.len() > MAX_NOTE_BYTES {
+                results.push(Err(NotesError::TooLarge {
+                    size: text.len(),
+                    max: MAX_NOTE_BYTES,
+                }));
+                continue;
+            }
+            if let Err(error) = opened.check_room() {
+                results.push(Err(error));
+                continue;
+            }
+            let written = create_free_file_with(
+                &opened.dir,
+                || opened.free_file_name(&title, None),
+                |file| {
+                    file.write_all(text.as_bytes())?;
+                    file.sync_all()
+                },
+            );
+            let file = match written {
+                Ok(file) => file,
+                Err(error) => {
+                    results.push(Err(io_error(&opened.dir)(error)));
+                    continue;
+                }
+            };
+            made.push(opened.dir.join(&file));
+            let id = new_id();
+            let order = opened.next_order();
+            opened
+                .meta
+                .notes
+                .push(NoteEntry::new(id.clone(), title, file, order));
+            results.push(Ok(id));
+        }
+        if made.is_empty() {
+            return Ok(results);
+        }
+        if let Err(error) = opened.save() {
+            // No entry names them: they would come back as adopted notes under their file names.
+            for path in &made {
+                let _ = fs::remove_file(path);
+            }
+            return Err(error);
+        }
+        let index = opened.dir.join(META_FILE);
+        let mut owned: Vec<&Path> = made.iter().map(PathBuf::as_path).collect();
+        owned.push(&index);
+        self.own(&owned);
+        Ok(results)
     }
 
     /// Creates an empty note titled "`base` N" with the smallest free N; returns ID and title.
@@ -5397,6 +5521,76 @@ mod tests {
             "the freed room took the next file"
         );
         assert!(after.contains(&names[long]), "{after:?}");
+    }
+
+    /// ADR 0029: a batch holds every note to `create_note`'s rules one by one (title, size, room
+    /// of the scope) and makes the others; once the scope is full the rest is refused alike.
+    #[test]
+    fn create_notes_holds_each_note_to_the_rules_of_a_new_note() {
+        let t = TempNotes::new("batch-rules");
+        let store = t.0.clone().with_max_notes(3);
+        let folder = general();
+        let first = store.create_note(&folder, "Kept").unwrap();
+        let too_big = "x".repeat(MAX_NOTE_BYTES + 1);
+        let results = store
+            .create_notes(
+                &folder,
+                &[
+                    ("A".to_owned(), "a".to_owned()),
+                    (" ".to_owned(), "no title".to_owned()),
+                    ("Big".to_owned(), too_big),
+                    ("B".to_owned(), "b".to_owned()),
+                    ("C".to_owned(), "c".to_owned()),
+                ],
+            )
+            .unwrap();
+        let codes: Vec<Option<&str>> = results
+            .iter()
+            .map(|result| result.as_ref().err().map(NotesError::code))
+            .collect();
+        assert_eq!(
+            codes,
+            [
+                None,
+                Some("invalid-title"),
+                Some("too-large"),
+                None,
+                Some("too-large")
+            ]
+        );
+        let mut titles: Vec<String> = store
+            .list_notes(&folder)
+            .unwrap()
+            .into_iter()
+            .map(|note| note.title)
+            .collect();
+        titles.sort();
+        assert_eq!(titles, ["A", "B", "Kept"]);
+        let a = results[0].as_ref().unwrap();
+        assert_eq!(store.read_note(&folder, a).unwrap(), "a");
+        assert_eq!(store.read_note(&folder, &first).unwrap(), "");
+        let dir = t.0.root().join(GENERAL_KEY);
+        assert!(!names(&dir).iter().any(|name| name.starts_with("Big")));
+    }
+
+    /// ADR 0029: when `folder.json` cannot be saved, the files the batch made go again, so none of
+    /// them comes back as an adopted note, and the call fails as a whole.
+    #[test]
+    fn create_notes_removes_its_files_when_the_index_cannot_be_saved() {
+        let t = TempNotes::new("batch-rollback");
+        let folder = general();
+        t.0.create_note(&folder, "own").unwrap();
+        let dir = t.0.root().join(GENERAL_KEY);
+        let limit = fs::metadata(dir.join(META_FILE)).unwrap().len() as usize + 10;
+        let store = t.0.clone().with_max_index_bytes(limit);
+        let before = snapshot_except(&dir, &[SCOPE_LOCK_FILE]);
+        let notes: Vec<(String, String)> = (0..3)
+            .map(|n| (format!("Imported {n}"), format!("text {n}")))
+            .collect();
+        let refused = store.create_notes(&folder, &notes).unwrap_err();
+        assert_eq!(refused.code(), "too-large", "{refused}");
+        assert_eq!(snapshot_except(&dir, &[SCOPE_LOCK_FILE]), before);
+        assert_eq!(t.0.list_notes(&folder).unwrap().len(), 1);
     }
 
     /// Review of N2: a delete whose trash record would not fit (too many records, or too many

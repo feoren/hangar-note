@@ -44,7 +44,7 @@ use sha2::{Digest, Sha256};
 use crate::fsio::{is_link_meta, is_regular_dir, read_capped};
 use crate::naming::{is_title_control, without_invisible};
 use crate::notes::{normalize_path, validate_title, MAX_TITLE_CHARS};
-use crate::vault::git::{gitdir_allowed, is_remote, pointer_text, really_remote};
+use crate::vault::git::{gitdir_allowed, is_local_dir, pointer_text, really_remote};
 
 /// `HEAD`, a `.git` file and `commondir` are read up to this size: each holds one short line, and
 /// a branch name stays far below it ([`MAX_BRANCH_BYTES`]).
@@ -146,11 +146,7 @@ enum Located {
 /// The git folder, the repository's key and the checkout of `folder`: the part [`read_head`] and
 /// [`checkout`] share, with every rule on the folder and the way to its git folder.
 fn locate(folder: &Path, ceiling: Option<&Path>) -> Located {
-    if !folder.is_absolute()
-        || is_remote(folder)
-        || !fs::metadata(folder).is_ok_and(|m| m.is_dir())
-        || really_remote(folder)
-    {
+    if !is_local_dir(folder) {
         // A project folder that is gone must not take the branch of a repository above it.
         return Located::Nothing;
     }

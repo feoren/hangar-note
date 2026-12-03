@@ -128,6 +128,20 @@
         "ru": "«Лицензии сторонних компонентов» в меню «Справка» показывают лицензии всех библиотек, входящих в Hangar Note; установщик также кладёт их отдельным файлом.",
         "tr": "Yardım menüsündeki “Üçüncü taraf lisansları”, Hangar Note ile gelen tüm kütüphanelerin lisanslarını gösterir; yükleyici bunları ayrıca dosya olarak da ekler.",
         "zh": "“帮助”菜单中的“第三方许可证”会显示 Hangar Note 附带的所有库的许可证；安装程序也会将其作为文件一并提供。"
+      },
+      {
+        "de": "Datei > Notizen importieren übernimmt einen Markdown-Ordner, etwa aus Obsidian: erst eine Vorschau, dann Kopien als Notizen. Der Ordner bleibt, wie er ist.",
+        "en": "File > Import notes brings in a folder of Markdown files, for example from Obsidian: a preview first, then copies as notes. The folder stays unchanged.",
+        "el": "Αρχείο > Εισαγωγή σημειώσεων φέρνει φάκελο Markdown, π.χ. από το Obsidian: πρώτα προεπισκόπηση, μετά αντίγραφα ως σημειώσεις. Ο φάκελος δεν αλλάζει.",
+        "es": "Archivo > Importar notas trae una carpeta Markdown, por ejemplo de Obsidian: primero una vista previa, luego copias como notas. La carpeta no cambia.",
+        "fr": "Fichier > Importer des notes reprend un dossier Markdown, par exemple d’Obsidian : d’abord un aperçu, puis des copies en notes. Le dossier ne change pas.",
+        "it": "File > Importa note porta dentro una cartella di file Markdown, per esempio da Obsidian: prima un’anteprima, poi copie come note. La cartella resta invariata.",
+        "ja": "ファイル > メモをインポートで、Obsidian などの Markdown ファイルのフォルダーを取り込めます。まずプレビュー、次にメモとしてコピーします。フォルダーは変わりません。",
+        "pl": "Plik > Importuj notatki przenosi folder plików Markdown, na przykład z Obsidian: najpierw podgląd, potem kopie jako notatki. Folder zostaje bez zmian.",
+        "pt": "Arquivo > Importar notas traz uma pasta de arquivos Markdown, por exemplo do Obsidian: primeiro uma prévia, depois cópias como notas. A pasta fica como está.",
+        "ru": "Файл > Импортировать заметки переносит папку с файлами Markdown, например из Obsidian: сначала предпросмотр, затем копии в виде заметок. Папка не меняется.",
+        "tr": "Dosya > Notları içe aktar, örneğin Obsidian’dan bir Markdown klasörünü alır: önce bir önizleme, sonra not olarak kopyalar. Klasör değişmez.",
+        "zh": "文件 > 导入笔记 可导入一个 Markdown 文件夹，例如来自 Obsidian：先预览，再复制为笔记。原文件夹保持不变。"
       }
     ]
   },

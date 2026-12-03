@@ -3206,6 +3206,145 @@ kbd {
   font: 11.5px var(--mono);
 }
 
+/* "Import notes" (ADR 0029): a small modal box from the preview to the result; the list of files
+   left out folds away and scrolls inside the box. */
+.import-dialog {
+  width: min(460px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-raised);
+  color: var(--text);
+  box-shadow: 0 16px 48px var(--shadow);
+}
+
+/* The box itself takes the focus when it opens; its buttons show their own ring. */
+.import-dialog:focus-visible {
+  outline: none;
+}
+
+.import-dialog::backdrop {
+  background: var(--scrim);
+}
+
+.import-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 20px 20px;
+}
+
+/* As tall without its close button (while the folder is read or notes are made), so the title
+   does not jump when the button comes and goes. */
+.import-box > .keys-head {
+  min-height: 32px;
+}
+
+.import-facts,
+.import-counts {
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.import-counts:empty {
+  display: none;
+}
+
+.import-facts li + li,
+.import-counts li + li {
+  margin-top: 4px;
+}
+
+.import-lead,
+.import-status {
+  margin: 0;
+  font-weight: 600;
+}
+
+.import-quiet,
+.import-more {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.import-warning {
+  margin: 0;
+}
+
+.import-problems summary {
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.import-problems ul {
+  max-height: 160px;
+  margin: 8px 0 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  font-size: 12.5px;
+}
+
+.import-problems li {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 2px 0;
+}
+
+/* Names from the chosen folder stand apart from the text around them: a right-to-left name
+   cannot reorder the label or the reason beside it. */
+.import-folder,
+.import-path {
+  unicode-bidi: isolate;
+}
+
+.import-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.import-reason {
+  flex: none;
+  max-width: 45%;
+  color: var(--muted);
+  text-align: end;
+}
+
+.import-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.import-progress progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.import-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.import-actions:empty {
+  display: none;
+}
+
+/* The empty notes area's quiet second offer, under "New note". */
+.import-hint {
+  white-space: normal;
+  color: var(--muted);
+  font-weight: 400;
+}
+
 /* "Third-party licenses" (the app menu's Help, ADR 0026): a long, quiet text that scrolls inside
    a box as tall as the window allows; only the text scrolls, the title and the close button stay. */
 .licenses-dialog {

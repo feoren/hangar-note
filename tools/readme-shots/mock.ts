@@ -79,6 +79,10 @@ const BRANCH =
  */
 const PROJECT_STICKY = SCENE === "project-sticky" || SCENE === "project-hidden";
 const PROJECT_STICKY_ID = "aa11bb22cc33";
+/** The import scene of a new user (ADR 0029): nothing written anywhere yet. */
+const NO_NOTES = SCENE === "import-empty";
+/** The import scene of a run under way (ADR 0029): `import_run` never answers. */
+const IMPORT_RUNNING = SCENE === "import-running";
 /** The sticky note's frame (sticky.html) loads the app with `?window=<label>`. */
 const LABEL = new URLSearchParams(location.search).get("window") ?? "hub";
 
@@ -402,6 +406,7 @@ function folderKeyOf(path: string | null): string {
 }
 
 function notesOf(path: string | null): MockNote[] {
+  if (NO_NOTES) return [];
   return path === null ? PRIVATE : (PROJECT_NOTES[path] ?? []);
 }
 
@@ -541,7 +546,7 @@ function folderInfo(path: string | null): FolderInfo {
     path,
     name: path === null ? null : (path.split("\\").pop() ?? path),
     noteCount: notes.length,
-    updatedAt: Math.max(...notes.map((note) => note.updatedAt)),
+    updatedAt: Math.max(0, ...notes.map((note) => note.updatedAt)),
   };
 }
 
@@ -1059,6 +1064,14 @@ function sharedHits(query: string): unknown[] {
 
 // ---- Commands ----------------------------------------------------------------------------------
 
+/** The files the import scenes leave out (ADR 0029), harmless names only. */
+const IMPORT_PROBLEMS = [
+  { path: "Archive/scan-notes.md", reason: "not-utf8" },
+  { path: "Attachments/export.md", reason: "too-large" },
+  { path: "Inbox/empty.md", reason: "empty" },
+  { path: "Shared", reason: "link" },
+];
+
 const handlers: Record<string, (args: Args) => unknown> = {
   get_status: () => status,
   take_hub_requests: () => [],
@@ -1382,6 +1395,39 @@ const handlers: Record<string, (args: Args) => unknown> = {
       : [],
   send_note_to_hangar: () => ({ result: "waiting" }),
   send_sticky_to_hangar: () => ({ result: "waiting" }),
+  // "Import notes" (ADR 0029): the folder dialog "chose" a vault; its preview and the run.
+  import_preview: () => ({
+    token: "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+    folderName: "Vault",
+    notes: 42,
+    duplicates: 3,
+    otherFiles: 12,
+    cut: false,
+    hints: {
+      convertedLinks: 57,
+      trimmedLinks: 12,
+      keptLinks: 4,
+      embeds: 9,
+      clearedFrontMatter: 18,
+    },
+    problems: IMPORT_PROBLEMS,
+    problemCount: IMPORT_PROBLEMS.length,
+  }),
+  import_run: () =>
+    IMPORT_RUNNING
+      ? new Promise<never>(() => undefined)
+      : {
+          created: 41,
+          total: 42,
+          duplicates: 3,
+          cancelled: false,
+          problems: [
+            ...IMPORT_PROBLEMS,
+            { path: "Journal/2026-11-30.md", reason: "not-saved" },
+          ].sort((a, b) => a.path.localeCompare(b.path)),
+          problemCount: IMPORT_PROBLEMS.length + 1,
+        },
+  import_cancel: () => null,
   // Help > "Third-party licenses" (ADR 0026): the repository's own generated file.
   third_party_notices: () => thirdPartyNotices,
   // The app's own updates (ADR 0014): this build updates itself and is the latest; a check

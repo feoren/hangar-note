@@ -13,7 +13,7 @@
 //            NAV_MIN_WIDTH), so no scene can start there.
 //   --lang   the app's language, one of the twelve (default en); the scenes that wait for an
 //            English text (overview, drive, project-hidden) need en; settings, sticky, search,
-//            see-through and project-sticky run in every language
+//            see-through, project-sticky and the import scenes run in every language
 //   --out    a folder under tests/.tmp for the images instead of docs/images, for a look at a
 //            change without touching the README's images; never inside tests/.tmp/readme-shots,
 //            which is removed at the end. The names get the look, width and language.
@@ -125,6 +125,41 @@ const SHARED_STICKY_BOOT = `(() => {
   return doc.querySelector(".shared-sticky .cm-content") !== null ||
     doc.querySelector(".shared-sticky-line") !== null;
 })()`;
+
+/**
+ * The language a run asks for (`--lang`), read before the scenes are built: the import scenes
+ * click and wait for texts in it, so they run in every language. `main` checks the option again.
+ */
+const SCENE_LANG = (() => {
+  const args = process.argv.slice(2);
+  const at = args.findIndex((arg) => arg === "--lang" || arg.startsWith("--lang="));
+  if (at < 0) return "en";
+  const value = args[at].startsWith("--lang=") ? args[at].slice("--lang=".length) : args[at + 1];
+  return LANGUAGES.includes(value) ? value : "en";
+})();
+const SCENE_TEXTS = JSON.parse(readFileSync(path.join(REPO, "i18n", `${SCENE_LANG}.json`), "utf8"));
+
+/** A UI text in the run's language with its `{name}` places filled in (src/i18n.ts does the same). */
+const uiText = (key, values = {}) =>
+  String(SCENE_TEXTS[key] ?? key).replace(/\{(\w+)\}/g, (place, name) =>
+    name in values ? String(values[name]) : place,
+  );
+
+/** File > "Import notes ..." (ADR 0029), up to the preview of the folder the mock "chose". */
+const importOpen = () => [
+  {
+    run: click(".nav-head .menu-button"),
+    ready: shows(".menu-panel .menu-label", uiText("menu.file")),
+  },
+  {
+    run: click(".menu-panel button", uiText("menu.file")),
+    ready: shows(".menu-panel .menu-label", uiText("import.menu")),
+  },
+  {
+    run: click(".menu-panel button", uiText("import.menu")),
+    ready: shows(".import-dialog .import-lead", uiText("import.notes", { count: 42 })),
+  },
+];
 
 /**
  * The scenes, in README order. `file`: the image name without scheme; `maxBytes`: the size limit
@@ -922,6 +957,65 @@ const SCENES = [
       { ready: shows(".team-folder .shared-old-key") },
       { run: BLUR, ready: "true" },
     ],
+  },
+  {
+    // Check only (ADR 0029, "Import notes"): File > "Import notes ..." with the folder the mock's
+    // dialog "chose": the preview with its counts, the target level and the files left out.
+    name: "import-preview",
+    file: "hangar-note-import-preview",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...importOpen(),
+      { run: click(".import-problems summary"), ready: shows(".import-problems li") },
+    ],
+  },
+  {
+    // Check only (ADR 0029): the same import run, its result with the notes made and the problems.
+    name: "import-result",
+    file: "hangar-note-import-result",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...importOpen(),
+      {
+        run: click(".import-actions .primary-button"),
+        ready: shows(".import-dialog .import-lead", uiText("import.done", { count: 41 })),
+      },
+      { run: click(".import-problems summary"), ready: shows(".import-problems li") },
+    ],
+  },
+  {
+    // Check only (ADR 0029): the run under way (the mock's run never ends): the progress, "Cancel"
+    // as the only button, no close button.
+    name: "import-running",
+    file: "hangar-note-import-running",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...importOpen(),
+      {
+        run: click(".import-actions .primary-button"),
+        ready: `(${shows(".import-dialog .import-progress progress")} && ${DOC}.querySelectorAll(".import-dialog button").length === 1)`,
+      },
+    ],
+  },
+  {
+    // Check only (ADR 0029): nothing written anywhere yet (the mock lists no notes), the quiet
+    // offer to import a folder under "New note". Language neutral.
+    name: "import-empty",
+    file: "hangar-note-import-empty",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    boot: `(${DOC}.querySelector(".nav .brand-version") !== null && ${DOC}.querySelector(".import-hint") !== null)`,
+    steps: [],
   },
 ];
 

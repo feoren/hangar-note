@@ -425,6 +425,18 @@ pub fn check_folder(path: &Path) -> Result<(), GitError> {
     check_git_links(path)
 }
 
+/// A folder on a local drive: absolute, local by its text ([`is_remote`]), an existing folder, and
+/// still local once resolved ([`really_remote`]: a mapped network drive or a junction to a share
+/// is not). The text is checked before anything at the path is touched, so a share named outright
+/// is never reached. The rule the branch of a project (`branch.rs`) and the Markdown import
+/// (`import`) hold a folder to before they read from it.
+pub(crate) fn is_local_dir(path: &Path) -> bool {
+    path.is_absolute()
+        && !is_remote(path)
+        && fs::metadata(path).is_ok_and(|meta| meta.is_dir())
+        && !really_remote(path)
+}
+
 /// A path that reads local but really lies on a share or device: a mapped network drive, or a
 /// link or junction on the way to one, resolves to `\\?\UNC\...`. Call it only for a path that is
 /// local by its text ([`is_remote`]), so resolving it never reaches another host first.

@@ -91,6 +91,12 @@ is built and what is planned is listed below.
 - **Earlier versions.** Hangar Note keeps the last states of each note on this computer, in its own
   folder and never in Hangar's. Text you deleted by mistake comes back with one click, and the text
   you had before restoring is kept as a version too. A switch in the settings turns this off.
+- **Bring your notes along.** _File > Import notes_ reads a folder of Markdown files, for example
+  an Obsidian vault, and shows first what it will do: how many notes, which files it leaves out and
+  why. The notes go to the private notes or the open project; the folder itself is only read and
+  never changed. A title comes from the front matter, the first heading or the file name, links
+  between the imported notes point to their new titles, and importing the same folder again adds
+  only what is new.
 
 ### Finding and sorting
 

@@ -22,6 +22,7 @@ pub mod fsio;
 pub mod history;
 pub mod hotkey;
 pub mod i18n;
+pub mod import;
 pub mod install;
 pub mod links;
 pub mod marks;

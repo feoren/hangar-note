@@ -357,6 +357,24 @@
           "markdownDescription": "Enables the hub_memory command without any pre-configured scope."
         },
         {
+          "description": "Enables the import_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-import-cancel",
+          "markdownDescription": "Enables the import_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the import_preview command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-import-preview",
+          "markdownDescription": "Enables the import_preview command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the import_run command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-import-run",
+          "markdownDescription": "Enables the import_run command without any pre-configured scope."
+        },
+        {
           "description": "Enables the install_update command without any pre-configured scope.",
           "type": "string",
           "const": "allow-install-update",
@@ -1123,6 +1141,24 @@
           "type": "string",
           "const": "deny-hub-memory",
           "markdownDescription": "Denies the hub_memory command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the import_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-import-cancel",
+          "markdownDescription": "Denies the import_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the import_preview command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-import-preview",
+          "markdownDescription": "Denies the import_preview command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the import_run command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-import-run",
+          "markdownDescription": "Denies the import_run command without any pre-configured scope."
         },
         {
           "description": "Denies the install_update command without any pre-configured scope.",

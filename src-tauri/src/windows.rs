@@ -40,6 +40,7 @@ use hangar_note_core::bounds::{self, Area, Frame, Note, Screen};
 use hangar_note_core::export::ExportError;
 use hangar_note_core::family::FamilyError;
 use hangar_note_core::fsio::StorageCode;
+use hangar_note_core::import::ImportError;
 use hangar_note_core::meta::{Bounds, MetaError, NoteLook};
 use hangar_note_core::notes::{
     check_id, is_folder_key, NoteFolder, NotesError, GENERAL_KEY, MAX_NOTE_BYTES, READ_ONLY_CODE,
@@ -154,6 +155,12 @@ pub enum AppError {
     /// Reading the third-party notices from the program's resources (ADR 0026).
     #[error(transparent)]
     Notices(#[from] NoticesError),
+    /// The Markdown import (ADR 0029): the chosen folder or the notes it makes.
+    #[error(transparent)]
+    Import(#[from] ImportError),
+    /// The Markdown import's session: one at a time, named by its token.
+    #[error(transparent)]
+    ImportSession(#[from] crate::import::ImportCommandError),
     /// Checking for or installing an update of the app (ADR 0014).
     #[error("Update: {}", .0.as_str())]
     Update(UpdateCode),
@@ -211,6 +218,7 @@ impl AppError {
             Self::Service(ServiceError::Notes(error)) => error.storage_code(),
             Self::Service(ServiceError::Meta(error)) => error.storage_code(),
             Self::Service(ServiceError::Categories(error)) => error.storage_code(),
+            Self::Import(ImportError::Service(ServiceError::Notes(error))) => error.storage_code(),
             Self::Settings(error) => error.storage_code(),
             Self::Export(error) => error.storage_code(),
             _ => None,
@@ -230,6 +238,8 @@ impl AppError {
                 .map_or(hangar_note_core::notes::INVALID_CODE, StorageCode::as_str),
             Self::Family(error) => error.code(),
             Self::Notices(error) => error.code(),
+            Self::Import(error) => error.code(),
+            Self::ImportSession(error) => error.code(),
             Self::Vault(error) => error.code(),
             Self::Move(error) => error.code(),
             Self::Update(code) => code.as_str(),
@@ -2109,6 +2119,7 @@ mod tests {
     /// One error of every variant, each with the marker and a path in its inner text where it has
     /// one. [`every_variant_is_listed`] makes the compiler complain when a variant is missing.
     fn every_error() -> Vec<AppError> {
+        use crate::import::ImportCommandError;
         let path = || {
             std::path::PathBuf::from(if cfg!(windows) {
                 format!(r"C:\Users\someone\notes\general\{INNER}.md")
@@ -2250,11 +2261,22 @@ mod tests {
             }),
             AppError::Move(MoveError::Vault(VaultError::Changed)),
             AppError::Move(MoveError::Service(ServiceError::OnDesktop)),
+            AppError::Import(ImportError::NotLocal),
+            AppError::Import(ImportError::NotAFolder),
+            AppError::Import(ImportError::NotesFolder),
+            AppError::Import(ImportError::NotDownloaded),
+            AppError::Import(ImportError::Cancelled),
+            AppError::Import(ImportError::Service(ServiceError::Notes(
+                NotesError::ReadOnly,
+            ))),
+            AppError::ImportSession(ImportCommandError::Busy),
+            AppError::ImportSession(ImportCommandError::Unknown),
         ]
     }
 
     #[allow(dead_code)]
     fn every_variant_is_listed(error: &AppError) {
+        use crate::import::ImportCommandError;
         match error {
             AppError::NotAllowed
             | AppError::LabelsKept
@@ -2286,7 +2308,16 @@ mod tests {
             | AppError::Clipboard(_)
             | AppError::Task(_)
             | AppError::Tauri(_)
-            | AppError::Move(MoveError::Vault(_) | MoveError::Service(_)) => {}
+            | AppError::Move(MoveError::Vault(_) | MoveError::Service(_))
+            | AppError::Import(
+                ImportError::NotLocal
+                | ImportError::NotAFolder
+                | ImportError::NotesFolder
+                | ImportError::NotDownloaded
+                | ImportError::Cancelled
+                | ImportError::Service(_),
+            )
+            | AppError::ImportSession(ImportCommandError::Busy | ImportCommandError::Unknown) => {}
             AppError::Vault(vault) => match vault {
                 VaultError::NotRepository
                 | VaultError::AlreadyOn
@@ -2481,6 +2512,14 @@ mod tests {
             "io",
             "changed",
             "on-desktop",
+            "not-local",
+            "not-a-folder",
+            "notes-folder",
+            "not-downloaded",
+            "cancelled",
+            "read-only",
+            "busy",
+            "unknown-import",
         ];
         let errors = every_error();
         assert_eq!(errors.len(), codes.len());

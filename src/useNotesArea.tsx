@@ -104,6 +104,8 @@ import { errorActionLabel, errorMessage, type ErrorAction, type ErrorMessage } f
 import { captureStamp } from "./format";
 import { UNTITLED_TITLES, useT, type MessageKey } from "./i18n";
 import { HangarSendDialog } from "./HangarSendDialog";
+import { ImportDialog } from "./ImportDialog";
+import { useImport } from "./useImport";
 import { isWaiting, sessionLabel } from "./hangarSend";
 import {
   CheckIcon,
@@ -4205,6 +4207,22 @@ export function useNotesArea(app: AppSettings) {
       />
     );
 
+  // "Import notes" (ADR 0029): into where "New note" writes, General or the project.
+  const importer = useImport(canCreate ? newFolder : null, reloadAll);
+  const openImport = importer.open;
+  const importDialog: ReactNode =
+    importer.state.kind === "idle" ? null : (
+      <ImportDialog
+        t={t}
+        importer={importer}
+        target={
+          newFolder === null || newFolder.path === null
+            ? t("level.private")
+            : t("level.projectNamed", { name: projectName ?? folderName(newFolder.path) })
+        }
+      />
+    );
+
   /** Whether a note waits in Hangar as a card. */
   const rowWaiting = (row: Row): boolean => isWaiting(hangarNotes.waiting, row.folderKey, row.id);
   /** The open note's scope key, `null` before the folders are known. */
@@ -4292,6 +4310,9 @@ export function useNotesArea(app: AppSettings) {
     noticeSlot,
     // "Send to Hangar": its dialog, and which notes wait there
     hangarDialog,
+    // "Import notes" (ADR 0029)
+    openImport,
+    importDialog,
     rowWaiting,
     openWaiting,
     // Sticky notes hidden by their project (ADR 0028)

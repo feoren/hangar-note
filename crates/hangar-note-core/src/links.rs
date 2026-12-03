@@ -58,7 +58,7 @@ pub fn linkable(title: &str) -> bool {
             .any(|c| c == '[' || c == ']' || c.is_control() || c == '\u{2028}' || c == '\u{2029}')
 }
 
-fn fence(line: &str) -> Option<(u8, usize)> {
+pub(crate) fn fence(line: &str) -> Option<(u8, usize)> {
     let rest = line.trim_start_matches(|c: char| c.is_ascii_whitespace());
     let first = *rest.as_bytes().first()?;
     if first != b'`' && first != b'~' {

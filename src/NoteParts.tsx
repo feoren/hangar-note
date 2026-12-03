@@ -800,6 +800,10 @@ export function Welcome({ m, mark }: { m: NotesModel; mark: React.ReactNode }) {
             {t("notes.new")}
           </button>
           <QuickHint m={m} />
+          {/* Notes kept elsewhere so far come in as a folder of Markdown files (ADR 0029). */}
+          <button type="button" className="link-button import-hint" onClick={m.openImport}>
+            {t("import.hint")}
+          </button>
         </>
       )}
       {/* A project without private notes yet can still hold shared ones (ADR 0021). */}

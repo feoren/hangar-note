@@ -966,6 +966,18 @@ impl NotesService {
         Ok(id)
     }
 
+    /// Notes brought in by the Markdown import (ADR 0029), titles with texts, a batch at a time:
+    /// made and written under one hold of the scope lock ([`NotesStore::create_notes`]). They get
+    /// no entry in `meta.json`, so they show in the default color and an import of thousands of
+    /// notes does not rewrite that file thousands of times. One result per note, in order.
+    pub fn create_imported(
+        &self,
+        folder: &NoteFolder,
+        notes: &[(String, String)],
+    ) -> Result<Vec<Result<String, NotesError>>, ServiceError> {
+        Ok(self.store.create_notes(folder, notes)?)
+    }
+
     /// A new title. `by_person`: the person chose it, so it no longer follows the first line.
     /// Links in other notes are left as they are; [`Self::rename_relinking`] takes them along.
     pub fn rename(

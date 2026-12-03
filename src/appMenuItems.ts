@@ -4,6 +4,7 @@
 // clipboard; no "About": the sidebar's header shows the version). Help also opens the third-party
 // licenses (ADR 0026). Items that need an open note are greyed out while none is open; the note of
 // the project's branch (ADR 0027) is offered only while the project has a branch checked out.
+// "Import notes" (ADR 0029) brings a folder of Markdown files into where "New note" writes.
 
 import type { AppMenuGroup, AppMenuItem } from "./AppMenu";
 import { LOOK_NAMES, LOOKS, type Look } from "./looks";
@@ -57,6 +58,8 @@ export function appMenuGroups(
         exportOpen?.();
       },
     },
+    // Into where "New note" writes (ADR 0029): greyed out where nothing can be written.
+    { type: "action", label: t("import.menu"), disabled: !m.canCreate, run: m.openImport },
     { type: "action", label: t("notes.openFolder"), run: m.revealFolder },
     separator("sep-settings"),
     {

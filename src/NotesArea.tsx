@@ -335,6 +335,7 @@ export function NotesArea({ app }: { app: AppSettings }) {
         </Suspense>
       )}
       {m.hangarDialog}
+      {m.importDialog}
       {m.sharedDialog}
       {m.popup}
       {m.dragGhost}

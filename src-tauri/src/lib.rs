@@ -4,6 +4,7 @@
 pub mod clip_note;
 pub mod commands;
 pub mod hangar;
+pub mod import;
 pub mod jumplist;
 pub mod project_sticky;
 pub mod shared;
@@ -367,6 +368,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             app.manage(hangar_note_core::requests::LinkGate::default());
             app.manage(QuitMemory::default());
             app.manage(Requests::default());
+            app.manage(import::Imports::default());
             app.manage(tray::CurrentLabels::default());
             app.manage(updates::Updates::new(updates::enabled()));
             app.manage(windows::NewNoteGate::default());
@@ -530,6 +532,9 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::install_update,
             commands::set_update_checks,
             commands::third_party_notices,
+            import::import_preview,
+            import::import_run,
+            import::import_cancel,
             commands::list_versions,
             commands::read_version,
             commands::restore_version,

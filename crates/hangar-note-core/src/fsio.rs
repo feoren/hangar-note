@@ -6,7 +6,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read as _, Write as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -510,6 +510,85 @@ pub fn open_regular(path: &Path) -> io::Result<File> {
             return Err(not_regular());
         }
         Ok(file)
+    }
+}
+
+/// How many names (hard links) the open file has. A file with a second name may be a name for a
+/// file outside the folder it was found in (`lock_file_info` reads the same for a lock file).
+pub fn name_count(file: &File) -> io::Result<u64> {
+    lock_file_info(file).map(|info| info.links)
+}
+
+/// Whether a file was cloud storage's placeholder (OneDrive and other cloud filters), by the
+/// attributes of a look that did not open it: its data, or for a folder its list, is on the server
+/// only, and reading it would download it (`FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS`,
+/// `FILE_ATTRIBUTE_RECALL_ON_OPEN`, `FILE_ATTRIBUTE_OFFLINE`). Never on Unix.
+pub fn is_cloud_placeholder(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS,
+            FILE_ATTRIBUTE_RECALL_ON_OPEN,
+        };
+        meta.file_attributes()
+            & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+                | FILE_ATTRIBUTE_RECALL_ON_OPEN
+                | FILE_ATTRIBUTE_OFFLINE)
+            != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
+/// The path the open file has now, as the file system resolves it (`GetFinalPathNameByHandleW`,
+/// normalized, with the drive letter: `\\?\C:\...`, the form `fs::canonicalize` gives). Read
+/// from the handle, so a folder on the way that was swapped for a junction after a look shows
+/// where the file really is. `Ok(None)` on Unix, where the handle has no such path to ask.
+pub fn final_path(file: &File) -> io::Result<Option<PathBuf>> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt as _;
+        use std::os::windows::io::AsRawHandle as _;
+        use windows_sys::Win32::Storage::FileSystem::{
+            GetFinalPathNameByHandleW, FILE_NAME_NORMALIZED, VOLUME_NAME_DOS,
+        };
+        let mut buffer: Vec<u16> = vec![0; 512];
+        loop {
+            let capacity = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
+            // SAFETY: the handle is open for the lifetime of `file`; `buffer` is a writable
+            // buffer of `capacity` UTF-16 units that lives across the call.
+            let written = unsafe {
+                GetFinalPathNameByHandleW(
+                    file.as_raw_handle(),
+                    buffer.as_mut_ptr(),
+                    capacity,
+                    FILE_NAME_NORMALIZED | VOLUME_NAME_DOS,
+                )
+            };
+            let written = usize::try_from(written).unwrap_or(usize::MAX);
+            if written == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            // Too small: the answer is the size needed, the terminating NUL included.
+            if written >= buffer.len() {
+                if written > 32 * 1024 {
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, "path too long"));
+                }
+                buffer.resize(written, 0);
+                continue;
+            }
+            buffer.truncate(written);
+            return Ok(Some(PathBuf::from(std::ffi::OsString::from_wide(&buffer))));
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = file;
+        Ok(None)
     }
 }
 

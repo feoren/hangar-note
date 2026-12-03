@@ -2,7 +2,7 @@
 // is what keeps injected markup from running code or loading anything from elsewhere, so it is
 // parsed here and held to its rules.
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -515,5 +515,53 @@ describe("sticky notes shown only with their project", () => {
       (permission) => typeof permission === "string" && permission.startsWith("core:window:"),
     );
     expect(windowPermissions).toEqual(["core:window:allow-start-dragging"]);
+  });
+});
+
+/**
+ * ADR 0029: only the notes area imports a folder of Markdown files. The folder dialog is the
+ * backend's own, so no window gets a dialog or file system permission for it. Every capability
+ * file in the folder counts, also one added later.
+ */
+describe("importing notes from a Markdown folder", () => {
+  const folder = join(import.meta.dirname, "..", "src-tauri", "capabilities");
+  const capabilities = readdirSync(folder)
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => `capabilities/${name}`);
+  const permissionsOf = (name: string): unknown[] => {
+    const permissions = field(readConfig(name), "permissions");
+    if (!Array.isArray(permissions)) throw new Error(`${name} has no permissions`);
+    return permissions;
+  };
+  /** A permission as a string, or as an object with its `identifier` (scoped permissions). */
+  const identifiers = (name: string): string[] =>
+    permissionsOf(name).flatMap((permission) => {
+      if (typeof permission === "string") return [permission];
+      const identifier = field(permission, "identifier");
+      return typeof identifier === "string" ? [identifier] : [];
+    });
+  const commands = ["allow-import-preview", "allow-import-run", "allow-import-cancel"];
+
+  it("reads every capability file", () => {
+    expect(capabilities).toContain("capabilities/hub.json");
+    expect(capabilities.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it("lets only the notes area prepare, run and stop an import", () => {
+    for (const command of commands) {
+      expect(identifiers("capabilities/hub.json")).toContain(command);
+      for (const name of capabilities.filter((each) => each !== "capabilities/hub.json")) {
+        expect(identifiers(name), name).not.toContain(command);
+      }
+    }
+  });
+
+  it("grants no window a dialog or file system permission, as a string or an object", () => {
+    for (const name of capabilities) {
+      const plugins = identifiers(name).filter(
+        (identifier) => identifier.startsWith("dialog:") || identifier.startsWith("fs:"),
+      );
+      expect(plugins, name).toEqual([]);
+    }
   });
 });
