@@ -512,3 +512,8 @@ can [buy me a coffee](https://buymeacoffee.com/feoren). Thank you!
 ## License
 
 Hangar Note is licensed under the [MIT License](LICENSE).
+
+It ships third-party libraries under their own licenses (MIT, Apache-2.0, BSD, ISC, MPL-2.0 and
+others). [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists each with its version, license,
+copyright and license text; the installer puts the same file beside the program, and the app
+shows it under _Help > Third-party licenses_.

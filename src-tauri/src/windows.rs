@@ -44,6 +44,7 @@ use hangar_note_core::meta::{Bounds, MetaError, NoteLook};
 use hangar_note_core::notes::{
     check_id, is_folder_key, NoteFolder, NotesError, GENERAL_KEY, MAX_NOTE_BYTES, READ_ONLY_CODE,
 };
+use hangar_note_core::notices::NoticesError;
 use hangar_note_core::replies::{
     self, Asked, DeleteStep, NoteReply, QuitMemory, QuitStep, Replies,
 };
@@ -150,6 +151,9 @@ pub enum AppError {
     /// Starting a sister app or opening its product page (ADR 0013).
     #[error(transparent)]
     Family(#[from] FamilyError),
+    /// Reading the third-party notices from the program's resources (ADR 0026).
+    #[error(transparent)]
+    Notices(#[from] NoticesError),
     /// Checking for or installing an update of the app (ADR 0014).
     #[error("Update: {}", .0.as_str())]
     Update(UpdateCode),
@@ -225,6 +229,7 @@ impl AppError {
                 .storage_code()
                 .map_or(hangar_note_core::notes::INVALID_CODE, StorageCode::as_str),
             Self::Family(error) => error.code(),
+            Self::Notices(error) => error.code(),
             Self::Vault(error) => error.code(),
             Self::Move(error) => error.code(),
             Self::Update(code) => code.as_str(),
@@ -2150,6 +2155,9 @@ mod tests {
             AppError::Family(FamilyError::NotInstalled),
             AppError::Family(FamilyError::Start(io())),
             AppError::Family(FamilyError::Page(io())),
+            AppError::Notices(NoticesError::Read(io())),
+            AppError::Notices(NoticesError::TooLarge),
+            AppError::Notices(NoticesError::NotText),
             AppError::Update(UpdateCode::Offline),
             AppError::Update(UpdateCode::Failed),
             AppError::Update(UpdateCode::Signature),
@@ -2218,6 +2226,9 @@ mod tests {
             )
             | AppError::Family(
                 FamilyError::NotInstalled | FamilyError::Start(_) | FamilyError::Page(_),
+            )
+            | AppError::Notices(
+                NoticesError::Read(_) | NoticesError::TooLarge | NoticesError::NotText,
             )
             | AppError::Update(
                 UpdateCode::Offline
@@ -2374,6 +2385,9 @@ mod tests {
             "not-installed",
             "start-failed",
             "page-failed",
+            "notices-unreadable",
+            "notices-unreadable",
+            "notices-unreadable",
             "update-offline",
             "update-failed",
             "update-signature",

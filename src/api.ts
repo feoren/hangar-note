@@ -943,6 +943,15 @@ export const openSearchHit = (hit: Pick<QuickHit, "folderKey" | "id" | "shared">
 export const closeSearch = () => invoke<null>("close_search");
 /** The state of the app's own updates (ADR 0014); rejects without a backend that knows them. */
 export const getUpdateStatus = () => invoke<unknown>("update_status").then(parseUpdateView);
+/**
+ * "Third-party licenses" (ADR 0026): the text of THIRD_PARTY_NOTICES.md that the program ships,
+ * read by the backend only on request; rejects with `notices-unreadable` when it cannot be read.
+ */
+export const getThirdPartyNotices = () =>
+  invoke<unknown>("third_party_notices").then((text) => {
+    if (typeof text !== "string") throw new Error("third_party_notices answered no text");
+    return text;
+  });
 /** Looks for an update now; answers the state after it (a failure is part of it). */
 export const checkUpdate = () => invoke<unknown>("check_update").then(parseUpdateView);
 /**

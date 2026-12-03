@@ -218,6 +218,8 @@
   "menu.find": "Suchen",
   "menu.help": "Hilfe",
   "menu.keys": "Tastenkürzel",
+  "menu.licenses": "Lizenzen von Drittanbietern",
+  "licenses.unreadable": "Die Lizenzen konnten nicht gelesen werden.",
   "version.beta": "beta",
   "notes.readOnlyChip": "Nur lesen",
   "note.deletedOutside": "Diese Notiz wurde außerhalb gelöscht. Dein Text steht noch hier; kopier ihn, wenn du ihn behalten willst.",

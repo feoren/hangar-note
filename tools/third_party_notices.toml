@@ -1,0 +1,30 @@
+# cargo-about's settings for tools/third_party_notices.py (ADR 0026), which runs
+# `cargo about generate --format json --frozen --fail` with this file and renders the result itself.
+
+# The licenses a shipped crate may be used under, most preferred first: for a crate that offers a
+# choice (MIT OR Apache-2.0), the first one listed here is the one named and whose text is shown.
+# The same list as `[licenses] allow` in src-tauri/deny.toml; a crate under none of them fails the
+# run (--fail), so a new license is a decision, not a silent addition. The npm packages choose
+# between alternatives in the same order.
+accepted = [
+  "MIT",
+  "Apache-2.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "MPL-2.0",
+  "BSL-1.0",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+  "CC0-1.0",
+]
+
+# The installer is built for 64-bit Windows; crates only other platforms need are not shipped.
+targets = ["x86_64-pc-windows-msvc"]
+# Build scripts, their helpers and the test crates run on the build machine, never in the app.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+# Hangar Note's own crates and the crates under vendor/ (Hangar's code, same author, MIT) carry
+# `publish = false`; they are not third-party software.
+private = { ignore = true }

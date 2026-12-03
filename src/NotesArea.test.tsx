@@ -107,6 +107,7 @@ const api = vi.hoisted(() => ({
   checkUpdate: vi.fn(),
   installUpdate: vi.fn(),
   setUpdateChecks: vi.fn(),
+  getThirdPartyNotices: vi.fn<() => Promise<string>>(),
   setNotePinned: vi.fn(),
   findTodayNote: vi.fn<(day: string, title: string) => Promise<unknown>>(),
   createTodayNote: vi.fn(),
@@ -207,6 +208,7 @@ vi.mock("./api", async (importOriginal) => ({
   checkUpdate: api.checkUpdate,
   installUpdate: api.installUpdate,
   setUpdateChecks: api.setUpdateChecks,
+  getThirdPartyNotices: api.getThirdPartyNotices,
   setNotePinned: api.setNotePinned,
   findTodayNote: api.findTodayNote,
   createTodayNote: api.createTodayNote,
@@ -624,6 +626,9 @@ beforeEach(() => {
   api.openFamilyApp.mockResolvedValue(null);
   api.openFamilyPage.mockResolvedValue(null);
   api.getUpdateStatus.mockResolvedValue(NO_UPDATE_VIEW);
+  api.getThirdPartyNotices.mockResolvedValue(
+    "# Third-party notices\n\n### serde 1.0.229\n\n- License: MIT\n",
+  );
   api.checkUpdate.mockResolvedValue(NO_UPDATE_VIEW);
   api.installUpdate.mockResolvedValue(null);
   api.setUpdateChecks.mockImplementation((enabled: boolean) => Promise.resolve(enabled));
@@ -3798,6 +3803,87 @@ describe("notes area: the app menu", () => {
     if (!close) throw new Error("close button missing");
     await click(close);
     expect(container.querySelector(".keys-dialog")).toBeNull();
+  });
+
+  /** ADR 0026: Help's "Third-party licenses" loads the shipped notices only when it opens. */
+  it("shows the third-party licenses from the Help menu, loaded on request", async () => {
+    await render();
+    expect(api.getThirdPartyNotices).not.toHaveBeenCalled();
+    await openAppMenu(t("menu.help"));
+    await click(appMenuItem(t("menu.licenses")));
+    await vi.waitFor(() => {
+      expect(container.querySelector(".licenses-text h3")?.textContent).toBe("serde 1.0.229");
+    });
+    expect(api.getThirdPartyNotices).toHaveBeenCalledTimes(1);
+    const dialog = container.querySelector(".licenses-dialog");
+    expect(dialog?.querySelector("h2")?.textContent).toBe(t("menu.licenses"));
+    const close = dialog?.querySelector<HTMLButtonElement>(".licenses-head button");
+    if (!close) throw new Error("close button missing");
+    await click(close);
+    expect(container.querySelector(".licenses-dialog")).toBeNull();
+  });
+
+  it("says so when the third-party licenses cannot be read", async () => {
+    api.getThirdPartyNotices.mockRejectedValue("notices-unreadable");
+    await render();
+    await openAppMenu(t("menu.help"));
+    await click(appMenuItem(t("menu.licenses")));
+    await vi.waitFor(() => {
+      expect(container.querySelector(".licenses-dialog [role='alert']")?.textContent).toBe(
+        t("licenses.unreadable"),
+      );
+    });
+    expect(container.querySelector(".licenses-text")).toBeNull();
+  });
+
+  /** A package's reference to its license text scrolls there inside the dialog, nothing navigates. */
+  it("leads from a package's reference to its license text", async () => {
+    api.getThirdPartyNotices.mockResolvedValue(
+      [
+        "# Third-party notices",
+        "",
+        "### serde 1.0.229",
+        "",
+        "- Source: <https://github.com/serde-rs/serde>",
+        "- License text: [MIT 10](#mit-10)",
+        "",
+        "## License texts",
+        "",
+        "### MIT 10",
+        "",
+        "Used by: serde 1.0.229",
+      ].join("\n"),
+    );
+    const scroll = vi
+      .spyOn(HTMLElement.prototype, "scrollIntoView")
+      .mockImplementation(() => undefined);
+    try {
+      await render();
+      await openAppMenu(t("menu.help"));
+      await click(appMenuItem(t("menu.licenses")));
+      const reference = await vi.waitFor(() => {
+        const found = container.querySelector<HTMLButtonElement>(
+          ".licenses-text button.licenses-jump",
+        );
+        if (!found) throw new Error("reference not linked yet");
+        return found;
+      });
+      expect(reference.textContent).toBe("MIT 10");
+      // The source address stays plain text.
+      expect(container.querySelector(".licenses-text span.md-link")?.textContent).toBe(
+        "https://github.com/serde-rs/serde",
+      );
+      await click(reference);
+      const heading = document.activeElement;
+      expect(heading?.tagName).toBe("H3");
+      expect(heading?.textContent).toBe("MIT 10");
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect(scroll.mock.contexts[0]).toBe(heading);
+      expect(window.location.hash).toBe("");
+      expect(container.querySelector(".licenses-dialog")).not.toBeNull();
+    } finally {
+      scroll.mockRestore();
+    }
   });
 
   /**

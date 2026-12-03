@@ -241,6 +241,52 @@ const SCENES = [
     ],
   },
   {
+    // Help > "Third-party licenses" (ADR 0026): the real THIRD_PARTY_NOTICES.md (mock.ts reads it)
+    // in its dialog, scrolled to the summary table, the MPL-2.0 sources and the first crates, with
+    // the header that stays.
+    name: "licenses",
+    file: "hangar-note-licenses",
+    check: true,
+    maxBytes: 600 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click(".nav-head .menu-button"), ready: shows(".menu-panel .menu-label", "Help") },
+      {
+        run: click(".menu-panel button", "Help"),
+        ready: shows(".menu-panel .menu-label", "Third-party licenses"),
+      },
+      {
+        run: click(".menu-panel button", "Third-party licenses"),
+        ready: shows(".licenses-text h2", "Summary"),
+      },
+      // A package's reference leads to its license text far below: the heading ends up at the top
+      // of the scrolling text with the focus, and nothing navigated. The picture then goes back up.
+      {
+        run: click(".licenses-text button.licenses-jump", "MIT 10"),
+        ready: `(() => {
+          const doc = ${DOC};
+          const box = doc.querySelector(".licenses-text");
+          const heading = doc.activeElement;
+          if (heading?.tagName !== "H3" || heading.textContent !== "MIT 10") return false;
+          if (!box.contains(heading) || doc.defaultView.location.hash !== "") return false;
+          const offset = heading.getBoundingClientRect().top - box.getBoundingClientRect().top;
+          return box.scrollTop > 1000 && offset >= 0 && offset <= 24;
+        })()`,
+        timeout: 5000,
+      },
+      {
+        run: `(() => {
+          const box = ${DOC}.querySelector(".licenses-text");
+          const heading = [...box.querySelectorAll("h2")].find((h) => h.textContent === "Summary");
+          box.scrollTop = heading.offsetTop - box.offsetTop - 8;
+          return true;
+        })()`,
+        ready: "true",
+      },
+    ],
+  },
+  {
     // The "Project" level for a project folder chosen in the sidebar: atlas-web marked under
     // "Project folders", the level's tab named after it and its deploy steps open.
     name: "projects",

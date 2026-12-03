@@ -218,6 +218,8 @@
   "menu.find": "Search",
   "menu.help": "Help",
   "menu.keys": "Keyboard shortcuts",
+  "menu.licenses": "Third-party licenses",
+  "licenses.unreadable": "The licenses could not be read.",
   "version.beta": "beta",
   "notes.readOnlyChip": "Read only",
   "note.deletedOutside": "This note was deleted elsewhere. Your text is still here; copy it if you want to keep it.",

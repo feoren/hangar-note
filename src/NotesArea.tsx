@@ -12,7 +12,7 @@
 // exception: its sheet opens only by choice, so the open note is saved and closed first
 // (useNotesArea.tsx, `m.look`).
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { setListWidth, setSidebarOpen, setSidebarWidth } from "./api";
 import type { AppSettings } from "./appSettings";
@@ -43,6 +43,10 @@ import { privateVersions, VersionsPage } from "./VersionsPage";
 import { PLATFORM, useNotesArea, type NotesModel } from "./useNotesArea";
 
 const SIDEBAR_ID = "notes-sidebar";
+/** "Third-party licenses" (ADR 0026): its own chunk, loaded when the dialog first opens. */
+const LicensesDialog = lazy(() =>
+  import("./LicensesDialog").then((module) => ({ default: module.LicensesDialog })),
+);
 
 function useWindowWidth(): number {
   const [width, setWidth] = useState(() => window.innerWidth);
@@ -121,6 +125,7 @@ export function NotesArea({ app }: { app: AppSettings }) {
   const opener = useRef<HTMLElement | null>(null);
 
   const [keysShown, setKeysShown] = useState(false);
+  const [licensesShown, setLicensesShown] = useState(false);
   /**
    * Whether the round edge button takes the focus once the sidebar opened or folded away: a focus
    * inside the folded sidebar would otherwise fall to the page.
@@ -240,6 +245,9 @@ export function NotesArea({ app }: { app: AppSettings }) {
       () => {
         setKeysShown(true);
       },
+      () => {
+        setLicensesShown(true);
+      },
     );
   /** Whether the sidebar is shown beside the notes, where the edge button folds it away. */
   const besideShown = !folded && side.open;
@@ -315,6 +323,16 @@ export function NotesArea({ app }: { app: AppSettings }) {
             setKeysShown(false);
           }}
         />
+      )}
+      {licensesShown && (
+        <Suspense fallback={null}>
+          <LicensesDialog
+            m={m}
+            onClose={() => {
+              setLicensesShown(false);
+            }}
+          />
+        </Suspense>
       )}
       {m.hangarDialog}
       {m.sharedDialog}

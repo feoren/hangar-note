@@ -413,3 +413,29 @@ describe("shared notes on the desktop", () => {
     }
   });
 });
+
+/** ADR 0026: the third-party notices ship beside the program and only the notes area reads them. */
+describe("the third-party notices", () => {
+  const permissionsOf = (name: string): unknown[] => {
+    const permissions = field(readConfig(name), "permissions");
+    if (!Array.isArray(permissions)) throw new Error(`${name} has no permissions`);
+    return permissions;
+  };
+
+  it("are a resource of the installer under their own name", () => {
+    const resources = field(field(readConfig("tauri.conf.json"), "bundle"), "resources");
+    expect(resources).toEqual({ "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md" });
+  });
+
+  it("are read by the notes area only", () => {
+    expect(permissionsOf("capabilities/hub.json")).toContain("allow-third-party-notices");
+    for (const name of [
+      "capabilities/note.json",
+      "capabilities/search.json",
+      "capabilities/shared-note.json",
+      "capabilities/shared-notes.json",
+    ]) {
+      expect(permissionsOf(name), name).not.toContain("allow-third-party-notices");
+    }
+  });
+});

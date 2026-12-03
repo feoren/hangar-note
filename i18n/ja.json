@@ -218,6 +218,8 @@
   "menu.find": "検索",
   "menu.help": "ヘルプ",
   "menu.keys": "キーボード ショートカット",
+  "menu.licenses": "サードパーティのライセンス",
+  "licenses.unreadable": "ライセンスを読み込めませんでした。",
   "version.beta": "ベータ",
   "notes.readOnlyChip": "読み取り専用",
   "note.deletedOutside": "このメモは別の場所で削除されました。テキストはまだここにあります。残したい場合はコピーしてください。",

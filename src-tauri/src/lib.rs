@@ -520,6 +520,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::check_update,
             commands::install_update,
             commands::set_update_checks,
+            commands::third_party_notices,
             commands::list_versions,
             commands::read_version,
             commands::restore_version,

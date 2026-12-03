@@ -218,6 +218,8 @@
   "menu.find": "Cerca",
   "menu.help": "Aiuto",
   "menu.keys": "Scorciatoie da tastiera",
+  "menu.licenses": "Licenze di terze parti",
+  "licenses.unreadable": "Non è stato possibile leggere le licenze.",
   "version.beta": "beta",
   "notes.readOnlyChip": "Sola lettura",
   "note.deletedOutside": "Questa nota è stata eliminata altrove. Il tuo testo è ancora qui; copialo se vuoi tenerlo.",

@@ -218,6 +218,8 @@
   "menu.find": "Ara",
   "menu.help": "Yardım",
   "menu.keys": "Klavye kısayolları",
+  "menu.licenses": "Üçüncü taraf lisansları",
+  "licenses.unreadable": "Lisanslar okunamadı.",
   "version.beta": "beta",
   "notes.readOnlyChip": "Salt okunur",
   "note.deletedOutside": "Bu not başka bir yerde silindi. Metnin hâlâ burada; saklamak istersen kopyala.",

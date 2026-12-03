@@ -28,6 +28,7 @@ use hangar_note_core::hotkey::{
 };
 use hangar_note_core::meta::NoteColor;
 use hangar_note_core::notes::{FolderInfo, NoteFolder};
+use hangar_note_core::notices;
 use hangar_note_core::quick_search::QuickHit;
 use hangar_note_core::replies::{NoteReply, Replies};
 use hangar_note_core::requests::{HubRequest, LinkGate, Requests};
@@ -1383,6 +1384,21 @@ pub async fn check_update(app: AppHandle, window: WebviewWindow) -> Result<Updat
 pub async fn install_update(app: AppHandle, window: WebviewWindow) -> Result<(), AppError> {
     hub_only(&window)?;
     updates::install(&app).await
+}
+
+/// "Third-party licenses" (ADR 0026): the text of `THIRD_PARTY_NOTICES.md` in the program's
+/// resource folder, read only when the notes area asks. The window names no path.
+#[tauri::command]
+pub async fn third_party_notices(
+    app: AppHandle,
+    window: WebviewWindow,
+) -> Result<String, AppError> {
+    hub_only(&window)?;
+    let resources = app.path().resource_dir()?;
+    let text = tauri::async_runtime::spawn_blocking(move || notices::read(&resources))
+        .await
+        .map_err(|error| AppError::Task(error.to_string()))??;
+    Ok(text)
 }
 
 /// "Look for updates automatically", stored in `settings.json`; answers the stored state and

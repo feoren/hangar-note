@@ -1,8 +1,8 @@
 // What the app menu holds (AppMenu.tsx), built from the notes area's state: File, Edit, View, Help.
 // Only what works in this window: no item for something the window cannot do (no "Quit": the tray
 // quits the app; no cut, copy and paste: the editor's own keys do that, and a menu cannot read the
-// clipboard; no "About": the sidebar's header shows the version). Items that need an open note are
-// greyed out while none is open.
+// clipboard; no "About": the sidebar's header shows the version). Help also opens the third-party
+// licenses (ADR 0026). Items that need an open note are greyed out while none is open.
 
 import type { AppMenuGroup, AppMenuItem } from "./AppMenu";
 import { LOOK_NAMES, LOOKS, type Look } from "./looks";
@@ -19,12 +19,16 @@ export interface SidebarState {
   toggle: () => void;
 }
 
-/** `showKeys`: Help's "Keyboard shortcuts" (the dialog lives in NotesArea.tsx). */
+/**
+ * `showKeys`: Help's "Keyboard shortcuts"; `showLicenses`: Help's "Third-party licenses" (both
+ * dialogs live in NotesArea.tsx).
+ */
 export function appMenuGroups(
   m: NotesModel,
   side: SidebarState,
   look: Look,
   showKeys: () => void,
+  showLicenses: () => void,
 ): AppMenuGroup[] {
   const { t } = m;
   const separator = (key: string): AppMenuItem => ({ type: "separator", key });
@@ -130,7 +134,11 @@ export function appMenuGroups(
     { label: t("menu.view"), items: view },
     {
       label: t("menu.help"),
-      items: [{ type: "action", label: t("menu.keys"), run: showKeys }],
+      items: [
+        { type: "action", label: t("menu.keys"), run: showKeys },
+        separator("sep-licenses"),
+        { type: "action", label: t("menu.licenses"), run: showLicenses },
+      ],
     },
   ];
 }

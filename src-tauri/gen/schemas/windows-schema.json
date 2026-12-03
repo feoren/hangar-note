@@ -867,6 +867,12 @@
           "markdownDescription": "Enables the take_hub_requests command without any pre-configured scope."
         },
         {
+          "description": "Enables the third_party_notices command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-third-party-notices",
+          "markdownDescription": "Enables the third_party_notices command without any pre-configured scope."
+        },
+        {
           "description": "Enables the to_desktop command without any pre-configured scope.",
           "type": "string",
           "const": "allow-to-desktop",
@@ -1597,6 +1603,12 @@
           "type": "string",
           "const": "deny-take-hub-requests",
           "markdownDescription": "Denies the take_hub_requests command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the third_party_notices command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-third-party-notices",
+          "markdownDescription": "Denies the third_party_notices command without any pre-configured scope."
         },
         {
           "description": "Denies the to_desktop command without any pre-configured scope.",

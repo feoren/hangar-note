@@ -126,3 +126,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: python -m unittest discover tools
+
+      # THIRD_PARTY_NOTICES.md (ADR 0026) must list the crates of src-tauri/Cargo.lock and the
+      # production packages of pnpm-lock.yaml. This check is offline and needs Python only; the
+      # unit tests above run it as well, this step names the failure on its own. Building the
+      # file again needs cargo-about and stays a local step.
+      - name: Third-party notices
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python tools/third_party_notices.py --check-locks

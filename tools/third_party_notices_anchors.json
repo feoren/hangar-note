@@ -1,0 +1,22 @@
+{
+  "about": "Headings and the anchor each one gets: anchor() in tools/third_party_notices.py writes the links of THIRD_PARTY_NOTICES.md with this rule, anchor() in src/licenses.ts follows them in the licenses dialog. Both test suites read these cases, so the two rules cannot drift apart.",
+  "cases": [
+    { "heading": "Apache-2.0 3", "anchor": "apache-20-3" },
+    { "heading": "MIT 10", "anchor": "mit-10" },
+    { "heading": "BSD-3-Clause 1", "anchor": "bsd-3-clause-1" },
+    { "heading": "Unicode-3.0 2", "anchor": "unicode-30-2" },
+    { "heading": "License texts", "anchor": "license-texts" },
+    {
+      "heading": "Source code of the MPL-2.0 packages",
+      "anchor": "source-code-of-the-mpl-20-packages"
+    },
+    { "heading": "serde_json 1.0.154", "anchor": "serde_json-10154" },
+    { "heading": "windows_x86_64_msvc 0.53.1", "anchor": "windows_x86_64_msvc-0531" },
+    { "heading": "@scope/pkg 1.2.3-beta.1", "anchor": "scopepkg-123-beta1" },
+    { "heading": "  Summary  ", "anchor": "summary" },
+    { "heading": "Two  spaces", "anchor": "two--spaces" },
+    { "heading": "C++ (and C#)", "anchor": "c-and-c" },
+    { "heading": "Ünïcödé Straße 2", "anchor": "ünïcödé-straße-2" },
+    { "heading": "日本語 1", "anchor": "日本語-1" }
+  ]
+}

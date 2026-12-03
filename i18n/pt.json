@@ -218,6 +218,8 @@
   "menu.find": "Pesquisar",
   "menu.help": "Ajuda",
   "menu.keys": "Atalhos de teclado",
+  "menu.licenses": "Licenças de terceiros",
+  "licenses.unreadable": "Não foi possível ler as licenças.",
   "version.beta": "beta",
   "notes.readOnlyChip": "Somente leitura",
   "note.deletedOutside": "Esta nota foi excluída em outro lugar. Seu texto ainda está aqui; copie-o se quiser mantê-lo.",

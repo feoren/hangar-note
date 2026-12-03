@@ -86,6 +86,20 @@
         "ru": "Оба поиска понимают фильтры: color:мята, in:личное или in: с началом имени проекта и open: для заметок на рабочем столе.",
         "tr": "İki arama da filtreleri anlar: color:nane, in:özel ya da bir proje adının başıyla in:, masaüstündeki notlar için open:.",
         "zh": "两种搜索都支持筛选：“color:薄荷”、“in:私人”或“in:”加项目名称的开头，以及用“open:”查找桌面上的笔记。"
+      },
+      {
+        "de": "Im Menü „Hilfe“ zeigt „Lizenzen von Drittanbietern“ die Lizenzen aller Bibliotheken, die Hangar Note mitbringt; der Installer legt sie auch als Datei bei.",
+        "en": "“Third-party licenses” in the Help menu shows the licenses of every library Hangar Note ships with; the installer also includes them as a file.",
+        "el": "Οι «Άδειες τρίτων» στο μενού «Βοήθεια» δείχνουν τις άδειες όλων των βιβλιοθηκών του Hangar Note· η εγκατάσταση τις φέρνει και ως αρχείο.",
+        "es": "«Licencias de terceros» en el menú Ayuda muestra las licencias de todas las bibliotecas que incluye Hangar Note; el instalador también las incluye como archivo.",
+        "fr": "« Licences tierces » dans le menu Aide affiche les licences de toutes les bibliothèques fournies avec Hangar Note ; l’installateur les joint aussi en fichier.",
+        "it": "«Licenze di terze parti» nel menu Aiuto mostra le licenze di tutte le librerie incluse in Hangar Note; il programma di installazione le include anche come file.",
+        "ja": "「ヘルプ」メニューの「サードパーティのライセンス」で、Hangar Note に含まれるすべてのライブラリのライセンスを確認できます。インストーラーにもファイルとして含まれます。",
+        "pl": "„Licencje stron trzecich” w menu Pomoc pokazują licencje wszystkich bibliotek dołączonych do Hangar Note; instalator dołącza je też jako plik.",
+        "pt": "“Licenças de terceiros” no menu Ajuda mostra as licenças de todas as bibliotecas incluídas no Hangar Note; o instalador também as inclui como arquivo.",
+        "ru": "«Лицензии сторонних компонентов» в меню «Справка» показывают лицензии всех библиотек, входящих в Hangar Note; установщик также кладёт их отдельным файлом.",
+        "tr": "Yardım menüsündeki “Üçüncü taraf lisansları”, Hangar Note ile gelen tüm kütüphanelerin lisanslarını gösterir; yükleyici bunları ayrıca dosya olarak da ekler.",
+        "zh": "“帮助”菜单中的“第三方许可证”会显示 Hangar Note 附带的所有库的许可证；安装程序也会将其作为文件一并提供。"
       }
     ]
   },

@@ -27,6 +27,7 @@ import { isNoteColor, type NoteColor } from "../../src/colors";
 import { resolveLink, textLinks } from "../../src/links";
 import { LANGUAGES } from "../../src/i18n";
 import type { NoteVersions, VersionRow } from "../../src/versions";
+import thirdPartyNotices from "../../THIRD_PARTY_NOTICES.md?raw";
 
 interface ReadmeShotsControl {
   /** Set by the driver right before the screenshot: the clock stands still. */
@@ -1339,6 +1340,8 @@ const handlers: Record<string, (args: Args) => unknown> = {
       : [],
   send_note_to_hangar: () => ({ result: "waiting" }),
   send_sticky_to_hangar: () => ({ result: "waiting" }),
+  // Help > "Third-party licenses" (ADR 0026): the repository's own generated file.
+  third_party_notices: () => thirdPartyNotices,
   // The app's own updates (ADR 0014): this build updates itself and is the latest; a check
   // finds nothing new and an installation never starts.
   update_status: () => ({

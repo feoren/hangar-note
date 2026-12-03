@@ -35,6 +35,11 @@ GitHub Actions runs the same suite on Windows, macOS and Linux for every push to
 pull request (`.github/workflows/ci.yml`); the Python tool tests (`python -m unittest discover tools`)
 run on Windows only, because the tools are Windows tools.
 
+A change to `src-tauri/Cargo.lock` or to the production packages of `pnpm-lock.yaml` also needs a
+fresh `THIRD_PARTY_NOTICES.md`: run `py -3 tools/third_party_notices.py` (it needs
+[cargo-about](https://github.com/EmbarkStudios/cargo-about) 0.9, `cargo install cargo-about
+--locked`). The check suite fails while the file does not match the lock files.
+
 `pnpm tauri build` builds an installer.
 
 ## Releases (maintainers)

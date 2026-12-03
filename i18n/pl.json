@@ -218,6 +218,8 @@
   "menu.find": "Szukaj",
   "menu.help": "Pomoc",
   "menu.keys": "Skróty klawiszowe",
+  "menu.licenses": "Licencje stron trzecich",
+  "licenses.unreadable": "Nie udało się odczytać licencji.",
   "version.beta": "beta",
   "notes.readOnlyChip": "Tylko do odczytu",
   "note.deletedOutside": "Ta notatka została usunięta gdzie indziej. Twój tekst nadal tu jest; skopiuj go, jeśli chcesz go zachować.",

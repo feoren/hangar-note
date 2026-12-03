@@ -218,6 +218,8 @@
   "menu.find": "搜索",
   "menu.help": "帮助",
   "menu.keys": "键盘快捷键",
+  "menu.licenses": "第三方许可证",
+  "licenses.unreadable": "无法读取许可证。",
   "version.beta": "beta",
   "notes.readOnlyChip": "只读",
   "note.deletedOutside": "此笔记已在别处删除。文本仍在这里；如需保留，请复制。",

@@ -80,6 +80,7 @@ const COMMANDS: &[&str] = &[
     "check_update",
     "install_update",
     "set_update_checks",
+    "third_party_notices",
     "list_versions",
     "read_version",
     "restore_version",
