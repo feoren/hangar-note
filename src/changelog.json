@@ -1,7 +1,7 @@
 [
   {
     "version": "0.5.0",
-    "date": null,
+    "date": "2026-12-03",
     "items": [
       {
         "de": "Neben dem Kalender öffnet in Git-Projekten ein Knopf die Notiz des ausgecheckten Branches oder legt sie an; {{branch}} in Vorlagen wird zum Branch.",
