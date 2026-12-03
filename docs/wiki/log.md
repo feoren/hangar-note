@@ -709,3 +709,22 @@ Filed [[0024-checklist-reset-backlinks-code-blocks]]: "Untick all" in the note m
 
 ## [2026-12-03] decision | ADR 0027: security review and acceptance findings
 [[0027-branch-note]]: the branch commands read only at "This project" or a project the notes folder knows (`shared::project_folder` on `shared::folder_of`, `settings::valid_project`) and run on a blocking thread; the window reads the branch one at a time and at most once a second (`gatedRead`); project folder and `gitdir:` target checked as local by text and once resolved (`vault::git::really_remote`, shared with `check_folder`), drive-relative `gitdir:` refused; a worktree shares the repository's key only when its git folder is `<common>/worktrees/<name>` and names its `.git` file back, any other `.git` file is keyed by its own path (submodules keep a stable key of their own); a drive root's `.git` counts only for the root itself; `{{branch}}` takes the backend's title and drops direction and invisible characters; at the least list width the empty search rests as its magnifier. Pages changed: decisions/0027-branch-note.md.
+
+## [2026-12-03] decision | ADR 0028: sticky notes shown only with their project
+[[0028-project-sticky]]: a private project sticky note can show only while Hangar's active session works in its project (inside the project's folder, or the same place in a worktree of the same repository by ADR 0027's confirmed key); the link's poll also runs while such a note exists and reads the sessions after each `sessions-changed`; `ProjectGate` keeps an explicit presence per window, applies a context after 300 ms and shows everything when Hangar gives no trustworthy answer; windows are hidden and shown without focus, never closed; two new commands, `set_note_project_only` (note) and `hidden_stickies` (hub); shared sticky notes left out with reasons. Pages changed: decisions/0028-project-sticky.md (new), index.md.
+
+## [2026-12-03] decision | ADR 0028: focus, raced steps and the first read after the reviews
+[[0028-project-sticky]]: a note with the keyboard focus is not hidden (`Presence::HidingDeferred`, `Focus`, `ProjectGate::focused` fed by the window's focus events, hidden once the focus stayed away for 300 ms); steps carry their entry's generation and are taken only while `ProjectGate::current` holds, checked again after the window call (security finding L1); the single read at the first note applies only while nothing is known (`propose_if_unknown`, finding L2) and only with a poll thread; the option shows only with Hangar installed or when on; the notes area's mark is the struck through desktop. Pages changed: decisions/0028-project-sticky.md.
+
+## [2026-12-03] decision | ADR 0028: focus findings L3 and L4 of the security re-review
+[[0028-project-sticky]]: the gate keeps every private sticky window's focus from its events
+(`Focus::Here`, `Leaving(token)`, `Elsewhere`), so `track` no longer asks the window (L3); a loss
+of a following note's focus is confirmed by `left` with its token after 300 ms, checked and moved
+under one lock (L4); only the latest loss acts, and a window that follows nothing starts no wait.
+Pages changed: decisions/0028-project-sticky.md.
+
+## [2026-12-03] decision | ADR 0028: one wait per series of focus losses, the window asked
+[[0028-project-sticky]]: only a loss while none waits starts a wait (`Loss::start`); the wait
+reads the newest token after each sleep (`ProjectGate::loss`), so the latest loss still gets its
+full 300 ms; before deciding it asks `is_focused` and keeps the focus through `still_here`, which
+sets `Here` only while its loss is the latest. Pages changed: decisions/0028-project-sticky.md.
