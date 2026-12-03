@@ -728,3 +728,29 @@ Pages changed: decisions/0028-project-sticky.md.
 reads the newest token after each sleep (`ProjectGate::loss`), so the latest loss still gets its
 full 300 ms; before deciding it asks `is_focused` and keeps the focus through `still_here`, which
 sets `Here` only while its loss is the latest. Pages changed: decisions/0028-project-sticky.md.
+
+## [2026-12-03] ingest | Measurement: time of a Markdown import
+Own measurement of `import::run` in a release build: one note at a time is quadratic, batches of
+32 under one hold of the scope lock are linear. Pages changed: sources/import-timing-measurement.md
+(new), raw/2026-12-03-import-timing.md (new).
+
+## [2026-12-03] decision | ADR 0029: importing notes from a Markdown folder
+[[0029-markdown-import]]: File > "Import notes" with the backend's own folder dialog and a token,
+the folder only read and checked as local and plain in preview and run, front matter, title, link
+and duplicate rules, no categories from folders, notes made in batches (`NotesStore::create_notes`),
+Windows Sticky Notes out of scope. Pages changed: decisions/0029-markdown-import.md (new),
+index.md.
+
+## [2026-12-03] decision | ADR 0029: review fixes for the Markdown import
+[[0029-markdown-import]]: losses counted in the preview (`trimmed_links`, `cleared_front_matter`);
+`markdown_images` in one pass (M1) and the reading cancellable; files read only with one name and
+below the chosen folder by their handle (L1); a 25 ms pause between batches after Hangar's lock
+wait (L2); prepared imports dropped on close and after 10 minutes (L3); cloud placeholders,
+mapped drives, device names, the index limit, duplicates by hash, bidi isolation. Pages changed:
+decisions/0029-markdown-import.md, index.md.
+
+## [2026-12-03] decision | ADR 0029: the way out for cloud folders
+[[0029-markdown-import]]: files left out as links or not downloaded, and a chosen folder refused
+as not a folder or not downloaded, now name the way out (copy the folder outside the cloud folder
+and import the copy); `showsCloudHint` in `src/importFlow.ts`. Pages changed:
+decisions/0029-markdown-import.md.
