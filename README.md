@@ -10,7 +10,6 @@
   <a href="https://hangar.feoren.com">Website</a> ·
   <a href="https://github.com/feoren/hangar-note/releases/latest">Download</a> ·
   <a href="#features">Features</a> ·
-  <a href="#screenshots">Screenshots</a> ·
   <a href="#getting-started">Getting started</a> ·
   <a href="#working-with-hangar">Working with Hangar</a> ·
   <a href="#build-from-source">Build from source</a> ·
@@ -25,6 +24,11 @@
   <a href="https://buymeacoffee.com/feoren"><img alt="Buy me a coffee" src="https://img.shields.io/badge/buy%20me%20a%20coffee-support-ffdd00?logo=buymeacoffee&logoColor=black"></a>
 </p>
 
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-light.png">
+  <img alt="The Hangar Note window in the Hangar look: the sidebar with the levels Private, Project and Team, All notes with 14 notes, Open tasks, the project folders atlas-api, atlas-web and orbit-docs, the categories Release, Ideas and Personal as pills and the colors below them; the note list with Gift ideas pinned at the top, then Release checklist, API ideas, Weekly sync and three more, several with small dots in the colors of their categories; and the open note Release checklist in lemon, with line numbers, three of five checklist items ticked, a link to Deploy steps, the button To the desktop and, under the text, Links to this note naming Weekly sync" src="docs/images/hangar-note-dark.png">
+</picture>
+
 Hangar Note is a desktop notes app for people who use [Hangar](https://github.com/feoren/hangar).
 It opens the notes Hangar already keeps per project, in Hangar's own folder and format, with
 nothing to import or move. Write in Markdown, sort notes into categories of your own, find them
@@ -34,11 +38,6 @@ your whole team.
 
 Hangar Note takes over Hangar's notes area step by step. The desktop app is open source under the
 MIT license.
-
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-light.png">
-  <img alt="The Hangar Note window in the Hangar look: the sidebar with the levels Private, Project and Team, All notes with 14 notes, the project folders atlas-api, atlas-web and orbit-docs, and the categories Release, Ideas and Personal as pills above the colors; the note list with Gift ideas pinned at the top, then Release checklist, API ideas, Weekly sync and three more, five of them with small dots in the colors of their categories; and the open note Release checklist in lemon, with three of five checklist items ticked, line numbers and the button To the desktop" src="docs/images/hangar-note-dark.png">
-</picture>
 
 **Status:** beta, released for Windows 10 and 11 on the
 [releases page](https://github.com/feoren/hangar-note/releases). macOS and Linux are planned. What
@@ -98,6 +97,41 @@ is built and what is planned is listed below.
   between the imported notes point to their new titles, and importing the same folder again adds
   only what is new.
 
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-links-light.png">
+        <img alt="The note Deploy steps of the project atlas-web in mint, with links to Bug triage and Performance budget in its text and, under the text, Links to this note naming Release checklist from Private and Bug triage from the same project" src="docs/images/hangar-note-links-dark.png">
+      </picture>
+      <br><sub>[[Title]] links notes, and under each note the notes that link to it.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-code-light.png">
+        <img alt="The note API ideas in sky with a fenced TypeScript block of eleven lines in syntax colors, keywords, types, strings, numbers and the comment each in their own color, and the copy button in the top right corner of the block" src="docs/images/hangar-note-code-dark.png">
+      </picture>
+      <br><sub>Code blocks in the colors of their language, copied with one click.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-branch-light.png">
+        <img alt="The Project level of atlas-web with the branch button beside the calendar above the list, and the note feature/login-form in peach that it opened: one line on the goal, a to do list with two of five items ticked, and links to Design review and Performance budget" src="docs/images/hangar-note-branch-dark.png">
+      </picture>
+      <br><sub>In a Git project, the branch button opens the note of the branch checked out right now.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-import-light.png">
+        <img alt="The dialog Import notes for the folder Vault into Private: 42 notes to import, 3 already here and skipped, 57 links pointed to the new titles, 12 of them without their display text or section, 4 links left as written, 9 embedded images and files left out, 18 notes with tags, aliases or dates removed from their front matter, 12 other files left out, the 4 skipped files with the reason for each, a hint to copy a folder in a cloud folder elsewhere first and the line that the folder stays as it is, above the buttons Cancel and Import" src="docs/images/hangar-note-import-dark.png">
+      </picture>
+      <br><sub>Import notes shows first what it will do; the folder stays as it is.</sub>
+    </td>
+  </tr>
+</table>
+
 ### Finding and sorting
 
 - **Three levels.** _Private_ holds notes that belong to no project, _Project_ the notes of a
@@ -126,6 +160,18 @@ is built and what is planned is listed below.
 - **Take a note with you.** Export a note to a file, copy it as Markdown or show it in the file
   manager.
 
+<table>
+  <tr>
+    <td valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-search-light.png">
+        <img alt="The notes area with color:mint in the search field and three mint notes found in three places, Deploy steps in atlas-web, Weekly sync in Private and Schema changes in atlas-api, each row naming its place; Weekly sync open beside them, and only Mint left among the colors in the sidebar" src="docs/images/hangar-note-search-dark.png">
+      </picture>
+      <br><sub>Filters such as color:mint, in:private or open: narrow any search.</sub>
+    </td>
+  </tr>
+</table>
+
 ### Sticky notes
 
 - **Any note on the desktop.** One click puts a note into its own small, frameless window that
@@ -144,6 +190,18 @@ is built and what is planned is listed below.
   edits it, so two windows never overwrite each other. _Edit here_ takes it back into the notes
   area.
 
+<table>
+  <tr>
+    <td valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-sticky-light.png">
+        <img alt="A sticky note Trip to the coast in peach on the desktop, with line numbers 1 to 5, one of three checklist items ticked, the format bar, and the line number switch switched on at the bottom left of its status line" src="docs/images/hangar-note-sticky-dark.png">
+      </picture>
+      <br><sub>Any note on the desktop as a sticky note, with line numbers at one switch.</sub>
+    </td>
+  </tr>
+</table>
+
 ### Shared project notes and team notes
 
 - **Encrypted notes in the repository.** A project folder that is a Git repository can hold shared
@@ -160,6 +218,18 @@ is built and what is planned is listed below.
   your text is kept as a copy.
 - **Like any other note.** Shared notes go on the desktop as sticky notes, go to Hangar, move to
   the trash, and keep earlier versions, which stay encrypted on this computer.
+
+<table>
+  <tr>
+    <td valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-shared-light.png">
+        <img alt="The Project level with the folder atlas-web: its private notes Deploy steps, Bug triage, Design review and Performance budget, below them the group Shared in the repository with the encrypted notes Architecture decisions, Onboarding and Release train, each in its own color, and the quiet line 2 note changes not committed yet; the private note Bug triage open in rose, with a link to Deploy steps" src="docs/images/hangar-note-shared-dark.png">
+      </picture>
+      <br><sub>Shared project notes: encrypted in the repository, open beside the project's private notes, for you alone or for your team.</sub>
+    </td>
+  </tr>
+</table>
 
 ### Look and comfort
 
@@ -185,80 +255,14 @@ is built and what is planned is listed below.
 - **Usable by keyboard.** Menus, the level tabs, the sidebar and the look switch work with the
   arrow keys, and _Help > Keyboard shortcuts_ lists the keys that matter.
 
-## Screenshots
-
 <table>
   <tr>
-    <td colspan="2" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-shared-light.png">
-        <img alt="The Project level with the folder atlas-web: its private notes Deploy steps, Bug triage, Design review and Performance budget, below them the group Shared in the repository with the encrypted notes Architecture decisions, Onboarding and Release train, each with its own color, and the quiet line 2 note changes not committed yet; the note Deploy steps open in mint" src="docs/images/hangar-note-shared-dark.png">
-      </picture>
-      <br><sub>Shared project notes: encrypted in the repository, open beside the project's private notes, for you alone or for your team.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-versions-light.png">
-        <img alt="The page Earlier versions of the note Release checklist: three versions on the left, one marked Before a large deletion and one Changed in another app; on the right the newest version with the lines that come back marked green and the line that goes struck through in red, and the button Restore this version" src="docs/images/hangar-note-versions-dark.png">
-      </picture>
-      <br><sub>Earlier versions: deleted text comes back with one click.</sub>
-    </td>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-search-light.png">
-        <img alt="The quick search over the desktop with deploy typed into the field and two notes found, Deploy steps in atlas-web and Release checklist in Private, the second one chosen, and the hint Enter opens, Esc closes" src="docs/images/hangar-note-search-dark.png">
-      </picture>
-      <br><sub>Win+Alt+F searches all notes from any program.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-tasks-light.png">
-        <img alt="The page Open tasks of All notes: the unticked items grouped by the notes Release checklist, Deploy steps, Bug triage, Weekly sync and Trip to the coast in their colors, each with its project or Private and the number still open, one item just ticked and struck through" src="docs/images/hangar-note-tasks-dark.png">
-      </picture>
-      <br><sub>Every open task of your notes in one list; ticking one there ticks it in its note.</sub>
-    </td>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-links-light.png">
-        <img alt="The note API ideas with a dotted link Webhook design to a note that does not exist yet, and after typing [[De at the end of a line the suggestions Deploy steps, Design review, API ideas and Gift ideas" src="docs/images/hangar-note-links-dark.png">
-      </picture>
-      <br><sub>[[Title]] links notes; typing [[ suggests titles.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-to-hangar-light.png">
-        <img alt="The dialog Send to Hangar over the note Release checklist, listing four running agent sessions of Hangar with their state, agent and project, the first one chosen; in the list behind it a small mark shows that API ideas already waits in Hangar" src="docs/images/hangar-note-to-hangar-dark.png">
-      </picture>
-      <br><sub>Send to Hangar: the note waits at an agent session until you paste it there.</sub>
-    </td>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-sticky-light.png">
-        <img alt="A sticky note Trip to the coast in peach on the desktop, with line numbers 1 to 5, one of three checklist items ticked, the format bar, and the line number switch switched on at the bottom left of its status line" src="docs/images/hangar-note-sticky-dark.png">
-      </picture>
-      <br><sub>Any note on the desktop as a sticky note, with line numbers at one switch.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
+    <td valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-paper-light.png">
         <img alt="The Paper look: notes as colored slips in a grid with their checklists, which can be ticked right on the slip, and small dots for their categories" src="docs/images/hangar-note-paper-dark.png">
       </picture>
       <br><sub>The Paper look shows notes as colored slips with the same calm spacing as the Hangar look.</sub>
-    </td>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-categories-light.png">
-        <img alt="The note Trip to the coast being dragged from the list onto the category Personal in the sidebar: the pills Release, Ideas and Personal outlined as drop targets, Personal highlighted as the target and the note title following beside it; small category dots beside Release checklist, API ideas, Reading list, Shell snippets and Gift ideas in the list" src="docs/images/hangar-note-categories-dark.png">
-      </picture>
-      <br><sub>Drag a note onto a category to file it there; a click on a category filters the list.</sub>
     </td>
   </tr>
 </table>
@@ -289,6 +293,18 @@ Hangar Note is built to work next to the Hangar desktop app.
   and in every sticky note shows whether everything is there or notes are still on their way, and
   the settings say where syncing stands. Without Hangar Drive nothing changes. The details are in
   [ADR 0006](docs/wiki/pages/decisions/0006-sync-through-hangar-drive.md).
+
+<table>
+  <tr>
+    <td valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-to-hangar-light.png">
+        <img alt="The dialog Send to Hangar over the note Release checklist, listing four running agent sessions of Hangar with their state, agent and project, the first one chosen; in the list behind it a small mark shows that API ideas already waits in Hangar" src="docs/images/hangar-note-to-hangar-dark.png">
+      </picture>
+      <br><sub>Send to Hangar: the note waits at an agent session until you paste it there.</sub>
+    </td>
+  </tr>
+</table>
 
 > Full protection for edits in both apps needs a Hangar release that follows the same rules. Until
 > then, avoid editing the same note in Hangar and Hangar Note at the same moment. The details are

@@ -13,7 +13,7 @@
 //            NAV_MIN_WIDTH), so no scene can start there.
 //   --lang   the app's language, one of the twelve (default en); the scenes that wait for an
 //            English text (overview, drive, project-hidden) need en; settings, sticky, search,
-//            see-through, project-sticky and the import scenes run in every language
+//            quick-search, see-through, project-sticky and the import scenes run in every language
 //   --out    a folder under tests/.tmp for the images instead of docs/images, for a look at a
 //            change without touching the README's images; never inside tests/.tmp/readme-shots,
 //            which is removed at the end. The names get the look, width and language.
@@ -184,7 +184,11 @@ const SCENES = [
     file: "hangar-note",
     maxBytes: 300 * KB,
     look: "hangar",
-    steps: [{ ready: count(".note-row", 7) }, ...openNote("Release checklist")],
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("Release checklist"),
+      { ready: shows(".note-backlinks .note-backlink", "Weekly sync") },
+    ],
   },
   {
     // The categories: the pills above the colors, the list with their small dots, and the trip
@@ -192,6 +196,7 @@ const SCENES = [
     // lit under the pointer and the note's title following it.
     name: "categories",
     file: "hangar-note-categories",
+    check: true,
     maxBytes: 300 * KB,
     look: "hangar",
     steps: [{ ready: count(".note-row", 7) }, ...openNote("API ideas")],
@@ -246,12 +251,115 @@ const SCENES = [
     ready: `(${DOC}.querySelector(".cm-activeLineGutter")?.textContent.trim() === "4")`,
   },
   {
-    // The Paper look: the notes as cards on a table, each in its color with its first lines.
-    name: "paper",
-    file: "hangar-note-paper",
+    // Links between notes (ADR 0016 and 0024): atlas-web's deploy steps with links to two notes of
+    // its project, and under the text "Links to this note" with the release checklist in "Private"
+    // and the bug triage of the same project.
+    name: "links",
+    file: "hangar-note-links",
     maxBytes: 300 * KB,
-    look: "paper",
-    steps: [{ ready: count(".note-row, .paper-card, .card", 7) }, { run: BLUR, ready: "true" }],
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click(".nav-item", "atlas-web"), ready: shows(".note-row", "Deploy steps") },
+      ...openNote("Deploy steps"),
+      {
+        ready: `(${shows(".cm-note-link", "Bug triage")} && ${count(".note-backlinks .note-backlink", 2)})`,
+      },
+    ],
+  },
+  {
+    // Code blocks (ADR 0024): a TypeScript block in "API ideas" in its colors, the pointer over it
+    // so its copy button shows in the top right corner.
+    name: "code",
+    file: "hangar-note-code",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("API ideas"),
+      // The TypeScript parser comes in its own chunk: the keyword is colored once it is there.
+      { ready: shows(".cm-code-block .cm-code-line span", "await") },
+    ],
+    hover: { selector: ".cm-code-block", index: 0 },
+  },
+  {
+    // The note of a branch (ADR 0027): atlas-web has feature/login-form checked out, the branch
+    // button beside "Today" opens the branch's note, which exists already, with its checklist.
+    name: "branch",
+    file: "hangar-note-branch",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      {
+        run: click(".nav-item", "atlas-web"),
+        ready: `(${shows(".note-row", "feature/login-form")} && ${shows(".list-branch")})`,
+      },
+      {
+        run: click(".list-branch"),
+        ready: `(${shows(".hangar-title", "feature/login-form")} && ${shows(".note-body .cm-content", "Passkey sign in")})`,
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Import notes (ADR 0029): File > "Import notes ..." with the folder the mock's dialog "chose":
+    // the preview with its counts, the links pointed to the new titles and the files left out. A
+    // short note stays open behind it, so no half sentence of the empty pane peeks out.
+    name: "import",
+    file: "hangar-note-import",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("Gift ideas"),
+      ...importOpen(),
+      { run: click(".import-problems summary"), ready: shows(".import-problems li") },
+    ],
+  },
+  {
+    // Search filters (ADR 0025): "color:mint" typed into the notes area's search lists the mint
+    // notes of every place, each with its project or "Private"; the weekly sync open beside them.
+    // Language neutral (the English keys work in every language).
+    name: "search",
+    file: "hangar-note-search",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      {
+        run: `(() => {
+          const input = ${DOC}.querySelector('input[type="search"]');
+          input.focus();
+          ${DOC}.execCommand("insertText", false, "color:mint");
+          return true;
+        })()`,
+        ready: `(${shows(".note-row", "Schema changes")} && ${shows(".note-row", "Weekly sync")} && ${shows(".note-row", "Deploy steps")})`,
+      },
+      {
+        run: click(".note-row", "Weekly sync"),
+        ready: shows(".note-body .cm-content", "Walk the team"),
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Check only (ADR 0022, "Team level"): the team notes of all three projects at one glance, each
+    // project with its heading and its notes in their colors. Not in the README: titles and times
+    // alone leave most of the window empty, so the README keeps the shared notes of one project.
+    name: "team",
+    file: "hangar-note-team",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      {
+        run: click(".level-tab.level-team"),
+        ready: `(${count(".team-folder", 3)} && ${count(".team-folder .note-row", 6)})`,
+      },
+      { run: BLUR, ready: "true" },
+    ],
   },
   {
     // The settings with the key combination for a new note (Win+Alt+N chosen, its hint below) and,
@@ -347,8 +455,8 @@ const SCENES = [
   {
     // Check only (ADR 0027): atlas-web has the branch feature/login-form checked out, so a branch
     // button stands beside "Today"; pressed, the branch's note starts as a draft titled with it.
-    name: "branch",
-    file: "hangar-note-branch",
+    name: "branch-draft",
+    file: "hangar-note-branch-draft",
     check: true,
     maxBytes: 300 * KB,
     look: "hangar",
@@ -369,6 +477,7 @@ const SCENES = [
     // them ticked and struck through.
     name: "tasks",
     file: "hangar-note-tasks",
+    check: true,
     maxBytes: 300 * KB,
     look: "hangar",
     steps: [
@@ -380,11 +489,11 @@ const SCENES = [
     ],
   },
   {
-    // Links between notes (ADR 0016): a link to a note that does not exist, dotted, then the titles
-    // offered after typing "[[" at the end of the note. The release checklist links to a note that
-    // does.
-    name: "links",
-    file: "hangar-note-links",
+    // Check only (ADR 0016): a link to a note that does not exist, dotted, then the titles offered
+    // after typing "[[" at the end of the note. The release checklist links to a note that does.
+    name: "link-suggestions",
+    file: "hangar-note-link-suggestions",
+    check: true,
     maxBytes: 300 * KB,
     look: "hangar",
     steps: [
@@ -431,10 +540,10 @@ const SCENES = [
     ],
   },
   {
-    // Code blocks (ADR 0024): a TypeScript block in its colors, its copy button reached by the
+    // Check only (ADR 0024): a TypeScript block in its colors, its copy button reached by the
     // keyboard and pressed, saying "Copied"; then the preview with its own copy button in focus.
-    name: "code",
-    file: "hangar-note-code",
+    name: "code-copy",
+    file: "hangar-note-code-copy",
     check: true,
     maxBytes: 300 * KB,
     look: "hangar",
@@ -464,10 +573,11 @@ const SCENES = [
     ],
   },
   {
-    // Quick search (ADR 0017): the quick search over a calm desktop, first with the notes changed
+    // Check only (ADR 0017): the quick search over a calm desktop, first with the notes changed
     // last, then with "deploy" typed: the hits of two projects, the second one chosen.
-    name: "search",
-    file: "hangar-note-search",
+    name: "quick-search",
+    file: "hangar-note-quick-search",
+    check: true,
     maxBytes: 300 * KB,
     page: "search.html",
     look: "hangar",
@@ -496,6 +606,7 @@ const SCENES = [
     // menu item's key), so the scene runs with --lang as well.
     name: "versions",
     file: "hangar-note-versions",
+    check: true,
     maxBytes: 300 * KB,
     look: "hangar",
     steps: [
@@ -511,6 +622,29 @@ const SCENES = [
       },
       { run: BLUR, ready: "true" },
     ],
+  },
+  {
+    // Shared project notes (ADR 0021): the shared notes of atlas-web open, as rows under its
+    // private notes, with the quiet line of what is not committed yet; a private note open beside
+    // them (the bug triage, as the deploy steps show in the links scene already).
+    name: "shared-open",
+    file: "hangar-note-shared",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click(".nav-item", "atlas-web"), ready: count(".shared-list .note-row", 3) },
+      { ready: shows(".shared-hints") },
+      ...openNote("Bug triage"),
+    ],
+  },
+  {
+    // The Paper look: the notes as cards on a table, each in its color with its first lines.
+    name: "paper",
+    file: "hangar-note-paper",
+    maxBytes: 300 * KB,
+    look: "paper",
+    steps: [{ ready: count(".note-row, .paper-card, .card", 7) }, { run: BLUR, ready: "true" }],
   },
   {
     // Send to Hangar (ADR 0020): "Send to Hangar" from the release checklist's "…" menu, the dialog
@@ -752,21 +886,6 @@ const SCENES = [
         run: click('.shared-dialog button[type="submit"]'),
         ready: `(${DOC}.querySelector(".shared-dialog-note")?.textContent.trim() !== "")`,
       },
-    ],
-  },
-  {
-    // Shared project notes (ADR 0021): the shared notes of atlas-web open, as rows under its
-    // private notes, with the quiet line of what is not committed yet; a private note open beside
-    // them.
-    name: "shared-open",
-    file: "hangar-note-shared",
-    maxBytes: 300 * KB,
-    look: "hangar",
-    steps: [
-      { ready: count(".note-row", 7) },
-      { run: click(".nav-item", "atlas-web"), ready: count(".shared-list .note-row", 3) },
-      { ready: shows(".shared-hints") },
-      ...openNote("Deploy steps"),
     ],
   },
   {

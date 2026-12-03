@@ -71,7 +71,15 @@ const TO_HANGAR = SCENE === "to-hangar" || SCENE === "to-hangar-sticky";
  * no project folder is a repository, so no branch button shows.
  */
 const BRANCH =
-  SCENE === "branch" ? { branch: "feature/login-form", title: "feature/login-form" } : null;
+  SCENE === "branch" || SCENE === "branch-draft"
+    ? { branch: "feature/login-form", title: "feature/login-form" }
+    : null;
+/**
+ * Whether the branch already has its note (`branch`, the README's scene); in `branch-draft` the
+ * button starts one.
+ */
+const BRANCH_HAS_NOTE = SCENE === "branch";
+const BRANCH_NOTE_ID = "b0b1b2b3b4b5";
 /**
  * The scenes of sticky notes shown only with their project (ADR 0028): atlas-web's "Deploy steps"
  * sits on the desktop with the option on, and in `project-hidden` another project is active in
@@ -176,8 +184,16 @@ const PRIVATE: MockNote[] = [
       "",
       "```ts",
       "// Paging by cursor: 50 orders at a time",
-      'const page = await api.orders.list({ after: cursor, limit: 50, status: "open" });',
-      "if (page.next === null) return page.items;",
+      "export async function openOrders(api: Api): Promise<Order[]> {",
+      "  const orders: Order[] = [];",
+      "  let cursor: string | null = null;",
+      "  do {",
+      '    const page = await api.orders.list({ after: cursor, status: "open" });',
+      "    orders.push(...page.items);",
+      "    cursor = page.next;",
+      "  } while (cursor !== null);",
+      "  return orders;",
+      "}",
       "```",
     ),
   },
@@ -193,6 +209,7 @@ const PRIVATE: MockNote[] = [
       "",
       "- [x] Share the load test results",
       "- [ ] Plan the onboarding flow",
+      "- [ ] Walk the team through the [[Release checklist]]",
     ),
   },
   {
@@ -256,13 +273,14 @@ const PROJECT_NOTES: Readonly<Record<string, MockNote[]>> = {
         "",
         "1. `pnpm build` on a clean checkout",
         "2. Upload the bundle to staging",
-        "3. Smoke test the checkout flow",
+        "3. Smoke test the checkout flow, known issues in [[Bug triage]]",
         "4. Promote staging to production",
         "",
         "## Checks",
         "",
         "- [x] Cache headers on the assets",
         "- [x] Source maps stay private",
+        "- [ ] The bundle stays within the [[Performance budget]]",
         "- [ ] Error tracking gets the release",
         "",
         "Keep the previous bundle for a quick rollback.",
@@ -279,6 +297,8 @@ const PROJECT_NOTES: Readonly<Record<string, MockNote[]>> = {
         "- [ ] Date picker jumps a month",
         "- [ ] Avatar upload fails over 5 MB",
         "- [x] Footer overlaps on small phones",
+        "",
+        "Fixes ship with the next run of [[Deploy steps]].",
       ),
     },
     {
@@ -305,12 +325,41 @@ const PROJECT_NOTES: Readonly<Record<string, MockNote[]>> = {
         "- First paint under 1.2 s on a mid phone",
       ),
     },
+    // The note of the checked out branch (ADR 0027), only in the scene that opens it.
+    ...(BRANCH_HAS_NOTE
+      ? [
+          {
+            id: BRANCH_NOTE_ID,
+            title: "feature/login-form",
+            color: "peach" as const,
+            updatedAt: ago(25 * MINUTE),
+            text: lines(
+              "# feature/login-form",
+              "",
+              "Sign in with a passkey first, the password only as a fallback.",
+              "",
+              "## To do",
+              "",
+              "- [x] Form layout and field validation",
+              "- [x] A clear message for a wrong password",
+              "- [ ] Passkey sign in",
+              "- [ ] Lock the form for a minute after five tries",
+              "- [ ] Tests for the lockout",
+              "",
+              "## Notes",
+              "",
+              "- Spacing and focus states as agreed in [[Design review]]",
+              "- Keep the form under 20 KB, see [[Performance budget]]",
+            ),
+          },
+        ]
+      : []),
   ],
   [ATLAS_API]: [
     {
       id: "ee55ff66aa77",
       title: "Schema changes",
-      color: "lilac",
+      color: "mint",
       updatedAt: ago(6 * HOUR),
       text: lines(
         "# Schema changes",
@@ -699,6 +748,8 @@ function quickHits(query: string): QuickHit[] {
     updatedAt: note.updatedAt,
     color: note.color,
     onDesktop: note.onDesktop === true,
+    // The quick search's scenes show no shared note.
+    shared: false,
   }));
 }
 
@@ -740,7 +791,8 @@ function driveView(): DriveSyncView {
  * `shared-team-page`), or a team's notes while Hangar is not running (`shared-team-off`). The
  * earlier versions of a shared note (ADR 0023) show open (`shared-versions`) and as a team's
  * (`shared-versions-team`). The team level (`team-level`) shows atlas-web's team notes open
- * and atlas-api's team notes while Hangar is not running. Every other folder, and every other
+ * and atlas-api's team notes while Hangar is not running; the README's team scene (`team`) shows
+ * the team notes of all three projects open. Every other folder, and every other
  * scene, is no repository, so the README's images show no "Shared" group.
  */
 const SHARED_SCENE =
@@ -761,7 +813,9 @@ const SHARED_SCENE =
             ? "teamOff"
             : SCENE === "team-level"
               ? "teamLevel"
-              : null;
+              : SCENE === "team"
+                ? "teamAll"
+                : null;
 /**
  * A shared note on the desktop (ADR 0021 and 0022, "Sticky notes and sending"), in the window
  * `shared-note-0`: open with its text (`shared-sticky`), its vault locked on this computer
@@ -829,7 +883,49 @@ const SHARED_NOTES = [
   },
 ];
 
+/** The team notes of atlas-api and orbit-docs in the README's team scene (`team`). */
+const OTHER_TEAM_NOTES: Readonly<Record<string, unknown[]>> = {
+  [FOLDER_KEYS[ATLAS_API] ?? ""]: [
+    {
+      id: "9d4e5f6a-7b8c-4d9e-8f0a-2b3c4d5e6f7a",
+      title: "API conventions",
+      color: tone("lilac"),
+      createdAt: ago(40 * DAY),
+      updatedAt: ago(3 * HOUR),
+      oldKey: false,
+    },
+    {
+      id: "0e5f6a7b-8c9d-4e0f-9a1b-3c4d5e6f7a8b",
+      title: "On-call rotation",
+      color: tone("peach"),
+      createdAt: ago(60 * DAY),
+      updatedAt: ago(2 * DAY),
+      oldKey: false,
+    },
+  ],
+  [FOLDER_KEYS[ORBIT_DOCS] ?? ""]: [
+    {
+      id: "1f6a7b8c-9d0e-4f1a-8b2c-4d5e6f7a8b9c",
+      title: "Style guide",
+      color: tone("mint"),
+      createdAt: ago(80 * DAY),
+      updatedAt: ago(5 * DAY),
+      oldKey: false,
+    },
+  ],
+};
+
 function sharedState(args: Args): unknown {
+  if (SHARED_SCENE === "teamAll") {
+    return {
+      state: "teamUnlocked",
+      save: "ok",
+      uncommitted: 0,
+      ignored: false,
+      unreadable: 0,
+      resolved: [],
+    };
+  }
   if (SHARED_SCENE === "teamLevel") {
     if (args.folderKey === FOLDER_KEYS[ATLAS_API]) {
       return { state: "team", reason: "hangarNotRunning" };
@@ -868,6 +964,12 @@ function sharedState(args: Args): unknown {
  * scene atlas-web's team notes open and atlas-api's waiting for Hangar, else no team's notes.
  */
 function teamOverview(args: Args): unknown {
+  if (SHARED_SCENE === "teamAll") {
+    const key = typeof args.folderKey === "string" ? args.folderKey : "";
+    const notes = key === FOLDER_KEYS[ATLAS_WEB] ? sharedRows() : OTHER_TEAM_NOTES[key];
+    if (notes === undefined) return { state: "notTeam" };
+    return { state: "teamUnlocked", save: "ok", unreadable: 0, notes };
+  }
   if (SHARED_SCENE !== "teamLevel") return { state: "notTeam" };
   if (args.folderKey === FOLDER_KEYS[ATLAS_API]) {
     return { state: "team", reason: "hangarNotRunning" };
@@ -1252,11 +1354,16 @@ const handlers: Record<string, (args: Args) => unknown> = {
   project_branch: (args) => (folderPath(args) === ATLAS_WEB ? BRANCH : null),
   // No note of the branch yet: the button starts its draft, titled with the branch.
   find_branch_note: (args) =>
-    folderPath(args) === ATLAS_WEB && BRANCH !== null ? { ...BRANCH, note: null } : null,
+    folderPath(args) === ATLAS_WEB && BRANCH !== null
+      ? {
+          ...BRANCH,
+          note: BRANCH_HAS_NOTE ? { path: ATLAS_WEB, id: BRANCH_NOTE_ID, onDesktop: false } : null,
+        }
+      : null,
   create_branch_note: (args) => ({
     existed: false,
     note: opened(folderPath(args), {
-      id: "b0b1b2b3b4b5",
+      id: BRANCH_NOTE_ID,
       title: typeof args.branch === "string" ? args.branch : "branch",
       color: settings.newNoteColor,
       updatedAt: SHOT_TIME,

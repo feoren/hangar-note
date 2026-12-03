@@ -754,3 +754,10 @@ decisions/0029-markdown-import.md, index.md.
 as not a folder or not downloaded, now name the way out (copy the folder outside the cloud folder
 and import the copy); `showsCloudHint` in `src/importFlow.ts`. Pages changed:
 decisions/0029-markdown-import.md.
+
+## [2026-12-03] update | README screenshots for 0.5.0
+pages/syntheses/release-process.md: the ten README scenes of 0.5.0 (new `links`, `code`, `branch`,
+`import` and `search` scenes; `categories`, `tasks` and `versions` now check scenes, the earlier
+`links`, `code`, `branch` and `search` kept as `link-suggestions`, `code-copy`, `branch-draft` and
+`quick-search`), the images placed in the README's feature sections, why the Team level overview
+stays out, and the `licenses` check scene timing out with smooth scrolling in headless Edge.

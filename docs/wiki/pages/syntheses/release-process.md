@@ -4,7 +4,7 @@ type: synthesis
 tags: [release, version, git-server, github, signing, checksums]
 sources: ["[[linux-ci-dry-run]]", "[[updater-code-reading]]"]
 created: 2026-11-27
-updated: 2026-11-30
+updated: 2026-12-03
 ---
 
 # Release process
@@ -120,31 +120,43 @@ renders the README images into `docs/images/` from the real frontend with a mock
 scheme, 1296 x 839, at most 300 KB. `--scene <name>` renders single scenes. Temporary files stay
 under `tests/.tmp/readme-shots/` and are removed at the end; a running app is never touched.
 
-Current scenes (files `<file>-dark.png` and `<file>-light.png`):
+Current scenes (files `<file>-dark.png` and `<file>-light.png`, since 0.5.0):
 
 | Scene | File | Shows |
 | --- | --- | --- |
-| `overview` | `hangar-note` | the README hero: main window in the Hangar look, a pinned note, category pills above the colors, category dots in the list, an open note |
-| `categories` | `hangar-note-categories` | a note row dragged onto a category pill: every pill outlined as a drop target, the one under the pointer highlighted |
+| `overview` | `hangar-note` | the README hero: main window in the Hangar look, a pinned note, category pills and dots, the release checklist open with "Links to this note" under it |
 | `sticky` | `hangar-note-sticky` | a sticky note with line numbers and their switch |
-| `paper` | `hangar-note-paper` | the Paper look |
-| `tasks` | `hangar-note-tasks` | the open tasks of all notes, grouped by note, one just ticked |
-| `links` | `hangar-note-links` | a link to a missing note and the titles offered after `[[` |
-| `search` | `hangar-note-search` | the quick search window (Win+Alt+F) with two hits |
-| `versions` | `hangar-note-versions` | the earlier versions of a note with the lines that come back and go |
-| `to-hangar` | `hangar-note-to-hangar` | the dialog "Send to Hangar" with Hangar's agent sessions |
+| `links` | `hangar-note-links` | a project note with `[[Title]]` links and "Links to this note" naming a private and a project note |
+| `code` | `hangar-note-code` | a TypeScript block in syntax colors, the pointer over it so its copy button shows |
+| `branch` | `hangar-note-branch` | the Project level with the branch button and the branch's existing note opened by it |
+| `import` | `hangar-note-import` | the import dialog's preview: counts, links pointed to new titles, skipped files with reasons |
+| `search` | `hangar-note-search` | `color:mint` in the notes area's search: hits from three places, one open beside them |
 | `shared-open` | `hangar-note-shared` | a project's encrypted shared notes under its private notes |
+| `paper` | `hangar-note-paper` | the Paper look |
+| `to-hangar` | `hangar-note-to-hangar` | the dialog "Send to Hangar" with Hangar's agent sessions |
 
 Every other scene in `run.mjs` is a check scene (`check: true`): it renders only when named and
-only with `--out`, for a look at a change; `drive`, `settings` and `projects` became check scenes
-in 0.4.0.
+only with `--out`, for a look at a change. `drive`, `settings` and `projects` became check scenes
+in 0.4.0; `categories`, `tasks` and `versions` in 0.5.0, when the README dropped their images. The
+earlier `links`, `code`, `branch` and `search` scenes stay as the check scenes `link-suggestions`,
+`code-copy`, `branch-draft` and `quick-search`.
 
-The `categories` scene holds a real drag: the driver presses the mouse on the row over the
+The README places each image in the feature section it shows: the hero under the badges, links,
+code, branch and import as two rows of two under "Writing", the others one per section (since
+0.5.0; before, a separate "Screenshots" table). The Team level overview (`team`, a check scene)
+stays out of the README: titles and times alone leave most of the window empty, so the shared
+notes of one project show the encrypted notes instead.
+
+The `categories` check scene holds a real drag: the driver presses the mouse on the row over the
 DevTools protocol and moves it onto the pill without letting go (`drag` in `run.mjs`), so the
-drop target styles and the dragged title show as they do in the app. The row menu with its
-category ticks is the fallback should the drag ever stop rendering headless. The README shows the
-hero plus the other nine scenes in a table: shared notes across the full width, then four rows of
-two (since 0.4.0).
+drop target styles and the dragged title show as they do in the app.
+
+`licenses` times out at its jump step in headless Edge with `prefers-reduced-motion:
+no-preference` and passes with `reduce` (own run on 2026-12-03): the smooth scroll over the long
+notices stops short of the heading.
+
+> [!question] Unverified
+> Whether the smooth scroll of a license reference also stops short in the app's WebView2.
 
 The images show the upcoming version without a build number: the release commit may change only
 the version files and the changelog, so they are not rendered again after the build.
