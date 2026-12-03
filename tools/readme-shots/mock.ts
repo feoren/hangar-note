@@ -72,6 +72,13 @@ const TO_HANGAR = SCENE === "to-hangar" || SCENE === "to-hangar-sticky";
  */
 const BRANCH =
   SCENE === "branch" ? { branch: "feature/login-form", title: "feature/login-form" } : null;
+/**
+ * The scenes of sticky notes shown only with their project (ADR 0028): atlas-web's "Deploy steps"
+ * sits on the desktop with the option on, and in `project-hidden` another project is active in
+ * Hangar, so its sticky note is hidden right now.
+ */
+const PROJECT_STICKY = SCENE === "project-sticky" || SCENE === "project-hidden";
+const PROJECT_STICKY_ID = "aa11bb22cc33";
 /** The sticky note's frame (sticky.html) loads the app with `?window=<label>`. */
 const LABEL = new URLSearchParams(location.search).get("window") ?? "hub";
 
@@ -405,6 +412,10 @@ function folderPath(args: Args): string | null {
   return typeof folder.path === "string" ? folder.path : null;
 }
 
+function onDesktop(note: MockNote): boolean {
+  return note.onDesktop === true || (PROJECT_STICKY && note.id === PROJECT_STICKY_ID);
+}
+
 function row(path: string | null, note: MockNote, order: number): NoteRow {
   return {
     folderKey: folderKeyOf(path),
@@ -414,7 +425,7 @@ function row(path: string | null, note: MockNote, order: number): NoteRow {
     updatedAt: note.updatedAt,
     order,
     color: note.color,
-    onDesktop: note.onDesktop === true,
+    onDesktop: onDesktop(note),
     categories: categoriesOf(note.id),
     pinned: PINNED.has(note.id),
     preview: note.text,
@@ -429,10 +440,11 @@ function opened(path: string | null, note: MockNote): OpenedNote {
     title: note.title,
     text: note.text,
     color: note.color,
-    onDesktop: note.onDesktop === true,
+    onDesktop: onDesktop(note),
     onTop: false,
     // The check scene of ADR 0018 shows the sticky note see-through.
     seeThrough: SCENE === "see-through",
+    projectOnly: PROJECT_STICKY && note.id === PROJECT_STICKY_ID,
     autoTitled: false,
     version: "v1",
   };
@@ -1063,6 +1075,11 @@ const handlers: Record<string, (args: Args) => unknown> = {
     return opened(path, note);
   },
   get_sticky: () => {
+    if (PROJECT_STICKY) {
+      const note = notesOf(ATLAS_WEB).find((each) => each.id === PROJECT_STICKY_ID);
+      if (!note) throw new Error("not-found");
+      return opened(ATLAS_WEB, note);
+    }
     if (!STICKY_NOTE) throw new Error("not-found");
     return opened(null, STICKY_NOTE);
   },
@@ -1093,6 +1110,11 @@ const handlers: Record<string, (args: Args) => unknown> = {
   set_tray_labels: () => null,
   set_note_on_top: (args) => args.onTop === true,
   set_note_see_through: (args) => args.seeThrough === true,
+  set_note_project_only: (args) => args.projectOnly === true,
+  hidden_stickies: () =>
+    SCENE === "project-hidden"
+      ? [{ folderKey: folderKeyOf(ATLAS_WEB), id: PROJECT_STICKY_ID }]
+      : [],
   arrange_stickies: () => null,
   window_ready: () => null,
   search_settings: () => {

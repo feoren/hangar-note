@@ -30,6 +30,10 @@
 //! a fence around the project would break real repositories. What a crafted `.git` file can make
 //! this read is a plain file named `HEAD` or `commondir` of a few bytes in another local folder; the
 //! answer is a branch name in this program's own window, nothing leaves the computer.
+//!
+//! [`checkout`] answers where a folder lies in its repository (the key and the folder holding
+//! `.git`) by the same rules without reading `HEAD`; sticky notes shown only with their project
+//! compare Hangar's active folder by it (ADR 0028).
 
 use std::fs;
 use std::io;
@@ -83,29 +87,10 @@ pub fn read_head(folder: &Path) -> Head {
 /// [`read_head`] whose walk up the folders stops after `ceiling`: the tests' repositories lie in
 /// this checkout, whose own `.git` would answer for every folder without one.
 pub(crate) fn read_head_within(folder: &Path, ceiling: Option<&Path>) -> Head {
-    if !folder.is_absolute()
-        || is_remote(folder)
-        || !fs::metadata(folder).is_ok_and(|m| m.is_dir())
-        || really_remote(folder)
-    {
-        // A project folder that is gone must not take the branch of a repository above it.
-        return Head::NoRepository;
-    }
-    let (git_dir, repository) = match find_git_dir(folder, ceiling) {
-        Found::Nothing => return Head::NoRepository,
-        Found::Unreadable => return Head::Unreadable,
-        Found::Folder(git_dir) => {
-            let key = repository_key(&git_dir);
-            (git_dir, key)
-        }
-        Found::Named { dot_git, git_dir } => match worktree_common(&dot_git, &git_dir) {
-            Common::Unreadable => return Head::Unreadable,
-            Common::Shared(common) => (git_dir, repository_key(&common)),
-            // Not a worktree git itself made for this folder (a submodule, a separate git folder,
-            // or a `.git` file naming another repository's): the key is this checkout's own, so
-            // no folder takes over the notes of a repository by naming its git folder.
-            Common::Own => (git_dir, repository_key(&dot_git)),
-        },
+    let (git_dir, repository) = match locate(folder, ceiling) {
+        Located::Nothing => return Head::NoRepository,
+        Located::Unreadable => return Head::Unreadable,
+        Located::In { git_dir, key, .. } => (git_dir, key),
     };
     let Some(head) = read_line(&git_dir.join("HEAD")) else {
         return Head::Unreadable;
@@ -115,6 +100,84 @@ pub(crate) fn read_head_within(folder: &Path, ceiling: Option<&Path>) -> Head {
         Parsed::Detached => Head::Detached { repository },
         Parsed::Invalid => Head::Unreadable,
     }
+}
+
+/// Where a folder lies in a repository (ADR 0028): the repository's key ([`repository_key`], the
+/// same for every worktree git confirms) and the folder of its checkout, the one holding `.git`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checkout {
+    pub repository: String,
+    pub top: PathBuf,
+}
+
+/// The checkout `folder` lies in, by the rules of [`read_head`] but without reading `HEAD`: a
+/// detached or reftable repository has a checkout too. `None` outside a repository, for a folder
+/// that is gone or not local, and wherever [`read_head`] would answer [`Head::Unreadable`] on the
+/// way to the git folder.
+pub fn checkout(folder: &Path) -> Option<Checkout> {
+    checkout_within(folder, None)
+}
+
+/// [`checkout`] whose walk stops after `ceiling` (the tests' repositories lie in this checkout).
+pub(crate) fn checkout_within(folder: &Path, ceiling: Option<&Path>) -> Option<Checkout> {
+    match locate(folder, ceiling) {
+        Located::In { key, top, .. } => Some(Checkout {
+            repository: key,
+            top,
+        }),
+        Located::Nothing | Located::Unreadable => None,
+    }
+}
+
+/// What [`locate`] found for a folder.
+enum Located {
+    Nothing,
+    Unreadable,
+    In {
+        /// The git folder whose `HEAD` names the branch.
+        git_dir: PathBuf,
+        /// The repository's key.
+        key: String,
+        /// The folder that holds `.git`.
+        top: PathBuf,
+    },
+}
+
+/// The git folder, the repository's key and the checkout of `folder`: the part [`read_head`] and
+/// [`checkout`] share, with every rule on the folder and the way to its git folder.
+fn locate(folder: &Path, ceiling: Option<&Path>) -> Located {
+    if !folder.is_absolute()
+        || is_remote(folder)
+        || !fs::metadata(folder).is_ok_and(|m| m.is_dir())
+        || really_remote(folder)
+    {
+        // A project folder that is gone must not take the branch of a repository above it.
+        return Located::Nothing;
+    }
+    let (git_dir, key, dot_git) = match find_git_dir(folder, ceiling) {
+        Found::Nothing => return Located::Nothing,
+        Found::Unreadable => return Located::Unreadable,
+        Found::Folder(git_dir) => {
+            let key = repository_key(&git_dir);
+            (git_dir.clone(), key, git_dir)
+        }
+        Found::Named { dot_git, git_dir } => match worktree_common(&dot_git, &git_dir) {
+            Common::Unreadable => return Located::Unreadable,
+            Common::Shared(common) => (git_dir, repository_key(&common), dot_git),
+            // Not a worktree git itself made for this folder (a submodule, a separate git folder,
+            // or a `.git` file naming another repository's): the key is this checkout's own, so
+            // no folder takes over the notes of a repository by naming its git folder.
+            Common::Own => {
+                let key = repository_key(&dot_git);
+                (git_dir, key, dot_git)
+            }
+        },
+    };
+    // `.git` was found as `<dir>/.git` on the way up, so it always has a parent.
+    let Some(top) = dot_git.parent().map(Path::to_path_buf) else {
+        return Located::Unreadable;
+    };
+    Located::In { git_dir, key, top }
 }
 
 /// What the walk up from a project folder found.
@@ -460,6 +523,58 @@ mod tests {
         assert_eq!(found, branch("trunk", &repository_key(&sub.join(".git"))));
         assert_ne!(found.repository(), Some(key.as_str()));
         assert_eq!(head(&sub, tmp.path()), found);
+    }
+
+    /// ADR 0028: the checkout of a folder is the folder holding `.git`, with the repository's key
+    /// of `read_head`; a detached or reftable `HEAD` still has one, a link on the way none.
+    #[test]
+    fn a_checkout_names_its_top_and_the_repository_s_key() {
+        let tmp = TempDir::new("branch-checkout");
+        let main = tmp.path().join("main");
+        let git = repository(&main, "ref: refs/heads/.invalid\n");
+        let key = repository_key(&git);
+        fs::create_dir_all(main.join("src/deep")).unwrap();
+        let expected = Checkout {
+            repository: key.clone(),
+            top: main.clone(),
+        };
+        assert_eq!(
+            checkout_within(&main, Some(tmp.path())),
+            Some(expected.clone())
+        );
+        assert_eq!(
+            checkout_within(&main.join("src/deep"), Some(tmp.path())),
+            Some(expected)
+        );
+        assert_eq!(head(&main, tmp.path()), Head::Unreadable);
+
+        let linked = git.join("worktrees/feature");
+        write(
+            &linked.join("HEAD"),
+            b"0123456789abcdef0123456789abcdef01234567\n",
+        );
+        write(&linked.join("commondir"), b"../..\n");
+        write(&linked.join("gitdir"), b"../../../../wt/.git\n");
+        let worktree = tmp.path().join("wt");
+        write(
+            &worktree.join(".git"),
+            b"gitdir: ../main/.git/worktrees/feature\n",
+        );
+        fs::create_dir_all(worktree.join("src")).unwrap();
+        assert_eq!(
+            checkout_within(&worktree.join("src"), Some(tmp.path())),
+            Some(Checkout {
+                repository: key,
+                top: worktree.clone(),
+            })
+        );
+
+        let plain = tmp.path().join("plain");
+        fs::create_dir_all(&plain).unwrap();
+        assert_eq!(checkout_within(&plain, Some(tmp.path())), None);
+        assert_eq!(checkout(Path::new("relative/folder")), None);
+        write(&worktree.join(".git"), b"no pointer\n");
+        assert_eq!(checkout_within(&worktree, Some(tmp.path())), None);
     }
 
     /// Security review N4 of ADR 0027: a crafted folder cannot take another repository's key, by

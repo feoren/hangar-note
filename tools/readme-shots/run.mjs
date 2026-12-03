@@ -12,8 +12,8 @@
 //            the sidebar opens over the notes and is folded at the start (src/looks.ts
 //            NAV_MIN_WIDTH), so no scene can start there.
 //   --lang   the app's language, one of the twelve (default en); the scenes that wait for an
-//            English text (overview, drive) need en; settings, sticky, search and see-through
-//            run in every language
+//            English text (overview, drive, project-hidden) need en; settings, sticky, search,
+//            see-through and project-sticky run in every language
 //   --out    a folder under tests/.tmp for the images instead of docs/images, for a look at a
 //            change without touching the README's images; never inside tests/.tmp/readme-shots,
 //            which is removed at the end. The names get the look, width and language.
@@ -111,6 +111,12 @@ const SEARCH_BOOT = `(() => {
 const STICKY_BOOT = `(() => {
   const doc = ${DOC};
   return doc.querySelector(".note .cm-content")?.textContent.includes("Trip to the coast") === true;
+})()`;
+
+/** atlas-web's sticky note of the project scenes (ADR 0028) is up, with its text. */
+const PROJECT_STICKY_BOOT = `(() => {
+  const doc = ${DOC};
+  return doc.querySelector(".note .cm-content")?.textContent.includes("Deploy steps") === true;
 })()`;
 
 /** A shared note on the desktop is up: its text, or the line that stands for it. */
@@ -551,6 +557,46 @@ const SCENES = [
         run: "window.__waited = performance.now(); true",
         ready: "performance.now() - window.__waited > 900",
       },
+    ],
+  },
+  {
+    // Check only (ADR 0028): atlas-web's sticky note with its menu open, "Show only with the active
+    // project" ticked below the see-through switch. Language neutral (the one ticked item).
+    name: "project-sticky",
+    file: "hangar-note-project-sticky",
+    check: true,
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    look: "hangar",
+    boot: PROJECT_STICKY_BOOT,
+    steps: [
+      {
+        run: click('.note-head button[aria-haspopup="menu"]'),
+        ready: count('.note-menu [role="menuitemcheckbox"][aria-checked="true"]', 1),
+      },
+      {
+        run: "window.__waited = performance.now(); true",
+        ready: "performance.now() - window.__waited > 300",
+      },
+    ],
+  },
+  {
+    // Check only (ADR 0028): another project is active in Hangar, so atlas-web's "Deploy steps"
+    // is hidden on the desktop: its row's desktop mark says so in its tooltip, and the open note
+    // reads "On the desktop, hidden right now" with the way back. Needs en.
+    name: "project-hidden",
+    file: "hangar-note-project-hidden",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click('.nav-item[data-nav="all"]'), ready: count(".note-row", 12) },
+      {
+        run: click(".note-row", "Deploy steps"),
+        ready: shows(".on-desktop-title", "On the desktop, hidden right now"),
+      },
+      { run: BLUR, ready: "true" },
     ],
   },
   {

@@ -154,6 +154,20 @@ export function DesktopIcon(props: IconProps) {
   );
 }
 
+/**
+ * The desktop struck through: the note sits on the desktop, but its sticky note is hidden right
+ * now because another project is active in Hangar (ADR 0028).
+ */
+export function DesktopHiddenIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4.5 2.5H13a1.25 1.25 0 0 1 1.25 1.25v6A1.25 1.25 0 0 1 13 11h-0.5M9.5 11H3a1.25 1.25 0 0 1-1.25-1.25V4.5" />
+      <path d="M6 14h4M8 11v3" />
+      <path d="M1.5 1.5l13 13" />
+    </Svg>
+  );
+}
+
 /** Line numbers: a column of short marks beside the lines of text. */
 export function LineNumbersIcon(props: IconProps) {
   return (

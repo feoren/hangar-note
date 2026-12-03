@@ -475,3 +475,45 @@ describe("the third-party notices", () => {
     }
   });
 });
+
+/**
+ * ADR 0028: a sticky note switches only its own "only with the active project"; the notes area
+ * only reads which sticky notes are hidden. No window gets a new window permission for it.
+ */
+describe("sticky notes shown only with their project", () => {
+  const permissionsOf = (name: string): unknown[] => {
+    const permissions = field(readConfig(name), "permissions");
+    if (!Array.isArray(permissions)) throw new Error(`${name} has no permissions`);
+    return permissions;
+  };
+  const others = (keep: string) =>
+    [
+      "capabilities/hub.json",
+      "capabilities/note.json",
+      "capabilities/search.json",
+      "capabilities/shared-note.json",
+      "capabilities/shared-notes.json",
+    ].filter((name) => name !== keep);
+
+  it("lets only a private sticky note switch the option", () => {
+    expect(field(readConfig("capabilities/note.json"), "windows")).toEqual(["note-*"]);
+    expect(permissionsOf("capabilities/note.json")).toContain("allow-set-note-project-only");
+    for (const name of others("capabilities/note.json")) {
+      expect(permissionsOf(name), name).not.toContain("allow-set-note-project-only");
+    }
+  });
+
+  it("lets only the notes area read which sticky notes are hidden", () => {
+    expect(permissionsOf("capabilities/hub.json")).toContain("allow-hidden-stickies");
+    for (const name of others("capabilities/hub.json")) {
+      expect(permissionsOf(name), name).not.toContain("allow-hidden-stickies");
+    }
+  });
+
+  it("adds no window permission to the sticky note", () => {
+    const windowPermissions = permissionsOf("capabilities/note.json").filter(
+      (permission) => typeof permission === "string" && permission.startsWith("core:window:"),
+    );
+    expect(windowPermissions).toEqual(["core:window:allow-start-dragging"]);
+  });
+});

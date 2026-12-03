@@ -191,7 +191,8 @@ import {
   type TemplateChoice,
 } from "./templates";
 import { noticeKey, updateNotice, useUpdate } from "./update";
-import { useHangarInstalled, useHangarWaiting } from "./useHangar";
+import { isHiddenSticky } from "./projectSticky";
+import { useHangarInstalled, useHangarWaiting, useHiddenStickies } from "./useHangar";
 import type { TickResult } from "./TasksPage";
 import type { RestoreResult } from "./VersionsPage";
 import { versionStamp, type VersionRow } from "./versions";
@@ -453,6 +454,7 @@ export function useNotesArea(app: AppSettings) {
   );
   const hangar = useHangarInstalled();
   const hangarNotes = useHangarWaiting();
+  const hiddenStickies = useHiddenStickies();
   const [pane, setPane] = useState<"list" | "note">("list");
   const [list, setList] = useState<Row[] | null>(null);
   const [query, setQuery] = useState("");
@@ -4214,6 +4216,11 @@ export function useNotesArea(app: AppSettings) {
           ? "general"
           : (folders.find((info) => info.path === note.folder.path)?.folderKey ?? null)));
   const openWaiting = note?.id != null && isWaiting(hangarNotes.waiting, openScopeKey, note.id);
+  /** Whether a note's sticky note is hidden now because another project is active (ADR 0028). */
+  const rowHidden = (row: Row): boolean =>
+    row.onDesktop && isHiddenSticky(hiddenStickies, row.folderKey, row.id);
+  const openHidden =
+    note?.onDesktop === true && isHiddenSticky(hiddenStickies, openScopeKey, note.id);
 
   const popup: ReactNode =
     menu !== null ? (
@@ -4287,6 +4294,9 @@ export function useNotesArea(app: AppSettings) {
     hangarDialog,
     rowWaiting,
     openWaiting,
+    // Sticky notes hidden by their project (ADR 0028)
+    rowHidden,
+    openHidden,
     // Levels, scopes and colors
     level,
     levelTabs,

@@ -7,7 +7,9 @@
 //!   "open": false, "onTop": false } } } }
 //! ```
 //!
-//! `"seeThrough": true` is added only for a sticky note that turns see-through (ADR 0018).
+//! `"seeThrough": true` is added only for a sticky note that turns see-through (ADR 0018), and
+//! `"projectOnly": true` only for one that shows only while its project is active in Hangar
+//! (ADR 0028).
 //!
 //! Every change is written atomically. A corrupt or newer file is set aside and the defaults
 //! apply, so a broken `meta.json` costs colors and places, never a note. An entry of a note that
@@ -120,6 +122,11 @@ pub struct NoteLook {
     /// (ADR 0018). Written only when on, so the entries of every other note stay as they were.
     #[serde(default, skip_serializing_if = "is_off")]
     pub see_through: bool,
+    /// The sticky note of a project's note shows only while Hangar's active session works in that
+    /// project (ADR 0028). Written only when on, like `seeThrough`; an older build drops it on its
+    /// next change of the entry, and the note then simply shows, as it did before.
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub project_only: bool,
 }
 
 fn is_off(value: &bool) -> bool {
@@ -695,6 +702,39 @@ mod tests {
             .unwrap();
         let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert!(json["notes"]["general"][ID].get("seeThrough").is_none());
+    }
+
+    /// ADR 0028: "only while its project is active" is kept per note beside its place, written
+    /// only when on; an entry without the field (Hangar Note before 0.5.0) reads as off, and a
+    /// change of another field keeps it.
+    #[test]
+    fn project_only_is_kept_per_note_and_written_only_when_on() {
+        let dir = TempDir::new("meta-project-only");
+        let path = dir.path().join(META_FILE);
+        fs::write(
+            &path,
+            format!(
+                r#"{{"version":1,"notes":{{"0123456789abcdef0123456789abcdef":{{"{ID}":{{"color":"sky","bounds":{{"x":10.0,"y":20.0,"width":300.0,"height":240.0}},"open":true,"onTop":false}}}}}}}}"#
+            ),
+        )
+        .unwrap();
+        let scope = "0123456789abcdef0123456789abcdef";
+        let meta = MetaStore::open(&path, MetaWrites::Allowed);
+        assert!(!meta.get(scope, ID).project_only);
+        let saved = meta
+            .update(scope, ID, |look| look.project_only = true)
+            .unwrap();
+        assert!(saved.project_only && saved.open);
+        assert_eq!(saved.bounds, Some(place()));
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(json["notes"][scope][ID]["projectOnly"], true);
+        meta.update(scope, ID, |look| look.on_top = true).unwrap();
+        let again = MetaStore::open(&path, MetaWrites::Allowed).get(scope, ID);
+        assert!(again.project_only && again.on_top);
+        meta.update(scope, ID, |look| look.project_only = false)
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(json["notes"][scope][ID].get("projectOnly").is_none());
     }
 
     /// Security review N1: a file that cannot be read (here a folder in its place) is never written

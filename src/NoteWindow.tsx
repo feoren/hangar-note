@@ -39,6 +39,7 @@ import {
   setNoteColor,
   setNoteOnTop,
   setNoteSeeThrough,
+  setNoteProjectOnly,
   showVersions,
   storageError,
   utf8Bytes,
@@ -542,6 +543,18 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
       .catch(() => null);
   };
 
+  const toggleProjectOnly = () => {
+    const open = noteRef.current;
+    if (!open) return;
+    void setNoteProjectOnly(open.projectOnly !== true)
+      .then((projectOnly) => {
+        const next = { ...open, projectOnly };
+        noteRef.current = next;
+        setNote(next);
+      })
+      .catch(() => null);
+  };
+
   // Whether the window is the active one, for a see-through note (ADR 0018).
   useEffect(() => {
     const onFocus = () => {
@@ -734,6 +747,27 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
             </span>
             {t("note.seeThrough")}
           </button>
+          {/*
+            Only a project's note has a project to follow, and only Hangar names the active one
+            (ADR 0028); once on, the option stays reachable to switch it off.
+          */}
+          {note !== null &&
+            note.path !== null &&
+            (hangar.installed || note.projectOnly === true) && (
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={note.projectOnly === true}
+                className="menu-item"
+                title={t("note.projectOnlyHint")}
+                onClick={toggleProjectOnly}
+              >
+                <span className="menu-check">
+                  {note.projectOnly === true && <CheckIcon size={14} />}
+                </span>
+                {t("note.projectOnly")}
+              </button>
+            )}
           {writable && canUntick && (
             <button
               type="button"

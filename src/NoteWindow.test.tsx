@@ -46,6 +46,7 @@ const api = vi.hoisted(() => {
     closeNote: vi.fn(),
     copyText: vi.fn(),
     setNoteSeeThrough: vi.fn(),
+    setNoteProjectOnly: vi.fn(),
     showVersions: vi.fn(() => Promise.resolve(null)),
     hangarInstalled: vi.fn(),
     hangarSessions: vi.fn(),
@@ -88,6 +89,7 @@ vi.mock("./api", async (importOriginal) => ({
   setNoteColor: vi.fn(),
   setNoteOnTop: vi.fn(),
   setNoteSeeThrough: api.setNoteSeeThrough,
+  setNoteProjectOnly: api.setNoteProjectOnly,
   showVersions: api.showVersions,
   hangarInstalled: api.hangarInstalled,
   hangarSessions: api.hangarSessions,
@@ -243,6 +245,7 @@ beforeEach(() => {
   api.closeNote.mockResolvedValue(null);
   api.copyText.mockResolvedValue(true);
   api.setNoteSeeThrough.mockImplementation((on: boolean) => Promise.resolve(on));
+  api.setNoteProjectOnly.mockImplementation((on: boolean) => Promise.resolve(on));
   api.hangarInstalled.mockResolvedValue(false);
   api.hangarSessions.mockResolvedValue({ status: "ok", sessions: [] });
   api.sendStickyToHangar.mockResolvedValue({ result: "waiting" });
@@ -885,6 +888,72 @@ describe("sticky note: see-through when not in use (ADR 0018)", () => {
     // With the menu open the note stays solid, even without focus or pointer.
     await windowEvent("blur");
     expect(shown().classList.contains("faded")).toBe(false);
+  });
+});
+
+describe("sticky note: only with the active project (ADR 0028)", () => {
+  const projectNote: OpenedNote = {
+    ...note,
+    folderKey: "0123456789abcdef0123456789abcdef",
+    path: "C:\\work\\atlas",
+  };
+  const openMenu = async () => {
+    await act(async () => {
+      get("[aria-haspopup=menu]", HTMLButtonElement).click();
+      await Promise.resolve();
+    });
+  };
+  const projectOnlyItem = () =>
+    Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]')).find(
+      (item) => item.textContent === t("note.projectOnly"),
+    ) ?? null;
+
+  it("is offered for a project's note while Hangar is installed and keeps what was stored", async () => {
+    api.getSticky.mockResolvedValue(projectNote);
+    api.hangarInstalled.mockResolvedValue(true);
+    await render();
+    await openMenu();
+    const item = projectOnlyItem();
+    expect(item?.getAttribute("aria-checked")).toBe("false");
+    expect(item?.title).toBe(t("note.projectOnlyHint"));
+    await act(async () => {
+      item?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(api.setNoteProjectOnly).toHaveBeenCalledWith(true);
+    expect(projectOnlyItem()?.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("shows the stored state, also without Hangar, and switches it off", async () => {
+    api.getSticky.mockResolvedValue({ ...projectNote, projectOnly: true });
+    api.setNoteProjectOnly.mockResolvedValue(false);
+    await render();
+    await openMenu();
+    expect(projectOnlyItem()?.getAttribute("aria-checked")).toBe("true");
+    await act(async () => {
+      projectOnlyItem()?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(api.setNoteProjectOnly).toHaveBeenCalledWith(false);
+    // Off and without Hangar, there is nothing left to offer.
+    expect(projectOnlyItem()).toBeNull();
+  });
+
+  it("is not offered without Hangar, unless it is on already", async () => {
+    api.getSticky.mockResolvedValue(projectNote);
+    await render();
+    await openMenu();
+    expect(projectOnlyItem()).toBeNull();
+  });
+
+  it("is never offered for a private note", async () => {
+    api.hangarInstalled.mockResolvedValue(true);
+    await render();
+    await openMenu();
+    expect(projectOnlyItem()).toBeNull();
+    expect(api.setNoteProjectOnly).not.toHaveBeenCalled();
   });
 });
 

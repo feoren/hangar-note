@@ -270,6 +270,10 @@ struct Recorder {
     team_wanted: AtomicBool,
     /// Of `team_changed`, those for another run of Hangar (or none).
     team_runs: AtomicUsize,
+    /// A sticky note follows its project (ADR 0028).
+    project_wanted: AtomicBool,
+    /// Every active folder told, in order.
+    actives: Mutex<Vec<Option<PathBuf>>>,
 }
 
 impl LinkSink for Recorder {
@@ -296,6 +300,20 @@ impl LinkSink for Recorder {
     fn team_run_changed(&self) {
         self.team_runs.fetch_add(1, Ordering::SeqCst);
         self.team_changed();
+    }
+
+    fn project_wanted(&self) -> bool {
+        self.project_wanted.load(Ordering::SeqCst)
+    }
+
+    fn active_changed(&self, folder: Option<PathBuf>) {
+        lock(&self.actives).push(folder);
+    }
+}
+
+impl Recorder {
+    fn last_active(&self) -> Option<Option<PathBuf>> {
+        lock(&self.actives).last().cloned()
     }
 }
 
@@ -1144,4 +1162,184 @@ fn a_failing_hangar_tells_the_team_area_once_when_it_answers_again() {
     assert_eq!(sink.team_changed.load(Ordering::SeqCst), 2);
     assert_eq!(sink.team_runs.load(Ordering::SeqCst), 1);
     link.stop();
+}
+
+/// A Hangar whose active session can change: `sessions` names the active one's folder (`None`:
+/// no session active), and `events` answers `sessions-changed` once queued, as the scripted one.
+#[derive(Default)]
+struct ActiveScript {
+    active: Mutex<Option<String>>,
+    changed: AtomicBool,
+}
+
+fn active_hangar(script: Arc<ActiveScript>) -> Box<Handler> {
+    Box::new(move |path, body| match path {
+        "/sessions" => {
+            let active = lock(&script.active).clone();
+            let mut sessions = vec![serde_json::json!({
+                "id": 1, "title": "Other", "folder": folder(), "program": "claude",
+                "kind": "agent", "state": "idle", "active": false
+            })];
+            if let Some(active) = active {
+                sessions.push(serde_json::json!({
+                    "id": 2, "title": "Shell", "folder": active, "program": "pwsh",
+                    "kind": "shell", "state": "idle", "active": true
+                }));
+            }
+            (
+                200,
+                serde_json::json!({ "version": 1, "instance": INSTANCE, "sessions": sessions })
+                    .to_string(),
+            )
+        }
+        "/events" => {
+            let wait = body.get("waitMs").and_then(Value::as_u64).unwrap_or(0);
+            let until = Instant::now() + Duration::from_millis(wait.min(500));
+            let cursorless = body.get("cursor").is_none_or(Value::is_null);
+            loop {
+                if !cursorless && script.changed.swap(false, Ordering::SeqCst) {
+                    return (
+                        200,
+                        r#"{"version":1,"cursor":"c-1","events":[{"kind":"sessions-changed"}]}"#
+                            .to_owned(),
+                    );
+                }
+                if Instant::now() >= until {
+                    return (
+                        200,
+                        r#"{"version":1,"cursor":"c-0","events":[]}"#.to_owned(),
+                    );
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        _ => (404, error("unknown-route")),
+    })
+}
+
+fn project_folder(name: &str) -> String {
+    if cfg!(windows) {
+        format!(r"C:\work\{name}")
+    } else {
+        format!("/work/{name}")
+    }
+}
+
+/// ADR 0028: a sticky note that shows only with its project keeps the poll running, and every
+/// switch of Hangar's active session reaches the sink with its folder; a session in a refused
+/// folder or none at all reaches it as unknown.
+#[test]
+fn the_active_folder_reaches_the_sink_while_a_sticky_note_follows_its_project() {
+    let script = Arc::new(ActiveScript::default());
+    *lock(&script.active) = Some(project_folder("atlas"));
+    let server = FakeHangar::start(Mode::Honest, active_hangar(script.clone()));
+    let dir = hangar_folder("to-hangar-active", &server, server.port);
+    let sink = Arc::new(Recorder::default());
+    let link = HangarLink::start_with(Some(dir.path().to_path_buf()), sink.clone(), quick());
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(server.count("/events"), 0, "no poll without a sticky note");
+    assert!(lock(&sink.actives).is_empty());
+
+    sink.project_wanted.store(true, Ordering::SeqCst);
+    link.nudge();
+    let atlas = Some(PathBuf::from(project_folder("atlas")));
+    assert!(eventually(Duration::from_secs(5), || sink.last_active()
+        == Some(atlas.clone())));
+
+    *lock(&script.active) = Some(project_folder("shop"));
+    script.changed.store(true, Ordering::SeqCst);
+    let shop = Some(PathBuf::from(project_folder("shop")));
+    assert!(eventually(Duration::from_secs(5), || sink.last_active()
+        == Some(shop.clone())));
+
+    // A folder Hangar Note refuses (relative here) counts as none: every sticky note shows.
+    *lock(&script.active) = Some("relative/folder".into());
+    script.changed.store(true, Ordering::SeqCst);
+    assert!(eventually(Duration::from_secs(5), || sink.last_active() == Some(None)));
+    assert_eq!(link.active_folder_now(), None);
+    *lock(&script.active) = Some(project_folder("atlas"));
+    thread::sleep(super::link::SESSIONS_PAUSE);
+    assert_eq!(link.active_folder_now(), atlas);
+
+    // No session active: unknown as well.
+    script.changed.store(true, Ordering::SeqCst);
+    assert!(eventually(Duration::from_secs(5), || sink.last_active()
+        == Some(atlas.clone())));
+    *lock(&script.active) = None;
+    script.changed.store(true, Ordering::SeqCst);
+    assert!(eventually(Duration::from_secs(5), || sink.last_active() == Some(None)));
+
+    // At most one read of the sessions per round of the poll (each at least 250 ms) plus the
+    // start of each run.
+    let started = Instant::now();
+    let before = server.count("/sessions");
+    for _ in 0..10 {
+        script.changed.store(true, Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(50));
+    }
+    thread::sleep(Duration::from_millis(300));
+    let reads = server.count("/sessions") - before;
+    let rounds = started.elapsed().as_millis() / 250 + 1;
+    assert!(
+        u128::try_from(reads).unwrap() <= rounds,
+        "{reads} reads in {rounds} rounds"
+    );
+
+    sink.project_wanted.store(false, Ordering::SeqCst);
+    thread::sleep(Duration::from_millis(1200));
+    let polls = server.count("/events");
+    thread::sleep(Duration::from_millis(800));
+    assert_eq!(
+        server.count("/events"),
+        polls,
+        "no poll once no sticky note follows"
+    );
+    link.stop();
+}
+
+/// ADR 0028, fail-open: a Hangar that stops answering is told as no active folder after two
+/// failed polls, so the hidden sticky notes show again.
+#[test]
+fn a_hangar_that_went_away_leaves_no_active_folder() {
+    let script = Arc::new(ActiveScript::default());
+    *lock(&script.active) = Some(project_folder("atlas"));
+    let server = FakeHangar::start(Mode::Honest, active_hangar(script));
+    let dir = hangar_folder("to-hangar-active-gone", &server, server.port);
+    let sink = Arc::new(Recorder::default());
+    sink.project_wanted.store(true, Ordering::SeqCst);
+    let link = HangarLink::start_with(Some(dir.path().to_path_buf()), sink.clone(), quick());
+    let atlas = Some(PathBuf::from(project_folder("atlas")));
+    assert!(eventually(Duration::from_secs(5), || sink.last_active()
+        == Some(atlas.clone())));
+    server.inner.gone.store(true, Ordering::SeqCst);
+    assert!(eventually(Duration::from_secs(8), || sink.last_active() == Some(None)));
+    link.stop();
+}
+
+/// The active folder is the one session marked `active`, shells included; its folder only when it
+/// passed the check.
+#[test]
+fn the_active_folder_is_the_active_session_s() {
+    use super::client::{Session, SessionKind};
+    use super::link::active_folder;
+    let session = |id, active, folder: Option<&str>| Session {
+        id,
+        title: String::new(),
+        folder: folder.map(PathBuf::from),
+        program: String::new(),
+        kind: SessionKind::Shell,
+        state: SessionState::Idle,
+        active,
+    };
+    let atlas = project_folder("atlas");
+    assert_eq!(active_folder(&[]), None);
+    assert_eq!(
+        active_folder(&[
+            session(1, false, Some(folder())),
+            session(2, true, Some(&atlas))
+        ]),
+        Some(PathBuf::from(&atlas))
+    );
+    assert_eq!(active_folder(&[session(1, false, Some(&atlas))]), None);
+    assert_eq!(active_folder(&[session(2, true, None)]), None);
 }

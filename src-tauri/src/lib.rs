@@ -5,6 +5,7 @@ pub mod clip_note;
 pub mod commands;
 pub mod hangar;
 pub mod jumplist;
+pub mod project_sticky;
 pub mod shared;
 pub mod shared_desk;
 pub mod shortcut;
@@ -382,6 +383,9 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             let drive = Arc::new(start_drive_sync(app.handle(), &root, service.store()));
             app.manage(drive.clone());
             watch_outside_changes(app.handle().clone(), service.clone(), drive);
+            // Sticky notes shown only with their project (ADR 0028) follow the link's poll, so
+            // before it starts.
+            app.manage(Arc::new(project_sticky::ProjectStickies::default()));
             // Sending a note to Hangar (ADR 0020): Hangar's events are read only while needed.
             app.manage(hangar::start(app.handle()));
 
@@ -464,6 +468,8 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::set_note_color,
             commands::set_note_on_top,
             commands::set_note_see_through,
+            commands::set_note_project_only,
+            commands::hidden_stickies,
             commands::arrange_stickies,
             commands::to_desktop,
             commands::from_desktop,

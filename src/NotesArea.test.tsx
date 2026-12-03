@@ -125,6 +125,7 @@ const api = vi.hoisted(() => ({
   hangarSessions: vi.fn(),
   sendNoteToHangar: vi.fn(),
   hangarWaiting: vi.fn(),
+  hiddenStickies: vi.fn(),
   listVersions: vi.fn(),
   readVersion: vi.fn(),
   restoreVersion: vi.fn(),
@@ -229,6 +230,11 @@ vi.mock("./api", async (importOriginal) => ({
   hangarSessions: api.hangarSessions,
   sendNoteToHangar: api.sendNoteToHangar,
   hangarWaiting: api.hangarWaiting,
+  hiddenStickies: api.hiddenStickies,
+  onStickyHiddenChanged: vi.fn((handler: () => void) => {
+    api.handlers.set("sticky-hidden-changed", handler);
+    return Promise.resolve(() => undefined);
+  }),
   onHangarSessionsChanged: vi.fn((handler: () => void) => {
     api.handlers.set("hangar-sessions-changed", handler);
     return Promise.resolve(() => undefined);
@@ -693,6 +699,7 @@ beforeEach(() => {
   api.hangarSessions.mockResolvedValue({ status: "ok", sessions: [] });
   api.sendNoteToHangar.mockResolvedValue({ result: "waiting" });
   api.hangarWaiting.mockResolvedValue([]);
+  api.hiddenStickies.mockResolvedValue([]);
   editor.revealed = null;
   drive.handler = null;
   updates.handler = null;
@@ -793,6 +800,34 @@ describe("notes area", () => {
     await click(button(t("notes.backFromDesktop")));
     expect(api.fromDesktop).toHaveBeenCalledWith(GENERAL, A);
     expect(container.querySelector<HTMLElement>(".note-body")?.hidden).toBe(false);
+  });
+
+  it("says when a note's sticky note is hidden because another project is active (ADR 0028)", async () => {
+    api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint", { onDesktop: true })]);
+    api.readNote.mockResolvedValue(opened(A, "Einkaufen", { onDesktop: true }));
+    api.hiddenStickies.mockResolvedValue([{ folderKey: "general", id: A }]);
+    await render();
+    const first = container.querySelector(".note-row");
+    if (!(first instanceof HTMLButtonElement)) throw new Error("row missing");
+    expect(first.querySelector(".note-row-mark")?.getAttribute("title")).toBe(
+      t("notes.onDesktopHidden"),
+    );
+    await click(first);
+    expect(container.textContent).toContain(t("notes.onDesktopHidden"));
+    expect(container.textContent).toContain(t("notes.hiddenByProjectHint"));
+    // The project became active again: the event takes the mark away.
+    api.hiddenStickies.mockResolvedValue([]);
+    await act(async () => {
+      api.handlers.get("sticky-hidden-changed")?.();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(container.textContent).not.toContain(t("notes.onDesktopHidden"));
+    expect(container.textContent).toContain(t("notes.onDesktopHint"));
+    expect(first.querySelector(".note-row-mark")?.getAttribute("title")).toBe(t("notes.onDesktop"));
+    // "Bring to front" goes the usual way; the backend shows a hidden sticky note for it.
+    await click(button(t("notes.bringToFront")));
+    expect(api.toDesktop).toHaveBeenCalledWith(GENERAL, A);
   });
 
   it("creates a quick note only once something is typed, with its first line as title", async () => {

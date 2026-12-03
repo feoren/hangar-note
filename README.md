@@ -127,6 +127,10 @@ is built and what is planned is listed below.
 - **Keep on top.** A sticky note can stay above all other windows.
 - **See-through when not in use.** From its menu a sticky note turns half transparent while you
   work elsewhere, and comes back fully the moment you point at it or switch to it.
+- **Only with its project.** The sticky note of a project's private note can show only while
+  Hangar works in that project: switch to another project's session and it steps aside, come back
+  and it is there again at the same place. Worktrees and subfolders of the project count. Without
+  Hangar every sticky note stays visible, and the notes area marks one that is hidden right now.
 - **Back where you left it.** Sticky notes reopen at their last position and size when the app
   starts again. A position that is no longer on any screen moves onto the main screen, and
   _Arrange sticky notes_ in the notification area and the View menu lines them all up.

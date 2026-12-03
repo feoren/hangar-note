@@ -10,6 +10,7 @@ use hangar_note_core::to_hangar::team::TeamClient;
 use hangar_note_core::to_hangar::{self, HangarLink, LinkSink};
 use tauri::{AppHandle, Emitter as _, Manager as _};
 
+use crate::project_sticky::ProjectStickies;
 use crate::windows::HUB_LABEL;
 
 /// To every window, without payload: Hangar's sessions changed; an open dialog reads them again
@@ -26,6 +27,7 @@ pub const TEAM_CHANGED_EVENT: &str = "team-changed";
 struct LinkEvents {
     app: AppHandle,
     team: Option<Arc<TeamClient>>,
+    stickies: Option<Arc<ProjectStickies>>,
 }
 
 impl LinkSink for LinkEvents {
@@ -72,6 +74,18 @@ impl LinkSink for LinkEvents {
         let _ = self.app.emit_to(HUB_LABEL, TEAM_CHANGED_EVENT, ());
         crate::shared_desk::tell_stickies(&self.app, None);
     }
+
+    /// A sticky note shows only with its project (ADR 0028): the poll runs while one does, also
+    /// with the notes area hidden.
+    fn project_wanted(&self) -> bool {
+        self.stickies
+            .as_ref()
+            .is_some_and(|stickies| stickies.wanted())
+    }
+
+    fn active_changed(&self, folder: Option<PathBuf>) {
+        crate::project_sticky::active_changed(&self.app, folder);
+    }
 }
 
 /// Hangar's local data folder (`com.feoren.hangar`; in a debug build `HANGAR_NOTE_HANGAR_DIR` may
@@ -85,13 +99,17 @@ pub fn hangar_dir() -> Option<PathBuf> {
 }
 
 /// The link to Hangar's data folder ([`hangar_dir`]). Its poll also serves the team routes'
-/// client the shared notes registered (`shared::manage`), so start it after them.
+/// client the shared notes registered (`shared::manage`) and the sticky notes that show only with
+/// their project (`project_sticky`), so start it after both are managed.
 pub fn start(app: &AppHandle) -> Arc<HangarLink> {
     let events = LinkEvents {
         app: app.clone(),
         team: app
             .try_state::<Arc<TeamClient>>()
             .map(|team| Arc::clone(&team)),
+        stickies: app
+            .try_state::<Arc<ProjectStickies>>()
+            .map(|stickies| Arc::clone(&stickies)),
     };
     Arc::new(HangarLink::start(hangar_dir(), Arc::new(events)))
 }

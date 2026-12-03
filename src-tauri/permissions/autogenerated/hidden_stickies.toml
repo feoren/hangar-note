@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-hidden-stickies"
+description = "Enables the hidden_stickies command without any pre-configured scope."
+commands.allow = ["hidden_stickies"]
+
+[[permission]]
+identifier = "deny-hidden-stickies"
+description = "Denies the hidden_stickies command without any pre-configured scope."
+commands.deny = ["hidden_stickies"]

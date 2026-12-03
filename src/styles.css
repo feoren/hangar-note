@@ -2477,6 +2477,12 @@ kbd {
   display: inline-flex;
 }
 
+/* A sticky note its project hides right now (ADR 0028): the struck through desktop, a little
+   quieter than the marks beside it. */
+.note-row-mark.note-row-hidden {
+  opacity: 0.75;
+}
+
 .note-row-excerpt .note-row-project {
   font-size: 12px;
   font-weight: 600;

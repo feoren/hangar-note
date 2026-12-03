@@ -336,6 +336,9 @@ pub struct OpenedNote {
     pub on_top: bool,
     /// The sticky note turns see-through while not in use (ADR 0018).
     pub see_through: bool,
+    /// The sticky note shows only while its project is active in Hangar (ADR 0028); never for a
+    /// note of the private notes.
+    pub project_only: bool,
     /// The title follows the first line (a provisional title given in this run).
     pub auto_titled: bool,
 }
@@ -803,6 +806,7 @@ impl NotesService {
             on_desktop: look.open,
             on_top: look.on_top,
             see_through: look.see_through,
+            project_only: look.project_only && folder.path.is_some(),
         })
     }
 
@@ -935,6 +939,7 @@ impl NotesService {
         note.on_desktop = look.open;
         note.on_top = look.on_top;
         note.see_through = look.see_through;
+        note.project_only = look.project_only && folder.path.is_some();
         Ok((note, look))
     }
 

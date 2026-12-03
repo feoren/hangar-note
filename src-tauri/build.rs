@@ -24,6 +24,8 @@ const COMMANDS: &[&str] = &[
     "set_note_color",
     "set_note_on_top",
     "set_note_see_through",
+    "set_note_project_only",
+    "hidden_stickies",
     "arrange_stickies",
     "to_desktop",
     "from_desktop",

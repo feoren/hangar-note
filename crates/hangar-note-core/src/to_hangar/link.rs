@@ -21,6 +21,11 @@
 //!   the thread waits at least [`MIN_FAILURE_PAUSE`]. Twice in a row no Hangar at all (no
 //!   endpoint, nobody listening, no proof): its cards are gone with it, and no note waits any
 //!   more.
+//! - **The active project** (ADR 0028): while a sticky note shows only with its project
+//!   ([`LinkSink::project_wanted`]), the poll runs too, and every read of the sessions names the
+//!   active session's folder to the sink ([`LinkSink::active_changed`], [`active_folder`]): the
+//!   start of a run, and after each `sessions-changed`, at most one read per round of at least
+//!   250 ms. Two failed polls in a row name none, so the sticky notes show again (fail-open).
 //! - **Quitting** cuts the open poll short ([`StreamSlot::cancel`]) and joins the thread.
 
 use std::collections::HashMap;
@@ -79,6 +84,14 @@ pub trait LinkSink: Send + Sync + 'static {
     fn team_run_changed(&self) {
         self.team_changed();
     }
+    /// Whether the poll should run for sticky notes that show only with their project (ADR 0028).
+    fn project_wanted(&self) -> bool {
+        false
+    }
+    /// The folder of Hangar's active session after a read of the sessions, checked as a
+    /// `--folder` is ([`client::checked_folder`]); `None` while Hangar names none, refused its
+    /// folder, or failed two polls in a row. Told after every read, also when unchanged.
+    fn active_changed(&self, _folder: Option<PathBuf>) {}
 }
 
 #[derive(Debug, Clone)]
@@ -271,6 +284,16 @@ fn shown(text: &str) -> String {
     kept.trim().to_owned()
 }
 
+/// The folder of Hangar's active session (ADR 0028): the one session marked `active`, a shell as
+/// well as an agent (both work in their folder), if its folder passed the check. `None` when no
+/// session is active or its folder was refused.
+pub fn active_folder(sessions: &[Session]) -> Option<PathBuf> {
+    sessions
+        .iter()
+        .find(|session| session.active)
+        .and_then(|session| session.folder.clone())
+}
+
 /// The agent sessions as a window sees them: shells left out, the active ones first, otherwise in
 /// Hangar's order.
 pub fn session_views(sessions: &[Session]) -> Vec<SessionView> {
@@ -382,6 +405,25 @@ impl HangarLink {
         if let Some(sender) = &self.sender {
             let _ = sender.send(Msg::Wake);
         }
+    }
+
+    /// Lets an idle poll look at once whether it should run (a sticky note began to follow its
+    /// project), instead of within its next idle check.
+    pub fn nudge(&self) {
+        self.wake();
+    }
+
+    /// The folder of Hangar's active session now (ADR 0028), read as a window's dialog reads the
+    /// sessions: at most every [`SESSIONS_PAUSE`] for real. `None` when Hangar is not installed,
+    /// does not answer, or names no active session with a valid folder, and also without a poll
+    /// thread: nothing would correct the answer later, so the sticky notes stay shown (fail-open).
+    pub fn active_folder_now(&self) -> Option<PathBuf> {
+        if self.sender.is_none() || !self.installed() {
+            return None;
+        }
+        self.read_sessions(Instant::now())
+            .ok()
+            .and_then(|sessions| active_folder(&sessions))
     }
 
     /// Whether Hangar is installed for this user (ADR 0013), looked at anew.
@@ -584,6 +626,8 @@ struct Poll {
     /// The cursor was dropped within the run (an idle time, a `reset`, a failed poll) since the
     /// last read of the sessions, and a `team-changed` of that time with it.
     dropped: bool,
+    /// Failed polls in a row, of any kind: at [`GONE_AFTER`] the active folder counts as unknown.
+    failures: u32,
 }
 
 impl Worker {
@@ -601,7 +645,10 @@ impl Worker {
                 .is_some_and(|at| at.elapsed() < self.config.interest);
             (!state.waiting.is_empty(), interested)
         };
-        waiting || (interested && self.shared.sink.area_shown()) || self.shared.sink.team_wanted()
+        waiting
+            || (interested && self.shared.sink.area_shown())
+            || self.shared.sink.team_wanted()
+            || self.shared.sink.project_wanted()
     }
 
     /// Waits up to `time` or until a message; `false` once the worker is to stop.
@@ -651,6 +698,7 @@ impl Worker {
             match self.round(&mut poll) {
                 Ok(()) => {
                     poll.misses = 0;
+                    poll.failures = 0;
                     let rest = MIN_ROUND.saturating_sub(started.elapsed());
                     if !self.pause(rest) {
                         return;
@@ -668,6 +716,11 @@ impl Worker {
                     // often it failed until then. A Hangar away for a moment (one miss, below
                     // `GONE_AFTER`) counts too; a new run or a Hangar gone are told anyway.
                     poll.dropped = true;
+                    poll.failures = poll.failures.saturating_add(1);
+                    if poll.failures == GONE_AFTER {
+                        // No answer to trust: the sticky notes of every project show (fail-open).
+                        self.shared.sink.active_changed(None);
+                    }
                     if matches!(error, LinkError::NotRunning | LinkError::NotProven) {
                         poll.misses = poll.misses.saturating_add(1);
                         if poll.misses >= GONE_AFTER && lock(&self.shared.state).forget() {
@@ -695,12 +748,7 @@ impl Worker {
     /// `team-changed` along.
     fn refresh(&self, client: &HangarClient, poll: &mut Poll) -> Result<String, LinkError> {
         // Through the poll's slot, so quitting cuts this read short as well (security review N1).
-        let sessions = client.sessions(Some(&self.shared.events_slot))?;
-        let instance = sessions.instance.clone();
-        let changed = lock(&self.shared.state).learn(sessions, Instant::now());
-        if changed {
-            self.shared.sink.waiting_changed();
-        }
+        let instance = self.read_active(client)?;
         if poll.seen_instance.as_deref() != Some(instance.as_str()) {
             poll.seen_instance = Some(instance.clone());
             self.shared.sink.team_run_changed();
@@ -708,6 +756,20 @@ impl Worker {
             self.shared.sink.team_changed();
         }
         poll.dropped = false;
+        Ok(instance)
+    }
+
+    /// Reads the sessions, keeps them and names the active folder to the sink; returns the run
+    /// they belong to.
+    fn read_active(&self, client: &HangarClient) -> Result<String, LinkError> {
+        let sessions = client.sessions(Some(&self.shared.events_slot))?;
+        let instance = sessions.instance.clone();
+        let active = active_folder(&sessions.sessions);
+        let changed = lock(&self.shared.state).learn(sessions, Instant::now());
+        if changed {
+            self.shared.sink.waiting_changed();
+        }
+        self.shared.sink.active_changed(active);
         Ok(instance)
     }
 
@@ -790,6 +852,16 @@ impl Worker {
             } => {
                 poll.cursor = Some(cursor);
                 self.take(&instance, sessions_changed, team_changed, &settled);
+                if sessions_changed && self.shared.sink.project_wanted() {
+                    // The active session may be another one now (ADR 0028). One read per round,
+                    // and every round lasts at least `MIN_ROUND`.
+                    if self.read_active(&client)? != instance {
+                        // Another run answers on the same channel: the next round starts anew.
+                        poll.instance = None;
+                        poll.cursor = None;
+                        poll.dropped = true;
+                    }
+                }
             }
         }
         poll.client = Some(client);

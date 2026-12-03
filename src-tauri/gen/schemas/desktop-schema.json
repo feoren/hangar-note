@@ -345,6 +345,12 @@
           "markdownDescription": "Enables the hangar_waiting command without any pre-configured scope."
         },
         {
+          "description": "Enables the hidden_stickies command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-hidden-stickies",
+          "markdownDescription": "Enables the hidden_stickies command without any pre-configured scope."
+        },
+        {
           "description": "Enables the hub_memory command without any pre-configured scope.",
           "type": "string",
           "const": "allow-hub-memory",
@@ -637,6 +643,12 @@
           "type": "string",
           "const": "allow-set-note-pinned",
           "markdownDescription": "Enables the set_note_pinned command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_note_project_only command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-note-project-only",
+          "markdownDescription": "Enables the set_note_project_only command without any pre-configured scope."
         },
         {
           "description": "Enables the set_note_see_through command without any pre-configured scope.",
@@ -1101,6 +1113,12 @@
           "markdownDescription": "Denies the hangar_waiting command without any pre-configured scope."
         },
         {
+          "description": "Denies the hidden_stickies command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-hidden-stickies",
+          "markdownDescription": "Denies the hidden_stickies command without any pre-configured scope."
+        },
+        {
           "description": "Denies the hub_memory command without any pre-configured scope.",
           "type": "string",
           "const": "deny-hub-memory",
@@ -1393,6 +1411,12 @@
           "type": "string",
           "const": "deny-set-note-pinned",
           "markdownDescription": "Denies the set_note_pinned command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_note_project_only command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-note-project-only",
+          "markdownDescription": "Denies the set_note_project_only command without any pre-configured scope."
         },
         {
           "description": "Denies the set_note_see_through command without any pre-configured scope.",

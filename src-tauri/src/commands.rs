@@ -12,6 +12,7 @@ use tauri::{AppHandle, Emitter as _, Manager as _, State, WebviewWindow};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_clipboard_manager::ClipboardExt as _;
 
+use crate::project_sticky::{self, ProjectStickies};
 use crate::shortcut::{self, ShortcutStatus};
 use crate::tray::{self, TrayLabels};
 use crate::updates;
@@ -27,8 +28,9 @@ use hangar_note_core::hotkey::{
     ClipboardNoteShortcut, GlobalAction, NewNoteShortcut, QuickSearchShortcut, ShortcutState,
 };
 use hangar_note_core::meta::NoteColor;
-use hangar_note_core::notes::{FolderInfo, NoteFolder};
+use hangar_note_core::notes::{FolderInfo, NoteFolder, GENERAL_KEY};
 use hangar_note_core::notices;
+use hangar_note_core::project_sticky::HiddenNote;
 use hangar_note_core::quick_search::QuickHit;
 use hangar_note_core::replies::{NoteReply, Replies};
 use hangar_note_core::requests::{HubRequest, LinkGate, Requests};
@@ -515,6 +517,49 @@ pub async fn set_note_see_through(
         .meta()
         .update(&key.scope, &key.id, |look| look.see_through = see_through)?;
     Ok(look.see_through)
+}
+
+/// "Only while its project is active" of the calling sticky note (ADR 0028), stored with its
+/// place in `meta.json`; a private note has no project and is refused. Switched on, the note
+/// follows Hangar's active project from the next change on; switched off, it shows. The folder's
+/// git files are read for it, so off the async runtime. Returns the stored value.
+#[tauri::command]
+pub async fn set_note_project_only(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    project_only: bool,
+) -> Result<bool, AppError> {
+    let key = windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
+    if key.scope == GENERAL_KEY {
+        return Err(AppError::NotAllowed);
+    }
+    let worker = Arc::clone(service.inner());
+    let label = window.label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        let look = worker
+            .meta()
+            .update(&key.scope, &key.id, |look| look.project_only = project_only)?;
+        if look.project_only {
+            project_sticky::track(&app, &worker, &key, &look, true);
+        } else {
+            project_sticky::untrack(&app, &label);
+        }
+        Ok(look.project_only)
+    })
+    .await
+    .map_err(|error| AppError::Task(error.to_string()))?
+}
+
+/// The notes whose sticky note is hidden now because another project is active in Hangar
+/// (ADR 0028), for the notes area's marks. Changes arrive as `sticky-hidden-changed`.
+#[tauri::command]
+pub async fn hidden_stickies(
+    window: WebviewWindow,
+    stickies: State<'_, Arc<ProjectStickies>>,
+) -> Result<Vec<HiddenNote>, AppError> {
+    hub_only(&window)?;
+    Ok(stickies.hidden())
 }
 
 /// "Arrange sticky notes" from the notes area (ADR 0018): every sticky note in columns on the

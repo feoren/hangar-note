@@ -1,11 +1,20 @@
 // What the notes area and a sticky note know of Hangar for "Send to Hangar": whether it is
 // installed (asked at the start and whenever a menu opens, so the item comes and goes without a
 // restart) and which notes wait there as cards (asked at the start and on every
-// `hangar-waiting-changed`). The logic of what to show lives in hangarSend.ts.
+// `hangar-waiting-changed`). The logic of what to show lives in hangarSend.ts. For the notes area
+// also which sticky notes are hidden now because another project is active in Hangar (ADR 0028).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { hangarInstalled, hangarWaiting, onHangarWaitingChanged, type HangarWaiting } from "./api";
+import {
+  hangarInstalled,
+  hangarWaiting,
+  hiddenStickies,
+  onHangarWaitingChanged,
+  onStickyHiddenChanged,
+  type HangarWaiting,
+  type HiddenSticky,
+} from "./api";
 import { withWaiting } from "./hangarSend";
 
 /**
@@ -63,4 +72,32 @@ export function useHangarWaiting(): {
     setWaiting((old) => withWaiting(old, note));
   }, []);
   return { waiting, add };
+}
+
+/**
+ * The notes whose sticky note is hidden now because another project is active in Hangar
+ * (ADR 0028): asked at the start and on every `sticky-hidden-changed`. A backend without the
+ * command answers an error: none hidden.
+ */
+export function useHiddenStickies(): readonly HiddenSticky[] {
+  const [hidden, setHidden] = useState<readonly HiddenSticky[]>([]);
+  const asked = useRef(0);
+  useEffect(() => {
+    let live = true;
+    const load = () => {
+      const ask = ++asked.current;
+      void hiddenStickies()
+        .then((list) => {
+          if (live && ask === asked.current) setHidden(list);
+        })
+        .catch(() => null);
+    };
+    load();
+    const listening = onStickyHiddenChanged(load).catch(() => null);
+    return () => {
+      live = false;
+      void listening.then((stop) => stop?.());
+    };
+  }, []);
+  return hidden;
 }

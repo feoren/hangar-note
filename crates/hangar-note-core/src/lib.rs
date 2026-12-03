@@ -29,6 +29,7 @@ pub mod meta;
 pub mod naming;
 pub mod notes;
 pub mod notices;
+pub mod project_sticky;
 pub mod quick_search;
 pub mod replies;
 pub mod requests;

@@ -682,7 +682,8 @@ fn bring_back<R: Runtime>(window: &WebviewWindow<R>) {
 
 /// "Arrange sticky notes" (ADR 0018): every sticky note comes to the front, in columns from the
 /// right edge of the primary monitor, each at its size, in the order they stood
-/// (`bounds::arrange`, `bounds::reading_order`); minimized ones are restored first.
+/// (`bounds::arrange`, `bounds::reading_order`); minimized ones are restored first. One its
+/// project hides stays hidden and keeps its place (ADR 0028): arranging is for what is in sight.
 pub fn arrange_stickies<R: Runtime>(app: &AppHandle<R>) {
     let (all, primary) = screens(app);
     let Some(screen) = primary.or_else(|| all.first().copied()) else {
@@ -691,7 +692,7 @@ pub fn arrange_stickies<R: Runtime>(app: &AppHandle<R>) {
     let mut notes: Vec<(String, WebviewWindow<R>, Note)> = app
         .webview_windows()
         .into_iter()
-        .filter(|(label, _)| is_sticky(label))
+        .filter(|(label, _)| is_sticky(label) && !crate::project_sticky::is_hidden(app, label))
         .filter_map(|(label, window)| {
             if window.is_minimized().unwrap_or(false) {
                 let _ = window.unminimize();
@@ -756,7 +757,17 @@ fn may_show<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
         .is_none_or(|life| life.with(|cycle| cycle.shown(Instant::now())) == ShowStep::Show)
 }
 
+/// Shows a window in front with the focus, at the person's asking: a sticky note hidden by its
+/// project (ADR 0028) shows too, until Hangar's project changes.
 pub fn show_and_focus<R: Runtime>(window: &WebviewWindow<R>) {
+    if is_sticky(window.label()) {
+        crate::project_sticky::summoned(window.app_handle(), window.label());
+    }
+    show_focused(window);
+}
+
+/// [`show_and_focus`] without bringing back a sticky note hidden by its project.
+fn show_focused<R: Runtime>(window: &WebviewWindow<R>) {
     if !may_show(window.app_handle(), window.label()) {
         return;
     }
@@ -768,9 +779,10 @@ pub fn show_and_focus<R: Runtime>(window: &WebviewWindow<R>) {
     let _ = window.set_focus();
 }
 
-/// Shows a window without making it the active one: a sticky note that peeks (ADR 0017), so the
-/// person keeps typing where they were. Elsewhere than on Windows a plain show.
-fn show_quietly<R: Runtime>(window: &WebviewWindow<R>) {
+/// Shows a window without making it the active one: a sticky note that peeks (ADR 0017), or one
+/// whose project became active again (ADR 0028), so the person keeps typing where they were.
+/// Elsewhere than on Windows a plain show.
+pub(crate) fn show_quietly<R: Runtime>(window: &WebviewWindow<R>) {
     sight(window, Sighting::Shown);
     #[cfg(windows)]
     match window.hwnd() {
@@ -784,15 +796,18 @@ fn show_quietly<R: Runtime>(window: &WebviewWindow<R>) {
 }
 
 /// The window's view has rendered (`window_ready`): it shows, in front with the focus, or
-/// quietly while it peeks.
+/// quietly while it peeks; not a sticky note its project hides (ADR 0028).
 pub fn show_ready<R: Runtime>(window: &WebviewWindow<R>) {
+    if crate::project_sticky::is_hidden(window.app_handle(), window.label()) {
+        return;
+    }
     let peeking = window
         .try_state::<Peeks>()
         .is_some_and(|peeks| peeks.is_peeking(window.label()));
     if peeking {
         show_quietly(window);
     } else {
-        show_and_focus(window);
+        show_focused(window);
     }
 }
 
@@ -805,7 +820,10 @@ fn show_later<R: Runtime>(window: WebviewWindow<R>) {
             && window
                 .try_state::<HubLife>()
                 .is_some_and(|life| life.with(|cycle| cycle.phase()) != HubPhase::Open);
-        if closed_meanwhile || window.is_visible().unwrap_or(true) {
+        if closed_meanwhile
+            || window.is_visible().unwrap_or(true)
+            || crate::project_sticky::is_hidden(window.app_handle(), window.label())
+        {
             return;
         }
         let peeking = window
@@ -1061,6 +1079,8 @@ fn open_sticky_with<R: Runtime>(
         if focus {
             show_and_focus(&window);
         } else {
+            // Shown for the person, so not hidden by its project until that changes (ADR 0028).
+            crate::project_sticky::summoned(app, &label);
             show_quietly(&window);
         }
         return Ok(());
@@ -1081,6 +1101,8 @@ fn open_sticky_with<R: Runtime>(
         }
         return Err(error);
     }
+    // Put there by the person: it shows until Hangar's project changes (ADR 0028).
+    crate::project_sticky::track(app, service, &key, &look, true);
     if !was_open {
         notify_hub(app);
     }
@@ -1666,7 +1688,11 @@ pub fn restore<R: Runtime>(
         // An empty new note from before a crash stays one: closed empty, it goes (ADR 0012).
         service.readopt_blank(&key);
         match build_sticky(app, &look, &sticky_label(&key), &title, true) {
-            Ok(()) => opened += 1,
+            Ok(()) => {
+                opened += 1;
+                // Shown until Hangar first names its project (ADR 0028).
+                crate::project_sticky::track(app, service, &key, &look, false);
+            }
             Err(error) => eprintln!("hangar-note: sticky note not reopened: {error}"),
         }
     }
@@ -1716,6 +1742,12 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
             if let Some(peeks) = window.try_state::<Peeks>() {
                 peeks.touched(label);
             }
+            // A note with the keyboard focus is not hidden by its project (ADR 0028).
+            if sticky_of(label).is_some() {
+                if let Some(webview) = window.app_handle().get_webview_window(label) {
+                    crate::project_sticky::focus_changed(&webview, true);
+                }
+            }
             if cfg!(windows) {
                 sight_window(window);
             }
@@ -1724,9 +1756,18 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
         WindowEvent::Focused(false) if label == SEARCH_LABEL => {
             close_quick_search(window.app_handle());
         }
+        // A note whose hiding waited for the focus may hide now (ADR 0028).
+        WindowEvent::Focused(false) if sticky_of(label).is_some() => {
+            if let Some(webview) = window.app_handle().get_webview_window(label) {
+                crate::project_sticky::focus_changed(&webview, false);
+            }
+        }
         WindowEvent::Destroyed => {
             if let Some(presences) = window.try_state::<Presences>() {
                 presences.forget(label);
+            }
+            if sticky_of(label).is_some() {
+                crate::project_sticky::closed(window.app_handle(), label);
             }
             if let Some(peeks) = window.try_state::<Peeks>() {
                 peeks.touched(label);

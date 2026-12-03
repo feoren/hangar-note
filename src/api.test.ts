@@ -7,6 +7,7 @@ import {
   parseHangarSendResult,
   parseHangarSessions,
   parseHangarWaiting,
+  parseHiddenStickies,
   STORAGE_ERRORS,
   STORAGE_ERROR_TEXTS,
   storageError,
@@ -165,5 +166,17 @@ describe("Send to Hangar: the backend's answers", () => {
       ]),
     ).toEqual([{ folderKey: "general", id: "a" }]);
     expect(parseHangarWaiting({ folderKey: "general", id: "a" })).toEqual([]);
+  });
+
+  it("keep only hidden sticky notes with a folder key and an id (ADR 0028)", () => {
+    expect(
+      parseHiddenStickies([
+        { folderKey: "0123456789abcdef0123456789abcdef", id: "a" },
+        { folderKey: "0123456789abcdef0123456789abcdef", id: "" },
+        { id: "b" },
+        null,
+      ]),
+    ).toEqual([{ folderKey: "0123456789abcdef0123456789abcdef", id: "a" }]);
+    expect(parseHiddenStickies(undefined)).toEqual([]);
   });
 });

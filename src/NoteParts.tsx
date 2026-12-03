@@ -22,6 +22,7 @@ import {
   ChevronDownIcon,
   CloseIcon,
   CloudCheckIcon,
+  DesktopHiddenIcon,
   DesktopIcon,
   EyeIcon,
   LockIcon,
@@ -346,12 +347,7 @@ export function RowMeta({
           <span className="sr-only">{t("pin.pinned")}</span>
         </span>
       )}
-      {row.onDesktop && (
-        <span className="note-row-mark" title={t("notes.onDesktop")}>
-          <DesktopIcon size={14} />
-          <span className="sr-only">{t("notes.onDesktop")}</span>
-        </span>
-      )}
+      {row.onDesktop && <DesktopMark t={t} hidden={m.rowHidden(row)} />}
       {project && m.showProject && (
         <span className="note-row-project" title={row.folder.path ?? undefined}>
           {m.projectLabel(row.folder)}
@@ -368,6 +364,20 @@ export function RowMeta({
       <SyncedMark m={m} row={row} />
       {time !== "" && <span className="note-row-time">{time}</span>}
     </>
+  );
+}
+
+/**
+ * "On the desktop" as a row's small mark; faded and named so while its project hides the sticky
+ * note (ADR 0028).
+ */
+function DesktopMark({ t, hidden }: { t: NotesModel["t"]; hidden: boolean }) {
+  const label = t(hidden ? "notes.onDesktopHidden" : "notes.onDesktop");
+  return (
+    <span className={hidden ? "note-row-mark note-row-hidden" : "note-row-mark"} title={label}>
+      {hidden ? <DesktopHiddenIcon size={14} /> : <DesktopIcon size={14} />}
+      <span className="sr-only">{label}</span>
+    </span>
   );
 }
 
@@ -690,9 +700,13 @@ export function OnDesktopPanel({ m }: { m: NotesModel }) {
   return (
     <div className="on-desktop">
       <h2 className="on-desktop-heading">{m.shownTitle}</h2>
-      <DesktopIcon size={28} />
-      <p className="on-desktop-title">{t("notes.onDesktop")}</p>
-      <p className="muted">{t("notes.onDesktopHint")}</p>
+      {m.openHidden ? <DesktopHiddenIcon size={28} /> : <DesktopIcon size={28} />}
+      <p className="on-desktop-title">
+        {t(m.openHidden ? "notes.onDesktopHidden" : "notes.onDesktop")}
+      </p>
+      <p className="muted">
+        {t(m.openHidden ? "notes.hiddenByProjectHint" : "notes.onDesktopHint")}
+      </p>
       <div className="on-desktop-actions">
         <button type="button" className="primary-button" onClick={m.bringToFront}>
           {t("notes.bringToFront")}

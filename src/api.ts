@@ -68,6 +68,11 @@ export interface OpenedNote {
   onTop: boolean;
   /** The sticky note turns see-through while not in use (ADR 0018); left out by an older backend. */
   seeThrough?: boolean;
+  /**
+   * The sticky note shows only while its project is active in Hangar (ADR 0028); never for a
+   * private note. Left out by an older backend.
+   */
+  projectOnly?: boolean;
   /** The title still follows the first line. */
   autoTitled: boolean;
   /**
@@ -582,6 +587,12 @@ export interface HangarWaiting {
   id: string;
 }
 
+/** A note whose sticky note its project hides now (`hidden_stickies`, ADR 0028). */
+export interface HiddenSticky {
+  folderKey: string;
+  id: string;
+}
+
 /** A session without one of its fields in a usable form, `null`. */
 function parseHangarSession(value: unknown): HangarSession | null {
   if (!isRecord(value)) return null;
@@ -648,16 +659,26 @@ export function parseHangarSendResult(value: unknown): HangarSendResult {
   return { result: failure ?? "refused" };
 }
 
-/** The waiting notes; an entry without a folder key and an id as non-empty strings is left out. */
-export function parseHangarWaiting(value: unknown): HangarWaiting[] {
+/** A list of notes by folder key and id; an entry without both as non-empty strings is left out. */
+function parseNoteKeys(value: unknown): { folderKey: string; id: string }[] {
   const items = Array.isArray(value) ? value.filter(isRecord) : [];
-  const waiting: HangarWaiting[] = [];
+  const keys: { folderKey: string; id: string }[] = [];
   for (const { folderKey, id } of items) {
     if (typeof folderKey !== "string" || folderKey === "") continue;
     if (typeof id !== "string" || id === "") continue;
-    waiting.push({ folderKey, id });
+    keys.push({ folderKey, id });
   }
-  return waiting;
+  return keys;
+}
+
+/** The waiting notes; an entry without a folder key and an id as non-empty strings is left out. */
+export function parseHangarWaiting(value: unknown): HangarWaiting[] {
+  return parseNoteKeys(value);
+}
+
+/** The notes whose sticky note is hidden now, by the same rule as the waiting ones. */
+export function parseHiddenStickies(value: unknown): HiddenSticky[] {
+  return parseNoteKeys(value);
 }
 
 /**
@@ -723,6 +744,8 @@ export const UPDATE_CHANGED_EVENT = "update-changed";
 export const HANGAR_SESSIONS_CHANGED_EVENT = "hangar-sessions-changed";
 /** The notes waiting in Hangar changed; every window asks `hangar_waiting` again. */
 export const HANGAR_WAITING_CHANGED_EVENT = "hangar-waiting-changed";
+/** To the notes area: a sticky note was hidden by its project or shows again (ADR 0028). */
+export const STICKY_HIDDEN_CHANGED_EVENT = "sticky-hidden-changed";
 
 /** Fixed error codes of the backend (windows.rs, notes.rs). */
 export const NOT_SAVED_ERROR = "not-saved";
@@ -872,6 +895,9 @@ export const setNoteOnTop = (onTop: boolean) => invoke<boolean>("set_note_on_top
 /** "See-through when not in use" of the calling sticky note (ADR 0018); answers the stored value. */
 export const setNoteSeeThrough = (seeThrough: boolean) =>
   invoke<boolean>("set_note_see_through", { seeThrough });
+/** "Only while its project is active" of the calling sticky note (ADR 0028); the stored value. */
+export const setNoteProjectOnly = (projectOnly: boolean) =>
+  invoke<boolean>("set_note_project_only", { projectOnly });
 /** Every sticky note in columns on the primary monitor, lost ones included (ADR 0018). */
 export const arrangeStickies = () => invoke<null>("arrange_stickies");
 export const toDesktop = (folder: NoteFolder, id: string) =>
@@ -1072,6 +1098,12 @@ export const sendStickyToHangar = (session: number) =>
   invoke<unknown>("send_sticky_to_hangar", { session }).then(parseHangarSendResult);
 /** The notes waiting in Hangar (a sticky note learns of its own only). */
 export const hangarWaiting = () => invoke<unknown>("hangar_waiting").then(parseHangarWaiting);
+/**
+ * The notes whose sticky note is hidden now because another project is active in Hangar
+ * (ADR 0028), for the notes area; the same shape as the waiting notes.
+ */
+export const hiddenStickies = (): Promise<HiddenSticky[]> =>
+  invoke<unknown>("hidden_stickies").then(parseHiddenStickies);
 export const windowReady = () => invoke<null>("window_ready");
 /** An editor's answer to a delete or flush request: whether everything typed is on disk. */
 export const noteFlushed = (saved: boolean) => invoke<null>("note_flushed", { saved });
@@ -1088,6 +1120,8 @@ export const onHangarSessionsChanged = (handler: () => void) =>
   onSignal(HANGAR_SESSIONS_CHANGED_EVENT, handler);
 export const onHangarWaitingChanged = (handler: () => void) =>
   onSignal(HANGAR_WAITING_CHANGED_EVENT, handler);
+export const onStickyHiddenChanged = (handler: () => void) =>
+  onSignal(STICKY_HIDDEN_CHANGED_EVENT, handler);
 
 export function onSettingsChanged(handler: (settings: Settings) => void): Promise<UnlistenFn> {
   return listen<Settings>(SETTINGS_CHANGED_EVENT, (event) => {

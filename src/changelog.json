@@ -18,6 +18,20 @@
         "zh": "在 Git 项目中，日历旁的按钮会打开或新建当前检出分支的笔记；模板中的 {{branch}} 会变成分支名。"
       },
       {
+        "de": "Die Haftnotiz einer Projektnotiz (keiner geteilten) zeigt sich auf Wunsch nur, solange ihr Projekt in Hangar aktiv ist, und kommt beim Zurückwechseln wieder.",
+        "en": "The sticky note of a project note (not a shared one) can show only while its project is active in Hangar; it comes back when you switch back.",
+        "el": "Το αυτοκόλλητο μιας σημείωσης έργου (όχι κοινόχρηστης) μπορεί να φαίνεται μόνο όσο το έργο της είναι ενεργό στο Hangar· επιστρέφει όταν γυρίσεις.",
+        "es": "La nota adhesiva de una nota de proyecto (no compartida) puede mostrarse solo mientras su proyecto está activo en Hangar; vuelve cuando regresas.",
+        "fr": "Le pense-bête d’une note de projet (non partagée) peut ne s’afficher que tant que son projet est actif dans Hangar ; il revient quand tu y retournes.",
+        "it": "Il post-it di una nota di progetto (non condivisa) può mostrarsi solo mentre il suo progetto è attivo in Hangar; torna quando ci ritorni.",
+        "ja": "プロジェクトのメモ（共有メモ以外）の付箋を、Hangar でそのプロジェクトがアクティブな間だけ表示できます。戻ると再び現れます。",
+        "pl": "Karteczka notatki projektu (nie udostępnionej) może pokazywać się tylko, gdy jej projekt jest aktywny w Hangar; wraca, gdy do niego wrócisz.",
+        "pt": "A nota adesiva de uma nota de projeto (não compartilhada) pode aparecer só enquanto o projeto dela está ativo no Hangar; volta quando você voltar.",
+        "ru": "Стикер заметки проекта (не общей) может показываться, только пока её проект активен в Hangar; он вернётся, когда ты вернёшься к проекту.",
+        "tr": "Bir proje notunun (paylaşılan değil) yapışkan notu yalnızca projesi Hangar’da etkinken görünebilir; projeye döndüğünde geri gelir.",
+        "zh": "项目笔记（非共享笔记）的便笺可以设为仅在 Hangar 中其项目处于活动状态时显示；切回该项目时会重新出现。"
+      },
+      {
         "de": "Die Ebene „Team“ zeigt jetzt die Team-Notizen all deiner Projekte auf einen Blick; ein Klick öffnet die Notiz in ihrem Projekt.",
         "en": "The Team level now shows the team notes of all your projects at one glance; a click opens the note in its project.",
         "el": "Το επίπεδο «Ομάδα» δείχνει τώρα με μια ματιά τις σημειώσεις ομάδας όλων των έργων σου· ένα κλικ ανοίγει τη σημείωση στο έργο της.",
