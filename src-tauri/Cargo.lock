@@ -1792,7 +1792,7 @@ dependencies = [
 
 [[package]]
 name = "hangar-note"
-version = "0.6.0"
+version = "0.6.0+200"
 dependencies = [
  "base64 0.23.1",
  "hangar-note-core",
