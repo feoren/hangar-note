@@ -767,3 +767,8 @@ stays out, and the `licenses` check scene timing out with smooth scrolling in he
 itself; it opens the settings at the section on updates, focuses it and checks through the shared
 `checkForUpdates` (`src/update.ts`), or only opens it while a check or an installation runs.
 Pages changed: decisions/0014-updater.md, index.md.
+
+## [2026-12-04] query | README screenshots for 0.6.0
+The README's ten scenes were rendered again with `pnpm readme:shots` so that they show 0.6.0; the
+scenes, their order and the README stay as for 0.5.0, since "Check for updates" in Help is no
+feature to show in a screenshot. Pages changed: none (images only).
