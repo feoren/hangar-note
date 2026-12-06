@@ -309,9 +309,24 @@ Hangar Note is built to work next to the Hangar desktop app.
   </tr>
 </table>
 
-> Full protection for edits in both apps needs a Hangar release that follows the same rules. Until
-> then, avoid editing the same note in Hangar and Hangar Note at the same moment. The details are
-> in [ADR 0005](docs/wiki/pages/decisions/0005-shared-notes-folder.md).
+> Both apps follow the same rules for editing the same notes, for private notes since Hangar 0.18
+> and for encrypted project notes since Hangar 0.19: a change from the other app is never
+> overwritten. The details are in
+> [ADR 0005](docs/wiki/pages/decisions/0005-shared-notes-folder.md) and
+> [ADR 0021](docs/wiki/pages/decisions/0021-solo-vaults.md).
+
+## The Hangar family
+
+Hangar is at the center, alongside apps for notes and files and a server of your own for teams.
+Hangar, Hangar Note and Hangar Drive are open source (MIT), hangar-server is source-available
+(Elastic License 2.0). All four are in beta.
+
+| Product                                                      | What it does                                                                                                                                            | Platforms                |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| **[Hangar](https://github.com/feoren/hangar)**               | Run AI coding agents in parallel and as a team, all in one window.                                                                                      | Windows, Linux           |
+| **Hangar Note** (this repository)                            | Your Hangar notes in an app of their own and as sticky notes on the desktop, with encrypted project notes for you alone or your whole team.             | Windows 10 and 11        |
+| **[Hangar Drive](https://github.com/feoren/hangar-drive)**   | Keeps your folders the same on all your computers, end-to-end encrypted, through a server you run yourself, which also keeps every version as a backup. | Windows 10 and 11        |
+| **[hangar-server](https://github.com/feoren/hangar-server)** | Your team's own server, end-to-end encrypted and installed with one command. Free for one person, teams need a license.                                 | Linux (Docker or native) |
 
 ## Planned
 
