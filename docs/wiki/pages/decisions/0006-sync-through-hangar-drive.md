@@ -6,7 +6,7 @@ superseded_by:
 tags: [sync, hangar-drive, ipc, contract, status, security]
 sources: []
 created: 2026-11-28
-updated: 2026-11-29
+updated: 2026-12-06
 ---
 
 # ADR 0006: Sync the notes through Hangar Drive
@@ -286,8 +286,15 @@ notes folder in place, by contract "drive-local 1". Every other sync stays a non
   the badge colors. Looked at in the README scene "drive" (dark and light).
 
 > [!question] Unverified
-> - Behavior against the real Hangar Drive server: it did not exist yet; everything was tested
->   against the fake, built from the contract text.
+> - Behavior against the real Hangar Drive app: its wiring of the server was not built yet. On
+>   2026-12-06 the client was run against Hangar Drive's real `hangar-drive-local` server crate
+>   (its main at d1a73fb) with the crate's own fake state, in a throwaway project outside the
+>   repository, on Windows 11: discovery through `install.json` and `endpoint.json`, the hello
+>   proof, `status`, `folders/request`, `items/status` (limits of 256 items, 1024-byte paths, 16
+>   components), `events` (reset, cursor format, long poll, 1024-change overflow, 503 `busy`,
+>   stop) and the `DriveSync` worker across a server restart all matched the contract; 9 tests
+>   passed, no deviation found. A real sync engine, exhausted hello slots, Unix and Wayland were
+>   not run.
 > - That a shutdown from another thread does not wake a blocked read on Windows was observed once
 >   in the stop test (25 s on Windows 11), not taken from Winsock's documentation; the client no
 >   longer depends on it either way. Unix was not run.

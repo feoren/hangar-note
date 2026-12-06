@@ -782,3 +782,9 @@ decisions/0030-owner-only-folders-on-unix.md, index.md.
 [[0030-owner-only-folders-on-unix]]: a development root and the real data folder of a start without
 `HANGAR_NOTE_DATA_DIR` are left unchanged, `geteuid` decides the owner, a link found by `ENOTDIR` is
 logged as a link. Pages changed: decisions/0030-owner-only-folders-on-unix.md, index.md.
+
+## [2026-12-06] update | ADR 0006 checked against the real drive-local server
+[[0006-sync-through-hangar-drive]]: the client matched Hangar Drive's real `hangar-drive-local`
+server crate with its fake state in 9 tests (discovery, proof, status, folder request, item status,
+events, worker across a restart); the app's own wiring is still missing. Pages changed:
+decisions/0006-sync-through-hangar-drive.md.
