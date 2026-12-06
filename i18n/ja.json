@@ -291,6 +291,8 @@
   "update.available": "バージョン {version} をインストールできます。",
   "update.install": "アップデート {version} をインストール",
   "update.installShort": "インストール",
+  "update.pill": "更新",
+  "update.pillHint": "Hangar Note {version} をインストールします。その後、アプリが再起動します。",
   "update.installing": "アップデートをダウンロードしています。インストール後に Hangar Note が再起動します。",
   "update.ready": "Hangar Note {version} をインストールできます。",
   "update.auto": "アップデートを自動で確認",

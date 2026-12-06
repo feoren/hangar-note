@@ -2,7 +2,22 @@
   {
     "version": "0.7.0",
     "date": null,
-    "items": []
+    "items": [
+      {
+        "de": "Wartet ein Update, steht oben rechts ein Knopf „Update“ wie in Hangar: Ein Klick installiert es, danach startet die App neu.",
+        "en": "When an update is waiting, an “Update” button sits at the top right, as in Hangar: one click installs it and the app restarts.",
+        "el": "Όταν περιμένει μια ενημέρωση, πάνω δεξιά εμφανίζεται ένα κουμπί «Ενημέρωση» όπως στο Hangar: ένα κλικ την εγκαθιστά και η εφαρμογή ξεκινά ξανά.",
+        "es": "Cuando hay una actualización pendiente, arriba a la derecha aparece un botón «Actualizar» como en Hangar: un clic la instala y la app se reinicia.",
+        "fr": "Quand une mise à jour attend, un bouton « Mettre à jour » apparaît en haut à droite, comme dans Hangar : un clic l’installe et l’app redémarre.",
+        "it": "Quando c’è un aggiornamento in attesa, in alto a destra compare un pulsante «Aggiorna» come in Hangar: un clic lo installa e l’app si riavvia.",
+        "ja": "アップデートが待機中のときは、Hangar と同じように右上に「更新」ボタンが表示されます。クリックするとインストールされ、アプリが再起動します。",
+        "pl": "Gdy czeka aktualizacja, w prawym górnym rogu pojawia się przycisk „Aktualizuj”, jak w Hangar: jedno kliknięcie ją instaluje, a aplikacja uruchamia się ponownie.",
+        "pt": "Quando há uma atualização à espera, aparece no canto superior direito um botão “Atualizar”, como no Hangar: um clique a instala e o app reinicia.",
+        "ru": "Когда ждёт обновление, справа вверху появляется кнопка «Обновить», как в Hangar: один щелчок устанавливает его, и приложение перезапускается.",
+        "tr": "Bir güncelleme beklerken sağ üstte Hangar’daki gibi bir “Güncelle” düğmesi görünür: tek tıklama onu yükler ve uygulama yeniden başlar.",
+        "zh": "有更新等待时，右上角会像 Hangar 一样出现“更新”按钮：点击一下即可安装，随后应用重新启动。"
+      }
+    ]
   },
   {
     "version": "0.6.0",

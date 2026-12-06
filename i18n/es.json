@@ -291,6 +291,8 @@
   "update.available": "La versión {version} está lista para instalar.",
   "update.install": "Instalar la actualización {version}",
   "update.installShort": "Instalar",
+  "update.pill": "Actualizar",
+  "update.pillHint": "Instalar Hangar Note {version}. La app se reinicia después.",
   "update.installing": "Descargando la actualización. Hangar Note se reinicia cuando esté instalada.",
   "update.ready": "Hangar Note {version} está listo para instalar.",
   "update.auto": "Buscar actualizaciones automáticamente",

@@ -195,6 +195,15 @@ export function ChevronDownIcon(props: IconProps) {
   );
 }
 
+/** An arrow down onto a line: the "Update" pill where the notes leave no room for its word. */
+export function UpdateIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M8 2.75v7.5M4.75 7 8 10.25 11.25 7M3.5 13.25h9" />
+    </Svg>
+  );
+}
+
 /** A pushpin: a note pinned to the top of the list (ADR 0015). */
 export function PinIcon(props: IconProps) {
   return (

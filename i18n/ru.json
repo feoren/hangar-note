@@ -291,6 +291,8 @@
   "update.available": "Версия {version} готова к установке.",
   "update.install": "Установить обновление {version}",
   "update.installShort": "Установить",
+  "update.pill": "Обновить",
+  "update.pillHint": "Установить Hangar Note {version}. Затем приложение перезапустится.",
   "update.installing": "Обновление загружается. После установки Hangar Note перезапустится.",
   "update.ready": "Hangar Note {version} готов к установке.",
   "update.auto": "Проверять обновления автоматически",

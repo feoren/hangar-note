@@ -3,7 +3,8 @@
 // choice (shortcuts.ts). Choosing calls the same `chooseLook` as the settings and the app menu, so
 // the open note, its unsaved text and its pending save stay. The new look draws its own switch;
 // the focus, if it was on the old one, moves onto the new one. Hangar Drive's sign (DriveSign.tsx)
-// comes along right before it, so it stands beside the switch wherever a look draws the switch.
+// comes along right before it, so it stands beside the switch wherever a look draws the switch,
+// and before both the "Update" pill (UpdatePillButton.tsx) while an update of Hangar Note waits.
 
 import { useLayoutEffect, useRef } from "react";
 
@@ -12,6 +13,7 @@ import { HangarLookIcon, PaperLookIcon } from "./icons";
 import { focusLookOnDraw, takeLookFocus } from "./lookFocus";
 import { LOOK_NAMES, LOOKS, type Look } from "./looks";
 import { radioTarget } from "./shortcuts";
+import { UpdatePillButton } from "./UpdatePillButton";
 import type { NotesModel } from "./useNotesArea";
 
 const ICONS: Readonly<Record<Look, (props: { size?: number }) => React.ReactElement>> = {
@@ -36,6 +38,7 @@ export function LookSwitch({ m }: { m: NotesModel }) {
 
   return (
     <>
+      <UpdatePillButton />
       <DriveSign language={m.language} />
       <div className="look-switch" role="radiogroup" aria-label={t("settings.look")}>
         {LOOKS.map((each, index) => {

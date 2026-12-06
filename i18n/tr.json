@@ -291,6 +291,8 @@
   "update.available": "{version} sürümü yüklenmeye hazır.",
   "update.install": "{version} güncellemesini yükle",
   "update.installShort": "Yükle",
+  "update.pill": "Güncelle",
+  "update.pillHint": "Hangar Note {version} sürümünü yükle. Uygulama ardından yeniden başlar.",
   "update.installing": "Güncelleme indiriliyor. Yükleme bitince Hangar Note yeniden başlar.",
   "update.ready": "Hangar Note {version} yüklenmeye hazır.",
   "update.auto": "Güncellemeleri otomatik denetle",

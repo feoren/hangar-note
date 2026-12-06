@@ -218,6 +218,43 @@ describe.each(["light", "dark"] as const)("the surfaces of the three looks, %s",
     expect(token("--warn")).not.toBe(token("--accent"));
   });
 
+  it("keep the update pill readable and apart from every surface and note header", () => {
+    // The pill (UpdatePillButton.tsx) sits beside the look switch: on the notes' surfaces and on
+    // the open note's header in the hangar look.
+    const grounds = [
+      ...(["--bg", "--panel", "--table"] as const).map((name) => [name, token(name)] as const),
+      ...NOTE_COLORS.map((color) => [`${color} header`, NOTE_TONES[theme][color].header] as const),
+    ];
+    for (const [name, ground] of grounds) {
+      expect(
+        contrastRatio(token("--primary"), ground),
+        `${theme} pill on ${name}`,
+      ).toBeGreaterThanOrEqual(3);
+    }
+    // Its label, at rest and on hover.
+    for (const fill of ["--primary", "--primary-hover"]) {
+      expect(
+        contrastRatio(token("--on-primary"), token(fill)),
+        `${theme} label on ${fill}`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+    // Installing, the pill is an outline: the accent as text on the surfaces, the note's own
+    // text color on its header (styles.css).
+    for (const surface of ["--bg", "--panel", "--table"]) {
+      expect(
+        contrastRatio(token("--accent"), token(surface)),
+        `${theme} installing pill on ${surface}`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+    for (const color of NOTE_COLORS) {
+      const tone = NOTE_TONES[theme][color];
+      expect(
+        contrastRatio(tone.text, tone.header),
+        `${theme} installing pill on the ${color} header`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   // Ticked checkboxes and links inside a note use the app's accent, the logo's orange.
   it("give links and check marks in every note the app's accent", () => {
     for (const color of NOTE_COLORS) {

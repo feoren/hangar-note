@@ -291,6 +291,8 @@
   "update.available": "Η έκδοση {version} είναι έτοιμη για εγκατάσταση.",
   "update.install": "Εγκατάσταση ενημέρωσης {version}",
   "update.installShort": "Εγκατάσταση",
+  "update.pill": "Ενημέρωση",
+  "update.pillHint": "Εγκατάσταση του Hangar Note {version}. Η εφαρμογή θα ξεκινήσει ξανά μετά.",
   "update.installing": "Η ενημέρωση κατεβαίνει. Το Hangar Note θα ξεκινήσει ξανά μετά την εγκατάσταση.",
   "update.ready": "Το Hangar Note {version} είναι έτοιμο για εγκατάσταση.",
   "update.auto": "Αυτόματος έλεγχος για ενημερώσεις",

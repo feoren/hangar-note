@@ -291,6 +291,8 @@
   "update.available": "版本 {version} 已可安装。",
   "update.install": "安装更新 {version}",
   "update.installShort": "安装",
+  "update.pill": "更新",
+  "update.pillHint": "安装 Hangar Note {version}。安装后应用会重新启动。",
   "update.installing": "正在下载更新。安装完成后 Hangar Note 会重新启动。",
   "update.ready": "Hangar Note {version} 已可安装。",
   "update.auto": "自动检查更新",

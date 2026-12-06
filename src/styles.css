@@ -1804,6 +1804,180 @@ kbd {
   outline-offset: -2px;
 }
 
+/* ---- "Update", before Hangar Drive's sign while an update of Hangar Note waits ---- */
+
+/* Hangar's update pill (its styles.css, ".update-pill"): small and filled in the primary color,
+   since it is a button. It never shrinks. Measured in colors.test.ts: its label at 4.5 : 1, its
+   fill at 3 : 1 on every surface and note header it sits on. */
+.update-pill {
+  position: relative;
+  flex: none;
+  align-self: center;
+  overflow: hidden;
+  height: 24px;
+  margin-inline-end: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--primary);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 22px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  color: var(--on-primary);
+  background: var(--primary);
+  transition:
+    background-color 120ms var(--ease-out),
+    border-color 120ms var(--ease-out);
+}
+
+@media (hover: hover) {
+  .update-pill:not([aria-disabled="true"]):hover {
+    border-color: var(--primary-hover);
+    background: var(--primary-hover);
+  }
+}
+
+.update-pill:focus-visible {
+  outline-offset: 2px;
+}
+
+/* Installing: the pill turns into an outline, and a soft light passes through it, since the
+   download reports no progress. The accent as text keeps 4.5 : 1 on the notes' surfaces. */
+.update-pill[aria-disabled="true"] {
+  cursor: default;
+}
+
+.update-pill.installing {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: transparent;
+}
+
+/* On the open note's header the outline takes the note's text color, as the look switch does. */
+.hangar-head .update-pill.installing {
+  color: var(--note-text);
+  border-color: var(--note-text);
+}
+
+.update-pill-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 45%;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+  animation: update-pill-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes update-pill-shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(225%);
+  }
+}
+
+.update-pill-label {
+  position: relative;
+}
+
+.update-pill-icon {
+  position: relative;
+  display: none;
+}
+
+/* Narrow notes make room for the pill in two steps, so its word stays as long as it fits; the
+   word and the version stay in the tooltip and for screen readers throughout.
+   Step A (a note column of 760 px at most, e.g. the hangar look in windows up to about 1290 px):
+   what only decorates gives way. The line before the pill goes (the filled pill sets the app's
+   things apart from the note's on its own), and "On the desktop" shows only its icon, as it
+   does in narrower columns anyway (460 px, 480 px). */
+@container (max-width: 760px) {
+  .bar-divider:has(+ .update-pill),
+  .note-bar:has(.update-pill) .bar-divider {
+    display: none;
+  }
+
+  .hangar-head:has(.update-pill) .hangar-desktop,
+  .note-bar:has(.update-pill) .ghost-button {
+    justify-content: center;
+    width: 32px;
+    margin-inline: 0;
+    padding: 0;
+  }
+
+  .hangar-head:has(.update-pill) .hangar-desktop .ghost-label,
+  .note-bar:has(.update-pill) .ghost-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* The narrow look's note bar (608 px at most beside the sidebar) holds the back button and the
+     folder too: there the pill is the circle of step B at once. */
+  .note-bar .update-pill {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    margin-inline-end: 4px;
+    padding: 0;
+  }
+
+  .note-bar .update-pill-icon {
+    display: inline-grid;
+  }
+
+  .note-bar .update-pill-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Step B (a column of 520 px at most, measured in the harness): "On the desktop" has no word
+   left to give, so the pill keeps only its icon in a circle. */
+@container (max-width: 520px) {
+  .update-pill {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    margin-inline-end: 4px;
+    padding: 0;
+  }
+
+  .update-pill-icon {
+    display: inline-grid;
+  }
+
+  .update-pill-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .update-pill {
+    transition: none;
+  }
+
+  .update-pill-fill {
+    width: 100%;
+    animation: none;
+    opacity: 0.5;
+  }
+}
+
 /* ---- Hangar Drive's sign, right before the look switch and in a sticky note's header ---- */
 
 /* The ring around the badge takes the color of what the sign sits on, so the badge stands apart
@@ -2192,6 +2366,13 @@ kbd {
 
 .layout-hangar-narrow.is-empty .note-pane {
   display: none;
+}
+
+/* A container for the narrow look's note bar, so the "Update" pill knows its room (its own
+   @container rule). Every other container rule inside it (the status line) has a nearer
+   container of its own. */
+.layout-hangar-narrow .note-pane {
+  container-type: inline-size;
 }
 
 .list-pane,
