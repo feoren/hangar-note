@@ -1194,6 +1194,31 @@ function freePort() {
   });
 }
 
+/**
+ * The entries of the clone's `.git/info/exclude` as Vite deny globs: files a clone keeps out of
+ * Git stay out of the server too, without naming them here. Every entry is matched at any depth
+ * (`**` prefix), which only widens what is denied and needs no escaping of the clone's path.
+ * Without the file (a worktree, a fresh clone) nothing is added.
+ */
+function locallyExcludedGlobs(text) {
+  const globs = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#") || line.startsWith("!")) continue;
+    const name = line.replace(/^\/+/, "").replace(/\/+$/, "");
+    if (name) globs.push(`**/${name}`, `**/${name}/**`);
+  }
+  return globs;
+}
+
+function readLocalExcludes() {
+  try {
+    return readFileSync(path.join(REPO, ".git", "info", "exclude"), "utf8");
+  } catch {
+    return "";
+  }
+}
+
 async function startVite() {
   const port = await freePort();
   const server = await createServer({
@@ -1209,7 +1234,28 @@ async function startVite() {
       strictPort: true,
       hmr: false,
       watch: null,
-      fs: { allow: [REPO] },
+      fs: {
+        allow: [REPO],
+        // Every local process can reach this server while it runs, so the repository's private
+        // and local-only files stay out of it. Setting `deny` replaces Vite's list, so its
+        // defaults are repeated first.
+        deny: [
+          ".env",
+          ".env.*",
+          "*.{crt,pem,key,p12,pfx,cer,der}",
+          ".npmrc",
+          ".yarnrc.yml",
+          "**/.git/**",
+          "**/.claude/**",
+          "**/private/**",
+          "**/.hangar-drive/**",
+          "**/.hangar/**",
+          "CLAUDE.md",
+          "AGENTS.md",
+          ".aider*",
+          ...locallyExcludedGlobs(readLocalExcludes()),
+        ],
+      },
     },
   });
   await server.listen();
