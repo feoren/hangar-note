@@ -772,3 +772,13 @@ Pages changed: decisions/0014-updater.md, index.md.
 The README's ten scenes were rendered again with `pnpm readme:shots` so that they show 0.6.0; the
 scenes, their order and the README stay as for 0.5.0, since "Check for updates" in Help is no
 feature to show in a screenshot. Pages changed: none (images only).
+
+## [2026-12-06] decision | ADR 0030: owner-only folders on Linux and macOS
+[[0030-owner-only-folders-on-unix]]: the start sets Hangar Note's own data folder and Hangar's existing
+notes folders to 0700 on Unix so Hangar Drive backs up the notes path. Pages changed:
+decisions/0030-owner-only-folders-on-unix.md, index.md.
+
+## [2026-12-06] update | ADR 0030 after the security review
+[[0030-owner-only-folders-on-unix]]: a development root and the real data folder of a start without
+`HANGAR_NOTE_DATA_DIR` are left unchanged, `geteuid` decides the owner, a link found by `ENOTDIR` is
+logged as a link. Pages changed: decisions/0030-owner-only-folders-on-unix.md, index.md.

@@ -309,6 +309,12 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
                 root.kind,
             )
             .map_err(|error| tauri::Error::Anyhow(error.into()))?;
+            // Before the first window: on Linux, building it creates the data folder with the
+            // umask's mode, which Hangar Drive refuses for the notes (ADR 0030).
+            #[cfg(unix)]
+            if let Ok(data_local) = app.path().local_data_dir() {
+                hangar_note_core::private_dirs::secure_start_dirs(&data_local, &root, &data_dir);
+            }
             fsio::create_private_dir(&data_dir)?;
             // An isolated debug start keeps its WebView2 profile in its own data folder too; the
             // real one is Tauri's default, the app's local data folder.
