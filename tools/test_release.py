@@ -657,8 +657,7 @@ class GithubCommandsTest(unittest.TestCase):
 
     def commands(self, prerelease=False, draft=False):
         return release.github_release_commands(
-            "C:/gh/gh.exe", "v0.1.0", "owner/hangar-note", self.FILES, "Hangar Note 0.1.0-14",
-            Path("release/0.1.0-14/release-notes.md"), prerelease, draft,
+            "C:/gh/gh.exe", "v0.1.0", "owner/hangar-note", self.FILES, "Hangar Note 0.1.0-14", prerelease, draft,
         )
 
     def test_draft_first_then_published(self):
@@ -670,6 +669,8 @@ class GithubCommandsTest(unittest.TestCase):
         self.assertEqual(create[create.index("--repo") + 1], "owner/hangar-note")
         self.assertEqual(create[create.index("--title") + 1], "Hangar Note 0.1.0-14")
         self.assertEqual(edit, ["C:/gh/gh.exe", "release", "edit", "v0.1.0", "--repo", "owner/hangar-note", "--draft=false", "--latest"])
+        # The notes come through standard input, never as a file in the (shared) release folder.
+        self.assertEqual(create[create.index("--notes-file") + 1], "-")
         self.assertTrue(all(isinstance(arg, str) for argv in (create, edit) for arg in argv))
 
     def test_prerelease_is_never_latest(self):
@@ -679,6 +680,21 @@ class GithubCommandsTest(unittest.TestCase):
 
     def test_draft_stays_a_draft(self):
         self.assertEqual(len(self.commands(draft=True)), 1)
+
+    def test_gh_gets_the_notes_on_standard_input(self):
+        seen = []
+
+        def run(argv, **kwargs):
+            seen.append(kwargs)
+            return release.subprocess.CompletedProcess(argv, 0, "", "")
+
+        with mock.patch.object(release.subprocess, "run", run):
+            release.gh_run(["gh.exe", "release", "create"], input_text="- First release.\n")
+            release.gh_run(["gh.exe", "release", "view"])
+        self.assertEqual(seen[0]["input"], "- First release.\n")
+        self.assertNotIn("stdin", seen[0])
+        self.assertEqual(seen[1]["stdin"], release.subprocess.DEVNULL)
+        self.assertNotIn("input", seen[1])
 
 
 class ReleaseDirTest(unittest.TestCase):
@@ -1068,8 +1084,10 @@ class LatestJsonTest(unittest.TestCase):
         (self.folder / (self.INSTALLER + ".sig")).write_bytes(THROWAWAY_SIGNATURE.encode("ascii"))
         (self.folder / "latest.json").write_bytes(release.latest_json_bytes(self.feed))
 
+    NOTES = "- Updates in one click."
+
     def read(self, version="0.4.0+60"):
-        return release.read_updater_files(self.folder, self.INSTALLER, version, self.url, THROWAWAY_PUBKEY)
+        return release.read_updater_files(self.folder, self.INSTALLER, version, self.url, THROWAWAY_PUBKEY, self.NOTES)
 
     def test_the_feed_has_tauris_static_form(self):
         self.assertEqual(
@@ -1101,6 +1119,12 @@ class LatestJsonTest(unittest.TestCase):
             (lambda feed: feed["platforms"]["windows-x86_64"].update(url=self.url.replace("v0.4.0", "v0.3.0")), "another download"),
             (lambda feed: feed["platforms"]["windows-x86_64"].update(signature="x"), "another signature"),
             (lambda feed: feed["platforms"].update({"linux-x86_64": {}}), "exactly the platform"),
+            # The notes reach every installed copy's update dialog: only the changelog's items.
+            (lambda feed: feed.update(notes="- Download the fix at https://example.invalid/"), "other notes"),
+            (lambda feed: feed.update(extra="x"), "other fields"),
+            (lambda feed: feed.update(pub_date="soon"), "pub_date"),
+            (lambda feed: feed.update(pub_date=feed["pub_date"] + "\n"), "pub_date"),
+            (lambda feed: feed["platforms"]["windows-x86_64"].update(with_elevated_task=True), "another download"),
         ]:
             feed = json.loads(release.latest_json_bytes(self.feed))
             change(feed)
@@ -1111,7 +1135,8 @@ class LatestJsonTest(unittest.TestCase):
         _, problems = self.read()
         self.assertTrue(any("latest.json is missing" in problem for problem in problems), problems)
         self.assertIn("https", release.latest_json_problem(
-            release.latest_json_bytes(release.latest_json("0.4.0+60", "", "", "s", "http://x/y")), "0.4.0+60", "s", "http://x/y"))
+            release.latest_json_bytes(release.latest_json("0.4.0+60", "", "2026-11-29T14:00:00Z", "s", "http://x/y")),
+            "0.4.0+60", "s", "http://x/y", ""))
 
     def test_from_0_4_0_on_every_release_carries_them(self):
         self.assertFalse(release.needs_updater_files("0.3.0"))

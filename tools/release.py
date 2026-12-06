@@ -78,9 +78,9 @@ undated; it is refused while the current top entry is not released.
   4. creates the tag, pushes main and the tag atomically to that fetch URL (never `git push
      origin`: origin also pushes to GitHub) and checks that git reports exactly that URL,
   5. creates the release through the Forgejo API as a draft, uploads the installer, its updater
-     signature, SHA256SUMS.txt and latest.json (from 0.4.0 on, checked against each other and
-     the public key first; older folders have only the first and third), and only then publishes
-     it (unless --draft). --prerelease marks it as such.
+     signature, SHA256SUMS.txt and latest.json (from 0.4.0 on, checked against each other, the
+     public key and the changelog entry first; older folders have only the first and third),
+     and only then publishes it (unless --draft). --prerelease marks it as such.
   FORGEJO_URL is the API root (environment, then the git-ignored .env in the repository root),
   else https://<host of origin>; https only. FORGEJO_TOKEN is the token (environment, then .env).
   .env is read as plain KEY=VALUE text, nothing in it runs. The token goes only into the
@@ -92,6 +92,7 @@ undated; it is refused while the current top entry is not released.
   needs the local tag vX.Y.Z from the Forgejo step (its parent must be BUILD_COMMIT), pushes that
   commit as main and the tag to the single push URL of the remote github, then runs
   `gh release create` as a draft with the files and publishes it with `gh release edit`. The
+  release notes reach gh through standard input, never as a file in the release folder. The
   hashes are checked again right before and after gh reads the files. --release X.Y.Z names the
   release once --next has moved the files on.
 
@@ -177,7 +178,6 @@ RELEASE_DIR_VARIABLE = "HANGAR_NOTE_RELEASE_DIR"
 # output there anyway.
 SIGNING_CONFIG_DIR = ROOT / "src-tauri" / "target"
 CHECKSUMS_NAME = "SHA256SUMS.txt"
-NOTES_NAME = "release-notes.md"
 # The Tauri CLI's own entry point; run with node.exe, not through a .cmd shim.
 TAURI_JS = ROOT / "node_modules" / "@tauri-apps" / "cli" / "tauri.js"
 TAURI_CLI_PACKAGE = TAURI_JS.with_name("package.json")
@@ -1435,19 +1435,30 @@ def latest_json_bytes(feed):
     return (json.dumps(feed, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
-def latest_json_problem(data, version, signature, url):
-    """Why latest.json does not announce exactly this build, or None."""
+PUB_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+
+def latest_json_problem(data, version, signature, url, notes):
+    """Why latest.json does not announce exactly this build, or None. Every field counts: the notes
+    reach every installed copy's update dialog, so they must be the changelog's English items, and
+    no field the script does not write may ride along."""
     try:
         feed = json.loads(data.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
         return "%s is not JSON" % LATEST_NAME
     if not isinstance(feed, dict) or feed.get("version") != version:
         return "%s does not announce %s" % (LATEST_NAME, version)
+    if set(feed) != {"version", "notes", "pub_date", "platforms"}:
+        return "%s has other fields than version, notes, pub_date and platforms" % LATEST_NAME
+    if feed.get("notes") != notes:
+        return "%s carries other notes than the changelog entry" % LATEST_NAME
+    if not isinstance(feed.get("pub_date"), str) or not PUB_DATE.fullmatch(feed["pub_date"]):
+        return "%s has no pub_date in the form YYYY-MM-DDTHH:MM:SSZ" % LATEST_NAME
     platforms = feed.get("platforms")
     if not isinstance(platforms, dict) or list(platforms) != [UPDATER_PLATFORM]:
         return "%s must name exactly the platform %s" % (LATEST_NAME, UPDATER_PLATFORM)
     entry = platforms[UPDATER_PLATFORM]
-    if not isinstance(entry, dict) or entry.get("url") != url:
+    if not isinstance(entry, dict) or set(entry) != {"signature", "url"} or entry.get("url") != url:
         return "%s names another download than %s" % (LATEST_NAME, url)
     if not url.startswith("https://"):
         return "%s must name an https download" % LATEST_NAME
@@ -1461,9 +1472,9 @@ def needs_updater_files(base_version):
     return tuple(int(part) for part in base_version.split(".")) >= FIRST_UPDATER_VERSION
 
 
-def read_updater_files(target, installer, version, url, pubkey):
+def read_updater_files(target, installer, version, url, pubkey, notes):
     """([signature, latest.json] as Assets, problems): each read once, the signature from the key the
-    app trusts and bound to `version`, latest.json announcing exactly this build."""
+    app trusts and bound to `version`, latest.json announcing exactly this build with `notes`."""
     sig_name = installer + SIGNATURE_SUFFIX
     read = {}
     for name in (sig_name, LATEST_NAME):
@@ -1480,7 +1491,7 @@ def read_updater_files(target, installer, version, url, pubkey):
     problem = update_signature_problem(signature, pubkey, version)
     if problem:
         problems.append(problem)
-    problem = latest_json_problem(feed_data, version, signature, url)
+    problem = latest_json_problem(feed_data, version, signature, url, notes)
     if problem:
         problems.append(problem)
     if problems:
@@ -2133,7 +2144,12 @@ def checked_files(rel):
     if not problems and needs_updater_files(rel.base):
         _, repo = github_repository()
         updater_assets, problems = read_updater_files(
-            rel.target, installer, rel.full, download_url(repo, rel.base, installer), updater_pubkey()
+            rel.target,
+            installer,
+            rel.full,
+            download_url(repo, rel.base, installer),
+            updater_pubkey(),
+            changelog_notes(released_entry(rel.base)),
         )
         if not problems:
             assets = [assets[0], updater_assets[0], assets[1], updater_assets[1]]
@@ -2301,18 +2317,20 @@ def github_publish_hint(base, signed, prerelease):
     )
 
 
-def github_release_commands(gh, tag, repo, files, title, notes_file, prerelease, draft):
+def github_release_commands(gh, tag, repo, files, title, prerelease, draft):
     """The gh commands that publish the built files, as argv lists (never a shell string).
 
     Draft first and published last, so /releases/latest never shows a release whose files are
     still missing. --verify-tag: the tag is pushed beforehand and gh must not create another.
+    The notes come through standard input (`--notes-file -`): a file for them in the release
+    folder, which may be shared or synced, could be a planted link or be swapped before gh reads it.
     """
     create = [
         gh, "release", "create", tag, *[str(path) for path in files],
         "--repo", repo,
         "--verify-tag",
         "--title", title,
-        "--notes-file", str(notes_file),
+        "--notes-file", "-",
         "--draft",
     ]
     if prerelease:
@@ -2331,12 +2349,13 @@ def quoted(argv):
     return " ".join('"%s"' % arg if (" " in arg or not arg) else arg for arg in argv)
 
 
-def gh_run(argv, allowed=(0,)):
+def gh_run(argv, allowed=(0,), input_text=None):
+    """Runs gh; `input_text` becomes its standard input, otherwise it reads nothing."""
     result = subprocess.run(
         argv,
         cwd=ROOT,
         env=without_secrets(os.environ, keep=("GH_TOKEN", "GITHUB_TOKEN")),
-        stdin=subprocess.DEVNULL,
+        **({"input": input_text} if input_text is not None else {"stdin": subprocess.DEVNULL}),
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -2370,9 +2389,8 @@ def publish_github(rel, prerelease, draft, allow_unsigned, dry_run):
     urls = [push_url]
     check_push_config(GITHUB_HOST, urls[0])
     gh = resolve_tool("gh")
-    notes_file = rel.target / NOTES_NAME
     paths = [rel.target / asset.name for asset in files]
-    commands = github_release_commands(gh, tag, repo, paths, release_title(rel.full), notes_file, prerelease, draft)
+    commands = github_release_commands(gh, tag, repo, paths, release_title(rel.full), prerelease, draft)
 
     print("Release %s from %s to %s, files:" % (release_title(rel.full), commit[:12], repo))
     for asset in files:
@@ -2394,10 +2412,9 @@ def publish_github(rel, prerelease, draft, allow_unsigned, dry_run):
         fail("gh release view failed: %s" % view.stderr.strip())
 
     push(urls[0], commit, tag, "GitHub")
-    notes_file.write_bytes((notes + "\n").encode("utf-8"))
     # gh reads the files from disk itself, so their hashes are checked right before and after.
     recheck(rel, files, "before gh read it")
-    gh_run(commands[0])
+    gh_run(commands[0], input_text=notes + "\n")
     recheck(rel, files, "while gh uploaded it; delete the draft release on GitHub")
     for argv in commands[1:]:
         gh_run(argv)
