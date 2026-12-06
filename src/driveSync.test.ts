@@ -208,10 +208,32 @@ describe("driveSyncText", () => {
     }
   });
 
+  it("names in every language the notes that travel with Git instead of Hangar Drive", () => {
+    // Hangar Drive keeps Hangar's whole notes folder, private and per project. Only the shared
+    // notes in a repository (shared project notes and team notes) travel with Git (owner's
+    // decision 2026-12-06), so the active sentence names them with the words the app uses for them.
+    for (const language of LANGUAGES) {
+      const words = DICTIONARIES[language];
+      const active = words["drive.active"].toLowerCase();
+      expect(active, language).toContain("git");
+      expect(active, language).toContain(words["sharedNotes.group"].toLowerCase());
+      expect(active, language).toContain(words["team.title"].toLowerCase());
+    }
+  });
+
+  it("never narrows Hangar Drive to the private notes", () => {
+    const keys = ["drive.active", "drive.asked", "drive.signSyncing", "drive.signSynced"] as const;
+    for (const language of ["de", "en"] as const) {
+      for (const key of keys) {
+        expect(DICTIONARIES[language][key], `${language} ${key}`).not.toMatch(/privat/i);
+      }
+    }
+  });
+
   it("reads as agreed in German", () => {
     expect(translate("de", "drive.synced")).toBe("Auf deinem Server");
     expect(translate("de", "drive.active")).toBe(
-      "Deine Notizen werden mit Hangar Drive synchronisiert.",
+      "Deine Notizen werden mit Hangar Drive synchronisiert. Geteilte Notizen und Team-Notizen laufen über Git.",
     );
     expect(translate("de", "drive.asked")).toBe(
       "Bestätige in Hangar Drive, dass deine Notizen synchronisiert werden sollen.",
@@ -387,7 +409,12 @@ describe("driveSign", () => {
     }
     expect(translate("de", "drive.pending.one", { count: 1 })).toBe("Wird gesichert: 1 Notiz");
     expect(translate("de", "drive.pending.other", { count: 3 })).toBe("Wird gesichert: 3 Notizen");
-    expect(translate("de", "drive.signSynced")).toBe("Hangar Drive: alles auf deinem Server");
+    expect(translate("de", "drive.signSyncing")).toBe(
+      "Hangar Drive: deine Notizen werden gesichert",
+    );
+    expect(translate("de", "drive.signSynced")).toBe(
+      "Hangar Drive: deine Notizen auf deinem Server",
+    );
     // Never more than the server: "synced" is not "on every device".
     for (const language of LANGUAGES) {
       expect(DICTIONARIES[language]["drive.signSynced"]).not.toMatch(/Geräte|devices/i);
