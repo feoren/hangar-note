@@ -130,6 +130,10 @@ class EnvironmentTest(unittest.TestCase):
             "TAURI_SIGNING_PRIVATE_KEY_PASSWORD": "x",
             "HANGAR_NOTE_CERT_THUMBPRINT": THUMB,
             "HANGAR_NOTE_SIGN_COMMAND": "[]",
+            "SERVICE_API_KEY": "x",
+            "AWS_SECRET_ACCESS_KEY": "x",
+            "Some_Password": "x",
+            "OTHER_SECRET": "x",
         }
         self.assertEqual(release.without_secrets(env), {"PATH": "p"})
         self.assertEqual(release.without_secrets(env, keep=("GH_TOKEN",)), {"PATH": "p", "GH_TOKEN": "x"})

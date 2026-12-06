@@ -40,7 +40,8 @@ undated; it is refused while the current top entry is not released.
   2. Dates the changelog entry and writes X.Y.Z+B into the four version files.
   3. Runs `tauri build --bundles nsis` through node.exe and the CLI's tauri.js directly, never
      through the pnpm.cmd shim, so no argument passes cmd.exe. No build process sees a variable
-     ending in _TOKEN, a Tauri signing key variable or the HANGAR_NOTE_* signing settings; the
+     named like a credential (ending in _TOKEN, _SECRET, _PASSWORD, _API_KEY and the like), a Tauri
+     signing key variable or the HANGAR_NOTE_* signing settings; the
      Authenticode setting reaches Tauri as a --config file under src-tauri/target/ (git-ignored,
      never uploaded), removed afterwards.
   4. With Authenticode set up (see below), checks the signature of the installer and the program.
@@ -193,9 +194,19 @@ API_TIMEOUT = 60
 GITHUB_HOST = "github.com"
 # Variables no child process needs except the one that uses them: the API token, gh's tokens and
 # Tauri's updater key. Build scripts and dependencies run third-party code.
-# Any variable ending in _TOKEN (the Forgejo token, gh's tokens and whatever else the shell holds)
-# counts as a secret.
-SECRET_SUFFIX = "_TOKEN"
+# Any variable whose name ends like a credential (the Forgejo token, gh's tokens, API keys and
+# passwords of other tools the shell holds) counts as a secret.
+SECRET_SUFFIXES = (
+    "_TOKEN",
+    "_SECRET",
+    "_SECRET_KEY",
+    "_PASSWORD",
+    "_PASSWD",
+    "_API_KEY",
+    "_APIKEY",
+    "_ACCESS_KEY",
+    "_PRIVATE_KEY",
+)
 SECRET_PREFIX = "TAURI_SIGNING_PRIVATE_KEY"
 # The Authenticode settings reach Tauri as a --config file; no child process needs the variables.
 SIGNING_VARIABLES = frozenset(
@@ -440,7 +451,7 @@ def resolve_tool(*names):
 
 def is_secret_variable(name):
     upper = name.upper()
-    return upper.endswith(SECRET_SUFFIX) or upper.startswith(SECRET_PREFIX) or upper in SIGNING_VARIABLES
+    return upper.endswith(SECRET_SUFFIXES) or upper.startswith(SECRET_PREFIX) or upper in SIGNING_VARIABLES
 
 
 def without_secrets(environ, keep=()):
