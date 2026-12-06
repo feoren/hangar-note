@@ -3,6 +3,8 @@ titles it counts and the summary. Nothing is started.
 
 Run: py -3 -m unittest discover tools
 """
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -102,6 +104,25 @@ class SystemProgramTest(unittest.TestCase):
             self.assertEqual(path.parent, system32)
         powershell = Path(probe.memory_probe.system_program(*probe.memory_probe.POWERSHELL_EXE))
         self.assertEqual(powershell, system32 / "WindowsPowerShell" / "v1.0" / "powershell.exe")
+
+
+class DebugBuildTest(unittest.TestCase):
+    def test_main_refuses_a_release_build_before_anything_starts(self):
+        original = probe.refusal
+
+        def never():
+            raise AssertionError("nothing may be looked up or started")
+
+        probe.refusal = never
+        stderr = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(stderr):
+                code = probe.main(["--exe", str(probe.ROOT / "src-tauri" / "target" / "release" /
+                                                "hangar-note.exe"), "--runs", "1"])
+        finally:
+            probe.refusal = original
+        self.assertEqual(code, 2)
+        self.assertIn("debug build", stderr.getvalue())
 
 
 class SummaryTest(unittest.TestCase):

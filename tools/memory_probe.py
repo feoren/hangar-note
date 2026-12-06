@@ -218,6 +218,18 @@ def close_hub_values(pid: int, title: str) -> dict[str, str]:
     return {"PROBE_PID": str(pid), "PROBE_TITLE": title}
 
 
+def debug_build_problem(exe: Path) -> str | None:
+    """Why `exe` is not a debug build of this repository, or `None`. Only a debug build honors
+    `HANGAR_NOTE_NOTES_ROOT` and `HANGAR_NOTE_DATA_DIR`; a release build (`target/release` or the
+    installed app) ignores both and would open the person's own notes and settings."""
+    exe = exe.resolve()
+    target = (ROOT / "src-tauri" / "target").resolve()
+    if exe.name.lower() == EXE_NAME and exe.parent.name.lower() == "debug" and target in exe.parents:
+        return None
+    return (f"--exe must be a debug build of this repository "
+            f"(src-tauri/target/.../debug/{EXE_NAME}); a release build would use the real data")
+
+
 LABEL = re.compile(r"[A-Za-z0-9_-]{1,40}")
 
 
@@ -296,6 +308,9 @@ SCENARIOS = {
 def run(exe: Path, scenario: Scenario, label: str, settle: int) -> dict:
     if not valid_label(label):
         raise ValueError(f"label not allowed: {label!r}")
+    problem = debug_build_problem(exe)
+    if problem is not None:
+        raise ValueError(problem)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     work = WORK / f"{label}-{scenario.name}-{stamp}"
     # Checked before anything is written.
@@ -339,6 +354,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if sys.platform != "win32":
         print("Windows only", file=sys.stderr)
+        return 2
+    problem = debug_build_problem(options.exe)
+    if problem is not None:
+        print(problem, file=sys.stderr)
         return 2
     results = []
     for name in options.scenarios.split(","):

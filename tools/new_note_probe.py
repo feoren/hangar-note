@@ -278,6 +278,10 @@ def main(argv: list[str] | None = None) -> int:
     if not 1 <= options.runs <= 20:
         print("--runs must be 1 to 20", file=sys.stderr)
         return 2
+    problem = memory_probe.debug_build_problem(options.exe)
+    if problem is not None:
+        print(problem, file=sys.stderr)
+        return 2
     exe = options.exe.resolve()
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     results = []

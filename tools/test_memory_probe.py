@@ -15,6 +15,10 @@ from pathlib import Path
 import memory_probe as probe
 
 
+# Where a debug build lies; the path checks need no file there.
+DEBUG_EXE = probe.ROOT / "src-tauri" / "target" / "debug" / "hangar-note.exe"
+
+
 def proc(pid, parent, name="msedgewebview2.exe", command="", ws=0, private=0, pws=0):
     return probe.Process(pid, parent, name, command, ws, private, pws)
 
@@ -152,7 +156,7 @@ class SnapshotTest(unittest.TestCase):
         probe.snapshot = failing
         try:
             with contextlib.redirect_stderr(stderr):
-                code = probe.main(["--exe", "missing.exe", "--label", "x", "--scenarios", "S2"])
+                code = probe.main(["--exe", str(DEBUG_EXE), "--label", "x", "--scenarios", "S2"])
         finally:
             probe.snapshot = original
         self.assertEqual(code, 3)
@@ -199,6 +203,38 @@ class LabelTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             probe.run(Path("missing.exe"), probe.SCENARIOS["S2"], "../x", 0)
         self.assertFalse(outside.exists())
+
+
+class DebugBuildTest(unittest.TestCase):
+    """Only a debug build honors the isolated folders; any other build would use the real data."""
+
+    def test_only_a_debug_build_of_this_repository_is_started(self):
+        target = probe.ROOT / "src-tauri" / "target"
+        for good in [DEBUG_EXE, target / "check" / "debug" / "hangar-note.exe",
+                     target / "x86_64-pc-windows-msvc" / "debug" / "Hangar-Note.exe"]:
+            self.assertIsNone(probe.debug_build_problem(good), good)
+        for bad in [target / "release" / "hangar-note.exe",
+                    probe.ROOT / "debug" / "hangar-note.exe",
+                    target / "debug" / "other.exe",
+                    target / "debug" / ".." / "release" / "hangar-note.exe",
+                    Path("C:/Program Files/Hangar Note/debug/hangar-note.exe")]:
+            self.assertIsNotNone(probe.debug_build_problem(bad), bad)
+
+    def test_main_refuses_a_release_build_before_anything_starts(self):
+        def never():
+            raise AssertionError("no snapshot may be taken")
+
+        stderr = io.StringIO()
+        original = probe.snapshot
+        probe.snapshot = never
+        try:
+            with contextlib.redirect_stderr(stderr):
+                code = probe.main(["--exe", str(probe.ROOT / "src-tauri" / "target" / "release" /
+                                                "hangar-note.exe"), "--label", "x"])
+        finally:
+            probe.snapshot = original
+        self.assertEqual(code, 2)
+        self.assertIn("debug build", stderr.getvalue())
 
 
 class MarkerTest(unittest.TestCase):
