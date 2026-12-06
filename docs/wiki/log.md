@@ -798,3 +798,7 @@ feature they show changed in 0.7.0. Pages changed: none.
 README: a poster image (`docs/images/hangar-note-video.jpg`) under the hero links to the 75 second
 video of 0.7, uploaded as a file of the GitHub release v0.7.0 so the repository stays small. Pages
 changed: none.
+
+## [2026-12-06] update | README video removed again
+Launch videos are shown only on the product website, so the poster and the link under the hero are
+gone and the file was removed from the v0.7.0 release. Pages changed: none.

@@ -29,12 +29,6 @@
   <img alt="The Hangar Note window in the Hangar look: the sidebar with the levels Private, Project and Team, All notes with 14 notes, Open tasks, the project folders atlas-api, atlas-web and orbit-docs, the categories Release, Ideas and Personal as pills and the colors below them; the note list with Gift ideas pinned at the top, then Release checklist, API ideas, Weekly sync and three more, several with small dots in the colors of their categories; and the open note Release checklist in lemon, with line numbers, three of five checklist items ticked, a link to Deploy steps, the button To the desktop and, under the text, Links to this note naming Weekly sync" src="docs/images/hangar-note-dark.png">
 </picture>
 
-<p align="center">
-  <a href="https://github.com/feoren/hangar-note/releases/download/v0.7.0/hangar-note-0.7.0-video.mp4"><img alt="Play the 75 second video of Hangar Note 0.7: sticky notes on the desktop, the Update button, encrypted notes in the repository, team notes, branch notes, project sticky notes, code blocks, search filters, Markdown import, earlier versions and Send to Hangar" src="docs/images/hangar-note-video.jpg" width="640"></a>
-  <br>
-  <sub>Watch Hangar Note 0.7 in 75 seconds (MP4, 19 MB)</sub>
-</p>
-
 Hangar Note is a desktop notes app for people who use [Hangar](https://github.com/feoren/hangar).
 It opens the notes Hangar already keeps per project, in Hangar's own folder and format, with
 nothing to import or move. Write in Markdown, sort notes into categories of your own, find them
