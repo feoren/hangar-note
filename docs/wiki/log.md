@@ -793,3 +793,8 @@ decisions/0006-sync-through-hangar-drive.md.
 README: the update offer names the _Update_ button at the top right, and the Hangar Drive entry says
 that shared and team notes in a repository travel with Git. The ten scenes stay as they are; no
 feature they show changed in 0.7.0. Pages changed: none.
+
+## [2026-12-06] update | README video for 0.7
+README: a poster image (`docs/images/hangar-note-video.jpg`) under the hero links to the 75 second
+video of 0.7, uploaded as a file of the GitHub release v0.7.0 so the repository stays small. Pages
+changed: none.
