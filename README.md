@@ -245,8 +245,9 @@ is built and what is planned is listed below.
   front), _Arrange sticky notes_ and _Quit_.
 - **Light on memory.** A closed main window gives its memory back after five minutes, hidden
   windows save memory, and each window loads only your language.
-- **Updates in one click.** Hangar Note looks for a new version once a day and offers it in the
-  notes area, the settings and the tray menu; _Help > Check for updates_ asks right away. It
+- **Updates in one click.** Hangar Note looks for a new version once a day and offers it as an
+  _Update_ button at the top right of the notes area, as in Hangar, in the settings and in the tray
+  menu; _Help > Check for updates_ asks right away. It
   installs only when you click, after every open note is saved, and only an update signed with
   the release key.
 - **One instance.** Starting Hangar Note a second time brings the running app to the front.
@@ -292,7 +293,8 @@ Hangar Note is built to work next to the Hangar desktop app.
   is installed, Hangar Note asks it once to sync the notes folder; you confirm that in Hangar Drive.
   A small cloud then marks every note that is on your server, Hangar Drive's logo at the top right
   and in every sticky note shows whether everything is there or notes are still on their way, and
-  the settings say where syncing stands. Without Hangar Drive nothing changes. The details are in
+  the settings say where syncing stands. Shared notes and team notes in a repository travel with
+  Git instead. Without Hangar Drive nothing changes. The details are in
   [ADR 0006](docs/wiki/pages/decisions/0006-sync-through-hangar-drive.md).
 
 <table>
