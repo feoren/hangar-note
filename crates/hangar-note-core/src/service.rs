@@ -1260,6 +1260,21 @@ impl NotesService {
             .update(&key.scope, &key.id, |look| look.color = color)?)
     }
 
+    /// The colors of several notes of one folder in one write of `meta.json` (an import of Sticky
+    /// Notes colors a whole batch, ADR 0031). The notes are the ones the caller just made.
+    pub fn set_colors(
+        &self,
+        folder: &NoteFolder,
+        colors: &[(String, NoteColor)],
+    ) -> Result<(), ServiceError> {
+        let scope = folder_key(folder)?;
+        let mut checked = Vec::with_capacity(colors.len());
+        for (id, color) in colors {
+            checked.push((check_id(id)?, *color));
+        }
+        Ok(self.meta.update_colors(&scope, &checked)?)
+    }
+
     // ---- Pins, the note of the day and templates (ADR 0015) -------------------------------------
 
     /// Pins a note to the top of the list or lets it go; answers whether it is pinned now. Only a

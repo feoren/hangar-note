@@ -395,6 +395,59 @@ impl MetaStore {
         Ok(look)
     }
 
+    /// Sets the color of several notes of one scope with one read and one write of the file, for
+    /// an import that colors a batch of notes (ADR 0031). Like [`MetaStore::update`] it applies
+    /// to the entries as the file holds them under the lock file, changes only the color of the
+    /// named notes, never writes over a file it could not read, and writes nothing when no color
+    /// changes.
+    pub fn update_colors(
+        &self,
+        scope: &str,
+        colors: &[(String, NoteColor)],
+    ) -> Result<(), MetaError> {
+        let _held =
+            take_lock(&self.lock_path, META_LOCK_WAIT, META_LOCK_RETRY).map_err(|source| {
+                MetaError::Io {
+                    path: self.lock_path.clone(),
+                    source,
+                }
+            })?;
+        let mut entries = lock(&self.entries);
+        let io_error = |path: &Path, source| MetaError::Io {
+            path: path.to_path_buf(),
+            source,
+        };
+        let (mut next, unreadable) = match read_disk(&self.path) {
+            OnDisk::Valid(file) => (file, false),
+            OnDisk::Missing => (entries.clone(), false),
+            OnDisk::Failed(source) => return Err(io_error(&self.path, source)),
+            OnDisk::Unreadable => (entries.clone(), true),
+        };
+        let mut changed = false;
+        for (id, color) in colors {
+            let had = entry(&next, scope, id);
+            let mut look = had.unwrap_or_default();
+            look.color = *color;
+            if had != Some(look) {
+                next.notes
+                    .entry(scope.to_owned())
+                    .or_default()
+                    .insert(id.clone(), look);
+                changed = true;
+            }
+        }
+        if !changed {
+            *entries = next;
+            return Ok(());
+        }
+        if unreadable {
+            try_set_aside(&self.path).map_err(|source| io_error(&self.path, source))?;
+        }
+        self.write(&next)?;
+        *entries = next;
+        Ok(())
+    }
+
     /// Carries an entry over to a new ID (a restored note whose old ID was taken again), as the
     /// file holds it now.
     pub fn rename(&self, scope: &str, from: &str, to: &str) -> Result<(), MetaError> {
@@ -629,6 +682,39 @@ mod tests {
         assert_eq!(on_disk.get("general", ID).color, NoteColor::Rose);
         assert_eq!(on_disk.get("general", ID).bounds, Some(place()));
         assert_eq!(on_disk.get("general", OTHER).color, NoteColor::Lilac);
+        assert_eq!(broken_files(&dir), 0);
+    }
+
+    /// Colors set for several notes at once replace only those colors, over the file as the other
+    /// app left it, and a repeat writes nothing.
+    #[test]
+    fn several_colors_are_set_in_one_write_and_keep_what_the_other_app_wrote() {
+        let dir = TempDir::new("meta-colors");
+        let path = dir.path().join(META_FILE);
+        let mine = MetaStore::open(&path, MetaWrites::Allowed);
+        let other = MetaStore::open(&path, MetaWrites::Allowed);
+        other
+            .update("general", ID, |look| look.bounds = Some(place()))
+            .unwrap();
+        // `mine` holds a stale copy without ID's place.
+        mine.update_colors(
+            "general",
+            &[
+                (ID.to_owned(), NoteColor::Mint),
+                (OTHER.to_owned(), NoteColor::Rose),
+            ],
+        )
+        .unwrap();
+        let on_disk = MetaStore::open(&path, MetaWrites::Deferred);
+        let look = on_disk.get("general", ID);
+        assert_eq!((look.color, look.bounds), (NoteColor::Mint, Some(place())));
+        assert_eq!(on_disk.get("general", OTHER).color, NoteColor::Rose);
+        assert_eq!(mine.get("general", OTHER).color, NoteColor::Rose);
+        // The same colors again change nothing, so the file is not rewritten.
+        let stamp = fs::metadata(&path).unwrap().modified().unwrap();
+        mine.update_colors("general", &[(ID.to_owned(), NoteColor::Mint)])
+            .unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), stamp);
         assert_eq!(broken_files(&dir), 0);
     }
 
