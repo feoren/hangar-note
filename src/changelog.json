@@ -2,7 +2,22 @@
   {
     "version": "0.8.0",
     "date": null,
-    "items": []
+    "items": [
+      {
+        "de": "Stellt jemand die Notizen eines Teams im Repository heimlich auf „nur ich“ zurück, bleiben sie gesperrt: Frühere Mitglieder lesen nichts Neues mit.",
+        "en": "If someone quietly sets a team's notes back to “only me” in the repository, they stay locked: former members read nothing new.",
+        "el": "Αν κάποιος επαναφέρει κρυφά τις σημειώσεις μιας ομάδας σε «μόνο εγώ», μένουν κλειδωμένες: πρώην μέλη δεν διαβάζουν τίποτα νέο.",
+        "es": "Si alguien vuelve a poner a escondidas las notas de un equipo en «solo yo», siguen bloqueadas: los antiguos miembros no leen nada nuevo.",
+        "fr": "Si quelqu’un repasse en douce les notes d’une équipe en « moi seul », elles restent verrouillées : les anciens membres ne lisent rien de neuf.",
+        "it": "Se qualcuno riporta di nascosto le note di un team a «solo io», restano bloccate: gli ex membri non leggono nulla di nuovo.",
+        "ja": "誰かがチームのノートをこっそり「自分のみ」に戻しても、ノートはロックされたままです。元メンバーは新しい内容を読めません。",
+        "pl": "Jeśli ktoś po cichu przestawi notatki zespołu na „tylko ja”, pozostają zablokowane: byli członkowie nie przeczytają nic nowego.",
+        "pt": "Se alguém repuser às escondidas as notas de uma equipa em “só eu”, ficam bloqueadas: antigos membros não leem nada novo.",
+        "ru": "Если кто-то тайно вернёт заметки команды в режим «только я», они останутся заблокированными: бывшие участники не прочтут ничего нового.",
+        "tr": "Biri bir ekibin notlarını gizlice “yalnızca ben” durumuna geri alırsa notlar kilitli kalır: eski üyeler yeni bir şey okuyamaz.",
+        "zh": "如果有人悄悄把团队的笔记改回“仅自己”，这些笔记会保持锁定：前成员读不到任何新内容。"
+      }
+    ]
   },
   {
     "version": "0.7.0",
