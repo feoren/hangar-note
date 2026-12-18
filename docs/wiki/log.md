@@ -842,3 +842,8 @@ sources/rusqlite-binary-size.md (new), overview.md, index.md.
 The Sticky Notes copy is read only as an ordinary table, with SQLite's defensive settings and limits,
 under an interrupt guard with a time limit; leftovers are removed at start. Pages changed:
 decisions/0031-sticky-notes-import.md.
+
+## [2026-12-18] ingest | Hangar Backup in the Hangar family
+ADR 0013 gains an addendum: Hangar Backup is a third row in the settings with its product page only,
+because it has no release and writes no `install.json`. Pages changed:
+decisions/0013-hangar-family.md, index.md.

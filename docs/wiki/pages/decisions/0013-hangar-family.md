@@ -3,10 +3,10 @@ title: "ADR 0013: The Hangar family in Hangar Note"
 type: decision
 status: accepted
 superseded_by:
-tags: [family, hangar, hangar-drive, install-json, settings, sidebar, logo, security]
+tags: [family, hangar, hangar-drive, hangar-backup, install-json, settings, sidebar, logo, security]
 sources: []
 created: 2026-11-29
-updated: 2026-11-29
+updated: 2026-12-18
 ---
 
 # ADR 0013: The Hangar family in Hangar Note
@@ -191,6 +191,22 @@ Raised by Hangar Drive and agreed for all three apps:
 > That `CreateEnvironmentBlock` with `bInherit` false yields the user's variables from the profile
 > and the registry (Microsoft Learn, "CreateEnvironmentBlock") is checked here only by the test on
 > this machine (`SystemRoot`, `Path`, `USERPROFILE` present, the marker absent).
+
+## Addendum 2026-12-18: Hangar Backup joins the family
+The owner asked for Hangar Backup everywhere the family is shown. The settings list it third, with
+its logo (`src/assets/hangar-backup/`, MIT, same owner, NOTICE beside it), name and one sentence.
+
+- **Only "Learn more".** Hangar Backup is managed in its server's web interface, whose address
+  Hangar Note does not know; on the computer there is only a background agent and an icon beside
+  the clock with a small status window. It has no release and writes no `install.json` (its
+  repository, read 2026-12-18), so Hangar Note cannot tell whether it is installed. So
+  `FamilyApp::HangarBackup` has no data folder and no program name (`program_name` answers
+  `Option`): nothing on disk can make it count as installed, and `open_family_app` always answers `not-installed` for it.
+- **Page:** `https://hangar.feoren.com/products/backup`, added to the fixed list.
+- Should Hangar Note open that status window one day, Hangar Backup needs its
+  `install.json` in the format above, a data folder and a program name here, and a security review.
+- Tests: `hangar_backup_never_counts_as_installed` in `family.rs`, the third row in
+  `src/family.test.ts` and `src/NotesArea.test.tsx`.
 
 ## Evidence
 - `crates/hangar-note-core/src/family.rs`: tests for the enum's words, the folders, the program
