@@ -1,5 +1,5 @@
 //! The Hangar family (ADR 0013): whether Hangar and Hangar Drive are installed for this user,
-//! starting one of them, and opening its product page.
+//! starting one of them, and opening the product page of any sister app.
 //!
 //! - Each sister app writes `install.json` into `dirs::data_local_dir()/<identifier>/`. An app
 //!   counts as installed only when that file is a regular file of at most [`MAX_INSTALL_BYTES`],
@@ -13,6 +13,10 @@
 //! - `install.json` is information, never a permission: any program of the same user can write
 //!   it. So only the program it names is started, without arguments, without a shell, and only
 //!   when its name is the app's own.
+//! - Hangar Backup is managed in its server's web interface; on the computer there is only a
+//!   background agent and an icon beside the clock with a small status window. It has no release
+//!   and writes no `install.json`, so nothing tells whether it is installed: nothing is looked up
+//!   for it, it never counts as installed and never starts. Its row only offers the product page.
 //! - The product pages are a fixed list ([`PRODUCT_PAGES`]); the window only ever names an app.
 //!
 //! Hangar Drive's folder is the one `drive::discovery` reads for the sync (one identifier, one
@@ -41,40 +45,52 @@ pub const INSTALL_VERSION: u64 = 1;
 pub const HANGAR_PAGE: &str = "https://hangar.feoren.com/";
 /// Hangar Drive's product page.
 pub const HANGAR_DRIVE_PAGE: &str = "https://hangar.feoren.com/products/drive";
+/// Hangar Backup's product page.
+pub const HANGAR_BACKUP_PAGE: &str = "https://hangar.feoren.com/products/backup";
 /// Every address "Learn more" may open, and nothing else.
-pub const PRODUCT_PAGES: [&str; 2] = [HANGAR_PAGE, HANGAR_DRIVE_PAGE];
+pub const PRODUCT_PAGES: [&str; 3] = [HANGAR_PAGE, HANGAR_DRIVE_PAGE, HANGAR_BACKUP_PAGE];
 
 pub const NOT_INSTALLED_CODE: &str = "not-installed";
 pub const START_FAILED_CODE: &str = "start-failed";
 pub const PAGE_FAILED_CODE: &str = "page-failed";
 
-/// A sister app, as the window names it: `"hangar"` or `"hangar-drive"`, nothing else.
+/// A sister app, as the window names it: `"hangar"`, `"hangar-drive"` or `"hangar-backup"`,
+/// nothing else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum FamilyApp {
     Hangar,
     HangarDrive,
+    HangarBackup,
 }
 
 impl FamilyApp {
     /// In the order the settings list them.
-    pub const ALL: [FamilyApp; 2] = [FamilyApp::Hangar, FamilyApp::HangarDrive];
+    pub const ALL: [FamilyApp; 3] = [
+        FamilyApp::Hangar,
+        FamilyApp::HangarDrive,
+        FamilyApp::HangarBackup,
+    ];
 
-    /// Its local data folder below `data_local` (`dirs::data_local_dir()`).
+    /// Its local data folder below `data_local` (`dirs::data_local_dir()`); `None` also for an
+    /// app that keeps no `install.json`.
     pub fn data_dir(self, data_local: Option<PathBuf>) -> Option<PathBuf> {
         match self {
             Self::Hangar => data_local.map(|base| base.join(HANGAR_IDENTIFIER)),
             Self::HangarDrive => drive_dir(data_local),
+            Self::HangarBackup => None,
         }
     }
 
-    /// The file name its program must have: `hangar.exe` on Windows, `hangar` elsewhere.
-    pub fn program_name(self, windows: bool) -> &'static str {
+    /// The file name its program must have: `hangar.exe` on Windows, `hangar` elsewhere. `None`
+    /// for an app that Hangar Note does not start.
+    pub fn program_name(self, windows: bool) -> Option<&'static str> {
         match (self, windows) {
-            (Self::Hangar, true) => "hangar.exe",
-            (Self::Hangar, false) => "hangar",
-            (Self::HangarDrive, true) => "hangar-drive.exe",
-            (Self::HangarDrive, false) => "hangar-drive",
+            (Self::Hangar, true) => Some("hangar.exe"),
+            (Self::Hangar, false) => Some("hangar"),
+            (Self::HangarDrive, true) => Some("hangar-drive.exe"),
+            (Self::HangarDrive, false) => Some("hangar-drive"),
+            (Self::HangarBackup, _) => None,
         }
     }
 
@@ -82,6 +98,7 @@ impl FamilyApp {
         match self {
             Self::Hangar => HANGAR_PAGE,
             Self::HangarDrive => HANGAR_DRIVE_PAGE,
+            Self::HangarBackup => HANGAR_BACKUP_PAGE,
         }
     }
 }
@@ -152,9 +169,12 @@ pub fn is_appimage_name(name: &OsStr) -> bool {
 
 /// Whether `name` may be the file name of `app`'s program on `os`: the app's own name, or on
 /// Linux also an AppImage (which then must be executable, see [`installed_program`]). An
-/// AppImage's name carries no fixed app name, so each sister's own `install.json` decides.
+/// AppImage's name carries no fixed app name, so each sister's own `install.json` decides. An
+/// app that Hangar Note does not start has none under any name.
 pub fn names_program(name: &OsStr, app: FamilyApp, os: ProgramOs) -> bool {
-    is_program_name(name, app, os == ProgramOs::Windows) || is_linux_appimage(name, os)
+    let has_program = app.program_name(os == ProgramOs::Windows).is_some();
+    has_program
+        && (is_program_name(name, app, os == ProgramOs::Windows) || is_linux_appimage(name, os))
 }
 
 /// Whether `name` is accepted only as an AppImage on Linux.
@@ -164,11 +184,10 @@ fn is_linux_appimage(name: &OsStr, os: ProgramOs) -> bool {
 
 /// Whether `name` is the file name of `app`'s program; Windows compares without case.
 pub fn is_program_name(name: &OsStr, app: FamilyApp, windows: bool) -> bool {
-    let expected = app.program_name(windows);
-    match name.to_str() {
-        Some(name) if windows => name.eq_ignore_ascii_case(expected),
-        Some(name) => name == expected,
-        None => false,
+    match (name.to_str(), app.program_name(windows)) {
+        (Some(name), Some(expected)) if windows => name.eq_ignore_ascii_case(expected),
+        (Some(name), Some(expected)) => name == expected,
+        _ => false,
     }
 }
 
@@ -509,7 +528,9 @@ mod tests {
 
     /// A program file named as `app`'s, with harmless content.
     fn program(dir: &Path, app: FamilyApp) -> PathBuf {
-        let exe = dir.join("bin").join(app.program_name(cfg!(windows)));
+        let exe = dir
+            .join("bin")
+            .join(app.program_name(cfg!(windows)).unwrap());
         fs::create_dir_all(exe.parent().unwrap()).unwrap();
         fs::write(&exe, b"marker-program-5c1").unwrap();
         exe
@@ -519,7 +540,7 @@ mod tests {
     fn the_window_names_an_app_by_a_fixed_word_only() {
         assert_eq!(
             serde_json::to_value(FamilyApp::ALL).unwrap(),
-            serde_json::json!(["hangar", "hangar-drive"])
+            serde_json::json!(["hangar", "hangar-drive", "hangar-backup"])
         );
         assert_eq!(
             serde_json::from_str::<FamilyApp>(r#""hangar-drive""#).unwrap(),
@@ -557,6 +578,7 @@ mod tests {
             Some(base.join("com.feoren.hangar-drive"))
         );
         assert_eq!(FamilyApp::Hangar.data_dir(None), None);
+        assert_eq!(FamilyApp::HangarBackup.data_dir(Some(base)), None);
     }
 
     #[test]
@@ -568,6 +590,10 @@ mod tests {
         assert_eq!(
             FamilyApp::HangarDrive.product_page(),
             "https://hangar.feoren.com/products/drive"
+        );
+        assert_eq!(
+            FamilyApp::HangarBackup.product_page(),
+            "https://hangar.feoren.com/products/backup"
         );
         for app in FamilyApp::ALL {
             assert!(PRODUCT_PAGES.contains(&app.product_page()));
@@ -618,7 +644,7 @@ mod tests {
             "Hangar-Drive_0.9.0_amd64.AppImage",
             "x.AppImage",
         ] {
-            for app in FamilyApp::ALL {
+            for app in [FamilyApp::Hangar, FamilyApp::HangarDrive] {
                 assert!(names_program(&name(accepted), app, linux), "{accepted}");
                 for os in [ProgramOs::Windows, ProgramOs::Other] {
                     assert!(!names_program(&name(accepted), app, os), "{accepted}");
@@ -734,7 +760,7 @@ mod tests {
             parse_install(extra.as_bytes(), FamilyApp::Hangar, os),
             Some(exe.clone())
         );
-        let relative = PathBuf::from("bin").join(FamilyApp::Hangar.program_name(windows));
+        let relative = PathBuf::from("bin").join(FamilyApp::Hangar.program_name(windows).unwrap());
         for bad in [
             serde_json::json!({ "version": 2, "exe": exe }).to_string(),
             serde_json::json!({ "version": "1", "exe": exe }).to_string(),
@@ -790,7 +816,7 @@ mod tests {
         let real = program(dir.path(), app);
         let linked_dir = dir.path().join("linked");
         fs::create_dir_all(&linked_dir).unwrap();
-        let linked = linked_dir.join(app.program_name(cfg!(windows)));
+        let linked = linked_dir.join(app.program_name(cfg!(windows)).unwrap());
         if crate::test_support::make_file_link(&real, &linked) {
             fs::write(dir.path().join(INSTALL_FILE), install_json(&linked)).unwrap();
             assert_eq!(installed_program(dir.path(), app), None);
@@ -862,11 +888,48 @@ mod tests {
                     app: FamilyApp::HangarDrive,
                     installed: true
                 },
+                FamilyAppView {
+                    app: FamilyApp::HangarBackup,
+                    installed: false
+                },
             ]
         );
         assert!(views(None).iter().all(|view| !view.installed));
         assert!(matches!(
             start(FamilyApp::Hangar, Some(local.path().to_path_buf())),
+            Err(FamilyError::NotInstalled)
+        ));
+    }
+
+    /// Hangar Backup is never started: no name is its program's, and an `install.json` where
+    /// its folder would be changes nothing.
+    #[test]
+    fn hangar_backup_never_counts_as_installed() {
+        let app = FamilyApp::HangarBackup;
+        for name in [
+            "hangar-backup",
+            "hangar-backup.exe",
+            "hangar-backup-agent.exe",
+            "Hangar-Backup_0.1.0_amd64.AppImage",
+        ] {
+            for os in [ProgramOs::Windows, ProgramOs::Linux, ProgramOs::Other] {
+                assert!(!names_program(OsStr::new(name), app, os), "{name}");
+            }
+        }
+        let local = TempDir::new("family-backup");
+        let dir = local.path().join("com.feoren.hangar-backup");
+        fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join(if cfg!(windows) {
+            "hangar-backup.exe"
+        } else {
+            "hangar-backup"
+        });
+        fs::write(&exe, b"marker-program-5c4").unwrap();
+        fs::write(dir.join(INSTALL_FILE), install_json(&exe)).unwrap();
+        assert_eq!(find(app, Some(local.path().to_path_buf())), None);
+        assert_eq!(installed_program(&dir, app), None);
+        assert!(matches!(
+            start(app, Some(local.path().to_path_buf())),
             Err(FamilyError::NotInstalled)
         ));
     }
@@ -1103,7 +1166,9 @@ mod tests {
         let local = TempDir::new("family-start");
         let app = FamilyApp::Hangar;
         let app_dir = app.data_dir(Some(local.path().to_path_buf())).unwrap();
-        let exe = app_dir.join("bin").join(app.program_name(cfg!(windows)));
+        let exe = app_dir
+            .join("bin")
+            .join(app.program_name(cfg!(windows)).unwrap());
         fs::create_dir_all(exe.parent().unwrap()).unwrap();
         fs::copy(&source, &exe).unwrap();
         fs::write(app_dir.join(INSTALL_FILE), install_json(&exe)).unwrap();

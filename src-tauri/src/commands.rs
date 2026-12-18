@@ -1436,7 +1436,7 @@ pub async fn show_versions(
     Ok(())
 }
 
-/// Whether Hangar and Hangar Drive are installed (ADR 0013), looked at anew: only a yes or no per
+/// Whether each sister app is installed (ADR 0013), looked at anew: only a yes or no per
 /// app, never a path.
 #[tauri::command]
 pub async fn family_apps(window: WebviewWindow) -> Result<Vec<FamilyAppView>, AppError> {

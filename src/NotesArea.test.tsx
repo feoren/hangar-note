@@ -634,6 +634,7 @@ beforeEach(() => {
   api.getFamilyApps.mockResolvedValue([
     { app: "hangar", installed: true },
     { app: "hangar-drive", installed: false },
+    { app: "hangar-backup", installed: false },
   ]);
   api.openFamilyApp.mockResolvedValue(null);
   api.openFamilyPage.mockResolvedValue(null);
@@ -2614,27 +2615,31 @@ describe("notes area: the Hangar family in the settings", () => {
     return found;
   }
 
-  it("lists Hangar and Hangar Drive with one button each: open or learn more", async () => {
+  it("lists every sister app with one button each: open or learn more", async () => {
     await render("hangar");
     await click(navItem(t("notes.settings")));
     const section = container.querySelector(".family");
     expect(section?.textContent).toContain(t("family.title"));
     const rows = familyRows();
-    expect(rows.map((each) => each.name)).toEqual(["Hangar", "Hangar Drive"]);
+    expect(rows.map((each) => each.name)).toEqual(["Hangar", "Hangar Drive", "Hangar Backup"]);
     expect(rows.map((each) => each.line)).toEqual([
       t("family.hangarLine"),
       t("family.hangarDriveLine"),
+      t("family.hangarBackupLine"),
     ]);
     expect(rows.map((each) => each.buttons.map((one) => one.textContent))).toEqual([
       [t("family.open")],
+      [t("family.learnMore")],
       [t("family.learnMore")],
     ]);
     await click(button(0));
     expect(api.openFamilyApp).toHaveBeenCalledWith("hangar");
     await click(button(1));
     expect(api.openFamilyPage).toHaveBeenCalledWith("hangar-drive");
+    await click(button(2));
+    expect(api.openFamilyPage).toHaveBeenLastCalledWith("hangar-backup");
     expect(api.openFamilyApp).toHaveBeenCalledTimes(1);
-    expect(api.openFamilyPage).toHaveBeenCalledTimes(1);
+    expect(api.openFamilyPage).toHaveBeenCalledTimes(2);
   });
 
   it("says calmly when an app is gone and offers its page instead", async () => {
@@ -2644,6 +2649,7 @@ describe("notes area: the Hangar family in the settings", () => {
     api.getFamilyApps.mockResolvedValue([
       { app: "hangar", installed: false },
       { app: "hangar-drive", installed: false },
+      { app: "hangar-backup", installed: false },
     ]);
     await click(button(0));
     const problem = container.querySelector(".family-row .family-problem");

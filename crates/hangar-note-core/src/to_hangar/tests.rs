@@ -251,7 +251,7 @@ fn hangar_folder(name: &str, server: &FakeHangar, port: u16) -> TempDir {
 fn installed(dir: &Path) {
     let exe = dir
         .join("bin")
-        .join(FamilyApp::Hangar.program_name(cfg!(windows)));
+        .join(FamilyApp::Hangar.program_name(cfg!(windows)).unwrap());
     std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
     std::fs::write(&exe, b"marker-program-9a1").unwrap();
     std::fs::write(

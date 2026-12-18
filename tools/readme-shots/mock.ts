@@ -1456,6 +1456,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
   family_apps: () => [
     { app: "hangar", installed: true },
     { app: "hangar-drive", installed: false },
+    { app: "hangar-backup", installed: false },
   ],
   open_family_app: () => null,
   open_family_page: () => null,

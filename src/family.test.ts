@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { DICTIONARIES } from "./allDictionaries";
 import { FAMILY_APPS, parseFamilyApps } from "./api";
+import hangarBackupSvg from "./assets/hangar-backup/hangar-backup.svg?raw";
 import hangarSvg from "./assets/hangar/hangar.svg?raw";
 import { FAMILY, FAMILY_ACTION_LABELS, familyAction, familyRows } from "./family";
 import { shapesOf } from "./FamilyLogo";
@@ -24,8 +25,13 @@ describe("the Hangar family", () => {
     ).toEqual([
       ["hangar", "learnMore"],
       ["hangar-drive", "open"],
+      ["hangar-backup", "learnMore"],
     ]);
-    expect(familyRows([]).map((row) => row.action)).toEqual(["learnMore", "learnMore"]);
+    expect(familyRows([]).map((row) => row.action)).toEqual([
+      "learnMore",
+      "learnMore",
+      "learnMore",
+    ]);
   });
 
   it("takes only a plain true as installed and ignores what it does not know", () => {
@@ -39,11 +45,13 @@ describe("the Hangar family", () => {
     ).toEqual([
       { app: "hangar", installed: true },
       { app: "hangar-drive", installed: false },
+      { app: "hangar-backup", installed: false },
     ]);
     for (const value of [null, undefined, {}, "x", [1, 2]]) {
       expect(parseFamilyApps(value)).toEqual([
         { app: "hangar", installed: false },
         { app: "hangar-drive", installed: false },
+        { app: "hangar-backup", installed: false },
       ]);
     }
   });
@@ -67,6 +75,14 @@ describe("the Hangar family", () => {
     expect(shapes.map((shape) => shape.kind)).toEqual(["rect", "path", "path"]);
     expect(shapes[0]?.attributes).toMatchObject({ width: "256", rx: "56", fill: "#141a24" });
     expect(shapes[1]?.attributes.fill).toBe("#5aa9ff");
+    expect(shapes[2]?.attributes.fill).toBe("#f2e3c6");
+  });
+
+  it("draws Hangar Backup's logo from the bundled file with its own shapes and colors", () => {
+    const shapes = shapesOf(hangarBackupSvg);
+    expect(shapes.map((shape) => shape.kind)).toEqual(["rect", "path", "path"]);
+    expect(shapes[0]?.attributes).toMatchObject({ width: "256", rx: "56", fill: "#141a24" });
+    expect(shapes[1]?.attributes).toMatchObject({ fill: "#ff6b6b", "fill-rule": "evenodd" });
     expect(shapes[2]?.attributes.fill).toBe("#f2e3c6");
   });
 });

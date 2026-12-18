@@ -1,7 +1,8 @@
 // The Hangar family in the settings (ADR 0013): one row per sister app with its name, one sentence
 // and exactly one button. "Open" starts the app once it is installed, "Learn more" opens its
 // product page in the browser otherwise; both through the backend, which knows the program and
-// the page, so the window only ever names an app. Pure, so every choice is tested.
+// the page, so the window only ever names an app. Hangar Backup writes no
+// `install.json`, so it always reads "Learn more". Pure, so every choice is tested.
 
 import type { FamilyApp, FamilyAppView } from "./api";
 import type { MessageKey } from "./i18n";
@@ -16,6 +17,7 @@ export interface FamilyEntry {
 export const FAMILY: readonly FamilyEntry[] = [
   { app: "hangar", name: "family.hangar", sentence: "family.hangarLine" },
   { app: "hangar-drive", name: "family.hangarDrive", sentence: "family.hangarDriveLine" },
+  { app: "hangar-backup", name: "family.hangarBackup", sentence: "family.hangarBackupLine" },
 ];
 
 /** What a row's one button does. */

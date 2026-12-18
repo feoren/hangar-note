@@ -3,6 +3,7 @@
 // title area, the project folders in the sidebar and the Hangar family in the settings (ADR 0013).
 
 import hangarSvg from "./assets/hangar/hangar.svg?raw";
+import hangarBackupSvg from "./assets/hangar-backup/hangar-backup.svg?raw";
 import hangarDriveSvg from "./assets/hangar-drive/hangar-drive.svg?raw";
 import type { FamilyApp } from "./api";
 
@@ -27,6 +28,7 @@ export function shapesOf(svg: string): Shape[] {
 const SHAPES: Readonly<Record<FamilyApp, Shape[]>> = {
   hangar: shapesOf(hangarSvg),
   "hangar-drive": shapesOf(hangarDriveSvg),
+  "hangar-backup": shapesOf(hangarBackupSvg),
 };
 
 /**

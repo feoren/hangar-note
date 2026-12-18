@@ -1,5 +1,5 @@
-// The settings' section on the Hangar family (ADR 0013): Hangar and Hangar Drive, each with its
-// logo, its name, one sentence and one button (family.ts decides which). Whether an app is
+// The settings' section on the Hangar family (ADR 0013): every sister app with its logo,
+// its name, one sentence and one button (family.ts decides which). Whether an app is
 // installed is asked anew when the settings open and whenever the window gets the focus back, so
 // an app installed meanwhile reads "Open" without a restart. A failure is said calmly under its
 // row; nothing else changes.

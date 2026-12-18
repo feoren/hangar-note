@@ -30,6 +30,20 @@
         "ru": "Импорт заметок из «Записок» Windows с цветами и без дубликатов. Изображения не импортируются, сами «Записки» не меняются.",
         "tr": "Windows Yapışkan Notlar’dan notları renkleriyle ve yinelenenler olmadan içe aktarın. Resimler aktarılmaz, Yapışkan Notlar değişmez.",
         "zh": "可从 Windows 便笺导入笔记，保留颜色并跳过重复项。图片不会导入，便笺本身保持不变。"
+      },
+      {
+        "de": "Hangar Backup gehört jetzt zur Hangar-Familie in den Einstellungen: Sicherungen all deiner Computer, auf deinem eigenen Server.",
+        "en": "Hangar Backup is now part of the Hangar family in the settings: backups of all your computers, on your own server.",
+        "el": "Το Hangar Backup ανήκει πλέον στην οικογένεια Hangar στις ρυθμίσεις: αντίγραφα όλων των υπολογιστών σου, στον δικό σου διακομιστή.",
+        "es": "Hangar Backup ya forma parte de la familia Hangar en los ajustes: copias de seguridad de todos tus ordenadores, en tu propio servidor.",
+        "fr": "Hangar Backup rejoint la famille Hangar dans les réglages : les sauvegardes de tous tes ordinateurs, sur ton propre serveur.",
+        "it": "Hangar Backup ora fa parte della famiglia Hangar nelle impostazioni: i backup di tutti i tuoi computer, sul tuo server.",
+        "ja": "設定の Hangar ファミリーに Hangar Backup が加わりました。すべてのコンピューターのバックアップを、自分のサーバーに。",
+        "pl": "Hangar Backup należy teraz do rodziny Hangar w ustawieniach: kopie zapasowe wszystkich twoich komputerów, na twoim własnym serwerze.",
+        "pt": "O Hangar Backup agora faz parte da família Hangar nas configurações: backups de todos os seus computadores, no seu próprio servidor.",
+        "ru": "Hangar Backup теперь в семействе Hangar в настройках: резервные копии всех твоих компьютеров на твоём собственном сервере.",
+        "tr": "Hangar Backup artık ayarlardaki Hangar ailesinde: tüm bilgisayarlarının yedekleri, kendi sunucunda.",
+        "zh": "设置中的 Hangar 家族新增 Hangar Backup：你所有电脑的备份，存放在你自己的服务器上。"
       }
     ]
   },

@@ -503,7 +503,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** The sister apps of the Hangar family, as the backend names them (`family.rs`). */
-export const FAMILY_APPS = ["hangar", "hangar-drive"] as const;
+export const FAMILY_APPS = ["hangar", "hangar-drive", "hangar-backup"] as const;
 export type FamilyApp = (typeof FAMILY_APPS)[number];
 
 export interface FamilyAppView {
