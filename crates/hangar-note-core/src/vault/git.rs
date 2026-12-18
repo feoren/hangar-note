@@ -721,11 +721,18 @@ mod tree_tests {
     /// shorter deadline the call could time out before the sleeper exists, and the test would
     /// fail without the tree having outlived anything.
     const DEADLINE: Duration = Duration::from_secs(15);
-    /// How long the helpers would live on their own: far past the deadline, so only the tree
-    /// kill can end them in time.
-    const HELPER_LIFE: Duration = Duration::from_secs(60);
+    /// How often a call whose sleeper did not start before the deadline is repeated.
+    const START_ATTEMPTS: u32 = 4;
+    /// How long the helpers would live on their own: past the longest deadline of the last
+    /// attempt plus the time the ended tree may take to be gone, with a margin, so only the tree
+    /// kill can end them in time (checked below).
+    const HELPER_LIFE: Duration = Duration::from_secs(120);
     /// How long the ended tree may take to be gone; a loaded machine needs more than a moment.
     const GONE_WITHIN: Duration = Duration::from_secs(10);
+    const _: () = assert!(
+        HELPER_LIFE.as_secs()
+            >= DEADLINE.as_secs() * START_ATTEMPTS as u64 + GONE_WITHIN.as_secs() + 20
+    );
 
     const MODE: &str = "HANGAR_NOTE_TREE_HELPER";
     const PID_FILE: &str = "HANGAR_NOTE_TREE_PID_FILE";
@@ -777,21 +784,36 @@ mod tree_tests {
         asked != 0 && code == STILL_ACTIVE as u32
     }
 
+    /// Runs the spawner under a timeout until the sleeper has reported its pid. The deadline of
+    /// the call is fixed when it starts, so on a machine too loaded to start two copies of the
+    /// test binary in time the call can time out before the sleeper exists; that proves nothing
+    /// about the tree. Such an attempt is repeated with a longer deadline. Every attempt must end
+    /// in `GitError::Timeout`, and only an attempt that did start the sleeper is judged.
+    fn timed_out_tree(dir: &std::path::Path) -> u32 {
+        for attempt in 1..=START_ATTEMPTS {
+            let pid_file = dir.join(format!("sleeper-{attempt}.pid"));
+            let mut command = helper("spawn");
+            command
+                .env(PID_FILE, &pid_file)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            let deadline = Instant::now() + DEADLINE * attempt;
+            let result = execute(command, deadline, 1 << 20);
+            assert!(matches!(result, Err(GitError::Timeout)), "{result:?}");
+            // The sleeper writes the file in one call; a half-written file reads as not started.
+            if let Ok(text) = std::fs::read_to_string(&pid_file) {
+                if let Ok(pid) = text.parse() {
+                    return pid;
+                }
+            }
+        }
+        panic!("the sleeper never started within {START_ATTEMPTS} attempts");
+    }
+
     #[test]
     fn a_timeout_ends_the_whole_process_tree() {
         let dir = TempDir::new("vault-tree");
-        let pid_file = dir.path().join("sleeper.pid");
-        let mut command = helper("spawn");
-        command
-            .env(PID_FILE, &pid_file)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let result = execute(command, Instant::now() + DEADLINE, 1 << 20);
-        assert!(matches!(result, Err(GitError::Timeout)), "{result:?}");
-        let pid: u32 = std::fs::read_to_string(&pid_file)
-            .expect("the sleeper started")
-            .parse()
-            .unwrap();
+        let pid = timed_out_tree(dir.path());
         let until = Instant::now() + GONE_WITHIN;
         while alive(pid) && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(50));
