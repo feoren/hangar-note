@@ -847,3 +847,7 @@ decisions/0031-sticky-notes-import.md.
 ADR 0013 gains an addendum: Hangar Backup is a third row in the settings with its product page only,
 because it has no release and writes no `install.json`. Pages changed:
 decisions/0013-hangar-family.md, index.md.
+
+## [2026-12-18] lint | License of the sister logos corrected
+The logos of Hangar and Hangar Backup are not under MIT: their `TRADEMARKS.md` keep name and logo with
+the project. Pages changed: decisions/0013-hangar-family.md.

@@ -565,7 +565,8 @@ can [buy me a coffee](https://buymeacoffee.com/feoren). Thank you!
 
 ## License
 
-Hangar Note is licensed under the [MIT License](LICENSE).
+Hangar Note is licensed under the [MIT License](LICENSE). The logos of Hangar and Hangar
+Backup are not part of that license, see the `NOTICE.md` beside each in [`src/assets/`](src/assets/).
 
 It ships third-party libraries under their own licenses (MIT, Apache-2.0, BSD, ISC, MPL-2.0 and
 others). [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists each with its version, license,

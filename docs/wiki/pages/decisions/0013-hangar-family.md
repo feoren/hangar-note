@@ -194,8 +194,11 @@ Raised by Hangar Drive and agreed for all three apps:
 
 ## Addendum 2026-12-18: Hangar Backup joins the family
 The owner asked for Hangar Backup everywhere the family is shown. The settings list it third, with
-its logo (`src/assets/hangar-backup/`, MIT, same owner, NOTICE beside it), name and one sentence.
+its logo (`src/assets/hangar-backup/`, same owner, NOTICE beside it), name and one sentence.
 
+- **The logos are not MIT.** Hangar's and Hangar Backup's `TRADEMARKS.md` keep name and logo with
+  the project; MIT covers only the code. This corrects the "MIT" the decision above gives for
+  Hangar's icon. Both are shown unchanged, to name the app, and the NOTICE files say so.
 - **Only "Learn more".** Hangar Backup is managed in its server's web interface, whose address
   Hangar Note does not know; on the computer there is only a background agent and an icon beside
   the clock with a small status window. It has no release and writes no `install.json` (its
