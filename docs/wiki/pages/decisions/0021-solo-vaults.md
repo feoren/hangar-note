@@ -260,6 +260,59 @@ Any shared note, solo or team, can sit on the desktop as a sticky note ([[0001-f
   sticky note's header, menu, fade and formatting keys (`src/shortcuts.ts`), no "New note", no
   "Delete" and no versions.
 
+### Back to solo (amendment 2026-12-18)
+`vault.json` is writable by every past member of a team, so a removed member could set a team
+vault back to `"mode": "solo"` with the same vault id; the solo ring of the vault's solo days stays
+in this computer's keychain after the switch, and Hangar Note would open the vault with it and seal
+new notes with a key that member may hold. Hangar Note follows Hangar's answer (its ADR 0006,
+amendment 2026-12-09, "a team vault does not go back to solo"); the team side is in
+[[0022-team-vaults]], "Back to solo".
+- **The record.** Once Hangar opens a vault here as a team's, Hangar Note writes
+  `<Hangar Note data folder>/shared/<vault id>/team` (beside the shared trash), content
+  `hangar-team-vault 1` and a newline, at most 64 bytes: file name, content and limit as Hangar's
+  own record (`project_notes/team.rs`, its ADR 0006, amendment 2026-12-09), so either app can read
+  the other's. Code: `crates/hangar-note-core/src/vault/team.rs` (`team_marked`, `mark_team`,
+  `served`).
+- **When it is written.** In the status after `team_gate` confirmed that Hangar serves this very
+  vault id, before any note is read or written; and on every answered `team/open` or `write`,
+  `copy` or `restore` seal of an open vault (`TeamKeys::record`, set by `open_by` and the status),
+  so a sticky note after a restart, the earlier versions and the local channel, which open notes
+  without a status, record it too. A record that cannot be written is an error: nothing goes on
+  unprotected. A team `vault.json` alone, which anyone with write access can commit, records
+  nothing, so it can never lock a solo vault by itself.
+- **Hangar's record is only read.** `SharedNotes::with_hangar_dir` (fed by
+  `src-tauri/src/shared.rs` with `hangar::hangar_dir()`) also honors
+  `<Hangar data folder>/notes/shared/<vault id>/team`; Hangar Note never writes there.
+- **Solo with a record is locked.** The status answers `Locked { reason: downgraded }`
+  (`LockReason::Downgraded`) before the keychain is asked; `open_by` (every list, read, write,
+  trash, restore, move, earlier version) and the recovery-code unlock refuse with
+  `VaultError::Downgraded`, code `downgraded`, before a code slot is opened; the search leaves the
+  vault out; a `vault.json` conflict with such a solo side is left to the person; an absorbed
+  vault with a record lends no key to `reseal_foreign`. The window shows
+  `sharedNotes.downgraded`, with no action. A record that is no regular file, a folder, too large
+  or not readable counts as present.
+- **Residual risks.**
+  - `team_overview` (the Team level) only reads and records nothing; the status of the same
+    folder, asked on every focus, does.
+  - A rewrite to solo before this update, on a computer where neither app had recorded the vault,
+    is not recognized: the solo ring in the keychain still opens it.
+  - Hangar reads Hangar Note's record too: its `team_marked` also checks
+    `<Hangar Note data folder>/shared/<vault id>/team`, only reading, by the same rules (missing
+    is no, anything but a small regular file is yes). In Hangar's main since commit `b9d90332`
+    ("honour Hangar Note's team record before opening a solo vault", `with_peer_marks`), read in
+    its code, unreleased (the release after 0.22.0); until a Hangar with it
+    runs, a vault only Hangar Note saw as a team's is protected in Hangar Note only.
+  - As in Hangar, the record has no way out in the app; a branch from before the switch to a team
+    shows "locked" until it moves on, and the record is removed by hand.
+- Tests: `vault/team_tests.rs` (`a_team_vault_set_back_to_solo_stays_locked`,
+  `a_team_vault_hangar_does_not_open_is_not_recorded`,
+  `a_team_vault_opened_without_a_status_is_recorded_too`), `vault/tests.rs`
+  (`a_vault_hangar_knew_as_a_teams_is_not_opened_as_solo`,
+  `a_vault_json_conflict_of_a_vault_known_as_a_teams_is_left_to_the_person`,
+  `a_folder_in_place_of_a_team_record_counts_as_one`,
+  `an_absorbed_vault_known_as_a_teams_lends_no_key`), `src/sharedNotes.test.ts`,
+  `src-tauri/src/windows.rs` (the code).
+
 ## Consequences
 - The person reads and writes shared project notes without Hangar running.
 - **Residual risk (state 2026-12-18):** Hangar adopted "shared-vault 1" with Hangar 0.19.0

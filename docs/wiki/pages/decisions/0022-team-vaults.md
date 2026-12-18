@@ -6,7 +6,7 @@ superseded_by:
 tags: [hangar, shared-notes, vault, team, e2e, channel, security, ui, i18n]
 sources: []
 created: 2026-11-30
-updated: 2026-12-01
+updated: 2026-12-18
 ---
 
 # ADR 0022: Team vaults through Hangar's team routes
@@ -319,6 +319,15 @@ shown),
 > [!question] Unverified
 > - How long a round takes with many projects in large repositories (3 at once, `team/status`
 >   within 15 s each); not measured.
+
+### Back to solo (amendment 2026-12-18)
+A removed member can rewrite `vault.json` of a team vault to solo with the same id. Hangar locks
+such a vault (its ADR 0006, amendment 2026-12-09, "a team vault does not go back to solo"), but its
+record lies in its own data folder, outside the shared notes folder and both contracts, and covered
+only Hangar. Hangar Note now keeps a record of its own in the same format and honors Hangar's (the
+solo side in [[0021-solo-vaults]], "Back to solo").
+The record, when it is written, what it locks, the residual risks and the tests are described
+once, in [[0021-solo-vaults]], "Back to solo (amendment 2026-12-18)".
 
 ## Consequences
 - Team notes open and save in Hangar Note while Hangar runs; without it the team area says so and

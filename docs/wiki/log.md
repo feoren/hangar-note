@@ -818,3 +818,13 @@ index.md.
 Hangar's commit `fa7d01a9` (unreleased) creates a moved private note with its text under one lock
 and makes `NotesStore::write_note` test only, read in its code. Pages changed:
 decisions/0005-shared-notes-folder.md (residual risk, amendment 2026-12-18), overview.md (open risks).
+
+## [2026-12-18] ingest | A team vault does not go back to solo
+Hangar Note opened a team vault rewritten to solo with the same id with the solo ring left in the
+keychain. Read in Hangar's code (`project_notes.rs`, `project_notes/team.rs`) and its ADR 0006
+(amendment 2026-12-09; nothing changed or run there): Hangar keeps its record in its own data
+folder, not in a place both apps share. Hangar Note now writes a record in the same format in its
+own data folder, reads Hangar's, and locks such a vault (`downgraded`). Hangar reports that its
+unreleased main branch reads Hangar Note's record as well (not read in its code here). Pages changed:
+decisions/0021-solo-vaults.md and decisions/0022-team-vaults.md (amendment "Back to solo"),
+index.md.
