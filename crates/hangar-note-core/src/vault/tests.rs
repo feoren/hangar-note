@@ -1937,3 +1937,154 @@ fn outside_changes_of_a_shown_vault_are_reported_once() {
     notes.poll_changes();
     assert!(notes.poll_changes().is_empty());
 }
+
+// ----- Back to solo -----------------------------------------------------------------------------
+
+/// The record that this computer knew `vault` as a team's, in Hangar's format, below a data
+/// folder's `shared/`.
+fn write_team_record(shared: &Path, vault: &VaultId) {
+    let dir = shared.join(vault.to_hex());
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("team"), "hangar-team-vault 1\n").unwrap();
+}
+
+#[test]
+fn a_vault_hangar_knew_as_a_teams_is_not_opened_as_solo() {
+    if system_git().is_none() {
+        return;
+    }
+    let dir = TempDir::new("vault-hangar-team-record");
+    let (repo, _, keys, code) = enabled(dir.path());
+    let vault = vault_of(&repo).vault;
+    // Hangar's record lies in its own data folder, which Hangar Note only reads.
+    let hangar = dir.path().join("hangar");
+    write_team_record(&hangar.join("notes").join("shared"), &vault);
+    let notes = SharedNotes::new(&dir.path().join("app"), keys).with_hangar_dir(Some(hangar));
+    let locked = SharedStatus::Locked {
+        reason: LockReason::Downgraded,
+    };
+    assert_eq!(notes.status(&repo, LABEL, UNTITLED).unwrap(), locked);
+    assert!(matches!(notes.list(&repo), Err(VaultError::Downgraded)));
+    assert!(matches!(
+        notes.unlock(&repo, &code, LABEL, UNTITLED),
+        Err(VaultError::Downgraded)
+    ));
+    // Hangar's record is not copied into this app's data folder.
+    assert!(!dir
+        .path()
+        .join("app")
+        .join(store::SHARED_DIR)
+        .join(vault.to_hex())
+        .join("team")
+        .exists());
+}
+
+#[test]
+fn a_vault_json_conflict_of_a_vault_known_as_a_teams_is_left_to_the_person() {
+    if system_git().is_none() {
+        return;
+    }
+    let dir = TempDir::new("vault-downgraded-conflict");
+    let (repo, notes, _, _) = enabled(dir.path());
+    let vault = vault_of(&repo);
+    commit_notes(&repo, "notes");
+    git_ok(&repo, &["checkout", "-qb", "other"]);
+    let mut theirs = vault.clone();
+    if let VaultMode::Solo { code_slot } = &mut theirs.mode {
+        code_slot.push('B');
+    }
+    fs::write(repo.join(NOTES_PATH).join(VAULT_FILE), vault_json(&theirs)).unwrap();
+    git_ok(&repo, &["commit", "-qam", "theirs"]);
+    git_ok(&repo, &["checkout", "-q", "main"]);
+    let mut ours = vault.clone();
+    if let VaultMode::Solo { code_slot } = &mut ours.mode {
+        code_slot.push('A');
+    }
+    fs::write(repo.join(NOTES_PATH).join(VAULT_FILE), vault_json(&ours)).unwrap();
+    git_ok(&repo, &["commit", "-qam", "ours"]);
+    git_fails(&repo, &["merge", "other"]);
+    assert!(!unmerged(&repo).is_empty());
+    let before = fs::read(repo.join(NOTES_PATH).join(VAULT_FILE)).unwrap();
+
+    write_team_record(
+        &dir.path().join("app").join(store::SHARED_DIR),
+        &vault.vault,
+    );
+    assert_eq!(
+        notes.status(&repo, LABEL, UNTITLED).unwrap(),
+        SharedStatus::Locked {
+            reason: LockReason::Downgraded
+        }
+    );
+    assert!(!unmerged(&repo).is_empty());
+    assert_eq!(
+        fs::read(repo.join(NOTES_PATH).join(VAULT_FILE)).unwrap(),
+        before
+    );
+}
+
+#[test]
+fn a_folder_in_place_of_a_team_record_counts_as_one() {
+    if system_git().is_none() {
+        return;
+    }
+    let dir = TempDir::new("vault-team-record-folder");
+    let (repo, notes, _, _) = enabled(dir.path());
+    let vault = vault_of(&repo).vault;
+    let record = dir
+        .path()
+        .join("app")
+        .join(store::SHARED_DIR)
+        .join(vault.to_hex())
+        .join("team");
+    fs::create_dir_all(&record).unwrap();
+    assert_eq!(
+        notes.status(&repo, LABEL, UNTITLED).unwrap(),
+        SharedStatus::Locked {
+            reason: LockReason::Downgraded
+        }
+    );
+    assert!(matches!(notes.list(&repo), Err(VaultError::Downgraded)));
+}
+
+#[test]
+fn an_absorbed_vault_known_as_a_teams_lends_no_key() {
+    if system_git().is_none() {
+        return;
+    }
+    let dir = TempDir::new("vault-absorbed-team");
+    let (repo, notes, _, _) = enabled(dir.path());
+    let own = vault_of(&repo).vault;
+    // A vault absorbed in an earlier run, whose solo ring is still in the keychain.
+    let other = VaultId::generate(&mut hangar_team_crypto::OsEntropy).unwrap();
+    let ring = KeyRing::generate(&mut hangar_team_crypto::OsEntropy).unwrap();
+    notes.remember(&other, &ring).unwrap();
+    notes.change_absorbed(&own, |ids| ids.push(other)).unwrap();
+    let id = "11112222-3333-4444-8555-666677778888";
+    let sealed = crypto::seal_note(
+        &ring,
+        &other,
+        id,
+        &encode_plain(&plain("Planted", 2, "", "text")).unwrap(),
+        &mut hangar_team_crypto::OsEntropy,
+    )
+    .unwrap();
+    fs::write(note_path(&repo, id), &sealed).unwrap();
+
+    // Known here as a team's since: its key never moves a note into this vault.
+    write_team_record(&dir.path().join("app").join(store::SHARED_DIR), &other);
+    notes.status(&repo, LABEL, UNTITLED).unwrap();
+    assert_eq!(fs::read(note_path(&repo, id)).unwrap(), sealed.as_bytes());
+
+    // Without the record the same note is sealed anew into this vault.
+    fs::remove_file(
+        dir.path()
+            .join("app")
+            .join(store::SHARED_DIR)
+            .join(other.to_hex())
+            .join("team"),
+    )
+    .unwrap();
+    notes.status(&repo, LABEL, UNTITLED).unwrap();
+    assert_ne!(fs::read(note_path(&repo, id)).unwrap(), sealed.as_bytes());
+}

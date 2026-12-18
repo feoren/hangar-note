@@ -448,6 +448,7 @@
   "sharedNotes.continue": "继续",
   "sharedNotes.copyCode": "复制",
   "sharedNotes.damaged": "vault.json 文件已损坏。请从 Git 历史中恢复它。",
+  "sharedNotes.downgraded": "这些共享笔记在此电脑上属于一个团队，但 vault.json 现在显示它们是私人的。在团队的文件恢复之前，它们保持锁定。",
   "sharedNotes.editorLabel": "共享笔记内容",
   "sharedNotes.empty": "还没有共享笔记。",
   "sharedNotes.errorAlreadyOn": "这里的共享笔记已经开启。",

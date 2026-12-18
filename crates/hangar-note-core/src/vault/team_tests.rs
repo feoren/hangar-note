@@ -7,7 +7,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use hangar_team_crypto::notes::{KeyRing, VaultId};
+use hangar_team_crypto::notes::{self as crypto, KeyRing, NotesRecoveryCode, VaultId};
 use hangar_team_crypto::OsEntropy;
 use zeroize::Zeroizing;
 
@@ -20,6 +20,7 @@ use super::tests::{
 use super::versions;
 use super::*;
 use crate::history::VersionKind;
+use crate::meta::{MetaStore, MetaWrites};
 use crate::test_support::TempDir;
 use crate::to_hangar::team::{LockedReason, TeamClient};
 use crate::to_hangar::team_fake::{FakeTeam, Proving, Side};
@@ -828,4 +829,159 @@ fn a_team_version_is_not_sent_to_hangar_for_a_changed_note_nor_restored_too_larg
     assert_eq!(refused.code(), StorageCode::TooLarge.as_str());
     assert_eq!(t.fake.count(crate::to_hangar::team::SEAL_PATH), seals);
     assert_eq!(t.file(NOTE), before);
+}
+
+// ----- Back to solo -----------------------------------------------------------------------------
+
+/// The files of the notes folder with their bytes.
+fn notes_folder(repo: &std::path::Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    fs::read_dir(repo.join(NOTES_PATH))
+        .unwrap()
+        .flatten()
+        .map(|entry| (entry.path(), fs::read(entry.path()).unwrap_or_default()))
+        .collect()
+}
+
+/// A solo `vault.json` with the team vault's id, as a past member could write it, the solo ring
+/// its code slot seals and the code.
+fn solo_file(vault: &VaultId) -> (Vec<u8>, KeyRing, String) {
+    let ring = KeyRing::generate(&mut OsEntropy).unwrap();
+    let code = NotesRecoveryCode::generate(&mut OsEntropy).unwrap();
+    let code_slot = crypto::seal_code_slot(&ring, vault, &code, &mut OsEntropy).unwrap();
+    let solo = Vault {
+        vault: *vault,
+        mode: VaultMode::Solo { code_slot },
+    };
+    (
+        vault_json(&solo).into_bytes(),
+        ring,
+        code.reveal().to_string(),
+    )
+}
+
+#[test]
+fn a_team_vault_set_back_to_solo_stays_locked() {
+    let Some(t) = team("team-downgraded") else {
+        return;
+    };
+    t.put(NOTE, "Plan", "first");
+    let vault_path = t.repo.join(NOTES_PATH).join(VAULT_FILE);
+    let team_file = fs::read(&vault_path).unwrap();
+    let (solo, ring, code) = solo_file(&t.vault);
+    // The ring of the vault's solo days stays in this computer's keychain after the switch.
+    t.notes.remember(&t.vault, &ring).unwrap();
+    assert!(unlocked(SaveRule::Ok)(&t.status()));
+    // Recorded as Hangar records it, in this app's own data folder.
+    let record = t
+        .dir
+        .path()
+        .join("app")
+        .join("shared")
+        .join(t.vault.to_hex())
+        .join("team");
+    assert_eq!(fs::read(&record).unwrap(), b"hangar-team-vault 1\n");
+
+    // A past member rewrites vault.json to solo with the same id and plants a note sealed with
+    // the solo key.
+    fs::write(&vault_path, &solo).unwrap();
+    let planted = crypto::seal_note(
+        &ring,
+        &t.vault,
+        "11112222-3333-4444-8555-666677778888",
+        &plain("Planted", 1_700_000_000_000, "Mallory", "marker-d17"),
+        &mut OsEntropy,
+    )
+    .unwrap();
+    fs::write(
+        note_path(&t.repo, "11112222-3333-4444-8555-666677778888"),
+        planted,
+    )
+    .unwrap();
+    let before = notes_folder(&t.repo);
+
+    // The search does not open it, though the folder was open in this run.
+    let meta = MetaStore::open(&t.dir.path().join("meta.json"), MetaWrites::Allowed);
+    let repo = t.repo.clone();
+    assert!(t
+        .notes
+        .search("marker-d17", &meta, move |_| Some(repo.clone()))
+        .is_empty());
+
+    let locked = SharedStatus::Locked {
+        reason: LockReason::Downgraded,
+    };
+    assert_eq!(t.status(), locked);
+    assert_eq!(
+        serde_json::to_value(t.status()).unwrap(),
+        serde_json::json!({ "state": "locked", "reason": "downgraded" })
+    );
+    assert!(matches!(t.notes.list(&t.repo), Err(VaultError::Downgraded)));
+    assert!(matches!(
+        t.notes.read(&t.repo, NOTE),
+        Err(VaultError::Downgraded)
+    ));
+    assert!(matches!(
+        t.notes.create_with(&t.repo, "New", "text"),
+        Err(VaultError::Downgraded)
+    ));
+    assert!(matches!(
+        t.notes.unlock(&t.repo, &code, LABEL, UNTITLED),
+        Err(VaultError::Downgraded)
+    ));
+    assert_eq!(VaultError::Downgraded.code(), DOWNGRADED_CODE);
+    assert_eq!(DOWNGRADED_CODE, "downgraded");
+    assert_eq!(notes_folder(&t.repo), before);
+
+    // A later run remembers it, without Hangar too.
+    let again = SharedNotes::new(&t.dir.path().join("app"), t.notes.keys.clone());
+    assert_eq!(again.status(&t.repo, LABEL, UNTITLED).unwrap(), locked);
+    assert!(matches!(again.list(&t.repo), Err(VaultError::Downgraded)));
+    assert_eq!(notes_folder(&t.repo), before);
+
+    // The team's file back: the notes open through Hangar again.
+    fs::write(&vault_path, &team_file).unwrap();
+    assert!(unlocked(SaveRule::Ok)(&t.status()));
+}
+
+#[test]
+fn a_team_vault_hangar_does_not_open_is_not_recorded() {
+    let Some(t) = team("team-not-recorded") else {
+        return;
+    };
+    t.fake.side().locked = Some(LockedReason::Team);
+    assert!(matches!(t.status(), SharedStatus::Team { .. }));
+    // Only a vault this computer opened as a team's is recorded: a team file alone (anyone may
+    // write one) never locks a solo vault of the same id.
+    let (solo, ring, _) = solo_file(&t.vault);
+    t.notes.remember(&t.vault, &ring).unwrap();
+    fs::write(t.repo.join(NOTES_PATH).join(VAULT_FILE), &solo).unwrap();
+    assert!(matches!(t.status(), SharedStatus::Unlocked { .. }));
+}
+
+#[test]
+fn a_team_vault_opened_without_a_status_is_recorded_too() {
+    let Some(t) = team("team-recorded-on-open") else {
+        return;
+    };
+    t.put(NOTE, "Plan", "first");
+    let record = t
+        .dir
+        .path()
+        .join("app")
+        .join("shared")
+        .join(t.vault.to_hex())
+        .join("team");
+    // A sticky note after a restart reads its note without a status first.
+    assert!(!record.exists());
+    assert_eq!(t.notes.read(&t.repo, NOTE).unwrap().text, "first");
+    assert_eq!(fs::read(&record).unwrap(), b"hangar-team-vault 1\n");
+
+    // So a rewrite to solo is refused at once.
+    let (solo, ring, _) = solo_file(&t.vault);
+    t.notes.remember(&t.vault, &ring).unwrap();
+    fs::write(t.repo.join(NOTES_PATH).join(VAULT_FILE), &solo).unwrap();
+    assert!(matches!(
+        t.notes.read(&t.repo, NOTE),
+        Err(VaultError::Downgraded)
+    ));
 }

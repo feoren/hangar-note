@@ -14,8 +14,11 @@ import { isUntitled, nextAutoTitle, sameFolder } from "./notes";
 import { createSaver, type SaveState } from "./saver";
 import type { NoteVersions, VersionKind, VersionRow, VersionText } from "./versions";
 
-/** Why a vault is locked: no key on this computer, or `vault.json` cannot be read. */
-export type LockReason = "needsCode" | "damaged";
+/**
+ * Why a vault is locked: no key on this computer, `vault.json` cannot be read, or a vault this
+ * computer knew as a team's now says solo (rewritten in the repository; no action).
+ */
+export type LockReason = "needsCode" | "damaged" | "downgraded";
 
 export interface ResolvedConflict {
   title: string;
@@ -268,7 +271,9 @@ export function parseSharedStatus(value: unknown): SharedStatus | null {
       // A team's notes without a known reason say nothing the window could show.
       return isTeamReason(value.reason) ? { state: "team", reason: value.reason } : null;
     case "locked":
-      return value.reason === "needsCode" || value.reason === "damaged"
+      return value.reason === "needsCode" ||
+        value.reason === "damaged" ||
+        value.reason === "downgraded"
         ? { state: "locked", reason: value.reason }
         : null;
     case "unlocked":
@@ -587,6 +592,7 @@ export type SharedView =
   | { kind: "off" }
   | { kind: "locked" }
   | { kind: "damaged" }
+  | { kind: "downgraded" }
   | { kind: "newerFormat" }
   | { kind: "team"; reason: TeamReason }
   | { kind: "unsafeFolder" }
@@ -602,7 +608,7 @@ export function viewOfStatus(status: SharedStatus): SharedView {
     case "off":
       return { kind: "off" };
     case "locked":
-      return status.reason === "damaged" ? { kind: "damaged" } : { kind: "locked" };
+      return status.reason === "needsCode" ? { kind: "locked" } : { kind: status.reason };
     case "newerFormat":
       return { kind: "newerFormat" };
     case "team":
@@ -620,6 +626,8 @@ export function viewOfError(error: unknown): SharedView {
       return { kind: "hidden" };
     case "damaged":
       return { kind: "damaged" };
+    case "downgraded":
+      return { kind: "downgraded" };
     case "newer-format":
       return { kind: "newerFormat" };
     // A solo step met a team's vault, the vault changed between two questions, or it was locked
@@ -672,6 +680,8 @@ export function sharedLine(view: SharedView): SharedLine | null {
       return { text: "sharedNotes.lockedLine", action: "unlock" };
     case "damaged":
       return { text: "sharedNotes.damaged", action: null };
+    case "downgraded":
+      return { text: "sharedNotes.downgraded", action: null };
     case "newerFormat":
       return { text: "sharedNotes.newerFormat", action: null };
     case "team":
@@ -834,6 +844,7 @@ export const SHARED_ERROR_TEXTS: Readonly<Record<string, MessageKey>> = {
   "no-setup": "sharedNotes.errorNoSetup",
   locked: "sharedNotes.lockedLine",
   damaged: "sharedNotes.damaged",
+  downgraded: "sharedNotes.downgraded",
   "newer-format": "sharedNotes.newerFormat",
   "team-vault": "sharedNotes.teamChanged",
   unreadable: "sharedNotes.errorUnreadable",

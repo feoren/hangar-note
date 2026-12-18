@@ -751,11 +751,13 @@ pub fn notify_outside<R: tauri::Runtime>(app: &AppHandle<R>) {
 /// The store of the shared notes for the app's setup: Hangar's keychain entry in a release
 /// build; a debug build keeps the key rings in memory unless `HANGAR_NOTE_REAL_KEYCHAIN=1` is set
 /// (security review N6), so no development or test run writes into the person's keychain. Earlier
-/// versions go into `history`, the private notes' tree (ADR 0023).
+/// versions go into `history`, the private notes' tree (ADR 0023). `hangar_dir` is Hangar's data
+/// folder, whose records of the vaults it knew as a team's are honored, only read.
 pub fn open_store(
     data_dir: &std::path::Path,
     team: Arc<TeamClient>,
     history: Arc<HistoryStore>,
+    hangar_dir: Option<std::path::PathBuf>,
 ) -> Arc<SharedNotes> {
     let real = keychain::use_os_keychain(
         cfg!(debug_assertions),
@@ -769,7 +771,8 @@ pub fn open_store(
     Arc::new(
         SharedNotes::new(data_dir, keys)
             .with_team(team)
-            .with_history(history),
+            .with_history(history)
+            .with_hangar_dir(hangar_dir),
     )
 }
 
@@ -781,8 +784,9 @@ pub fn manage<R: tauri::Runtime>(
     data_dir: &std::path::Path,
     history: Arc<HistoryStore>,
 ) {
-    let team = Arc::new(TeamClient::new(crate::hangar::hangar_dir()));
-    app.manage(open_store(data_dir, team.clone(), history));
+    let hangar_dir = crate::hangar::hangar_dir();
+    let team = Arc::new(TeamClient::new(hangar_dir.clone()));
+    app.manage(open_store(data_dir, team.clone(), history, hangar_dir));
     app.manage(team);
     app.manage(CopiedCode::default());
     app.manage(hangar_note_core::vault::desk::Desk::default());

@@ -448,6 +448,7 @@
   "sharedNotes.continue": "続行",
   "sharedNotes.copyCode": "コピー",
   "sharedNotes.damaged": "vault.json が壊れています。Git の履歴から復元してください。",
+  "sharedNotes.downgraded": "この共有メモはこのコンピューターではチームのものでしたが、vault.json は現在「非公開」と示しています。チームのファイルが戻るまでロックされたままです。",
   "sharedNotes.editorLabel": "共有メモの本文",
   "sharedNotes.empty": "共有メモはまだありません。",
   "sharedNotes.errorAlreadyOn": "ここでは共有メモがすでにオンです。",

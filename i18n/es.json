@@ -448,6 +448,7 @@
   "sharedNotes.continue": "Continuar",
   "sharedNotes.copyCode": "Copiar",
   "sharedNotes.damaged": "El archivo vault.json está dañado. Recupéralo del historial de Git.",
+  "sharedNotes.downgraded": "Estas notas compartidas pertenecían a un equipo en este ordenador, pero vault.json ahora dice que son privadas. Siguen bloqueadas hasta que vuelva el archivo del equipo.",
   "sharedNotes.editorLabel": "Texto de la nota compartida",
   "sharedNotes.empty": "Aún no hay notas compartidas.",
   "sharedNotes.errorAlreadyOn": "Las notas compartidas ya están activadas aquí.",

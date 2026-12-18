@@ -448,6 +448,7 @@
   "sharedNotes.continue": "Далее",
   "sharedNotes.copyCode": "Копировать",
   "sharedNotes.damaged": "Файл vault.json повреждён. Восстанови его из истории Git.",
+  "sharedNotes.downgraded": "Эти общие заметки принадлежали команде на этом компьютере, но vault.json теперь говорит, что они личные. Они остаются заблокированными, пока файл команды не вернётся.",
   "sharedNotes.editorLabel": "Текст общей заметки",
   "sharedNotes.empty": "Общих заметок пока нет.",
   "sharedNotes.errorAlreadyOn": "Общие заметки здесь уже включены.",

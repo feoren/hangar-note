@@ -71,6 +71,9 @@ pub const LOCKED_CODE: &str = "locked";
 pub const DAMAGED_CODE: &str = "damaged";
 pub const NEWER_FORMAT_CODE: &str = "newer-format";
 pub const TEAM_VAULT_CODE: &str = "team-vault";
+/// A vault this computer knew as a team's whose `vault.json` now says solo (Hangar's
+/// `notes_downgraded`): locked, no action.
+pub const DOWNGRADED_CODE: &str = "downgraded";
 pub const UNREADABLE_CODE: &str = "unreadable";
 pub const UNSAFE_FOLDER_CODE: &str = "unsafe-folder";
 pub const KEYCHAIN_UNUSABLE_CODE: &str = "keychain-unusable";
@@ -127,6 +130,12 @@ pub enum VaultError {
     /// A team vault: Hangar Note never writes it, and no code opens it.
     #[error("these shared notes belong to a team")]
     TeamVault,
+    /// This computer knew the vault as a team's, and `vault.json` now says solo with the same id:
+    /// whoever left the team could have rewritten it, and the solo key is one that person may
+    /// hold (Hangar's ADR 0006, "a team vault does not go back to solo"). Nothing is read or
+    /// written until the team's file is back.
+    #[error("these shared notes belonged to a team here and now say they are private")]
+    Downgraded,
     #[error("note not found")]
     UnknownNote,
     #[error("the note cannot be opened")]
@@ -196,6 +205,7 @@ impl VaultError {
             Self::Damaged => DAMAGED_CODE,
             Self::NewerFormat => NEWER_FORMAT_CODE,
             Self::TeamVault => TEAM_VAULT_CODE,
+            Self::Downgraded => DOWNGRADED_CODE,
             Self::UnknownNote => StorageCode::NotFound.as_str(),
             Self::Unreadable => UNREADABLE_CODE,
             Self::InvalidId => crate::notes::INVALID_ID_CODE,
@@ -323,6 +333,9 @@ pub enum LockReason {
     NeedsCode,
     /// `vault.json` cannot be read; no action.
     Damaged,
+    /// A vault this computer knew as a team's now says solo ([`VaultError::Downgraded`]); no
+    /// action.
+    Downgraded,
 }
 
 /// A conflict that was resolved: the note kept and the copy made of the other version.

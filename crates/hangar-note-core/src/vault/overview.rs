@@ -83,6 +83,7 @@ impl SharedNotes {
             keys: Keys::Team(TeamKeys {
                 client,
                 folder: folder.to_path_buf(),
+                record: None,
             }),
             project,
             untitled,

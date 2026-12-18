@@ -248,6 +248,13 @@ impl SharedNotes {
         if vault.is_team() {
             return self.team_status(folder, &run, &project, vault, entries, label);
         }
+        // Before the keychain is asked: a solo file for a vault known here as a team's may be a
+        // past member's rewrite, sealed with a solo key that person holds.
+        if self.team_marked(&vault.vault)? {
+            return Ok(SharedStatus::Locked {
+                reason: LockReason::Downgraded,
+            });
+        }
         let Some(ring) = self.ring(&vault.vault) else {
             return Ok(SharedStatus::Locked {
                 reason: LockReason::NeedsCode,
@@ -295,11 +302,16 @@ impl SharedNotes {
             Ok(gate) => gate,
             Err(reason) => return line(reason),
         };
+        // Recorded before anything is read or written, so a later solo file with this id is
+        // refused; a record that fails stops here rather than going on unprotected.
+        self.mark_team(&vault.vault)?;
+        let record = Some(self.team_record(&vault.vault));
         let open = Open {
             vault,
             keys: Keys::Team(TeamKeys {
                 client,
                 folder: folder.to_path_buf(),
+                record,
             }),
             project: project.clone(),
             untitled: self.untitled(),
@@ -573,11 +585,17 @@ impl SharedNotes {
         let Some(sides) = run.stages(code, &path)? else {
             return Ok(());
         };
+        // A solo side of a vault known here as a team's is left to the person, like a team, a
+        // newer or a damaged side; a record that cannot be checked counts as present.
         let solo = |bytes: &Option<Vec<u8>>| -> Result<Option<(Vec<u8>, Vault)>, ()> {
             match bytes {
                 None => Ok(None),
                 Some(bytes) => match parse_vault(bytes) {
-                    VaultFile::Known(vault) if !vault.is_team() => Ok(Some((bytes.clone(), vault))),
+                    VaultFile::Known(vault)
+                        if !vault.is_team() && !self.team_marked(&vault.vault).unwrap_or(true) =>
+                    {
+                        Ok(Some((bytes.clone(), vault)))
+                    }
                     _ => Err(()),
                 },
             }
@@ -675,8 +693,10 @@ impl SharedNotes {
         if recorded.is_empty() {
             return Ok(());
         }
+        // A loser recorded before it was known here as a team's never lends its solo key.
         let losers: Vec<(VaultId, KeyRing)> = recorded
             .iter()
+            .filter(|vault| !self.team_marked(vault).unwrap_or(true))
             .filter_map(|vault| self.ring(vault).map(|ring| (*vault, ring)))
             .collect();
         let mut failed = 0usize;

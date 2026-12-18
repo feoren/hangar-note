@@ -448,6 +448,7 @@
   "sharedNotes.continue": "Weiter",
   "sharedNotes.copyCode": "Kopieren",
   "sharedNotes.damaged": "Die Datei vault.json ist beschädigt. Hol sie aus dem Git-Verlauf zurück.",
+  "sharedNotes.downgraded": "Diese geteilten Notizen gehörten auf diesem Computer zu einem Team, vault.json sagt jetzt aber, sie seien privat. Bis die Datei des Teams wieder da ist, bleiben sie gesperrt.",
   "sharedNotes.editorLabel": "Text der geteilten Notiz",
   "sharedNotes.empty": "Noch keine geteilten Notizen.",
   "sharedNotes.errorAlreadyOn": "Geteilte Notizen sind hier schon eingeschaltet.",

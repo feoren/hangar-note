@@ -448,6 +448,7 @@
   "sharedNotes.continue": "Dalej",
   "sharedNotes.copyCode": "Kopiuj",
   "sharedNotes.damaged": "Plik vault.json jest uszkodzony. Przywróć go z historii Git.",
+  "sharedNotes.downgraded": "Te udostępnione notatki należały na tym komputerze do zespołu, ale vault.json mówi teraz, że są prywatne. Pozostają zablokowane, dopóki plik zespołu nie wróci.",
   "sharedNotes.editorLabel": "Tekst udostępnionej notatki",
   "sharedNotes.empty": "Brak udostępnionych notatek.",
   "sharedNotes.errorAlreadyOn": "Udostępnione notatki są tu już włączone.",

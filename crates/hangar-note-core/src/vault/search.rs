@@ -120,7 +120,11 @@ impl SharedNotes {
             Keys::Team(TeamKeys {
                 client: self.team.clone()?,
                 folder: folder.to_path_buf(),
+                record: None,
             })
+        } else if self.team_marked(&vault.vault).unwrap_or(true) {
+            // Known here as a team's (`team.rs`); a record that cannot be checked counts as one.
+            return None;
         } else {
             Keys::Solo(self.cached_ring(&vault.vault)?)
         };

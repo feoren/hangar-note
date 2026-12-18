@@ -448,6 +448,7 @@
   "sharedNotes.continue": "Devam",
   "sharedNotes.copyCode": "Kopyala",
   "sharedNotes.damaged": "vault.json dosyası bozuk. Onu Git geçmişinden geri getir.",
+  "sharedNotes.downgraded": "Bu paylaşılan notlar bu bilgisayarda bir ekibe aitti, ancak vault.json artık özel olduklarını söylüyor. Ekibin dosyası geri gelene kadar kilitli kalıyorlar.",
   "sharedNotes.editorLabel": "Paylaşılan not metni",
   "sharedNotes.empty": "Henüz paylaşılan not yok.",
   "sharedNotes.errorAlreadyOn": "Paylaşılan notlar burada zaten açık.",

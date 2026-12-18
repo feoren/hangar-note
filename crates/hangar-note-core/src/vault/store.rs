@@ -41,6 +41,9 @@ pub const LOCK_WAIT: Duration = Duration::from_secs(2);
 pub const LOCK_RETRY: Duration = Duration::from_millis(10);
 /// Below Hangar Note's data folder: per vault, the trash of deleted shared notes.
 pub const SHARED_DIR: &str = "shared";
+/// Hangar's notes folder in its data folder, which holds its own `shared/` (Hangar's
+/// `notes::NOTES_DIR`).
+const HANGAR_NOTES_DIR: &str = "notes";
 const TRASH_DIR: &str = ".trash";
 /// Suggested name and type of the file the recovery code is saved to (Hangar's).
 pub const CODE_FILE_NAME: &str = "hangar-notes-recovery-code.txt";
@@ -103,6 +106,9 @@ pub(super) struct TeamKeys {
     pub client: Arc<TeamClient>,
     /// The working folder as the window named it: what Hangar knows, not the main worktree.
     pub folder: PathBuf,
+    /// Where this app records the vault as a team's once Hangar answers a call for it
+    /// (`team.rs`); `None` records nothing (the read-only team overview, the search).
+    pub record: Option<PathBuf>,
 }
 
 /// An open vault: how its notes open and where its files are.
@@ -194,7 +200,10 @@ enum Stored {
 /// The shared notes of every project. One per app; `Debug` shows no keys.
 pub struct SharedNotes {
     pub(super) keys: Arc<dyn KeyStore>,
-    trash_root: PathBuf,
+    pub(super) trash_root: PathBuf,
+    /// Hangar's `notes/shared/` in its data folder, where it records the vaults it knew as a
+    /// team's (`team.rs`, [`SharedNotes::team_marked`]); only read. `None` reads none.
+    pub(super) hangar_records: Option<PathBuf>,
     pub(super) state: Mutex<State>,
     /// Held for every write below `.hangar/notes` of this process, around the OS lock: on
     /// Windows two handles of one process exclude each other too, so threads queue here first.
@@ -377,6 +386,7 @@ impl SharedNotes {
         Self {
             keys,
             trash_root: data_dir.join(SHARED_DIR),
+            hangar_records: None,
             state: Mutex::default(),
             io: Mutex::default(),
             resolving: Mutex::default(),
@@ -389,6 +399,14 @@ impl SharedNotes {
     /// Opens team vaults through `client` (Hangar's team routes).
     pub fn with_team(mut self, client: Arc<TeamClient>) -> Self {
         self.team = Some(client);
+        self
+    }
+
+    /// Also honors the records of the vaults Hangar knew as a team's, below Hangar's data folder
+    /// `hangar_dir` (`notes/shared/<vault id>/team`), which are only read: a vault either app
+    /// opened as a team's is never opened here as solo again.
+    pub fn with_hangar_dir(mut self, hangar_dir: Option<PathBuf>) -> Self {
+        self.hangar_records = hangar_dir.map(|dir| dir.join(HANGAR_NOTES_DIR).join(SHARED_DIR));
         self
     }
 
@@ -648,7 +666,12 @@ impl SharedNotes {
             Keys::Team(TeamKeys {
                 client,
                 folder: folder.to_path_buf(),
+                record: Some(self.team_record(&vault.vault)),
             })
+        } else if self.team_marked(&vault.vault)? {
+            // A vault known here as a team's that now says solo (`team.rs`): no list, read or
+            // write, and no ring is asked for.
+            return Err(VaultError::Downgraded);
         } else if cached_only {
             Keys::Solo(self.cached_ring(&vault.vault).ok_or(VaultError::Locked)?)
         } else {
@@ -910,6 +933,10 @@ impl SharedNotes {
         let VaultMode::Solo { code_slot } = &vault.mode else {
             return Err(VaultError::TeamVault);
         };
+        // No code opens a vault known here as a team's, so no ring of it reaches the keychain.
+        if self.team_marked(&vault.vault)? {
+            return Err(VaultError::Downgraded);
+        }
         let ring = match crypto::open_code_slot(code_slot, &vault.vault, &code) {
             Ok(ring) => ring,
             Err(NotesCryptoError::NewerFormat(_)) => return Err(VaultError::NewerFormat),

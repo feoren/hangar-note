@@ -12,25 +12,37 @@
 //!   [`MAX_RESEALS`](crate::to_hangar::team::MAX_RESEALS) a minute.
 //! - A refusal by Hangar's save rule (`renewing`, `stale`) or `busy` writes nothing; the window
 //!   keeps its text and saves again later. There is never a fallback to another key.
+//! - A team vault does not go back to solo (Hangar's ADR 0006, amendment 2026-12-09): once Hangar
+//!   opens it here as a team's, this computer records that in `shared/<vault id>/team` of Hangar
+//!   Note's data folder, in Hangar's format, before anything of it is read. A solo `vault.json`
+//!   with a recorded id, in this app's record or in Hangar's own (`notes/shared/<vault id>/team`
+//!   in Hangar's data folder, only read), is locked: [`VaultError::Downgraded`], nothing read or
+//!   written, the search leaves it out.
 
 use std::collections::HashSet;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::format::{check_id, decode_plain_marked, encode_plain, Plain, Vault};
-use super::store::{note_file, read_file, require_notes_dir, write_file, Open, Scanned};
+use super::store::{note_file, read_file, require_notes_dir, write_file, Open, Scanned, TeamKeys};
 use super::{SharedNotes, TeamReason, VaultError};
 use crate::fsio;
 use crate::to_hangar::team::{
     EntryError, Opened as Answer, SaveRule, Seal, TeamClient, TeamCode, TeamError, TeamState,
 };
-use hangar_team_crypto::notes::MAX_FILE_LEN;
+use hangar_team_crypto::notes::{VaultId, MAX_FILE_LEN};
 
 /// Re-encryptions one status makes at most, so a status after a key change stays quick.
 pub(super) const RESEALS_PER_STATUS: usize = 8;
 /// Entries of one `team/open` (Hangar's limit).
 const BATCH_ENTRIES: usize = crate::to_hangar::team::MAX_OPEN_ENTRIES;
+/// The record that this computer knew a vault as a team's: its name below `shared/<vault id>/`,
+/// its content and the most bytes a record may hold, all as Hangar's (`project_notes/team.rs`),
+/// so either app reads the other's.
+const TEAM_RECORD_FILE: &str = "team";
+const TEAM_RECORD: &str = "hangar-team-vault 1\n";
+const TEAM_RECORD_MAX: usize = 64;
 
 /// A note opened with its verdict. `Debug` shows nothing of the plaintext ([`Plain`]'s own).
 #[derive(Debug)]
@@ -141,6 +153,8 @@ pub(super) fn open_batch(
         let answers = team
             .client
             .open(&team.folder, &open.vault.vault, &files[start..end])?;
+        // Hangar opened this very vault as a team's: recorded before any answer is used.
+        served(team)?;
         for answer in answers {
             results.push(match answer {
                 Answer::Plain {
@@ -188,6 +202,7 @@ pub(super) fn seal_write(
             plain: &encoded,
         },
     )?;
+    served(team)?;
     Ok((file_text(sealed.file)?, sealed.by))
 }
 
@@ -205,6 +220,7 @@ pub(super) fn seal_copy(
         &open.vault.vault,
         Seal::Copy { note, from, title },
     )?;
+    served(team)?;
     file_text(sealed.file)
 }
 
@@ -238,6 +254,7 @@ pub(super) fn restore(
             from: (id, bytes),
         },
     )?;
+    served(team)?;
     let file = file_text(sealed.file)?;
     notes.locked(&open.project, || {
         SharedNotes::write_new(open, &fresh, &file)
@@ -245,7 +262,77 @@ pub(super) fn restore(
     Ok((fresh, file.into_bytes()))
 }
 
+/// Whether a record exists at `path`. One that cannot be read whole, is larger than
+/// [`TEAM_RECORD_MAX`], is no regular file (a folder too, which Windows refuses to open with
+/// "access denied") or may not be read counts as present: locked is the safe answer. Only any
+/// other I/O error than "missing" is an error.
+fn record_at(path: &Path) -> Result<bool, VaultError> {
+    match fsio::read_capped(path, TEAM_RECORD_MAX) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::InvalidInput | io::ErrorKind::PermissionDenied
+            ) || std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir()) =>
+        {
+            Ok(true)
+        }
+        Err(error) => Err(VaultError::io("team record")(error)),
+    }
+}
+
+/// Writes the record at `path` once (`SharedNotes::mark_team`). A record that cannot be written
+/// is an error, so nothing goes on unprotected.
+fn record_team(path: &Path) -> Result<(), VaultError> {
+    if record_at(path)? {
+        return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        fsio::create_private_dir(dir).map_err(VaultError::io("team record"))?;
+    }
+    fsio::write_atomic(path, TEAM_RECORD.as_bytes()).map_err(VaultError::io("team record"))
+}
+
+/// Hangar answered a call for the open vault: it serves that very vault here as a team's (it
+/// refuses another id, or none, with `vault-changed`), so the record is written, where the open
+/// vault asks for one ([`TeamKeys::record`]). A sticky note after a restart, the earlier versions
+/// and the local channel open notes without a status, so this is not left to the status alone.
+fn served(team: &TeamKeys) -> Result<(), VaultError> {
+    match &team.record {
+        Some(path) => record_team(path),
+        None => Ok(()),
+    }
+}
+
 impl SharedNotes {
+    /// This app's record of `vault` (its data folder, beside the trash): `vault.json` in the
+    /// repository is writable by every past member, so on its own it cannot say that a team vault
+    /// is not one any more.
+    pub(super) fn team_record(&self, vault: &VaultId) -> PathBuf {
+        self.trash_root.join(vault.to_hex()).join(TEAM_RECORD_FILE)
+    }
+
+    /// Whether this computer knew `vault` as a team's: by this app's record or by Hangar's.
+    pub(super) fn team_marked(&self, vault: &VaultId) -> Result<bool, VaultError> {
+        if record_at(&self.team_record(vault))? {
+            return Ok(true);
+        }
+        match &self.hangar_records {
+            Some(shared) => record_at(&shared.join(vault.to_hex()).join(TEAM_RECORD_FILE)),
+            None => Ok(false),
+        }
+    }
+
+    /// Records that `vault` is a team's, once, in this app's data folder. Called only after
+    /// Hangar opened that very vault here as a team's ([`Self::team_gate`], or any answered call
+    /// of an open vault, [`served`]): a team file alone,
+    /// which anyone with write access may put there, never locks a solo vault. A record that
+    /// cannot be written is an error, so nothing goes on unprotected.
+    pub(super) fn mark_team(&self, vault: &VaultId) -> Result<(), VaultError> {
+        record_team(&self.team_record(vault))
+    }
+
     /// Hangar's `team/status` for `folder` as the window named it, held against the vault this
     /// app read in `vault.json`: the client and Hangar's save rule while Hangar opens that very
     /// vault here, else the one line the area shows. Asking counts as interest in the team state

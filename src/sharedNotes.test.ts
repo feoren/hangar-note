@@ -174,6 +174,11 @@ describe("parsing the backend's answers", () => {
       state: "locked",
       reason: "damaged",
     });
+    expect(parseSharedStatus({ state: "locked", reason: "downgraded" })).toEqual({
+      state: "locked",
+      reason: "downgraded",
+    });
+    expect(parseSharedStatus({ state: "locked", reason: "other" })).toBeNull();
     expect(
       parseSharedStatus({
         state: "unlocked",
@@ -530,6 +535,7 @@ describe("the Shared group", () => {
     { kind: "off" },
     { kind: "locked" },
     { kind: "damaged" },
+    { kind: "downgraded" },
     { kind: "newerFormat" },
     { kind: "team", reason: "notMember" },
     { kind: "unsafeFolder" },
@@ -605,6 +611,9 @@ describe("the Shared group", () => {
     expect(viewOfStatus({ state: "off" })).toEqual({ kind: "off" });
     expect(viewOfStatus({ state: "locked", reason: "needsCode" })).toEqual({ kind: "locked" });
     expect(viewOfStatus({ state: "locked", reason: "damaged" })).toEqual({ kind: "damaged" });
+    expect(viewOfStatus({ state: "locked", reason: "downgraded" })).toEqual({
+      kind: "downgraded",
+    });
     expect(viewOfStatus({ state: "newerFormat" })).toEqual({ kind: "newerFormat" });
     expect(viewOfStatus({ state: "team", reason: "waiting" })).toEqual({
       kind: "team",
@@ -621,6 +630,7 @@ describe("the Shared group", () => {
     expect(viewOfError("unsafe-folder")).toEqual({ kind: "unsafeFolder" });
     expect(viewOfError("lock-unavailable")).toEqual({ kind: "lockUnavailable" });
     expect(viewOfError("keychain-unusable")).toEqual({ kind: "keychainUnusable" });
+    expect(viewOfError("downgraded")).toEqual({ kind: "downgraded" });
     expect(viewOfError("team-vault")).toEqual({ kind: "team", reason: "changed" });
     expect(viewOfError("vault-changed")).toEqual({ kind: "team", reason: "changed" });
     expect(viewOfError("hangar-not-running")).toEqual({ kind: "team", reason: "hangarNotRunning" });
@@ -641,6 +651,7 @@ describe("the Shared group", () => {
       ["off", "turnOn"],
       ["locked", "unlock"],
       ["damaged", null],
+      ["downgraded", null],
       ["newerFormat", null],
       ["team", null],
       ["unsafeFolder", null],
@@ -650,6 +661,11 @@ describe("the Shared group", () => {
       ["open", null],
     ]);
     expect(sharedLine({ kind: "off" })?.text).toBe("sharedNotes.offLine");
+    // Locked with no way out in the app: the team's file has to come back.
+    expect(sharedLine({ kind: "downgraded" })).toEqual({
+      text: "sharedNotes.downgraded",
+      action: null,
+    });
   });
 
   it("says in one quiet line what is resolved, not committed, ignored or unreadable", () => {
@@ -691,6 +707,7 @@ describe("errors", () => {
     "no-setup",
     "locked",
     "damaged",
+    "downgraded",
     "newer-format",
     "team-vault",
     "not-found",
@@ -1158,6 +1175,7 @@ describe("a shared note asked for by Hangar (open --shared)", () => {
       { kind: "off" },
       { kind: "team", reason: "waiting" },
       { kind: "damaged" },
+      { kind: "downgraded" },
       { kind: "newerFormat" },
       { kind: "unsafeFolder" },
       { kind: "lockUnavailable" },
