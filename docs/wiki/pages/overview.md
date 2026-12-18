@@ -4,7 +4,7 @@ type: overview
 tags: [overview]
 sources: ["[[llm-wiki-pattern]]", "[[version-number-wikipedia]]", "[[native-ui-measurement]]", "[[native-editor-measurement]]", "[[native-sticky-measurement]]", "[[native-sticky-finish-measurement]]", "[[webview2-memory-code-reading]]", "[[webview2-memory-measurement]]", "[[new-note-measurement]]", "[[onenote-shortcuts]]", "[[windows-shortcuts]]", "[[linux-ci-dry-run]]"]
 created: 2026-11-25
-updated: 2026-11-29
+updated: 2026-12-18
 ---
 
 # Overview
@@ -60,6 +60,9 @@ updated: 2026-11-29
   (the debug build, a console program, was measured).
 
 ## Open risks
-- Until Hangar adopts contract "notes-shared 1" (scope lock, version check), a change of Hangar and
-  one of Hangar Note at the same moment can lose an index entry (the note comes back under a new
-  ID), and Hangar can overwrite a note open in both apps ([[0005-shared-notes-folder]]).
+- Hangar follows contract "notes-shared 1" since 0.18.0 (private notes) and "shared-vault 1" since
+  0.19.0 (encrypted project notes), read in its code on 2026-12-18. Next to an older Hangar a change
+  of both apps at the same moment can still lose an index entry (the note comes back under a new
+  ID) and Hangar can overwrite a note open in both apps; Hangar's unchecked `write_note` in the
+  move of a note is a negligible gap up to 0.22.x, closed in Hangar's main by `fa7d01a9`
+  ([[0005-shared-notes-folder]], amendment 2026-12-18).

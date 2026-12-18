@@ -6,7 +6,7 @@ superseded_by:
 tags: [hangar, notes, storage, locking, sync, compatibility]
 sources: []
 created: 2026-11-26
-updated: 2026-11-28
+updated: 2026-12-18
 ---
 
 # ADR 0005: Hangar and Hangar Note share the private notes folder
@@ -99,20 +99,26 @@ existing file. Hangar may keep its own notes UI; nothing is handed over.
 
 ## Consequences
 - Hangar Note edits Hangar's notes on every PC at once, next to any Hangar release.
-- **Residual risk until Hangar adopts the contract:**
-  - Hangar's own read-modify-writes of `folder.json` and `trash.json` do not take the scope lock,
-    so a change of Hangar and one of Hangar Note at the same moment can still lose one entry. Both
-    stores adopt a `.md` file without an entry again on the next read, so the note itself stays,
-    only under a new ID (its color and sticky place in Hangar Note's `meta.json` are then
-    orphaned).
-  - Hangar overwrites a note that is open in both apps without a version check: when the person
-    types in both, Hangar's save replaces Hangar Note's text. Hangar Note's next save of the same
-    note is refused with `changed`, so Hangar Note does not overwrite Hangar's text in return, and
-    nothing typed in Hangar Note is lost while its window still shows it (reload or copy).
-  - The version check and the write of a note are not one step: a save of Hangar that lands
-    between Hangar Note's check and its rename (the length of one write, a few milliseconds) is
-    replaced. Closing this needs a lock on note files too, which the contract does not have yet.
-    (Amendment 3 closes this for every Hangar that takes the scope lock around its note writes.)
+- **Residual risk (state 2026-12-18, see the amendment of that date):** Hangar adopted the
+  contract with Hangar 0.18.0 (2026-11-30). What remains:
+  - **A Hangar before 0.18.0** does not take the scope lock and overwrites a note without a
+    version check, so the old failures are possible next to it. A change of both apps at the same
+    moment can lose one index entry: both stores adopt a `.md` file without an entry again on the
+    next read, so the note itself stays, only under a new ID (its color and sticky place in
+    Hangar Note's `meta.json` are then orphaned). Hangar's save replaces Hangar Note's text of a
+    note open in both apps; Hangar Note's next save of it is refused with `changed`, so nothing
+    typed in Hangar Note is lost while its window still shows it (reload or copy). A save that
+    lands between Hangar Note's version check and its rename (a few milliseconds) is replaced.
+    Hangar Note cannot tell the versions apart.
+  - **Hangar's `NotesStore::write_note` writes without a version check.** It runs under the scope
+    lock but with no `expected` version, so it replaces whatever the file holds. Its only caller
+    outside tests is the move of a note between private and shared notes, which writes the body
+    into a note created a moment before; create and write are two separate lock holds, so a Hangar
+    Note save into the new note in between would be overwritten. The note is new and the window
+    is the gap between two calls, so the risk is negligible. Every save from an editor goes
+    through `write_note_checked`. Fixed in Hangar's main on 2026-12-18 (commit `fa7d01a9`, so
+    from the release after 0.22.0): `move_note` creates the private note with its text under one
+    lock (`NotesStore::create_note_with`), and `write_note` is `#[cfg(test)]` only.
 - Changes made within a few milliseconds of an own write to the same file can be taken for the
   app's own and not reported; the next change, or the next reload of the list, shows them.
 - `.handover.json` from ADR 0002 has no meaning any more; a Hangar that writes it changes nothing.
@@ -177,10 +183,10 @@ folder another program writes:
   written back sorted by name, not in their original order. Hangar Note itself still adds no field.
   A field of a deleted note's entry does not move into its trash record, nor back on a restore.
 
-Residual risk after the amendments: a Hangar that does not yet take the scope lock around its note
-writes can still land a save between Hangar Note's check and rename; a Hangar that still parses with
-`deny_unknown_fields` rejects files that carry fields only a newer Hangar wrote (Hangar Note keeps
-them, it does not add them).
+Residual risk after the amendments: a Hangar before 0.18.0, which does not take the scope lock
+around its note writes, can still land a save between Hangar Note's check and rename, and rejects
+files that carry fields only a newer Hangar wrote (Hangar Note keeps them, it does not add them).
+Hangar 0.18.0 and later takes the lock and keeps unknown fields (see the amendment of 2026-12-18).
 
 ### 2026-11-26: security review of the contract
 Hangar's security review of "notes-shared 1" asked both apps for the following; Hangar does the
@@ -348,6 +354,60 @@ naming such a file is skipped. Hangar Note: `naming::is_reserved_on_windows`.
 > [!question] Unverified
 > Which Windows versions actually refuse `COM0`, `LPT0` and the superscript forms was not measured
 > here; the rule is deliberately the wider one.
+
+### 2026-12-18: Hangar follows the contract (checked in Hangar's code)
+The sections above were written before Hangar released its side. Read in Hangar's repository
+(tag and code, 2026-12-18; nothing there was changed or run). Paths below are relative to that
+repository.
+
+**Since when.** The commits `c20bbb69` (2026-11-27, "share the private notes with Hangar Note")
+and `35d5e114` (2026-11-28, temporary names, device names, separators) are first contained in tag
+`v0.18.0` (2026-11-30); its changelog says "Hangar and Hangar Note now edit your notes at the same
+time. If a note was changed elsewhere, Hangar asks instead of overwriting it." Encrypted project
+notes follow "shared-vault 1" ([[0021-solo-vaults]]) since `v0.19.0` (commit `88a82502`).
+
+**What Hangar does for private notes** (`src-tauri/src/notes.rs`):
+- `NotesStore::opened` and `open` take `ScopeLock::acquire` (`src-tauri/src/notes_lock.rs`) on the
+  scope and hold it until the handle drops, so every read-modify-write of `folder.json` and
+  `trash.json` and every note write runs under `<scope>/.lock`. The start-up migration of the
+  legacy trash and the merge of a scope take it too (`ScopeLock::acquire` in the migration and
+  the merge).
+- `write_note_checked` compares the SHA-256 of the file with the version the editor read under
+  that lock and answers `NoteWrite::Changed` without writing on a mismatch; a text already on disk
+  is not written again. Rename and delete carry the same check (`rename_note_checked`,
+  `delete_note_checked`). Files go through `write_atomic_retrying` and `rename_no_replace_retrying`,
+  never over an existing file.
+- The index types keep unknown fields; Hangar no longer parses `folder.json` with
+  `deny_unknown_fields` (only the command argument `NoteFolder` does). An index it cannot use is
+  never rewritten.
+
+**What Hangar does for encrypted project notes** (`src-tauri/src/project_notes.rs`): `hold` takes
+`hangar-notes.lock` in the repository's Git common dir; `commit` writes only if the bytes on disk
+still are the ones read, under that hold. A save over a changed file becomes a copy
+(`NoteWrite::Copied`) instead of an overwrite.
+
+**The unchecked `write_note`.** The Tauri command `write_note` (`src-tauri/src/commands.rs`)
+always calls `write_note_checked` with the window's `expected`; `src/noteSaves.ts` passes a
+version at all four call sites, the empty-file version for a note it just made. The plain
+`NotesStore::write_note` (`expected = None`) is not called by the daily review: its doc comment
+names "the daily review", but `src-tauri/src/daily_review.rs` touches no note. Its one caller
+outside tests is `project_notes::move_note` (private target), see the residual risk above.
+Hangar's commit `fa7d01a9` (2026-12-18, unreleased) removes that caller and the stale comment;
+`write_note` is test only since then (read in `src-tauri/src/notes.rs`). Moves
+out of a note delete the source only at the version that was copied (`drop_private_source`), so a
+change of Hangar Note meanwhile keeps the source and both copies exist.
+
+**A gap in 0.18.0 to 0.22.0.** Hangar's changelog entry for 0.23.0 (unreleased on 2026-12-18) reads
+"after switching to the terminal, typing on no longer overwrites a change from Hangar Note, and an
+emptied note stays"; the fix is in commit `a0256d3b` (2026-12-17, `src/NotesPanel.tsx`: `settle`
+and `titleOpenNote` save when the focus leaves the panel and rebase the save slot onto the version
+after a rename). The exact cause is read from that diff only. Until that release a window of Hangar
+could write over a Hangar Note change in that one situation.
+
+> [!question] Unverified
+> That the Hangar release builds named above behave as the code reads: no Hangar build was run
+> and no test of Hangar was executed for this amendment. That every `write` of the frontend passes
+> a non-null version was read at the four call sites in `src/noteSaves.ts`, not tested.
 
 ## Evidence
 - Code: `crates/hangar-note-core/src/access.rs` (access without marker), `crates/hangar-note-core/src/notes.rs` (`lock_scope`,

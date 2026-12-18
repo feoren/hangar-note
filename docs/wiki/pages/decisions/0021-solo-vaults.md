@@ -6,7 +6,7 @@ superseded_by:
 tags: [hangar, shared-notes, vault, e2e, keychain, git, security, ui, i18n]
 sources: []
 created: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-18
 ---
 
 # ADR 0021: Shared project notes in solo mode (recovery code)
@@ -262,8 +262,21 @@ Any shared note, solo or team, can sit on the desktop as a sticky note ([[0001-f
 
 ## Consequences
 - The person reads and writes shared project notes without Hangar running.
-- Hangar must adopt "shared-vault 1" to close the window in which both apps save the same note at
-  once; until then the byte check catches all but a race of a few milliseconds.
+- **Residual risk (state 2026-12-18):** Hangar adopted "shared-vault 1" with Hangar 0.19.0
+  (commit `88a82502` of Hangar, first in tag `v0.19.0`): `project_notes.rs` `hold` takes
+  `hangar-notes.lock` in the Git common dir and `commit` writes only if the sealed bytes on disk
+  are still the ones read; a save over a changed file becomes a copy. Read in Hangar's code only,
+  not run. What remains:
+  - **A Hangar before 0.19.0** (0.18.x has the private notes contract only) takes no lock for
+    shared notes; the byte check then catches all but a race of a few milliseconds, in which one
+    of the two saves is replaced.
+  - **Hangar's unchecked `write_note`** (private notes) is not used for shared notes: the Tauri
+    command always calls `write_note_checked`, which for a shared note goes to the sealed check
+    above. The shared `write_note` (`expected = None`) has no caller outside tests; a move into
+    shared notes uses `create_with`. The private-side gap of `write_note` is in
+    [[0005-shared-notes-folder]], amendment 2026-12-18.
+  - Git itself: two branches or clones that change one note are merged by Git, never by the lock
+    (conflict resolution above).
 - Hangar keeps routing shared notes to itself until it decides otherwise (its
   `hangar_note.rs:343-347`); both apps work on the same files.
 - Earlier versions ([[0019-earlier-versions]]) did not cover shared notes in this step: their

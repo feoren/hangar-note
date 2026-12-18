@@ -802,3 +802,19 @@ changed: none.
 ## [2026-12-06] update | README video removed again
 Launch videos are shown only on the product website, so the poster and the link under the hero are
 gone and the file was removed from the v0.7.0 release. Pages changed: none.
+
+## [2026-12-18] lint | Residual risk of ADR 0005 and ADR 0021 checked against Hangar's code
+[[0005-shared-notes-folder]] and [[0021-solo-vaults]] still read as if Hangar had not adopted the
+contracts. Read in Hangar's repository (tags, `notes.rs`, `notes_lock.rs`, `project_notes.rs`,
+`commands.rs`, `src/noteSaves.ts`; nothing changed or run): Hangar follows "notes-shared 1" since
+0.18.0 and "shared-vault 1" since 0.19.0. Remaining risk named: a Hangar before those versions, and
+the unchecked `NotesStore::write_note` (only caller `move_note`, negligible window; the daily review
+does not call it). One gap fixed in Hangar's unreleased 0.23.0 (typing after focus left the panel).
+Pages changed: decisions/0005-shared-notes-folder.md (Consequences, residual risk paragraph, new
+amendment 2026-12-18), decisions/0021-solo-vaults.md (Consequences), overview.md (open risks),
+index.md.
+
+## [2026-12-18] lint | Hangar closes the unchecked write_note gap
+Hangar's commit `fa7d01a9` (unreleased) creates a moved private note with its text under one lock
+and makes `NotesStore::write_note` test only, read in its code. Pages changed:
+decisions/0005-shared-notes-folder.md (residual risk, amendment 2026-12-18), overview.md (open risks).
