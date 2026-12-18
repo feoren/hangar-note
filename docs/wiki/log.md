@@ -828,3 +828,17 @@ own data folder, reads Hangar's, and locks such a vault (`downgraded`). Hangar r
 unreleased main branch reads Hangar Note's record as well (not read in its code here). Pages changed:
 decisions/0021-solo-vaults.md and decisions/0022-team-vaults.md (amendment "Back to solo"),
 index.md.
+
+## [2026-12-18] ingest | Importing notes from Windows Sticky Notes
+ADR 0031 records the import of Sticky Notes' `plum.sqlite`: a copy of the database and its log is
+read, never the original; defensive schema reading; plain text, colors from the theme, no times.
+The size of rusqlite with the bundled SQLite was measured (raw/2026-12-18-rusqlite-binary-size.md).
+The facts about the database come from public sources named in the ADR and were not re-read or
+checked against a real file; they are marked unverified. Pages changed:
+decisions/0031-sticky-notes-import.md (new), decisions/0029-markdown-import.md (amendment),
+sources/rusqlite-binary-size.md (new), overview.md, index.md.
+
+## [2026-12-18] lint | ADR 0031 hardened after the security review
+The Sticky Notes copy is read only as an ordinary table, with SQLite's defensive settings and limits,
+under an interrupt guard with a time limit; leftovers are removed at start. Pages changed:
+decisions/0031-sticky-notes-import.md.

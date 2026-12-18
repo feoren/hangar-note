@@ -2,7 +2,7 @@
 title: Overview
 type: overview
 tags: [overview]
-sources: ["[[llm-wiki-pattern]]", "[[version-number-wikipedia]]", "[[native-ui-measurement]]", "[[native-editor-measurement]]", "[[native-sticky-measurement]]", "[[native-sticky-finish-measurement]]", "[[webview2-memory-code-reading]]", "[[webview2-memory-measurement]]", "[[new-note-measurement]]", "[[onenote-shortcuts]]", "[[windows-shortcuts]]", "[[linux-ci-dry-run]]"]
+sources: ["[[llm-wiki-pattern]]", "[[version-number-wikipedia]]", "[[native-ui-measurement]]", "[[native-editor-measurement]]", "[[native-sticky-measurement]]", "[[native-sticky-finish-measurement]]", "[[webview2-memory-code-reading]]", "[[webview2-memory-measurement]]", "[[new-note-measurement]]", "[[onenote-shortcuts]]", "[[windows-shortcuts]]", "[[linux-ci-dry-run]]", "[[rusqlite-binary-size]]"]
 created: 2026-11-25
 updated: 2026-12-18
 ---
@@ -35,6 +35,10 @@ updated: 2026-12-18
   a left click on the tray icon. In a debug build the sticky note shows 0.5 s after the command
   with the app running and 0.7 s without, in front with the cursor in the editor
   ([[new-note-measurement]]).
+- [[0029-markdown-import]] and [[0031-sticky-notes-import]] bring in notes from a folder of Markdown
+  files and from Windows Sticky Notes, one dialog, one planning and one batch writer. The second
+  reads a copy of the Store app's database, never the original; the size of its dependency is
+  measured ([[rusqlite-binary-size]]).
 - GitHub Actions runs the check suite on Windows, macOS and Linux ([[release-process]], section
   Continuous integration); the Linux job was run under WSL first ([[linux-ci-dry-run]]).
 
@@ -60,6 +64,10 @@ updated: 2026-12-18
   (the debug build, a console program, was measured).
 
 ## Open risks
+- The Sticky Notes import ([[0031-sticky-notes-import]]) rests on a database schema known from public
+  sources only: table and column names, theme names and the link of images to notes were never
+  checked against a real file. Until the owner has run it on real data, a schema that differs
+  ends in `unsupported` or in notes without color, not in a changed file.
 - Hangar follows contract "notes-shared 1" since 0.18.0 (private notes) and "shared-vault 1" since
   0.19.0 (encrypted project notes), read in its code on 2026-12-18. Next to an older Hangar a change
   of both apps at the same moment can still lose an index entry (the note comes back under a new

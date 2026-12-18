@@ -6,7 +6,7 @@ superseded_by:
 tags: [notes, import, security, ui, performance]
 sources: ["[[import-timing-measurement]]"]
 created: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-18
 ---
 
 # ADR 0029: Importing notes from a Markdown folder
@@ -21,7 +21,7 @@ folder, under the scope lock), and must stay within the limits the app already h
 5000 notes per scope).
 
 Out of scope: importing Windows Sticky Notes (their store is a SQLite database of the Microsoft
-Store app, a format of its own; a later decision), images and attachments (a non-goal of
+Store app, a format of its own; decided later in [[0031-sticky-notes-import]]), images and attachments (a non-goal of
 [[0001-foundation]]), and anything that syncs.
 
 ## Options
@@ -199,3 +199,11 @@ Store app, a format of its own; a later decision), images and attachments (a non
   > local path; the core's checks hold either way. That reading the attributes of a listing never
   > recalls a placeholder (the cloud files documentation says only an open of the data does), and
   > that a downloaded OneDrive file or folder keeps its reparse point.
+
+## Amendments
+
+**Amendment 2026-12-18: Windows Sticky Notes.** The exclusion of Windows Sticky Notes above is
+lifted by [[0031-sticky-notes-import]]: a second menu entry opens this dialog for a copy of the
+Sticky Notes database. The two imports share the planning of duplicates and room (`settle`) and the
+making of notes in batches (`make_notes`); the commands are the same (`import_preview` takes an
+optional `source`).
