@@ -96,6 +96,8 @@ is built and what is planned is listed below.
   never changed. A title comes from the front matter, the first heading or the file name, links
   between the imported notes point to their new titles, and importing the same folder again adds
   only what is new.
+  On Windows, _File > Import from Sticky Notes_ brings in the text of your Sticky Notes with their
+  colors, from a copy of its data; Sticky Notes itself is never changed, and images are not imported.
 
 <table>
   <tr>

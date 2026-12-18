@@ -16,6 +16,20 @@
         "ru": "Если кто-то тайно вернёт заметки команды в режим «только я», они останутся заблокированными: бывшие участники не прочтут ничего нового.",
         "tr": "Biri bir ekibin notlarını gizlice “yalnızca ben” durumuna geri alırsa notlar kilitli kalır: eski üyeler yeni bir şey okuyamaz.",
         "zh": "如果有人悄悄把团队的笔记改回“仅自己”，这些笔记会保持锁定：前成员读不到任何新内容。"
+      },
+      {
+        "de": "Notizen aus Windows Kurznotizen importieren, mit Farben und ohne Duplikate. Bilder werden nicht importiert, Kurznotizen selbst bleibt unverändert.",
+        "en": "Import notes from Windows Sticky Notes, with their colors and without duplicates. Images are not imported, and Sticky Notes itself stays untouched.",
+        "el": "Εισαγωγή σημειώσεων από τις Αυτοκόλλητες σημειώσεις των Windows, με χρώματα και χωρίς διπλότυπα. Οι εικόνες δεν εισάγονται.",
+        "es": "Importa notas de Notas rápidas de Windows, con sus colores y sin duplicados. Las imágenes no se importan y Notas rápidas no se modifica.",
+        "fr": "Importez des notes depuis Pense-bêtes de Windows, avec leurs couleurs et sans doublons. Les images ne sont pas importées.",
+        "it": "Importa note da Sticky Notes di Windows, con i loro colori e senza duplicati. Le immagini non vengono importate.",
+        "ja": "Windows の付箋からメモをインポートできます。色も引き継ぎ、重複は除きます。画像はインポートされず、付箋自体は変更されません。",
+        "pl": "Importuj notatki z Sticky Notes systemu Windows, z kolorami i bez duplikatów. Obrazy nie są importowane, a Sticky Notes pozostaje bez zmian.",
+        "pt": "Importe notas das Notas Autoadesivas do Windows, com as cores e sem duplicatas. As imagens não são importadas.",
+        "ru": "Импорт заметок из «Записок» Windows с цветами и без дубликатов. Изображения не импортируются, сами «Записки» не меняются.",
+        "tr": "Windows Yapışkan Notlar’dan notları renkleriyle ve yinelenenler olmadan içe aktarın. Resimler aktarılmaz, Yapışkan Notlar değişmez.",
+        "zh": "可从 Windows 便笺导入笔记，保留颜色并跳过重复项。图片不会导入，便笺本身保持不变。"
       }
     ]
   },
