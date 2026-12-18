@@ -4,7 +4,14 @@
 
 import { useEffect, useReducer } from "react";
 
-import { importCancel, importPreview, importRun, onImportProgress, type NoteFolder } from "./api";
+import {
+  importCancel,
+  importPreview,
+  importRun,
+  onImportProgress,
+  type ImportSource,
+  type NoteFolder,
+} from "./api";
 import {
   IMPORT_IDLE,
   importErrorText,
@@ -18,8 +25,12 @@ import {
 
 export interface Importer {
   state: ImportState;
-  /** The folder dialog, then the preview. */
+  /** The folder dialog, then the preview. Takes no argument, so it can be a click handler. */
   open: () => void;
+  /** Sticky Notes' database at its usual place, then the preview (ADR 0031). */
+  openSticky: () => void;
+  /** The file dialog for a Sticky Notes database the person names, then the preview. */
+  openStickyFile: () => void;
   start: () => void;
   stop: () => void;
   close: () => void;
@@ -34,13 +45,13 @@ export function useImport(target: NoteFolder | null, imported: () => void): Impo
 
   // Plain functions of this render: each reads the state it was made with, and a second click
   // before the next render is caught by `importStep`, which ignores an event that does not fit.
-  const open = () => {
+  const begin = (source: ImportSource) => {
     const kind = state.kind;
     if (target === null || kind === "previewing" || kind === "importing" || kind === "ready") {
       return;
     }
-    dispatch({ kind: "pick" });
-    importPreview(target).then(
+    dispatch({ kind: "pick", sticky: source !== "folder" });
+    importPreview(target, source).then(
       (answer) => {
         try {
           dispatch({ kind: "previewed", preview: parseImportPreview(answer) });
@@ -52,6 +63,16 @@ export function useImport(target: NoteFolder | null, imported: () => void): Impo
         dispatch({ kind: "failed", error: importErrorText(error) });
       },
     );
+  };
+
+  const open = () => {
+    begin("folder");
+  };
+  const openSticky = () => {
+    begin("sticky");
+  };
+  const openStickyFile = () => {
+    begin("stickyFile");
   };
 
   const start = () => {
@@ -112,5 +133,5 @@ export function useImport(target: NoteFolder | null, imported: () => void): Impo
     };
   }, [importing]);
 
-  return { state, open, start, stop, close };
+  return { state, open, openSticky, openStickyFile, start, stop, close };
 }

@@ -4,6 +4,7 @@ import {
   IMPORT_IDLE,
   importErrorText,
   importStep,
+  offersFileChoice,
   importToken,
   parseImportOutcome,
   parseImportPreview,
@@ -27,6 +28,7 @@ const preview: ImportPreview = {
   keptLinks: 1,
   embeds: 2,
   clearedFrontMatter: 2,
+  sticky: null,
   problems: [{ path: "big.md", reason: "too-large" }],
   problemCount: 1,
 };
@@ -108,6 +110,11 @@ describe("importStep (ADR 0029)", () => {
     );
     expect(failed).toEqual({ kind: "failed", error: "import.error.notLocal" });
     expect(importStep(failed, { kind: "pick" })).toEqual({ kind: "previewing", stopping: false });
+    expect(importStep(failed, { kind: "pick", sticky: true })).toEqual({
+      kind: "previewing",
+      stopping: false,
+      sticky: true,
+    });
   });
 
   it("lets a reading be stopped but not closed, and closes once it answers", () => {
@@ -162,6 +169,15 @@ describe("the backend's answers", () => {
     expect(parseImportPreview(null)).toBeNull();
   });
 
+  it("reads what only a Sticky Notes preview counts, and refuses a malformed count", () => {
+    const sticky = { deleted: 2, withImages: 1, cleaned: 0 };
+    expect(parseImportPreview({ ...sent, sticky })?.sticky).toEqual(sticky);
+    expect(parseImportPreview(sent)?.sticky).toBeNull();
+    expect(() => parseImportPreview({ ...sent, sticky: { ...sticky, deleted: -1 } })).toThrow();
+    expect(() => parseImportPreview({ ...sent, sticky: { deleted: 1 } })).toThrow();
+    expect(() => parseImportPreview({ ...sent, sticky: "yes" })).toThrow();
+  });
+
   it("refuses a preview with a field missing or malformed", () => {
     expect(() => parseImportPreview({ ...sent, token: "" })).toThrow();
     expect(() => parseImportPreview({ ...sent, notes: -1 })).toThrow();
@@ -190,9 +206,18 @@ describe("texts", () => {
     expect(importErrorText("busy")).toBe("import.error.busy");
     expect(importErrorText("not-downloaded")).toBe("import.error.notDownloaded");
     expect(importErrorText("unknown-import")).toBe("import.error.expired");
+    expect(importErrorText("sticky-not-found")).toBe("import.error.stickyNotFound");
+    expect(importErrorText("unsupported")).toBe("import.error.unsupported");
+    expect(importErrorText("sticky-unreadable")).toBe("import.error.stickyUnreadable");
     expect(importErrorText("disk-full")).toBe("storage.diskFull");
     expect(importErrorText("C:\\somewhere")).toBe("import.error.failed");
     expect(importErrorText(new Error("x"))).toBe("import.error.failed");
+  });
+
+  it("offers to choose the Sticky Notes file only when its usual place is empty", () => {
+    expect(offersFileChoice("import.error.stickyNotFound")).toBe(true);
+    expect(offersFileChoice("import.error.unsupported")).toBe(false);
+    expect(offersFileChoice("import.error.failed")).toBe(false);
   });
 
   it("has a sentence for every reason and counts the problems not listed", () => {

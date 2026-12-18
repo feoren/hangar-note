@@ -21,6 +21,7 @@ const preview: ImportPreview = {
   keptLinks: 0,
   embeds: 0,
   clearedFrontMatter: 0,
+  sticky: null,
   problems: [
     { path: "?", reason: "unreadable" },
     { path: "?", reason: "unreadable" },
@@ -33,7 +34,15 @@ let container: HTMLDivElement;
 
 function importer(state: ImportState): Importer {
   const nothing = () => undefined;
-  return { state, open: nothing, start: nothing, stop: nothing, close: nothing };
+  return {
+    state,
+    open: nothing,
+    openSticky: nothing,
+    openStickyFile: nothing,
+    start: nothing,
+    stop: nothing,
+    close: nothing,
+  };
 }
 
 async function show(state: ImportState) {
@@ -118,6 +127,43 @@ describe("ImportDialog (ADR 0029)", () => {
     const name = container.querySelector(".import-facts bdi");
     expect(name?.textContent).toBe("Vault");
     expect(name?.parentElement?.textContent).toBe("Folder: Vault");
+  });
+
+  it("names Sticky Notes instead of a folder and counts what it leaves out", async () => {
+    await show({
+      kind: "ready",
+      preview: { ...preview, sticky: { deleted: 2, withImages: 1, cleaned: 0 } },
+    });
+    const text = container.textContent;
+    expect(text).toContain("From: Windows Sticky Notes");
+    expect(text).not.toContain("Folder:");
+    expect(text).toContain("Deleted in Sticky Notes, skipped: 2");
+    expect(text).toContain("Notes with images (the images are not imported): 1");
+    expect(text).not.toContain("control characters");
+    expect(text).toContain("Sticky Notes stays as it is.");
+  });
+
+  it("calls the left out notes of Sticky Notes notes, not files", async () => {
+    await show({ kind: "ready", preview });
+    expect(container.textContent).toContain("Skipped files: 2");
+    await show({
+      kind: "ready",
+      preview: { ...preview, sticky: { deleted: 0, withImages: 0, cleaned: 0 } },
+    });
+    expect(container.textContent).toContain("Skipped notes: 2");
+    expect(container.textContent).not.toContain("Skipped files");
+  });
+
+  it("says that Sticky Notes is read while its copy is made", async () => {
+    await show({ kind: "previewing", stopping: false, sticky: true });
+    expect(container.textContent).toContain("Reading Sticky Notes");
+  });
+
+  it("offers to choose the file only when Sticky Notes was not found", async () => {
+    await show({ kind: "failed", error: "import.error.stickyNotFound" });
+    expect(buttons()).toEqual(["", "Choose file …", "Done"]);
+    await show({ kind: "failed", error: "import.error.unsupported" });
+    expect(buttons()).toEqual(["", "Done"]);
   });
 
   it("lists problems that show the same path", async () => {

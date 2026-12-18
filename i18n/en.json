@@ -574,5 +574,18 @@
   "import.reason.reservedName": "a name Windows keeps for a device",
   "import.error.notDownloaded": "This folder is only in the cloud. Copy it to a place outside your cloud folder and import the copy.",
   "import.error.expired": "This preview is too old. Choose the folder again.",
-  "import.cloudHint": "Is the folder in OneDrive or another cloud folder? Then copy it to a place outside it and import the copy."
+  "import.cloudHint": "Is the folder in OneDrive or another cloud folder? Then copy it to a place outside it and import the copy.",
+  "import.stickyMenu": "Import from Sticky Notes …",
+  "import.pickSticky": "Choose the Sticky Notes database (plum.sqlite)",
+  "import.stickySource": "From: Windows Sticky Notes",
+  "import.stickyDeleted": "Deleted in Sticky Notes, skipped: {count}",
+  "import.stickyImages": "Notes with images (the images are not imported): {count}",
+  "import.stickyCleaned": "Notes from which control characters were removed: {count}",
+  "import.stickyUntouched": "Sticky Notes stays as it is. The notes are copied.",
+  "import.error.stickyNotFound": "Sticky Notes was not found on this computer. Choose its file plum.sqlite yourself.",
+  "import.error.unsupported": "This file is not a Sticky Notes database this version can read.",
+  "import.error.stickyUnreadable": "The Sticky Notes data could not be read. Close Sticky Notes and try again.",
+  "import.stickyChoose": "Choose file …",
+  "import.readingSticky": "Reading Sticky Notes …",
+  "import.stickySkipped": "Skipped notes: {count}"
 }

@@ -4217,6 +4217,7 @@ export function useNotesArea(app: AppSettings) {
   // "Import notes" (ADR 0029): into where "New note" writes, General or the project.
   const importer = useImport(canCreate ? newFolder : null, reloadAll);
   const openImport = importer.open;
+  const openImportSticky = importer.openSticky;
   const importDialog: ReactNode =
     importer.state.kind === "idle" ? null : (
       <ImportDialog
@@ -4319,6 +4320,7 @@ export function useNotesArea(app: AppSettings) {
     hangarDialog,
     // "Import notes" (ADR 0029)
     openImport,
+    openImportSticky,
     importDialog,
     rowWaiting,
     openWaiting,

@@ -574,5 +574,18 @@
   "import.reason.reservedName": "un nom que Windows réserve à un périphérique",
   "import.error.notDownloaded": "Ce dossier n’est que dans le cloud. Copie-le hors de ton dossier cloud et importe la copie.",
   "import.error.expired": "Cet aperçu est trop ancien. Choisis le dossier à nouveau.",
-  "import.cloudHint": "Le dossier est dans OneDrive ou un autre dossier cloud ? Copie-le alors ailleurs et importe la copie."
+  "import.cloudHint": "Le dossier est dans OneDrive ou un autre dossier cloud ? Copie-le alors ailleurs et importe la copie.",
+  "import.stickyMenu": "Importer depuis Pense-bêtes …",
+  "import.pickSticky": "Choisis la base de données de Pense-bêtes (plum.sqlite)",
+  "import.stickySource": "Depuis : Pense-bêtes de Windows",
+  "import.stickyDeleted": "Supprimées dans Pense-bêtes, ignorées : {count}",
+  "import.stickyImages": "Notes avec images (les images ne sont pas importées) : {count}",
+  "import.stickyCleaned": "Notes dont des caractères de contrôle ont été retirés : {count}",
+  "import.stickyUntouched": "Pense-bêtes reste tel quel. Les notes sont copiées.",
+  "import.error.stickyNotFound": "Pense-bêtes est introuvable sur cet ordinateur. Choisis toi-même le fichier plum.sqlite.",
+  "import.error.unsupported": "Ce fichier n’est pas une base de données Pense-bêtes que cette version sait lire.",
+  "import.error.stickyUnreadable": "Les données de Pense-bêtes n’ont pas pu être lues. Ferme Pense-bêtes et réessaie.",
+  "import.stickyChoose": "Choisir un fichier …",
+  "import.readingSticky": "Lecture de Pense-bêtes …",
+  "import.stickySkipped": "Notes ignorées : {count}"
 }

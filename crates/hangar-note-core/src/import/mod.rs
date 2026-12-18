@@ -24,10 +24,11 @@
 //! [`MAX_IMPORT_ENTRIES`] entries are looked at, and folders [`MAX_IMPORT_DEPTH`] deep.
 
 pub mod plan;
+pub mod sticky;
 pub mod text;
 pub mod walk;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -36,6 +37,7 @@ use serde::Serialize;
 
 use crate::access::on_network_drive;
 use crate::fsio::{is_cloud_placeholder, is_regular_dir};
+use crate::meta::NoteColor;
 use crate::notes::{NoteFolder, NotesError, NotesStore, MAX_SCOPE_NOTES};
 use crate::service::{NotesService, ServiceError};
 use crate::vault::git::{is_local_dir, is_remote};
@@ -72,6 +74,9 @@ pub const BATCH_BYTES: usize = 4 * 1024 * 1024;
 /// win against Hangar's next try batch after batch; 25 ms, more than two of Hangar's tries, lets
 /// it in, at a cost of about 4 s on 5000 notes.
 pub const BATCH_PAUSE: Duration = Duration::from_millis(25);
+/// A read of the Sticky Notes database is interrupted after this long: a real one is read in
+/// well under a second, a crafted one could run for hours.
+pub const STICKY_QUERY_TIME: Duration = Duration::from_secs(60);
 /// Progress reaches the window at most this often (`ProgressGate`).
 pub const PROGRESS_EVERY: Duration = Duration::from_millis(200);
 
@@ -86,6 +91,9 @@ pub struct Limits {
     pub batch: usize,
     /// The pause after each batch ([`BATCH_PAUSE`]).
     pub pause: Duration,
+    /// How long one read of a Sticky Notes database may take before it is interrupted
+    /// ([`STICKY_QUERY_TIME`]).
+    pub query_time: Duration,
 }
 
 impl Default for Limits {
@@ -97,6 +105,7 @@ impl Default for Limits {
             entries: MAX_IMPORT_ENTRIES,
             batch: BATCH_NOTES,
             pause: BATCH_PAUSE,
+            query_time: STICKY_QUERY_TIME,
         }
     }
 }
@@ -177,6 +186,9 @@ pub struct Preview {
     /// A limit was reached: not the whole folder was looked at.
     pub cut: bool,
     pub hints: Hints,
+    /// What only an import from Windows Sticky Notes has to say (ADR 0031); `None` for a folder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sticky: Option<sticky::StickyCounts>,
     /// At most [`MAX_LISTED_PROBLEMS`], sorted by path.
     pub problems: Vec<Problem>,
     /// All of them.
@@ -245,6 +257,15 @@ pub enum ImportError {
     /// The folder is cloud storage's placeholder: its list is on the server only.
     #[error("The folder is not downloaded")]
     NotDownloaded,
+    /// The Sticky Notes database is not at its usual place (ADR 0031).
+    #[error("The Sticky Notes data was not found")]
+    StickyNotFound,
+    /// A file that is no Sticky Notes database this version understands (ADR 0031).
+    #[error("Not a Sticky Notes database this version reads")]
+    Unsupported,
+    /// The Sticky Notes database could not be copied or read (ADR 0031).
+    #[error("The Sticky Notes data could not be read")]
+    StickyUnreadable,
     /// The person stopped the reading.
     #[error("Cancelled")]
     Cancelled,
@@ -265,6 +286,9 @@ impl ImportError {
             Self::NotAFolder => "not-a-folder",
             Self::NotesFolder => "notes-folder",
             Self::NotDownloaded => "not-downloaded",
+            Self::StickyNotFound => "sticky-not-found",
+            Self::Unsupported => "unsupported",
+            Self::StickyUnreadable => "sticky-unreadable",
             Self::Cancelled => "cancelled",
             Self::Service(error) => error.code(),
         }
@@ -323,6 +347,18 @@ struct Planned {
     hints: Hints,
     other_files: usize,
     cut: bool,
+    /// The color each note gets, by the path it is shown under (only Sticky Notes has colors).
+    colors: HashMap<String, NoteColor>,
+    sticky: Option<sticky::StickyCounts>,
+}
+
+/// Problems by path; the Sticky Notes import names a note `#12`, which sorts after `#5`.
+fn by_path(a: &Problem, b: &Problem) -> std::cmp::Ordering {
+    let number = |problem: &Problem| problem.path.strip_prefix('#')?.parse::<usize>().ok();
+    match (number(a), number(b)) {
+        (Some(x), Some(y)) => x.cmp(&y),
+        _ => a.path.cmp(&b.path),
+    }
 }
 
 fn listed(mut problems: Vec<Problem>) -> (Vec<Problem>, usize) {
@@ -360,6 +396,28 @@ fn existing_texts(
     Ok((existing, count))
 }
 
+/// The drafts as the notes the scope takes: the duplicates left out and counted, the room of the
+/// scope and of `folder.json` kept to; what does not fit is added to `problems`.
+fn settle(
+    service: &NotesService,
+    folder: &NoteFolder,
+    drafts: Vec<plan::Draft>,
+    problems: &mut Vec<Problem>,
+) -> Result<(Vec<Item>, usize), ImportError> {
+    let titles: HashSet<String> = drafts
+        .iter()
+        .map(|draft| draft.title.to_lowercase())
+        .collect();
+    let (existing, count) = existing_texts(service, folder, &titles)?;
+    let room = MAX_SCOPE_NOTES.saturating_sub(count);
+    let (items, duplicates, full) = plan::finish(drafts, &existing, room);
+    problems.extend(full);
+    let index_room = service.store().index_room(folder)?;
+    let (items, too_many) = plan::fit_index(items, index_room, NotesStore::new_entry_bytes);
+    problems.extend(too_many);
+    Ok((items, duplicates))
+}
+
 fn plan_folder(
     service: &NotesService,
     folder: &NoteFolder,
@@ -379,18 +437,8 @@ fn plan_folder(
         plan::prepare(scan.files, cancel).ok_or(ImportError::Cancelled)?;
     problems.extend(scan.problems);
     let hints = plan::link_pass(&mut drafts);
-    let titles: HashSet<String> = drafts
-        .iter()
-        .map(|draft| draft.title.to_lowercase())
-        .collect();
-    let (existing, count) = existing_texts(service, folder, &titles)?;
-    let room = MAX_SCOPE_NOTES.saturating_sub(count);
-    let (items, duplicates, full) = plan::finish(drafts, &existing, room);
-    problems.extend(full);
-    let index_room = service.store().index_room(folder)?;
-    let (items, too_many) = plan::fit_index(items, index_room, NotesStore::new_entry_bytes);
-    problems.extend(too_many);
-    problems.sort_by(|a, b| a.path.cmp(&b.path));
+    let (items, duplicates) = settle(service, folder, drafts, &mut problems)?;
+    problems.sort_by(by_path);
     Ok(Planned {
         items,
         duplicates,
@@ -398,6 +446,8 @@ fn plan_folder(
         hints,
         other_files: scan.other_files,
         cut: scan.cut,
+        colors: HashMap::new(),
+        sticky: None,
     })
 }
 
@@ -428,6 +478,7 @@ pub(crate) fn preview_within(
         other_files: planned.other_files,
         cut: planned.cut,
         hints: planned.hints,
+        sticky: planned.sticky,
         problems,
         problem_count,
     })
@@ -493,6 +544,21 @@ pub(crate) fn run_within(
         }
         Err(error) => return Err(error),
     };
+    Ok(make_notes(
+        service, folder, planned, limits, cancel, progress,
+    ))
+}
+
+/// The notes of a planned import, made a batch at a time; shared by the folder import and the
+/// Sticky Notes import (ADR 0031). A planned color is saved once per batch, after its notes exist.
+fn make_notes(
+    service: &NotesService,
+    folder: &NoteFolder,
+    planned: Planned,
+    limits: &Limits,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(Progress),
+) -> Outcome {
     let total = planned.items.len();
     let mut problems = planned.problems;
     let mut created = 0;
@@ -538,9 +604,15 @@ pub(crate) fn run_within(
                 continue;
             }
         };
+        let mut colored: Vec<(String, NoteColor)> = Vec::new();
         for (item, result) in batch.into_iter().zip(results) {
             match result {
-                Ok(_) => created += 1,
+                Ok(id) => {
+                    created += 1;
+                    if let Some(color) = planned.colors.get(&item.shown) {
+                        colored.push((id, *color));
+                    }
+                }
                 Err(error) => {
                     let reason = match error {
                         NotesError::IndexFull(_) => SkipReason::ScopeFull,
@@ -557,18 +629,25 @@ pub(crate) fn run_within(
             }
             done += 1;
         }
+        if !colored.is_empty() {
+            // The notes exist either way; a color that could not be saved leaves them in the
+            // default one.
+            if let Err(error) = service.set_colors(folder, &colored) {
+                eprintln!("hangar-note: imported colors not saved: {}", error.code());
+            }
+        }
         progress(Progress { done, total });
     }
-    problems.sort_by(|a, b| a.path.cmp(&b.path));
+    problems.sort_by(by_path);
     let (problems, problem_count) = listed(problems);
-    Ok(Outcome {
+    Outcome {
         created,
         total,
         duplicates: planned.duplicates,
         cancelled,
         problems,
         problem_count,
-    })
+    }
 }
 
 #[cfg(test)]

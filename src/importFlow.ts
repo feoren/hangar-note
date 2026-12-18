@@ -48,6 +48,16 @@ export interface ImportProblem {
   reason: ImportReason;
 }
 
+/** What only an import from Sticky Notes counts (`StickyCounts` in the core). */
+export interface StickyCounts {
+  /** Notes Sticky Notes marks as deleted: not imported. */
+  deleted: number;
+  /** Notes to import that hold images there: the images are not imported. */
+  withImages: number;
+  /** Notes from which control characters were removed. */
+  cleaned: number;
+}
+
 export interface ImportPreview {
   /** Names the chosen folder for the run; never shown. */
   token: string;
@@ -64,6 +74,8 @@ export interface ImportPreview {
   embeds: number;
   /** Notes whose front matter with tags, aliases or a date was removed. */
   clearedFrontMatter: number;
+  /** Set for an import from Sticky Notes (ADR 0031), `null` for a folder. */
+  sticky: StickyCounts | null;
   /** The first ones by path; `problemCount` counts all of them. */
   problems: ImportProblem[];
   problemCount: number;
@@ -90,6 +102,8 @@ export type ImportState =
       kind: "previewing";
       /** "Cancel" was pressed: the reading stops at the next file. */
       stopping: boolean;
+      /** Sticky Notes' database is read (ADR 0031), not a folder. */
+      sticky?: true;
     }
   | { kind: "ready"; preview: ImportPreview }
   | {
@@ -105,7 +119,8 @@ export type ImportState =
 export const IMPORT_IDLE: ImportState = Object.freeze({ kind: "idle" });
 
 export type ImportEvent =
-  | { kind: "pick" }
+  /** The folder dialog or the file dialog opens, `sticky` for an import from Sticky Notes. */
+  | { kind: "pick"; sticky?: boolean }
   /** The preview, `null` when the folder dialog was cancelled. */
   | { kind: "previewed"; preview: ImportPreview | null }
   | { kind: "start" }
@@ -124,7 +139,11 @@ export function importStep(state: ImportState, event: ImportEvent): ImportState 
   switch (event.kind) {
     case "pick":
       return state.kind === "idle" || state.kind === "done" || state.kind === "failed"
-        ? { kind: "previewing", stopping: false }
+        ? {
+            kind: "previewing",
+            stopping: false,
+            ...(event.sticky === true ? { sticky: true } : {}),
+          }
         : state;
     case "previewed":
       if (state.kind !== "previewing") return state;
@@ -176,7 +195,15 @@ const ERROR_TEXTS: Readonly<Record<string, MessageKey>> = {
   "read-only": "import.error.readOnly",
   "not-downloaded": "import.error.notDownloaded",
   "unknown-import": "import.error.expired",
+  "sticky-not-found": "import.error.stickyNotFound",
+  unsupported: "import.error.unsupported",
+  "sticky-unreadable": "import.error.stickyUnreadable",
 };
+
+/** Whether the dialog offers to choose the Sticky Notes file itself after this failure. */
+export function offersFileChoice(error: MessageKey): boolean {
+  return error === "import.error.stickyNotFound";
+}
 
 /** The sentence for a failed preview or run: never the backend's text or a path. */
 export function importErrorText(error: unknown): MessageKey {
@@ -211,6 +238,17 @@ function problemsOf(value: unknown): ImportProblem[] | null {
   return problems;
 }
 
+function stickyOf(value: unknown): StickyCounts | null | undefined {
+  if (value === undefined || value === null) return null;
+  if (!isRecord(value)) return undefined;
+  const deleted = count(value.deleted);
+  const withImages = count(value.withImages);
+  const cleaned = count(value.cleaned);
+  return deleted === null || withImages === null || cleaned === null
+    ? undefined
+    : { deleted, withImages, cleaned };
+}
+
 /** The answer of `import_preview`: `null` when the folder dialog was cancelled. */
 export function parseImportPreview(value: unknown): ImportPreview | null {
   if (value === null) return null;
@@ -226,7 +264,9 @@ export function parseImportPreview(value: unknown): ImportPreview | null {
   const clearedFrontMatter = count(hints.clearedFrontMatter);
   const problems = problemsOf(value.problems);
   const problemCount = count(value.problemCount);
+  const sticky = stickyOf(value.sticky);
   if (
+    sticky === undefined ||
     typeof token !== "string" ||
     token === "" ||
     typeof folderName !== "string" ||
@@ -256,6 +296,7 @@ export function parseImportPreview(value: unknown): ImportPreview | null {
     keptLinks,
     embeds,
     clearedFrontMatter,
+    sticky,
     problems,
     problemCount: Math.max(problemCount, problems.length),
   };

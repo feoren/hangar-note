@@ -73,6 +73,14 @@ keyring = "4.2"
 # store's `persistence` modifier (`Local` instead of the roaming `Enterprise`), as Hangar does.
 # Already in the tree through keyring (same maintainers, MIT/Apache-2.0); adds no code.
 keyring-core = "1"
+# Reads a copy of Windows Sticky Notes' database `plum.sqlite` for the import from Sticky Notes
+# (ADR 0031). The SQLite engine is compiled in (`bundled`), because the one in Windows is not
+# reachable from Rust and the file is in WAL mode, which needs a recent library. rusqlite is MIT,
+# SQLite is public domain; the alternative, a hand-written reader of the file format and the
+# write-ahead log, would be a second implementation of what SQLite maintains. Adds about 1 MB
+# to the release binary (ADR 0031). Only ever opens a private copy, read only. Default features
+# off (no statement cache, no wasm backend); `limits` bounds the length of a value (ADR 0031).
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "limits"] }
 
 [target.'cfg(windows)'.dependencies]
 # `endpoint.json` is created with an explicit protected DACL for the user and SYSTEM only

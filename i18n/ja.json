@@ -574,5 +574,18 @@
   "import.reason.reservedName": "Windows がデバイス用に予約している名前",
   "import.error.notDownloaded": "このフォルダーはクラウドにしかありません。クラウドフォルダーの外にコピーし、そのコピーをインポートしてください。",
   "import.error.expired": "このプレビューは古くなりました。もう一度フォルダーを選んでください。",
-  "import.cloudHint": "フォルダーが OneDrive などのクラウドフォルダー内にありますか？ その場合は外にコピーし、そのコピーをインポートしてください。"
+  "import.cloudHint": "フォルダーが OneDrive などのクラウドフォルダー内にありますか？ その場合は外にコピーし、そのコピーをインポートしてください。",
+  "import.stickyMenu": "付箋からインポート …",
+  "import.pickSticky": "付箋のデータベース (plum.sqlite) を選択",
+  "import.stickySource": "元: Windows の付箋",
+  "import.stickyDeleted": "付箋で削除済みのためスキップ: {count}",
+  "import.stickyImages": "画像を含むメモ (画像はインポートされません): {count}",
+  "import.stickyCleaned": "制御文字を取り除いたメモ: {count}",
+  "import.stickyUntouched": "付箋はそのままです。メモはコピーされます。",
+  "import.error.stickyNotFound": "このコンピューターで付箋が見つかりませんでした。plum.sqlite を自分で選んでください。",
+  "import.error.unsupported": "このファイルは、このバージョンで読める付箋のデータベースではありません。",
+  "import.error.stickyUnreadable": "付箋のデータを読み取れませんでした。付箋を閉じてからもう一度お試しください。",
+  "import.stickyChoose": "ファイルを選択 …",
+  "import.readingSticky": "付箋を読み込み中 …",
+  "import.stickySkipped": "スキップしたメモ: {count}"
 }

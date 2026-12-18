@@ -574,5 +574,18 @@
   "import.reason.reservedName": "Windows'un bir aygıt için ayırdığı ad",
   "import.error.notDownloaded": "Bu klasör yalnızca bulutta. Bulut klasörünün dışına kopyala ve kopyayı içe aktar.",
   "import.error.expired": "Bu önizleme çok eski. Klasörü yeniden seç.",
-  "import.cloudHint": "Klasör OneDrive'da veya başka bir bulut klasöründe mi? O zaman dışarı kopyala ve kopyayı içe aktar."
+  "import.cloudHint": "Klasör OneDrive'da veya başka bir bulut klasöründe mi? O zaman dışarı kopyala ve kopyayı içe aktar.",
+  "import.stickyMenu": "Yapışkan Notlar’dan içe aktar …",
+  "import.pickSticky": "Yapışkan Notlar veritabanını seç (plum.sqlite)",
+  "import.stickySource": "Kaynak: Windows Yapışkan Notlar",
+  "import.stickyDeleted": "Yapışkan Notlar’da silinmiş, atlandı: {count}",
+  "import.stickyImages": "Resimli notlar (resimler içe aktarılmaz): {count}",
+  "import.stickyCleaned": "Denetim karakterleri kaldırılan notlar: {count}",
+  "import.stickyUntouched": "Yapışkan Notlar olduğu gibi kalır. Notlar kopyalanır.",
+  "import.error.stickyNotFound": "Yapışkan Notlar bu bilgisayarda bulunamadı. plum.sqlite dosyasını kendin seç.",
+  "import.error.unsupported": "Bu dosya, bu sürümün okuyabildiği bir Yapışkan Notlar veritabanı değil.",
+  "import.error.stickyUnreadable": "Yapışkan Notlar verileri okunamadı. Yapışkan Notlar’ı kapatıp yeniden dene.",
+  "import.stickyChoose": "Dosya seç …",
+  "import.readingSticky": "Yapışkan Notlar okunuyor …",
+  "import.stickySkipped": "Atlanan notlar: {count}"
 }

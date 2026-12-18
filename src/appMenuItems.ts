@@ -91,6 +91,17 @@ export function appMenuGroups(
     },
     // Into where "New note" writes (ADR 0029): greyed out where nothing can be written.
     { type: "action", label: t("import.menu"), disabled: !m.canCreate, run: m.openImport },
+    // Windows Sticky Notes exists on Windows only (ADR 0031).
+    ...(PLATFORM === "windows"
+      ? [
+          {
+            type: "action",
+            label: t("import.stickyMenu"),
+            disabled: !m.canCreate,
+            run: m.openImportSticky,
+          } satisfies AppMenuItem,
+        ]
+      : []),
     { type: "action", label: t("notes.openFolder"), run: m.revealFolder },
     separator("sep-settings"),
     {

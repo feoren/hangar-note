@@ -574,5 +574,18 @@
   "import.reason.reservedName": "имя, которое Windows резервирует для устройства",
   "import.error.notDownloaded": "Эта папка есть только в облаке. Скопируй её за пределы облачной папки и импортируй копию.",
   "import.error.expired": "Этот предпросмотр устарел. Выбери папку ещё раз.",
-  "import.cloudHint": "Папка в OneDrive или другой облачной папке? Тогда скопируй её наружу и импортируй копию."
+  "import.cloudHint": "Папка в OneDrive или другой облачной папке? Тогда скопируй её наружу и импортируй копию.",
+  "import.stickyMenu": "Импорт из «Записок» …",
+  "import.pickSticky": "Выбери базу данных «Записок» (plum.sqlite)",
+  "import.stickySource": "Из: «Записки» Windows",
+  "import.stickyDeleted": "Удалены в «Записках», пропущены: {count}",
+  "import.stickyImages": "Заметки с изображениями (изображения не импортируются): {count}",
+  "import.stickyCleaned": "Заметки, из которых удалены управляющие символы: {count}",
+  "import.stickyUntouched": "«Записки» остаются как есть. Заметки копируются.",
+  "import.error.stickyNotFound": "«Записки» не найдены на этом компьютере. Выбери файл plum.sqlite сам.",
+  "import.error.unsupported": "Этот файл не является базой данных «Записок», которую эта версия умеет читать.",
+  "import.error.stickyUnreadable": "Не удалось прочитать данные «Записок». Закрой «Записки» и попробуй ещё раз.",
+  "import.stickyChoose": "Выбрать файл …",
+  "import.readingSticky": "Чтение «Записок» …",
+  "import.stickySkipped": "Пропущенные заметки: {count}"
 }

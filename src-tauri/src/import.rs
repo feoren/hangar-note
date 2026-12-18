@@ -1,6 +1,10 @@
-//! "Import notes" of the notes area (ADR 0029): notes from a folder of Markdown files. The rules
-//! live in the core (`hangar_note_core::import`); this module holds the window's side of it.
+//! "Import notes" of the notes area (ADR 0029): notes from a folder of Markdown files, and, as the
+//! same dialog's second source, from Windows Sticky Notes (ADR 0031). The rules live in the core
+//! (`hangar_note_core::import`); this module holds the window's side of it.
 //!
+//! - **The source never comes from the window.** For a folder (and for a Sticky Notes database the
+//!   person chooses) the backend opens its own dialog; for Sticky Notes' usual place it uses the
+//!   path it knows itself ([`sticky::default_database`]). Either way the window gets a token.
 //! - **The folder comes from the backend's own dialog.** `import_preview` opens the system's
 //!   folder dialog, keeps the chosen folder here and hands the window only a token for it; the
 //!   window never names a path. `import_run` takes that token, so a run imports exactly the folder
@@ -22,14 +26,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter as _, State, WebviewWindow};
 
 use crate::windows::{notify_hub, AppError, HUB_LABEL};
 use hangar_note_core::fsio::lock;
 use hangar_note_core::i18n::{Key, Language, Translator};
 use hangar_note_core::import::{
-    self, ImportError, Outcome, Preview, Progress, ProgressGate, PROGRESS_EVERY,
+    self, sticky, ImportError, Outcome, Preview, Progress, ProgressGate, PROGRESS_EVERY,
 };
 use hangar_note_core::notes::{NoteFolder, NotesError};
 use hangar_note_core::requests::Requests;
@@ -45,6 +49,26 @@ pub const UNKNOWN_IMPORT_CODE: &str = "unknown-import";
 /// names nothing, and the folder is no longer kept.
 pub const SESSION_TTL: Duration = Duration::from_secs(10 * 60);
 
+/// What an import reads: a folder of Markdown files, or a Sticky Notes database file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Folder,
+    Sticky,
+}
+
+/// Where `import_preview` takes the import from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PreviewSource {
+    /// The backend's folder dialog, Markdown files.
+    #[default]
+    Folder,
+    /// Sticky Notes' own place (`sticky::default_database`).
+    Sticky,
+    /// The backend's file dialog for a `plum.sqlite` the person names.
+    StickyFile,
+}
+
 /// Where the notes area's one import is.
 #[derive(Debug)]
 enum Phase {
@@ -54,6 +78,7 @@ enum Phase {
     Ready {
         token: String,
         root: PathBuf,
+        kind: Kind,
         target: NoteFolder,
         since: Instant,
     },
@@ -67,7 +92,9 @@ enum Phase {
 /// The prepared import a run takes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Prepared {
+    /// The folder, or for [`Kind::Sticky`] the database file.
     root: PathBuf,
+    kind: Kind,
     target: NoteFolder,
 }
 
@@ -104,6 +131,7 @@ impl Sessions {
         self.phase = prepared.map(|(token, prepared)| Phase::Ready {
             token,
             root: prepared.root,
+            kind: prepared.kind,
             target: prepared.target,
             since: now,
         });
@@ -132,6 +160,7 @@ impl Sessions {
         let Some(Phase::Ready {
             token,
             root,
+            kind,
             target,
             ..
         }) = self.phase.take()
@@ -143,7 +172,7 @@ impl Sessions {
             token,
             cancel: Arc::clone(&cancel),
         });
-        Ok((Prepared { root, target }, cancel))
+        Ok((Prepared { root, kind, target }, cancel))
     }
 
     /// The run ended, whatever came of it: a new import starts with a new choice.
@@ -231,6 +260,10 @@ fn target_folder(
 /// "Import notes": the system's folder dialog over the notes area, then what importing the chosen
 /// folder into `folder` (General or a project) would do. `null` when the dialog was cancelled or
 /// the reading was stopped (`import_cancel` without a token). Reads the folder, writes nothing.
+///
+/// With `source` Sticky Notes (ADR 0031) there is no folder dialog: the usual place of Sticky
+/// Notes' database is read, or for `stickyFile` the system's file dialog names the file. A copy
+/// of the database is read, never the original.
 #[tauri::command]
 pub async fn import_preview(
     app: AppHandle,
@@ -239,6 +272,7 @@ pub async fn import_preview(
     requests: State<'_, Requests>,
     imports: State<'_, Imports>,
     folder: NoteFolder,
+    source: Option<PreviewSource>,
 ) -> Result<Option<PreviewView>, AppError> {
     hub_only(&window)?;
     if !service.store().writable() {
@@ -248,7 +282,11 @@ pub async fn import_preview(
     let cancel = lock(&imports.0)
         .begin_preview()
         .ok_or(ImportCommandError::Busy)?;
-    let result = read_preview(app, window, Arc::clone(service.inner()), target, cancel).await;
+    let service = Arc::clone(service.inner());
+    let result = match source.unwrap_or_default() {
+        PreviewSource::Folder => read_preview(app, window, service, target, cancel).await,
+        source => read_sticky_preview(app, window, service, target, source, cancel).await,
+    };
     let mut sessions = lock(&imports.0);
     match result {
         Ok(Some((view, prepared))) => {
@@ -308,7 +346,83 @@ async fn read_preview(
         folder_name: import::shown_folder_name(&root),
         preview,
     };
-    Ok(Some((view, Prepared { root, target })))
+    Ok(Some((
+        view,
+        Prepared {
+            root,
+            kind: Kind::Folder,
+            target,
+        },
+    )))
+}
+
+/// Where the copies of Sticky Notes' database are made: below the app's own data folder, never
+/// beside the notes or the original.
+fn scratch_parent() -> Result<PathBuf, ImportError> {
+    hangar_note_core::data_dir()
+        .map(|dir| sticky::scratch_parent(&dir))
+        .ok_or(ImportError::StickyUnreadable)
+}
+
+/// The Sticky Notes variant of [`read_preview`] (ADR 0031): the database at its usual place, or
+/// the file the person chooses in the system's file dialog, then its copy read on a blocking
+/// thread.
+async fn read_sticky_preview(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Arc<NotesService>,
+    target: NoteFolder,
+    source: PreviewSource,
+    cancel: Arc<AtomicBool>,
+) -> Result<Option<(PreviewView, Prepared)>, AppError> {
+    use tauri_plugin_dialog::DialogExt as _;
+    let db = if source == PreviewSource::StickyFile {
+        let language = crate::tray::settings_language(&app).unwrap_or(Language::En);
+        let title = Translator::new(language).t(Key::ImportPickSticky);
+        let chosen = tauri::async_runtime::spawn_blocking(move || {
+            app.dialog()
+                .file()
+                .set_parent(&window)
+                .set_title(title)
+                .add_filter("SQLite", &["sqlite", "sqlite3", "db"])
+                .blocking_pick_file()
+        })
+        .await
+        .map_err(|error| AppError::Task(error.to_string()))?;
+        let Some(chosen) = chosen else {
+            return Ok(None);
+        };
+        chosen
+            .into_path()
+            .map_err(|_| hangar_note_core::export::ExportError::NotAPath)?
+    } else {
+        sticky::default_database().ok_or(ImportError::StickyNotFound)?
+    };
+    let scratch = scratch_parent()?;
+    let (scanned_db, scanned_target) = (db.clone(), target.clone());
+    let read = tauri::async_runtime::spawn_blocking(move || {
+        sticky::preview(&service, &scanned_target, &scanned_db, &scratch, &cancel)
+    })
+    .await
+    .map_err(|error| AppError::Task(error.to_string()))?;
+    let preview = match read {
+        Ok(preview) => preview,
+        Err(ImportError::Cancelled) => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let view = PreviewView {
+        token: import::new_token(),
+        folder_name: import::shown_folder_name(&db),
+        preview,
+    };
+    Ok(Some((
+        view,
+        Prepared {
+            root: db,
+            kind: Kind::Sticky,
+            target,
+        },
+    )))
 }
 
 /// Imports the folder of the preview `token` names: read again, checked again, the notes made a
@@ -327,17 +441,30 @@ pub async fn import_run(
     let emitter = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let mut gate = ProgressGate::new(PROGRESS_EVERY);
-        import::run(
-            &worker,
-            &prepared.target,
-            &prepared.root,
-            &cancel,
-            &mut |step: Progress| {
-                if gate.admit(Instant::now(), step) {
-                    let _ = emitter.emit_to(HUB_LABEL, IMPORT_PROGRESS_EVENT, step);
-                }
-            },
-        )
+        let mut report = |step: Progress| {
+            if gate.admit(Instant::now(), step) {
+                let _ = emitter.emit_to(HUB_LABEL, IMPORT_PROGRESS_EVENT, step);
+            }
+        };
+        match prepared.kind {
+            Kind::Folder => import::run(
+                &worker,
+                &prepared.target,
+                &prepared.root,
+                &cancel,
+                &mut report,
+            ),
+            Kind::Sticky => scratch_parent().and_then(|scratch| {
+                sticky::run(
+                    &worker,
+                    &prepared.target,
+                    &prepared.root,
+                    &scratch,
+                    &cancel,
+                    &mut report,
+                )
+            }),
+        }
     })
     .await;
     lock(&imports.0).finish();
@@ -366,6 +493,7 @@ mod tests {
     fn prepared() -> Prepared {
         Prepared {
             root: PathBuf::from("vault"),
+            kind: Kind::Folder,
             target: NoteFolder::general(),
         }
     }

@@ -8,6 +8,7 @@ import { useEffect, useRef } from "react";
 import type { Translate } from "./i18n";
 import { CloseIcon } from "./icons";
 import {
+  offersFileChoice,
   reasonText,
   showsCloudHint,
   unlistedProblems,
@@ -79,7 +80,13 @@ function Body({ t, state, target }: { t: Translate; state: ImportState; target: 
     case "previewing":
       return (
         <p className="import-status" role="status">
-          {t(state.stopping ? "import.stopping" : "import.reading")}
+          {t(
+            state.stopping
+              ? "import.stopping"
+              : state.sticky === true
+                ? "import.readingSticky"
+                : "import.reading",
+          )}
         </p>
       );
     case "failed":
@@ -94,7 +101,11 @@ function Body({ t, state, target }: { t: Translate; state: ImportState; target: 
       return (
         <>
           <ul className="import-facts">
-            <FolderLine t={t} name={preview.folderName} />
+            {preview.sticky === null ? (
+              <FolderLine t={t} name={preview.folderName} />
+            ) : (
+              <li>{t("import.stickySource")}</li>
+            )}
             <li>{t("import.target", { target })}</li>
           </ul>
           {preview.notes === 0 ? (
@@ -121,6 +132,18 @@ function Body({ t, state, target }: { t: Translate; state: ImportState; target: 
             />
             <Count text={t("import.embeds", { count: preview.embeds })} count={preview.embeds} />
             <Count
+              text={t("import.stickyDeleted", { count: preview.sticky?.deleted ?? 0 })}
+              count={preview.sticky?.deleted ?? 0}
+            />
+            <Count
+              text={t("import.stickyImages", { count: preview.sticky?.withImages ?? 0 })}
+              count={preview.sticky?.withImages ?? 0}
+            />
+            <Count
+              text={t("import.stickyCleaned", { count: preview.sticky?.cleaned ?? 0 })}
+              count={preview.sticky?.cleaned ?? 0}
+            />
+            <Count
               text={t("import.clearedFrontMatter", { count: preview.clearedFrontMatter })}
               count={preview.clearedFrontMatter}
             />
@@ -134,7 +157,9 @@ function Body({ t, state, target }: { t: Translate; state: ImportState; target: 
             t={t}
             problems={preview.problems}
             problemCount={preview.problemCount}
-            heading={t("import.skipped", { count: preview.problemCount })}
+            heading={t(preview.sticky === null ? "import.skipped" : "import.stickySkipped", {
+              count: preview.problemCount,
+            })}
           />
           <CloudHint t={t} problems={preview.problems} />
           {state.kind === "importing" ? (
@@ -150,7 +175,9 @@ function Body({ t, state, target }: { t: Translate; state: ImportState; target: 
               </span>
             </div>
           ) : (
-            <p className="import-quiet">{t("import.untouched")}</p>
+            <p className="import-quiet">
+              {t(preview.sticky === null ? "import.untouched" : "import.stickyUntouched")}
+            </p>
           )}
         </>
       );
@@ -278,6 +305,11 @@ export function ImportDialog({
               onClick={importer.stop}
             >
               {t("import.cancel")}
+            </button>
+          )}
+          {state.kind === "failed" && offersFileChoice(state.error) && (
+            <button type="button" className="secondary-button" onClick={importer.openStickyFile}>
+              {t("import.stickyChoose")}
             </button>
           )}
           {(state.kind === "done" || state.kind === "failed") && (

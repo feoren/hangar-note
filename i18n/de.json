@@ -574,5 +574,18 @@
   "import.reason.reservedName": "ein Name, den Windows für ein Gerät reserviert",
   "import.error.notDownloaded": "Dieser Ordner liegt nur in der Cloud. Kopier ihn an einen Ort außerhalb deines Cloud-Ordners und importier die Kopie.",
   "import.error.expired": "Diese Vorschau ist zu alt. Wähl den Ordner noch mal.",
-  "import.cloudHint": "Liegt der Ordner in OneDrive oder einem anderen Cloud-Ordner? Dann kopier ihn an einen Ort außerhalb davon und importier die Kopie."
+  "import.cloudHint": "Liegt der Ordner in OneDrive oder einem anderen Cloud-Ordner? Dann kopier ihn an einen Ort außerhalb davon und importier die Kopie.",
+  "import.stickyMenu": "Aus Kurznotizen importieren …",
+  "import.pickSticky": "Wähle die Datenbank von Kurznotizen (plum.sqlite)",
+  "import.stickySource": "Aus: Windows Kurznotizen",
+  "import.stickyDeleted": "In Kurznotizen gelöscht, übersprungen: {count}",
+  "import.stickyImages": "Notizen mit Bildern (die Bilder werden nicht importiert): {count}",
+  "import.stickyCleaned": "Notizen, aus denen Steuerzeichen entfernt wurden: {count}",
+  "import.stickyUntouched": "Kurznotizen bleibt, wie es ist. Die Notizen werden kopiert.",
+  "import.error.stickyNotFound": "Kurznotizen wurde auf diesem Computer nicht gefunden. Wähle die Datei plum.sqlite selbst aus.",
+  "import.error.unsupported": "Diese Datei ist keine Kurznotizen-Datenbank, die diese Version lesen kann.",
+  "import.error.stickyUnreadable": "Die Daten von Kurznotizen konnten nicht gelesen werden. Schließe Kurznotizen und versuche es noch mal.",
+  "import.stickyChoose": "Datei wählen …",
+  "import.readingSticky": "Kurznotizen werden gelesen …",
+  "import.stickySkipped": "Übersprungene Notizen: {count}"
 }

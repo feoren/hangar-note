@@ -574,5 +574,18 @@
   "import.reason.reservedName": "Windows 为设备保留的名称",
   "import.error.notDownloaded": "此文件夹仅在云端。请将其复制到云文件夹之外，再导入副本。",
   "import.error.expired": "此预览已过期。请重新选择文件夹。",
-  "import.cloudHint": "文件夹位于 OneDrive 或其他云文件夹中？那就将其复制到外面，再导入副本。"
+  "import.cloudHint": "文件夹位于 OneDrive 或其他云文件夹中？那就将其复制到外面，再导入副本。",
+  "import.stickyMenu": "从便笺导入 …",
+  "import.pickSticky": "选择便笺的数据库 (plum.sqlite)",
+  "import.stickySource": "来源：Windows 便笺",
+  "import.stickyDeleted": "在便笺中已删除，已跳过：{count}",
+  "import.stickyImages": "含图片的笔记（图片不会导入）：{count}",
+  "import.stickyCleaned": "已移除控制字符的笔记：{count}",
+  "import.stickyUntouched": "便笺保持原样，笔记会被复制。",
+  "import.error.stickyNotFound": "在此电脑上找不到便笺。请自行选择 plum.sqlite 文件。",
+  "import.error.unsupported": "此文件不是此版本能够读取的便笺数据库。",
+  "import.error.stickyUnreadable": "无法读取便笺的数据。请关闭便笺后重试。",
+  "import.stickyChoose": "选择文件 …",
+  "import.readingSticky": "正在读取便笺 …",
+  "import.stickySkipped": "已跳过的笔记：{count}"
 }

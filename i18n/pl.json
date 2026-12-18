@@ -574,5 +574,18 @@
   "import.reason.reservedName": "nazwa zarezerwowana przez Windows dla urządzenia",
   "import.error.notDownloaded": "Ten folder jest tylko w chmurze. Skopiuj go poza folder chmury i zaimportuj kopię.",
   "import.error.expired": "Ten podgląd jest za stary. Wybierz folder jeszcze raz.",
-  "import.cloudHint": "Folder jest w OneDrive lub innym folderze chmury? Skopiuj go wtedy poza niego i zaimportuj kopię."
+  "import.cloudHint": "Folder jest w OneDrive lub innym folderze chmury? Skopiuj go wtedy poza niego i zaimportuj kopię.",
+  "import.stickyMenu": "Importuj z Sticky Notes …",
+  "import.pickSticky": "Wybierz bazę danych Sticky Notes (plum.sqlite)",
+  "import.stickySource": "Z: Sticky Notes systemu Windows",
+  "import.stickyDeleted": "Usunięte w Sticky Notes, pominięte: {count}",
+  "import.stickyImages": "Notatki z obrazami (obrazy nie są importowane): {count}",
+  "import.stickyCleaned": "Notatki, z których usunięto znaki sterujące: {count}",
+  "import.stickyUntouched": "Sticky Notes zostaje bez zmian. Notatki są kopiowane.",
+  "import.error.stickyNotFound": "Nie znaleziono Sticky Notes na tym komputerze. Wybierz plik plum.sqlite samodzielnie.",
+  "import.error.unsupported": "Ten plik nie jest bazą danych Sticky Notes, którą ta wersja potrafi odczytać.",
+  "import.error.stickyUnreadable": "Nie udało się odczytać danych Sticky Notes. Zamknij Sticky Notes i spróbuj ponownie.",
+  "import.stickyChoose": "Wybierz plik …",
+  "import.readingSticky": "Odczyt Sticky Notes …",
+  "import.stickySkipped": "Pominięte notatki: {count}"
 }

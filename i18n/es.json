@@ -574,5 +574,18 @@
   "import.reason.reservedName": "un nombre que Windows reserva para un dispositivo",
   "import.error.notDownloaded": "Esta carpeta solo está en la nube. Cópiala fuera de tu carpeta en la nube e importa la copia.",
   "import.error.expired": "Esta vista previa es demasiado antigua. Elige la carpeta de nuevo.",
-  "import.cloudHint": "¿La carpeta está en OneDrive u otra carpeta en la nube? Entonces cópiala fuera e importa la copia."
+  "import.cloudHint": "¿La carpeta está en OneDrive u otra carpeta en la nube? Entonces cópiala fuera e importa la copia.",
+  "import.stickyMenu": "Importar desde Notas rápidas …",
+  "import.pickSticky": "Elige la base de datos de Notas rápidas (plum.sqlite)",
+  "import.stickySource": "De: Notas rápidas de Windows",
+  "import.stickyDeleted": "Eliminadas en Notas rápidas, omitidas: {count}",
+  "import.stickyImages": "Notas con imágenes (las imágenes no se importan): {count}",
+  "import.stickyCleaned": "Notas a las que se quitaron caracteres de control: {count}",
+  "import.stickyUntouched": "Notas rápidas se queda como está. Las notas se copian.",
+  "import.error.stickyNotFound": "No se encontraron las Notas rápidas en este equipo. Elige tú mismo el archivo plum.sqlite.",
+  "import.error.unsupported": "Este archivo no es una base de datos de Notas rápidas que esta versión pueda leer.",
+  "import.error.stickyUnreadable": "No se pudieron leer los datos de Notas rápidas. Cierra Notas rápidas e inténtalo de nuevo.",
+  "import.stickyChoose": "Elegir archivo …",
+  "import.readingSticky": "Leyendo Notas rápidas …",
+  "import.stickySkipped": "Notas omitidas: {count}"
 }

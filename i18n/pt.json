@@ -574,5 +574,18 @@
   "import.reason.reservedName": "um nome que o Windows reserva para um dispositivo",
   "import.error.notDownloaded": "Esta pasta está só na nuvem. Copie-a para fora da sua pasta na nuvem e importe a cópia.",
   "import.error.expired": "Esta prévia é antiga demais. Escolha a pasta de novo.",
-  "import.cloudHint": "A pasta está no OneDrive ou em outra pasta na nuvem? Então copie-a para fora e importe a cópia."
+  "import.cloudHint": "A pasta está no OneDrive ou em outra pasta na nuvem? Então copie-a para fora e importe a cópia.",
+  "import.stickyMenu": "Importar das Notas Autoadesivas …",
+  "import.pickSticky": "Escolha o banco de dados das Notas Autoadesivas (plum.sqlite)",
+  "import.stickySource": "De: Notas Autoadesivas do Windows",
+  "import.stickyDeleted": "Excluídas nas Notas Autoadesivas, ignoradas: {count}",
+  "import.stickyImages": "Notas com imagens (as imagens não são importadas): {count}",
+  "import.stickyCleaned": "Notas das quais foram removidos caracteres de controle: {count}",
+  "import.stickyUntouched": "As Notas Autoadesivas ficam como estão. As notas são copiadas.",
+  "import.error.stickyNotFound": "As Notas Autoadesivas não foram encontradas neste computador. Escolha você mesmo o arquivo plum.sqlite.",
+  "import.error.unsupported": "Este arquivo não é um banco de dados das Notas Autoadesivas que esta versão consiga ler.",
+  "import.error.stickyUnreadable": "Não foi possível ler os dados das Notas Autoadesivas. Feche as Notas Autoadesivas e tente novamente.",
+  "import.stickyChoose": "Escolher arquivo …",
+  "import.readingSticky": "Lendo as Notas Autoadesivas …",
+  "import.stickySkipped": "Notas ignoradas: {count}"
 }

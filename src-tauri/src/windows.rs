@@ -2266,6 +2266,9 @@ mod tests {
             AppError::Import(ImportError::NotAFolder),
             AppError::Import(ImportError::NotesFolder),
             AppError::Import(ImportError::NotDownloaded),
+            AppError::Import(ImportError::StickyNotFound),
+            AppError::Import(ImportError::Unsupported),
+            AppError::Import(ImportError::StickyUnreadable),
             AppError::Import(ImportError::Cancelled),
             AppError::Import(ImportError::Service(ServiceError::Notes(
                 NotesError::ReadOnly,
@@ -2315,6 +2318,9 @@ mod tests {
                 | ImportError::NotAFolder
                 | ImportError::NotesFolder
                 | ImportError::NotDownloaded
+                | ImportError::StickyNotFound
+                | ImportError::Unsupported
+                | ImportError::StickyUnreadable
                 | ImportError::Cancelled
                 | ImportError::Service(_),
             )
@@ -2519,6 +2525,9 @@ mod tests {
             "not-a-folder",
             "notes-folder",
             "not-downloaded",
+            "sticky-not-found",
+            "unsupported",
+            "sticky-unreadable",
             "cancelled",
             "read-only",
             "busy",

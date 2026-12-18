@@ -1009,11 +1009,19 @@ export const getThirdPartyNotices = () =>
     return text;
   });
 /**
+ * What an import reads (ADR 0031): a folder of Markdown files the backend's folder dialog names,
+ * Windows Sticky Notes' database at its usual place, or a `plum.sqlite` the backend's file dialog
+ * names. The window never gives a path.
+ */
+export type ImportSource = "folder" | "sticky" | "stickyFile";
+/**
  * "Import notes" (ADR 0029): the backend opens the folder dialog and answers what importing the
  * chosen folder into `folder` would do, `null` when the dialog was cancelled (`importFlow.ts`
- * reads the answer). Writes nothing.
+ * reads the answer). Writes nothing. With another `source` (ADR 0031) it reads a copy of Sticky
+ * Notes' database instead.
  */
-export const importPreview = (folder: NoteFolder) => invoke<unknown>("import_preview", { folder });
+export const importPreview = (folder: NoteFolder, source: ImportSource = "folder") =>
+  invoke<unknown>("import_preview", { folder, source });
 /** Imports the folder of the preview `token` names; answers what was made (`importFlow.ts`). */
 export const importRun = (token: string) => invoke<unknown>("import_run", { token });
 /**

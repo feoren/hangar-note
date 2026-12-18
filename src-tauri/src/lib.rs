@@ -321,6 +321,11 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             let isolated = data_dir != app.path().app_local_data_dir()?;
             app.manage(windows::WebviewData(isolated.then(|| data_dir.clone())));
             // Places and desktop flags are this app's own data and stay kept while read only.
+            // Copies of a Sticky Notes database that a crash left behind (ADR 0031): one folder
+            // listing, done before any window exists so it never meets a new import's copy.
+            hangar_note_core::import::sticky::remove_leftovers(
+                &hangar_note_core::import::sticky::scratch_parent(&data_dir),
+            );
             let (gate, service) = hangar_note_core::open_notes(&root, &data_dir);
             let service = Arc::new(service);
             // Shared project notes (ADR 0021): a debug build never touches the keychain unless
