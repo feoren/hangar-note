@@ -127,9 +127,9 @@ is built and what is planned is listed below.
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-import-light.png">
-        <img alt="The dialog Import notes for the folder Vault into Private: 42 notes to import, 3 already here and skipped, 57 links pointed to the new titles, 12 of them without their display text or section, 4 links left as written, 9 embedded images and files left out, 18 notes with tags, aliases or dates removed from their front matter, 12 other files left out, the 4 skipped files with the reason for each, a hint to copy a folder in a cloud folder elsewhere first and the line that the folder stays as it is, above the buttons Cancel and Import" src="docs/images/hangar-note-import-dark.png">
+        <img alt="The dialog Import notes for Windows Sticky Notes into Private: 18 notes to import, 2 already here and skipped, 3 deleted in Sticky Notes and skipped, 2 notes with images that are not imported, one skipped note that is empty, and the line that Sticky Notes stays as it is, above the buttons Cancel and Import" src="docs/images/hangar-note-import-dark.png">
       </picture>
-      <br><sub>Import notes shows first what it will do; the folder stays as it is.</sub>
+      <br><sub>Import from Windows Sticky Notes shows first what it will do; Sticky Notes stays as it is.</sub>
     </td>
   </tr>
 </table>

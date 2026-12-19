@@ -145,19 +145,22 @@ const uiText = (key, values = {}) =>
     name in values ? String(values[name]) : place,
   );
 
-/** File > "Import notes ..." (ADR 0029), up to the preview of the folder the mock "chose". */
-const importOpen = () => [
+/**
+ * File > "Import notes ..." (ADR 0029), up to the preview of the folder the mock "chose", or
+ * File > "Import from Sticky Notes ..." (ADR 0031), up to the preview of the mock's notes.
+ */
+const importOpen = (item = "import.menu", notes = 42) => [
   {
     run: click(".nav-head .menu-button"),
     ready: shows(".menu-panel .menu-label", uiText("menu.file")),
   },
   {
     run: click(".menu-panel button", uiText("menu.file")),
-    ready: shows(".menu-panel .menu-label", uiText("import.menu")),
+    ready: shows(".menu-panel .menu-label", uiText(item)),
   },
   {
-    run: click(".menu-panel button", uiText("import.menu")),
-    ready: shows(".import-dialog .import-lead", uiText("import.notes", { count: 42 })),
+    run: click(".menu-panel button", uiText(item)),
+    ready: shows(".import-dialog .import-lead", uiText("import.notes", { count: notes })),
   },
 ];
 
@@ -315,9 +318,9 @@ const SCENES = [
     ],
   },
   {
-    // Import notes (ADR 0029): File > "Import notes ..." with the folder the mock's dialog "chose":
-    // the preview with its counts, the links pointed to the new titles and the files left out. A
-    // short note stays open behind it, so no half sentence of the empty pane peeks out.
+    // Import from Windows Sticky Notes (ADR 0031): File > "Import from Sticky Notes ...", the
+    // preview with its counts and what it leaves out. A short note stays open behind it, so no
+    // half sentence of the empty pane peeks out. The folder import is the scene import-preview.
     name: "import",
     file: "hangar-note-import",
     maxBytes: 300 * KB,
@@ -325,7 +328,7 @@ const SCENES = [
     steps: [
       { ready: count(".note-row", 7) },
       ...openNote("Gift ideas"),
-      ...importOpen(),
+      ...importOpen("import.stickyMenu", 18),
       { run: click(".import-problems summary"), ready: shows(".import-problems li") },
     ],
   },

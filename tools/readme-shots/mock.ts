@@ -1174,6 +1174,44 @@ const IMPORT_PROBLEMS = [
   { path: "Shared", reason: "link" },
 ];
 
+const FOLDER_PREVIEW = {
+  token: "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+  folderName: "Vault",
+  notes: 42,
+  duplicates: 3,
+  otherFiles: 12,
+  cut: false,
+  hints: {
+    convertedLinks: 57,
+    trimmedLinks: 12,
+    keptLinks: 4,
+    embeds: 9,
+    clearedFrontMatter: 18,
+  },
+  problems: IMPORT_PROBLEMS,
+  problemCount: IMPORT_PROBLEMS.length,
+};
+
+/** "Import from Sticky Notes" (ADR 0031): its problems name notes by their place, not files. */
+const STICKY_PREVIEW = {
+  token: "1f0e2d3c4b5a69788796a5b4c3d2e1f0",
+  folderName: "plum.sqlite",
+  notes: 18,
+  duplicates: 2,
+  otherFiles: 0,
+  cut: false,
+  hints: {
+    convertedLinks: 0,
+    trimmedLinks: 0,
+    keptLinks: 0,
+    embeds: 0,
+    clearedFrontMatter: 0,
+  },
+  sticky: { deleted: 3, withImages: 2, cleaned: 0 },
+  problems: [{ path: "#7", reason: "empty" }],
+  problemCount: 1,
+};
+
 const handlers: Record<string, (args: Args) => unknown> = {
   get_status: () => status,
   take_hub_requests: () => [],
@@ -1504,23 +1542,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
   send_note_to_hangar: () => ({ result: "waiting" }),
   send_sticky_to_hangar: () => ({ result: "waiting" }),
   // "Import notes" (ADR 0029): the folder dialog "chose" a vault; its preview and the run.
-  import_preview: () => ({
-    token: "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
-    folderName: "Vault",
-    notes: 42,
-    duplicates: 3,
-    otherFiles: 12,
-    cut: false,
-    hints: {
-      convertedLinks: 57,
-      trimmedLinks: 12,
-      keptLinks: 4,
-      embeds: 9,
-      clearedFrontMatter: 18,
-    },
-    problems: IMPORT_PROBLEMS,
-    problemCount: IMPORT_PROBLEMS.length,
-  }),
+  import_preview: (args) => (args.source === "sticky" ? STICKY_PREVIEW : FOLDER_PREVIEW),
   import_run: () =>
     IMPORT_RUNNING
       ? new Promise<never>(() => undefined)

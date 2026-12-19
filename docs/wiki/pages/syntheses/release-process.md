@@ -4,7 +4,7 @@ type: synthesis
 tags: [release, version, git-server, github, signing, checksums]
 sources: ["[[linux-ci-dry-run]]", "[[updater-code-reading]]"]
 created: 2026-11-27
-updated: 2026-12-03
+updated: 2026-12-19
 ---
 
 # Release process
@@ -129,7 +129,7 @@ Current scenes (files `<file>-dark.png` and `<file>-light.png`, since 0.5.0):
 | `links` | `hangar-note-links` | a project note with `[[Title]]` links and "Links to this note" naming a private and a project note |
 | `code` | `hangar-note-code` | a TypeScript block in syntax colors, the pointer over it so its copy button shows |
 | `branch` | `hangar-note-branch` | the Project level with the branch button and the branch's existing note opened by it |
-| `import` | `hangar-note-import` | the import dialog's preview: counts, links pointed to new titles, skipped files with reasons |
+| `import` | `hangar-note-import` | the preview of an import from Windows Sticky Notes: counts, deleted notes and images left out, a skipped note with its reason (since 0.8.0) |
 | `search` | `hangar-note-search` | `color:mint` in the notes area's search: hits from three places, one open beside them |
 | `shared-open` | `hangar-note-shared` | a project's encrypted shared notes under its private notes |
 | `paper` | `hangar-note-paper` | the Paper look |
@@ -139,7 +139,8 @@ Every other scene in `run.mjs` is a check scene (`check: true`): it renders only
 only with `--out`, for a look at a change. `drive`, `settings` and `projects` became check scenes
 in 0.4.0; `categories`, `tasks` and `versions` in 0.5.0, when the README dropped their images. The
 earlier `links`, `code`, `branch` and `search` scenes stay as the check scenes `link-suggestions`,
-`code-copy`, `branch-draft` and `quick-search`.
+`code-copy`, `branch-draft` and `quick-search`. The preview of a folder import, the `import` image
+until 0.7.0, stays as the check scene `import-preview`.
 
 The README places each image in the feature section it shows: the hero under the badges, links,
 code, branch and import as two rows of two under "Writing", the others one per section (since

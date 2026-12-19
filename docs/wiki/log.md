@@ -851,3 +851,7 @@ decisions/0013-hangar-family.md, index.md.
 ## [2026-12-18] lint | License of the sister logos corrected
 The logos of Hangar and Hangar Backup are not under MIT: their `TRADEMARKS.md` keep name and logo with
 the project. Pages changed: decisions/0013-hangar-family.md.
+
+## [2026-12-19] lint | README screenshots for 0.8.0
+The `import` scene shows the import from Windows Sticky Notes; the folder import stays as the check
+scene `import-preview`. Pages changed: syntheses/release-process.md.
