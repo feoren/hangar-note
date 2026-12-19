@@ -1,7 +1,7 @@
 {
   "name": "hangar-note",
   "private": true,
-  "version": "0.8.0",
+  "version": "0.8.0+231",
   "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@12.18.0",
