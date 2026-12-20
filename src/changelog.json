@@ -2,7 +2,22 @@
   {
     "version": "0.9.0",
     "date": null,
-    "items": []
+    "items": [
+      {
+        "de": "Erledigte Notizen ins Archiv verschieben: Sie verschwinden aus der Liste, bleiben aber durchsuchbar und kommen mit einem Klick zurück.",
+        "en": "Move finished notes into the archive: they leave the list but stay searchable, and one click brings them back.",
+        "el": "Μετακίνησε ολοκληρωμένες σημειώσεις στο αρχείο: φεύγουν από τη λίστα, παραμένουν αναζητήσιμες και επιστρέφουν με ένα κλικ.",
+        "es": "Mueve las notas terminadas al archivo: salen de la lista, pero se siguen encontrando y vuelven con un clic.",
+        "fr": "Déplacez les notes terminées vers les archives : elles quittent la liste, restent trouvables par la recherche et reviennent d’un clic.",
+        "it": "Sposta le note concluse nell’archivio: escono dall’elenco ma restano ricercabili e tornano con un clic.",
+        "ja": "完了したメモをアーカイブに移せます。一覧からは消えますが検索では見つかり、ワンクリックで元に戻せます。",
+        "pl": "Przenoś zakończone notatki do archiwum: znikają z listy, ale nadal da się je wyszukać, a jedno kliknięcie przywraca je na listę.",
+        "pt": "Mova as notas concluídas para o arquivo: saem da lista, continuam a aparecer na pesquisa e voltam com um clique.",
+        "ru": "Переносите завершённые заметки в архив: они уходят из списка, но остаются в поиске и возвращаются одним щелчком.",
+        "tr": "Bitmiş notları arşive taşıyın: listeden kalkarlar ama aramada bulunur ve tek tıkla geri gelirler.",
+        "zh": "可以把已完成的笔记移到归档：它们会从列表中消失，但仍可搜索，一键即可放回。"
+      }
+    ]
   },
   {
     "version": "0.8.0",

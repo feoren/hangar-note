@@ -381,6 +381,12 @@
           "markdownDescription": "Enables the install_update command without any pre-configured scope."
         },
         {
+          "description": "Enables the list_archive command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-archive",
+          "markdownDescription": "Enables the list_archive command without any pre-configured scope."
+        },
+        {
           "description": "Enables the list_categories command without any pre-configured scope.",
           "type": "string",
           "const": "allow-list-categories",
@@ -637,6 +643,12 @@
           "type": "string",
           "const": "allow-set-new-note-shortcut",
           "markdownDescription": "Enables the set_new_note_shortcut command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_note_archived command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-note-archived",
+          "markdownDescription": "Enables the set_note_archived command without any pre-configured scope."
         },
         {
           "description": "Enables the set_note_category command without any pre-configured scope.",
@@ -1167,6 +1179,12 @@
           "markdownDescription": "Denies the install_update command without any pre-configured scope."
         },
         {
+          "description": "Denies the list_archive command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-archive",
+          "markdownDescription": "Denies the list_archive command without any pre-configured scope."
+        },
+        {
           "description": "Denies the list_categories command without any pre-configured scope.",
           "type": "string",
           "const": "deny-list-categories",
@@ -1423,6 +1441,12 @@
           "type": "string",
           "const": "deny-set-new-note-shortcut",
           "markdownDescription": "Denies the set_new_note_shortcut command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_note_archived command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-note-archived",
+          "markdownDescription": "Denies the set_note_archived command without any pre-configured scope."
         },
         {
           "description": "Denies the set_note_category command without any pre-configured scope.",

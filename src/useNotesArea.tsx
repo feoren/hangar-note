@@ -31,6 +31,7 @@ import {
   installUpdate,
   isChanged,
   isReadOnly,
+  listArchive,
   listCategories,
   listNoteFolders,
   listNotes,
@@ -56,6 +57,7 @@ import {
   searchNotes,
   setHubOnTop,
   setLastProject,
+  setNoteArchived,
   setNoteCategory,
   setNoteColor,
   setNotePinned,
@@ -108,6 +110,7 @@ import { ImportDialog } from "./ImportDialog";
 import { useImport } from "./useImport";
 import { isWaiting, sessionLabel } from "./hangarSend";
 import {
+  ArchiveIcon,
   CheckIcon,
   DesktopIcon,
   GearIcon,
@@ -143,6 +146,7 @@ import {
   mixesScopes,
   newNoteFolder,
   scopeFolders,
+  withArchived,
   scopeForFolder,
   scopeOfLevel,
   startScope,
@@ -248,6 +252,8 @@ export interface Current {
   title: string;
   autoTitled: boolean;
   onDesktop: boolean;
+  /** In the archive (ADR 0032); absent for a note that is not. */
+  archived?: boolean;
   color: NoteColor;
   /**
    * The note of this day (`YYYY-MM-DD`, ADR 0015): as a draft it is made as that day's note once
@@ -290,6 +296,8 @@ export interface Row extends NoteRef {
   categories: string[];
   /** Pinned to the top of the list (ADR 0015). */
   pinned: boolean;
+  /** In the archive (ADR 0032): only a search hit or the archive's own list has such rows. */
+  archived: boolean;
   excerpt: string;
   progress: ChecklistProgress | null;
   /** The start of the content for a card; `null` for a search hit, which has only its excerpt. */
@@ -310,6 +318,7 @@ function listedRows(listed: readonly NoteRow[]): Row[] {
         onDesktop: row.onDesktop,
         categories: row.categories ?? [],
         pinned: row.pinned ?? false,
+        archived: row.archived ?? false,
         excerpt: noteExcerpt(row.preview, row.title),
         progress: checklistProgress(row.preview),
         preview: row.preview,
@@ -332,7 +341,7 @@ function filteredRows<T>(
  * earlier versions (ADR 0023), on the page the private notes' versions use.
  */
 export type View =
-  "browse" | "trash" | "settings" | "tasks" | "versions" | "shared" | "sharedVersions";
+  "browse" | "trash" | "archive" | "settings" | "tasks" | "versions" | "shared" | "sharedVersions";
 
 /**
  * The open menu: the project tab's project switch ("project"), the open note's "…" with or
@@ -361,7 +370,7 @@ export type MenuState =
 export type MenuKind = MenuState["kind"];
 
 /** Where the focus goes back to after the trash, the settings or the open tasks (`data-focus-id`). */
-export type ReturnFocus = "trash" | "settings" | "tasks" | "versions" | "shared";
+export type ReturnFocus = "trash" | "archive" | "settings" | "tasks" | "versions" | "shared";
 
 /** An entry of the sidebar: "All notes" or one project (which the "Project" level then shows). */
 export interface ScopeEntry {
@@ -388,7 +397,7 @@ export interface LevelTab {
 }
 
 /** The sidebar entry shown as the current place besides the areas. */
-export type Place = "trash" | "settings" | "tasks" | null;
+export type Place = "trash" | "archive" | "settings" | "tasks" | null;
 
 function current(note: OpenedNote): Current {
   return {
@@ -398,6 +407,7 @@ function current(note: OpenedNote): Current {
     title: note.title,
     autoTitled: note.autoTitled,
     onDesktop: note.onDesktop,
+    ...(note.archived === true ? { archived: true } : {}),
     color: note.color,
   };
 }
@@ -1478,12 +1488,13 @@ export function useNotesArea(app: AppSettings) {
       const every = scopeFolders(
         { kind: "all" },
         projectPath === null ? null : { path: projectPath },
-        folders,
+        withArchived(folders),
       );
       const found: Promise<Row[]> =
         searchText === ""
-          ? Promise.all(every.map((folder) => listNotes(folder))).then((lists) =>
-              listedRows(lists.flat()),
+          ? // The archive's notes are found like the others, and marked (ADR 0032).
+            Promise.all(every.flatMap((folder) => [listNotes(folder), listArchive(folder)])).then(
+              (lists) => listedRows(lists.flat()),
             )
           : searchNotes(searchText).then((rows) =>
               rows.map((hit) => ({
@@ -1496,6 +1507,7 @@ export function useNotesArea(app: AppSettings) {
                 onDesktop: hit.onDesktop,
                 categories: hit.categories ?? [],
                 pinned: hit.pinned ?? false,
+                archived: hit.archived ?? false,
                 excerpt: plainExcerpt(hit.excerpt, hit.title),
                 progress: null,
                 preview: null,
@@ -1634,6 +1646,9 @@ export function useNotesArea(app: AppSettings) {
       setQuery("");
       setScope(scopeForFolder(GENERAL_FOLDER));
       if (found !== null) {
+        // Found in the archive, it is out of it now (ADR 0032): the list shows it again.
+        void reloadRef.current();
+        reloadFolders();
         if (found.onDesktop) void toDesktop(GENERAL_FOLDER, found.id).catch(fail);
         await openNote({ folder: GENERAL_FOLDER, id: found.id }, !found.onDesktop, byPerson);
         return;
@@ -1651,7 +1666,7 @@ export function useNotesArea(app: AppSettings) {
         today: { day, title },
       });
     },
-    [fail, inform, language, openNote, settings?.todayTemplate, startDraft, t],
+    [fail, inform, language, openNote, reloadFolders, settings?.todayTemplate, startDraft, t],
   );
   const openTodayRef = useRef(openToday);
   useEffect(() => {
@@ -1694,6 +1709,9 @@ export function useNotesArea(app: AppSettings) {
         setChosen(note.path);
         rememberProject(note.path);
       }
+      // Found in the archive, it is out of it now (ADR 0032): the list shows it again.
+      void reloadRef.current();
+      reloadFolders();
       if (note.onDesktop) void toDesktop(at, note.id).catch(fail);
       await openNote({ folder: at, id: note.id }, !note.onDesktop, byPerson);
       return;
@@ -2079,7 +2097,20 @@ export function useNotesArea(app: AppSettings) {
     }
   };
 
-  const deleteRef = async (ref: NoteRef, title: string) => {
+  /** The key of the row beside `ref`'s in the list, where the focus goes once that row is gone. */
+  const neighbourKey = (ref: NoteRef): string | null => {
+    const keys = [...rows.current.entries()]
+      .filter(([, element]) => element.isConnected)
+      .sort(([, a], [, b]) =>
+        a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+      )
+      .map(([key]) => key);
+    const index = keys.indexOf(noteKey(ref));
+    return index < 0 ? null : (keys[index + 1] ?? keys[index - 1] ?? null);
+  };
+
+  /** Answers whether the note went into the trash. */
+  const deleteRef = async (ref: NoteRef, title: string): Promise<boolean> => {
     try {
       if (
         noteRef.current?.id != null &&
@@ -2090,14 +2121,7 @@ export function useNotesArea(app: AppSettings) {
         setPane("list");
       }
       // The focus goes to the row that takes the deleted one's place, else to the search.
-      const keys = [...rows.current.entries()]
-        .filter(([, element]) => element.isConnected)
-        .sort(([, a], [, b]) =>
-          a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
-        )
-        .map(([key]) => key);
-      const index = keys.indexOf(noteKey(ref));
-      const nextKey = index < 0 ? null : (keys[index + 1] ?? keys[index - 1] ?? null);
+      const nextKey = neighbourKey(ref);
       // A tick on its card lands before the note goes to the trash, not after it.
       await taskQueue.current;
       await deleteNote(ref.folder, ref.id);
@@ -2111,6 +2135,11 @@ export function useNotesArea(app: AppSettings) {
             setNotices((slots) => clearNotice(slots, "info", notice));
             void restore(ref.folder, ref.id, title).then((restored) => {
               if (restored === undefined) return;
+              // Deleted from the archive's page: it stays there, with the note back in it.
+              if (viewRef.current === "archive") {
+                setOutsideChanges((n) => n + 1);
+                return;
+              }
               // Paper opens a note only by choice: its card is back, with the focus on it.
               if (!opensOnlyByChoice(lookRef.current)) {
                 void openNote({ folder: ref.folder, id: restored }, true);
@@ -2129,8 +2158,10 @@ export function useNotesArea(app: AppSettings) {
       requestAnimationFrame(() => {
         focusRow(nextKey);
       });
+      return true;
     } catch (e) {
       fail(e);
+      return false;
     }
   };
 
@@ -2153,9 +2184,10 @@ export function useNotesArea(app: AppSettings) {
       // Saved and titled first: the sticky note reads the note from disk.
       if (!(await leave())) return;
       await toDesktop(open.folder, id);
-      const placed = { ...(noteRef.current ?? open), onDesktop: true };
+      const placed = { ...(noteRef.current ?? open), onDesktop: true, archived: false };
       show(placed, "", false);
       void reloadRef.current();
+      afterDesktop();
     } catch (e) {
       fail(e);
     }
@@ -2592,6 +2624,8 @@ export function useNotesArea(app: AppSettings) {
         setNotices((slots) => clearNotice(slots, "error"));
         reloadFolders();
         void reloadRef.current();
+        // The archive's page loads again too (a note gone from it, `not-found`).
+        setOutsideChanges((n) => n + 1);
       },
       retry: () => {
         void flush();
@@ -2629,6 +2663,10 @@ export function useNotesArea(app: AppSettings) {
       : (folders.find((info) => sameFolder({ path: info.path }, folder))?.noteCount ?? 0);
   const allCount =
     folders.length === 0 ? undefined : folders.reduce((sum, info) => sum + info.noteCount, 0);
+  /** Notes in the archive, in every scope: a window holding only those is not empty (ADR 0032). */
+  const archivedCount = folders.reduce((sum, info) => sum + (info.archivedCount ?? 0), 0);
+  /** The shown scope's folders, with those that hold only archived notes (archive, trash). */
+  const fullFolders = scopeFolders(shownScope, project, withArchived(folders));
 
   /**
    * Nothing written anywhere yet: the window shows one invitation to write and nothing else (no
@@ -2643,6 +2681,7 @@ export function useNotesArea(app: AppSettings) {
     list !== null &&
     list.length === 0 &&
     note === null &&
+    archivedCount === 0 &&
     (allCount === undefined || allCount === 0);
 
   /**
@@ -2968,6 +3007,12 @@ export function useNotesArea(app: AppSettings) {
     </div>
   );
 
+  /** A note on the desktop is not in the archive (ADR 0032): the list and the counts follow. */
+  const afterDesktop = () => {
+    reloadFolders();
+    setOutsideChanges((n) => n + 1);
+  };
+
   const rowToDesktop = (row: Row) => {
     if (isOpen(row) && !row.onDesktop) {
       void putOnDesktop();
@@ -2977,6 +3022,7 @@ export function useNotesArea(app: AppSettings) {
     void taskQueue.current
       .then(() => toDesktop(row.folder, row.id))
       .then(() => reloadRef.current())
+      .then(afterDesktop)
       .catch(fail);
   };
 
@@ -2999,6 +3045,107 @@ export function useNotesArea(app: AppSettings) {
       .catch(fail)
       .finally(() => void reloadRef.current());
   };
+
+  /**
+   * Moves a note into the archive or brings it back (ADR 0032), then the notice with "Undo" for
+   * the opposite step. The open note is saved first and closed when it goes: a note the list does
+   * not show is not left in the editor. Answers whether the state changed.
+   */
+  const changeArchive = async (
+    ref: NoteRef,
+    title: string,
+    archived: boolean,
+    undoable = true,
+  ): Promise<boolean> => {
+    if (!writableRef.current) return false;
+    try {
+      let shownTitle = title;
+      if (archived && isOpen(ref)) {
+        // As on leaving: saved, a new note titled from its first line, an empty new note dropped.
+        const before = noteRef.current;
+        const goes =
+          before !== null &&
+          !before.onDesktop &&
+          textRef.current.trim() === "" &&
+          (before.autoTitled || before.today !== undefined || before.branch !== undefined);
+        if (!(await leave())) return false;
+        if (goes) {
+          // It held nothing and is gone: nothing to archive.
+          show(null, "", false);
+          setPane("list");
+          void reloadRef.current();
+          reloadFolders();
+          return false;
+        }
+        shownTitle = noteRef.current?.title ?? title;
+      }
+      const nextKey = archived ? neighbourKey(ref) : null;
+      // A tick on its card lands before the note leaves the list, not after it.
+      await taskQueue.current;
+      // What was typed while this waited is saved before the note changes places.
+      if (archived && isOpen(ref) && !(await flush())) return false;
+      await setNoteArchived(ref.folder, ref.id, archived);
+      const open = noteRef.current;
+      if (open?.id != null && isOpen(ref)) {
+        const next = { ...open, archived };
+        noteRef.current = next;
+        setNote(next);
+        // Closed only now that it is archived, and only if it is still the open note and what
+        // was typed meanwhile is saved too.
+        if (archived && (await flush()) && isOpen(ref)) {
+          show(null, "", false);
+          setPane("list");
+        }
+      }
+      await reloadRef.current();
+      reloadFolders();
+      setOutsideChanges((n) => n + 1);
+      const notice: Notice = {
+        message: t(archived ? "archive.archived" : "archive.restored", { title: shownTitle }),
+        ...(undoable
+          ? {
+              action: {
+                label: t("notes.undo"),
+                run: () => {
+                  setNotices((slots) => clearNotice(slots, "info", notice));
+                  void changeArchive(ref, shownTitle, !archived, false).then(() => {
+                    requestAnimationFrame(() => {
+                      focusRow(noteKey(ref));
+                    });
+                  });
+                },
+              },
+            }
+          : {}),
+      };
+      inform(notice);
+      if (archived) {
+        requestAnimationFrame(() => {
+          focusRow(nextKey);
+        });
+      }
+      return true;
+    } catch (e) {
+      fail(e);
+      return false;
+    }
+  };
+
+  /** "Move to archive" or "Bring back" in a menu: private notes only, and only while writable. */
+  const archiveItem = (ref: NoteRef, title: string, archived: boolean): MenuItem[] =>
+    !writable
+      ? []
+      : [
+          {
+            type: "action",
+            key: archived ? "unarchive" : "archive",
+            label: t(archived ? "archive.restore" : "archive.move"),
+            icon: <ArchiveIcon size={14} />,
+            run: () => {
+              void changeArchive(ref, title, !archived);
+            },
+          },
+        ];
 
   const pinItem = (row: Row | undefined): MenuItem[] =>
     row === undefined || !writable
@@ -3249,6 +3396,7 @@ export function useNotesArea(app: AppSettings) {
             : []),
           ...(withColors ? categoryItems(openRow()) : []),
           ...pinItem(openRow()),
+          ...archiveItem({ folder: note.folder, id: note.id }, note.title, note.archived ?? false),
           ...(writable && !note.onDesktop
             ? [
                 {
@@ -3294,6 +3442,7 @@ export function useNotesArea(app: AppSettings) {
       },
     },
     ...pinItem(row),
+    ...archiveItem(row, row.title, row.archived),
     ...(writable && !row.onDesktop
       ? [
           {
@@ -4347,6 +4496,8 @@ export function useNotesArea(app: AppSettings) {
     openPlace,
     mixed,
     listFolders,
+    fullFolders,
+    changeArchive,
     showProject,
     projectLabel,
     colors,

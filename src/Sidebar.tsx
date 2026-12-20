@@ -31,6 +31,7 @@ import {
 } from "./colors";
 import {
   AppLogo,
+  ArchiveIcon,
   ChevronDownIcon,
   FolderIcon,
   GearIcon,
@@ -142,6 +143,7 @@ export function Sidebar({
     ...categoryKeys,
     ...colors.keys,
     "tasks",
+    "archive",
     "trash",
     "settings",
     "theme",
@@ -281,6 +283,23 @@ export function Sidebar({
 
       {/* Outside the scrolling list: it stays at the bottom and its line runs edge to edge. */}
       <ul className="nav-foot">
+        <li>
+          <button
+            type="button"
+            className="icon-button nav-foot-button"
+            data-focus-id="archive"
+            aria-current={m.place === "archive" ? "page" : undefined}
+            aria-label={t("archive.title")}
+            title={t("archive.title")}
+            {...entryProps("archive")}
+            onClick={() => {
+              m.openPlace("archive");
+              close();
+            }}
+          >
+            <ArchiveIcon size={16} />
+          </button>
+        </li>
         <li>
           <button
             type="button"

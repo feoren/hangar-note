@@ -55,6 +55,8 @@ const COMMANDS: &[&str] = &[
     "restore_category",
     "set_note_category",
     "set_note_pinned",
+    "list_archive",
+    "set_note_archived",
     "find_today_note",
     "create_today_note",
     "project_branch",

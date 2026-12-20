@@ -109,6 +109,9 @@ const api = vi.hoisted(() => ({
   setUpdateChecks: vi.fn(),
   getThirdPartyNotices: vi.fn<() => Promise<string>>(),
   setNotePinned: vi.fn(),
+  listArchive: vi.fn(),
+  setNoteArchived: vi.fn(),
+  listTrash: vi.fn(),
   findTodayNote: vi.fn<(day: string, title: string) => Promise<unknown>>(),
   createTodayNote: vi.fn(),
   projectBranch: vi.fn(),
@@ -164,7 +167,7 @@ vi.mock("./api", async (importOriginal) => ({
   renameNote: api.renameNote,
   deleteNote: api.deleteNote,
   restoreNote: api.restoreNote,
-  listTrash: vi.fn(() => Promise.resolve([])),
+  listTrash: api.listTrash,
   setNoteColor: vi.fn(),
   toDesktop: api.toDesktop,
   fromDesktop: api.fromDesktop,
@@ -214,6 +217,8 @@ vi.mock("./api", async (importOriginal) => ({
   setUpdateChecks: api.setUpdateChecks,
   getThirdPartyNotices: api.getThirdPartyNotices,
   setNotePinned: api.setNotePinned,
+  listArchive: api.listArchive,
+  setNoteArchived: api.setNoteArchived,
   findTodayNote: api.findTodayNote,
   createTodayNote: api.createTodayNote,
   projectBranch: api.projectBranch,
@@ -647,6 +652,11 @@ beforeEach(() => {
   api.setUpdateChecks.mockImplementation((enabled: boolean) => Promise.resolve(enabled));
   api.setNotePinned.mockImplementation((_folder: unknown, _id: string, pinned: boolean) =>
     Promise.resolve(pinned),
+  );
+  api.listArchive.mockResolvedValue([]);
+  api.listTrash.mockResolvedValue([]);
+  api.setNoteArchived.mockImplementation((_folder: unknown, _id: string, archived: boolean) =>
+    Promise.resolve(archived),
   );
   api.findTodayNote.mockResolvedValue(null);
   api.createTodayNote.mockImplementation((_day: string, title: string) =>
@@ -1702,6 +1712,362 @@ describe.each(ALL_LOOKS)("notes area, shared behaviour in the look %s", (look) =
     expect(container.textContent).toContain(t("notes.deleted", { title: "Projekt" }));
     await click(button(t("notes.undo")));
     expect(api.restoreNote).toHaveBeenCalledWith(GENERAL, B);
+  });
+});
+
+/** Opens the right-click menu of a row. */
+async function openRowMenu(title: string) {
+  const item = rowButton(title).closest("li");
+  if (!item) throw new Error("row item missing");
+  await act(async () => {
+    item.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    await Promise.resolve();
+  });
+}
+
+describe.each(ALL_LOOKS)("notes area, the archive in the look %s (ADR 0032)", (look) => {
+  it("archives from the row's menu, says so and takes it back with Undo", async () => {
+    await render(look);
+    await openRowMenu("Projekt");
+    api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint")]);
+    await click(menuItem(t("archive.move")));
+    expect(api.setNoteArchived).toHaveBeenCalledWith(GENERAL, B, true);
+    expect(titles()).toEqual(["Einkaufen"]);
+    expect(container.textContent).toContain(t("archive.archived", { title: "Projekt" }));
+    api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint"), row(B, "Projekt", "sky")]);
+    await click(button(t("notes.undo")));
+    expect(api.setNoteArchived).toHaveBeenLastCalledWith(GENERAL, B, false);
+    expect(titles()).toEqual(["Einkaufen", "Projekt"]);
+    // The undo is not undoable again: its notice has no button.
+    expect(container.querySelector(".notice-float")?.textContent).toContain(
+      t("archive.restored", { title: "Projekt" }),
+    );
+    expect(() => button(t("notes.undo"))).toThrow();
+  });
+
+  it("offers no archive while the notes are read only", async () => {
+    api.getStatus.mockResolvedValue(readOnly);
+    await render(look);
+    await openRowMenu("Projekt");
+    expect(() => menuItem(t("archive.move"))).toThrow();
+    expect(() => menuItem(t("archive.restore"))).toThrow();
+  });
+
+  it("lists the archive in its own place, opens a note and brings one back", async () => {
+    api.listArchive.mockResolvedValue([row(B, "Erledigt", "sky", { archived: true })]);
+    await render(look);
+    expect(titles()).toEqual(["Einkaufen", "Projekt"]);
+    const opener = navItem(t("archive.title"));
+    await click(opener);
+    expect(currentPlaces()).toEqual([t("archive.title")]);
+    expect(titles()).toEqual(["Erledigt"]);
+    api.listArchive.mockResolvedValue([]);
+    await click(button(t("archive.restoreNamed", { title: "Erledigt" })));
+    expect(api.setNoteArchived).toHaveBeenCalledWith(GENERAL, B, false);
+    expect(titles()).toEqual([]);
+    expect(container.textContent).toContain(t("archive.empty"));
+    // Escape goes back to the list and the focus to the entry that opened the archive.
+    const active = document.activeElement ?? document.body;
+    await press(active, "Escape");
+    await frames();
+    expect(container.querySelector(".archive-list")).toBeNull();
+    expect(titles()).toEqual(["Einkaufen", "Projekt"]);
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("opens an archived note from the archive without taking it out", async () => {
+    api.listArchive.mockResolvedValue([row(B, "Erledigt", "sky", { archived: true })]);
+    api.readNote.mockImplementation((_folder: unknown, id: string) =>
+      Promise.resolve(opened(id, "Erledigt", { archived: true })),
+    );
+    await render(look);
+    await click(navItem(t("archive.title")));
+    const open = container.querySelector<HTMLButtonElement>(".archive-open");
+    if (!open) throw new Error("archived row missing");
+    await click(open);
+    expect(api.readNote).toHaveBeenCalledWith(GENERAL, B);
+    expect(api.setNoteArchived).not.toHaveBeenCalled();
+    expect(container.querySelector(".archive-list")).toBeNull();
+  });
+
+  it("says why the archive is empty and offers the way back", async () => {
+    await render(look);
+    await click(navItem(t("archive.title")));
+    expect(container.textContent).toContain(t("archive.empty"));
+    await click(button(t("notes.backToNotes")));
+    expect(titles()).toEqual(["Einkaufen", "Projekt"]);
+  });
+
+  it("deletes from the archive into the trash and keeps the archive's page", async () => {
+    api.listArchive.mockResolvedValue([row(B, "Erledigt", "sky", { archived: true })]);
+    await render(look);
+    await click(navItem(t("archive.title")));
+    await click(button(t("archive.deleteNamed", { title: "Erledigt" })));
+    expect(api.deleteNote).toHaveBeenCalledWith(GENERAL, B);
+    expect(container.querySelector(".archive-list")).not.toBeNull();
+    api.listArchive.mockResolvedValue([row(B, "Erledigt", "sky", { archived: true })]);
+    await click(button(t("notes.undo")));
+    expect(api.restoreNote).toHaveBeenCalledWith(GENERAL, B);
+    // Still the archive's page, not an opened note.
+    expect(container.querySelector(".archive-list")).not.toBeNull();
+    expect(api.readNote).not.toHaveBeenCalled();
+  });
+
+  it("brings an archived note out of the archive from its own menu", async () => {
+    api.readNote.mockImplementation((_folder: unknown, id: string) =>
+      Promise.resolve(opened(id, "Einkaufen", { archived: true })),
+    );
+    await render(look);
+    await click(rowButton("Einkaufen"));
+    await click(button(t("notes.more")));
+    await click(menuItem(t("archive.restore")));
+    expect(api.setNoteArchived).toHaveBeenCalledWith(GENERAL, A, false);
+  });
+
+  it("shows a note found in the archive by the button of today again", async () => {
+    api.findTodayNote.mockResolvedValue({ id: B, onDesktop: false });
+    await render(look);
+    const calls = api.listNotes.mock.calls.length;
+    await click(button(t("tray.today")));
+    expect(api.readNote).toHaveBeenCalledWith(GENERAL, B);
+    expect(api.listNotes.mock.calls.length).toBeGreaterThan(calls);
+  });
+});
+
+/** Types into the notes area's search field and waits for the search. */
+async function searchForText(text: string) {
+  const search = container.querySelector<HTMLInputElement>('input[type="search"]');
+  if (!search) throw new Error("search missing");
+  await act(async () => {
+    Reflect.set(HTMLInputElement.prototype, "value", text, search);
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  });
+  await settle();
+}
+
+/** Opens a note from the list and its "..." menu. */
+async function openNoteMenu(title: string) {
+  await click(rowButton(title));
+  await click(button(t("notes.more")));
+}
+
+const WORK = { path: "C:\\work" };
+/** A project that holds only archived notes: the list counts 0, the archive 1. */
+function onlyArchivedProject() {
+  api.listNoteFolders.mockResolvedValue([
+    { folderKey: "general", path: null, name: null, noteCount: 2, archivedCount: 0, updatedAt: 1 },
+    {
+      folderKey: "w".repeat(32),
+      path: WORK.path,
+      name: "work",
+      noteCount: 0,
+      archivedCount: 1,
+      updatedAt: 1,
+    },
+  ]);
+}
+
+describe("notes area, the archive (ADR 0032), follow-up of the review", () => {
+  it("keeps a row of the archive when its deletion fails", async () => {
+    api.listArchive.mockResolvedValue([row(B, "Erledigt", "sky", { archived: true })]);
+    api.deleteNote.mockRejectedValue("io");
+    await render("hangar");
+    await click(navItem(t("archive.title")));
+    await click(button(t("archive.deleteNamed", { title: "Erledigt" })));
+    expect(api.deleteNote).toHaveBeenCalledWith(GENERAL, B);
+    expect(titles()).toEqual(["Erledigt"]);
+  });
+
+  it("titles a fresh quick note from its first line before it is archived", async () => {
+    api.readNote.mockResolvedValue(
+      opened(B, "Notiz 1", { text: "Ganz anders\nmehr", autoTitled: true }),
+    );
+    await render("hangar");
+    await openNoteMenu("Projekt");
+    await click(menuItem(t("archive.move")));
+    expect(api.renameNote).toHaveBeenCalledWith(GENERAL, B, "Ganz anders", false);
+    expect(api.setNoteArchived).toHaveBeenCalledWith(GENERAL, B, true);
+    const renamed = api.renameNote.mock.invocationCallOrder[0] ?? Infinity;
+    const archived = api.setNoteArchived.mock.invocationCallOrder[0] ?? 0;
+    expect(renamed).toBeLessThan(archived);
+    expect(container.querySelector(".notice-float")?.textContent).toContain(
+      t("archive.archived", { title: "Ganz anders" }),
+    );
+    // "Undo" names the note by its new title, too.
+    await click(button(t("notes.undo")));
+    expect(api.setNoteArchived).toHaveBeenLastCalledWith(GENERAL, B, false);
+    expect(container.querySelector(".notice-float")?.textContent).toContain(
+      t("archive.restored", { title: "Ganz anders" }),
+    );
+  });
+
+  it("does not archive a new note that ended up empty: it goes, as on leaving", async () => {
+    api.readNote.mockResolvedValue(opened(B, "Notiz 1", { text: "", autoTitled: true }));
+    await render("hangar");
+    await openNoteMenu("Projekt");
+    await click(menuItem(t("archive.move")));
+    expect(api.deleteNote).toHaveBeenCalledWith(GENERAL, B);
+    expect(api.setNoteArchived).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain(t("archive.archived", { title: "Notiz 1" }));
+  });
+
+  it("saves what was typed before the note is archived", async () => {
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    await type("Einkaufen\nneu getippt");
+    await click(button(t("notes.more")));
+    await click(menuItem(t("archive.move")));
+    const written = api.writeNote.mock.invocationCallOrder[0] ?? Infinity;
+    const archived = api.setNoteArchived.mock.invocationCallOrder[0] ?? 0;
+    expect(written).toBeLessThan(archived);
+  });
+
+  it("keeps the note open and archives nothing when the text cannot be saved", async () => {
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    await type("Einkaufen\nneu getippt");
+    api.writeNote.mockRejectedValue("disk full");
+    await click(button(t("notes.more")));
+    await click(menuItem(t("archive.move")));
+    expect(api.setNoteArchived).not.toHaveBeenCalled();
+    expect(container.querySelector(".note-pane")?.getAttribute("aria-label")).toBe("Einkaufen");
+  });
+
+  it("loads the archive's page again with the error's \"Reload list\" button", async () => {
+    api.listArchive.mockResolvedValue([row(B, "Erledigt", "sky", { archived: true })]);
+    api.setNoteArchived.mockRejectedValue("not-found");
+    await render("hangar");
+    await click(navItem(t("archive.title")));
+    await click(button(t("archive.restoreNamed", { title: "Erledigt" })));
+    expect(titles()).toEqual(["Erledigt"]);
+    // The note is gone meanwhile; the next listing says so.
+    api.listArchive.mockResolvedValue([]);
+    const asked = api.listArchive.mock.calls.length;
+    await click(button(t("notes.reloadList")));
+    expect(api.listArchive.mock.calls.length).toBeGreaterThan(asked);
+    expect(titles()).toEqual([]);
+  });
+
+  it("saves what is typed while the archiving runs, then closes the note", async () => {
+    let finish: (value: boolean) => void = () => undefined;
+    api.setNoteArchived.mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await render("hangar");
+    await openNoteMenu("Einkaufen");
+    await click(menuItem(t("archive.move")));
+    await type("Einkaufen\nwaehrend des Wartens");
+    await act(async () => {
+      finish(true);
+      await Promise.resolve();
+    });
+    await settle();
+    expect(api.writeNote).toHaveBeenLastCalledWith(
+      GENERAL,
+      A,
+      "Einkaufen\nwaehrend des Wartens",
+      expect.anything(),
+    );
+    expect(container.querySelector(".note-pane")?.getAttribute("aria-label")).not.toBe("Einkaufen");
+  });
+
+  it("leaves another note open that was opened while the archiving runs", async () => {
+    let finish: (value: boolean) => void = () => undefined;
+    api.setNoteArchived.mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await render("hangar");
+    await openNoteMenu("Einkaufen");
+    await click(menuItem(t("archive.move")));
+    await click(rowButton("Projekt"));
+    await act(async () => {
+      finish(true);
+      await Promise.resolve();
+    });
+    await settle();
+    expect(container.querySelector(".note-pane")?.getAttribute("aria-label")).toBe("Projekt");
+  });
+
+  it("keeps the note open when the archiving itself fails", async () => {
+    api.setNoteArchived.mockRejectedValue("io");
+    await render("hangar");
+    await openNoteMenu("Einkaufen");
+    await click(menuItem(t("archive.move")));
+    expect(api.setNoteArchived).toHaveBeenCalledWith(GENERAL, A, true);
+    expect(container.querySelector(".note-pane")?.getAttribute("aria-label")).toBe("Einkaufen");
+    expect(container.textContent).not.toContain(t("archive.archived", { title: "Einkaufen" }));
+  });
+
+  it("finds a project of only archived notes in a filter search and in the trash of All notes", async () => {
+    onlyArchivedProject();
+    await render("hangar");
+    await click(navItem(t("note.allNotes")));
+    await searchForText("color:sky");
+    expect(api.listArchive).toHaveBeenCalledWith(WORK);
+    expect(api.listNotes).toHaveBeenCalledWith(WORK);
+    await click(navItem(t("notes.trash")));
+    expect(api.listTrash).toHaveBeenCalledWith(WORK);
+  });
+
+  it("lists the archived notes of a project that has no other note in All notes", async () => {
+    onlyArchivedProject();
+    await render("hangar");
+    await click(navItem(t("note.allNotes")));
+    await click(navItem(t("archive.title")));
+    expect(api.listArchive).toHaveBeenCalledWith(WORK);
+  });
+
+  it("takes an archived note out of the archive when it goes onto the desktop", async () => {
+    api.readNote.mockResolvedValue(opened(A, "Einkaufen", { archived: true }));
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    const folders = api.listNoteFolders.mock.calls.length;
+    // The backend takes the note out of the archive when it goes onto the desktop.
+    api.toDesktop.mockImplementation(() => {
+      api.readNote.mockResolvedValue(opened(A, "Einkaufen", { onDesktop: true }));
+      return Promise.resolve(null);
+    });
+    await click(button(t("notes.toDesktop")));
+    expect(api.toDesktop).toHaveBeenCalledWith(GENERAL, A);
+    expect(api.listNoteFolders.mock.calls.length).toBeGreaterThan(folders);
+    await click(button(t("notes.more")));
+    expect(() => menuItem(t("archive.restore"))).toThrow();
+    expect(menuItem(t("archive.move"))).toBeDefined();
+  });
+
+  it("puts the focus on the next row after bringing a note back, then on Back", async () => {
+    api.listArchive.mockResolvedValue([
+      row(A, "Erste", "mint", { archived: true, updatedAt: 9 }),
+      row(B, "Zweite", "sky", { archived: true, updatedAt: 5 }),
+    ]);
+    await render("hangar");
+    await click(navItem(t("archive.title")));
+    api.listArchive.mockResolvedValue([row(B, "Zweite", "sky", { archived: true, updatedAt: 5 })]);
+    await click(button(t("archive.restoreNamed", { title: "Erste" })));
+    await frames();
+    expect(document.activeElement?.textContent).toContain("Zweite");
+    api.listArchive.mockResolvedValue([]);
+    await click(button(t("archive.restoreNamed", { title: "Zweite" })));
+    await frames();
+    expect(document.activeElement).toBe(button(t("notes.back")));
+  });
+
+  it("says why nothing can change when the archive's page is read only", async () => {
+    api.getStatus.mockResolvedValue(readOnly);
+    api.listArchive.mockResolvedValue([row(B, "Erledigt", "sky", { archived: true })]);
+    await render("hangar");
+    await click(navItem(t("archive.title")));
+    expect(container.textContent).toContain(t("archive.readOnly"));
+    expect(() => button(t("archive.restoreNamed", { title: "Erledigt" }))).toThrow();
+    expect(() => button(t("archive.deleteNamed", { title: "Erledigt" }))).toThrow();
+    expect(titles()).toEqual(["Erledigt"]);
   });
 });
 
@@ -3011,12 +3377,13 @@ describe.each(ALL_LOOKS)("notes area, the sidebar in the look %s", (look) => {
     await render(look);
     const row = Array.from(container.querySelectorAll<HTMLButtonElement>(".nav-foot button"));
     expect(row.map((item) => [item.getAttribute("aria-label"), item.title])).toEqual([
+      [t("archive.title"), t("archive.title")],
       [t("notes.trash"), t("notes.trash")],
       [t("notes.settings"), t("notes.settings")],
       [t("nav.darkTheme"), t("nav.darkTheme")],
     ]);
     // Icons only: no visible text.
-    expect(row.map((item) => item.textContent)).toEqual(["", "", ""]);
+    expect(row.map((item) => item.textContent)).toEqual(["", "", "", ""]);
     await click(navItem(t("notes.settings")));
     expect(currentPlaces()).toEqual([t("notes.settings")]);
     expect(navItem(t("notes.settings")).getAttribute("aria-current")).toBe("page");
@@ -4085,6 +4452,7 @@ describe("notes area: the sidebar's colors", () => {
       "color:mint",
       "color:sky",
       "colors-all",
+      "archive",
       "trash",
       "settings",
       "theme",

@@ -1,11 +1,12 @@
 //! Hangar Note's own marks on notes (ADR 0015): which notes are pinned to the top of the list,
-//! which note is the note of the day, and which note belongs to which branch of a repository
-//! (ADR 0027). Kept in `marks.json` in Hangar Note's data folder, never in Hangar's files, the notes
+//! which note is the note of the day, which note belongs to which branch of a repository
+//! (ADR 0027), and which notes are archived (ADR 0032). Kept in `marks.json` in Hangar Note's data folder, never in Hangar's files, the notes
 //! named by scope key and note ID:
 //!
 //! ```json
 //! { "version": 1,
 //!   "pinned": { "general": ["<note id>"] },
+//!   "archived": { "general": ["<note id>"] },
 //!   "today": { "day": "2026-11-29", "note": "<note id>" },
 //!   "branches": { "<repository key>": { "feature/x": { "scope": "<scope key>", "note": "<note id>" } } } }
 //! ```
@@ -13,7 +14,7 @@
 //! Not in `meta.json`: its types keep no unknown fields, so any older build writing it would erase
 //! the pins (the reason of ADR 0011 for `categories.json`). This file keeps unknown fields at its
 //! top, so a newer build's additions survive this one's writes (an older build keeps `branches`
-//! that way). The note of the day lives in General; only the one of the latest day is kept, an
+//! that way, and an older build keeps `archived` the same way). The note of the day lives in General; only the one of the latest day is kept, an
 //! older day's note is an ordinary note. A branch's note lives in a project's scope; the
 //! repository is named by the key of `branch::repository_key`, so all its worktrees share it.
 //!
@@ -32,7 +33,7 @@ use crate::notes::{check_id, is_folder_key, GENERAL_KEY, INVALID_CODE, INVALID_I
 
 pub const MARKS_FILE: &str = "marks.json";
 pub const MARKS_VERSION: u32 = 1;
-/// Room for every note of a thousand scopes to be pinned, far beyond any use.
+/// Room for fifty thousand pinned or archived notes (about 40 bytes each), far beyond any use.
 const MAX_MARKS_BYTES: usize = 2 * 1024 * 1024;
 /// At most this many notes of branches, over all repositories: with the longest branch names
 /// (`branch::MAX_BRANCH_BYTES`) under 400 KiB, so pins and the rest always keep their room below
@@ -129,6 +130,8 @@ type BranchRecords = BTreeMap<String, BTreeMap<String, BranchRecord>>;
 pub struct Marks {
     /// Scope key, then the IDs of its pinned notes.
     pinned: BTreeMap<String, BTreeSet<String>>,
+    /// Scope key, then the IDs of its archived notes (ADR 0032), the same shape as `pinned`.
+    archived: BTreeMap<String, BTreeSet<String>>,
     today: Option<TodayRecord>,
     branches: BranchRecords,
     /// Fields of a newer build at the top of the file.
@@ -139,6 +142,9 @@ pub struct Marks {
 struct OnDisk<'a> {
     version: u32,
     pinned: &'a BTreeMap<String, BTreeSet<String>>,
+    // Left out while empty, so a file nobody archived into reads the same to an older build.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    archived: &'a BTreeMap<String, BTreeSet<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     today: &'a Option<TodayRecord>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -188,6 +194,80 @@ fn parse_branches(branches: Map<String, Value>) -> BranchRecords {
     records
 }
 
+/// The scope-to-notes sets of a `pinned` or `archived` object, each entry checked (the file is
+/// untrusted): scope keys that are none and IDs that are not canonical are dropped.
+fn parse_note_sets(sets: Map<String, Value>) -> BTreeMap<String, BTreeSet<String>> {
+    let mut kept: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (scope, notes) in sets {
+        let Value::Array(notes) = notes else {
+            continue;
+        };
+        if !is_folder_key(&scope) {
+            continue;
+        }
+        for note in notes {
+            if let Value::String(note) = note {
+                if canonical_id(&note) {
+                    kept.entry(scope.clone()).or_default().insert(note);
+                }
+            }
+        }
+    }
+    kept
+}
+
+/// Adds or removes `note` in the set of `scope`, dropping a set left empty.
+fn set_member(
+    sets: &mut BTreeMap<String, BTreeSet<String>>,
+    scope: &str,
+    note: &str,
+    member: bool,
+) {
+    if member {
+        sets.entry(scope.to_owned())
+            .or_default()
+            .insert(note.to_owned());
+    } else if let Some(notes) = sets.get_mut(scope) {
+        notes.remove(note);
+        if notes.is_empty() {
+            sets.remove(scope);
+        }
+    }
+}
+
+/// Renames `from` to `to` in the set of `scope`, if it is in it.
+fn carry_member(sets: &mut BTreeMap<String, BTreeSet<String>>, scope: &str, from: &str, to: &str) {
+    if let Some(notes) = sets.get_mut(scope) {
+        if notes.remove(from) {
+            notes.insert(to.to_owned());
+        }
+    }
+}
+
+/// Drops the notes of `scope` that are not in `keep`.
+fn prune_members(
+    sets: &mut BTreeMap<String, BTreeSet<String>>,
+    scope: &str,
+    keep: &BTreeSet<String>,
+) {
+    if let Some(notes) = sets.get_mut(scope) {
+        notes.retain(|note| keep.contains(note));
+        if notes.is_empty() {
+            sets.remove(scope);
+        }
+    }
+}
+
+/// Whether the set of `scope` holds a note outside `listed`.
+fn has_unlisted(
+    sets: &BTreeMap<String, BTreeSet<String>>,
+    scope: &str,
+    listed: &HashSet<&str>,
+) -> bool {
+    sets.get(scope)
+        .is_some_and(|notes| notes.iter().any(|note| !listed.contains(note.as_str())))
+}
+
 impl Document for Marks {
     const MAX_BYTES: usize = MAX_MARKS_BYTES;
 
@@ -205,6 +285,11 @@ impl Document for Marks {
             Some(Value::Object(pinned)) => pinned,
             Some(_) => return None,
         };
+        let archived = match top.remove("archived") {
+            None => Map::new(),
+            Some(Value::Object(archived)) => archived,
+            Some(_) => return None,
+        };
         let today = top.remove("today");
         let branches = match top.remove("branches") {
             None => Map::new(),
@@ -212,26 +297,12 @@ impl Document for Marks {
             Some(_) => return None,
         };
         let mut marks = Self {
+            pinned: parse_note_sets(pinned),
+            archived: parse_note_sets(archived),
             branches: parse_branches(branches),
             extra: top,
             ..Self::default()
         };
-        for (scope, notes) in pinned {
-            let Value::Array(notes) = notes else {
-                continue;
-            };
-            if !is_folder_key(&scope) {
-                continue;
-            }
-            for note in notes {
-                if let Value::String(note) = note {
-                    if canonical_id(&note) {
-                        marks.pinned.entry(scope.clone()).or_default().insert(note);
-                    }
-                }
-            }
-        }
-        marks.pinned.retain(|_, notes| !notes.is_empty());
         if let Some(Value::Object(today)) = today {
             let text = |name: &str| today.get(name).and_then(Value::as_str).map(str::to_owned);
             if let (Some(day), Some(note)) = (text("day"), text("note")) {
@@ -247,6 +318,7 @@ impl Document for Marks {
         serde_json::to_vec_pretty(&OnDisk {
             version: MARKS_VERSION,
             pinned: &self.pinned,
+            archived: &self.archived,
             today: &self.today,
             branches: &self.branches,
             extra: &self.extra,
@@ -267,18 +339,34 @@ impl Marks {
         if !is_folder_key(scope) || !canonical_id(note) {
             return Err(MarkError::InvalidId);
         }
-        if pinned {
-            self.pinned
-                .entry(scope.to_owned())
-                .or_default()
-                .insert(note.to_owned());
-        } else if let Some(notes) = self.pinned.get_mut(scope) {
-            notes.remove(note);
-            if notes.is_empty() {
-                self.pinned.remove(scope);
-            }
-        }
+        set_member(&mut self.pinned, scope, note, pinned);
         Ok(pinned)
+    }
+
+    pub fn is_archived(&self, scope: &str, note: &str) -> bool {
+        self.archived
+            .get(scope)
+            .is_some_and(|notes| notes.contains(note))
+    }
+
+    /// Archives a note or brings it back; answers whether it is archived afterwards. `scope` is a
+    /// scope key, `note` a checked note ID. Pin, color and categories are other marks and stay.
+    pub fn set_archived(
+        &mut self,
+        scope: &str,
+        note: &str,
+        archived: bool,
+    ) -> Result<bool, MarkError> {
+        if !is_folder_key(scope) || !canonical_id(note) {
+            return Err(MarkError::InvalidId);
+        }
+        set_member(&mut self.archived, scope, note, archived);
+        Ok(archived)
+    }
+
+    /// The archived notes of a scope.
+    pub fn archived_in(&self, scope: &str) -> BTreeSet<String> {
+        self.archived.get(scope).cloned().unwrap_or_default()
     }
 
     /// The note of `day`, if one was recorded for it.
@@ -357,11 +445,8 @@ impl Marks {
         if from == to {
             return;
         }
-        if let Some(notes) = self.pinned.get_mut(scope) {
-            if notes.remove(from) {
-                notes.insert(to.to_owned());
-            }
-        }
+        carry_member(&mut self.pinned, scope, from, to);
+        carry_member(&mut self.archived, scope, from, to);
         if scope == GENERAL_KEY {
             if let Some(record) = self.today.as_mut().filter(|record| record.note == from) {
                 to.clone_into(&mut record.note);
@@ -377,10 +462,8 @@ impl Marks {
     /// Whether the scope has marks of a note outside `listed`: only then can [`Marks::prune`] find
     /// something, so the caller looks closer only then.
     pub fn has_others(&self, scope: &str, listed: &HashSet<&str>) -> bool {
-        let pinned = self
-            .pinned
-            .get(scope)
-            .is_some_and(|notes| notes.iter().any(|note| !listed.contains(note.as_str())));
+        let pinned = has_unlisted(&self.pinned, scope, listed)
+            || has_unlisted(&self.archived, scope, listed);
         let today = scope == GENERAL_KEY
             && self
                 .today
@@ -396,12 +479,8 @@ impl Marks {
 
     /// Drops the marks of the scope's notes that are not in `keep` (its notes and its trash).
     pub fn prune(&mut self, scope: &str, keep: &BTreeSet<String>) {
-        if let Some(notes) = self.pinned.get_mut(scope) {
-            notes.retain(|note| keep.contains(note));
-            if notes.is_empty() {
-                self.pinned.remove(scope);
-            }
-        }
+        prune_members(&mut self.pinned, scope, keep);
+        prune_members(&mut self.archived, scope, keep);
         if scope == GENERAL_KEY
             && self
                 .today
@@ -534,6 +613,117 @@ mod tests {
             br#"{"pinned":{}}"#,
             br#"{"version":1,"pinned":[]}"#,
             b"[]",
+        ] {
+            assert!(Marks::parse(bad).is_none());
+        }
+    }
+
+    #[test]
+    fn archived_notes_are_per_scope_and_note_and_apart_from_pins() {
+        let mut marks = Marks::default();
+        marks.set_pinned("general", N1, true).unwrap();
+        assert!(marks.set_archived("general", N1, true).unwrap());
+        assert!(marks.is_archived("general", N1));
+        assert!(!marks.is_archived(SCOPE, N1));
+        assert!(!marks.is_archived("general", N2));
+        // The pin stays through both changes, and twice is once.
+        marks.set_archived("general", N1, true).unwrap();
+        assert!(!marks.set_archived("general", N1, false).unwrap());
+        assert!(marks.is_pinned("general", N1));
+        assert!(marks.archived.is_empty());
+        for (scope, note) in [("../x", N1), ("general", "N1")] {
+            assert!(matches!(
+                marks.set_archived(scope, note, true),
+                Err(MarkError::InvalidId)
+            ));
+        }
+    }
+
+    #[test]
+    fn archived_notes_follow_a_new_id_and_orphans_go() {
+        let mut marks = Marks::default();
+        marks.set_archived("general", N1, true).unwrap();
+        marks.set_archived(SCOPE, N1, true).unwrap();
+        marks.carry_over("general", N1, N2);
+        assert!(marks.is_archived("general", N2));
+        assert!(!marks.is_archived("general", N1));
+        // Other scopes stay.
+        assert!(marks.is_archived(SCOPE, N1));
+        let listed: HashSet<&str> = [N1].into();
+        assert!(marks.has_others("general", &listed));
+        assert!(!marks.has_others(SCOPE, &listed));
+        marks.prune("general", &[N1.to_owned()].into());
+        assert!(!marks.is_archived("general", N2));
+        assert!(marks.is_archived(SCOPE, N1));
+        assert_eq!(marks.archived_in(SCOPE), BTreeSet::from([N1.to_owned()]));
+        assert!(marks.archived_in("general").is_empty());
+    }
+
+    /// The marks of the build before the archive, as it read and wrote the file (a copy of the old
+    /// layout without `archived`): the fields it knows are parsed, every other top field goes to
+    /// `extra` and comes back through `flatten`.
+    fn older_build_rewrite(bytes: &[u8]) -> Value {
+        #[derive(Serialize)]
+        struct OlderOnDisk {
+            version: u32,
+            pinned: Map<String, Value>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            today: Option<Value>,
+            #[serde(skip_serializing_if = "Map::is_empty")]
+            branches: Map<String, Value>,
+            #[serde(flatten)]
+            extra: Map<String, Value>,
+        }
+        let Value::Object(mut top) = serde_json::from_slice::<Value>(bytes).unwrap() else {
+            panic!("not an object");
+        };
+        top.remove("version");
+        let as_map = |value: Option<Value>| match value {
+            Some(Value::Object(map)) => map,
+            _ => Map::new(),
+        };
+        let older = OlderOnDisk {
+            version: MARKS_VERSION,
+            pinned: as_map(top.remove("pinned")),
+            today: top.remove("today"),
+            branches: as_map(top.remove("branches")),
+            extra: top,
+        };
+        serde_json::to_value(older).unwrap()
+    }
+
+    /// ADR 0032: the archive is a field of the file's top, so a build that does not know it keeps
+    /// it as an unknown field and writes it back; a file without archived notes is written without
+    /// the field, as an older build wrote it.
+    #[test]
+    fn the_archive_is_a_field_an_older_build_keeps() {
+        let json = serde_json::json!({
+            "version": 1,
+            "pinned": { "general": [N2] },
+            "archived": { "general": [N1, N1, "nope", 3], "../evil": [N1], SCOPE: [] }
+        });
+        let marks = Marks::parse(json.to_string().as_bytes()).unwrap();
+        assert!(marks.is_archived("general", N1));
+        assert_eq!(marks.archived.len(), 1);
+        assert!(marks.is_pinned("general", N2));
+        let written: Value = serde_json::from_slice(&marks.to_bytes().unwrap()).unwrap();
+        assert_eq!(written["version"], 1);
+        assert_eq!(written["archived"], serde_json::json!({ "general": [N1] }));
+        // The build before the archive, rebuilt: it knows version, pinned, today and branches, and
+        // keeps every other top field in `extra`, which it writes back flattened. Reading this
+        // build's file and writing it again must leave `archived` as it was.
+        let rewritten = older_build_rewrite(&marks.to_bytes().unwrap());
+        assert_eq!(
+            rewritten["archived"],
+            serde_json::json!({ "general": [N1] })
+        );
+        assert_eq!(rewritten["pinned"], serde_json::json!({ "general": [N2] }));
+        let none = Marks::default();
+        let plain: Value = serde_json::from_slice(&none.to_bytes().unwrap()).unwrap();
+        assert!(plain.get("archived").is_none());
+        for bad in [
+            &br#"{"version":1,"archived":[]}"#[..],
+            br#"{"version":1,"archived":3}"#,
         ] {
             assert!(Marks::parse(bad).is_none());
         }

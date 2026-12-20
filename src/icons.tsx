@@ -266,6 +266,15 @@ export function TrashIcon(props: IconProps) {
   );
 }
 
+/** An archive box: the archive of finished notes (ADR 0032). */
+export function ArchiveIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M2 3.5h12v3H2zM3 6.5V13h10V6.5M6.5 9.25h3" />
+    </Svg>
+  );
+}
+
 export function FolderIcon(props: IconProps) {
   return (
     <Svg {...props}>

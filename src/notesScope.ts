@@ -92,6 +92,17 @@ export function startScope(
 }
 
 /**
+ * The folders as the pages of the archive and the trash and the search of every note see them: a
+ * project whose notes are all archived (ADR 0032) counts its archived notes, so it is not left out.
+ */
+export function withArchived(folders: readonly FolderInfo[]): FolderInfo[] {
+  return folders.map((info) => ({
+    ...info,
+    noteCount: info.noteCount + (info.archivedCount ?? 0),
+  }));
+}
+
+/**
  * Scopes whose notes the list shows. "All": General, every scope with notes and the project.
  * The team level lists none here: it shows the team notes of every project on its own
  * (teamOverview.ts).

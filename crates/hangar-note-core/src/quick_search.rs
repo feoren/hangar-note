@@ -4,7 +4,8 @@
 //!
 //! - [`QuickHit`]: a row as the window shows it. Fields are named one by one, never a store type
 //!   flattened in, so nothing the store adds later reaches the window unasked: no path (a project
-//!   shows by the last part of its folder), no category or pin.
+//!   shows by the last part of its folder), no category or pin; the one mark it carries is
+//!   `archived` (ADR 0032), which a row says in words.
 //! - [`quick_search`]: the hits of a text through the notes area's own search, merged with the
 //!   shared notes the shared store found (`vault::search`), or, for an empty field, the private
 //!   notes changed last; filter words (`color:`, `in:`, `open:`, ADR 0025, [`crate::search_filters`])
@@ -20,6 +21,7 @@ use serde::Serialize;
 
 use crate::bounds::Area;
 use crate::i18n::Language;
+use crate::marks::Marks;
 use crate::meta::NoteColor;
 use crate::notes::{check_id, excerpt, is_folder_key, validate_query, NoteFolder, NotesError};
 use crate::search_filters::{
@@ -51,6 +53,8 @@ pub struct QuickHit {
     pub updated_at: Option<u64>,
     pub color: NoteColor,
     pub on_desktop: bool,
+    /// In the archive (ADR 0032): found all the same, and marked.
+    pub archived: bool,
     /// A shared project note (ADR 0021): it opens on its page in the notes area, never as a
     /// sticky note.
     pub shared: bool,
@@ -81,6 +85,7 @@ fn row(
     updated_at: Option<u64>,
 ) -> QuickHit {
     let look = service.meta().get(&scope, &id);
+    let archived = service.marks().with(|marks| marks.is_archived(&scope, &id));
     QuickHit {
         project: path.map(project_name),
         folder_key: scope,
@@ -90,6 +95,7 @@ fn row(
         updated_at,
         color: look.color,
         on_desktop: look.open,
+        archived,
         shared: false,
     }
 }
@@ -105,6 +111,7 @@ fn shared_row(hit: SharedHit) -> QuickHit {
         updated_at: Some(hit.updated_at),
         color: hit.color,
         on_desktop: hit.on_desktop,
+        archived: false,
         shared: true,
     }
 }
@@ -213,9 +220,14 @@ fn recent(
             .then_with(|| a.id.cmp(&b.id))
     });
     let mut rows = Vec::with_capacity(QUICK_HITS);
+    let archived = service.marks().with(Marks::clone);
     for note in listed {
         if rows.len() >= QUICK_HITS {
             break;
+        }
+        // The notes changed last are the list's, which leaves the archive out (ADR 0032).
+        if archived.is_archived(&note.scope, &note.id) {
+            continue;
         }
         if let Some(filters) = filters {
             let look = service.meta().get(&note.scope, &note.id);
@@ -359,6 +371,7 @@ mod tests {
         assert_eq!(
             keys,
             [
+                "archived",
                 "color",
                 "excerpt",
                 "folderKey",
@@ -371,6 +384,29 @@ mod tests {
             ]
         );
         assert!(!json.to_string().contains("Projects"));
+    }
+
+    /// ADR 0032: a search finds an archived note and marks it; the notes changed last, shown for
+    /// an empty field, leave it out.
+    #[test]
+    fn an_archived_note_is_found_with_a_mark_and_not_among_the_recent() {
+        let dir = TempDir::new("quick-search-archive");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        let done = service
+            .create_with_text(&general, "Done plan", "marker-z9 finished", NoteColor::Mint)
+            .unwrap();
+        service
+            .create_with_text(&general, "Open plan", "marker-z9 going", NoteColor::Lemon)
+            .unwrap();
+        service.set_archived(&general, &done, true).unwrap();
+        let hits = search(&service, "marker-z9", Vec::new());
+        assert_eq!(hits.len(), 2);
+        assert!(hits.iter().any(|hit| hit.id == done && hit.archived));
+        assert!(hits.iter().any(|hit| hit.id != done && !hit.archived));
+        let recent = search(&service, "", Vec::new());
+        assert_eq!(recent.len(), 1);
+        assert_eq!(recent[0].title, "Open plan");
     }
 
     /// Shared hits join the private ones by the same rule: title hits first, then the newest.

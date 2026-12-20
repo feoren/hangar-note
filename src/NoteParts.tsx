@@ -17,6 +17,7 @@ import { CursorFooter } from "./CursorFooter";
 import { useNoteSynced } from "./driveSync";
 import { relativeTime } from "./format";
 import {
+  ArchiveIcon,
   BranchIcon,
   CalendarIcon,
   ChevronDownIcon,
@@ -345,6 +346,12 @@ export function RowMeta({
         <span className="note-row-mark note-row-pin" title={t("pin.pinned")}>
           <PinIcon size={14} />
           <span className="sr-only">{t("pin.pinned")}</span>
+        </span>
+      )}
+      {row.archived && (
+        <span className="note-row-mark" title={t("archive.mark")}>
+          <ArchiveIcon size={14} />
+          <span className="sr-only">{t("archive.mark")}</span>
         </span>
       )}
       {row.onDesktop && <DesktopMark t={t} hidden={m.rowHidden(row)} />}

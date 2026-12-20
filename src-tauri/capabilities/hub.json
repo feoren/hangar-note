@@ -54,6 +54,8 @@
     "allow-restore-category",
     "allow-set-note-category",
     "allow-set-note-pinned",
+    "allow-list-archive",
+    "allow-set-note-archived",
     "allow-find-today-note",
     "allow-create-today-note",
     "allow-project-branch",

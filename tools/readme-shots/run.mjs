@@ -537,6 +537,20 @@ const SCENES = [
     ],
   },
   {
+    // Check only (ADR 0032): the archive's page from the sidebar's bottom row, two finished notes
+    // in it, each with "Bring back" and a delete button.
+    name: "archive",
+    file: "hangar-note-archive",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 5) },
+      { run: click('[data-focus-id="archive"]'), ready: count(".trash-row", 2) },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
     // Check only (ADR 0016): a link to a note that does not exist, dotted, then the titles offered
     // after typing "[[" at the end of the note. The release checklist links to a note that does.
     name: "link-suggestions",

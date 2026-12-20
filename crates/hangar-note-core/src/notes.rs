@@ -151,6 +151,8 @@ pub struct FolderInfo {
     /// none (a drive root); `null` for the General area, whose name the window translates.
     pub name: Option<String>,
     pub note_count: usize,
+    /// How many notes are archived (ADR 0032): they are not in `note_count`.
+    pub archived_count: usize,
     /// Unix time in milliseconds of the newest note; `null` without notes.
     pub updated_at: Option<u64>,
 }
@@ -1990,12 +1992,23 @@ impl NotesStore {
 
     /// All scopes with notes; the General area always comes first, even without notes.
     pub fn list_folders(&self) -> Result<Vec<FolderInfo>, NotesError> {
+        self.list_folders_marked(|_, _| false)
+    }
+
+    /// [`Self::list_folders`] where `archived(scope key, note id)` names the notes the list leaves
+    /// out (ADR 0032): they move from `note_count` to `archived_count`. Read only, as the overview
+    /// is; a scope that cannot be read is left out, never an error for the rest.
+    pub fn list_folders_marked(
+        &self,
+        archived: impl Fn(&str, &str) -> bool,
+    ) -> Result<Vec<FolderInfo>, NotesError> {
         let _guard = lock(&self.guard);
         let mut general = FolderInfo {
             folder_key: GENERAL_KEY.to_owned(),
             path: None,
             name: None,
             note_count: 0,
+            archived_count: 0,
             updated_at: None,
         };
         let mut others = Vec::new();
@@ -2015,16 +2028,22 @@ impl NotesStore {
             let Some((path, notes)) = self.scope_notes(&key, &dir) else {
                 continue;
             };
-            let files: Vec<PathBuf> = notes
+            let present: Vec<(&NoteEntry, PathBuf)> = notes
                 .iter()
-                .map(|n| dir.join(&n.file))
-                .filter(|p| is_regular_file(p))
+                .map(|n| (n, dir.join(&n.file)))
+                .filter(|(_, p)| is_regular_file(p))
                 .collect();
+            let hidden = present
+                .iter()
+                .filter(|(n, _)| archived(&key, &n.id))
+                .count();
+            let files: Vec<PathBuf> = present.into_iter().map(|(_, p)| p).collect();
             let info = FolderInfo {
                 folder_key: key.clone(),
                 name: path.as_deref().map(display_name),
                 path,
-                note_count: files.len(),
+                note_count: files.len() - hidden,
+                archived_count: hidden,
                 updated_at: files.iter().filter_map(|p| modified(p)).max(),
             };
             if key == GENERAL_KEY {
@@ -2033,7 +2052,7 @@ impl NotesStore {
                     name: None,
                     ..info
                 };
-            } else if info.note_count > 0 {
+            } else if info.note_count + info.archived_count > 0 {
                 others.push(info);
             }
         }

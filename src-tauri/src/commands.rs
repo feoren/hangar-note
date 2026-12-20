@@ -1040,6 +1040,47 @@ pub async fn set_note_pinned(
     Ok(pinned)
 }
 
+/// The archived notes of a scope (ADR 0032), as rows of the archive's list.
+#[tauri::command]
+pub async fn list_archive(
+    window: WebviewWindow,
+    service: Service<'_>,
+    folder: NoteFolder,
+) -> Result<Vec<NoteRow>, AppError> {
+    hub_only(&window)?;
+    Ok(service.list_archive(&folder)?)
+}
+
+/// Archives a note or brings it back (ADR 0032); answers whether it is archived. A note on the
+/// desktop is taken off it first: its sticky note saves and closes, so the archive never holds a
+/// note a sticky window still writes. A sticky note that cannot save keeps the note out of the
+/// archive.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn set_note_archived(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    saver: State<'_, BoundsSaver>,
+    replies: State<'_, Replies>,
+    folder: NoteFolder,
+    id: String,
+    archived: bool,
+) -> Result<bool, AppError> {
+    hub_only(&window)?;
+    let key = NotesService::key(&folder, &id)?;
+    if archived {
+        // Read only and a note that does not exist end it before any sticky note is touched.
+        service.check_archivable(&folder, &id)?;
+    }
+    if archived && service.look(&folder, &id)?.open {
+        windows::return_sticky(&app, &service, &saver, &replies, &key)?;
+    }
+    let archived = service.set_archived(&folder, &id, archived)?;
+    notify_hub(&app);
+    Ok(archived)
+}
+
 /// The note of `day` (the window's local day) in General, `null` while there is none
 /// (ADR 0015). `title` is the day's title in the window's language, for a note without a record.
 #[tauri::command]

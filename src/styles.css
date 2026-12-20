@@ -3930,6 +3930,27 @@ p.to-hangar-line {
   min-width: 0;
 }
 
+/* The archive's rows open their note: the same text block as a button. */
+.archive-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.archive-open:hover .note-row-title {
+  text-decoration: underline;
+}
+
+.archive-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
 /* ---- Open tasks (ADR 0016): one group per note, its color as the list's 3 px edge ---- */
 
 .tasks-scope {

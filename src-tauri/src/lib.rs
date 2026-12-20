@@ -512,6 +512,8 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::restore_category,
             commands::set_note_category,
             commands::set_note_pinned,
+            commands::list_archive,
+            commands::set_note_archived,
             commands::find_today_note,
             commands::create_today_note,
             commands::project_branch,

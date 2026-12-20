@@ -27,6 +27,7 @@ import {
   SIDEBAR_COLUMN,
   SIDEBAR_WIDTH_DEFAULT,
 } from "./columnWidth";
+import { ArchivePage } from "./ArchivePage";
 import { KeysDialog } from "./KeysDialog";
 import { LEVEL_PANEL_ID, levelTabId } from "./LevelBar";
 import { layoutFor, narrowRoom, navFolded, type Layout } from "./looks";
@@ -404,6 +405,7 @@ function View({
   if (
     m.view === "settings" ||
     m.view === "trash" ||
+    m.view === "archive" ||
     m.view === "tasks" ||
     m.view === "versions" ||
     m.view === "sharedVersions"
@@ -459,9 +461,24 @@ ${target.id}`}
               onTick={m.tickTask}
               onBack={m.backToNotes}
             />
+          ) : m.view === "archive" ? (
+            <ArchivePage
+              folders={m.fullFolders}
+              mixed={m.mixed}
+              language={m.language}
+              now={m.now}
+              theme={m.theme}
+              writable={m.writable}
+              refresh={m.outsideChanges}
+              projectLabel={m.projectLabel}
+              onOpen={(ref) => void m.openNote(ref, true)}
+              onRestore={(ref, title) => m.changeArchive(ref, title, false)}
+              onDelete={(ref, title) => m.deleteRef(ref, title)}
+              onBack={m.backToNotes}
+            />
           ) : (
             <Trash
-              folders={m.listFolders}
+              folders={m.fullFolders}
               mixed={m.mixed}
               language={m.language}
               now={m.now}

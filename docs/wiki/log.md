@@ -855,3 +855,6 @@ the project. Pages changed: decisions/0013-hangar-family.md.
 ## [2026-12-19] lint | README screenshots for 0.8.0
 The `import` scene shows the import from Windows Sticky Notes; the folder import stays as the check
 scene `import-preview`. Pages changed: syntheses/release-process.md.
+
+## [2026-12-20] ingest | The archive for finished notes
+ADR 0032 records the archive of 0.9.0: the `archived` field of `marks.json`, what an archived note still does, the page and the menus, and what multi-select and `is:archived` will need. Pages changed: decisions/0032-archive.md, index.md.

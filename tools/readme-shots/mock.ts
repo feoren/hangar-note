@@ -430,6 +430,12 @@ function setMember(id: string, category: string, member: boolean): string[] {
 /** The gift ideas stay on top of Private, however old their last change is. */
 const PINNED = new Set<string>(["a6b5c4d3e2f1"]);
 
+/**
+ * The archive (ADR 0032). The README's scenes have none; the check scene of its page starts with
+ * two finished notes in it, which `list_notes` leaves out and `list_archive` lists.
+ */
+const ARCHIVED = new Set<string>(SCENE === "archive" ? ["d4e5f6a1b2c3", "f6a1b2c3d4e5"] : []);
+
 /** Two templates of the person's own, for the menu beside "+" and the settings. */
 const TEMPLATES: Template[] = [
   {
@@ -482,6 +488,7 @@ function row(path: string | null, note: MockNote, order: number): NoteRow {
     onDesktop: onDesktop(note),
     categories: categoriesOf(note.id),
     pinned: PINNED.has(note.id),
+    archived: ARCHIVED.has(note.id),
     preview: note.text,
   };
 }
@@ -590,11 +597,13 @@ function openTasksOf(paths: (string | null)[]): OpenTasks {
 
 function folderInfo(path: string | null): FolderInfo {
   const notes = notesOf(path);
+  const listed = notes.filter((note) => !ARCHIVED.has(note.id));
   return {
     folderKey: folderKeyOf(path),
     path,
     name: path === null ? null : (path.split("\\").pop() ?? path),
-    noteCount: notes.length,
+    noteCount: listed.length,
+    archivedCount: notes.length - listed.length,
     updatedAt: Math.max(0, ...notes.map((note) => note.updatedAt)),
   };
 }
@@ -1218,7 +1227,21 @@ const handlers: Record<string, (args: Args) => unknown> = {
   list_note_folders: () => [null, ATLAS_WEB, ATLAS_API, ORBIT_DOCS].map(folderInfo),
   list_notes: (args) => {
     const path = folderPath(args);
-    return notesOf(path).map((note, index) => row(path, note, index));
+    return notesOf(path)
+      .map((note, index) => row(path, note, index))
+      .filter((each) => !each.archived);
+  },
+  list_archive: (args) => {
+    const path = folderPath(args);
+    return notesOf(path)
+      .map((note, index) => row(path, note, index))
+      .filter((each) => each.archived);
+  },
+  set_note_archived: (args) => {
+    if (typeof args.id !== "string") throw new Error("invalid-id");
+    if (args.archived === true) ARCHIVED.add(args.id);
+    else ARCHIVED.delete(args.id);
+    return args.archived === true;
   },
   search_notes: () => [],
   read_note: (args) => {

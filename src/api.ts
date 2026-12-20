@@ -20,7 +20,10 @@ export interface FolderInfo {
   path: string | null;
   /** The folder's name (the last part of its path), `null` for General. */
   name: string | null;
+  /** The notes the list shows: the archived ones (ADR 0032) are not counted. */
   noteCount: number;
+  /** How many notes are archived; left out by an older backend. */
+  archivedCount?: number;
   updatedAt: number | null;
 }
 
@@ -38,6 +41,8 @@ export interface NoteRow {
   categories?: string[];
   /** Pinned to the top of the list (ADR 0015); left out by an older backend. */
   pinned?: boolean;
+  /** In the archive (ADR 0032); left out by an older backend. */
+  archived?: boolean;
   /** The start of the content (at most 16 KiB). */
   preview: string;
 }
@@ -54,6 +59,7 @@ export interface SearchHit {
   /** As in `NoteRow`. */
   categories?: string[];
   pinned?: boolean;
+  archived?: boolean;
 }
 
 /** A note with everything an editor needs (`OpenedNote` in service.rs). */
@@ -65,6 +71,8 @@ export interface OpenedNote {
   text: string;
   color: NoteColor;
   onDesktop: boolean;
+  /** In the archive (ADR 0032); left out by an older backend. */
+  archived?: boolean;
   onTop: boolean;
   /** The sticky note turns see-through while not in use (ADR 0018); left out by an older backend. */
   seeThrough?: boolean;
@@ -291,6 +299,8 @@ export interface QuickHit {
   updatedAt: number | null;
   color: NoteColor;
   onDesktop: boolean;
+  /** In the archive (ADR 0032): found all the same, and marked. */
+  archived: boolean;
   /** A shared project note (ADR 0021): it opens on its page in the notes area. */
   shared: boolean;
 }
@@ -840,6 +850,8 @@ export const rememberHub = (memory: string) => invoke<null>("remember_hub", { me
 export const hubMemory = () => invoke<string | null>("hub_memory");
 export const listNoteFolders = () => invoke<FolderInfo[]>("list_note_folders");
 export const listNotes = (folder: NoteFolder) => invoke<NoteRow[]>("list_notes", { folder });
+/** The archived notes of a scope (ADR 0032); `listNotes` leaves them out. */
+export const listArchive = (folder: NoteFolder) => invoke<NoteRow[]>("list_archive", { folder });
 export const searchNotes = (query: string) => invoke<SearchHit[]>("search_notes", { query });
 export const readNote = (folder: NoteFolder, id: string) =>
   invoke<OpenedNote>("read_note", { folder, id });
@@ -967,7 +979,18 @@ export function parseQuickHits(value: unknown): QuickHit[] {
   const items = Array.isArray(value) ? value.filter(isRecord) : [];
   const rows: QuickHit[] = [];
   for (const item of items) {
-    const { folderKey, id, title, project, excerpt, updatedAt, color, onDesktop, shared } = item;
+    const {
+      folderKey,
+      id,
+      title,
+      project,
+      excerpt,
+      updatedAt,
+      color,
+      onDesktop,
+      archived,
+      shared,
+    } = item;
     if (typeof folderKey !== "string" || typeof id !== "string" || typeof title !== "string") {
       continue;
     }
@@ -981,6 +1004,7 @@ export function parseQuickHits(value: unknown): QuickHit[] {
       updatedAt: typeof updatedAt === "number" && Number.isFinite(updatedAt) ? updatedAt : null,
       color,
       onDesktop: onDesktop === true,
+      archived: archived === true,
       shared: shared === true,
     });
   }
@@ -1063,6 +1087,12 @@ export const setNoteCategory = (
 /** Pins a note to the top of the list or lets it go; answers whether it is pinned. */
 export const setNotePinned = (folder: NoteFolder, id: string, pinned: boolean) =>
   invoke<boolean>("set_note_pinned", { folder, id, pinned });
+/**
+ * Moves a note into the archive or brings it back (ADR 0032); answers whether it is archived. A
+ * note on the desktop is taken off it first.
+ */
+export const setNoteArchived = (folder: NoteFolder, id: string, archived: boolean) =>
+  invoke<boolean>("set_note_archived", { folder, id, archived });
 /** The note of `day` (`YYYY-MM-DD`, local) in General, `null` while there is none. */
 export const findTodayNote = (day: string, title: string) =>
   invoke<TodayNote | null>("find_today_note", { day, title });

@@ -17,7 +17,7 @@ import {
 } from "./api";
 import { swatchColor } from "./colors";
 import { createTranslator, I18nContext, loadDictionary, useT, type Language } from "./i18n";
-import { DesktopIcon, SearchIcon } from "./icons";
+import { ArchiveIcon, DesktopIcon, SearchIcon } from "./icons";
 import { plainExcerpt } from "./noteText";
 import type { Look } from "./looks";
 import {
@@ -201,6 +201,12 @@ export function QuickSearch({ look }: { look: Look }) {
                     <span className="quick-search-line">
                       <span className="quick-search-title">{hit.title}</span>
                       <span className="quick-search-level">{levelText(hit, t)}</span>
+                      {hit.archived && (
+                        <span className="quick-search-desk" title={t("archive.mark")}>
+                          <ArchiveIcon size={14} />
+                          <span className="sr-only">{t("archive.mark")}</span>
+                        </span>
+                      )}
                       {hit.onDesktop && (
                         <span className="quick-search-desk" title={t("notes.onDesktop")}>
                           <DesktopIcon size={14} />

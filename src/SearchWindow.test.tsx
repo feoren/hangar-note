@@ -40,6 +40,7 @@ const hit = (
   updatedAt: 1,
   color: "sky",
   onDesktop: false,
+  archived: false,
   shared,
 });
 
@@ -193,6 +194,16 @@ describe("the quick search window (ADR 0017)", () => {
     expect(api.openSearchHit).toHaveBeenCalledWith(
       expect.objectContaining({ id: "d", shared: true }),
     );
+  });
+
+  it("marks an archived note in words and still opens it (ADR 0032)", async () => {
+    await render();
+    api.quickSearch.mockResolvedValue([{ ...hit("e", "Done plan"), archived: true }]);
+    await type("done");
+    expect(rows()).toEqual(["Done plan"]);
+    expect(container.textContent).toContain(t("archive.mark"));
+    await press("Enter");
+    expect(api.openSearchHit).toHaveBeenCalledWith(expect.objectContaining({ id: "e" }));
   });
 
   it("closes with Escape", async () => {

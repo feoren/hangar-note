@@ -13,6 +13,7 @@ const HIT: QuickHit = {
   updatedAt: 1,
   color: "mint",
   onDesktop: false,
+  archived: false,
   shared: false,
 };
 
@@ -64,10 +65,14 @@ describe("the quick search (ADR 0017)", () => {
       null,
       "x",
       { ...HIT, project: "atlas-web", updatedAt: "soon", onDesktop: "yes" },
+      { ...HIT, archived: true },
+      { ...HIT, archived: "yes" },
     ]);
     expect(rows).toEqual([
       HIT,
       { ...HIT, project: "atlas-web", updatedAt: null, onDesktop: false },
+      { ...HIT, archived: true },
+      HIT,
     ]);
     expect(Object.keys(rows[0] ?? {})).not.toContain("path");
     expect(parseQuickHits({ rows: [] })).toEqual([]);

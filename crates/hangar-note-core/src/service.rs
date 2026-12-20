@@ -34,7 +34,7 @@ use crate::categories::{Category, CategoryError, CategoryStore, DeletedCategory}
 use crate::fsio::{lock, now_ms};
 use crate::history::{HistoryError, HistoryStore, HistorySummary, VersionKind, VersionRow};
 use crate::links::{self, Candidate};
-use crate::marks::{valid_day, MarkError, MarkStore};
+use crate::marks::{valid_day, MarkError, MarkStore, Marks};
 use crate::meta::{MetaError, MetaStore, NoteColor, NoteLook};
 use crate::notes::{
     check_id, excerpt, folder_key, validate_title, FolderInfo, NoteFolder, NotesError, NotesStore,
@@ -247,8 +247,25 @@ pub struct NoteRow {
     pub categories: Vec<String>,
     /// Pinned to the top of the list (ADR 0015).
     pub pinned: bool,
+    /// In the archive (ADR 0032): only the archive's list answers rows that say so.
+    pub archived: bool,
     /// The first [`PREVIEW_BYTES`] of the content.
     pub preview: String,
+}
+
+/// Which notes of a scope a list holds (ADR 0032).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ArchiveView {
+    /// The normal list: not the archived ones.
+    Hide,
+    /// The archive's list: only the archived ones.
+    Only,
+}
+
+impl ArchiveView {
+    fn shows(self, archived: bool) -> bool {
+        archived == (self == Self::Only)
+    }
 }
 
 /// A search hit with its color, for the color filter.
@@ -261,6 +278,8 @@ pub struct HitRow {
     pub on_desktop: bool,
     pub categories: Vec<String>,
     pub pinned: bool,
+    /// In the archive (ADR 0032): a search still finds it and says so.
+    pub archived: bool,
 }
 
 /// What `create_today` answers (ADR 0015): the note of the day, and whether it was there already
@@ -333,6 +352,8 @@ pub struct OpenedNote {
     pub version: String,
     pub color: NoteColor,
     pub on_desktop: bool,
+    /// In the archive (ADR 0032).
+    pub archived: bool,
     pub on_top: bool,
     /// The sticky note turns see-through while not in use (ADR 0018).
     pub see_through: bool,
@@ -614,8 +635,13 @@ impl NotesService {
         self.look(folder, id).is_ok_and(|look| look.open)
     }
 
+    /// The scopes with their note counts; archived notes (ADR 0032) are not counted, as the list
+    /// does not show them. A scope that holds only archived notes stays in the answer.
     pub fn list_folders(&self) -> Result<Vec<FolderInfo>, ServiceError> {
-        Ok(self.store.list_folders()?)
+        let marks = self.marks.with(Marks::clone);
+        Ok(self
+            .store
+            .list_folders_marked(|scope, id| marks.is_archived(scope, id))?)
     }
 
     /// The scopes another program changed since the last call (`watch.rs`, ADR 0005).
@@ -623,17 +649,35 @@ impl NotesService {
         self.store.outside_changes()
     }
 
+    /// The notes of a scope as the list shows them: the archived ones (ADR 0032) are left out.
     pub fn list_notes(&self, folder: &NoteFolder) -> Result<Vec<NoteRow>, ServiceError> {
+        self.list_rows(folder, ArchiveView::Hide)
+    }
+
+    /// The archived notes of a scope, as rows of the archive's list.
+    pub fn list_archive(&self, folder: &NoteFolder) -> Result<Vec<NoteRow>, ServiceError> {
+        self.list_rows(folder, ArchiveView::Only)
+    }
+
+    fn list_rows(
+        &self,
+        folder: &NoteFolder,
+        view: ArchiveView,
+    ) -> Result<Vec<NoteRow>, ServiceError> {
         let scope = folder_key(folder)?;
         let listed = self.store.list_with_previews(folder, PREVIEW_BYTES)?;
         self.prune_own_data(folder, &scope, &listed);
+        // One look at the marks for the whole list, taken after the cleanup.
+        let archive = self.marks.with(|marks| marks.archived_in(&scope));
         Ok(listed
             .into_iter()
+            .filter(|(info, _)| view.shows(archive.contains(&info.id)))
             .map(|(info, preview)| {
                 let look = self.meta.get(&scope, &info.id);
                 NoteRow {
                     categories: self.categories.of(&scope, &info.id),
                     pinned: self.marks.with(|marks| marks.is_pinned(&scope, &info.id)),
+                    archived: archive.contains(&info.id),
                     folder_key: scope.clone(),
                     path: folder.path.clone(),
                     id: info.id,
@@ -780,6 +824,9 @@ impl NotesService {
                     pinned: self
                         .marks
                         .with(|marks| marks.is_pinned(&hit.folder_key, &hit.id)),
+                    archived: self
+                        .marks
+                        .with(|marks| marks.is_archived(&hit.folder_key, &hit.id)),
                     hit,
                     color: look.color,
                     on_desktop: look.open,
@@ -794,6 +841,9 @@ impl NotesService {
         let title = self.store.title(folder, &key.id)?;
         self.noticed(&key, &text, &version);
         let look = self.meta.get(&key.scope, &key.id);
+        let archived = self
+            .marks
+            .with(|marks| marks.is_archived(&key.scope, &key.id));
         Ok(OpenedNote {
             auto_titled: lock(&self.auto_titled).contains(&key),
             folder_key: key.scope,
@@ -804,6 +854,7 @@ impl NotesService {
             version,
             color: look.color,
             on_desktop: look.open,
+            archived,
             on_top: look.on_top,
             see_through: look.see_through,
             project_only: look.project_only && folder.path.is_some(),
@@ -887,10 +938,16 @@ impl NotesService {
         change: impl FnOnce(&mut NoteLook),
     ) -> Result<NoteLook, ServiceError> {
         let _editors = lock(&self.editors);
-        Ok(self.meta.update(&key.scope, &key.id, |look| {
+        let look = self.meta.update(&key.scope, &key.id, |look| {
             change(look);
             look.open = open;
-        })?)
+        })?;
+        // A note on the desktop is not in the archive (ADR 0032), in the same step under the same
+        // lock, so no moment shows a note that is both.
+        if open {
+            self.bring_back(&key.scope, &key.id);
+        }
+        Ok(look)
     }
 
     /// A captured text as a new note in `folder` (local channel `capture`, ADR 0002): the capture
@@ -1295,6 +1352,59 @@ impl NotesService {
             .change(|marks| marks.set_pinned(&key.scope, &key.id, pinned))?)
     }
 
+    // ---- The archive (ADR 0032) ----------------------------------------------------------------
+
+    /// What must hold before anything is done for archiving or bringing back: the notes can be
+    /// written and the note exists. Callers that act first (taking a sticky note off the desktop)
+    /// ask this before they act.
+    pub fn check_archivable(&self, folder: &NoteFolder, id: &str) -> Result<(), ServiceError> {
+        self.check_writable()?;
+        let key = Self::key(folder, id)?;
+        self.store.title(folder, &key.id)?;
+        Ok(())
+    }
+
+    /// Archives a note or brings it back; answers whether it is archived now. Only a note that
+    /// exists is archived, only while the notes can be written, and never one on the desktop (its
+    /// sticky note is its editor: the caller takes it off the desktop first, which saves it). The
+    /// pin, color and categories stay as they are.
+    pub fn set_archived(
+        &self,
+        folder: &NoteFolder,
+        id: &str,
+        archived: bool,
+    ) -> Result<bool, ServiceError> {
+        self.check_archivable(folder, id)?;
+        let key = Self::key(folder, id)?;
+        // The desktop check and the mark are one step under the editor lock, as a delete is.
+        let _editors = lock(&self.editors);
+        if archived {
+            self.store.title(folder, &key.id)?;
+            if self.meta.get(&key.scope, &key.id).open {
+                return Err(ServiceError::OnDesktop);
+            }
+        }
+        Ok(self
+            .marks
+            .change(|marks| marks.set_archived(&key.scope, &key.id, archived))?)
+    }
+
+    /// A note opened by a button that finds it (the note of the day, a branch's note) comes out of
+    /// the archive, so the button never leaves the person with a note the list does not show. A
+    /// lookup that writes, as recording the day's note is; failures are logged, the note is found
+    /// all the same.
+    fn bring_back(&self, scope: &str, id: &str) {
+        if !self.store.writable() || !self.marks.refresh().is_archived(scope, id) {
+            return;
+        }
+        if let Err(error) = self
+            .marks
+            .change(|marks| marks.set_archived(scope, id, false))
+        {
+            eprintln!("hangar-note: note not brought back from the archive: {error}");
+        }
+    }
+
     /// The note of `day` (the window's local day, `YYYY-MM-DD`) in General, if there is one:
     /// first the note recorded for that day, found by its ID however it was renamed; without one
     /// (a lost record, a note another PC made and Hangar Drive brought) the newest note titled
@@ -1325,6 +1435,9 @@ impl NotesService {
                 by_title
             }
         };
+        if let Some(id) = found.as_deref() {
+            self.bring_back(GENERAL_KEY, id);
+        }
         Ok(found.map(|id| TodayNote {
             on_desktop: self.meta.get(GENERAL_KEY, &id).open,
             id,
@@ -1437,6 +1550,7 @@ impl NotesService {
                     .is_ok_and(|notes| notes.iter().any(|note| note.id == record.note))
             });
             if let Some(found) = listed.and_then(|at| self.branch_note_at(at, &record.note)) {
+                self.bring_back(&record.scope, &record.note);
                 return Ok(Some(found));
             }
         }
@@ -1451,6 +1565,7 @@ impl NotesService {
             return Ok(None);
         };
         self.record_branch(repository, &branch.branch, &scope, &id);
+        self.bring_back(&scope, &id);
         Ok(self.branch_note_at(folder.clone(), &id))
     }
 
@@ -1615,6 +1730,13 @@ impl NotesService {
         let complete = self.store.scan_texts(Some(&keys), |note, text, version| {
             let found = tasks::open_tasks(text);
             if found.is_empty() {
+                return true;
+            }
+            // An archived note's tasks are not open ones (ADR 0032).
+            if self
+                .marks
+                .with(|marks| marks.is_archived(&note.scope, &note.id))
+            {
                 return true;
             }
             if count >= MAX_OPEN_TASKS {
@@ -2054,6 +2176,342 @@ mod tests {
         std::fs::write(&trash_index, emptied.to_string()).unwrap();
         service.list_notes(&folder).unwrap();
         assert!(!service.marks().with(|m| m.is_pinned(GENERAL_KEY, &b)));
+    }
+
+    fn ids(rows: Vec<NoteRow>) -> Vec<String> {
+        rows.into_iter().map(|row| row.id).collect()
+    }
+
+    /// ADR 0032: an archived note leaves the list and the counts, shows in the archive's list with
+    /// its pin, color and categories, is still found by a search with a mark, keeps its place
+    /// through a rename, the trash and a new ID, and goes back with one call.
+    #[test]
+    fn an_archived_note_leaves_the_list_and_keeps_its_marks() {
+        let dir = TempDir::new("service-archive");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let a = service
+            .create_with_text(&folder, "Alpha", "needle a", NoteColor::Mint)
+            .unwrap();
+        let b = service
+            .create_with_text(&folder, "Beta", "needle b", NoteColor::Lemon)
+            .unwrap();
+        service.set_pinned(&folder, &a, true).unwrap();
+        assert!(service.set_archived(&folder, &a, true).unwrap());
+        assert_eq!(
+            ids(service.list_notes(&folder).unwrap()),
+            std::slice::from_ref(&b)
+        );
+        let archive = service.list_archive(&folder).unwrap();
+        assert_eq!(ids(archive.clone()), std::slice::from_ref(&a));
+        assert!(archive[0].archived && archive[0].pinned);
+        assert_eq!(archive[0].color, NoteColor::Mint);
+        assert!(service.open_note(&folder, &a).unwrap().archived);
+        assert!(!service.open_note(&folder, &b).unwrap().archived);
+        // The counts of the sidebar leave it out, the scope itself stays.
+        let general = |service: &NotesService| {
+            service
+                .list_folders()
+                .unwrap()
+                .into_iter()
+                .find(|info| info.folder_key == GENERAL_KEY)
+                .unwrap()
+        };
+        assert_eq!(general(&service).note_count, 1);
+        assert_eq!(general(&service).archived_count, 1);
+        // A search still finds it, with the mark; links and titles name it still.
+        let hits = service.search("needle").unwrap();
+        assert_eq!(hits.len(), 2);
+        assert!(hits.iter().any(|hit| hit.hit.id == a && hit.archived));
+        assert!(hits.iter().any(|hit| hit.hit.id == b && !hit.archived));
+        let titles: HashSet<String> = service
+            .note_titles()
+            .unwrap()
+            .into_iter()
+            .map(|target| target.id)
+            .collect();
+        assert!(titles.contains(&a));
+        // A rename keeps it archived; so does the trash, also under a new ID.
+        service.rename(&folder, &a, "Alpha 2", true).unwrap();
+        assert_eq!(
+            ids(service.list_archive(&folder).unwrap()),
+            std::slice::from_ref(&a)
+        );
+        service.delete(&folder, &a).unwrap();
+        assert!(service.marks().with(|m| m.is_archived(GENERAL_KEY, &a)));
+        assert!(service.list_archive(&folder).unwrap().is_empty());
+        assert_eq!(general(&service).note_count, 1);
+        let back = service.restore(&folder, &a).unwrap();
+        assert_eq!(
+            ids(service.list_archive(&folder).unwrap()),
+            std::slice::from_ref(&back)
+        );
+        assert_eq!(
+            ids(service.list_notes(&folder).unwrap()),
+            std::slice::from_ref(&b)
+        );
+        // Brought back, it is in the list again, still pinned.
+        assert!(!service.set_archived(&folder, &back, false).unwrap());
+        let listed = service.list_notes(&folder).unwrap();
+        assert_eq!(listed.len(), 2);
+        assert!(listed.iter().all(|row| !row.archived));
+        assert!(listed.iter().any(|row| row.id == back && row.pinned));
+        assert!(service.list_archive(&folder).unwrap().is_empty());
+        assert_eq!(general(&service).note_count, 2);
+        // A note that does not exist is not archived.
+        let unknown = "1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5";
+        assert!(service.set_archived(&folder, unknown, true).is_err());
+    }
+
+    /// ADR 0032: the archive of a note gone for good is cleaned up with the other marks, and a
+    /// project whose notes are all archived stays among the scopes.
+    #[test]
+    fn the_archive_is_cleaned_up_and_a_project_of_archived_notes_stays() {
+        let dir = TempDir::new("service-archive-prune");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let b = service
+            .create_with_text(&folder, "B", "b", NoteColor::Lemon)
+            .unwrap();
+        service.set_archived(&folder, &b, true).unwrap();
+        service.delete(&folder, &b).unwrap();
+        let trash_index = dir.path().join("notes/general/.trash/trash.json");
+        let emptied = serde_json::json!({ "version": 1, "items": [] });
+        std::fs::write(&trash_index, emptied.to_string()).unwrap();
+        service.list_notes(&folder).unwrap();
+        assert!(!service.marks().with(|m| m.is_archived(GENERAL_KEY, &b)));
+
+        let project = NoteFolder::at(dir.path().join("work"));
+        let p = service
+            .create_with_text(&project, "P", "p", NoteColor::Sky)
+            .unwrap();
+        service.set_archived(&project, &p, true).unwrap();
+        let folders = service.list_folders().unwrap();
+        let work = folders.iter().find(|info| info.path.is_some()).unwrap();
+        assert_eq!((work.note_count, work.archived_count), (0, 1));
+        assert!(service.list_notes(&project).unwrap().is_empty());
+    }
+
+    /// ADR 0032: archiving needs writable notes, a note that exists and a note off the desktop;
+    /// bringing it back needs writable notes and a note that exists.
+    #[test]
+    fn archiving_refuses_read_only_and_a_note_on_the_desktop() {
+        let dir = TempDir::new("service-archive-refused");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let id = service
+            .create_with_text(&folder, "Desk", "x", NoteColor::Lemon)
+            .unwrap();
+        let key = NotesService::key(&folder, &id).unwrap();
+        service.set_open(&key, true).unwrap();
+        let code = |error: ServiceError| error.code();
+        assert_eq!(
+            code(service.set_archived(&folder, &id, true).unwrap_err()),
+            "on-desktop"
+        );
+        assert!(!service.marks().with(|m| m.is_archived(GENERAL_KEY, &id)));
+        service.set_open(&key, false).unwrap();
+        assert!(service.set_archived(&folder, &id, true).unwrap());
+
+        let read_only = TempDir::new("service-archive-read-only");
+        let writable = Arc::new(AtomicBool::new(true));
+        let store = NotesStore::new(&read_only.path().join("notes"), writable.clone());
+        let meta = MetaStore::open(&read_only.path().join("meta.json"), MetaWrites::Allowed);
+        let categories = CategoryStore::open(
+            &read_only.path().join("categories.json"),
+            MetaWrites::Allowed,
+        );
+        let (marks, templates) = crate::test_support::own_stores(read_only.path());
+        let locked = NotesService::new(store, meta, categories, marks, templates);
+        let note = locked
+            .create_with_text(&folder, "Locked", "x", NoteColor::Lemon)
+            .unwrap();
+        writable.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            code(locked.set_archived(&folder, &note, true).unwrap_err()),
+            "read-only"
+        );
+        assert!(!read_only.path().join("marks.json").exists());
+    }
+
+    /// ADR 0032: a note put on the desktop leaves the archive in the same step, so no note is
+    /// both; taking it off the desktop again leaves it in the list.
+    #[test]
+    fn putting_an_archived_note_on_the_desktop_takes_it_out_of_the_archive() {
+        let dir = TempDir::new("service-archive-desk");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let id = service
+            .create_with_text(&folder, "Done", "x", NoteColor::Lemon)
+            .unwrap();
+        let key = NotesService::key(&folder, &id).unwrap();
+        service.set_archived(&folder, &id, true).unwrap();
+        let look = service.set_open(&key, true).unwrap();
+        assert!(look.open);
+        assert!(!service.marks().with(|m| m.is_archived(GENERAL_KEY, &id)));
+        assert_eq!(
+            ids(service.list_notes(&folder).unwrap()),
+            std::slice::from_ref(&id)
+        );
+        assert!(service.list_archive(&folder).unwrap().is_empty());
+        service.set_open(&key, false).unwrap();
+        assert_eq!(ids(service.list_notes(&folder).unwrap()), [id]);
+    }
+
+    /// ADR 0032: the overview counts archived notes apart without writing anything, and a scope it
+    /// cannot read does not end it for the others.
+    #[test]
+    fn the_overview_reads_only_and_survives_an_unreadable_scope() {
+        let dir = TempDir::new("service-archive-overview");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        let a = service
+            .create_with_text(&general, "A", "a", NoteColor::Lemon)
+            .unwrap();
+        service
+            .create_with_text(&general, "B", "b", NoteColor::Lemon)
+            .unwrap();
+        service.set_archived(&general, &a, true).unwrap();
+        let project = NoteFolder::at(dir.path().join("work"));
+        let p = service
+            .create_with_text(&project, "P", "p", NoteColor::Sky)
+            .unwrap();
+        service.set_archived(&project, &p, true).unwrap();
+        // A file that came from outside: a listing that opens the scope would adopt it into the
+        // index and write `folder.json`.
+        std::fs::write(dir.path().join("notes/general/stray.md"), "from outside").unwrap();
+        let index = dir.path().join("notes/general/folder.json");
+        let before = std::fs::read(&index).unwrap();
+        let broken = dir.path().join("notes").join(folder_key(&project).unwrap());
+        std::fs::write(broken.join("folder.json"), "{ not json").unwrap();
+        let folders = service.list_folders().unwrap();
+        assert_eq!(std::fs::read(&index).unwrap(), before);
+        let general_info = folders
+            .iter()
+            .find(|info| info.folder_key == GENERAL_KEY)
+            .unwrap();
+        assert_eq!(
+            (general_info.note_count, general_info.archived_count),
+            (1, 1)
+        );
+    }
+
+    /// ADR 0032 (security review): what must hold before a sticky note is taken off the desktop
+    /// for archiving is checked first: read only and a note that does not exist end it.
+    #[test]
+    fn archiving_is_checked_before_anything_is_acted_on() {
+        let dir = TempDir::new("service-archive-check");
+        let writable = Arc::new(AtomicBool::new(true));
+        let store = NotesStore::new(&dir.path().join("notes"), writable.clone());
+        let meta = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Allowed);
+        let categories =
+            CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Allowed);
+        let (marks, templates) = crate::test_support::own_stores(dir.path());
+        let service = NotesService::new(store, meta, categories, marks, templates);
+        let folder = NoteFolder::general();
+        let id = service
+            .create_with_text(&folder, "N", "x", NoteColor::Lemon)
+            .unwrap();
+        service.check_archivable(&folder, &id).unwrap();
+        let unknown = "1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5";
+        assert!(service.check_archivable(&folder, unknown).is_err());
+        writable.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            service.check_archivable(&folder, &id).unwrap_err().code(),
+            "read-only"
+        );
+    }
+
+    /// ADR 0032: the open tasks leave an archived note's tasks out and take them back with it.
+    #[test]
+    fn open_tasks_leave_archived_notes_out() {
+        let dir = TempDir::new("service-archive-tasks");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let id = service
+            .create_with_text(&folder, "Plan", "- [ ] one", NoteColor::Lemon)
+            .unwrap();
+        let count = |service: &NotesService| {
+            service
+                .open_tasks(std::slice::from_ref(&NoteFolder::general()))
+                .unwrap()
+                .notes
+                .len()
+        };
+        assert_eq!(count(&service), 1);
+        service.set_archived(&folder, &id, true).unwrap();
+        assert_eq!(count(&service), 0);
+        service.set_archived(&folder, &id, false).unwrap();
+        assert_eq!(count(&service), 1);
+    }
+
+    /// ADR 0032: the note of the day and a branch's note come out of the archive when their button
+    /// finds them, and no second note is made for either.
+    #[test]
+    fn the_buttons_of_the_day_and_the_branch_take_notes_out_of_the_archive() {
+        let dir = TempDir::new("service-archive-buttons");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let day = "2026-12-20";
+        let title = "Sonntag, 20. Dezember 2026";
+        let made = service
+            .create_today(day, title, NoteColor::Mint)
+            .unwrap()
+            .note;
+        service.set_archived(&folder, &made.id, true).unwrap();
+        // Looking is what the button does: the note comes back, nothing new is made.
+        let found = service.find_today(day, title).unwrap().unwrap();
+        assert_eq!(found.id, made.id);
+        assert!(!service
+            .marks()
+            .with(|m| m.is_archived(GENERAL_KEY, &made.id)));
+        service.set_archived(&folder, &made.id, true).unwrap();
+        let again = service.create_today(day, title, NoteColor::Mint).unwrap();
+        assert!(again.existed);
+        assert_eq!(again.note.id, made.id);
+        assert!(!again.note.archived);
+        assert_eq!(service.list_notes(&folder).unwrap().len(), 1);
+        // Lost record: found by its title, still archived before the button.
+        let other = service
+            .create_with_text(&folder, "Montag, 21. Dezember 2026", "x", NoteColor::Lemon)
+            .unwrap();
+        service.set_archived(&folder, &other, true).unwrap();
+        let by_title = service
+            .find_today("2026-12-21", "Montag, 21. Dezember 2026")
+            .unwrap()
+            .unwrap();
+        assert_eq!(by_title.id, other);
+        assert!(!service.marks().with(|m| m.is_archived(GENERAL_KEY, &other)));
+
+        let project = dir.path().join("web app");
+        git_repository(
+            &project,
+            "ref: refs/heads/feature/login
+",
+        );
+        let at = NoteFolder::at(&project);
+        let note = service
+            .create_branch(&at, "feature/login", NoteColor::Mint)
+            .unwrap()
+            .note;
+        service.set_archived(&at, &note.id, true).unwrap();
+        let again = service
+            .create_branch(&at, "feature/login", NoteColor::Mint)
+            .unwrap();
+        assert!(again.existed);
+        assert_eq!(again.note.id, note.id);
+        assert!(!again.note.archived);
+        service.set_archived(&at, &note.id, true).unwrap();
+        let looked = service.find_branch(&at).unwrap().unwrap().note.unwrap();
+        assert_eq!(looked.id, note.id);
+        assert!(!service
+            .marks()
+            .with(|m| m.is_archived(&note_scope(&at), &note.id)));
+        assert_eq!(service.list_notes(&at).unwrap().len(), 1);
+    }
+
+    fn note_scope(folder: &NoteFolder) -> String {
+        folder_key(folder).unwrap()
     }
 
     /// ADR 0015: the note of the day is found by its record however it was renamed, by its exact
