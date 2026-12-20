@@ -519,6 +519,29 @@ pub async fn set_note_see_through(
     Ok(look.see_through)
 }
 
+/// Rolls the calling sticky note up to its title bar or out again (ADR 0034). The state, with the
+/// note's full height, is stored in `meta.json`; the answer says how the window stands and
+/// whether the state is stored, so the note can tell a failed write. The window is the note's
+/// own, as in `set_note_on_top`.
+#[tauri::command]
+pub async fn set_note_rolled_up(
+    window: WebviewWindow,
+    service: Service<'_>,
+    rolled_up: bool,
+) -> Result<windows::RollAnswer, AppError> {
+    let key = windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
+    windows::roll_sticky(&window, &service, &key, rolled_up)
+}
+
+/// Whether the calling sticky note's window is rolled up now (ADR 0034). Asked by the window
+/// itself when it starts, so the answer does not depend on reading the note: a note that fails to
+/// load can still be rolled out. The window's own state, never a stored value.
+#[tauri::command]
+pub async fn note_rolled_up(window: WebviewWindow) -> Result<bool, AppError> {
+    windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
+    Ok(windows::is_rolled(window.app_handle(), window.label()))
+}
+
 /// "Only while its project is active" of the calling sticky note (ADR 0028), stored with its
 /// place in `meta.json`; a private note has no project and is refused. Switched on, the note
 /// follows Hangar's active project from the next change on; switched off, it shows. The folder's

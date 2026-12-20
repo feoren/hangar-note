@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-note-rolled-up"
+description = "Enables the set_note_rolled_up command without any pre-configured scope."
+commands.allow = ["set_note_rolled_up"]
+
+[[permission]]
+identifier = "deny-set-note-rolled-up"
+description = "Denies the set_note_rolled_up command without any pre-configured scope."
+commands.deny = ["set_note_rolled_up"]

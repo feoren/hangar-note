@@ -202,6 +202,20 @@ describe("arranging and see-through sticky notes", () => {
     expect(permissionsOf("capabilities/search.json")).not.toContain("allow-arrange-stickies");
   });
 
+  it("lets only a sticky note roll itself up, with no further window permission", () => {
+    expect(permissionsOf("capabilities/note.json")).toContain("allow-set-note-rolled-up");
+    expect(permissionsOf("capabilities/note.json")).toContain("allow-note-rolled-up");
+    expect(permissionsOf("capabilities/hub.json")).not.toContain("allow-note-rolled-up");
+    expect(permissionsOf("capabilities/hub.json")).not.toContain("allow-set-note-rolled-up");
+    expect(permissionsOf("capabilities/shared-note.json")).not.toContain(
+      "allow-set-note-rolled-up",
+    );
+    expect(permissionsOf("capabilities/shared-note.json")).toContain("allow-shared-sticky-roll");
+    expect(permissionsOf("capabilities/note.json")).not.toContain("allow-shared-sticky-roll");
+    expect(permissionsOf("capabilities/note.json")).not.toContain("allow-shared-sticky-rolled");
+    expect(permissionsOf("capabilities/shared-note.json")).toContain("allow-shared-sticky-rolled");
+  });
+
   it("lets only a sticky note switch its own see-through, with no further window permission", () => {
     expect(permissionsOf("capabilities/note.json")).toContain("allow-set-note-see-through");
     expect(permissionsOf("capabilities/hub.json")).not.toContain("allow-set-note-see-through");
@@ -357,6 +371,8 @@ describe("shared notes on the desktop", () => {
     "allow-shared-sticky-save",
     "allow-shared-sticky-rename",
     "allow-shared-sticky-set-look",
+    "allow-shared-sticky-roll",
+    "allow-shared-sticky-rolled",
     "allow-shared-sticky-close",
     "allow-send-shared-sticky-to-hangar",
   ];

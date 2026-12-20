@@ -37,10 +37,19 @@ import { createNoteEditor, type Format, type NoteEditor } from "./editor";
 import { HangarSendDialog } from "./HangarSendDialog";
 import { isWaiting } from "./hangarSend";
 import { pluralKey, UNTITLED_TITLES, useT, type Language, type MessageKey } from "./i18n";
-import { BulletIcon, CheckIcon, CloseIcon, MoreIcon, SendIcon, TaskIcon } from "./icons";
+import {
+  BulletIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  CloseIcon,
+  MoreIcon,
+  SendIcon,
+  TaskIcon,
+} from "./icons";
 import { createLeaveAnyway } from "./leaveAnyway";
 import type { Look } from "./looks";
 import { focusFirstItem, moveMenuFocus } from "./menuKeys";
+import { isRollGesture, noticeKey, useRollUp } from "./rollUp";
 import type { SaveState } from "./saver";
 import {
   onSharedStickyChanged,
@@ -48,6 +57,8 @@ import {
   sharedStickyClose,
   sharedStickyRead,
   sharedStickyRename,
+  sharedStickyRoll,
+  sharedStickyRolled,
   sharedStickySave,
   sharedStickySetLook,
   sharedStickyStatus,
@@ -131,6 +142,7 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
   const session = useRef<SharedSession | null>(null);
   const menu = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
+  const rollOutButton = useRef<HTMLButtonElement>(null);
   const askCancel = useRef<HTMLButtonElement>(null);
   const askId = useId();
   const closing = useRef(false);
@@ -449,6 +461,36 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
   const open = view.kind === "open" && !gone && editing !== null;
   const hints = view.kind === "open" ? sharedHints(view.status) : [];
   const question = oldKeyQuestion(editing?.oldKey === true, "send");
+  const flushText = useCallback(async () => {
+    const started = session.current;
+    return started === null ? true : started.flush();
+  }, []);
+  const rolledFocus = useCallback(
+    (rolled: boolean) => {
+      if (rolled) rollOutButton.current?.focus();
+      else if (open) editor.current?.focus();
+    },
+    [open],
+  );
+  // A rolled-up note hides its lines and notices, so any of them rolls it out (rollUp.ts): every
+  // state of the vault but open (and the first moment of loading), a failed save, a refused
+  // close, Hangar's question.
+  const {
+    rolledUp,
+    notice: rollNotice,
+    roll,
+  } = useRollUp({
+    ask: sharedStickyRoll,
+    query: sharedStickyRolled,
+    flush: flushText,
+    onRolled: rolledFocus,
+    trouble:
+      (view.kind !== "open" && view.kind !== "loading") ||
+      body.kind === "line" ||
+      saveState === "failed" ||
+      stuck ||
+      asking,
+  });
   const faded = isFaded({
     seeThrough: stickyLook.seeThrough,
     pointerInside: hovered,
@@ -469,7 +511,13 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
 
   return (
     <div
-      className={["note", "shared-sticky", hovered && "hovered", faded && "faded"]
+      className={[
+        "note",
+        "shared-sticky",
+        hovered && "hovered",
+        faded && "faded",
+        rolledUp && "rolled",
+      ]
         .filter(Boolean)
         .join(" ")}
       data-look={look}
@@ -488,10 +536,24 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
         if (!(next instanceof Node && event.currentTarget.contains(next))) setFocused(false);
       }}
     >
-      <header key="head" className="note-head" data-tauri-drag-region title={t("note.drag")}>
-        {look === "hangar" ? (
-          <span className="note-head-title" data-tauri-drag-region>
-            {editing?.title ?? ""}
+      <header
+        key="head"
+        className="note-head"
+        data-tauri-drag-region
+        title={t("note.drag")}
+        onMouseDown={(event) => {
+          if (isRollGesture(event)) void roll(!rolledUp);
+        }}
+      >
+        {look === "hangar" || rolledUp ? (
+          <span
+            className={
+              rollNotice !== null && rolledUp ? "note-head-title error" : "note-head-title"
+            }
+            role={rollNotice !== null && rolledUp ? "status" : undefined}
+            data-tauri-drag-region
+          >
+            {rollNotice !== null && rolledUp ? t(noticeKey(rollNotice)) : (editing?.title ?? "")}
           </span>
         ) : (
           <span className="note-head-fill" data-tauri-drag-region />
@@ -499,22 +561,38 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
         <span className="shared-badge" data-tauri-drag-region>
           {t("sharedNotes.group")}
         </span>
-        <button
-          ref={menuButton}
-          type="button"
-          className="icon-button"
-          title={t("note.menu")}
-          aria-label={t("note.menu")}
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          onClick={() => {
-            // Read now, not while drawing: whether "Untick all" has anything to do (ADR 0024).
-            setCanUntick(checklistProgress(session.current?.text() ?? "").done > 0);
-            setMenuOpen((value) => !value);
-          }}
-        >
-          <MoreIcon />
-        </button>
+        {rolledUp ? (
+          // The menu would not fit a rolled-up window, so rolling out has a button of its own.
+          <button
+            ref={rollOutButton}
+            type="button"
+            className="icon-button"
+            title={t("note.rollOut")}
+            aria-label={t("note.rollOut")}
+            onClick={() => {
+              void roll(false);
+            }}
+          >
+            <ChevronDownIcon />
+          </button>
+        ) : (
+          <button
+            ref={menuButton}
+            type="button"
+            className="icon-button"
+            title={t("note.menu")}
+            aria-label={t("note.menu")}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => {
+              // Read now, not while drawing: whether "Untick all" has anything to do (ADR 0024).
+              setCanUntick(checklistProgress(session.current?.text() ?? "").done > 0);
+              setMenuOpen((value) => !value);
+            }}
+          >
+            <MoreIcon />
+          </button>
+        )}
         <button
           type="button"
           className="icon-button"
@@ -586,6 +664,18 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
           >
             <span className="menu-check">{stickyLook.seeThrough && <CheckIcon size={14} />}</span>
             {t("note.seeThrough")}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="menu-item"
+            onClick={() => {
+              setMenuOpen(false);
+              void roll(true);
+            }}
+          >
+            <span className="menu-check" />
+            {t("note.rollUp")}
           </button>
           {open && canUntick && (
             <button
@@ -691,6 +781,12 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
         <p key="hangarWaiting" className="note-message note-waiting" role="status">
           <SendIcon size={14} />
           {t("hangar.waiting")}
+        </p>
+      )}
+
+      {rollNotice !== null && !rolledUp && (
+        <p key="rollNotice" className="note-message note-error" role="status">
+          {t(noticeKey(rollNotice))}
         </p>
       )}
 

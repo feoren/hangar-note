@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shared-sticky-rolled"
+description = "Enables the shared_sticky_rolled command without any pre-configured scope."
+commands.allow = ["shared_sticky_rolled"]
+
+[[permission]]
+identifier = "deny-shared-sticky-rolled"
+description = "Denies the shared_sticky_rolled command without any pre-configured scope."
+commands.deny = ["shared_sticky_rolled"]

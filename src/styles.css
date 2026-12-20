@@ -5529,6 +5529,27 @@ pre.versions-text {
   white-space: nowrap;
 }
 
+/* A note rolled up to its header (ADR 0034, rollUp.ts): the window is only the header high, so
+   everything else stays mounted but out of sight and out of the tab order. A paper note shows
+   its title there too, since the buttons alone would not say which note it is. */
+.note.rolled > :not(.note-head) {
+  display: none;
+}
+
+/* The window is exactly 36 px high (`ROLLED_HEIGHT` in the core's bounds.rs): the header of the
+   paper look, 40 px otherwise, shrinks to it in both looks. */
+.note.rolled[data-look] .note-head {
+  height: 36px;
+  padding: 0 2px 0 12px;
+}
+
+/* Back at full height the text eases in, unless motion is reduced. */
+@media (prefers-reduced-motion: no-preference) {
+  .note:not(.rolled) .note-body {
+    animation: fade-in 160ms var(--ease-out);
+  }
+}
+
 .note-head-progress {
   padding: 0 4px;
   color: var(--note-muted);

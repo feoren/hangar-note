@@ -1148,6 +1148,8 @@ const sharedHandlers: Record<string, (args: Args) => unknown> = {
       seeThrough: change.kind === "seeThrough" && change.on === true,
     };
   },
+  shared_sticky_rolled: () => false,
+  shared_sticky_roll: (args) => ({ rolledUp: args.rolledUp === true, saved: true }),
   shared_sticky_close: () => null,
   send_shared_sticky_to_hangar: () => ({ result: "waiting" }),
 };
@@ -1286,6 +1288,8 @@ const handlers: Record<string, (args: Args) => unknown> = {
   set_tray_labels: () => null,
   set_note_on_top: (args) => args.onTop === true,
   set_note_see_through: (args) => args.seeThrough === true,
+  note_rolled_up: () => false,
+  set_note_rolled_up: (args) => ({ rolledUp: args.rolledUp === true, saved: true }),
   set_note_project_only: (args) => args.projectOnly === true,
   hidden_stickies: () =>
     SCENE === "project-hidden"

@@ -11,6 +11,9 @@
 //!   list after `ui::peek::PEEK_FOR` unless the person touched it. Its window is transparent, so
 //!   a note set to "See-through when not in use" can fade (ADR 0018); one no monitor shows comes
 //!   back onto the primary monitor when it opens, and "Arrange sticky notes" lays them all out.
+//!   A note can be rolled up to its title bar (ADR 0034): the window is then [`bounds::ROLLED_HEIGHT`]
+//!   high with its height fixed, [`RolledNotes`] knows it, and the place written for it keeps the
+//!   full height. While it is dragged it docks to edges (`snap`).
 //! - `search`: the quick search over every program (ADR 0017), small, frameless and always on
 //!   top. Built when its key combination is pressed, destroyed when it closes (Escape, the focus
 //!   elsewhere, a note opened), so no hidden WebView keeps WebView2 alive (ADR 0010).
@@ -24,14 +27,14 @@
 //! Whatever would end an editor (closing, deleting from the notes area, quitting, Hangar's
 //! `flush`) first lets it save what was just typed: only its view has that text (`replies`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::{Serialize, Serializer};
 use tauri::{
-    AppHandle, Emitter as _, Manager as _, Runtime, WebviewUrl, WebviewWindow,
+    AppHandle, Emitter as _, LogicalSize, Manager as _, Runtime, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, Window, WindowEvent,
 };
 
@@ -41,7 +44,7 @@ use hangar_note_core::export::ExportError;
 use hangar_note_core::family::FamilyError;
 use hangar_note_core::fsio::StorageCode;
 use hangar_note_core::import::ImportError;
-use hangar_note_core::meta::{Bounds, MetaError, NoteLook};
+use hangar_note_core::meta::{Bounds, MetaError, NoteLook, MAX_SIDE};
 use hangar_note_core::notes::{
     check_id, is_folder_key, NoteFolder, NotesError, GENERAL_KEY, MAX_NOTE_BYTES, READ_ONLY_CODE,
 };
@@ -522,8 +525,9 @@ impl<V> Debouncer<V> {
 }
 
 enum BoundsMessage {
-    /// A window's new place, with the `meta.json` entry it belongs to.
-    Moved(String, NoteKey, Bounds),
+    /// A window's new place, with the `meta.json` entry it belongs to and whether the window was
+    /// rolled up when it was seen (ADR 0034).
+    Moved(String, NoteKey, Bounds, bool),
     /// Write what is pending for one window (or all) now, then answer.
     Flush(Option<String>, mpsc::Sender<()>),
 }
@@ -540,11 +544,12 @@ impl BoundsSaver {
         let (sender, receiver) = mpsc::channel::<BoundsMessage>();
         std::thread::spawn(move || {
             let mut pending = Debouncer::new(BOUNDS_DELAY);
-            let save = |items: Vec<(String, (NoteKey, Bounds))>| {
-                for (_, (key, bounds)) in items {
-                    let result = service
-                        .meta()
-                        .update(&key.scope, &key.id, |look| look.bounds = Some(bounds));
+            let save = |items: Vec<(String, (NoteKey, Bounds, bool))>| {
+                for (_, (key, seen, rolled)) in items {
+                    // A rolled-up window keeps the full height of its note (ADR 0034).
+                    let result = service.meta().update(&key.scope, &key.id, |look| {
+                        look.bounds = Some(bounds::remember(look.bounds, seen, rolled));
+                    });
                     if let Err(error) = result {
                         eprintln!("hangar-note: window place not saved: {error}");
                     }
@@ -558,8 +563,8 @@ impl BoundsSaver {
                     None => receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
                 };
                 match message {
-                    Ok(BoundsMessage::Moved(label, key, bounds)) => {
-                        pending.push(label, (key, bounds), Instant::now())
+                    Ok(BoundsMessage::Moved(label, key, bounds, rolled)) => {
+                        pending.push(label, (key, bounds, rolled), Instant::now())
                     }
                     Ok(BoundsMessage::Flush(label, done)) => {
                         save(pending.take(label.as_deref()));
@@ -577,9 +582,12 @@ impl BoundsSaver {
         Self { sender }
     }
 
-    /// The window `label`, which shows the note of the `meta.json` entry `key`, moved.
-    pub fn moved(&self, label: String, key: NoteKey, bounds: Bounds) {
-        let _ = self.sender.send(BoundsMessage::Moved(label, key, bounds));
+    /// The window `label`, which shows the note of the `meta.json` entry `key`, moved or resized;
+    /// `rolled` tells whether it is rolled up (ADR 0034), so its small height is not written.
+    pub fn moved(&self, label: String, key: NoteKey, bounds: Bounds, rolled: bool) {
+        let _ = self
+            .sender
+            .send(BoundsMessage::Moved(label, key, bounds, rolled));
     }
 
     /// Writes what is pending for `label` (or every window) and waits for it, at most
@@ -594,6 +602,41 @@ impl BoundsSaver {
             let _ = wait.recv_timeout(FLUSH_TIMEOUT);
         }
     }
+}
+
+/// The sticky windows that are rolled up to their title bar now (ADR 0034). The window's own
+/// height says it too, but only this answers at once for events that arrive while the window
+/// still changes its size.
+#[derive(Debug, Default)]
+pub struct RolledNotes(Mutex<HashSet<String>>);
+
+impl RolledNotes {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn contains(&self, label: &str) -> bool {
+        self.lock().contains(label)
+    }
+
+    pub fn set(&self, label: &str, rolled: bool) {
+        if rolled {
+            self.lock().insert(label.to_owned());
+        } else {
+            self.lock().remove(label);
+        }
+    }
+}
+
+fn set_rolled<R: Runtime>(app: &AppHandle<R>, label: &str, rolled: bool) {
+    if let Some(state) = app.try_state::<RolledNotes>() {
+        state.set(label, rolled);
+    }
+}
+
+pub fn is_rolled<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
+    app.try_state::<RolledNotes>()
+        .is_some_and(|state| state.contains(label))
 }
 
 fn area_of(monitor: &tauri::Monitor) -> Area {
@@ -718,6 +761,155 @@ pub fn arrange_stickies<R: Runtime>(app: &AppHandle<R>) {
     for (_, window, _) in &notes {
         show_and_focus(window);
     }
+}
+
+/// What rolling a sticky note up or out came to (ADR 0034).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RollAnswer {
+    /// How the window stands now.
+    pub rolled_up: bool,
+    /// Whether the state is written to `meta.json`. Only a note that was rolled out can answer
+    /// false: it opens anyway, so a failed write never hides a note's text, and the window says so.
+    pub saved: bool,
+}
+
+/// Sets a sticky window's height limits and size for the rolled-up state (title bar high, the
+/// height not draggable, the width free) or the ordinary one. Each step is ordered so that the
+/// size asked for is always inside the limits set at that moment.
+fn fit_window<R: Runtime>(
+    window: &WebviewWindow<R>,
+    width: f64,
+    full_height: f64,
+    rolled: bool,
+) -> Result<(), AppError> {
+    let side = |height: f64| LogicalSize::new(MAX_SIDE, height);
+    if rolled {
+        window.set_min_size(Some(LogicalSize::new(
+            bounds::MIN_WIDTH,
+            bounds::ROLLED_HEIGHT,
+        )))?;
+        window.set_size(LogicalSize::new(width, bounds::ROLLED_HEIGHT))?;
+        window.set_max_size(Some(side(bounds::ROLLED_HEIGHT)))?;
+    } else {
+        window.set_max_size(None::<LogicalSize<f64>>)?;
+        window.set_min_size(Some(LogicalSize::new(
+            bounds::MIN_WIDTH,
+            bounds::MIN_HEIGHT,
+        )))?;
+        window.set_size(LogicalSize::new(width, full_height))?;
+    }
+    Ok(())
+}
+
+/// What a roll request does to a window that is rolled up now or not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RollPlan {
+    Nothing,
+    Roll,
+    Unroll,
+}
+
+/// The plan for a window that is (`rolled_now`) or is not rolled up, asked to be (`want`) or not.
+pub fn roll_plan(rolled_now: bool, want: bool) -> RollPlan {
+    match (rolled_now, want) {
+        (true, true) | (false, false) => RollPlan::Nothing,
+        (false, true) => RollPlan::Roll,
+        (true, false) => RollPlan::Unroll,
+    }
+}
+
+/// Rolls the sticky note of `window` up to its title bar or out again (ADR 0034).
+///
+/// Rolling up writes the state and the window's full height to `meta.json` first and changes the
+/// window only when that worked, so a failed write leaves the note open and says so. Rolling out
+/// changes the window first and writes afterwards: the note's text is never kept hidden by a
+/// failure, which shows in the answer's `saved`. The window grows from its top edge and moves up
+/// only as far as it needs to stay on its monitor.
+pub fn roll_sticky<R: Runtime>(
+    window: &WebviewWindow<R>,
+    service: &NotesService,
+    key: &NoteKey,
+    rolled: bool,
+) -> Result<RollAnswer, AppError> {
+    let app = window.app_handle();
+    let label = window.label();
+    // Asking for the state the window has changes nothing at all: not its size, not its place,
+    // not `meta.json` (a view in doubt about the state asks to roll out; ADR 0034).
+    if roll_plan(is_rolled(app, label), rolled) == RollPlan::Nothing {
+        return Ok(RollAnswer {
+            rolled_up: rolled,
+            saved: true,
+        });
+    }
+    if window.is_minimized().unwrap_or(false) {
+        window.unminimize()?;
+    }
+    let scale = window.scale_factor()?;
+    let size = window.inner_size()?.to_logical::<f64>(scale);
+    if rolled {
+        let at = window.outer_position()?.to_logical::<f64>(scale);
+        let seen = Bounds {
+            x: at.x,
+            y: at.y,
+            width: size.width,
+            height: size.height,
+        };
+        service.meta().update(&key.scope, &key.id, |look| {
+            look.rolled_up = true;
+            if seen.plausible() {
+                look.bounds = Some(seen);
+            }
+        })?;
+        set_rolled(app, label, true);
+        if let Err(error) = fit_window(window, size.width, size.height, true) {
+            // Back to what it was: the note stays open, the person is told.
+            set_rolled(app, label, false);
+            let _ = fit_window(window, size.width, size.height, false);
+            if let Err(undo) = service
+                .meta()
+                .update(&key.scope, &key.id, |look| look.rolled_up = false)
+            {
+                eprintln!("hangar-note: rolled-up state not undone: {undo}");
+            }
+            return Err(error);
+        }
+        return Ok(RollAnswer {
+            rolled_up: true,
+            saved: true,
+        });
+    }
+    let height = bounds::full_height(service.meta().get(&key.scope, &key.id).bounds);
+    let frame = {
+        let at = window.outer_position()?;
+        let outer = window.outer_size()?;
+        Frame {
+            x: f64::from(at.x),
+            y: f64::from(at.y),
+            width: f64::from(outer.width),
+            height: f64::from(outer.height),
+        }
+    };
+    fit_window(window, size.width, height, false)?;
+    let (all, _) = screens(app);
+    if let Some(place) = bounds::unrolled_place(&frame, height, &all) {
+        move_to(window, place);
+    }
+    set_rolled(app, label, false);
+    let saved = match service
+        .meta()
+        .update(&key.scope, &key.id, |look| look.rolled_up = false)
+    {
+        Ok(_) => true,
+        Err(error) => {
+            eprintln!("hangar-note: rolled-out state not saved: {error}");
+            false
+        }
+    };
+    Ok(RollAnswer {
+        rolled_up: false,
+        saved,
+    })
 }
 
 /// The current place of a window in logical pixels; `None` while minimized or maximized, whose
@@ -1025,6 +1217,9 @@ pub(crate) fn build_sticky<R: Runtime>(
 ) -> Result<(), AppError> {
     let (all, primary) = monitors(app);
     let placement = bounds::place(look.bounds, &all, primary);
+    // A rolled-up note (ADR 0034) opens as its title bar; its full height stays in `meta.json`.
+    let rolled = look.rolled_up;
+    set_rolled(app, label, rolled);
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(APP_URL.into()));
     let builder = with_data_directory(app, builder);
     let mut builder = with_navigation_filter(app, builder)
@@ -1032,8 +1227,22 @@ pub(crate) fn build_sticky<R: Runtime>(
         .decorations(false)
         .resizable(true)
         .maximizable(false)
-        .inner_size(placement.width, placement.height)
-        .min_inner_size(bounds::MIN_WIDTH, bounds::MIN_HEIGHT)
+        .inner_size(
+            placement.width,
+            if rolled {
+                bounds::ROLLED_HEIGHT
+            } else {
+                placement.height
+            },
+        )
+        .min_inner_size(
+            bounds::MIN_WIDTH,
+            if rolled {
+                bounds::ROLLED_HEIGHT
+            } else {
+                bounds::MIN_HEIGHT
+            },
+        )
         .always_on_top(look.on_top)
         // Every sticky note's window can show what lies behind it, so "see-through" (ADR 0018)
         // is the note's own opacity and switches without a new window. The note paints its
@@ -1042,6 +1251,9 @@ pub(crate) fn build_sticky<R: Runtime>(
         .theme(current_theme(app))
         .focused(focus)
         .visible(false);
+    if rolled {
+        builder = builder.max_inner_size(MAX_SIDE, bounds::ROLLED_HEIGHT);
+    }
     if let Some((x, y)) = placement.position {
         builder = builder.position(x, y);
     }
@@ -1049,6 +1261,7 @@ pub(crate) fn build_sticky<R: Runtime>(
         Ok(window) => {
             // Measured where the system really put it, in physical pixels (ADR 0018).
             bring_back(&window);
+            crate::snap::attach(&window);
             show_later(window);
             Ok(())
         }
@@ -1058,7 +1271,10 @@ pub(crate) fn build_sticky<R: Runtime>(
                 show_and_focus(&window);
                 Ok(())
             }
-            None => Err(error.into()),
+            None => {
+                set_rolled(app, label, false);
+                Err(error.into())
+            }
         },
     }
 }
@@ -1739,9 +1955,10 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
                 meta_key_of(window.app_handle(), label),
                 window_bounds(window),
             ) {
+                let rolled = is_rolled(window.app_handle(), label);
                 window
                     .state::<BoundsSaver>()
-                    .moved(label.to_owned(), key, bounds);
+                    .moved(label.to_owned(), key, bounds, rolled);
             }
             if cfg!(windows) && matches!(event, WindowEvent::Resized(_)) {
                 sight_window(window);
@@ -1776,6 +1993,7 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
             if let Some(presences) = window.try_state::<Presences>() {
                 presences.forget(label);
             }
+            set_rolled(window.app_handle(), label, false);
             if sticky_of(label).is_some() {
                 crate::project_sticky::closed(window.app_handle(), label);
             }
@@ -2724,24 +2942,68 @@ mod tests {
             height: 280.0,
         };
         let last = Bounds { x: 50.0, ..first };
-        saver.moved(label.clone(), k.clone(), first);
-        saver.moved(label.clone(), k.clone(), last);
+        saver.moved(label.clone(), k.clone(), first, false);
+        saver.moved(label.clone(), k.clone(), last, false);
         saver.flush(Some(&label));
         assert_eq!(service.meta().get(&k.scope, &k.id).bounds, Some(last));
         let later = Bounds { y: 99.0, ..last };
-        saver.moved(label.clone(), k.clone(), later);
+        saver.moved(label.clone(), k.clone(), later, false);
         std::thread::sleep(BOUNDS_DELAY + Duration::from_millis(400));
         assert_eq!(service.meta().get(&k.scope, &k.id).bounds, Some(later));
 
         // A shared sticky note's place goes to its vault's entry, which its label does not name
         // (ADR 0021 and 0022, "Sticky notes and sending").
         let shared = key("shared-00112233445566778899aabbccddeeff", ID);
-        saver.moved("shared-note-0".to_owned(), shared.clone(), first);
+        saver.moved("shared-note-0".to_owned(), shared.clone(), first, false);
         saver.flush(Some("shared-note-0"));
         assert_eq!(
             service.meta().get(&shared.scope, &shared.id).bounds,
             Some(first)
         );
+
+        // ADR 0034: a rolled-up window reports its title bar's height; place and width follow,
+        // the height of the note stays, and a window rolled out writes its real height again.
+        let rolled = Bounds {
+            x: 70.0,
+            width: 340.0,
+            height: bounds::ROLLED_HEIGHT,
+            ..first
+        };
+        saver.moved(label.clone(), k.clone(), rolled, true);
+        saver.flush(Some(&label));
+        assert_eq!(
+            service.meta().get(&k.scope, &k.id).bounds,
+            Some(Bounds {
+                height: later.height,
+                ..rolled
+            })
+        );
+        let out = Bounds {
+            height: 300.0,
+            ..rolled
+        };
+        saver.moved(label.clone(), k.clone(), out, false);
+        saver.flush(Some(&label));
+        assert_eq!(service.meta().get(&k.scope, &k.id).bounds, Some(out));
+    }
+
+    #[test]
+    fn a_roll_request_for_the_state_the_window_has_changes_nothing() {
+        assert_eq!(roll_plan(false, false), RollPlan::Nothing);
+        assert_eq!(roll_plan(true, true), RollPlan::Nothing);
+        assert_eq!(roll_plan(false, true), RollPlan::Roll);
+        assert_eq!(roll_plan(true, false), RollPlan::Unroll);
+    }
+
+    #[test]
+    fn the_rolled_up_windows_are_told_apart_by_label() {
+        let rolled = RolledNotes::default();
+        assert!(!rolled.contains("note-a"));
+        rolled.set("note-a", true);
+        rolled.set("note-a", true);
+        assert!(rolled.contains("note-a") && !rolled.contains("note-b"));
+        rolled.set("note-a", false);
+        assert!(!rolled.contains("note-a"));
     }
 
     #[test]

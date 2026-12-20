@@ -39,6 +39,7 @@ pub mod requests;
 pub mod search_filters;
 pub mod service;
 pub mod settings;
+pub mod snap;
 pub mod sync_root;
 pub mod tasks;
 pub mod templates;

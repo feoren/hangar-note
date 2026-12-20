@@ -856,5 +856,9 @@ the project. Pages changed: decisions/0013-hangar-family.md.
 The `import` scene shows the import from Windows Sticky Notes; the folder import stays as the check
 scene `import-preview`. Pages changed: syntheses/release-process.md.
 
+## [2026-12-20] decision | Docking and rolling up sticky notes
+ADR 0034: notes dock to edges while dragged through `WM_MOVING`, and roll up to their title bar with a double click.
+Pages changed: decisions/0034-snap-and-roll-up.md.
+
 ## [2026-12-20] ingest | The archive for finished notes
 ADR 0032 records the archive of 0.9.0: the `archived` field of `marks.json`, what an archived note still does, the page and the menus, and what multi-select and `is:archived` will need. Pages changed: decisions/0032-archive.md, index.md.

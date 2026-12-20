@@ -63,6 +63,8 @@ const api = vi.hoisted(() => {
     save: vi.fn(),
     rename: vi.fn(),
     setLook: vi.fn(),
+    roll: vi.fn(),
+    rolled: vi.fn(),
     close: vi.fn(),
     send: vi.fn(),
   };
@@ -89,6 +91,8 @@ vi.mock("./sharedApi", () => ({
   sharedStickySave: api.save,
   sharedStickyRename: api.rename,
   sharedStickySetLook: api.setLook,
+  sharedStickyRoll: api.roll,
+  sharedStickyRolled: api.rolled,
   sharedStickyClose: api.close,
   sendSharedStickyToHangar: api.send,
 }));
@@ -210,6 +214,7 @@ function body(): HTMLElement {
 beforeEach(() => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
   api.status.mockResolvedValue(OPEN);
+  api.rolled.mockResolvedValue(false);
   api.read.mockResolvedValue(sticky());
   api.save.mockResolvedValue({ outcome: "saved", version: V2 });
   api.rename.mockResolvedValue(V2);
@@ -375,6 +380,101 @@ describe("a shared note on the desktop", () => {
     if (!onTop) throw new Error("keep on top missing");
     await press(onTop);
     expect(api.setLook).toHaveBeenCalledWith({ kind: "onTop", on: true });
+  });
+});
+
+describe("a shared sticky note rolled up to its title bar (ADR 0034)", () => {
+  const shown = () => {
+    const element = container.querySelector(".note");
+    if (!(element instanceof HTMLElement)) throw new Error("note missing");
+    return element;
+  };
+  const doubleClick = async (target: Element) => {
+    await act(async () => {
+      target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, detail: 2, button: 0 }));
+      await Promise.resolve();
+    });
+    await settle();
+  };
+  const rolledStart = () => {
+    api.rolled.mockResolvedValue(true);
+  };
+
+  beforeEach(() => {
+    api.rolled.mockResolvedValue(false);
+    api.roll.mockImplementation((on: boolean) => Promise.resolve({ rolledUp: on, saved: true }));
+  });
+
+  it("rolls up and out with a double click on the header and through the menu", async () => {
+    await render();
+    const head = container.querySelector(".note-head");
+    if (!head) throw new Error("header missing");
+    await doubleClick(head);
+    expect(api.roll).toHaveBeenLastCalledWith(true);
+    expect(shown().classList.contains("rolled")).toBe(true);
+    expect(container.querySelector("[aria-haspopup=menu]")).toBeNull();
+    await doubleClick(head);
+    expect(api.roll).toHaveBeenLastCalledWith(false);
+    expect(shown().classList.contains("rolled")).toBe(false);
+    await openMenu();
+    await press(menuItem(t("note.rollUp")));
+    expect(api.roll).toHaveBeenLastCalledWith(true);
+    expect(shown().classList.contains("rolled")).toBe(true);
+    // The button that takes the menu's place rolls it out again, by keyboard too.
+    await press(
+      container.querySelector<HTMLButtonElement>(`button[aria-label="${t("note.rollOut")}"]`) ??
+        document.body,
+    );
+    expect(shown().classList.contains("rolled")).toBe(false);
+  });
+
+  it("starts rolled up with its title in the header", async () => {
+    rolledStart();
+    await render();
+    expect(shown().classList.contains("rolled")).toBe(true);
+    expect(container.querySelector(".note-head-title")?.textContent).toBe("Plan");
+    expect(api.roll).not.toHaveBeenCalled();
+  });
+
+  it("rolls out by itself when its vault stops opening, so the line is not hidden", async () => {
+    rolledStart();
+    await render();
+    api.status.mockResolvedValue({ state: "locked", reason: "needsCode" });
+    await request("changed");
+    expect(api.roll).toHaveBeenCalledWith(false);
+    expect(shown().classList.contains("rolled")).toBe(false);
+  });
+
+  it("rolls out by itself when its note cannot be opened at all, even from a rolled-up start", async () => {
+    rolledStart();
+    api.status.mockRejectedValue(new Error("broken"));
+    await render();
+    expect(api.roll).toHaveBeenCalledWith(false);
+    expect(shown().classList.contains("rolled")).toBe(false);
+  });
+
+  it("keeps the roll state of the window when the note is read again", async () => {
+    api.roll.mockResolvedValue({ rolledUp: false, saved: false });
+    rolledStart();
+    await render();
+    await doubleClick(container.querySelector(".note-head") ?? document.body);
+    expect(shown().classList.contains("rolled")).toBe(false);
+    // The vault's state changes and the note is read again, its look claiming "rolled up": the
+    // window stays as the backend's answers made it.
+    const read = sticky();
+    api.read.mockResolvedValue({ ...read, look: { ...read.look, rolledUp: true } });
+    await request("changed");
+    expect(shown().classList.contains("rolled")).toBe(false);
+  });
+
+  it("tells when rolling failed and stays as it was", async () => {
+    api.roll.mockRejectedValue("denied");
+    await render();
+    const head = container.querySelector(".note-head");
+    if (!head) throw new Error("header missing");
+    await doubleClick(head);
+    expect(shown().classList.contains("rolled")).toBe(false);
+    expect(container.textContent).toContain(t("note.rollFailed"));
   });
 });
 

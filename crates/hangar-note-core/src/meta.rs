@@ -127,6 +127,11 @@ pub struct NoteLook {
     /// next change of the entry, and the note then simply shows, as it did before.
     #[serde(default, skip_serializing_if = "is_off")]
     pub project_only: bool,
+    /// The sticky note is rolled up to its title bar (ADR 0034). Written only when on, like
+    /// `seeThrough`; an older build drops it on its next change of the entry, and the note then
+    /// shows at its full height, which `bounds` keeps for exactly that reason.
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub rolled_up: bool,
 }
 
 fn is_off(value: &bool) -> bool {
@@ -788,6 +793,39 @@ mod tests {
             .unwrap();
         let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert!(json["notes"]["general"][ID].get("seeThrough").is_none());
+    }
+
+    /// ADR 0034: "rolled up" is kept per note beside its place and its full height, written only
+    /// when on; an entry without the field reads as unrolled, and a change of another field keeps
+    /// it.
+    #[test]
+    fn rolled_up_is_kept_per_note_and_written_only_when_on() {
+        let dir = TempDir::new("meta-rolled-up");
+        let path = dir.path().join(META_FILE);
+        fs::write(
+            &path,
+            format!(
+                r#"{{"version":1,"notes":{{"general":{{"{ID}":{{"color":"mint","open":true,"bounds":{{"x":10,"y":20,"width":300,"height":400}}}}}}}}}}"#
+            ),
+        )
+        .unwrap();
+        let meta = MetaStore::open(&path, MetaWrites::Allowed);
+        assert!(!meta.get("general", ID).rolled_up);
+        let rolled = meta
+            .update("general", ID, |look| look.rolled_up = true)
+            .unwrap();
+        assert!(rolled.rolled_up);
+        assert_eq!(rolled.bounds.map(|b| b.height), Some(400.0));
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(json["notes"]["general"][ID]["rolledUp"], true);
+        let kept = meta
+            .update("general", ID, |look| look.on_top = true)
+            .unwrap();
+        assert!(kept.rolled_up && kept.on_top);
+        meta.update("general", ID, |look| look.rolled_up = false)
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(json["notes"]["general"][ID].get("rolledUp").is_none());
     }
 
     /// ADR 0028: "only while its project is active" is kept per note beside its place, written

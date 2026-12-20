@@ -10,6 +10,7 @@ pub mod project_sticky;
 pub mod shared;
 pub mod shared_desk;
 pub mod shortcut;
+pub mod snap;
 pub mod tray;
 pub mod updates;
 pub mod windows;
@@ -373,6 +374,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             );
             app.manage(jumplist::JumpList::default());
             app.manage(BoundsSaver::start(service.clone()));
+            app.manage(windows::RolledNotes::default());
             app.manage(service.clone());
             app.manage(Replies::default());
             app.manage(hangar_note_core::family::FamilyGate::default());
@@ -481,6 +483,8 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::set_note_color,
             commands::set_note_on_top,
             commands::set_note_see_through,
+            commands::set_note_rolled_up,
+            commands::note_rolled_up,
             commands::set_note_project_only,
             commands::hidden_stickies,
             commands::arrange_stickies,
@@ -591,6 +595,8 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             shared_desk::shared_sticky_save,
             shared_desk::shared_sticky_rename,
             shared_desk::shared_sticky_set_look,
+            shared_desk::shared_sticky_roll,
+            shared_desk::shared_sticky_rolled,
             shared_desk::shared_sticky_close,
             shared_desk::send_shared_sticky_to_hangar,
         ])

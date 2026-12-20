@@ -24,6 +24,8 @@ const COMMANDS: &[&str] = &[
     "set_note_color",
     "set_note_on_top",
     "set_note_see_through",
+    "set_note_rolled_up",
+    "note_rolled_up",
     "set_note_project_only",
     "hidden_stickies",
     "arrange_stickies",
@@ -134,6 +136,8 @@ const COMMANDS: &[&str] = &[
     "shared_sticky_save",
     "shared_sticky_rename",
     "shared_sticky_set_look",
+    "shared_sticky_roll",
+    "shared_sticky_rolled",
     "shared_sticky_close",
     "send_shared_sticky_to_hangar",
 ];

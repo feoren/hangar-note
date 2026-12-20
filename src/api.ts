@@ -8,6 +8,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { isNoteColor, type NoteColor } from "./colors";
 import type { Language, MessageKey } from "./i18n";
 import type { Look } from "./looks";
+import type { RollAnswer } from "./rollUp";
 import type { NoteVersions, VersionsSummary } from "./versions";
 
 /** A scope: a working folder (absolute) or `null` for "General". */
@@ -909,6 +910,14 @@ export const setNoteOnTop = (onTop: boolean) => invoke<boolean>("set_note_on_top
 /** "See-through when not in use" of the calling sticky note (ADR 0018); answers the stored value. */
 export const setNoteSeeThrough = (seeThrough: boolean) =>
   invoke<boolean>("set_note_see_through", { seeThrough });
+/**
+ * Rolls the calling sticky note up to its title bar or out again (ADR 0034). The backend answers
+ * how the window stands and whether the state is stored.
+ */
+export const setNoteRolledUp = (rolledUp: boolean) =>
+  invoke<RollAnswer>("set_note_rolled_up", { rolledUp });
+/** Whether the calling sticky note's window is rolled up now; asked without reading the note. */
+export const noteRolledUp = () => invoke<boolean>("note_rolled_up");
 /** "Only while its project is active" of the calling sticky note (ADR 0028); the stored value. */
 export const setNoteProjectOnly = (projectOnly: boolean) =>
   invoke<boolean>("set_note_project_only", { projectOnly });

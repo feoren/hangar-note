@@ -11,6 +11,10 @@
 //! header can be grabbed, [`rescue`] brings a lost one back onto the primary monitor and
 //! [`arrange`] lays all of them out in columns from the right edge of the primary monitor. Neither
 //! changes a window's size: a note keeps the size it was given, only its place changes.
+//!
+//! A sticky note rolled up to its title bar (ADR 0034) is [`ROLLED_HEIGHT`] high, but the place
+//! remembered for it keeps its full height: [`remember`] decides what is written, and
+//! [`unrolled_place`] where a window that grows back to full height stands.
 
 use std::cmp::Ordering;
 
@@ -20,6 +24,9 @@ pub const DEFAULT_WIDTH: f64 = 320.0;
 pub const DEFAULT_HEIGHT: f64 = 320.0;
 pub const MIN_WIDTH: f64 = 200.0;
 pub const MIN_HEIGHT: f64 = 160.0;
+/// Height of a sticky note rolled up to its title bar, in logical pixels: the header's own height
+/// (`.note-head` in `styles.css`). A rolled window is exactly this high.
+pub const ROLLED_HEIGHT: f64 = 36.0;
 /// How far a new note sits from the note it was created from.
 pub const CASCADE_STEP: f64 = 32.0;
 /// Height of the header strip that must stay reachable.
@@ -203,7 +210,8 @@ impl Note {
         let scale = screen.factor();
         (
             side(self.width, MIN_WIDTH) * scale,
-            side(self.height, MIN_HEIGHT) * scale,
+            // A rolled-up note is only its title bar high.
+            side(self.height, ROLLED_HEIGHT) * scale,
         )
     }
 }
@@ -304,6 +312,58 @@ pub fn arrange(notes: &[Note], screen: &Screen) -> Vec<(f64, f64)> {
         column_width = column_width.max(width);
     }
     places
+}
+
+/// The place to write for a window seen at `seen`: as it is, except that a rolled-up window keeps
+/// the full height already remembered (ADR 0034), so the small height it has now never becomes
+/// the size of the note. Without a usable remembered height the default one stands in.
+pub fn remember(stored: Option<Bounds>, seen: Bounds, rolled: bool) -> Bounds {
+    if !rolled {
+        return seen;
+    }
+    let height = stored
+        .filter(Bounds::plausible)
+        .map_or(DEFAULT_HEIGHT, |b| b.height)
+        .clamp(MIN_HEIGHT, MAX_SIDE);
+    Bounds { height, ..seen }
+}
+
+/// The height a note rolled out gets, in logical pixels: the remembered one, within the limits of
+/// an ordinary window.
+pub fn full_height(stored: Option<Bounds>) -> f64 {
+    stored
+        .filter(Bounds::plausible)
+        .map_or(DEFAULT_HEIGHT, |b| b.height)
+        .clamp(MIN_HEIGHT, MAX_SIDE)
+}
+
+/// Where a rolled-up window at `frame` (physical pixels) goes when it grows to `height` logical
+/// pixels: `None` while it fits below its header on the monitor that shows most of the header,
+/// else the place that lifts its bottom edge to the work area's (never above the work area's top
+/// edge). A window no monitor shows is left to [`rescue`].
+pub fn unrolled_place(frame: &Frame, height: f64, screens: &[Screen]) -> Option<(f64, f64)> {
+    if !frame.x.is_finite() || !frame.y.is_finite() || !frame.width.is_finite() {
+        return None;
+    }
+    let screen = screens
+        .iter()
+        .filter(|s| overlap(frame.x, frame.width, s.x, s.width) > 0.0)
+        .filter(|s| frame.y >= s.y && frame.y < s.y + s.height)
+        .max_by(|a, b| {
+            overlap(frame.x, frame.width, a.x, a.width).total_cmp(&overlap(
+                frame.x,
+                frame.width,
+                b.x,
+                b.width,
+            ))
+        })?;
+    let full = height.clamp(MIN_HEIGHT, MAX_SIDE) * screen.factor();
+    let bottom = screen.y + screen.height;
+    if frame.y + full <= bottom {
+        return None;
+    }
+    let y = (bottom - full).max(screen.y);
+    (y < frame.y).then_some((frame.x, y))
 }
 
 #[cfg(test)]
@@ -678,5 +738,172 @@ mod tests {
         for (n, place) in moved.iter().zip(&again) {
             assert_eq!((n.frame.x, n.frame.y), *place);
         }
+    }
+
+    fn seen(height: f64) -> Bounds {
+        Bounds {
+            x: 40.0,
+            y: 50.0,
+            width: 300.0,
+            height,
+        }
+    }
+
+    #[test]
+    fn a_window_that_is_not_rolled_up_is_remembered_as_seen() {
+        assert_eq!(remember(Some(seen(400.0)), seen(250.0), false), seen(250.0));
+        assert_eq!(remember(None, seen(250.0), false), seen(250.0));
+    }
+
+    #[test]
+    fn a_rolled_up_window_keeps_its_full_height_but_follows_place_and_width() {
+        let moved = Bounds {
+            x: 90.0,
+            y: 120.0,
+            width: 360.0,
+            height: ROLLED_HEIGHT,
+        };
+        let kept = remember(Some(seen(400.0)), moved, true);
+        assert_eq!(
+            kept,
+            Bounds {
+                height: 400.0,
+                ..moved
+            }
+        );
+    }
+
+    #[test]
+    fn a_rolled_up_window_without_a_usable_full_height_gets_the_default() {
+        let small = Bounds {
+            height: ROLLED_HEIGHT,
+            ..seen(0.0)
+        };
+        assert_eq!(remember(None, small, true).height, DEFAULT_HEIGHT);
+        let broken = Bounds {
+            height: f64::NAN,
+            ..seen(0.0)
+        };
+        assert_eq!(remember(Some(broken), small, true).height, DEFAULT_HEIGHT);
+        // A height below an ordinary window's minimum is lifted to it.
+        assert_eq!(remember(Some(seen(20.0)), small, true).height, MIN_HEIGHT);
+    }
+
+    #[test]
+    fn full_height_is_the_remembered_one_within_the_limits() {
+        assert_eq!(full_height(Some(seen(420.0))), 420.0);
+        assert_eq!(full_height(None), DEFAULT_HEIGHT);
+        assert_eq!(full_height(Some(seen(20.0))), MIN_HEIGHT);
+    }
+
+    #[test]
+    fn a_rolled_out_window_that_would_leave_the_monitor_moves_up() {
+        let screen = Screen {
+            x: 0.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1040.0,
+            scale: 1.0,
+        };
+        let frame = Frame {
+            x: 100.0,
+            y: 900.0,
+            width: 320.0,
+            height: ROLLED_HEIGHT,
+        };
+        assert_eq!(
+            unrolled_place(&frame, 400.0, &[screen]),
+            Some((100.0, 640.0))
+        );
+        let fits = Frame { y: 300.0, ..frame };
+        assert_eq!(unrolled_place(&fits, 400.0, &[screen]), None);
+    }
+
+    #[test]
+    fn a_rolled_out_window_is_measured_with_the_scale_of_its_monitor() {
+        let screen = Screen {
+            x: 0.0,
+            y: 0.0,
+            width: 2880.0,
+            height: 1560.0,
+            scale: 1.5,
+        };
+        let frame = Frame {
+            x: 10.0,
+            y: 1400.0,
+            width: 480.0,
+            height: 54.0,
+        };
+        // 400 logical pixels are 600 physical ones here.
+        assert_eq!(
+            unrolled_place(&frame, 400.0, &[screen]),
+            Some((10.0, 960.0))
+        );
+    }
+
+    #[test]
+    fn a_rolled_out_window_taller_than_the_work_area_goes_to_its_top() {
+        let screen = Screen {
+            x: 0.0,
+            y: 0.0,
+            width: 800.0,
+            height: 300.0,
+            scale: 1.0,
+        };
+        let frame = Frame {
+            x: 0.0,
+            y: 200.0,
+            width: 320.0,
+            height: ROLLED_HEIGHT,
+        };
+        assert_eq!(unrolled_place(&frame, 400.0, &[screen]), Some((0.0, 0.0)));
+    }
+
+    #[test]
+    fn a_lost_or_broken_window_is_not_moved_by_rolling_out() {
+        let screen = Screen {
+            x: 0.0,
+            y: 0.0,
+            width: 800.0,
+            height: 600.0,
+            scale: 1.0,
+        };
+        let lost = Frame {
+            x: -5000.0,
+            y: 100.0,
+            width: 320.0,
+            height: ROLLED_HEIGHT,
+        };
+        assert_eq!(unrolled_place(&lost, 400.0, &[screen]), None);
+        let broken = Frame {
+            x: f64::NAN,
+            ..lost
+        };
+        assert_eq!(unrolled_place(&broken, 400.0, &[screen]), None);
+    }
+
+    #[test]
+    fn rolled_up_notes_are_arranged_with_their_own_small_height() {
+        let screen = Screen {
+            x: 0.0,
+            y: 0.0,
+            width: 1000.0,
+            height: 400.0,
+            scale: 1.0,
+        };
+        let rolled = Note {
+            frame: Frame {
+                x: 0.0,
+                y: 0.0,
+                width: 300.0,
+                height: ROLLED_HEIGHT,
+            },
+            width: 300.0,
+            height: ROLLED_HEIGHT,
+        };
+        let places = arrange(&[rolled, rolled, rolled], &screen);
+        // All three fit one column: 16 + 36 + 12 + 36 + 12 + 36 < 400 - 16.
+        assert!(places.iter().all(|(x, _)| *x == places[0].0));
+        assert_eq!(places[1].1, 16.0 + ROLLED_HEIGHT + ARRANGE_GAP);
     }
 }

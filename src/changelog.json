@@ -4,6 +4,34 @@
     "date": null,
     "items": [
       {
+        "de": "Haftnotizen rasten beim Verschieben an den Rändern des Bildschirms und an anderen Haftnotizen ein. Mit gehaltener Alt-Taste ziehst du frei.",
+        "en": "Sticky notes dock to the edges of the screen and to other notes while you drag them. Hold Alt to move freely.",
+        "el": "Τα αυτοκόλλητα σημειώματα προσκολλώνται στις άκρες της οθόνης και σε άλλα σημειώματα όταν τα σέρνεις. Κράτα πατημένο το Alt για ελεύθερη μετακίνηση.",
+        "es": "Las notas adhesivas se acoplan a los bordes de la pantalla y a otras notas mientras las arrastras. Mantén Alt para moverlas libremente.",
+        "fr": "Les notes autocollantes s’aimantent aux bords de l’écran et aux autres notes pendant que tu les déplaces. Maintiens Alt pour les déplacer librement.",
+        "it": "Le note adesive si agganciano ai bordi dello schermo e alle altre note mentre le trascini. Tieni premuto Alt per muoverle liberamente.",
+        "ja": "付箋をドラッグすると、画面の端や他の付箋にぴったり寄ります。Alt キーを押したままなら自由に動かせます。",
+        "pl": "Karteczki przyciągają się do krawędzi ekranu i do innych karteczek podczas przeciągania. Przytrzymaj Alt, aby przesuwać swobodnie.",
+        "pt": "As notas adesivas encaixam nas margens do ecrã e noutras notas enquanto as arrastas. Mantém Alt premido para mover livremente.",
+        "ru": "Стикеры прилипают к краям экрана и к другим стикерам при перетаскивании. Удерживай Alt, чтобы двигать свободно.",
+        "tr": "Yapışkan notlar sürüklenirken ekranın kenarlarına ve diğer notlara yapışır. Serbestçe taşımak için Alt tuşunu basılı tut.",
+        "zh": "拖动便笺时，它会吸附到屏幕边缘和其他便笺。按住 Alt 键可自由移动。"
+      },
+      {
+        "de": "Ein Doppelklick auf die Titelzeile rollt eine Haftnotiz ein und wieder aus. Auch im Menü der Haftnotiz, die Höhe bleibt gespeichert.",
+        "en": "A double click on the title bar rolls a sticky note up and out again, also from the note's menu. Its height is kept.",
+        "el": "Ένα διπλό κλικ στη γραμμή τίτλου τυλίγει ένα αυτοκόλλητο σημείωμα και το ξετυλίγει ξανά, και από το μενού του. Το ύψος του διατηρείται.",
+        "es": "Un doble clic en la barra de título enrolla una nota adhesiva y la desenrolla de nuevo, también desde su menú. Se conserva su altura.",
+        "fr": "Un double-clic sur la barre de titre enroule une note autocollante et la déroule de nouveau, aussi depuis son menu. Sa hauteur est conservée.",
+        "it": "Un doppio clic sulla barra del titolo arrotola una nota adesiva e la srotola di nuovo, anche dal suo menu. L’altezza viene mantenuta.",
+        "ja": "タイトルバーをダブルクリックすると付箋を巻き上げ、もう一度で元に戻せます。付箋のメニューからも操作できます。高さは保持されます。",
+        "pl": "Dwukrotne kliknięcie paska tytułu zwija karteczkę i ponownie ją rozwija, także z jej menu. Wysokość zostaje zapamiętana.",
+        "pt": "Um duplo clique na barra de título enrola uma nota adesiva e volta a desenrolá-la, também a partir do seu menu. A altura é mantida.",
+        "ru": "Двойной щелчок по заголовку сворачивает стикер и снова разворачивает его, это можно сделать и из меню. Высота сохраняется.",
+        "tr": "Başlık çubuğuna çift tıklamak yapışkan notu sarar ve yeniden açar; notun menüsünden de yapılabilir. Yüksekliği korunur.",
+        "zh": "双击标题栏可把便笺卷起，再双击展开，也可以从便笺菜单操作。便笺的高度会被保留。"
+      },
+      {
         "de": "Erledigte Notizen ins Archiv verschieben: Sie verschwinden aus der Liste, bleiben aber durchsuchbar und kommen mit einem Klick zurück.",
         "en": "Move finished notes into the archive: they leave the list but stay searchable, and one click brings them back.",
         "el": "Μετακίνησε ολοκληρωμένες σημειώσεις στο αρχείο: φεύγουν από τη λίστα, παραμένουν αναζητήσιμες και επιστρέφουν με ένα κλικ.",

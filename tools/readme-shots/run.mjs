@@ -13,7 +13,7 @@
 //            NAV_MIN_WIDTH), so no scene can start there.
 //   --lang   the app's language, one of the twelve (default en); the scenes that wait for an
 //            English text (overview, drive, project-hidden) need en; settings, sticky, search,
-//            quick-search, see-through, project-sticky and the import scenes run in every language
+//            quick-search, see-through, rolled-up, rolled-up-paper, project-sticky and the import scenes run in every language
 //   --out    a folder under tests/.tmp for the images instead of docs/images, for a look at a
 //            change without touching the README's images; never inside tests/.tmp/readme-shots,
 //            which is removed at the end. The names get the look, width and language.
@@ -787,6 +787,70 @@ const SCENES = [
       {
         run: "window.__waited = performance.now(); true",
         ready: "performance.now() - window.__waited > 900",
+      },
+    ],
+  },
+  {
+    // Check only (ADR 0034): a sticky note rolled up by a double click on its header; the window
+    // (the harness's frame) shrinks to the header's 36 px, the rest of the note is out of sight
+    // and the header offers the way out. The harness has no window of its own to shrink, so the
+    // frame is set to the height the backend gives it.
+    name: "rolled-up",
+    file: "hangar-note-rolled-up",
+    check: true,
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    look: "hangar",
+    boot: STICKY_BOOT,
+    steps: [
+      {
+        run: `(() => {
+          const title = ${DOC}.querySelector(".note-head [data-tauri-drag-region]");
+          title.dispatchEvent(
+            new MouseEvent("mousedown", { bubbles: true, button: 0, detail: 2 }),
+          );
+          return true;
+        })()`,
+        ready: `(${DOC}.querySelector(".note.rolled") !== null)`,
+      },
+      {
+        run: `(() => {
+          document.querySelector(".window").style.height = "36px";
+          return true;
+        })()`,
+        ready: `(${DOC}.documentElement.clientHeight === 36 && ${shows(".note.rolled .note-head")} && ${DOC}.querySelector(".note-head").offsetHeight === 36)`,
+      },
+    ],
+  },
+  {
+    // Check only (ADR 0034): the same in the paper look, whose header is 40 px otherwise; a sticky note rolled up by a double click on its header; the window
+    // (the harness's frame) shrinks to the header's 36 px, the rest of the note is out of sight
+    // and the header offers the way out. The harness has no window of its own to shrink, so the
+    // frame is set to the height the backend gives it.
+    name: "rolled-up-paper",
+    file: "hangar-note-rolled-up-paper",
+    check: true,
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    look: "paper",
+    boot: STICKY_BOOT,
+    steps: [
+      {
+        run: `(() => {
+          const title = ${DOC}.querySelector(".note-head [data-tauri-drag-region]");
+          title.dispatchEvent(
+            new MouseEvent("mousedown", { bubbles: true, button: 0, detail: 2 }),
+          );
+          return true;
+        })()`,
+        ready: `(${DOC}.querySelector(".note.rolled") !== null)`,
+      },
+      {
+        run: `(() => {
+          document.querySelector(".window").style.height = "36px";
+          return true;
+        })()`,
+        ready: `(${DOC}.documentElement.clientHeight === 36 && ${shows(".note.rolled .note-head")} && ${DOC}.querySelector(".note-head").offsetHeight === 36)`,
       },
     ],
   },

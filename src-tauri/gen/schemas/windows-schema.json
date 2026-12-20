@@ -447,6 +447,12 @@
           "markdownDescription": "Enables the note_flushed command without any pre-configured scope."
         },
         {
+          "description": "Enables the note_rolled_up command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-note-rolled-up",
+          "markdownDescription": "Enables the note_rolled_up command without any pre-configured scope."
+        },
+        {
           "description": "Enables the note_titles command without any pre-configured scope.",
           "type": "string",
           "const": "allow-note-titles",
@@ -681,6 +687,12 @@
           "markdownDescription": "Enables the set_note_project_only command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_note_rolled_up command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-note-rolled-up",
+          "markdownDescription": "Enables the set_note_rolled_up command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_note_see_through command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-note-see-through",
@@ -859,6 +871,18 @@
           "type": "string",
           "const": "allow-shared-sticky-rename",
           "markdownDescription": "Enables the shared_sticky_rename command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_sticky_roll command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-sticky-roll",
+          "markdownDescription": "Enables the shared_sticky_roll command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the shared_sticky_rolled command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-sticky-rolled",
+          "markdownDescription": "Enables the shared_sticky_rolled command without any pre-configured scope."
         },
         {
           "description": "Enables the shared_sticky_save command without any pre-configured scope.",
@@ -1245,6 +1269,12 @@
           "markdownDescription": "Denies the note_flushed command without any pre-configured scope."
         },
         {
+          "description": "Denies the note_rolled_up command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-note-rolled-up",
+          "markdownDescription": "Denies the note_rolled_up command without any pre-configured scope."
+        },
+        {
           "description": "Denies the note_titles command without any pre-configured scope.",
           "type": "string",
           "const": "deny-note-titles",
@@ -1479,6 +1509,12 @@
           "markdownDescription": "Denies the set_note_project_only command without any pre-configured scope."
         },
         {
+          "description": "Denies the set_note_rolled_up command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-note-rolled-up",
+          "markdownDescription": "Denies the set_note_rolled_up command without any pre-configured scope."
+        },
+        {
           "description": "Denies the set_note_see_through command without any pre-configured scope.",
           "type": "string",
           "const": "deny-set-note-see-through",
@@ -1657,6 +1693,18 @@
           "type": "string",
           "const": "deny-shared-sticky-rename",
           "markdownDescription": "Denies the shared_sticky_rename command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_sticky_roll command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-sticky-roll",
+          "markdownDescription": "Denies the shared_sticky_roll command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_sticky_rolled command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-sticky-rolled",
+          "markdownDescription": "Denies the shared_sticky_rolled command without any pre-configured scope."
         },
         {
           "description": "Denies the shared_sticky_save command without any pre-configured scope.",

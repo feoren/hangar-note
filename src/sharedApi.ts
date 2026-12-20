@@ -9,6 +9,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import { parseHangarSendResult, type HangarSendResult } from "./api";
 import { isNoteColor, type NoteColor } from "./colors";
+import { parseRollAnswer, type RollAnswer } from "./rollUp";
 import type { NoteVersions, VersionText } from "./versions";
 import {
   parseMoved,
@@ -267,6 +268,15 @@ export const sharedStickySetLook = (change: StickyLookChange) =>
   invoke<unknown>("shared_sticky_set_look", { change }).then((value): StickyLook =>
     checked(parseStickyLook(value)),
   );
+
+/** Rolls the calling shared sticky note up to its title bar or out again (ADR 0034). */
+export const sharedStickyRoll = (rolledUp: boolean) =>
+  invoke<unknown>("shared_sticky_roll", { rolledUp }).then((value): RollAnswer =>
+    checked(parseRollAnswer(value)),
+  );
+
+/** Whether the calling shared sticky window is rolled up now; asked without reading the note. */
+export const sharedStickyRolled = () => invoke<boolean>("shared_sticky_rolled");
 
 /** Off the desktop; the notes area edits the note again. */
 export const sharedStickyClose = () => invoke<null>("shared_sticky_close");

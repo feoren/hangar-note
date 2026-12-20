@@ -464,6 +464,34 @@ pub async fn shared_sticky_set_look(
     Ok(look)
 }
 
+/// Rolls the calling shared sticky note up to its title bar or out again (ADR 0034), as
+/// `set_note_rolled_up` does for a private one; its place and state live in `meta.json` under
+/// its vault's entry.
+#[tauri::command]
+pub async fn shared_sticky_roll(
+    window: WebviewWindow,
+    service: Service<'_>,
+    desk: State<'_, Desk>,
+    rolled_up: bool,
+) -> Result<windows::RollAnswer, AppError> {
+    let target = own(&window, &desk)?;
+    let key = NoteKey {
+        scope: target.scope,
+        id: target.id,
+    };
+    windows::roll_sticky(&window, &service, &key, rolled_up)
+}
+
+/// Whether the calling shared sticky window is rolled up now (ADR 0034), as `note_rolled_up`.
+#[tauri::command]
+pub async fn shared_sticky_rolled(
+    window: WebviewWindow,
+    desk: State<'_, Desk>,
+) -> Result<bool, AppError> {
+    own(&window, &desk)?;
+    Ok(windows::is_rolled(window.app_handle(), window.label()))
+}
+
 /// The calling sticky note goes off the desktop (its close button, Alt+F4) after it saved; the
 /// notes area edits its note again.
 #[tauri::command]

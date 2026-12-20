@@ -46,6 +46,8 @@ const api = vi.hoisted(() => {
     closeNote: vi.fn(),
     copyText: vi.fn(),
     setNoteSeeThrough: vi.fn(),
+    setNoteRolledUp: vi.fn(),
+    noteRolledUp: vi.fn(),
     setNoteProjectOnly: vi.fn(),
     showVersions: vi.fn(() => Promise.resolve(null)),
     hangarInstalled: vi.fn(),
@@ -89,6 +91,8 @@ vi.mock("./api", async (importOriginal) => ({
   setNoteColor: vi.fn(),
   setNoteOnTop: vi.fn(),
   setNoteSeeThrough: api.setNoteSeeThrough,
+  setNoteRolledUp: api.setNoteRolledUp,
+  noteRolledUp: api.noteRolledUp,
   setNoteProjectOnly: api.setNoteProjectOnly,
   showVersions: api.showVersions,
   hangarInstalled: api.hangarInstalled,
@@ -245,6 +249,10 @@ beforeEach(() => {
   api.closeNote.mockResolvedValue(null);
   api.copyText.mockResolvedValue(true);
   api.setNoteSeeThrough.mockImplementation((on: boolean) => Promise.resolve(on));
+  api.noteRolledUp.mockResolvedValue(false);
+  api.setNoteRolledUp.mockImplementation((on: boolean) =>
+    Promise.resolve({ rolledUp: on, saved: true }),
+  );
   api.setNoteProjectOnly.mockImplementation((on: boolean) => Promise.resolve(on));
   api.hangarInstalled.mockResolvedValue(false);
   api.hangarSessions.mockResolvedValue({ status: "ok", sessions: [] });
@@ -888,6 +896,210 @@ describe("sticky note: see-through when not in use (ADR 0018)", () => {
     // With the menu open the note stays solid, even without focus or pointer.
     await windowEvent("blur");
     expect(shown().classList.contains("faded")).toBe(false);
+  });
+});
+
+describe("sticky note: rolled up to its title bar (ADR 0034)", () => {
+  const shown = () => get(".note", HTMLElement);
+  /** The second press of a double click on a part of the header. */
+  const press = async (target: Element, detail = 2, button = 0) => {
+    await act(async () => {
+      target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, detail, button }));
+      await Promise.resolve();
+    });
+    await settle();
+  };
+  const headerFill = () => get(".note-head [data-tauri-drag-region]:not(.note-head)", HTMLElement);
+
+  it("rolls up and out again with a double click on the header", async () => {
+    await render();
+    expect(shown().classList.contains("rolled")).toBe(false);
+    await press(headerFill());
+    expect(api.setNoteRolledUp).toHaveBeenLastCalledWith(true);
+    expect(shown().classList.contains("rolled")).toBe(true);
+    await press(get(".note-head", HTMLElement));
+    expect(api.setNoteRolledUp).toHaveBeenLastCalledWith(false);
+    expect(shown().classList.contains("rolled")).toBe(false);
+    expect(editor.created).toBe(1);
+  });
+
+  it("ignores a single click, another button and a double click on the header's buttons", async () => {
+    await render();
+    await press(headerFill(), 1);
+    await press(headerFill(), 2, 2);
+    await press(get("[aria-haspopup=menu]", HTMLButtonElement));
+    await press(get(`button[aria-label="${t("note.close")}"]`, HTMLButtonElement));
+    expect(api.setNoteRolledUp).not.toHaveBeenCalled();
+  });
+
+  it("saves what is typed before it rolls up, and stays open when that fails", async () => {
+    await render();
+    await type("Neuer Text");
+    await press(headerFill());
+    expect(api.writeSticky).toHaveBeenCalledWith("Neuer Text", "v1");
+    expect(shown().classList.contains("rolled")).toBe(true);
+
+    await press(headerFill());
+    api.writeSticky.mockRejectedValue(new Error("disk full"));
+    await type("Noch mehr");
+    api.setNoteRolledUp.mockClear();
+    await press(headerFill());
+    expect(api.setNoteRolledUp).not.toHaveBeenCalled();
+    expect(shown().classList.contains("rolled")).toBe(false);
+    expect(container.textContent).toContain(t("notes.unsaved"));
+  });
+
+  it("is reachable by keyboard: a menu item rolls up, a button of the header rolls out", async () => {
+    await render();
+    await act(async () => {
+      get("[aria-haspopup=menu]", HTMLButtonElement).click();
+      await Promise.resolve();
+    });
+    const item = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ).find((each) => each.textContent === t("note.rollUp"));
+    if (!item) throw new Error("roll up item missing");
+    await act(async () => {
+      item.click();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(shown().classList.contains("rolled")).toBe(true);
+    // The menu has no room in a rolled-up window: the header has a button of its own.
+    expect(container.querySelector("[aria-haspopup=menu]")).toBeNull();
+    const out = get(`button[aria-label="${t("note.rollOut")}"]`, HTMLButtonElement);
+    expect(document.activeElement).toBe(out);
+    await act(async () => {
+      out.click();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(api.setNoteRolledUp).toHaveBeenLastCalledWith(false);
+    expect(shown().classList.contains("rolled")).toBe(false);
+  });
+
+  it("starts rolled up when the note was, without taking the focus", async () => {
+    api.noteRolledUp.mockResolvedValue(true);
+    await render();
+    expect(shown().classList.contains("rolled")).toBe(true);
+    expect(container.querySelector(".note-head-title")?.textContent).toBe("Einkaufen");
+    expect(document.activeElement).not.toBe(container.querySelector(".note-head button"));
+    expect(api.setNoteRolledUp).not.toHaveBeenCalled();
+  });
+
+  it("shows the title in a rolled-up paper note, which has none otherwise", async () => {
+    await render("paper");
+    expect(container.querySelector(".note-head-title")).toBeNull();
+    await press(get(".note-head", HTMLElement));
+    expect(container.querySelector(".note-head-title")?.textContent).toBe("Einkaufen");
+  });
+
+  it("rolls out by itself when the note could not be read, also from a rolled-up start", async () => {
+    api.noteRolledUp.mockResolvedValue(true);
+    api.getSticky.mockRejectedValue(new Error("broken"));
+    await render();
+    expect(api.setNoteRolledUp).toHaveBeenCalledWith(false);
+    expect(shown().classList.contains("rolled")).toBe(false);
+    expect(container.textContent).toContain(t("note.loadFailed"));
+  });
+
+  it("can be rolled up and out again although the note could not be read", async () => {
+    api.getSticky.mockRejectedValue(new Error("broken"));
+    await render();
+    await press(headerFill());
+    expect(api.setNoteRolledUp).toHaveBeenNthCalledWith(1, true);
+    // The line would be hidden, so it rolls out by itself again.
+    expect(api.setNoteRolledUp).toHaveBeenNthCalledWith(2, false);
+    expect(shown().classList.contains("rolled")).toBe(false);
+  });
+
+  it("keeps the window's roll state when the note is read again after a failed store", async () => {
+    api.noteRolledUp.mockResolvedValue(true);
+    api.setNoteRolledUp.mockResolvedValue({ rolledUp: false, saved: false });
+    await render();
+    await press(get(".note-head", HTMLElement));
+    expect(shown().classList.contains("rolled")).toBe(false);
+    // The read note claims "rolled up": the window keeps the state of its own.
+    api.getSticky.mockResolvedValue({ ...note, version: "v9", text: "Neu", rolledUp: true });
+    await request("outside");
+    expect(shown().classList.contains("rolled")).toBe(false);
+  });
+
+  it("does not change the roll state when a menu setting changes the note", async () => {
+    api.noteRolledUp.mockResolvedValue(true);
+    // Every note the menu's change reads back claims "rolled up"; the window keeps its own state.
+    api.getSticky.mockResolvedValue({ ...note, rolledUp: true });
+    api.setNoteRolledUp.mockResolvedValue({ rolledUp: false, saved: false });
+    await render();
+    await press(get(".note-head", HTMLElement));
+    await act(async () => {
+      get("[aria-haspopup=menu]", HTMLButtonElement).click();
+      await Promise.resolve();
+    });
+    const item = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]'),
+    ).find((each) => each.textContent === t("note.seeThrough"));
+    if (!item) throw new Error("item missing");
+    await act(async () => {
+      item.click();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(shown().classList.contains("rolled")).toBe(false);
+  });
+
+  it("stays rolled up when the note is only read-only, as nothing is lost by hiding its line", async () => {
+    api.noteRolledUp.mockResolvedValue(true);
+    api.getStatus.mockResolvedValue({
+      access: { state: "readOnly", reason: "otherWriter" },
+      rootKind: "development",
+      project: null,
+    });
+    await render();
+    expect(shown().classList.contains("rolled")).toBe(true);
+    expect(api.setNoteRolledUp).not.toHaveBeenCalled();
+  });
+
+  it("tells when the backend refused and keeps the note as it was", async () => {
+    api.setNoteRolledUp.mockRejectedValue("denied");
+    await render();
+    await press(headerFill());
+    expect(shown().classList.contains("rolled")).toBe(false);
+    expect(container.textContent).toContain(t("note.rollFailed"));
+  });
+
+  it("tells when it rolled out but could not store that", async () => {
+    api.noteRolledUp.mockResolvedValue(true);
+    api.setNoteRolledUp.mockResolvedValue({ rolledUp: false, saved: false });
+    await render();
+    await press(get(".note-head", HTMLElement));
+    expect(shown().classList.contains("rolled")).toBe(false);
+    expect(container.textContent).toContain(t("note.rollNotSaved"));
+  });
+
+  it("rolls out by itself when a failed save would otherwise stay hidden", async () => {
+    api.noteRolledUp.mockResolvedValue(true);
+    await render();
+    api.writeSticky.mockRejectedValue(new Error("disk full"));
+    await type("Text");
+    await act(async () => {
+      await request("flush");
+    });
+    await settle();
+    expect(api.setNoteRolledUp).toHaveBeenCalledWith(false);
+    expect(shown().classList.contains("rolled")).toBe(false);
+  });
+
+  it("rolls out by itself when the file was changed outside and a save is refused", async () => {
+    api.noteRolledUp.mockResolvedValue(true);
+    await render();
+    api.writeSticky.mockRejectedValue("changed");
+    await type("Eigener Text");
+    await act(async () => {
+      await request("flush");
+    });
+    await settle();
+    expect(api.setNoteRolledUp).toHaveBeenCalledWith(false);
   });
 });
 

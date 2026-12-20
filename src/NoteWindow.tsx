@@ -14,7 +14,8 @@
 // The header also carries Hangar Drive's sign (DriveSign.tsx, the compact one) while Hangar Drive
 // is installed.
 // A note can turn see-through while it is not in use (ADR 0018, stickyFade.ts); its window is
-// built transparent for that.
+// built transparent for that. A double click on the header, or "Roll up" in the menu, rolls the
+// note up to its header (ADR 0034, rollUp.ts); the editor stays mounted, only the window shrinks.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -38,6 +39,8 @@ import {
   sendStickyToHangar,
   setNoteColor,
   setNoteOnTop,
+  noteRolledUp,
+  setNoteRolledUp,
   setNoteSeeThrough,
   setNoteProjectOnly,
   showVersions,
@@ -66,7 +69,16 @@ import { createCursorStore } from "./cursorStats";
 import { createNoteEditor, type Format, type NoteEditor } from "./editor";
 import { errorMessage } from "./errors";
 import { UNTITLED_TITLES, useT, type Language, type MessageKey } from "./i18n";
-import { BulletIcon, CheckIcon, CloseIcon, MoreIcon, PlusIcon, SendIcon, TaskIcon } from "./icons";
+import {
+  BulletIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  CloseIcon,
+  MoreIcon,
+  PlusIcon,
+  SendIcon,
+  TaskIcon,
+} from "./icons";
 import { createLeaveAnyway } from "./leaveAnyway";
 import type { Look } from "./looks";
 import { HangarSendDialog } from "./HangarSendDialog";
@@ -74,6 +86,7 @@ import { isWaiting } from "./hangarSend";
 import { focusFirstItem, moveMenuFocus } from "./menuKeys";
 import { nextAutoTitle } from "./notes";
 import { checklistProgress, type ChecklistProgress } from "./noteText";
+import { hasTrouble, isRollGesture, noticeKey, useRollUp } from "./rollUp";
 import { createSaver, type SaveState } from "./saver";
 import { fadeVariables, isFaded } from "./stickyFade";
 import { currentPlatform, matchNoteShortcut, shortcutLabel, type NoteAction } from "./shortcuts";
@@ -176,6 +189,7 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
   }, [lineNumbers]);
   const menu = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
+  const rollOutButton = useRef<HTMLButtonElement>(null);
   const closing = useRef(false);
   const noteRef = useRef<OpenedNote | null>(null);
   const textRef = useRef("");
@@ -571,6 +585,35 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
     };
   }, []);
 
+  const flushText = useCallback(() => saver.flush(), [saver]);
+  const rolledFocus = useCallback(
+    (rolled: boolean) => {
+      if (rolled) rollOutButton.current?.focus();
+      else if (writable) editor.current?.focus();
+    },
+    [writable],
+  );
+  // A rolled-up note hides its notices, so any of them rolls it out (rollUp.ts). Not being able
+  // to read the note counts too; a read-only note does not, as nothing is lost by hiding its line.
+  const {
+    rolledUp,
+    notice: rollNotice,
+    roll,
+  } = useRollUp({
+    ask: setNoteRolledUp,
+    query: noteRolledUp,
+    flush: flushText,
+    onRolled: rolledFocus,
+    trouble: hasTrouble({
+      saveFailed: saveState === "failed",
+      tooLarge,
+      conflict: conflict !== null,
+      stuck,
+      gone,
+      loadFailed,
+    }),
+  });
+
   const faded = isFaded({
     seeThrough: note?.seeThrough === true,
     pointerInside: hovered,
@@ -619,7 +662,9 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
   // (`body`) when the look changes, and with it the editor and its text.
   return (
     <div
-      className={["note", hovered && "hovered", faded && "faded"].filter(Boolean).join(" ")}
+      className={["note", hovered && "hovered", faded && "faded", rolledUp && "rolled"]
+        .filter(Boolean)
+        .join(" ")}
       data-look={look}
       style={style}
       onMouseEnter={() => {
@@ -638,11 +683,25 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
         if (!(next instanceof Node && event.currentTarget.contains(next))) setFocused(false);
       }}
     >
-      <header key="head" className="note-head" data-tauri-drag-region title={t("note.drag")}>
-        {look === "hangar" ? (
+      <header
+        key="head"
+        className="note-head"
+        data-tauri-drag-region
+        title={t("note.drag")}
+        onMouseDown={(event) => {
+          if (isRollGesture(event)) void roll(!rolledUp);
+        }}
+      >
+        {look === "hangar" || rolledUp ? (
           <>
-            <span className="note-head-title" data-tauri-drag-region>
-              {note?.title ?? ""}
+            <span
+              className={
+                rollNotice !== null && rolledUp ? "note-head-title error" : "note-head-title"
+              }
+              role={rollNotice !== null && rolledUp ? "status" : undefined}
+              data-tauri-drag-region
+            >
+              {rollNotice !== null && rolledUp ? t(noticeKey(rollNotice)) : (note?.title ?? "")}
             </span>
             {progress.total > 0 && (
               <span className="note-head-progress" title={progressText} data-tauri-drag-region>
@@ -652,7 +711,7 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
                 <span className="sr-only">{progressText}</span>
               </span>
             )}
-            {newButton}
+            {!rolledUp && newButton}
           </>
         ) : (
           <>
@@ -661,22 +720,38 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
           </>
         )}
         <DriveSign language={language} compact />
-        <button
-          ref={menuButton}
-          type="button"
-          className="icon-button"
-          title={t("note.menu")}
-          aria-label={t("note.menu")}
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          onClick={() => {
-            // Read now, not while drawing: whether "Untick all" has anything to do (ADR 0024).
-            setCanUntick(checklistProgress(textRef.current).done > 0);
-            setMenuOpen((open) => !open);
-          }}
-        >
-          <MoreIcon />
-        </button>
+        {rolledUp ? (
+          // The menu would not fit a rolled-up window, so rolling out has a button of its own.
+          <button
+            ref={rollOutButton}
+            type="button"
+            className="icon-button"
+            title={t("note.rollOut")}
+            aria-label={t("note.rollOut")}
+            onClick={() => {
+              void roll(false);
+            }}
+          >
+            <ChevronDownIcon />
+          </button>
+        ) : (
+          <button
+            ref={menuButton}
+            type="button"
+            className="icon-button"
+            title={t("note.menu")}
+            aria-label={t("note.menu")}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => {
+              // Read now, not while drawing: whether "Untick all" has anything to do (ADR 0024).
+              setCanUntick(checklistProgress(textRef.current).done > 0);
+              setMenuOpen((open) => !open);
+            }}
+          >
+            <MoreIcon />
+          </button>
+        )}
         <button
           type="button"
           className="icon-button"
@@ -746,6 +821,18 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
               {note?.seeThrough === true && <CheckIcon size={14} />}
             </span>
             {t("note.seeThrough")}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="menu-item"
+            onClick={() => {
+              setMenuOpen(false);
+              void roll(true);
+            }}
+          >
+            <span className="menu-check" />
+            {t("note.rollUp")}
           </button>
           {/*
             Only a project's note has a project to follow, and only Hangar names the active one
@@ -887,6 +974,12 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
       {(tooLarge || saveState === "failed") && !stuck && conflict === null && (
         <p key="saveError" className="note-message note-error" role="status">
           {tooLarge ? t("note.tooLarge") : t(saveError)}
+        </p>
+      )}
+
+      {rollNotice !== null && !rolledUp && (
+        <p key="rollNotice" className="note-message note-error" role="status">
+          {t(noticeKey(rollNotice))}
         </p>
       )}
 
