@@ -13,6 +13,7 @@ import {
   levelShortcutLabel,
   newNoteShortcutLabel,
   quickSearchShortcutLabel,
+  selectionKeyLabels,
   shortcutLabel,
   sidebarShortcutLabel,
 } from "./shortcuts";
@@ -75,6 +76,8 @@ export function keyList(m: NotesModel): KeyEntry[] {
   ];
   const fixed = (keys: string, label: string): KeyEntry => ({ keys, label });
   const follow = followLinkLabels(PLATFORM, t);
+  // Choosing several notes in the list (ADR 0033).
+  const choose = selectionKeyLabels(PLATFORM, t);
   return [
     fixed(m.quickKeys, t("notes.new")),
     ...anywhere,
@@ -92,6 +95,16 @@ export function keyList(m: NotesModel): KeyEntry[] {
     fixed(shortcutLabel("task", PLATFORM, t), t("format.task")),
     // A link `[[Title]]` to another note (ADR 0016).
     fixed(t("links.keys", follow), t("keys.followLink")),
+    fixed(
+      t("links.keys", { click: choose.toggleClick, key: choose.toggleKey }),
+      t("keys.selectToggle"),
+    ),
+    fixed(
+      t("links.keys", { click: choose.rangeClick, key: choose.rangeKey }),
+      t("keys.selectRange"),
+    ),
+    fixed(choose.all, t("keys.selectAll")),
+    fixed(choose.clear, t("keys.selectClear")),
   ];
 }
 

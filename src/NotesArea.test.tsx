@@ -109,6 +109,7 @@ const api = vi.hoisted(() => ({
   setUpdateChecks: vi.fn(),
   getThirdPartyNotices: vi.fn<() => Promise<string>>(),
   setNotePinned: vi.fn(),
+  setNoteColor: vi.fn(),
   listArchive: vi.fn(),
   setNoteArchived: vi.fn(),
   listTrash: vi.fn(),
@@ -168,7 +169,7 @@ vi.mock("./api", async (importOriginal) => ({
   deleteNote: api.deleteNote,
   restoreNote: api.restoreNote,
   listTrash: api.listTrash,
-  setNoteColor: vi.fn(),
+  setNoteColor: api.setNoteColor,
   toDesktop: api.toDesktop,
   fromDesktop: api.fromDesktop,
   copyNote: vi.fn(),
@@ -7154,5 +7155,675 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     await showShop();
     await openRowMenu("Kunden");
     expect(() => menuItem(t("sharedNotes.moveToShared"))).toThrow();
+  });
+});
+
+// ---- Selecting several notes (ADR 0033) ----------------------------------------------------------
+
+const { pluralKey } = await import("./i18n");
+
+/** The modifier of a "add to the selection" click on this platform. */
+const COMMAND: Pick<MouseEventInit, "ctrlKey" | "metaKey"> =
+  currentPlatform() === "mac" ? { metaKey: true } : { ctrlKey: true };
+const COMMAND_KEY: Pick<KeyboardEventInit, "ctrlKey" | "metaKey"> = COMMAND;
+
+/** A click with modifiers on a row's button. */
+async function clickWith(element: HTMLElement, init: MouseEventInit) {
+  await act(async () => {
+    element.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...init }),
+    );
+    await Promise.resolve();
+  });
+  await settle();
+}
+
+/** The titles of the selected rows or cards, in the list's order. */
+function selectedTitles(): string[] {
+  return Array.from(container.querySelectorAll(".note-item.selected, .card.selected")).map(
+    (element) => element.querySelector(".note-row-title")?.textContent ?? "",
+  );
+}
+
+/** A button of the selection bar by its name. */
+function barButton(name: string): HTMLButtonElement {
+  const found = container.querySelector<HTMLButtonElement>(
+    `.selection-bar button[aria-label="${name}"]`,
+  );
+  if (!found) throw new Error(`selection bar button ${name} missing`);
+  return found;
+}
+
+function countText(count: number): string {
+  return t(pluralKey("de", "selection.count", count), { count });
+}
+
+function doneText(base: Parameters<typeof pluralKey>[1], count: number, extra = {}): string {
+  return t(pluralKey("de", base, count), { count, ...extra });
+}
+
+function threeNotes() {
+  api.listNotes.mockResolvedValue([
+    row(A, "Einkaufen", "mint"),
+    row(B, "Projekt", "sky"),
+    row(C, "Ideen", "rose"),
+  ]);
+}
+
+/** Ctrl+click the rows named, in that order. */
+async function chooseRows(...names: string[]) {
+  for (const name of names) await clickWith(rowButton(name), COMMAND);
+}
+
+describe.each(ALL_LOOKS)(
+  "notes area, selecting several notes in the look %s (ADR 0033)",
+  (look) => {
+    beforeEach(() => {
+      threeNotes();
+      api.setNoteColor.mockImplementation((_folder: unknown, _id: string, color: string) =>
+        Promise.resolve(color),
+      );
+    });
+
+    it("chooses with Ctrl+click without opening, and shows the bar from two notes on", async () => {
+      await render(look);
+      await clickWith(rowButton("Einkaufen"), COMMAND);
+      expect(selectedTitles()).toEqual(["Einkaufen"]);
+      // One note is not yet a group: no bar, but the count is told.
+      expect(container.querySelector(".selection-bar")).toBeNull();
+      expect(container.querySelector('[role="status"]')?.textContent).toBe(countText(1));
+      await clickWith(rowButton("Projekt"), COMMAND);
+      expect(selectedTitles()).toEqual(["Einkaufen", "Projekt"]);
+      const bar = container.querySelector(".selection-bar");
+      expect(bar?.getAttribute("role")).toBe("group");
+      expect(bar?.getAttribute("aria-label")).toBe(t("selection.bar"));
+      expect(bar?.textContent).toContain(countText(2));
+      expect(container.querySelector('[role="status"]')?.textContent).toBe(countText(2));
+      // The state is in the row's own name too, not in a color alone.
+      expect(rowButton("Einkaufen").textContent).toContain(t("selection.selected"));
+      expect(rowButton("Ideen").textContent).not.toContain(t("selection.selected"));
+      // One check mark and one "Selected" per note, so the card's layout never shifts twice and a
+      // screen reader hears it once.
+      const item = rowButton("Einkaufen").closest("li");
+      expect(item?.querySelectorAll(".note-row-selected")).toHaveLength(1);
+      expect((item?.textContent ?? "").split(t("selection.selected"))).toHaveLength(2);
+      expect(api.readNote).not.toHaveBeenCalled();
+      // Ctrl+click again takes a note out.
+      await clickWith(rowButton("Einkaufen"), COMMAND);
+      expect(selectedTitles()).toEqual(["Projekt"]);
+      expect(container.querySelector(".selection-bar")).toBeNull();
+    });
+
+    it("chooses a range with Shift+click and adds one with Ctrl+Shift+click", async () => {
+      await render(look);
+      await clickWith(rowButton("Einkaufen"), COMMAND);
+      await clickWith(rowButton("Projekt"), { shiftKey: true });
+      expect(selectedTitles()).toEqual(["Einkaufen", "Ideen", "Projekt"]);
+      await clickWith(rowButton("Ideen"), COMMAND);
+      await clickWith(rowButton("Einkaufen"), { shiftKey: true });
+      // The anchor is the last Ctrl+click: Ideen and Einkaufen.
+      expect(selectedTitles()).toEqual(["Einkaufen", "Ideen"]);
+      await clickWith(rowButton("Projekt"), { ...COMMAND, shiftKey: true });
+      expect(selectedTitles()).toEqual(["Einkaufen", "Ideen", "Projekt"]);
+    });
+
+    it("opens a note with a plain click and ends the selection", async () => {
+      await render(look);
+      await chooseRows("Einkaufen", "Projekt");
+      await click(rowButton("Ideen"));
+      expect(selectedTitles()).toEqual([]);
+      expect(container.querySelector(".selection-bar")).toBeNull();
+      expect(api.readNote).toHaveBeenCalledWith(GENERAL, C);
+    });
+
+    it("chooses with the keyboard: Shift+arrow, Ctrl+Space, Ctrl+A and Escape", async () => {
+      await render(look);
+      const first = rowButton("Einkaufen");
+      first.focus();
+      await press(first, "ArrowDown", { shiftKey: true });
+      expect(selectedTitles()).toEqual(["Einkaufen", "Ideen"]);
+      expect(document.activeElement).toBe(rowButton("Ideen"));
+      await press(rowButton("Ideen"), "ArrowDown", { shiftKey: true });
+      expect(selectedTitles()).toEqual(["Einkaufen", "Ideen", "Projekt"]);
+      // Back towards the anchor it shrinks again.
+      await press(rowButton("Projekt"), "ArrowUp", { shiftKey: true });
+      expect(selectedTitles()).toEqual(["Einkaufen", "Ideen"]);
+      await press(rowButton("Ideen"), "Escape");
+      expect(selectedTitles()).toEqual([]);
+      // Ctrl+Space toggles the note under the focus, whatever else is chosen.
+      await press(rowButton("Ideen"), " ", { ...COMMAND_KEY, code: "Space" });
+      await press(rowButton("Projekt"), " ", { ...COMMAND_KEY, code: "Space" });
+      expect(selectedTitles()).toEqual(["Ideen", "Projekt"]);
+      await press(rowButton("Projekt"), " ", { ...COMMAND_KEY, code: "Space" });
+      expect(selectedTitles()).toEqual(["Ideen"]);
+      await press(rowButton("Ideen"), "a", { ...COMMAND_KEY, code: "KeyA" });
+      expect(selectedTitles()).toEqual(["Einkaufen", "Ideen", "Projekt"]);
+      expect(api.readNote).not.toHaveBeenCalled();
+    });
+
+    it("leaves Ctrl+A and Escape to the search field", async () => {
+      await render(look);
+      await chooseRows("Einkaufen", "Projekt");
+      const search = container.querySelector<HTMLInputElement>('input[type="search"]');
+      if (!search) throw new Error("search field missing");
+      search.focus();
+      await press(search, "a", { ...COMMAND_KEY, code: "KeyA" });
+      expect(selectedTitles()).toEqual(["Einkaufen", "Projekt"]);
+      await press(search, "Escape");
+      expect(selectedTitles()).toEqual(["Einkaufen", "Projekt"]);
+    });
+
+    it("ends the selection when a filter or the area changes", async () => {
+      await render(look);
+      await chooseRows("Einkaufen", "Projekt");
+      await click(navColor(t("color.mint")));
+      await click(navColor(t("color.mint")));
+      expect(selectedTitles()).toEqual([]);
+      expect(container.querySelector(".selection-bar")).toBeNull();
+      await chooseRows("Einkaufen", "Projekt");
+      api.listArchive.mockResolvedValue([row(B, "Erledigt", "sky", { archived: true })]);
+      await click(navItem(t("archive.title")));
+      expect(selectedTitles()).toEqual([]);
+      expect(container.querySelector(".selection-bar")).toBeNull();
+    });
+
+    it("keeps only notes that are still there after the list loads again", async () => {
+      await render(look);
+      await chooseRows("Einkaufen", "Projekt", "Ideen");
+      api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint"), row(C, "Ideen", "rose")]);
+      await act(async () => {
+        api.handlers.get("notes-changed")?.();
+        await Promise.resolve();
+      });
+      await settle();
+      expect(selectedTitles()).toEqual(["Einkaufen", "Ideen"]);
+    });
+
+    it("sets a color on all of them in one step with one Undo", async () => {
+      await render(look);
+      await chooseRows("Einkaufen", "Projekt");
+      await click(barButton(t("notes.color")));
+      await click(menuItem(t("color.lilac")));
+      expect(api.setNoteColor.mock.calls).toEqual([
+        [GENERAL, A, "lilac"],
+        [GENERAL, B, "lilac"],
+      ]);
+      expect(container.textContent).toContain(doneText("selection.done.color", 2));
+      // Still chosen, so the next action is one click.
+      expect(selectedTitles()).toEqual(["Einkaufen", "Projekt"]);
+      await click(button(t("notes.undo")));
+      // Each note gets its own color back, by the one Undo.
+      expect(api.setNoteColor.mock.calls.slice(2)).toEqual([
+        [GENERAL, A, "mint"],
+        [GENERAL, B, "sky"],
+      ]);
+      expect(container.textContent).toContain(doneText("selection.done.undo", 2));
+      expect(container.textContent).not.toContain(t("notes.undo"));
+    });
+
+    it("tells the toast how far the bar reaches up, and forgets it with the bar", async () => {
+      await render(look);
+      const main = container.querySelector<HTMLElement>(".shell-main");
+      if (!main) throw new Error("shell-main missing");
+      expect(main.style.getPropertyValue("--selection-bar-space")).toBe("");
+      await chooseRows("Einkaufen", "Projekt");
+      // jsdom lays nothing out, so the measured reach is 0; a real window measures the bar.
+      expect(main.style.getPropertyValue("--selection-bar-space")).toBe("0px");
+      await click(barButton(t("selection.clear")));
+      expect(main.style.getPropertyValue("--selection-bar-space")).toBe("");
+    });
+
+    it("starts a queued action from what the one before left, so its Undo goes back there", async () => {
+      await render(look);
+      await chooseRows("Einkaufen", "Projekt");
+      // The first color hangs on its first note, so the second waits in the queue behind it.
+      let release: () => void = () => undefined;
+      api.setNoteColor.mockImplementationOnce(
+        (_folder: unknown, _id: string, color: string) =>
+          new Promise<string>((resolve) => {
+            release = () => {
+              resolve(color);
+            };
+          }),
+      );
+      await click(barButton(t("notes.color")));
+      await click(menuItem(t("color.lilac")));
+      await click(barButton(t("notes.color")));
+      await click(menuItem(t("color.rose")));
+      await act(async () => {
+        release();
+        await Promise.resolve();
+      });
+      await settle();
+      expect(api.setNoteColor.mock.calls).toEqual([
+        [GENERAL, A, "lilac"],
+        [GENERAL, B, "lilac"],
+        [GENERAL, A, "rose"],
+        [GENERAL, B, "rose"],
+      ]);
+      // The second color's Undo brings back the first one's, not the colors from before both.
+      await click(button(t("notes.undo")));
+      expect(api.setNoteColor.mock.calls.slice(4)).toEqual([
+        [GENERAL, A, "lilac"],
+        [GENERAL, B, "lilac"],
+      ]);
+    });
+
+    it("never drops an Undo asked for while another action runs: it waits its turn", async () => {
+      await render(look);
+      await chooseRows("Einkaufen", "Projekt");
+      await click(barButton(t("notes.color")));
+      await click(menuItem(t("color.lilac")));
+      expect(container.textContent).toContain(doneText("selection.done.color", 2));
+      // The next action hangs on its first note.
+      let release: () => void = () => undefined;
+      api.setNotePinned.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            release = resolve;
+          }),
+      );
+      await click(barButton(t("pin.pin")));
+      expect(api.setNotePinned).toHaveBeenCalledTimes(1);
+      // The color's Undo, clicked meanwhile, is queued, not lost.
+      await click(button(t("notes.undo")));
+      expect(api.setNoteColor).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        release();
+        await Promise.resolve();
+      });
+      await settle();
+      expect(api.setNotePinned.mock.calls).toEqual([
+        [GENERAL, A, true],
+        [GENERAL, B, true],
+      ]);
+      expect(api.setNoteColor.mock.calls.slice(2)).toEqual([
+        [GENERAL, A, "mint"],
+        [GENERAL, B, "sky"],
+      ]);
+      expect(container.textContent).toContain(doneText("selection.done.undo", 2));
+    });
+
+    it("pins every selected note, and unpins when all of them are pinned", async () => {
+      await render(look);
+      await chooseRows("Einkaufen", "Projekt");
+      await click(barButton(t("pin.pin")));
+      expect(api.setNotePinned.mock.calls).toEqual([
+        [GENERAL, A, true],
+        [GENERAL, B, true],
+      ]);
+      expect(container.textContent).toContain(doneText("selection.done.pin", 2));
+      api.listNotes.mockResolvedValue([
+        row(A, "Einkaufen", "mint", { pinned: true }),
+        row(B, "Projekt", "sky", { pinned: true }),
+        row(C, "Ideen", "rose"),
+      ]);
+      await act(async () => {
+        api.handlers.get("notes-changed")?.();
+        await Promise.resolve();
+      });
+      await settle();
+      expect(barButton(t("pin.pin")).getAttribute("aria-pressed")).toBe("true");
+      await click(barButton(t("pin.pin")));
+      expect(api.setNotePinned.mock.calls.slice(2)).toEqual([
+        [GENERAL, A, false],
+        [GENERAL, B, false],
+      ]);
+    });
+
+    it("moves them into the archive together and brings them back with one Undo", async () => {
+      await render(look);
+      await chooseRows("Einkaufen", "Projekt");
+      await click(barButton(t("archive.move")));
+      expect(api.setNoteArchived.mock.calls).toEqual([
+        [GENERAL, A, true],
+        [GENERAL, B, true],
+      ]);
+      expect(container.textContent).toContain(doneText("selection.done.archive", 2));
+      await click(button(t("notes.undo")));
+      expect(api.setNoteArchived.mock.calls.slice(2)).toEqual([
+        [GENERAL, A, false],
+        [GENERAL, B, false],
+      ]);
+      expect(container.textContent).toContain(doneText("selection.done.undo", 2));
+    });
+
+    it("deletes them with the Delete key on a selected row and restores them with one Undo", async () => {
+      await render(look);
+      await chooseRows("Einkaufen", "Projekt");
+      await press(rowButton("Projekt"), "Delete");
+      expect(api.deleteNote.mock.calls).toEqual([
+        [GENERAL, A],
+        [GENERAL, B],
+      ]);
+      expect(container.textContent).toContain(doneText("selection.done.delete", 2));
+      await click(button(t("notes.undo")));
+      expect(api.restoreNote.mock.calls).toEqual([
+        [GENERAL, A],
+        [GENERAL, B],
+      ]);
+    });
+
+    it("deletes only the row under the focus when it is not selected", async () => {
+      await render(look);
+      await chooseRows("Einkaufen", "Projekt");
+      await press(rowButton("Ideen"), "Delete");
+      expect(api.deleteNote.mock.calls).toEqual([[GENERAL, C]]);
+    });
+
+    it("takes the whole selection through a row's menu", async () => {
+      await render(look);
+      await chooseRows("Einkaufen", "Projekt");
+      await openRowMenu("Projekt");
+      expect(container.ownerDocument.querySelector(".popup-menu")?.getAttribute("aria-label")).toBe(
+        t("selection.bar"),
+      );
+      // The single-note items are not here; the delete item names the selection.
+      expect(() => menuItem(t("notes.rename"))).toThrow();
+      await click(menuItem(t("archive.move")));
+      expect(api.setNoteArchived.mock.calls).toEqual([
+        [GENERAL, A, true],
+        [GENERAL, B, true],
+      ]);
+    });
+
+    it("keeps the single menu on a row outside the selection", async () => {
+      await render(look);
+      await chooseRows("Einkaufen", "Projekt");
+      await openRowMenu("Ideen");
+      await click(menuItem(t("archive.move")));
+      expect(api.setNoteArchived.mock.calls).toEqual([[GENERAL, C, true]]);
+    });
+
+    it("says how many it reached when one fails, keeps that one chosen and undoes only the rest", async () => {
+      api.setNoteArchived.mockResolvedValueOnce(true).mockRejectedValueOnce("not-found");
+      await render(look);
+      await chooseRows("Einkaufen", "Projekt");
+      await click(barButton(t("archive.move")));
+      expect(container.textContent).toContain(
+        t("selection.partial.archive", { done: 1, total: 2 }),
+      );
+      // The note that stayed is still chosen; the one that went is not.
+      expect(selectedTitles()).toEqual(["Projekt"]);
+      await click(button(t("notes.undo")));
+      expect(api.setNoteArchived.mock.calls.slice(2)).toEqual([[GENERAL, A, false]]);
+    });
+
+    it("reports the plain error when nothing went through", async () => {
+      api.deleteNote.mockRejectedValue("not-found");
+      await render(look);
+      await chooseRows("Einkaufen", "Projekt");
+      await press(rowButton("Projekt"), "Delete");
+      expect(container.textContent).not.toContain(
+        t("selection.partial.delete", { done: 0, total: 2 }),
+      );
+      expect(container.querySelector('[role="alert"]')).not.toBeNull();
+      expect(selectedTitles()).toEqual(["Einkaufen", "Projekt"]);
+    });
+
+    it("stops at the first read-only error and leaves the others unchanged", async () => {
+      api.setNoteArchived.mockResolvedValueOnce(true).mockRejectedValueOnce("read-only");
+      api.listNotes.mockResolvedValue([
+        row(A, "Einkaufen", "mint"),
+        row(B, "Projekt", "sky"),
+        row(C, "Ideen", "rose"),
+      ]);
+      await render(look);
+      await chooseRows("Einkaufen", "Projekt", "Ideen");
+      await click(barButton(t("archive.move")));
+      // Projekt fails as read only: Ideen is not even tried.
+      expect(api.setNoteArchived).toHaveBeenCalledTimes(2);
+      expect(container.textContent).toContain(
+        t("selection.partial.archive", { done: 1, total: 3 }),
+      );
+    });
+
+    it("saves the open note before it is archived with the others, and closes it", async () => {
+      await render(look);
+      await click(rowButton("Einkaufen"));
+      await type("Einkaufen\nneuer Text");
+      await clickWith(rowButton("Einkaufen"), COMMAND);
+      await clickWith(rowButton("Projekt"), COMMAND);
+      await click(barButton(t("archive.move")));
+      const saved = api.writeNote.mock.invocationCallOrder[0] ?? Infinity;
+      const archived = api.setNoteArchived.mock.invocationCallOrder[0] ?? 0;
+      expect(api.writeNote).toHaveBeenCalledWith(GENERAL, A, "Einkaufen\nneuer Text", "v-" + A);
+      expect(saved).toBeLessThan(archived);
+      // The note is closed: no body at all (the paper sheet) or a hidden one.
+      expect(container.querySelector<HTMLElement>(".note-body")?.hidden ?? true).toBe(true);
+    });
+
+    it("loads the list once for the whole action, not once per note", async () => {
+      // Every command announces a change, as the backend does.
+      api.setNoteColor.mockImplementation((_folder: unknown, _id: string, color: string) => {
+        api.handlers.get("notes-changed")?.();
+        return Promise.resolve(color);
+      });
+      await render(look);
+      await chooseRows("Einkaufen", "Projekt", "Ideen");
+      const before = api.listNotes.mock.calls.length;
+      await click(barButton(t("notes.color")));
+      await click(menuItem(t("color.lilac")));
+      expect(api.setNoteColor).toHaveBeenCalledTimes(3);
+      expect(api.listNotes.mock.calls.length - before).toBe(1);
+    });
+
+    it("offers nothing to change while the notes are read only, only the count and Clear", async () => {
+      api.getStatus.mockResolvedValue(readOnly);
+      await render(look);
+      await chooseRows("Einkaufen", "Projekt");
+      const labels = Array.from(container.querySelectorAll(".selection-bar button")).map(
+        (element) => element.getAttribute("aria-label"),
+      );
+      expect(labels).toEqual([t("selection.clear")]);
+      await click(barButton(t("selection.clear")));
+      expect(container.querySelector(".selection-bar")).toBeNull();
+      expect(selectedTitles()).toEqual([]);
+    });
+
+    it("names the selection's keys in the shortcuts dialog", async () => {
+      await render(look);
+      await openAppMenu(t("menu.help"));
+      await click(appMenuItem(t("menu.keys")));
+      const text = container.querySelector(".keys-dialog")?.textContent ?? "";
+      expect(text).toContain(t("keys.selectToggle"));
+      expect(text).toContain(t("keys.selectRange"));
+      expect(text).toContain(t("keys.selectAll"));
+      expect(text).toContain(t("keys.selectClear"));
+    });
+  },
+);
+
+describe("notes area, selecting several notes: categories and the drag (ADR 0033)", () => {
+  const WORK = { id: "c-work", name: "Beruf", color: "sky" as const };
+  const HOME = { id: "c-home", name: "Zuhause", color: "mint" as const };
+
+  beforeEach(() => {
+    threeNotes();
+    api.listCategories.mockResolvedValue([WORK, HOME]);
+    api.setNoteCategory.mockImplementation(
+      (_folder: unknown, _id: string, category: string, member: boolean) =>
+        Promise.resolve(member ? [category] : []),
+    );
+  });
+
+  function pill(name: string): HTMLButtonElement {
+    const found = Array.from(container.querySelectorAll<HTMLButtonElement>(".nav-pill")).find(
+      (element) => element.querySelector(".nav-pill-label")?.textContent === name,
+    );
+    if (!found) throw new Error(`category ${name} missing`);
+    return found;
+  }
+
+  it("files every selected note in a category from the bar, and takes them out again", async () => {
+    await render("hangar");
+    await chooseRows("Einkaufen", "Projekt");
+    await click(barButton(t("categories.heading")));
+    await click(menuItem("Beruf"));
+    expect(api.setNoteCategory.mock.calls).toEqual([
+      [GENERAL, A, WORK.id, true],
+      [GENERAL, B, WORK.id, true],
+    ]);
+    expect(container.textContent).toContain(
+      doneText("selection.done.categoryAdd", 2, { name: "Beruf" }),
+    );
+    // Undo takes only those back out that the action put in.
+    await click(button(t("notes.undo")));
+    expect(api.setNoteCategory.mock.calls.slice(2)).toEqual([
+      [GENERAL, A, WORK.id, false],
+      [GENERAL, B, WORK.id, false],
+    ]);
+  });
+
+  it("files only the notes that are not in the category yet", async () => {
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint", { categories: [WORK.id] }),
+      row(B, "Projekt", "sky"),
+      row(C, "Ideen", "rose"),
+    ]);
+    await render("hangar");
+    await chooseRows("Einkaufen", "Projekt");
+    await click(barButton(t("categories.heading")));
+    await click(menuItem("Beruf"));
+    expect(api.setNoteCategory.mock.calls).toEqual([[GENERAL, B, WORK.id, true]]);
+    expect(container.textContent).toContain(
+      doneText("selection.done.categoryAdd", 1, { name: "Beruf" }),
+    );
+  });
+
+  it("files every selected note when one of them is dragged onto a category", async () => {
+    await render("hangar");
+    await chooseRows("Einkaufen", "Projekt");
+    const item = rowButton("Einkaufen").closest("li");
+    if (!item) throw new Error("row item missing");
+    const target = pill("Beruf");
+    Reflect.set(
+      document,
+      "elementFromPoint",
+      vi.fn((): Element => target),
+    );
+    const pointer = (type: string, x: number, on: EventTarget = window) =>
+      act(async () => {
+        on.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            pointerId: 1,
+            pointerType: "mouse",
+            button: 0,
+            clientX: x,
+            clientY: 10,
+          }),
+        );
+        await Promise.resolve();
+      });
+    await pointer("pointerdown", 10, item);
+    await pointer("pointermove", 60);
+    // The ghost says how many travel with it.
+    expect(container.ownerDocument.querySelector(".drag-ghost-more")?.textContent).toBe("+1");
+    await pointer("pointerup", 60);
+    await settle();
+    expect(api.setNoteCategory.mock.calls).toEqual([
+      [GENERAL, A, WORK.id, true],
+      [GENERAL, B, WORK.id, true],
+    ]);
+    expect(container.textContent).toContain(
+      doneText("selection.done.categoryAdd", 2, { name: "Beruf" }),
+    );
+    Reflect.deleteProperty(document, "elementFromPoint");
+  });
+
+  it("files only the dragged note when it is not part of the selection", async () => {
+    await render("hangar");
+    await chooseRows("Einkaufen", "Projekt");
+    const item = rowButton("Ideen").closest("li");
+    if (!item) throw new Error("row item missing");
+    const target = pill("Beruf");
+    Reflect.set(
+      document,
+      "elementFromPoint",
+      vi.fn((): Element => target),
+    );
+    const pointer = (type: string, x: number, on: EventTarget = window) =>
+      act(async () => {
+        on.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            pointerId: 1,
+            pointerType: "mouse",
+            button: 0,
+            clientX: x,
+            clientY: 10,
+          }),
+        );
+        await Promise.resolve();
+      });
+    await pointer("pointerdown", 10, item);
+    await pointer("pointermove", 60);
+    await pointer("pointerup", 60);
+    await settle();
+    expect(api.setNoteCategory.mock.calls).toEqual([[GENERAL, C, WORK.id, true]]);
+    Reflect.deleteProperty(document, "elementFromPoint");
+  });
+
+  /** Drags the row named `name` by the mouse onto the category pill named `category`. */
+  async function dragOnto(name: string, category: string) {
+    const item = rowButton(name).closest("li");
+    if (!item) throw new Error("row item missing");
+    const target = pill(category);
+    Reflect.set(
+      document,
+      "elementFromPoint",
+      vi.fn((): Element => target),
+    );
+    const pointer = (type: string, x: number, on: EventTarget = window) =>
+      act(async () => {
+        on.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            pointerId: 1,
+            pointerType: "mouse",
+            button: 0,
+            clientX: x,
+            clientY: 10,
+          }),
+        );
+        await Promise.resolve();
+      });
+    await pointer("pointerdown", 10, item);
+    await pointer("pointermove", 60);
+    await pointer("pointerup", 60);
+    await settle();
+    Reflect.deleteProperty(document, "elementFromPoint");
+  }
+
+  it("says so honestly when every dragged note is in the category already", async () => {
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint", { categories: [WORK.id] }),
+      row(B, "Projekt", "sky", { categories: [WORK.id] }),
+      row(C, "Ideen", "rose"),
+    ]);
+    await render("hangar");
+    await chooseRows("Einkaufen", "Projekt");
+    await dragOnto("Einkaufen", "Beruf");
+    expect(api.setNoteCategory).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(t("selection.alreadyIn", { name: "Beruf" }));
+    expect(container.textContent).not.toContain(
+      doneText("selection.done.categoryAdd", 2, { name: "Beruf" }),
+    );
+  });
+
+  it("counts only the notes a drag really added", async () => {
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint", { categories: [WORK.id] }),
+      row(B, "Projekt", "sky"),
+      row(C, "Ideen", "rose"),
+    ]);
+    await render("hangar");
+    await chooseRows("Einkaufen", "Projekt");
+    await dragOnto("Einkaufen", "Beruf");
+    expect(api.setNoteCategory.mock.calls).toEqual([[GENERAL, B, WORK.id, true]]);
+    expect(container.textContent).toContain(
+      doneText("selection.done.categoryAdd", 1, { name: "Beruf" }),
+    );
   });
 });

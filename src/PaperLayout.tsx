@@ -19,6 +19,7 @@ import {
   OnDesktopPanel,
   PreviewToggle,
   RowMeta,
+  SelectionBar,
   HangarWaitingMark,
   UnsavedMark,
   Welcome,
@@ -116,6 +117,7 @@ export function PaperLayout({ m }: { m: NotesModel }) {
               </ul>
               <SharedGroup m={m} />
             </section>
+            <SelectionBar m={m} />
           </>
         )}
       </div>
@@ -246,7 +248,7 @@ function Card({ m, row, index }: { m: NotesModel; row: Row; index: number }) {
   const bodyClass = cutAt === null ? "card-body" : "card-body is-cut";
   return (
     <li
-      className="card"
+      className={m.selection.isSelected(row) ? "card selected" : "card"}
       style={toneVariables(noteTone(row.color, m.theme))}
       onContextMenu={(event) => {
         m.onRowContextMenu(row, event);
@@ -263,12 +265,19 @@ function Card({ m, row, index }: { m: NotesModel; row: Row; index: number }) {
           onFocus={() => {
             m.setFocusKey(key);
           }}
-          onClick={() => void m.openNote(row, !row.onDesktop)}
+          onClick={(event) => {
+            m.onRowClick(row, event);
+          }}
           onKeyDown={(event) => {
             m.onRowKeyDown(row, index, event, gridColumns(event.currentTarget));
           }}
+          onKeyUp={m.selection.onKeyUp}
         >
           <span className="note-row-title">{row.title}</span>
+          {/* The check mark shows in the card's marks below; the button's name carries the state. */}
+          {m.selection.isSelected(row) && (
+            <span className="sr-only">{t("selection.selected")}</span>
+          )}
         </button>
       </h2>
       {lines.length > 0 ? (
@@ -314,7 +323,7 @@ function Card({ m, row, index }: { m: NotesModel; row: Row; index: number }) {
         )
       )}
       <div className="card-meta">
-        <RowMeta m={m} row={row} />
+        <RowMeta m={m} row={row} selectedText={false} />
       </div>
       <div className="card-tools">
         <button

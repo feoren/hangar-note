@@ -23,6 +23,7 @@ import {
   PreviewToggle,
   Progress,
   RenameField,
+  SelectionBar,
   HangarWaitingMark,
   UnsavedMark,
 } from "./NoteParts";
@@ -82,6 +83,7 @@ export function HangarLayout({
             <SharedGroup m={m} />
           </div>
         )}
+        {!emptyMode && <SelectionBar m={m} />}
       </section>
       {listResize}
 

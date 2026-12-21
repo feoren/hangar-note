@@ -275,6 +275,16 @@ export function ArchiveIcon(props: IconProps) {
   );
 }
 
+/** The categories' button of the selection bar: a tag. */
+export function TagIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M2.5 2.5h5.2l6 6a1.2 1.2 0 0 1 0 1.7l-3.5 3.5a1.2 1.2 0 0 1-1.7 0l-6-6V2.5Z" />
+      <circle cx="5.5" cy="5.5" r="0.9" />
+    </Svg>
+  );
+}
+
 export function FolderIcon(props: IconProps) {
   return (
     <Svg {...props}>

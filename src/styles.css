@@ -2648,6 +2648,29 @@ kbd {
   color: var(--row-accent, var(--accent));
 }
 
+/* A selected note (ADR 0033): a tint of the accent and a ring, and a check mark in the row's marks
+   (so the state never rests on color alone). The ring is inside the row, like the focus ring. */
+.note-item.selected .note-row {
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.note-item.selected:hover .note-row {
+  background: color-mix(in srgb, var(--accent) 20%, var(--panel));
+}
+
+.note-item.selected.active .note-row {
+  background: var(--row-bg, var(--hover));
+}
+
+.note-row-selected {
+  color: var(--accent);
+}
+
+.note-item.selected.active .note-row-selected {
+  color: var(--row-accent, var(--accent));
+}
+
 .note-row-head {
   display: flex;
   align-items: baseline;
@@ -2741,6 +2764,81 @@ kbd {
 .note-item:focus-within .row-tools {
   opacity: 1;
   pointer-events: auto;
+}
+
+/* The bar of the selection (ADR 0033) at the foot of the list: the count, the actions on every
+   selected note, and "Clear selection". It sits below the scrolling list, so the rows above it
+   never move when it appears; on a narrow list the actions wrap under the count. */
+.selection-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px var(--space-1);
+  margin: 0 var(--row-inset) var(--row-inset);
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-raised);
+  box-shadow: 0 4px 14px var(--shadow);
+  animation: toast-in 160ms var(--ease-out);
+}
+
+.selection-count {
+  flex: 1 0 auto;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.selection-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.selection-actions .bar-divider {
+  margin-inline: 4px;
+}
+
+/* A toast stays clear of the bar by the usual 16 px, and of the open note's status line where
+   that is higher. The bar's reach is measured (`--selection-bar-space`, NoteParts.tsx), since it
+   wraps on a narrow list; 72 px, its height on one line with its margin, until then. As specific
+   as the status line's rule and later, so it wins while both apply. */
+.notes-shell.has-selection-bar .shell-main > .notice-float {
+  bottom: max(calc(var(--selection-bar-space, 72px) + 16px), calc(var(--foot-height) + 16px));
+}
+
+.layout-paper .selection-bar {
+  align-self: center;
+  width: min(560px, calc(100% - 2 * var(--row-inset)));
+  margin-inline: 0;
+}
+
+/* A card of the paper look that is selected: a ring in the accent around the slip. */
+.card.selected {
+  box-shadow:
+    0 0 0 2px var(--accent),
+    0 1px 2px rgb(31 35 40 / 6%);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card.selected:hover {
+    box-shadow:
+      0 0 0 2px var(--accent),
+      0 8px 20px var(--shadow);
+  }
+}
+
+.drag-ghost-more {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 11px;
+  font-weight: 600;
 }
 
 /* The tools take the place of the row's meta; it fades out under them (its width stays, so the

@@ -22,6 +22,9 @@ import {
   CLIPBOARD_NOTE_SHORTCUTS,
   clipboardNoteShortcutLabel,
   matchSearchKey,
+  matchSelectionShortcut,
+  selectionClick,
+  selectionKeyLabels,
   QUICK_SEARCH_SHORTCUTS,
   quickSearchShortcutLabel,
   platformOf,
@@ -582,5 +585,112 @@ describe("following a link to another note (ADR 0016)", () => {
       click: "Click",
       key: "⌥↩",
     });
+  });
+});
+
+describe("the keys of a selection of notes (ADR 0033)", () => {
+  const de = createTranslator("de");
+  const key = (p: Press, platform: Platform = "windows") =>
+    matchSelectionShortcut(press(p), platform);
+
+  it("extends with Shift and an arrow key, in the direction the arrow points", () => {
+    expect(key({ key: "ArrowUp", shift: true })).toBe("extendUp");
+    expect(key({ key: "ArrowDown", shift: true })).toBe("extendDown");
+    expect(key({ key: "ArrowLeft", shift: true })).toBe("extendLeft");
+    expect(key({ key: "ArrowRight", shift: true })).toBe("extendRight");
+    // Without Shift the arrows only move the focus; with Ctrl or Alt they are not ours.
+    expect(key({ key: "ArrowDown" })).toBeNull();
+    expect(key({ key: "ArrowDown", shift: true, ctrl: true })).toBeNull();
+    expect(key({ key: "ArrowDown", shift: true, alt: true })).toBeNull();
+  });
+
+  it("toggles with Ctrl+Space (Cmd+Return on macOS) and never with Space alone", () => {
+    expect(key({ key: " ", code: "Space", ctrl: true })).toBe("toggle");
+    // Cmd+Space is Spotlight and Ctrl+Space the input source on macOS: never ours there.
+    expect(key({ key: " ", code: "Space", meta: true }, "mac")).toBeNull();
+    expect(key({ key: " ", code: "Space", ctrl: true }, "mac")).toBeNull();
+    expect(key({ key: "Enter", code: "Enter", meta: true }, "mac")).toBe("toggle");
+    expect(key({ key: "Enter", code: "Enter", meta: true, shift: true }, "mac")).toBeNull();
+    expect(key({ key: "Enter", code: "Enter" }, "mac")).toBeNull();
+    expect(key({ key: "Enter", code: "Enter", ctrl: true })).toBeNull();
+    expect(key({ key: "a", code: "KeyA", meta: true }, "mac")).toBe("all");
+    expect(key({ key: " ", code: "Space", ctrl: true }, "linux")).toBe("toggle");
+    // Space alone presses the row's button, which opens the note.
+    expect(key({ key: " ", code: "Space" })).toBeNull();
+    expect(key({ key: " ", code: "Space", meta: true })).toBeNull();
+    expect(key({ key: " ", code: "Space", ctrl: true, shift: true })).toBeNull();
+    expect(key({ key: " ", code: "Space", ctrl: true, alt: true })).toBeNull();
+  });
+
+  it("selects everything with Ctrl+A, by the letter's position on other layouts too", () => {
+    expect(key({ key: "a", code: "KeyA", ctrl: true })).toBe("all");
+    expect(key({ key: "a", code: "KeyA", meta: true }, "mac")).toBe("all");
+    expect(key({ key: "ф", code: "KeyA", ctrl: true })).toBe("all");
+    expect(key({ key: "a", code: "KeyA", ctrl: true, shift: true })).toBeNull();
+    expect(key({ key: "a", code: "KeyA", ctrl: true, alt: true })).toBeNull();
+    expect(key({ key: "a", code: "KeyA" })).toBeNull();
+    expect(key({ key: "a", code: "KeyA", meta: true })).toBeNull();
+  });
+
+  it("clears with Escape alone", () => {
+    expect(key({ key: "Escape" })).toBe("clear");
+    expect(key({ key: "Escape", shift: true })).toBeNull();
+    expect(key({ key: "Escape", ctrl: true })).toBeNull();
+  });
+
+  it("leaves every other key alone", () => {
+    expect(key({ key: "Enter" })).toBeNull();
+    expect(key({ key: "Delete" })).toBeNull();
+    expect(key({ key: "F10", shift: true })).toBeNull();
+    expect(key({ key: "b", code: "KeyB", ctrl: true })).toBeNull();
+  });
+
+  it("tells the clicks apart: Ctrl toggles, Shift selects a range, both add a range", () => {
+    const click = (
+      p: Partial<Record<"ctrlKey" | "metaKey" | "altKey" | "shiftKey", boolean>>,
+      button = 0,
+      platform: Platform = "windows",
+    ) =>
+      selectionClick(
+        { ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, button, ...p },
+        platform,
+      );
+    expect(click({ ctrlKey: true })).toBe("toggle");
+    expect(click({ metaKey: true }, 0, "mac")).toBe("toggle");
+    expect(click({ shiftKey: true })).toBe("range");
+    expect(click({ ctrlKey: true, shiftKey: true })).toBe("rangeAdd");
+    expect(click({ metaKey: true, shiftKey: true }, 0, "mac")).toBe("rangeAdd");
+    // A plain click opens the note; the other platform's key, AltGr and other buttons are not ours.
+    expect(click({})).toBeNull();
+    expect(click({ metaKey: true })).toBeNull();
+    expect(click({ ctrlKey: true }, 0, "mac")).toBeNull();
+    expect(click({ ctrlKey: true, altKey: true })).toBeNull();
+    expect(click({ ctrlKey: true }, 2)).toBeNull();
+    expect(click({ shiftKey: true, altKey: true })).toBeNull();
+  });
+
+  it("names the keys per platform for the shortcuts dialog", () => {
+    expect(selectionKeyLabels("windows", de)).toEqual({
+      toggleClick: "Strg+Klick",
+      toggleKey: "Strg+Leertaste",
+      rangeClick: "Umschalt+Klick",
+      rangeKey: "Umschalt+Pfeiltaste",
+      all: "Strg+A",
+      clear: "Esc",
+    });
+    expect(selectionKeyLabels("mac", createTranslator("en"))).toEqual({
+      toggleClick: "⌘Click",
+      toggleKey: "⌘↩",
+      rangeClick: "⇧Click",
+      rangeKey: "⇧Arrow key",
+      all: "⌘A",
+      clear: "Esc",
+    });
+  });
+
+  it("never claims a Ctrl+letter for a text field: the list asks for it by its focus", () => {
+    // The keys are matched here; useNotesArea.tsx applies them only to a key typed on a row.
+    expect(matchHubShortcut(press({ key: "a", code: "KeyA", ctrl: true }), "windows")).toBeNull();
+    expect(matchNoteShortcut(press({ key: "a", code: "KeyA", ctrl: true }), "windows")).toBeNull();
   });
 });

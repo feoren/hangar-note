@@ -269,7 +269,11 @@ export function NotesArea({ app }: { app: AppSettings }) {
 
   return (
     <div
-      className={`notes-shell look-${layout}`}
+      className={
+        m.selection.barShown
+          ? `notes-shell look-${layout} has-selection-bar`
+          : `notes-shell look-${layout}`
+      }
       data-nav={folded ? "folded" : "open"}
       data-side={sideShown ? "open" : "closed"}
       style={shellStyle}

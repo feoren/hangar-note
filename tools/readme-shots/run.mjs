@@ -68,6 +68,21 @@ const click = (selector, text = null) => `(() => {
   return true;
 })()`;
 
+/**
+ * Ctrl+clicks (or Shift+clicks with `shift`) the first element matching `selector` whose text
+ * contains `text`: the multi-selection's click (ADR 0033), which `element.click()` cannot send.
+ */
+const modClick = (selector, text, shift = false) => `(() => {
+  const all = [...${DOC}.querySelectorAll(${JSON.stringify(selector)})];
+  const target = all.find((el) => el.textContent.includes(${JSON.stringify(text)}));
+  if (!target) throw new Error("Nothing to click: " + ${JSON.stringify(`${selector} ${text}`)});
+  const view = target.ownerDocument.defaultView;
+  target.dispatchEvent(new view.MouseEvent("click", {
+    bubbles: true, cancelable: true, button: 0, ctrlKey: ${!shift}, shiftKey: ${shift},
+  }));
+  return true;
+})()`;
+
 /** True once an element matching `selector` exists whose text contains `text` (if given). */
 const shows = (selector, text = null) => `(() => {
   const all = [...${DOC}.querySelectorAll(${JSON.stringify(selector)})];
@@ -179,7 +194,8 @@ const helpOpen = () => [
 /**
  * The scenes, in README order. `file`: the image name without scheme; `maxBytes`: the size limit
  * of one image; `page`: the harness page to load (default index.html, the main window); `look`:
- * the look the settings name (mock.ts reads it); `storage`: more localStorage entries before the
+ * the look the settings name (mock.ts reads it); `width`: a check scene's own window width in px,
+ * also below --width's range (a phone); `storage`: more localStorage entries before the
  * app starts; `boot`: what must show for the app to count as started; `steps`: what to run once
  * the app is up, each followed by what must show before the next; `keys`: keys pressed into the
  * focused element at the end (CDP key names); `hover`: the element the pointer rests on for the
@@ -547,6 +563,80 @@ const SCENES = [
     steps: [
       { ready: count(".note-row", 5) },
       { run: click('[data-focus-id="archive"]'), ready: count(".trash-row", 2) },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Check only (ADR 0033): beside an open note, three notes chosen with Ctrl+click and
+    // Shift+click, each with its check mark, the selection's bar at the foot of the list, and the
+    // toast with "Undo" after pinning them.
+    name: "selection",
+    file: "hangar-note-selection",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: modClick(".note-row", "API ideas"), ready: count(".note-item.selected", 1) },
+      ...openNote("Release checklist"),
+      { run: modClick(".note-row", "API ideas"), ready: count(".note-item.selected", 1) },
+      {
+        run: modClick(".note-row", "Reading list", true),
+        ready: `(${count(".note-item.selected", 3)} && ${shows(".selection-bar")})`,
+      },
+      // A bulk action's toast with its "Undo" must stay clear of the bar and the status line.
+      {
+        run: click(".selection-bar button[aria-pressed]"),
+        ready: shows(".notice-float .notice-text"),
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Check only (ADR 0033): a phone-wide window of 360 px, where the narrow layout shows the list
+    // alone and the bar wraps its actions under the count; the toast after pinning must float
+    // above the taller bar, not on it.
+    name: "selection-narrow",
+    file: "hangar-note-selection-narrow",
+    check: true,
+    width: 360,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    // The sidebar is folded behind its button here, so the app counts as up with its list.
+    boot: count(".note-row", 7),
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: modClick(".note-row", "API ideas"), ready: count(".note-item.selected", 1) },
+      {
+        run: modClick(".note-row", "Reading list", true),
+        ready: `(${count(".note-item.selected", 3)} && ${shows(".selection-bar")})`,
+      },
+      {
+        run: click(".selection-bar button[aria-pressed]"),
+        ready: shows(".notice-float .notice-text"),
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Check only (ADR 0033): the same selection in the Paper look, the chosen cards marked, and
+    // the toast after pinning them above the bar.
+    name: "selection-paper",
+    file: "hangar-note-selection-paper",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "paper",
+    steps: [
+      { ready: count(".card", 7) },
+      { run: modClick(".card-open", "API ideas"), ready: count(".card.selected", 1) },
+      {
+        run: modClick(".card-open", "Reading list", true),
+        ready: `(${count(".card.selected", 2)} && ${shows(".selection-bar")})`,
+      },
+      {
+        run: click(".selection-bar button[aria-pressed]"),
+        ready: shows(".notice-float .notice-text"),
+      },
       { run: BLUR, ready: "true" },
     ],
   },
@@ -1604,6 +1694,8 @@ async function main() {
     console.log(`Vite ${vite.url}, browser ${browserPath}, version ${version}`);
     page = await launchBrowser(browserPath, path.join(WORK, "profile"));
     for (const scene of scenes) {
+      // A check scene may ask for a phone-sized window of its own (`width`), below --width's range.
+      WIDTH = scene.width ?? width;
       for (const scheme of SCHEMES) {
         const raw = await render(page, vite.url, scene, scheme, { look, lang }).catch(
           async (error) => {

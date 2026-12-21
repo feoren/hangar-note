@@ -24,6 +24,13 @@
 // category of the sidebar (ADR 0011) has the same two; a note is filed in one from its row's menu,
 // so filing needs no key of its own.
 //
+// A selection of notes (ADR 0033) in the list: Ctrl+click (Cmd+click) adds a note or takes it out,
+// Shift+click selects the range from the last one, Shift and an arrow key extends it, Ctrl+Space
+// (Cmd+Return on macOS) toggles the note under the focus, Ctrl+A selects everything shown and
+// Escape clears. These keys are matched here and applied only to a key typed on a row of the
+// list, so the text fields (the search, the editor) keep Ctrl+A and Escape; plain Space stays what
+// it is on a button.
+//
 // A link to another note (`[[Title]]`, ADR 0016) opens with one click on its title (the rule is
 // `plainClickOpens` in links.ts: not while the cursor stands in it, not on a selection), and also
 // with Ctrl+click (Cmd+click on macOS). Alt+Enter opens the link at the cursor from the keyboard;
@@ -301,6 +308,86 @@ export function matchColorRowShortcut(event: KeyInfo): ColorRowAction | null {
 /** The action for a key press on a category of the sidebar: the keys of a color row. */
 export function matchCategoryShortcut(event: KeyInfo): ColorRowAction | null {
   return matchColorRowShortcut(event);
+}
+
+export type SelectionKey =
+  "extendUp" | "extendDown" | "extendLeft" | "extendRight" | "toggle" | "all" | "clear";
+
+/**
+ * The selection's action for a key press on a row of the notes list, or `null` (ADR 0033). The
+ * caller applies it only to a key typed on a row, never in a text field.
+ */
+export function matchSelectionShortcut(event: KeyInfo, platform: Platform): SelectionKey | null {
+  const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+  if (event.key === "Escape" && plain) return "clear";
+  const onlyShift = event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey;
+  if (onlyShift) {
+    switch (event.key) {
+      case "ArrowUp":
+        return "extendUp";
+      case "ArrowDown":
+        return "extendDown";
+      case "ArrowLeft":
+        return "extendLeft";
+      case "ArrowRight":
+        return "extendRight";
+      default:
+        return null;
+    }
+  }
+  if (!commandKey(event, platform) || event.shiftKey) return null;
+  // On macOS Cmd+Space is Spotlight and Ctrl+Space switches the input source, so the Mac takes
+  // Cmd+Return, which the system leaves free and which keeps Cmd as the key that toggles, as Cmd+click.
+  if (platform === "mac")
+    return event.key === "Enter" ? "toggle" : letterOf(event) === "a" ? "all" : null;
+  if (event.key === " " || event.code === "Space") return "toggle";
+  return letterOf(event) === "a" ? "all" : null;
+}
+
+export type SelectionClick = "toggle" | "range" | "rangeAdd";
+
+/**
+ * What a click on a row does to the selection (ADR 0033): Ctrl+click (Cmd+click on macOS) toggles
+ * the note, Shift+click selects the range, both together add the range; a plain click is none of
+ * them and opens the note.
+ */
+export function selectionClick(
+  event: Pick<MouseEvent, "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "button">,
+  platform: Platform,
+): SelectionClick | null {
+  // AltGr is Ctrl+Alt on Windows: never a selection.
+  if (event.button !== 0 || event.altKey) return null;
+  const command =
+    platform === "mac" ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  const other = platform === "mac" ? event.ctrlKey : event.metaKey;
+  if (other) return null;
+  if (command) return event.shiftKey ? "rangeAdd" : "toggle";
+  return event.shiftKey ? "range" : null;
+}
+
+/** The selection's keys as the shortcuts dialog names them ("Strg+Klick", "Umschalt+Pfeiltaste"). */
+export function selectionKeyLabels(
+  platform: Platform,
+  t: Translate,
+): {
+  toggleClick: string;
+  toggleKey: string;
+  rangeClick: string;
+  rangeKey: string;
+  all: string;
+  clear: string;
+} {
+  const mac = platform === "mac";
+  const command = mac ? "⌘" : `${t("key.ctrl")}+`;
+  const shift = mac ? "⇧" : `${t("key.shift")}+`;
+  return {
+    toggleClick: `${command}${t("links.click")}`,
+    toggleKey: mac ? "⌘↩" : `${command}${t("key.space")}`,
+    rangeClick: `${shift}${t("links.click")}`,
+    rangeKey: `${shift}${t("key.arrow")}`,
+    all: editShortcutLabel("selectAll", platform, t),
+    clear: t("key.escape"),
+  };
 }
 
 /** The editor's undo, redo and select all, as the app menu names them. */

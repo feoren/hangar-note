@@ -865,3 +865,9 @@ ADR 0032 records the archive of 0.9.0: the `archived` field of `marks.json`, wha
 
 ## [2026-12-20] decision | Due dates for tasks
 ADR 0036: a task's due date is `@YYYY-MM-DD` in its text (Obsidian's calendar emoji form read only), one rule in the core and the editor held together by shared test cases, suggestions after `@`, and "All open tasks" grouped by due date. Pages changed: decisions/0036-task-due-dates.md, index.md.
+
+## [2026-12-20] ingest | Selecting several notes
+ADR 0033 records the multi-selection of 0.9.0: keys and clicks, the bar and menus, one undo per action, partial failures, read only, the held reload instead of a bulk backend command, and the accessibility choices. Pages changed: decisions/0033-multi-selection.md, index.md.
+
+## [2026-12-22] ingest | Selection checked in the harness
+The check scenes `selection` and `selection-paper` show the marks and the bar; a card no longer shows its check mark twice. After review: actions and their Undo queue instead of being dropped, the Mac toggles with Cmd+Return (Cmd+Space is Spotlight), a drag onto a category that holds every note already says so. Pages changed: decisions/0033-multi-selection.md, index.md.

@@ -46,6 +46,20 @@
         "zh": "可以把已完成的笔记移到归档：它们会从列表中消失，但仍可搜索，一键即可放回。"
       },
       {
+        "de": "Mehrere Notizen auswählen (Strg+Klick, Umschalt+Klick) und gemeinsam färben, einsortieren, anheften, archivieren oder löschen, mit einem einzigen Rückgängig.",
+        "en": "Select several notes (Ctrl+click, Shift+click) and color, file, pin, archive or delete them together, with a single Undo.",
+        "el": "Επίλεξε πολλές σημειώσεις (Ctrl+κλικ, Shift+κλικ) και χρωμάτισε, κατηγοριοποίησε, καρφίτσωσε, αρχειοθέτησε ή διάγραψέ τες μαζί, με μία αναίρεση.",
+        "es": "Selecciona varias notas (Ctrl+clic, Mayús+clic) y coloréalas, clasifícalas, fíjalas, archívalas o elimínalas juntas, con un único Deshacer.",
+        "fr": "Sélectionnez plusieurs notes (Ctrl+clic, Maj+clic) et colorez-les, classez-les, épinglez-les, archivez-les ou supprimez-les ensemble, avec un seul Annuler.",
+        "it": "Seleziona più note (Ctrl+clic, Maiusc+clic) e colorale, classificale, fissale, archiviale o eliminale insieme, con un solo Annulla.",
+        "ja": "複数のメモを選択（Ctrl+クリック、Shift+クリック）して、色の変更、分類、ピン留め、アーカイブ、削除をまとめて実行。元に戻すも1回で済みます。",
+        "pl": "Zaznacz kilka notatek (Ctrl+klik, Shift+klik) i pokoloruj je, przypisz do kategorii, przypnij, zarchiwizuj lub usuń naraz, z jednym cofnięciem.",
+        "pt": "Selecione várias notas (Ctrl+clique, Shift+clique) e colora, classifique, fixe, arquive ou exclua todas juntas, com um único Desfazer.",
+        "ru": "Выделяйте несколько заметок (Ctrl+щелчок, Shift+щелчок) и красьте, раскладывайте, закрепляйте, архивируйте или удаляйте их разом, отмена одним действием.",
+        "tr": "Birden çok not seçin (Ctrl+tık, Shift+tık) ve hepsini birlikte renklendirin, sınıflandırın, sabitleyin, arşivleyin veya silin; tek Geri Al yeter.",
+        "zh": "可选择多条笔记（Ctrl+点击、Shift+点击），一并上色、分类、置顶、归档或删除，只需一次撤销。"
+      },
+      {
         "de": "Aufgaben bekommen eine Fälligkeit: Tippe „@“ in einer Aufgabe. „Offene Aufgaben“ ordnet nach Überfällig, Heute, Diese Woche und Später.",
         "en": "Tasks can have a due date: type “@” in a task. “Open tasks” groups by Overdue, Today, This week and Later.",
         "el": "Οι εργασίες έχουν προθεσμία: πληκτρολόγησε «@» σε μια εργασία. Οι «Ανοιχτές εργασίες» ομαδοποιούνται: Εκπρόθεσμες, Σήμερα, Αυτή την εβδομάδα, Αργότερα.",

@@ -19,6 +19,7 @@ import {
   NoteRowItem,
   OnDesktopPanel,
   PreviewToggle,
+  SelectionBar,
   HangarWaitingMark,
   UnsavedMark,
   Welcome,
@@ -57,6 +58,7 @@ export function HangarNarrowLayout({ m, narrow }: { m: NotesModel; narrow: boole
             <SharedGroup m={m} />
           </div>
         )}
+        {!emptyMode && <SelectionBar m={m} />}
       </section>
 
       <section

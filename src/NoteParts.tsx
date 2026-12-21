@@ -20,6 +20,7 @@ import {
   ArchiveIcon,
   BranchIcon,
   CalendarIcon,
+  CheckIcon,
   ChevronDownIcon,
   CloseIcon,
   CloudCheckIcon,
@@ -32,6 +33,7 @@ import {
   PlusIcon,
   SearchIcon,
   SendIcon,
+  TagIcon,
   TrashIcon,
 } from "./icons";
 import { noteKey } from "./notes";
@@ -207,6 +209,10 @@ export function ListTop({
       }
     >
       <h1 className="sr-only">{m.shownScopeLabel}</h1>
+      {/* The count of selected notes, told whenever it changes (ADR 0033). */}
+      <span className="sr-only" role="status">
+        {m.selection.announce}
+      </span>
       {!emptyMode && <SearchField m={m} placeholder={t("notes.search")} />}
       <ReadOnlyChip m={m} />
       {!emptyMode && (
@@ -332,16 +338,28 @@ export function RowMeta({
   m,
   row,
   project = true,
+  selectedText = true,
 }: {
   m: NotesModel;
   row: Row;
   project?: boolean;
+  /**
+   * Whether the selection's mark also says "Selected" to a screen reader. A card's marks sit
+   * outside its button, which says it itself (PaperLayout), so they show only the check mark.
+   */
+  selectedText?: boolean;
 }) {
   const { t } = m;
   const progress = row.progress !== null && row.progress.total > 0 ? row.progress : null;
   const time = row.updatedAt === null ? "" : relativeTime(row.updatedAt, m.now, m.language);
   return (
     <>
+      {m.selection.isSelected(row) && (
+        <span className="note-row-mark note-row-selected" title={t("selection.selected")}>
+          <CheckIcon size={14} />
+          {selectedText && <span className="sr-only">{t("selection.selected")}</span>}
+        </span>
+      )}
       {row.pinned && (
         <span className="note-row-mark note-row-pin" title={t("pin.pinned")}>
           <PinIcon size={14} />
@@ -454,9 +472,14 @@ export function NoteRowItem({
   const key = noteKey(row);
   const active = key === m.activeKey;
   const tabStop = key === m.rovingKey ? 0 : -1;
+  const selected = m.selection.isSelected(row);
   return (
     <li
-      className={active ? "note-item active" : "note-item"}
+      className={[
+        "note-item",
+        ...(active ? ["active"] : []),
+        ...(selected ? ["selected"] : []),
+      ].join(" ")}
       style={rowToneVariables(noteTone(row.color, m.theme))}
       onContextMenu={(event) => {
         m.onRowContextMenu(row, event);
@@ -473,10 +496,13 @@ export function NoteRowItem({
         onFocus={() => {
           m.setFocusKey(key);
         }}
-        onClick={() => void m.openNote(row, !row.onDesktop)}
+        onClick={(event) => {
+          m.onRowClick(row, event);
+        }}
         onKeyDown={(event) => {
           m.onRowKeyDown(row, index, event);
         }}
+        onKeyUp={m.selection.onKeyUp}
       >
         <span className="note-row-head">
           <span className="note-row-title">{row.title}</span>
@@ -558,6 +584,125 @@ export function NoteRowItem({
       )}
     </li>
   );
+}
+
+/**
+ * The bar of the selection (ADR 0033), from two selected notes on: the count and the actions on all
+ * of them, at the foot of the list so the rows above it never move when it appears. While the
+ * notes are read only it keeps the count and "Clear selection" and offers nothing to change.
+ */
+export function SelectionBar({ m }: { m: NotesModel }) {
+  const { t } = m;
+  const selection = m.selection;
+  const bar = useBarSpace(selection.barShown);
+  if (!selection.barShown) return null;
+  const actions = m.writable;
+  return (
+    <div ref={bar} className="selection-bar" role="group" aria-label={t("selection.bar")}>
+      <span className="selection-count">{selection.announce}</span>
+      <span className="selection-actions">
+        {actions && (
+          <>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t("notes.color")}
+              title={t("notes.color")}
+              aria-haspopup="menu"
+              aria-expanded={m.menuOpen("selectionColor")}
+              onClick={(event) => {
+                m.toggleMenu("selectionColor", event);
+              }}
+            >
+              <PaletteIcon />
+            </button>
+            {m.categories.length > 0 && (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t("categories.heading")}
+                title={t("categories.heading")}
+                aria-haspopup="menu"
+                aria-expanded={m.menuOpen("selectionCategories")}
+                onClick={(event) => {
+                  m.toggleMenu("selectionCategories", event);
+                }}
+              >
+                <TagIcon />
+              </button>
+            )}
+            <button
+              type="button"
+              className={selection.pinned ? "icon-button toggle on" : "icon-button toggle"}
+              aria-pressed={selection.pinned}
+              aria-label={t("pin.pin")}
+              title={t(selection.pinned ? "pin.unpin" : "pin.pin")}
+              onClick={selection.pin}
+            >
+              <PinIcon />
+            </button>
+            {selection.canArchive && (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t("archive.move")}
+                title={t("archive.move")}
+                onClick={selection.archive}
+              >
+                <ArchiveIcon />
+              </button>
+            )}
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t("selection.delete")}
+              title={`${t("selection.delete")} (${t("key.delete")})`}
+              onClick={selection.remove}
+            >
+              <TrashIcon />
+            </button>
+            <span className="bar-divider" aria-hidden="true" />
+          </>
+        )}
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={t("selection.clear")}
+          title={`${t("selection.clear")} (${t("key.escape")})`}
+          onClick={selection.clear}
+        >
+          <CloseIcon />
+        </button>
+      </span>
+    </div>
+  );
+}
+
+/**
+ * How far the selection bar reaches up from the foot of the notes, as `--selection-bar-space` on
+ * `.shell-main`: a toast floats above it. Measured, because the bar wraps into two lines on a
+ * narrow list; kept in step while the bar or the notes change size, removed with the bar.
+ */
+function useBarSpace(shown: boolean) {
+  const bar = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = bar.current;
+    const main = element?.closest<HTMLElement>(".shell-main");
+    if (!shown || !element || !main) return;
+    const measure = () => {
+      const space = main.getBoundingClientRect().bottom - element.getBoundingClientRect().top;
+      main.style.setProperty("--selection-bar-space", `${String(Math.max(0, Math.ceil(space)))}px`);
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(element);
+    observer?.observe(main);
+    return () => {
+      observer?.disconnect();
+      main.style.removeProperty("--selection-bar-space");
+    };
+  }, [shown]);
+  return bar;
 }
 
 /** The field that renames the open note (F2, "Rename", a click on the title). */

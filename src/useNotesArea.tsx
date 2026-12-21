@@ -155,6 +155,8 @@ import {
   type NotesScope,
 } from "./notesScope";
 import { clearNotice, noNotices, putNotice, shownNotice, type NoticeSlots } from "./notices";
+import { contextKey } from "./selection";
+import { useSelection } from "./useSelection";
 import { NoticeSlot, type Notice } from "./NoticeSlot";
 import {
   appendCapture,
@@ -349,11 +351,19 @@ export type View =
  * without its colors ("note", "noteActions"), the open note's colors alone ("noteColor"),
  * a row's color tool, a row's context menu (right click, the menu key or Shift+F10), or the
  * context menu of a color in the sidebar ("navColor": rename it), or of a category in the sidebar
- * ("navCategory": its color, name, place and delete).
+ * ("navCategory": its color, name, place and delete). The selection bar's color and categories
+ * ("selectionColor", "selectionCategories", ADR 0033).
  */
 export type MenuState =
   | {
-      kind: "note" | "noteActions" | "noteColor" | "project" | "newFrom";
+      kind:
+        | "note"
+        | "noteActions"
+        | "noteColor"
+        | "project"
+        | "newFrom"
+        | "selectionColor"
+        | "selectionCategories";
       anchor: HTMLElement;
     }
   | { kind: "row" | "rowColor"; anchor: HTMLElement; row: Row; at?: { x: number; y: number } }
@@ -569,6 +579,11 @@ export function useNotesArea(app: AppSettings) {
   /** Ticks on cards, one after the other, so two quick ticks never overwrite each other. */
   const taskQueue = useRef<Promise<void>>(Promise.resolve());
   const reloadRef = useRef<() => Promise<void>>(() => Promise.resolve());
+  /**
+   * An action on selected notes runs (ADR 0033): every command it sends would announce a change,
+   * and the notes area would load the list once per note. Held back, they load once at its end.
+   */
+  const reloadsHeld = useRef(false);
   /** The control the trash or the settings were opened from, to give the focus back to. */
   const returnFocus = useRef<ReturnFocus>("trash");
   /** What the one button of an error does; filled once the actions below exist. */
@@ -1463,6 +1478,7 @@ export function useNotesArea(app: AppSettings) {
     };
     window.addEventListener("focus", onFocus);
     const unlisten = onNotesChanged(() => {
+      if (reloadsHeld.current) return;
       reloadFolders();
       reloadCategories();
       setOutsideChanges((n) => n + 1);
@@ -2870,6 +2886,8 @@ export function useNotesArea(app: AppSettings) {
     event: React.KeyboardEvent<HTMLElement>,
     columns?: number,
   ) => {
+    // Shift and an arrow extend the selection instead of only moving the focus (ADR 0033).
+    if (selection.onKey(row, index, event, columns)) return;
     const across = Math.max(1, columns ?? 1);
     const step =
       event.key === "ArrowRight"
@@ -2895,7 +2913,9 @@ export function useNotesArea(app: AppSettings) {
     const action = matchRowShortcut(event);
     if (action === "delete" && writable) {
       event.preventDefault();
-      void deleteRef(row, row.title);
+      // On one of several selected notes Delete takes them all, with one "Undo".
+      if (selection.covers(row)) selection.remove();
+      else void deleteRef(row, row.title);
     } else if (action === "menu") {
       event.preventDefault();
       setMenu({ kind: "row", anchor: event.currentTarget, row });
@@ -2976,8 +2996,11 @@ export function useNotesArea(app: AppSettings) {
     });
   };
 
-  /** The eight colors as one row of 32 px targets, the chosen one with a ring and a check mark. */
-  const swatchGroup = (chosen: NoteColor, onPick: (color: NoteColor) => void) => (
+  /**
+   * The eight colors as one row of 32 px targets, the chosen one with a ring and a check mark;
+   * none is chosen where the notes it acts on differ (a selection, ADR 0033).
+   */
+  const swatchGroup = (chosen: NoteColor | null, onPick: (color: NoteColor) => void) => (
     <div className="menu-colors">
       <p className="menu-heading" aria-hidden="true">
         {t("notes.color")}
@@ -3009,6 +3032,103 @@ export function useNotesArea(app: AppSettings) {
       </div>
     </div>
   );
+
+  // ---- The selection of notes (ADR 0033) -----------------------------------------------------
+
+  /**
+   * Before notes go into the archive or the trash: a card's tick on its way lands first, and the
+   * open note, when it is among `refs`, is saved. Archiving leaves it as `changeArchive` does (a
+   * new note titled from its first line, an empty new one dropped); deleting closes it, as
+   * `deleteRef` does. `ok` is false when it could not be saved: then nothing may change.
+   */
+  const releaseOpen = async (
+    refs: readonly NoteRef[],
+    mode: "archive" | "delete",
+  ): Promise<{ ok: boolean; gone: NoteRef[] }> => {
+    await taskQueue.current;
+    const before = noteRef.current;
+    if (before?.id == null || !refs.some((ref) => isOpen(ref))) return { ok: true, gone: [] };
+    const ref: NoteRef = { folder: before.folder, id: before.id };
+    if (mode === "delete") {
+      if (!(await flush())) return { ok: false, gone: [] };
+      show(null, "", false);
+      setPane("list");
+      return { ok: true, gone: [] };
+    }
+    const goes =
+      !before.onDesktop &&
+      textRef.current.trim() === "" &&
+      (before.autoTitled || before.today !== undefined || before.branch !== undefined);
+    if (!(await leave())) return { ok: false, gone: [] };
+    if (goes) {
+      // It held nothing and is gone: nothing to archive.
+      show(null, "", false);
+      setPane("list");
+      return { ok: true, gone: [ref] };
+    }
+    return { ok: true, gone: [] };
+  };
+
+  /** The open note, archived with the others, closes once what was typed meanwhile is saved. */
+  const closeOpen = async (refs: readonly NoteRef[]) => {
+    if (!refs.some((ref) => isOpen(ref))) return;
+    if ((await flush()) && refs.some((ref) => isOpen(ref))) {
+      show(null, "", false);
+      setPane("list");
+    }
+  };
+
+  /** The open note's color follows a color set from the selection. */
+  const setOpenColor = (ref: NoteRef, color: NoteColor) => {
+    const open = noteRef.current;
+    if (open?.id == null || !sameNote({ folder: open.folder, id: open.id }, ref)) return;
+    const next = { ...open, color };
+    noteRef.current = next;
+    setNote(next);
+  };
+
+  const selection = useSelection({
+    t,
+    language,
+    theme,
+    writable,
+    writableRef,
+    rows: visible,
+    context: contextKey({
+      view,
+      scope: shownScope.kind === "project" ? `project:${projectPath ?? ""}` : shownScope.kind,
+      query,
+      colors,
+      categories: shownCategories,
+    }),
+    categories,
+    inform,
+    report,
+    dismiss: (kind, notice) => {
+      setNotices((slots) => clearNotice(slots, kind, notice));
+    },
+    fail,
+    releaseOpen,
+    closeOpen,
+    setOpenColor,
+    holdReloads: () => {
+      reloadsHeld.current = true;
+    },
+    afterBulk: async () => {
+      reloadsHeld.current = false;
+      reloadFolders();
+      reloadCategories();
+      setOutsideChanges((n) => n + 1);
+      await reloadRef.current();
+    },
+    focusRow,
+  });
+
+  /** A click on a row: with Ctrl or Shift it chooses the note, else it opens it. */
+  const onRowClick = (row: Row, event: React.MouseEvent<HTMLElement>) => {
+    if (selection.onClick(row, event)) return;
+    void openNote(row, !row.onDesktop);
+  };
 
   /** A note on the desktop is not in the archive (ADR 0032): the list and the counts follow. */
   const afterDesktop = () => {
@@ -3707,6 +3827,8 @@ export function useNotesArea(app: AppSettings) {
   const dropRef = useRef<(row: Row, id: string) => void>(() => undefined);
   useEffect(() => {
     dropRef.current = (row, id) => {
+      // A selected note takes the other selected notes along (ADR 0033).
+      if (selection.drop(row, id)) return;
       setRowCategory(row, id, true, true);
     };
   });
@@ -3808,6 +3930,9 @@ export function useNotesArea(app: AppSettings) {
       >
         <span className="drag-ghost-dot" style={swatchVariables(drag.row.color, theme)} />
         <span className="drag-ghost-title">{drag.row.title}</span>
+        {selection.covers(drag.row) && (
+          <span className="drag-ghost-more">+{selection.count - 1}</span>
+        )}
       </div>
     );
 
@@ -4294,9 +4419,16 @@ export function useNotesArea(app: AppSettings) {
             }),
           },
         ];
-      case "row":
+      case "row": {
         // The row as the list holds it now: a category ticked in the open menu shows its check.
-        return rowMenu(allRows.find((row) => sameNote(row, open.row)) ?? open.row);
+        const shown = allRows.find((row) => sameNote(row, open.row)) ?? open.row;
+        // On one of several selected notes the menu acts on all of them (ADR 0033).
+        return selection.covers(shown) ? selection.menu(swatchGroup) : rowMenu(shown);
+      }
+      case "selectionColor":
+        return selection.colorItems(swatchGroup);
+      case "selectionCategories":
+        return selection.categoryItems();
       case "navColor":
         return colorMenu(open.color);
       case "navCategory":
@@ -4326,9 +4458,14 @@ export function useNotesArea(app: AppSettings) {
       case "noteColor":
       case "rowColor":
       case "sharedColor":
+      case "selectionColor":
         return t("notes.color");
+      case "selectionCategories":
+        return t("categories.heading");
       case "row":
-        return t("notes.actionsFor", { title: open.row.title });
+        return selection.covers(open.row)
+          ? t("selection.bar")
+          : t("notes.actionsFor", { title: open.row.title });
       case "navColor":
         return colorName(open.color, colorNames, t);
       case "navCategory":
@@ -4563,6 +4700,9 @@ export function useNotesArea(app: AppSettings) {
     rowToDesktop,
     deleteRef,
     toggleRowTask,
+    // The selection of notes (ADR 0033)
+    selection,
+    onRowClick,
     // The open note
     note,
     stats,
