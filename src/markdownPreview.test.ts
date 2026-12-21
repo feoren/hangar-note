@@ -266,3 +266,74 @@ describe("copy buttons on code blocks (ADR 0024)", () => {
     expect(html).toContain("<pre><code>x\n</code></pre>");
   });
 });
+
+describe("due dates in the preview (ADR 0036)", () => {
+  const words = (iso: string) => `am ${iso.slice(8)}.`;
+
+  it("shows the date of a task as a badge in words, the source in its tooltip", () => {
+    const html = renderMarkdown(
+      "- [ ] Angebot schicken @2026-12-24\n",
+      false,
+      undefined,
+      undefined,
+      undefined,
+      words,
+    );
+    expect(html).toContain(
+      '<span class="md-due" data-due="2026-12-24" title="@2026-12-24">am 24.</span>',
+    );
+    expect(html).toContain("Angebot schicken ");
+    expect(html).not.toContain(">@2026-12-24<");
+    expect(html).toContain('class="md-task"');
+  });
+
+  it("shows the date as it is typed without a formatter", () => {
+    const html = renderMarkdown("- [x] done @2026-12-24");
+    expect(html).toContain(">@2026-12-24</span>");
+    expect(html).toContain('class="md-due"');
+  });
+
+  it("badges only the date that counts and reads the Obsidian form", () => {
+    const html = renderMarkdown(
+      "- [ ] a @2026-12-24 b 📅 2026-12-25 c",
+      false,
+      undefined,
+      undefined,
+      undefined,
+      words,
+    );
+    expect(html.match(/class="md-due"/g)).toHaveLength(1);
+    expect(html).toContain('data-due="2026-12-25"');
+    expect(html).toContain("@2026-12-24 b");
+  });
+
+  it("badges nothing in plain lists, plain text, code or an invalid date", () => {
+    for (const text of [
+      "- item @2026-12-24",
+      "text @2026-12-24",
+      "- [ ] `@2026-12-24`",
+      "- [ ] bad @2026-02-30",
+      "```\n- [ ] x @2026-12-24\n```",
+    ]) {
+      expect(renderMarkdown(text), text).not.toContain("md-due");
+    }
+  });
+
+  it("keeps the date in its own line of a task with several lines", () => {
+    const html = renderMarkdown("- [ ] first\n  second @2026-12-24");
+    expect(html).not.toContain("md-due");
+  });
+
+  it("escapes what it shows", () => {
+    const html = renderMarkdown(
+      "- [ ] x @2026-12-24",
+      false,
+      undefined,
+      undefined,
+      undefined,
+      () => "<b>",
+    );
+    expect(html).toContain("&lt;b&gt;");
+    expect(html).not.toContain("<b>");
+  });
+});

@@ -96,6 +96,8 @@ export interface TaskRow {
   /** The 0-based line in the note's text as it was read. */
   line: number;
   text: string;
+  /** The due date as `YYYY-MM-DD` (ADR 0036); the core always sends it, `null` without one. */
+  due?: string | null;
 }
 
 /** A note with its open tasks (`TaskNote`). */

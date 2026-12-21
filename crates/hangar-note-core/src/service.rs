@@ -383,6 +383,8 @@ pub struct TaskRow {
     /// The 0-based line in the note's text as it was read.
     pub line: usize,
     pub text: String,
+    /// The task's due date as `YYYY-MM-DD` (ADR 0036), `None` without one.
+    pub due: Option<String>,
 }
 
 /// A note with its open tasks, as the list of open tasks groups them.
@@ -1753,6 +1755,7 @@ impl NotesService {
                 .map(|task| TaskRow {
                     line: task.line,
                     text: task.text,
+                    due: task.due,
                 })
                 .collect();
             count += rows.len();
@@ -3758,6 +3761,32 @@ mod tests {
         let ids: HashSet<&str> = both.notes.iter().map(|n| n.id.as_str()).collect();
         assert_eq!(ids, HashSet::from([a.as_str(), p.as_str()]));
         assert!(service.open_tasks(&[]).unwrap().notes.is_empty());
+    }
+
+    /// ADR 0036: the due date of a task comes with its row; a ticked task's date is not asked for.
+    #[test]
+    fn open_tasks_carry_their_due_dates() {
+        let dir = TempDir::new("service-task-dates");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        service
+            .create_with_text(
+                &general,
+                "Plans",
+                "- [ ] offer @2026-12-24\n- [ ] undated\n- [x] done @2026-12-01\n- [ ] old 📅 2026-12-02\n",
+                NoteColor::Mint,
+            )
+            .unwrap();
+        let found = service.open_tasks(std::slice::from_ref(&general)).unwrap();
+        let dues: Vec<(usize, Option<&str>)> = found.notes[0]
+            .tasks
+            .iter()
+            .map(|task| (task.line, task.due.as_deref()))
+            .collect();
+        assert_eq!(
+            dues,
+            vec![(0, Some("2026-12-24")), (1, None), (3, Some("2026-12-02"))]
+        );
     }
 
     /// ADR 0016: a tick writes only with the version the list read; a note changed since is

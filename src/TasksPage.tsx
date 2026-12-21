@@ -5,16 +5,23 @@
 // struck through, until the list loads again, so a second click undoes it. A note on the desktop
 // is ticked in its sticky note, read only nothing is ticked; both say why. Escape goes back,
 // wherever the focus is, as in the trash.
+//
+// Once one task has a due date (ADR 0036) the page is grouped by it: overdue, today, this week,
+// later and without a date, an empty group left out, each with its notes and their tasks of that
+// group. A date shows as a small badge with the day in words; a past day says so in its text, not
+// only in its color. The groups are made again when the local day changes.
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { openTasks, type NoteFolder } from "./api";
 import type { AppSettings } from "./appSettings";
 import { noteTone } from "./colors";
-import { useT } from "./i18n";
+import { dueLabel, formatDue, weekStartOf } from "./dueDates";
+import { useT, type Language } from "./i18n";
 import { BackIcon } from "./icons";
 import type { NoteRef } from "./notes";
 import {
+  dueSections,
   groupKey,
   openCount,
   readyFrom,
@@ -25,6 +32,7 @@ import {
   type TaskItem,
   type TasksLoad,
 } from "./openTasks";
+import { useToday } from "./useToday";
 
 /** What a tick came to: written with the new version, refused as changed, or failed otherwise. */
 export type TickResult =
@@ -35,6 +43,8 @@ export interface TasksPageProps {
   /** What the list shows ("Private", a project, "All notes"). */
   scopeLabel: string;
   mixed: boolean;
+  /** The UI language: the words of the dates and where the week starts. */
+  language: Language;
   theme: AppSettings["theme"];
   writable: boolean;
   /** Changes when notes changed outside: the list loads again. */
@@ -46,12 +56,13 @@ export interface TasksPageProps {
 }
 
 export function TasksPage(props: TasksPageProps) {
-  const { folders, scopeLabel, mixed, theme, writable, refresh, projectLabel } = props;
+  const { folders, scopeLabel, mixed, language, theme, writable, refresh, projectLabel } = props;
   const { onOpen, onTick, onBack } = props;
   const t = useT();
   const ids = useId();
   const [load, setLoad] = useState<TasksLoad>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const today = useToday();
   const loadRef = useRef(load);
   useEffect(() => {
     loadRef.current = load;
@@ -131,6 +142,86 @@ export function TasksPage(props: TasksPageProps) {
   };
 
   const groups = load.state === "ready" ? load.groups : [];
+  const sections = dueSections(groups, today, weekStartOf(language));
+
+  const renderGroup = (group: TaskGroup, headId: string, scope: string) => {
+    const ref: NoteRef = { folder: { path: group.path }, id: group.id };
+    // The note's color as the same 3 px edge its row has in the list.
+    const edge: Record<string, string> = {
+      "--note-edge": noteTone(group.color, theme).edge,
+    };
+    const blocked = !writable || group.onDesktop;
+    return (
+      <li
+        key={`${scope}${groupKey(group)}`}
+        className="task-group"
+        style={edge}
+        aria-labelledby={headId}
+      >
+        <div className="task-group-head">
+          <button
+            type="button"
+            id={headId}
+            className="task-note"
+            title={t("links.open", { title: group.title })}
+            onClick={() => {
+              onOpen(ref, group.tasks[0]?.line ?? 0);
+            }}
+          >
+            {group.title}
+          </button>
+          <span className="note-row-meta">
+            {mixed && (
+              <span className="note-row-project">{projectLabel({ path: group.path })}</span>
+            )}
+            <span>{t("tasks.count", { count: String(openCount(group)) })}</span>
+          </span>
+        </div>
+        <ul className="task-items">
+          {group.tasks.map((task) => {
+            const textId = `${headId}-t${String(task.line)}`;
+            const label = taskLabel(task.text);
+            return (
+              <li key={task.line} className={task.done ? "task-item is-done" : "task-item"}>
+                <input
+                  type="checkbox"
+                  className="task-box"
+                  checked={task.done}
+                  disabled={blocked || task.busy}
+                  aria-labelledby={textId}
+                  title={group.onDesktop ? t("tasks.onDesktop") : undefined}
+                  onChange={() => {
+                    tick(group, task);
+                  }}
+                />
+                <button
+                  type="button"
+                  id={textId}
+                  className="task-text"
+                  title={t("tasks.openIn", { title: group.title })}
+                  onClick={() => {
+                    onOpen(ref, task.line);
+                  }}
+                >
+                  {label === "" ? t("tasks.noText") : label}
+                </button>
+                {task.due !== null && (
+                  <time
+                    className={task.due < today ? "due-badge is-overdue" : "due-badge"}
+                    dateTime={task.due}
+                    title={t("tasks.due.title", { date: formatDue(task.due, language, today) })}
+                  >
+                    {dueLabel(task.due, today, language, t)}
+                  </time>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {group.onDesktop && writable && <p className="task-hint">{t("tasks.onDesktop")}</p>}
+      </li>
+    );
+  };
 
   return (
     <>
@@ -167,78 +258,29 @@ export function TasksPage(props: TasksPageProps) {
             </button>
           </div>
         )}
-        <ul className="task-groups">
-          {groups.map((group, groupIndex) => {
-            const ref: NoteRef = { folder: { path: group.path }, id: group.id };
-            // The note's color as the same 3 px edge its row has in the list.
-            const edge: Record<string, string> = {
-              "--note-edge": noteTone(group.color, theme).edge,
-            };
-            const headId = `${ids}-g${String(groupIndex)}`;
-            const blocked = !writable || group.onDesktop;
+        {sections === null ? (
+          <ul className="task-groups">
+            {groups.map((group, groupIndex) =>
+              renderGroup(group, `${ids}-g${String(groupIndex)}`, ""),
+            )}
+          </ul>
+        ) : (
+          sections.map((section) => {
+            const sectionId = `${ids}-s-${section.bucket}`;
             return (
-              <li
-                key={groupKey(group)}
-                className="task-group"
-                style={edge}
-                aria-labelledby={headId}
-              >
-                <div className="task-group-head">
-                  <button
-                    type="button"
-                    id={headId}
-                    className="task-note"
-                    title={t("links.open", { title: group.title })}
-                    onClick={() => {
-                      onOpen(ref, group.tasks[0]?.line ?? 0);
-                    }}
-                  >
-                    {group.title}
-                  </button>
-                  <span className="note-row-meta">
-                    {mixed && (
-                      <span className="note-row-project">{projectLabel({ path: group.path })}</span>
-                    )}
-                    <span>{t("tasks.count", { count: String(openCount(group)) })}</span>
-                  </span>
-                </div>
-                <ul className="task-items">
-                  {group.tasks.map((task) => {
-                    const textId = `${headId}-t${String(task.line)}`;
-                    const label = taskLabel(task.text);
-                    return (
-                      <li key={task.line} className={task.done ? "task-item is-done" : "task-item"}>
-                        <input
-                          type="checkbox"
-                          className="task-box"
-                          checked={task.done}
-                          disabled={blocked || task.busy}
-                          aria-labelledby={textId}
-                          title={group.onDesktop ? t("tasks.onDesktop") : undefined}
-                          onChange={() => {
-                            tick(group, task);
-                          }}
-                        />
-                        <button
-                          type="button"
-                          id={textId}
-                          className="task-text"
-                          title={t("tasks.openIn", { title: group.title })}
-                          onClick={() => {
-                            onOpen(ref, task.line);
-                          }}
-                        >
-                          {label === "" ? t("tasks.noText") : label}
-                        </button>
-                      </li>
-                    );
-                  })}
+              <section key={section.bucket} className="due-section" aria-labelledby={sectionId}>
+                <h2 id={sectionId} className="due-heading">
+                  {t(`tasks.group.${section.bucket}`)}
+                </h2>
+                <ul className="task-groups">
+                  {section.groups.map((group, groupIndex) =>
+                    renderGroup(group, `${sectionId}-g${String(groupIndex)}`, section.bucket),
+                  )}
                 </ul>
-                {group.onDesktop && writable && <p className="task-hint">{t("tasks.onDesktop")}</p>}
-              </li>
+              </section>
             );
-          })}
-        </ul>
+          })
+        )}
       </div>
     </>
   );

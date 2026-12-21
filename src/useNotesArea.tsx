@@ -101,6 +101,7 @@ import {
   type NoteColor,
 } from "./colors";
 import { createCursorStore } from "./cursorStats";
+import { editorDue } from "./dueDates";
 import { createNoteEditor, type EditCommand, type NoteEditor } from "./editor";
 import { errorActionLabel, errorMessage, type ErrorAction, type ErrorMessage } from "./errors";
 import { captureStamp } from "./format";
@@ -1291,6 +1292,7 @@ export function useNotesArea(app: AppSettings) {
       },
       codeCopy: { label: t("code.copy"), copied: t("code.copied"), copy: copyText },
       hiddenChar: (code) => tRef.current("code.hiddenChar", { code }),
+      due: editorDue(t),
     });
     return editor.current;
   }, [flush, t, cursor, linkScope]);
@@ -2038,6 +2040,7 @@ export function useNotesArea(app: AppSettings) {
             },
             t("code.copy"),
             (code) => t("code.hiddenChar", { code }),
+            editorDue(t).format,
           ),
         );
       })

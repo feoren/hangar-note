@@ -7,11 +7,14 @@
 
 import type { NoteColor } from "./colors";
 import type { OpenTasks } from "./api";
+import { dueBucket, DUE_BUCKETS, stripDue, type DueBucket, type WeekStart } from "./dueDates";
 
 export interface TaskItem {
   /** The 0-based line in the note's text as the backend read it. */
   line: number;
   text: string;
+  /** The due date as `YYYY-MM-DD` (ADR 0036), `null` without one. */
+  due: string | null;
   /** Ticked here since the list loaded. */
   done: boolean;
   /** A tick of it is on its way to the backend. */
@@ -53,6 +56,7 @@ export function readyFrom(answer: OpenTasks): TasksLoad {
       tasks: note.tasks.map((task) => ({
         line: task.line,
         text: task.text,
+        due: task.due ?? null,
         done: false,
         busy: false,
       })),
@@ -105,12 +109,48 @@ export function totalOpen(load: TasksLoad): number {
   return load.state === "ready" ? load.groups.reduce((sum, group) => sum + openCount(group), 0) : 0;
 }
 
+/** The tasks of one due group, by the notes they lie in. */
+export interface DueSection {
+  bucket: DueBucket;
+  groups: TaskGroup[];
+}
+
 /**
- * A task's text as plain words: Markdown marks and the brackets of links go, white space is one
- * space. Only ever shown as text.
+ * The list grouped by due date (ADR 0036): overdue, today, this week, later and without a date,
+ * a group nothing falls into left out. Inside a group the notes come in the order of their
+ * earliest day, and the tasks of a note by day, then by line; tasks without a date keep the list's
+ * own order. `null` while no task has a date: the page then stays as it was, by note only.
+ * A task ticked here stays in its group, so nothing jumps away under the pointer.
+ */
+export function dueSections(
+  groups: readonly TaskGroup[],
+  today: string,
+  start: WeekStart,
+): DueSection[] | null {
+  if (!groups.some((group) => group.tasks.some((task) => task.due !== null))) return null;
+  const sections: DueSection[] = [];
+  for (const bucket of DUE_BUCKETS) {
+    const members: { group: TaskGroup; first: string }[] = [];
+    for (const group of groups) {
+      const tasks = group.tasks.filter((task) => dueBucket(task.due, today, start) === bucket);
+      if (tasks.length === 0) continue;
+      // `sort` is stable: equal days keep their lines' order.
+      tasks.sort((a, b) => (a.due ?? "").localeCompare(b.due ?? ""));
+      members.push({ group: { ...group, tasks }, first: tasks[0]?.due ?? "" });
+    }
+    if (members.length === 0) continue;
+    members.sort((a, b) => a.first.localeCompare(b.first));
+    sections.push({ bucket, groups: members.map((member) => member.group) });
+  }
+  return sections;
+}
+
+/**
+ * A task's text as plain words: the date that counts, Markdown marks and the brackets of links
+ * go, white space is one space. Only ever shown as text.
  */
 export function taskLabel(text: string): string {
-  return text
+  return stripDue(text)
     .replace(/\[\[([^[\]\n]+)\]\]/g, "$1")
     .replace(/[*_`~]+/g, "")
     .replace(/\s+/g, " ")

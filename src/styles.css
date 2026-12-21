@@ -790,6 +790,28 @@ kbd {
   opacity: 0.7;
 }
 
+/* A due date in a task line (ADR 0036): a quiet badge behind the text, which stays as typed. */
+.cm-content .cm-due {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--note-text) 9%, transparent);
+  color: var(--note-text);
+}
+
+/* The system's date field under the cursor, for "Pick a date". */
+.cm-due-picker {
+  position: fixed;
+  z-index: 20;
+  padding: 3px 6px;
+  border: 1px solid color-mix(in srgb, var(--note-muted) 40%, transparent);
+  border-radius: 6px;
+  background: var(--note-bg);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.18);
+  color: var(--note-text);
+  font: inherit;
+  font-size: 13px;
+}
+
 /* ---- The window: the one sidebar beside the notes, in every look ---- */
 
 /* `--side-width` is the sidebar's width as dragged (NotesArea.tsx); folding it away slides it shut
@@ -3053,6 +3075,15 @@ kbd {
   text-decoration-style: dotted;
 }
 
+/* A due date in the preview (ADR 0036): the same quiet badge as in the editor. */
+.note-preview .md-due {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--note-text) 9%, transparent);
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+
 .md-task {
   width: 14px;
   height: 14px;
@@ -4073,6 +4104,44 @@ p.to-hangar-line {
   margin: 4px 0 0 22px;
   color: var(--muted);
   font-size: 12px;
+}
+
+/* ---- Open tasks by due date (ADR 0036): a heading per group, a small badge per date ---- */
+
+.due-section + .due-section {
+  margin-top: 18px;
+}
+
+.due-heading {
+  margin: 0 8px 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.due-badge {
+  flex: none;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+/* A day that is past: the word "Overdue" is in the badge, the color only adds to it. */
+.due-badge.is-overdue {
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.task-item.is-done .due-badge {
+  opacity: 0.6;
 }
 
 /* ---- Earlier versions (ADR 0019): the list beside the chosen version, stacked when narrow ---- */

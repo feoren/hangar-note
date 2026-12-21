@@ -16,7 +16,12 @@
 // windows call the formatting functions below. The same editor serves the sticky notes and the
 // notes area; `load` puts another note in, `setReadOnly` locks it while the notes are read only.
 
-import { autocompletion, type CompletionContext } from "@codemirror/autocomplete";
+import {
+  autocompletion,
+  type Completion,
+  type CompletionContext,
+  type CompletionSource,
+} from "@codemirror/autocomplete";
 import {
   defaultKeymap,
   history,
@@ -59,6 +64,7 @@ import { tags } from "@lezer/highlight";
 
 import { codeInk, codeTint } from "./codeColors";
 import { countChars, countLines, type CursorStats } from "./cursorStats";
+import { dueSuggestions, lineDue, localIso, parseIso, typedDue, type EditorDue } from "./dueDates";
 import {
   codePointName,
   contextualHiddenChars,
@@ -181,6 +187,11 @@ export interface EditorOptions {
    * without it, CodeMirror's own English one.
    */
   hiddenChar?: (code: string) => string;
+  /**
+   * Due dates of tasks (ADR 0036): `@date` shown as a mark, and after `@` in a task line the
+   * suggestions today, tomorrow, next Monday and "Pick a date". Without it, both are off.
+   */
+  due?: EditorDue;
 }
 
 /** Texts up to this many UTF-16 units are recounted at once; longer ones after a pause. */
@@ -598,8 +609,8 @@ const completionTheme = EditorView.theme({
 });
 
 /** Offers titles after `[[` and closes the link with `]]` once one is chosen. */
-function linkCompletion(suggest: (typed: string) => string[]): Extension {
-  const source = (context: CompletionContext) => {
+function linkSource(suggest: (typed: string) => string[]): CompletionSource {
+  return (context: CompletionContext) => {
     const line = context.state.doc.lineAt(context.pos);
     const typed = typedLink(context.state.sliceDoc(line.from, context.pos));
     if (typed === null || inCode(context.state, context.pos)) return null;
@@ -622,8 +633,154 @@ function linkCompletion(suggest: (typed: string) => string[]): Extension {
       })),
     };
   };
+}
+
+// ---- Due dates (ADR 0036) ----------------------------------------------------------------------
+
+/** The date in a task line, drawn as a quiet badge; the text itself stays as it is typed. */
+function dueDecorations(view: EditorView, due: EditorDue): DecorationSet {
+  const ranges: Range<Decoration>[] = [];
+  for (const { from, to } of view.visibleRanges) {
+    let pos = from;
+    while (pos <= to) {
+      const line = view.state.doc.lineAt(pos);
+      const mark = lineDue(line.text);
+      if (mark !== null && !inCode(view.state, line.from + mark.from)) {
+        ranges.push(
+          Decoration.mark({
+            class: "cm-due",
+            attributes: { title: due.title(mark.date) },
+          }).range(line.from + mark.from, line.from + mark.to),
+        );
+      }
+      pos = line.to + 1;
+    }
+  }
+  return Decoration.set(ranges, true);
+}
+
+function duePlugin(due: EditorDue) {
+  return ViewPlugin.fromClass(
+    class {
+      decorations: DecorationSet;
+      constructor(view: EditorView) {
+        this.decorations = dueDecorations(view, due);
+      }
+      update(update: ViewUpdate) {
+        if (
+          update.docChanged ||
+          update.viewportChanged ||
+          syntaxTree(update.startState) !== syntaxTree(update.state)
+        ) {
+          this.decorations = dueDecorations(update.view, due);
+        }
+      }
+    },
+    { decorations: (plugin) => plugin.decorations },
+  );
+}
+
+/**
+ * The system's own date field under the cursor, for "Pick a date": a small field with the browser's
+ * calendar open; a chosen day is written where the `@` stands, Escape or leaving it closes it
+ * and nothing is written. The text stays the single source: the field only hands back a day.
+ */
+function pickDate(view: EditorView, at: number, due: EditorDue): void {
+  const doc = view.dom.ownerDocument;
+  const input = doc.createElement("input");
+  input.type = "date";
+  input.className = "cm-due-picker";
+  input.setAttribute("aria-label", due.pickLabel);
+  const place = view.coordsAtPos(at);
+  input.style.left = `${String(Math.round(place?.left ?? 0))}px`;
+  input.style.top = `${String(Math.round((place?.bottom ?? 0) + 4))}px`;
+  const close = (refocus: boolean) => {
+    input.remove();
+    if (refocus) view.focus();
+  };
+  input.addEventListener("change", () => {
+    const day = input.value;
+    if (parseIso(day) === null) return;
+    // The `@` is still where it was unless the text changed meanwhile; then the day goes to the cursor.
+    const anchored = at <= view.state.doc.length && view.state.sliceDoc(at - 1, at) === "@";
+    const head = anchored ? at : view.state.selection.main.head;
+    const prefix = anchored ? "" : "@";
+    view.dispatch({
+      changes: { from: head, insert: prefix + day },
+      selection: EditorSelection.cursor(head + prefix.length + day.length),
+      userEvent: "input.complete",
+    });
+    close(true);
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    close(true);
+  });
+  input.addEventListener("blur", () => {
+    close(false);
+  });
+  view.dom.append(input);
+  input.focus();
+  try {
+    input.showPicker();
+  } catch {
+    // Not every WebView opens the calendar by itself; the field is usable with the keyboard.
+  }
+}
+
+/** Offers today, tomorrow, the next Monday and "Pick a date" after `@` in a task line. */
+function dueSource(due: EditorDue): CompletionSource {
+  return (context: CompletionContext) => {
+    if (context.state.readOnly) return null;
+    const line = context.state.doc.lineAt(context.pos);
+    const found = typedDue(context.state.sliceDoc(line.from, context.pos));
+    // The `@` before what was typed: at the end of an unclosed code block the position itself
+    // lies after the block's last character.
+    if (found === null || inCode(context.state, context.pos - found.typed.length - 1)) return null;
+    const typed = found.typed.toLowerCase();
+    const matches = (label: string) =>
+      typed === "" ||
+      label
+        .toLowerCase()
+        .split(/\s+/)
+        .some((word) => word.startsWith(typed));
+    const days: Completion[] = dueSuggestions(localIso(new Date()))
+      .filter((day) => matches(due.labels[day.kind]))
+      .map((day) => ({ label: due.labels[day.kind], detail: day.date, apply: day.date }));
+    const options: Completion[] = matches(due.labels.pick)
+      ? [
+          ...days,
+          {
+            label: due.labels.pick,
+            apply: (view: EditorView, _completion: unknown, from: number, to: number) => {
+              // Only what was typed after the `@` goes; the calendar brings the day.
+              if (to > from) view.dispatch({ changes: { from, to } });
+              pickDate(view, from, due);
+            },
+          },
+        ]
+      : days;
+    if (options.length === 0) return null;
+    return { from: context.pos - found.typed.length, to: context.pos, filter: false, options };
+  };
+}
+
+/**
+ * The suggestions: titles after `[[` and days after `@` in a task line. One `autocompletion`
+ * serves both, since a state takes only one configuration.
+ */
+function completions(
+  suggestTitles: ((typed: string) => string[]) | undefined,
+  due: EditorDue | undefined,
+): Extension {
+  const sources: CompletionSource[] = [];
+  if (suggestTitles !== undefined) sources.push(linkSource(suggestTitles));
+  if (due !== undefined) sources.push(dueSource(due));
+  if (sources.length === 0) return [];
   return [
-    autocompletion({ override: [source], icons: false, activateOnTyping: true }),
+    autocompletion({ override: sources, icons: false, activateOnTyping: true }),
     completionTheme,
   ];
 }
@@ -1107,7 +1264,8 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
         codeBlockPlugin(options.codeCopy),
         hiddenChars(options.hiddenChar),
         options.links === undefined ? [] : linkPlugin(options.links),
-        options.links?.suggest === undefined ? [] : linkCompletion(options.links.suggest),
+        options.due === undefined ? [] : duePlugin(options.due),
+        completions(options.links?.suggest, options.due),
         EditorView.lineWrapping,
         placeholder(options.placeholder),
         numbers.of(lineNumberColumn(numbered)),

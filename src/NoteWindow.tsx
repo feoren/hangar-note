@@ -66,6 +66,7 @@ import { useNoteSynced } from "./driveSync";
 import { DriveSign } from "./DriveSign";
 import { readStickyLineNumbers, useStickyLineNumbers } from "./stickyLineNumbers";
 import { createCursorStore } from "./cursorStats";
+import { editorDue } from "./dueDates";
 import { createNoteEditor, type Format, type NoteEditor } from "./editor";
 import { errorMessage } from "./errors";
 import { UNTITLED_TITLES, useT, type Language, type MessageKey } from "./i18n";
@@ -298,6 +299,7 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
             copy: copyText,
           },
           hiddenChar: (code) => latest.current.t("code.hiddenChar", { code }),
+          due: editorDue(latest.current.t),
         });
         // An empty note is there to be written in.
         if (content.text === "" && canWrite) editor.current.focus();

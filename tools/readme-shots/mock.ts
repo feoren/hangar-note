@@ -566,6 +566,26 @@ function backlinksOf(path: string | null, id: unknown): LinkTarget[] {
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
 }
 
+/**
+ * Due dates (ADR 0036) for a few tasks, in days from the local today: the texts stay as they are,
+ * so the README's other images do not change, and the tasks scene shows its groups on any day.
+ */
+const DUE_IN_DAYS: Record<string, number> = {
+  "Tag the release": -2,
+  "Pack the rain jacket": 0,
+  "Find a place for dinner": 1,
+  "Plan the onboarding flow": 9,
+};
+
+function dueFor(text: string): string | null {
+  const days = DUE_IN_DAYS[text];
+  if (days === undefined) return null;
+  const day = new Date();
+  day.setDate(day.getDate() + days);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${String(day.getFullYear())}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+}
+
 /** The open tasks as the backend finds them: unticked boxes outside fenced code, newest first. */
 function openTasksOf(paths: (string | null)[]): OpenTasks {
   const wanted = new Set(paths);
@@ -576,7 +596,9 @@ function openTasksOf(paths: (string | null)[]): OpenTasks {
       const tasks = note.text.split("\n").flatMap((line, index) => {
         if (/^\s*(`{3,}|~{3,})/.test(line)) fence = !fence;
         const open = fence ? null : /^\s*(?:[-*+]|\d+[.)])\s+\[ \](?=\s|$)(.*)$/.exec(line);
-        return open === null ? [] : [{ line: index, text: (open[1] ?? "").trim() }];
+        if (open === null) return [];
+        const text = (open[1] ?? "").trim();
+        return [{ line: index, text, due: dueFor(text) }];
       });
       return {
         folderKey: folderKeyOf(path),

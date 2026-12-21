@@ -1,10 +1,18 @@
 // @vitest-environment happy-dom
+import {
+  acceptCompletion,
+  completionStatus,
+  currentCompletions,
+  moveCompletionSelection,
+  startCompletion,
+} from "@codemirror/autocomplete";
 import { undo } from "@codemirror/commands";
 import { EditorSelection } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cursorStats, type CursorStats } from "./cursorStats";
+import { localIso } from "./dueDates";
 import { createNoteEditor, styleNonce } from "./editor";
 import { markHiddenChars } from "./hiddenChars";
 
@@ -604,6 +612,185 @@ describe("hidden characters (ADR 0024)", () => {
     view.dispatch({ changes: { from: 0, to: 1 } });
     expect(names()).toEqual(["U+E0100", "U+FE0F"]);
     view.destroy();
+    parent.remove();
+  });
+});
+
+describe("due dates (ADR 0036)", () => {
+  const due = {
+    labels: {
+      today: "Heute",
+      tomorrow: "Morgen",
+      nextMonday: "Nächsten Montag",
+      pick: "Datum wählen …",
+    },
+    pickLabel: "Fälligkeitsdatum",
+    title: (iso: string) => `Fällig ${iso}`,
+    format: (iso: string) => iso,
+  };
+
+  // As for the links: happy-dom announces a selection change in the middle of the editor's update.
+  beforeEach(() => {
+    vi.spyOn(document, "getSelection").mockReturnValue(null);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function open(text: string, extra: Partial<Parameters<typeof createNoteEditor>[1]> = {}) {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const editor = createNoteEditor(parent, { ...options, text, due, ...extra });
+    const content = parent.querySelector(".cm-content");
+    if (!(content instanceof HTMLElement)) throw new Error("no editor");
+    const view = EditorView.findFromDOM(content);
+    if (!view) throw new Error("no view");
+    return { parent, editor, view };
+  }
+
+  /** Types `text` at the end as a person does, and waits for the suggestions. */
+  async function type(view: EditorView, text: string) {
+    view.focus();
+    const end = view.state.doc.length;
+    view.dispatch({
+      changes: { from: end, insert: text },
+      selection: EditorSelection.cursor(end + text.length),
+      userEvent: "input.type",
+    });
+    startCompletion(view);
+    await vi.waitFor(() => {
+      if (currentCompletions(view.state).length === 0 && completionStatus(view.state) !== null) {
+        throw new Error("pending");
+      }
+    });
+    return currentCompletions(view.state).map((each) => each.label);
+  }
+
+  it("marks the date of a task line and leaves the text as typed", () => {
+    const { parent, editor } = open("- [ ] Angebot @2026-12-24\n- [x] done @2026-12-25\n");
+    const marks = Array.from(parent.querySelectorAll(".cm-due"));
+    expect(marks.map((each) => each.textContent)).toEqual(["@2026-12-24", "@2026-12-25"]);
+    expect(marks[0]?.getAttribute("title")).toBe("Fällig 2026-12-24");
+    expect(parent.querySelector(".cm-content")?.textContent).toContain("@2026-12-24");
+    editor.destroy();
+    parent.remove();
+  });
+
+  it("marks nothing outside task lines, in code or without the option", () => {
+    const text =
+      "plain @2026-12-24\n- item @2026-12-24\n```\n- [ ] x @2026-12-24\n```\n- [ ] `@2026-12-24`\n";
+    const { parent, editor } = open(text);
+    expect(parent.querySelector(".cm-due")).toBeNull();
+    editor.destroy();
+    const off = createNoteEditor(parent, { ...options, text: "- [ ] a @2026-12-24" });
+    expect(parent.querySelector(".cm-due")).toBeNull();
+    off.destroy();
+    parent.remove();
+  });
+
+  it("offers today, tomorrow, the next Monday and a picker after @ in a task line", async () => {
+    const { parent, editor, view } = open("- [ ] send ");
+    expect(await type(view, "@")).toEqual(["Heute", "Morgen", "Nächsten Montag", "Datum wählen …"]);
+    editor.destroy();
+    parent.remove();
+  });
+
+  it("narrows the suggestions to what was typed", async () => {
+    const { parent, editor, view } = open("- [ ] send ");
+    // "Montag" starts with it as well.
+    expect(await type(view, "@mo")).toEqual(["Morgen", "Nächsten Montag"]);
+    editor.destroy();
+    parent.remove();
+    const again = open("- [ ] send ");
+    expect(await type(again.view, "@zz")).toEqual([]);
+    again.editor.destroy();
+    again.parent.remove();
+    return;
+    editor.destroy();
+    parent.remove();
+  });
+
+  it("offers nothing for an address, a name with digits, a plain line or code", async () => {
+    const cases: [string, string][] = [
+      ["- [ ] mail me", "@host"],
+      ["- [ ] ask ", "@2026-1"],
+      ["plain ", "@"],
+      ["- item ", "@"],
+      ["```\n- [ ] x ", "@"],
+    ];
+    for (const [text, typed] of cases) {
+      const { parent, editor, view } = open(text);
+      expect(await type(view, typed), text + typed).toEqual([]);
+      editor.destroy();
+      parent.remove();
+    }
+  });
+
+  it("offers nothing while the note is read only", async () => {
+    const { parent, editor, view } = open("- [ ] send ", { readOnly: true });
+    expect(await type(view, "@")).toEqual([]);
+    editor.destroy();
+    parent.remove();
+  });
+
+  it("writes the chosen day after the @", async () => {
+    const { parent, editor, view } = open("- [ ] send ");
+    await type(view, "@");
+    const today = localIso(new Date());
+    const [first] = currentCompletions(view.state);
+    expect(first?.detail).toBe(today);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(acceptCompletion(view)).toBe(true);
+    expect(view.state.doc.toString()).toBe(`- [ ] send @${today}`);
+    expect(parent.querySelector(".cm-due")?.textContent).toBe(`@${today}`);
+    editor.destroy();
+    parent.remove();
+  });
+
+  it("opens the system's date field for a picked day and writes it after the @", async () => {
+    const { parent, editor, view } = open("- [ ] send ");
+    await type(view, "@");
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    for (let i = 0; i < 3; i += 1) expect(moveCompletionSelection(true)(view)).toBe(true);
+    expect(acceptCompletion(view)).toBe(true);
+    const field = parent.querySelector<HTMLInputElement>("input.cm-due-picker");
+    expect(field?.type).toBe("date");
+    expect(field?.getAttribute("aria-label")).toBe("Fälligkeitsdatum");
+    if (field === null) throw new Error("no field");
+    field.value = "2027-03-04";
+    field.dispatchEvent(new Event("change"));
+    expect(view.state.doc.toString()).toBe("- [ ] send @2027-03-04");
+    expect(parent.querySelector("input.cm-due-picker")).toBeNull();
+    editor.destroy();
+    parent.remove();
+  });
+
+  it("writes nothing when the date field is left", async () => {
+    const { parent, editor, view } = open("- [ ] send ");
+    await type(view, "@");
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    for (let i = 0; i < 3; i += 1) expect(moveCompletionSelection(true)(view)).toBe(true);
+    acceptCompletion(view);
+    const field = parent.querySelector("input.cm-due-picker");
+    field?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(parent.querySelector("input.cm-due-picker")).toBeNull();
+    expect(view.state.doc.toString()).toBe("- [ ] send @");
+    editor.destroy();
+    parent.remove();
+  });
+
+  it("offers titles and days from one completion", async () => {
+    const { parent, editor, view } = open("- [ ] see ", {
+      links: {
+        exists: () => true,
+        follow: () => undefined,
+        suggest: () => ["Plan"],
+        hint: (title: string) => title,
+        platform: "windows",
+      },
+    });
+    expect(await type(view, "[[")).toEqual(["Plan"]);
+    editor.destroy();
     parent.remove();
   });
 });

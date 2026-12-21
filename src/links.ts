@@ -50,7 +50,7 @@ export function linkable(title: string): boolean {
  * and each run learns the next one of its length from a pass backwards, so a run that never closes
  * does not search the rest of the line again.
  */
-function codeSpans(line: string): [number, number][] {
+export function codeSpans(line: string): [number, number][] {
   const runs: [number, number][] = [];
   for (let at = line.indexOf("`"); at >= 0; at = line.indexOf("`", at)) {
     let end = at + 1;

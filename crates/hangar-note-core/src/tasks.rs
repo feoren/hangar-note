@@ -7,6 +7,11 @@
 //! (```` ``` ```` or `~~~`, closed by a fence of the same character at least as long) are never
 //! tasks, exactly as the editor's checklist progress counts them. Lines end at `\n`; a `\r` before
 //! it belongs to the line ending and is kept as it was.
+//!
+//! A task may carry a due date (ADR 0036) in its text: `@YYYY-MM-DD` as a word of its own, or the
+//! Obsidian Tasks form (the calendar emoji U+1F4C5, an optional variation selector, white space,
+//! the date), which is only ever read. The rule lives in [`due_date`]; `src/dueDates.ts` follows
+//! it for the editor, and both test suites read `src/dueDates.cases.json`.
 
 /// Longest task text handed to a window, in characters; the note keeps the whole line.
 pub const MAX_TASK_CHARS: usize = 300;
@@ -19,6 +24,9 @@ pub struct Task {
     /// The text after the box, trimmed, at most [`MAX_TASK_CHARS`] characters.
     pub text: String,
     pub done: bool,
+    /// The due date as `YYYY-MM-DD` (ADR 0036), found in the whole line, not only the part of it
+    /// that fits in `text`.
+    pub due: Option<String>,
 }
 
 /// Where a task line's box is: the byte offset of the character inside `[ ]` and its state.
@@ -116,6 +124,127 @@ fn task_text(line: &str, mark: TaskMark) -> String {
         .collect()
 }
 
+/// The inline code spans of `line` as byte ranges, in order: a run of backticks closes at the next
+/// run of the same length, a run without one is plain text.
+/// Linear in the line's length: each run learns the next one of its length from a pass backwards.
+fn code_spans(line: &str) -> Vec<(usize, usize)> {
+    let bytes = line.as_bytes();
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] == b'`' {
+            let start = at;
+            while bytes.get(at) == Some(&b'`') {
+                at += 1;
+            }
+            runs.push((start, at));
+        } else {
+            at += 1;
+        }
+    }
+    let mut next = vec![usize::MAX; runs.len()];
+    let mut seen: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    for index in (0..runs.len()).rev() {
+        let length = runs[index].1 - runs[index].0;
+        if let Some(later) = seen.get(&length) {
+            next[index] = *later;
+        }
+        seen.insert(length, index);
+    }
+    let mut spans = Vec::new();
+    let mut index = 0;
+    while index < runs.len() {
+        let closing = next[index];
+        if closing == usize::MAX {
+            index += 1;
+            continue;
+        }
+        spans.push((runs[index].0, runs[closing].1));
+        index = closing + 1;
+    }
+    spans
+}
+
+/// A real calendar date: four digits, `-`, two digits, `-`, two digits, year 1 to 9999, the month
+/// and the day as the (Gregorian) calendar has them.
+fn valid_date(date: &[u8]) -> bool {
+    if date.len() != 10 || date[4] != b'-' || date[7] != b'-' {
+        return false;
+    }
+    let digits = |from: usize, to: usize| -> Option<u32> {
+        let part = &date[from..to];
+        if !part.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        Some(part.iter().fold(0, |sum, b| sum * 10 + u32::from(b - b'0')))
+    };
+    let (Some(year), Some(month), Some(day)) = (digits(0, 4), digits(5, 7), digits(8, 10)) else {
+        return false;
+    };
+    if year == 0 || !(1..=12).contains(&month) {
+        return false;
+    }
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    (1..=days).contains(&day)
+}
+
+const CALENDAR: char = '\u{1F4C5}';
+const VARIATION_SELECTOR: char = '\u{FE0F}';
+
+fn blank(byte: u8) -> bool {
+    byte == b' ' || byte == b'\t'
+}
+
+/// The due date in the text of a task, after its box (ADR 0036): `@YYYY-MM-DD` as a word of its
+/// own (white space or the text's edge on both sides), or the Obsidian Tasks form, the calendar
+/// emoji, an optional variation selector, spaces or tabs and the date, followed by white space or
+/// the end. The date must exist in the calendar; a date inside an inline code span does not
+/// count. With several dates the last one counts.
+pub fn due_date(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let spans = code_spans(text);
+    // The spans are in order and apart, so the one that could hold `at` is the last one before it.
+    let in_code = |at: usize| {
+        let before = spans.partition_point(|&(from, _)| from <= at);
+        before > 0 && at < spans[before - 1].1
+    };
+    let date_at = |start: usize| -> Option<&str> {
+        let date = text.get(start..start + 10)?;
+        let after = bytes.get(start + 10);
+        (valid_date(date.as_bytes()) && after.is_none_or(|byte| blank(*byte))).then_some(date)
+    };
+    let mut found = None;
+    for (at, mark) in text.char_indices() {
+        let start = match mark {
+            '@' if at == 0 || blank(bytes[at - 1]) => at + 1,
+            CALENDAR => {
+                let mut start = at + mark.len_utf8();
+                if text[start..].starts_with(VARIATION_SELECTOR) {
+                    start += VARIATION_SELECTOR.len_utf8();
+                }
+                while bytes.get(start).is_some_and(|byte| blank(*byte)) {
+                    start += 1;
+                }
+                start
+            }
+            _ => continue,
+        };
+        if in_code(at) {
+            continue;
+        }
+        if let Some(date) = date_at(start) {
+            found = Some(date.to_owned());
+        }
+    }
+    found
+}
+
 /// Every task of `text`, ticked or not, in the order of the lines.
 pub fn tasks(text: &str) -> Vec<Task> {
     let mut found = Vec::new();
@@ -125,6 +254,7 @@ pub fn tasks(text: &str) -> Vec<Task> {
                 line: index,
                 text: task_text(line, mark),
                 done: mark.done,
+                due: due_date(line.get(mark.inside + 2..).unwrap_or_default()),
             });
         }
     });
@@ -303,5 +433,75 @@ mod tests {
             set_done(text, 3, true).as_deref(),
             Some("```\nx\n```\n- [x] four")
         );
+    }
+
+    #[derive(serde::Deserialize)]
+    struct DueCase {
+        line: String,
+        due: Option<String>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct DueCases {
+        lines: Vec<DueCase>,
+    }
+
+    /// The cases the editor's tests read as well (`src/dueDates.test.ts`).
+    #[test]
+    fn due_dates_follow_the_shared_cases() {
+        let cases: DueCases =
+            serde_json::from_str(include_str!("../../../src/dueDates.cases.json")).unwrap();
+        assert!(cases.lines.len() > 40);
+        for case in cases.lines {
+            let found = tasks(&case.line);
+            assert_eq!(
+                found.first().and_then(|task| task.due.clone()),
+                case.due,
+                "{}",
+                case.line
+            );
+        }
+    }
+
+    #[test]
+    fn a_due_date_comes_with_ticked_and_open_tasks() {
+        let text = "- [ ] open @2026-12-24\r\n- [x] done @2026-12-25\r\n- [ ] none\r\n";
+        let found = tasks(text);
+        assert_eq!(found[0].due.as_deref(), Some("2026-12-24"));
+        assert_eq!(found[1].due.as_deref(), Some("2026-12-25"));
+        assert_eq!(found[2].due, None);
+        assert_eq!(open_tasks(text).len(), 2);
+    }
+
+    #[test]
+    fn a_date_beyond_the_cut_text_still_counts() {
+        let long = "a".repeat(MAX_TASK_CHARS + 50);
+        let found = open_tasks(&format!("- [ ] {long} @2026-12-24\n"));
+        assert_eq!(found[0].text.chars().count(), MAX_TASK_CHARS);
+        assert_eq!(found[0].due.as_deref(), Some("2026-12-24"));
+    }
+
+    #[test]
+    fn dates_in_code_blocks_and_plain_lines_count_for_nothing() {
+        let text =
+            "```\n- [ ] in code @2026-12-24\n```\nplain @2026-12-24\n- [ ] real @2026-12-25\n";
+        let found = open_tasks(text);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].due.as_deref(), Some("2026-12-25"));
+    }
+
+    #[test]
+    fn ticking_leaves_the_date_standing() {
+        let text = "- [ ] send @2026-12-24\n";
+        assert_eq!(
+            set_done(text, 0, true).as_deref(),
+            Some("- [x] send @2026-12-24\n")
+        );
+    }
+
+    #[test]
+    fn a_long_line_of_backticks_stays_cheap() {
+        let line = format!("- [ ] {} @2026-12-24", "`a``b```c".repeat(20_000));
+        assert_eq!(tasks(&line).len(), 1);
     }
 }

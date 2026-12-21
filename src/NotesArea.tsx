@@ -453,6 +453,7 @@ ${target.id}`}
               folders={m.listFolders}
               scopeLabel={m.shownScopeLabel}
               mixed={m.mixed}
+              language={m.language}
               theme={m.theme}
               writable={m.writable}
               refresh={m.outsideChanges}

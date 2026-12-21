@@ -13,6 +13,10 @@
 // escaped text and in `data-note-link`, never an <a>, an address or a path: the notes area looks
 // the title up in its list of notes on a click. Code keeps them as text.
 //
+// A due date in a task line (`@2026-12-24` or the Obsidian form, ADR 0036, rules in dueDates.ts)
+// becomes a badge span with the day in words when the caller names the formatter; the source text
+// is its tooltip. Only the first line of a task counts, as in the list of open tasks.
+//
 // A fenced code block gets a copy button (ADR 0024) when the caller names it: a plain button
 // with a fixed icon and the escaped label; the window copies the block's text on a click. Hidden
 // characters in code, fenced, indented or inline (controls, zero width, direction marks, tags;
@@ -20,8 +24,9 @@
 // what is seen is what is copied; the mark isolates its direction, so an override cannot turn
 // the code around.
 
-import MarkdownIt from "markdown-it";
+import MarkdownIt, { type StateCore, type Token } from "markdown-it";
 
+import { lineDue } from "./dueDates";
 import { markHiddenChars } from "./hiddenChars";
 import { lineLinks } from "./links";
 
@@ -42,12 +47,52 @@ let rendering: PreviewLinks | undefined;
 let copyLabel: string | undefined;
 /** The tooltip of a hidden character in code for the render in progress (`U+202E` without). */
 let hiddenName: ((code: string) => string) | undefined;
+/** A due date in words for the render in progress; without one the badge shows the source text. */
+let dueWords: ((iso: string) => string) | undefined;
 
 /** The copy icon of the code blocks' button: fixed markup, no data in it. */
 const COPY_ICON =
   '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg>';
 
 const TASK = /^\[([ xX])\]\s+/;
+
+/**
+ * Splits the text token that holds the task's counting date into text, a badge and text. The date
+ * is found on the task's first line as the list does (`lineDue`), then looked for from the end in
+ * the first line's text tokens, so a copy of it earlier in the line (a date that does not count)
+ * stays text.
+ */
+function badgeDue(NewToken: StateCore["Token"], inline: Token): void {
+  const children = inline.children;
+  if (children === null) return;
+  const firstLine = inline.content.split("\n", 1)[0] ?? "";
+  const line = `- ${firstLine}`;
+  const mark = lineDue(line);
+  if (mark === null) return;
+  const source = line.slice(mark.from, mark.to);
+  let end = children.findIndex((child) => child.type === "softbreak" || child.type === "hardbreak");
+  if (end < 0) end = children.length;
+  for (let index = end - 1; index >= 0; index -= 1) {
+    const child = children[index];
+    if (child?.type !== "text") continue;
+    const at = child.content.lastIndexOf(source);
+    if (at < 0) continue;
+    const parts: Token[] = [];
+    const text = (content: string) => {
+      if (content === "") return;
+      const token = new NewToken("text", "", 0);
+      token.content = content;
+      parts.push(token);
+    };
+    text(child.content.slice(0, at));
+    const badge = new NewToken("due_badge", "span", 0);
+    badge.meta = { date: mark.date, source };
+    parts.push(badge);
+    text(child.content.slice(at + source.length));
+    children.splice(index, 1, ...parts);
+    return;
+  }
+}
 
 function createRenderer(editableTasks: boolean) {
   const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
@@ -108,6 +153,7 @@ function createRenderer(editableTasks: boolean) {
       const box = new state.Token("task_box", "input", 0);
       box.meta = { checked: match[1] !== " ", line };
       inline.children?.unshift(box);
+      badgeDue(state.Token, inline);
       item.attrJoin("class", "task-item");
     }
     return false;
@@ -160,6 +206,14 @@ function createRenderer(editableTasks: boolean) {
     return `<span class="md-note-link${missing}" role="link" tabindex="0" data-note-link="${escape(target)}" title="${escape(hint)}">${escape(target)}</span>`;
   };
 
+  md.renderer.rules["due_badge"] = (tokens, index) => {
+    const meta = tokens[index]?.meta;
+    const date = typeof meta?.["date"] === "string" ? meta["date"] : "";
+    const source = typeof meta?.["source"] === "string" ? meta["source"] : "";
+    const words = dueWords === undefined ? source : dueWords(date);
+    return `<span class="md-due" data-due="${escape(date)}" title="${escape(source)}">${escape(words)}</span>`;
+  };
+
   md.renderer.rules["task_box"] = (tokens, index) => {
     const meta = tokens[index]?.meta;
     const checked = meta?.["checked"] === true;
@@ -179,7 +233,7 @@ const readOnly = createRenderer(false);
  * the task checkboxes (disabled with `readOnlyTasks`), the spans of links to other notes, the
  * marked hidden characters in code (their tooltip from `hiddenChar`, given the code point
  * as `U+202E`) and, with `copyCode` (the button's label), a copy button on each fenced code block,
- * drawn here.
+ * drawn here; a due date of a task is a badge span, its words from `dueText`.
  */
 export function renderMarkdown(
   text: string,
@@ -187,15 +241,18 @@ export function renderMarkdown(
   links?: PreviewLinks,
   copyCode?: string,
   hiddenChar?: (code: string) => string,
+  dueText?: (iso: string) => string,
 ): string {
   rendering = links;
   copyLabel = copyCode;
   hiddenName = hiddenChar;
+  dueWords = dueText;
   try {
     return (readOnlyTasks ? readOnly : editable).render(text);
   } finally {
     rendering = undefined;
     copyLabel = undefined;
     hiddenName = undefined;
+    dueWords = undefined;
   }
 }

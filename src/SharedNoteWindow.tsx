@@ -33,6 +33,7 @@ import {
   type NoteColor,
   type Theme,
 } from "./colors";
+import { editorDue } from "./dueDates";
 import { createNoteEditor, type Format, type NoteEditor } from "./editor";
 import { HangarSendDialog } from "./HangarSendDialog";
 import { isWaiting } from "./hangarSend";
@@ -255,6 +256,7 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
         copy: copyText,
       },
       hiddenChar: (code) => latest.current.t("code.hiddenChar", { code }),
+      due: editorDue(latest.current.t),
     });
   }, [leaveAnyway]);
 

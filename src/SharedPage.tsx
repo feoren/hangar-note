@@ -17,6 +17,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 
+import { editorDue } from "./dueDates";
 import { createNoteEditor, type NoteEditor } from "./editor";
 import { HangarSendDialog } from "./HangarSendDialog";
 import { sessionLabel } from "./hangarSend";
@@ -99,6 +100,7 @@ export function SharedPage({ m }: { m: NotesModel }) {
           lineNumbers: true,
           codeCopy: { label: t("code.copy"), copied: t("code.copied"), copy: copyText },
           hiddenChar: (code) => t("code.hiddenChar", { code }),
+          due: editorDue(t),
         });
         setLoad({ state: "ready" });
         editor.current.focus();

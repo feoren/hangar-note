@@ -862,3 +862,6 @@ Pages changed: decisions/0034-snap-and-roll-up.md.
 
 ## [2026-12-20] ingest | The archive for finished notes
 ADR 0032 records the archive of 0.9.0: the `archived` field of `marks.json`, what an archived note still does, the page and the menus, and what multi-select and `is:archived` will need. Pages changed: decisions/0032-archive.md, index.md.
+
+## [2026-12-20] decision | Due dates for tasks
+ADR 0036: a task's due date is `@YYYY-MM-DD` in its text (Obsidian's calendar emoji form read only), one rule in the core and the editor held together by shared test cases, suggestions after `@`, and "All open tasks" grouped by due date. Pages changed: decisions/0036-task-due-dates.md, index.md.
