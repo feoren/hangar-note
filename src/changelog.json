@@ -86,6 +86,20 @@
         "ru": "Знаки Markdown, такие как #, ** и [[ ]], скрыты при чтении. Ты видишь их только в строке, которую редактируешь.",
         "tr": "#, ** ve [[ ]] gibi Markdown işaretleri okurken gizlenir. Onları yalnızca düzenlediğin satırda görürsün.",
         "zh": "阅读时，#、** 和 [[ ]] 等 Markdown 符号会隐藏，只在你正在编辑的那一行显示。"
+      },
+      {
+        "de": "Markierst du Text, erscheint darüber eine kleine Leiste: fett, kursiv, durchgestrichen, Überschrift, Liste, Aufgabe und Link zu einer Notiz.",
+        "en": "Select text and a small bar appears above it: bold, italic, strikethrough, heading, list, task and a link to a note.",
+        "el": "Επίλεξε κείμενο και εμφανίζεται από πάνω μια μικρή γραμμή: έντονα, πλάγια, διαγραφή, επικεφαλίδα, λίστα, εργασία και σύνδεσμος σε σημείωση.",
+        "es": "Selecciona texto y aparece encima una pequeña barra: negrita, cursiva, tachado, título, lista, tarea y enlace a una nota.",
+        "fr": "Sélectionne du texte : une petite barre apparaît au-dessus avec gras, italique, barré, titre, liste, tâche et lien vers une note.",
+        "it": "Seleziona del testo e sopra appare una piccola barra: grassetto, corsivo, barrato, titolo, elenco, attività e link a una nota.",
+        "ja": "テキストを選択すると、その上に小さなバーが表示されます。太字、斜体、取り消し線、見出し、リスト、タスク、メモへのリンクを選べます。",
+        "pl": "Zaznacz tekst, a nad nim pojawi się mały pasek: pogrubienie, kursywa, przekreślenie, nagłówek, lista, zadanie i link do notatki.",
+        "pt": "Selecione um texto e uma pequena barra aparece acima: negrito, itálico, tachado, título, lista, tarefa e link para uma nota.",
+        "ru": "Выдели текст, и над ним появится небольшая панель: жирный, курсив, зачёркнутый, заголовок, список, задача и ссылка на заметку.",
+        "tr": "Metin seçince üstünde küçük bir çubuk belirir: kalın, italik, üstü çizili, başlık, liste, görev ve nota bağlantı.",
+        "zh": "选中文字后，上方会出现一个小工具栏：粗体、斜体、删除线、标题、列表、任务，以及指向笔记的链接。"
       }
     ]
   },

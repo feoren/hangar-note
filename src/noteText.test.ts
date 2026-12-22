@@ -299,6 +299,28 @@ describe("formatting toggles", () => {
     expect(toggleLinePrefix(["- [x] Milch", "- [ ] Brot"], "task")).toEqual(["Milch", "Brot"]);
     expect(toggleLinePrefix(["- [ ] Milch"], "bullet")).toEqual(["- Milch"]);
     expect(toggleLinePrefix(["Milch", "- Brot"], "bullet")).toEqual(["- Milch", "- Brot"]);
+    // Blank lines between others stay blank; a blank line alone starts a list.
+    expect(toggleLinePrefix(["Milch", "", "Brot"], "bullet")).toEqual(["- Milch", "", "- Brot"]);
+    expect(toggleLinePrefix(["- Milch", "", "- Brot"], "bullet")).toEqual(["Milch", "", "Brot"]);
+    expect(toggleLinePrefix([""], "task")).toEqual(["- [ ] "]);
+    // What is one already stays as it is, its tick included.
+    expect(toggleLinePrefix(["- [x] Milch", "Brot"], "task")).toEqual([
+      "- [x] Milch",
+      "- [ ] Brot",
+    ]);
+  });
+
+  it("puts the mark inside a quote", () => {
+    expect(toggleLinePrefix(["> Milch"], "heading")).toEqual(["> ## Milch"]);
+    expect(toggleLinePrefix(["> ## Milch"], "heading")).toEqual(["> Milch"]);
+    expect(toggleLinePrefix(["> > Milch"], "bullet")).toEqual(["> > - Milch"]);
+    expect(toggleLinePrefix(["> - Milch"], "task")).toEqual(["> - [ ] Milch"]);
+    expect(toggleLinePrefix(["> - [ ] Milch"], "task")).toEqual(["> Milch"]);
+    expect(toggleLinePrefix(["> Milch", ">", "> Brot"], "bullet")).toEqual([
+      "> - Milch",
+      ">",
+      "> - Brot",
+    ]);
   });
 
   it("finds the box of a task line", () => {

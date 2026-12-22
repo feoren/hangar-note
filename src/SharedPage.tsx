@@ -19,6 +19,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { editorDue } from "./dueDates";
 import { createNoteEditor, type NoteEditor } from "./editor";
+import { formatBarWords } from "./editorFormatBar";
 import { HangarSendDialog } from "./HangarSendDialog";
 import { sessionLabel } from "./hangarSend";
 import { BackIcon, HistoryIcon, MoreIcon, PaletteIcon } from "./icons";
@@ -101,6 +102,7 @@ export function SharedPage({ m }: { m: NotesModel }) {
           codeCopy: { label: t("code.copy"), copied: t("code.copied"), copy: copyText },
           hiddenChar: (code) => t("code.hiddenChar", { code }),
           due: editorDue(t),
+          formatBar: formatBarWords(t, PLATFORM),
           onImageRefused: m.imagesOnlyPrivate,
         });
         setLoad({ state: "ready" });

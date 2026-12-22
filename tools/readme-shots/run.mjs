@@ -1633,6 +1633,44 @@ const SCENES = [
     ready: `(${shows(".cm-activeLine, .cm-line", "[[Webhook design]]")} && ${count(".cm-bullet", 4)})`,
   },
   {
+    // Check only (ADR 0040): the bar over the words selected with Shift and the arrow keys; the line is a
+    // bullet, so that button is pressed.
+    name: "format-bar",
+    file: "hangar-note-format-bar",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("API ideas"),
+      {
+        run: `(() => { ${DOC}.querySelector(".note-body .cm-content").focus(); return true; })()`,
+        ready: "true",
+      },
+    ],
+    // From the end of the text over the code block to the list, then the line up to its start.
+    keys: [...Array(15).fill("ArrowUp"), "End", "Shift+Home"],
+    ready: shows('.cm-format-bar:not([hidden]) [data-format="bullet"][aria-pressed="true"]'),
+  },
+  {
+    // Check only (ADR 0040): the same in a sticky note, whose fixed buttons are away meanwhile.
+    name: "format-bar-sticky",
+    file: "hangar-note-format-bar-sticky",
+    check: true,
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    boot: STICKY_BOOT,
+    look: "hangar",
+    steps: [
+      {
+        run: `(() => { ${DOC}.querySelector(".note .cm-content").focus(); return true; })()`,
+        ready: count(".format-bar button", 5),
+      },
+    ],
+    keys: ["ArrowUp", "End", "Shift+Home"],
+    ready: `(${shows(".cm-format-bar:not([hidden])")} && !${shows(".format-bar button")})`,
+  },
+  {
     // Check only: the same note in the preview.
     name: "images-preview",
     file: "hangar-note-images-preview",
@@ -1806,10 +1844,12 @@ async function closeUp(page, selector) {
   return { x: WIDTH - width, y: 0, width, height: HEIGHT / scale, scale };
 }
 
-/** Presses one key into whatever has the focus (CDP key names such as "ArrowDown"). */
-async function press(page, key) {
+/** Presses one key into whatever has the focus: CDP key names ("ArrowDown", "Shift+Home"). */
+async function press(page, chord) {
+  const shift = chord.startsWith("Shift+");
+  const key = shift ? chord.slice("Shift+".length) : chord;
   const codes = { ArrowDown: 40, ArrowUp: 38, End: 35, Home: 36 };
-  const base = { key, code: key, windowsVirtualKeyCode: codes[key] ?? 0 };
+  const base = { key, code: key, windowsVirtualKeyCode: codes[key] ?? 0, modifiers: shift ? 8 : 0 };
   await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
   await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
   await sleep(80);

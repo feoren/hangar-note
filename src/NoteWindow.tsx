@@ -70,7 +70,9 @@ import { DriveSign } from "./DriveSign";
 import { readStickyLineNumbers, useStickyLineNumbers } from "./stickyLineNumbers";
 import { createCursorStore } from "./cursorStats";
 import { editorDue } from "./dueDates";
-import { createNoteEditor, type Format, type NoteEditor } from "./editor";
+import { createNoteEditor, type NoteEditor } from "./editor";
+import type { Format } from "./editorFormat";
+import { formatBarWords } from "./editorFormatBar";
 import { errorMessage } from "./errors";
 import { UNTITLED_TITLES, useT, type Language, type MessageKey } from "./i18n";
 import {
@@ -155,6 +157,8 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
   const [focused, setFocused] = useState(false);
   /** The pointer is over the note: its tools show, as they do with the focus. */
   const [hovered, setHovered] = useState(false);
+  /** The bar over a selection is open; the fixed one puts its buttons away meanwhile. */
+  const [selecting, setSelecting] = useState(false);
   /** The window is the active one; a see-through note stays solid while it is (ADR 0018). */
   const [windowFocused, setWindowFocused] = useState(() => document.hasFocus());
   const [menuOpen, setMenuOpen] = useState(false);
@@ -319,6 +323,7 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
           },
           hiddenChar: (code) => latest.current.t("code.hiddenChar", { code }),
           due: editorDue(latest.current.t),
+          formatBar: { ...formatBarWords(latest.current.t, PLATFORM), onShown: setSelecting },
           images: {
             scope: () => images,
             words: {
@@ -542,6 +547,11 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
       const action = matchNoteShortcut(event, PLATFORM);
       if (action === null) return;
       if (action === "leave") {
+        // The bar over a selection closes first; the next Escape leaves the editor.
+        if (!menuOpen && editor.current?.closeFormatBar() === true) {
+          event.preventDefault();
+          return;
+        }
         if (menuOpen) {
           setMenuOpen(false);
           menuButton.current?.focus();
@@ -1153,30 +1163,32 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
         // hangar keeps the bar's place while it is hidden, so the text does not jump when it shows;
         // paper's bar floats over the text, which keeps room for it at its end.
         <div key="format" className="format-slot">
-          {toolsShown && (
+          {/* One bar at a time: over a selection the same buttons stand at the text itself. */}
+          {toolsShown && !(selecting && look === "paper") && (
             <div className="format-bar" role="toolbar" aria-label={t("format.bar")}>
-              {FORMATS.map((format) => (
-                <button
-                  key={format}
-                  type="button"
-                  className={`icon-button format-${format}`}
-                  title={withKeys(formatLabel(format), format)}
-                  aria-label={formatLabel(format)}
-                  // Keeps the focus (and the selection) in the editor.
-                  onMouseDown={(event) => {
-                    event.preventDefault();
-                  }}
-                  onClick={() => {
-                    editor.current?.format(format);
-                  }}
-                >
-                  {format === "bold" && <b>B</b>}
-                  {format === "italic" && <i>I</i>}
-                  {format === "strike" && <s>S</s>}
-                  {format === "bullet" && <BulletIcon />}
-                  {format === "task" && <TaskIcon />}
-                </button>
-              ))}
+              {!selecting &&
+                FORMATS.map((format) => (
+                  <button
+                    key={format}
+                    type="button"
+                    className={`icon-button format-${format}`}
+                    title={withKeys(formatLabel(format), format)}
+                    aria-label={formatLabel(format)}
+                    // Keeps the focus (and the selection) in the editor.
+                    onMouseDown={(event) => {
+                      event.preventDefault();
+                    }}
+                    onClick={() => {
+                      editor.current?.format(format);
+                    }}
+                  >
+                    {format === "bold" && <b>B</b>}
+                    {format === "italic" && <i>I</i>}
+                    {format === "strike" && <s>S</s>}
+                    {format === "bullet" && <BulletIcon />}
+                    {format === "task" && <TaskIcon />}
+                  </button>
+                ))}
               {look === "hangar" && (
                 <span
                   className={

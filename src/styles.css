@@ -607,6 +607,70 @@ kbd {
   line-height: 1;
 }
 
+/* The bar over a selection (ADR 0040, editorFormatBar.ts), placed by the editor in the window. */
+.cm-format-bar {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid color-mix(in srgb, var(--note-muted) 40%, transparent);
+  border-radius: 8px;
+  background: var(--note-bg);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.22);
+  color: var(--note-text);
+  animation: fade-in 120ms var(--ease-out);
+  user-select: none;
+}
+
+.cm-format-bar[hidden] {
+  display: none;
+}
+
+.cm-format-bar button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.cm-format-bar button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--note-text) 12%, transparent);
+}
+
+/* What the selection already has: filled and ringed, so the state is not told by color alone. */
+.cm-format-bar button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--note-text) 18%, transparent);
+  box-shadow: inset 0 0 0 1px var(--note-text);
+}
+
+.cm-format-bar button:disabled {
+  opacity: 0.4;
+}
+
+/* The smallest sticky note is 200 px wide (bounds.rs): all seven buttons still fit in one row. */
+@media (max-width: 260px) {
+  .cm-format-bar {
+    gap: 0;
+    padding: 2px;
+  }
+
+  .cm-format-bar button {
+    width: 26px;
+    height: 28px;
+  }
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;
@@ -6096,6 +6160,7 @@ pre.versions-text {
   .popup-menu,
   .note-menu,
   .format-bar,
+  .cm-format-bar,
   .notice,
   .notice-live {
     animation: fade-in 80ms linear !important;

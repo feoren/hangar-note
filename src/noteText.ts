@@ -327,21 +327,48 @@ export function toggleWrap(text: string, from: number, to: number, mark: string)
   };
 }
 
-const LIST_PREFIX = /^(\s*)(?:[-*+]\s+(?:\[[ xX]\]\s+)?)?/;
+/** What a line can be turned into as a whole. */
+export type LineKind = "heading" | "bullet" | "task";
+
+/** The indent of a line with its quote marks; what turns the line into something comes after. */
+const LINE_PREFIX = /^((?:\s*>)*\s*)(?:[-*+]\s+(?:\[[ xX]\]\s+)?)?(?:#{1,6}\s+)?/;
+const LINE_KINDS: Readonly<Record<LineKind, { has: RegExp; prefix: string }>> = {
+  // The second level: the first one is the note's own title.
+  heading: { has: /^(?:\s*>)*\s*#{1,6}\s/, prefix: "## " },
+  bullet: { has: /^(?:\s*>)*\s*[-*+]\s+(?!\[[ xX]\]\s)/, prefix: "- " },
+  task: { has: /^(?:\s*>)*\s*[-*+]\s+\[[ xX]\]\s/, prefix: "- [ ] " },
+};
+
+/** Nothing on it but perhaps quote marks. */
+const isBlank = (line: string) => /^[\s>]*$/.test(line);
+
+/** Whether every line with text is of that kind already; blank lines do not count. */
+export function hasLinePrefix(lines: readonly string[], kind: LineKind): boolean {
+  const written = lines.filter((line) => !isBlank(line));
+  return written.length > 0 && written.every((line) => LINE_KINDS[kind].has.test(line));
+}
+
+/** Where the text of a line starts, after its list, task, heading or quote mark. */
+export function textStart(line: string): number {
+  return (
+    /^\s*(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)?(?:#{1,6}\s+)?/.exec(line)?.[0]
+      .length ?? 0
+  );
+}
 
 /**
- * Turns the lines into bullets (`- `) or checklist items (`- [ ] `), or removes that prefix when
- * every line already has it. Returns the new lines.
+ * Turns the lines into headings (`## `), bullets (`- `) or checklist items (`- [ ] `), or removes
+ * that prefix when every line already has it. A line is one of them at a time; one that is it
+ * already and a blank line among others stay as they are, and a quote stays a quote. Returns the new lines.
  */
-export function toggleLinePrefix(lines: readonly string[], kind: "bullet" | "task"): string[] {
-  const has = (line: string) =>
-    kind === "task"
-      ? /^\s*[-*+]\s+\[[ xX]\]\s/.test(line)
-      : /^\s*[-*+]\s+(?!\[[ xX]\]\s)/.test(line);
-  const prefix = kind === "task" ? "- [ ] " : "- ";
-  const remove = lines.every(has);
+export function toggleLinePrefix(lines: readonly string[], kind: LineKind): string[] {
+  const { has, prefix } = LINE_KINDS[kind];
+  const remove = hasLinePrefix(lines, kind);
+  const allBlank = lines.every(isBlank);
   return lines.map((line) => {
-    const match = LIST_PREFIX.exec(line);
+    if (isBlank(line) && !allBlank) return line;
+    if (!remove && has.test(line)) return line;
+    const match = LINE_PREFIX.exec(line);
     const indent = match?.[1] ?? "";
     const rest = line.slice(match?.[0].length ?? 0);
     return remove ? `${indent}${rest}` : `${indent}${prefix}${rest}`;

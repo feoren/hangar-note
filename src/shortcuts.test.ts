@@ -76,6 +76,9 @@ describe("matchNoteShortcut", () => {
     ["windows", { key: "(", code: "Digit8", ctrl: true, shift: true }, "bullet"],
     ["windows", { key: ")", code: "Digit9", ctrl: true, shift: true }, "task"],
     ["mac", { key: "*", code: "Digit8", meta: true, shift: true }, "bullet"],
+    ["windows", { key: "H", code: "KeyH", ctrl: true, shift: true }, "heading"],
+    ["windows", { key: "k", code: "KeyK", ctrl: true }, "link"],
+    ["mac", { key: "k", code: "KeyK", meta: true }, "link"],
     ["windows", { key: "Escape", code: "Escape" }, "leave"],
   ];
 
@@ -95,6 +98,10 @@ describe("matchNoteShortcut", () => {
       ["windows", { key: "b", code: "KeyB", ctrl: true, alt: true }],
       // The other platform's modifier.
       ["mac", { key: "b", code: "KeyB", ctrl: true }],
+      ["mac", { key: "k", code: "KeyK", ctrl: true }],
+      // Ctrl+Shift+K deletes the line, Ctrl+H stays free.
+      ["windows", { key: "K", code: "KeyK", ctrl: true, shift: true }],
+      ["windows", { key: "h", code: "KeyH", ctrl: true }],
       ["windows", { key: "b", code: "KeyB", meta: true }],
       // Escape with a modifier, Ctrl+A, Ctrl+Z stay with the editor.
       ["windows", { key: "Escape", code: "Escape", shift: true }],

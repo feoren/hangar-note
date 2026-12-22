@@ -29,8 +29,10 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
   The images lie in the folder `assets` beside your notes, and an export takes them along.
 - **Code blocks.** Fenced code shows the colors of its language, and a small button copies the
   block without its fences.
-- **A format bar and shortcuts.** Bold, italic, strikethrough, bulleted list and checklist item, by
-  button or by key.
+- **A format bar and shortcuts.** Select some text and a small bar appears above it: bold, italic,
+  strikethrough, heading, bulleted list, checklist item and a link to another note. A pressed button
+  shows what the text already has, and a second click takes it away. `Escape` closes the bar. Every
+  button names its key, and a sticky note offers the most used ones at the bottom while you write.
 - **Quick notes.** `Ctrl+Shift+N` starts a new note that takes its title from its first line until
   you rename it with `F2`.
 - **A new note in one click, from anywhere.** Pin _New note (Hangar Note)_ from the Start menu to
@@ -334,8 +336,11 @@ editor needs for typing.
 - `Ctrl+1` to `Ctrl+3`: show the level Private, Project or Team
 - `Ctrl+Shift+S`: show or hide the sidebar
 - `Ctrl+B`, `Ctrl+I`, `Ctrl+Shift+X`: bold, italic, strikethrough
+- `Ctrl+Shift+H`: heading
 - `Ctrl+Shift+8`, `Ctrl+Shift+9`: bulleted list, checklist item
-- `Escape` in a sticky note: leave the editor and hide the format bar
+- `Ctrl+K`: turn the selected words into a link to a note
+- `Escape`: close the bar over the selection; in a sticky note, once more leaves the editor and hides
+  the format bar
 
 Letter shortcuts follow the letter your keyboard layout types, so `Ctrl+B` is bold on Dvorak too.
 `AltGr` never triggers a shortcut.

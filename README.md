@@ -120,6 +120,7 @@ board; on Windows 10 the installer downloads Microsoft's WebView2 if it is missi
 | `Ctrl+Shift+N`     | start a note in Hangar Note          |
 | `Ctrl+B`, `Ctrl+I` | make text bold or italic             |
 | `Ctrl+Shift+9`     | turn a line into a checklist item    |
+| `Ctrl+K`           | link to another note                 |
 | `F2`               | rename a note                        |
 | `Ctrl+P`           | print a note or save it as a PDF     |
 

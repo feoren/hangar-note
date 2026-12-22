@@ -34,7 +34,9 @@ import {
   type Theme,
 } from "./colors";
 import { editorDue } from "./dueDates";
-import { createNoteEditor, type Format, type NoteEditor } from "./editor";
+import { createNoteEditor, type NoteEditor } from "./editor";
+import type { Format } from "./editorFormat";
+import { formatBarWords } from "./editorFormatBar";
 import { HangarSendDialog } from "./HangarSendDialog";
 import { isWaiting } from "./hangarSend";
 import { pluralKey, UNTITLED_TITLES, useT, type Language, type MessageKey } from "./i18n";
@@ -127,6 +129,8 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
   const [copyResult, setCopyResult] = useState<"copied" | "failed" | null>(null);
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
+  /** The bar over a selection is open; the fixed one puts its buttons away meanwhile. */
+  const [selecting, setSelecting] = useState(false);
   const [windowFocused, setWindowFocused] = useState(() => document.hasFocus());
   const [menuOpen, setMenuOpen] = useState(false);
   /** The note had a ticked task when its menu opened: the menu offers "Untick all". */
@@ -262,6 +266,7 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
       },
       hiddenChar: (code) => latest.current.t("code.hiddenChar", { code }),
       due: editorDue(latest.current.t),
+      formatBar: { ...formatBarWords(latest.current.t, PLATFORM), onShown: setSelecting },
       onImageRefused: () => {
         showImageNotice("image.privateOnly");
       },
@@ -400,6 +405,11 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
       const action = matchNoteShortcut(event, PLATFORM);
       if (action === null || action === "newNote") return;
       if (action === "leave") {
+        // The bar over a selection closes first; the next Escape leaves the editor.
+        if (!menuOpen && editor.current?.closeFormatBar() === true) {
+          event.preventDefault();
+          return;
+        }
         if (menuOpen) {
           setMenuOpen(false);
           menuButton.current?.focus();
@@ -892,29 +902,31 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
 
       {open && (
         <div key="format" className="format-slot">
-          {toolsShown && (
+          {/* One bar at a time: over a selection the same buttons stand at the text itself. */}
+          {toolsShown && !(selecting && look === "paper") && (
             <div className="format-bar" role="toolbar" aria-label={t("format.bar")}>
-              {FORMATS.map((format) => (
-                <button
-                  key={format}
-                  type="button"
-                  className={`icon-button format-${format}`}
-                  title={withKeys(formatLabel(format), format)}
-                  aria-label={formatLabel(format)}
-                  onMouseDown={(event) => {
-                    event.preventDefault();
-                  }}
-                  onClick={() => {
-                    editor.current?.format(format);
-                  }}
-                >
-                  {format === "bold" && <b>B</b>}
-                  {format === "italic" && <i>I</i>}
-                  {format === "strike" && <s>S</s>}
-                  {format === "bullet" && <BulletIcon />}
-                  {format === "task" && <TaskIcon />}
-                </button>
-              ))}
+              {!selecting &&
+                FORMATS.map((format) => (
+                  <button
+                    key={format}
+                    type="button"
+                    className={`icon-button format-${format}`}
+                    title={withKeys(formatLabel(format), format)}
+                    aria-label={formatLabel(format)}
+                    onMouseDown={(event) => {
+                      event.preventDefault();
+                    }}
+                    onClick={() => {
+                      editor.current?.format(format);
+                    }}
+                  >
+                    {format === "bold" && <b>B</b>}
+                    {format === "italic" && <i>I</i>}
+                    {format === "strike" && <s>S</s>}
+                    {format === "bullet" && <BulletIcon />}
+                    {format === "task" && <TaskIcon />}
+                  </button>
+                ))}
               {look === "hangar" && (
                 <span className={saveState === "failed" ? "format-saved unsaved" : "format-saved"}>
                   {savedText}

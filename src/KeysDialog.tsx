@@ -110,9 +110,11 @@ export function keyList(m: NotesModel): KeyEntry[] {
     fixed(shortcutLabel("bold", PLATFORM, t), t("format.bold")),
     fixed(shortcutLabel("italic", PLATFORM, t), t("format.italic")),
     fixed(shortcutLabel("strike", PLATFORM, t), t("format.strike")),
+    fixed(shortcutLabel("heading", PLATFORM, t), t("format.heading")),
     fixed(shortcutLabel("bullet", PLATFORM, t), t("format.bullet")),
     fixed(shortcutLabel("task", PLATFORM, t), t("format.task")),
     // A link `[[Title]]` to another note (ADR 0016).
+    fixed(shortcutLabel("link", PLATFORM, t), t("format.link")),
     fixed(t("links.keys", follow), t("keys.followLink")),
     fixed(
       t("links.keys", { click: choose.toggleClick, key: choose.toggleKey }),

@@ -2,8 +2,10 @@
 // macOS. Ctrl+N, Ctrl+B and Ctrl+I are what every text editor uses for a new document, bold and
 // italic, so the note claims them on purpose; everything else needs Shift, so no Ctrl+letter the
 // editor uses is taken: Ctrl+Shift+X strikethrough (as in Google Docs and Word Online),
-// Ctrl+Shift+8 bullet list and Ctrl+Shift+9 checklist (as in Google Docs). Escape leaves the
-// editor, which hides the formatting bar.
+// Ctrl+Shift+8 bullet list and Ctrl+Shift+9 checklist (as in Google Docs), Ctrl+Shift+H heading.
+// Ctrl+K makes a link, as in every editor; CodeMirror binds it on no platform (its Ctrl+K on macOS
+// is the Control key, not Cmd). Escape closes the bar over a selection first (editorFormatBar.ts),
+// then leaves the editor, which hides the formatting bar.
 //
 // Letters match by `event.key` when it is a Latin letter, so Ctrl+B is bold on Dvorak too, where
 // the B is elsewhere; layouts without Latin letters (Cyrillic, Greek) fall back to the key's
@@ -70,7 +72,16 @@ import type { Translate } from "./i18n";
 export type Platform = "windows" | "mac" | "linux";
 
 /** A note's actions on a Ctrl (Cmd) combination, in the order they are matched. */
-const CHORD_ACTIONS = ["newNote", "bold", "italic", "strike", "bullet", "task"] as const;
+const CHORD_ACTIONS = [
+  "newNote",
+  "bold",
+  "italic",
+  "strike",
+  "heading",
+  "bullet",
+  "task",
+  "link",
+] as const;
 
 type ChordAction = (typeof CHORD_ACTIONS)[number];
 
@@ -133,8 +144,10 @@ const NOTE_KEYS: Record<ChordAction, Chord> = {
   bold: { shift: false, key: "B" },
   italic: { shift: false, key: "I" },
   strike: { shift: true, key: "X" },
+  heading: { shift: true, key: "H" },
   bullet: { shift: true, key: "8" },
   task: { shift: true, key: "9" },
+  link: { shift: false, key: "K" },
 };
 
 /** The notes area's quick note: never Ctrl+N alone, which the search field and the editor see. */

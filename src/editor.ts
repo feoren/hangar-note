@@ -1,7 +1,8 @@
 // The Markdown editor of a note (CodeMirror 6), modeled on Hangar's notes editor. Live styling:
 // bold shows bold, headings large, struck text struck through; the marks themselves are hidden
 // outside the lines being edited (ADR 0040, editorMarks.ts), and the content stays plain Markdown.
-// Task boxes (`- [ ]`) show as checkboxes you can click. Tab indents list items only; elsewhere it leaves the editor like any input field.
+// Task boxes (`- [ ]`) show as checkboxes you can click. Tab indents list items only; elsewhere it
+// leaves the editor like any input field.
 //
 // Links to other notes (`[[Title]]`, ADR 0016) show as links, a missing target quieter and dotted.
 // One click on a link's title follows it, unless the cursor stands in that link (then it is being
@@ -13,7 +14,8 @@
 // as a marked dot whose tooltip names them, so a copied code block holds nothing out of sight.
 //
 // The note's shortcuts (Ctrl+B and friends) are not bound here: they live in shortcuts.ts and the
-// windows call the formatting functions below. The same editor serves the sticky notes and the
+// windows call `format` below (editorFormat.ts), as the bar over a selection does
+// (editorFormatBar.ts). The same editor serves the sticky notes and the
 // notes area; `load` puts another note in, `setReadOnly` locks it while the notes are read only.
 
 import {
@@ -21,6 +23,7 @@ import {
   type Completion,
   type CompletionContext,
   type CompletionSource,
+  startCompletion,
 } from "@codemirror/autocomplete";
 import {
   defaultKeymap,
@@ -63,6 +66,8 @@ import { tags } from "@lezer/highlight";
 import { codeInk, codeTint } from "./codeColors";
 import { countChars, countLines, type CursorStats } from "./cursorStats";
 import { dueSuggestions, lineDue, localIso, parseIso, typedDue, type EditorDue } from "./dueDates";
+import { formatChange, type Format } from "./editorFormat";
+import { closeFormatBar, formatBar, type EditorFormatBar } from "./editorFormatBar";
 import {
   imagePaste,
   imagesRefused,
@@ -81,19 +86,14 @@ import {
   LINK_DOUBLE_CLICK_MS,
   linkAt,
   lineLinks,
+  normalizeTitle,
   plainClickOpens,
   restoreAfterFollow,
   typedLink,
   type LinkSpan,
 } from "./links";
-import {
-  editorText,
-  fencedBody,
-  taskMarkOffset,
-  tickedMarkOffsets,
-  toggleLinePrefix,
-  toggleWrap,
-} from "./noteText";
+import { editorText, fencedBody, taskMarkOffset, tickedMarkOffsets } from "./noteText";
+import { lineIcon } from "./lineIcon";
 import { lineNumberColumn } from "./lineNumberColumn";
 import { isFollowClick, matchFollowLinkShortcut, type Platform } from "./shortcuts";
 
@@ -108,8 +108,6 @@ export function styleNonce(doc: Document = document): string | null {
   // Tauri's nonces are decimal numbers; the untouched placeholder is not one.
   return /^[0-9]+$/.test(value) ? value : null;
 }
-
-export type Format = "bold" | "italic" | "strike" | "bullet" | "task";
 
 export interface NoteEditor {
   focus: () => void;
@@ -136,6 +134,8 @@ export interface NoteEditor {
   untickAll: () => number;
   /** Pasted images still on their way into this note (ADR 0038), `null` without one. */
   pendingImages: () => Promise<void> | null;
+  /** Closes the format bar over the selection (Escape); `false` when none is open. */
+  closeFormatBar: () => boolean;
   destroy: () => void;
 }
 
@@ -205,17 +205,13 @@ export interface EditorOptions {
   images?: EditorImages;
   /** Instead of `images`, for a note that takes none: called when an image is pasted. */
   onImageRefused?: () => void;
+  /** The format bar over a selection (ADR 0040); without it, none shows. */
+  formatBar?: EditorFormatBar;
 }
 
 /** Texts up to this many UTF-16 units are recounted at once; longer ones after a pause. */
 const RECOUNT_AT_ONCE = 50_000;
 const RECOUNT_DELAY_MS = 200;
-
-const MARKS: Record<"bold" | "italic" | "strike", string> = {
-  bold: "**",
-  italic: "*",
-  strike: "~~",
-};
 
 // Colors only via tokens (styles.css and the note's tone), so the theme switches without a new
 // editor.
@@ -793,36 +789,17 @@ const codeTheme = EditorView.theme({
   ".cm-code-copied": { color: "var(--note-text)" },
 });
 
-const SVG = "http://www.w3.org/2000/svg";
-
 /** A 14 px line icon: two sheets for "copy", a check for "copied". */
 function copyIcon(copied: boolean): SVGSVGElement {
-  const svg = document.createElementNS(SVG, "svg");
-  for (const [name, value] of [
-    ["width", "14"],
-    ["height", "14"],
-    ["viewBox", "0 0 16 16"],
-    ["fill", "none"],
-    ["stroke", "currentColor"],
-    ["stroke-width", "1.5"],
-    ["stroke-linecap", "round"],
-    ["stroke-linejoin", "round"],
-    ["aria-hidden", "true"],
-  ] as const) {
-    svg.setAttribute(name, value);
-  }
-  const shapes: [string, Record<string, string>][] = copied
-    ? [["path", { d: "M3.5 8.5l3 3 6-7" }]]
-    : [
-        ["rect", { x: "5.5", y: "5.5", width: "8", height: "8", rx: "1.5" }],
-        ["path", { d: "M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2" }],
-      ];
-  for (const [tag, attributes] of shapes) {
-    const shape = document.createElementNS(SVG, tag);
-    for (const [name, value] of Object.entries(attributes)) shape.setAttribute(name, value);
-    svg.append(shape);
-  }
-  return svg;
+  return lineIcon(
+    copied
+      ? [["path", { d: "M3.5 8.5l3 3 6-7" }]]
+      : [
+          ["rect", { x: "5.5", y: "5.5", width: "8", height: "8", rx: "1.5" }],
+          ["path", { d: "M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2" }],
+        ],
+    14,
+  );
 }
 
 /** How long the copy button says "Copied". */
@@ -1113,30 +1090,29 @@ function indentList(more: boolean) {
   };
 }
 
-function applyFormat(view: EditorView, format: Format): void {
+/** Runs a command of editorFormat.ts; a link then offers the titles that fit what was selected. */
+function applyFormat(
+  view: EditorView,
+  format: Format,
+  suggest?: (typed: string) => string[],
+): void {
+  const change = formatChange(view.state, format);
+  if (change === null) return;
+  view.dispatch({ ...change, scrollIntoView: true });
+  if (format !== "link" || suggest === undefined) return;
   const { state } = view;
-  if (state.readOnly) return;
-  const range = state.selection.main;
-  if (format === "bullet" || format === "task") {
-    const first = state.doc.lineAt(range.from);
-    const last = state.doc.lineAt(range.to);
-    const lines: string[] = [];
-    for (let n = first.number; n <= last.number; n++) lines.push(state.doc.line(n).text);
-    const next = toggleLinePrefix(lines, format).join(state.lineBreak);
-    const end = first.from + next.length;
-    view.dispatch({
-      changes: { from: first.from, to: last.to, insert: next },
-      selection: EditorSelection.cursor(end),
-      userEvent: "input.format",
-    });
+  const { from, to } = state.selection.main;
+  if (state.sliceDoc(from - 2, from) !== "[[" || state.sliceDoc(to, to + 2) !== "]]") return;
+  const typed = state.sliceDoc(from, to);
+  const titles = suggest(typed);
+  // The title of a note is a finished link; anything else is a start to choose from.
+  if (
+    titles.length === 0 ||
+    titles.some((title) => normalizeTitle(title) === normalizeTitle(typed))
+  )
     return;
-  }
-  const edit = toggleWrap(state.doc.toString(), range.from, range.to, MARKS[format]);
-  view.dispatch({
-    changes: { from: edit.from, to: edit.to, insert: edit.insert },
-    selection: EditorSelection.single(edit.selection.anchor, edit.selection.head),
-    userEvent: "input.format",
-  });
+  view.dispatch({ selection: EditorSelection.cursor(to) });
+  startCompletion(view);
 }
 
 /** Read only for the editor and for screen readers: CodeMirror keeps `contenteditable` either way. */
@@ -1212,6 +1188,12 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     const scope = options.images.scope();
     return [shownImages(scope, options.images.words), imagePaste(scope, options.images)];
   };
+  const format = (view: EditorView, wanted: Format) => {
+    // Without links, brackets are plain text here: nothing to put around the words.
+    if (wanted === "link" && options.links === undefined) return;
+    applyFormat(view, wanted, options.links?.suggest);
+    view.focus();
+  };
   const state = (raw: string) => {
     const text = editorText(raw);
     return EditorState.create({
@@ -1241,6 +1223,9 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
           links: options.links !== undefined,
           image: options.images?.words.image ?? null,
         }),
+        options.formatBar === undefined
+          ? []
+          : formatBar({ bar: options.formatBar, links: options.links !== undefined, run: format }),
         EditorView.lineWrapping,
         placeholder(options.placeholder),
         numbers.of(lineNumberColumn(numbered)),
@@ -1260,9 +1245,8 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     focus: () => {
       view.focus();
     },
-    format: (format) => {
-      applyFormat(view, format);
-      view.focus();
+    format: (wanted) => {
+      format(view, wanted);
     },
     load: (text) => {
       view.setState(state(text));
@@ -1318,6 +1302,7 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
       return offsets.length;
     },
     pendingImages: () => pendingImages(view),
+    closeFormatBar: () => closeFormatBar(view),
     destroy: () => {
       cursor.stop();
       view.destroy();
