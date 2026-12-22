@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { UpdateView } from "./api";
 import { createTranslator } from "./i18n";
-import { updatePill, updatePillHint } from "./updatePill";
+import { pillWordFits, updatePill, updatePillHint } from "./updatePill";
 
 const BASE = { enabled: true, current: "0.6.0-200" } as const;
 
@@ -59,5 +59,15 @@ describe("updatePillHint", () => {
     expect(updatePillHint({ version: "0.7.0-210", installing: true }, t)).toBe(
       t("update.installing"),
     );
+  });
+});
+
+describe("the pill's word in the sidebar's head", () => {
+  it("stays while the app's name keeps its whole width beside it", () => {
+    // 82 px for the name, 8 px between, 40 px for the word and 22 px around it.
+    expect(pillWordFits(152, 81.4, 39.6)).toBe(true);
+    expect(pillWordFits(151, 81.4, 39.6)).toBe(false);
+    // The same room is too small for a long word such as "Mettre à jour".
+    expect(pillWordFits(152, 81.4, 80)).toBe(false);
   });
 });

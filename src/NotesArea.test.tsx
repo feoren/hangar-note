@@ -3599,6 +3599,57 @@ describe("notes area: the app's own updates", () => {
     });
   }
 
+  /** Where "Update" is drawn; it must never be there twice. */
+  function updatePlaces(): string[] {
+    return Array.from(container.querySelectorAll(".update-pill")).map((pill) =>
+      pill.closest(".nav-head") === null ? "notes" : "sidebar",
+    );
+  }
+
+  it.each(ALL_LOOKS)(
+    "has Update in the sidebar's head, at the top right while that is away, in the look %s",
+    async (look) => {
+      await render(look);
+      expect(updatePlaces()).toEqual([]);
+      await updateChanged(AVAILABLE);
+      expect(updatePlaces()).toEqual(["sidebar"]);
+      expect(container.querySelector(".nav-head")?.lastElementChild?.className).toContain(
+        "update-pill",
+      );
+      await click(edgeToggle());
+      expect(updatePlaces()).toEqual(["notes"]);
+      await click(edgeToggle());
+      expect(updatePlaces()).toEqual(["sidebar"]);
+    },
+  );
+
+  it("moves the focus onto the edge button when Update changes its place", async () => {
+    await render();
+    await updateChanged(AVAILABLE);
+    for (const side of ["closed", "open"]) {
+      container.querySelector<HTMLElement>(".update-pill")?.focus();
+      await pressWindow("S", { code: "KeyS", ctrlKey: true, shiftKey: true });
+      expect(container.querySelector(".notes-shell")?.getAttribute("data-side")).toBe(side);
+      expect(document.activeElement).toBe(edgeToggle());
+    }
+  });
+
+  it("follows the sidebar that opens over the notes in a narrow window", async () => {
+    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(500);
+    try {
+      await render();
+      await updateChanged(AVAILABLE);
+      expect(updatePlaces()).toEqual(["notes"]);
+      await click(edgeToggle());
+      expect(updatePlaces()).toEqual(["sidebar"]);
+      expect(container.querySelector(".nav-dialog .update-pill")).not.toBeNull();
+      await press(container.querySelector(".nav-dialog .nav") ?? document.body, "Escape");
+      expect(updatePlaces()).toEqual(["notes"]);
+    } finally {
+      width.mockRestore();
+    }
+  });
+
   function updateSection(): HTMLElement | null {
     return container.querySelector<HTMLElement>(".updates");
   }

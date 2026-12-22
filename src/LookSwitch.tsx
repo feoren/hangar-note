@@ -4,7 +4,8 @@
 // the open note, its unsaved text and its pending save stay. The new look draws its own switch;
 // the focus, if it was on the old one, moves onto the new one. Hangar Drive's sign (DriveSign.tsx)
 // comes along right before it, so it stands beside the switch wherever a look draws the switch,
-// and before both the "Update" pill (UpdatePillButton.tsx) while an update of Hangar Note waits.
+// and before both the "Update" pill (UpdatePillButton.tsx) while an update of Hangar Note waits and
+// the sidebar, its usual place, is away.
 
 import { useLayoutEffect, useRef } from "react";
 

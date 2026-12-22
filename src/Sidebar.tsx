@@ -1,6 +1,6 @@
 // The one navigation of the notes area, the same in every look (ADR 0004). At the top, as in
-// Hangar, the app menu (the three lines), the logo and the name with the version; a line across the
-// whole sidebar below. Where that line meets the sidebar's right edge sits Hangar's round button
+// Hangar, the app menu (the three lines), the logo and the name with the version, and at the right
+// end "Update" while an update waits (UpdatePillButton.tsx); a line across the whole sidebar below. Where that line meets the sidebar's right edge sits Hangar's round button
 // that folds the sidebar away and back (Ctrl+Shift+S, EdgeToggle below; NotesArea.tsx places it). Under it the three levels ("Private", "Project", "Team", LevelBar.tsx), then "All notes",
 // the project folders by their name (choosing one shows it in the "Project" level; the section is
 // called "Project folders" so it never reads as a second "Project", and Hangar's small logo beside
@@ -56,6 +56,7 @@ import {
   rememberedColorSection,
   type ColorSection,
 } from "./sidebarColors";
+import { UpdatePillButton } from "./UpdatePillButton";
 import { PLATFORM, type NotesModel, type ScopeEntry } from "./useNotesArea";
 import { APP_VERSION, versionParts } from "./version";
 
@@ -232,6 +233,7 @@ export function Sidebar({
             {beta && <span className="beta-badge">{t("version.beta")}</span>}
           </span>
         </span>
+        <UpdatePillButton place="sidebar" />
       </div>
 
       <div className="nav-levels">

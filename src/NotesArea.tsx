@@ -41,6 +41,7 @@ import { TasksPage } from "./TasksPage";
 import { TeamLevel } from "./TeamLevel";
 import { Trash } from "./Trash";
 import { useUpdate } from "./update";
+import { UpdatePlaceContext } from "./updatePlace";
 import { privateVersions, VersionsPage } from "./VersionsPage";
 import { PLATFORM, useNotesArea, type NotesModel } from "./useNotesArea";
 
@@ -155,11 +156,13 @@ export function NotesArea({ app }: { app: AppSettings }) {
       return;
     }
     // The edge button stays where it is in both states and keeps its focus; a focus inside the
-    // sidebar moves onto it.
+    // sidebar moves onto it, and so does one on "Update", which changes its place.
     const active = document.activeElement;
     refocus.current =
       active instanceof HTMLElement &&
-      (sideRef.current?.contains(active) === true || active.dataset.focusId === "nav");
+      (sideRef.current?.contains(active) === true ||
+        active.dataset.focusId === "nav" ||
+        active.dataset.focusId === "update");
     side.setOpen(!side.open);
   };
   const toggleRef = useRef(toggle);
@@ -268,105 +271,107 @@ export function NotesArea({ app }: { app: AppSettings }) {
   const besideShown = !folded && side.open;
 
   return (
-    <div
-      className={
-        m.selection.barShown
-          ? `notes-shell look-${layout} has-selection-bar`
-          : `notes-shell look-${layout}`
-      }
-      data-nav={folded ? "folded" : "open"}
-      data-side={sideShown ? "open" : "closed"}
-      style={shellStyle}
-    >
-      {!folded && (
-        <div className="shell-side" ref={sideRef} inert={behindSheet || !side.open}>
-          <Sidebar m={m} id={SIDEBAR_ID} menu={menu} />
-          <ColumnResize
-            spec={SIDEBAR_COLUMN}
-            className="side-resize"
-            label={m.t("nav.resize")}
-            hint={m.t("nav.resizeHint")}
-            controls={SIDEBAR_ID}
-            width={sideWidth}
-            room={windowWidth}
-            onShow={sideWish.show}
-            onStore={sideWish.store}
-            onCancel={sideWish.cancel}
-            onReset={() => {
-              sideWish.store(SIDEBAR_WIDTH_DEFAULT);
-            }}
-          />
-        </div>
-      )}
-      {/* One button in one place: on the sidebar's edge, at the window's edge while it is away. */}
-      <EdgeToggle
-        open={besideShown}
-        label={m.t(besideShown ? "nav.hide" : "nav.show")}
-        keys={sidebarShortcutLabel(PLATFORM, m.t)}
-        controls={folded ? undefined : SIDEBAR_ID}
-        dialog={folded}
-        expanded={folded ? shownOverlay : side.open}
-        focusId="nav"
-        inert={behindSheet || shownOverlay}
-        onToggle={toggle}
-      />
-      <main className="shell-main" inert={shownOverlay}>
-        <div
-          className="level-panel"
-          id={LEVEL_PANEL_ID}
-          role={m.level === null || m.view !== "browse" || !sideShown ? undefined : "tabpanel"}
-          aria-labelledby={m.level === null || !sideShown ? undefined : levelTabId(m.level)}
-        >
-          <View
-            m={m}
-            app={app}
-            layout={layout}
-            narrow={narrow}
-            listResize={listResize}
-            revealUpdates={updatesAsked}
-            onUpdatesRevealed={updatesRevealed}
-          />
-        </div>
-        {/* The one notice place, floating at the bottom; the paper look's sheet holds its own. */}
-        {!behindSheet && <div className="notice-float">{m.noticeSlot}</div>}
-      </main>
-      {shownOverlay && (
-        <div className="nav-layer">
-          <div className="nav-scrim" aria-hidden="true" onClick={closeOverlay} />
-          <div
-            className="nav-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-label={m.t("notes.scopes")}
-          >
-            <Sidebar m={m} menu={menu} overlay onClose={closeOverlay} />
+    <UpdatePlaceContext value={sideShown || shownOverlay ? "sidebar" : "notes"}>
+      <div
+        className={
+          m.selection.barShown
+            ? `notes-shell look-${layout} has-selection-bar`
+            : `notes-shell look-${layout}`
+        }
+        data-nav={folded ? "folded" : "open"}
+        data-side={sideShown ? "open" : "closed"}
+        style={shellStyle}
+      >
+        {!folded && (
+          <div className="shell-side" ref={sideRef} inert={behindSheet || !side.open}>
+            <Sidebar m={m} id={SIDEBAR_ID} menu={menu} />
+            <ColumnResize
+              spec={SIDEBAR_COLUMN}
+              className="side-resize"
+              label={m.t("nav.resize")}
+              hint={m.t("nav.resizeHint")}
+              controls={SIDEBAR_ID}
+              width={sideWidth}
+              room={windowWidth}
+              onShow={sideWish.show}
+              onStore={sideWish.store}
+              onCancel={sideWish.cancel}
+              onReset={() => {
+                sideWish.store(SIDEBAR_WIDTH_DEFAULT);
+              }}
+            />
           </div>
-        </div>
-      )}
-      {keysShown && (
-        <KeysDialog
-          m={m}
-          onClose={() => {
-            setKeysShown(false);
-          }}
+        )}
+        {/* One button in one place: on the sidebar's edge, at the window's edge while it is away. */}
+        <EdgeToggle
+          open={besideShown}
+          label={m.t(besideShown ? "nav.hide" : "nav.show")}
+          keys={sidebarShortcutLabel(PLATFORM, m.t)}
+          controls={folded ? undefined : SIDEBAR_ID}
+          dialog={folded}
+          expanded={folded ? shownOverlay : side.open}
+          focusId="nav"
+          inert={behindSheet || shownOverlay}
+          onToggle={toggle}
         />
-      )}
-      {licensesShown && (
-        <Suspense fallback={null}>
-          <LicensesDialog
+        <main className="shell-main" inert={shownOverlay}>
+          <div
+            className="level-panel"
+            id={LEVEL_PANEL_ID}
+            role={m.level === null || m.view !== "browse" || !sideShown ? undefined : "tabpanel"}
+            aria-labelledby={m.level === null || !sideShown ? undefined : levelTabId(m.level)}
+          >
+            <View
+              m={m}
+              app={app}
+              layout={layout}
+              narrow={narrow}
+              listResize={listResize}
+              revealUpdates={updatesAsked}
+              onUpdatesRevealed={updatesRevealed}
+            />
+          </div>
+          {/* The one notice place, floating at the bottom; the paper look's sheet holds its own. */}
+          {!behindSheet && <div className="notice-float">{m.noticeSlot}</div>}
+        </main>
+        {shownOverlay && (
+          <div className="nav-layer">
+            <div className="nav-scrim" aria-hidden="true" onClick={closeOverlay} />
+            <div
+              className="nav-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-label={m.t("notes.scopes")}
+            >
+              <Sidebar m={m} menu={menu} overlay onClose={closeOverlay} />
+            </div>
+          </div>
+        )}
+        {keysShown && (
+          <KeysDialog
             m={m}
             onClose={() => {
-              setLicensesShown(false);
+              setKeysShown(false);
             }}
           />
-        </Suspense>
-      )}
-      {m.hangarDialog}
-      {m.importDialog}
-      {m.sharedDialog}
-      {m.popup}
-      {m.dragGhost}
-    </div>
+        )}
+        {licensesShown && (
+          <Suspense fallback={null}>
+            <LicensesDialog
+              m={m}
+              onClose={() => {
+                setLicensesShown(false);
+              }}
+            />
+          </Suspense>
+        )}
+        {m.hangarDialog}
+        {m.importDialog}
+        {m.sharedDialog}
+        {m.popup}
+        {m.dragGhost}
+      </div>
+    </UpdatePlaceContext>
   );
 }
 

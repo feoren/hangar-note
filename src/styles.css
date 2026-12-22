@@ -1112,8 +1112,8 @@ kbd {
   background: var(--panel);
 }
 
-/* As in Hangar: the menu, the logo with the name and the version, and the fold button at the
-   right edge; one line across the whole sidebar below. */
+/* As in Hangar: the menu, the logo with the name and the version, "Update" while one waits, and the
+   fold button at the right edge; one line across the whole sidebar below. */
 .nav-head {
   display: flex;
   flex: none;
@@ -1871,7 +1871,8 @@ kbd {
   outline-offset: -2px;
 }
 
-/* ---- "Update", before Hangar Drive's sign while an update of Hangar Note waits ---- */
+/* ---- "Update" while an update of Hangar Note waits: in the sidebar's head, or before Hangar
+   Drive's sign while the sidebar is away ---- */
 
 /* Hangar's update pill (its styles.css, ".update-pill"): small and filled in the primary color,
    since it is a button. It never shrinks. Measured in colors.test.ts: its label at 4.5 : 1, its
@@ -2011,7 +2012,7 @@ kbd {
 /* Step B (a column of 520 px at most, measured in the harness): "On the desktop" has no word
    left to give, so the pill keeps only its icon in a circle. */
 @container (max-width: 520px) {
-  .update-pill {
+  .update-pill:not(.in-head) {
     display: inline-grid;
     place-items: center;
     width: 24px;
@@ -2019,17 +2020,54 @@ kbd {
     padding: 0;
   }
 
-  .update-pill-icon {
+  .update-pill:not(.in-head) .update-pill-icon {
     display: inline-grid;
   }
 
-  .update-pill-label {
+  .update-pill:not(.in-head) .update-pill-label {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+}
+
+/* In the sidebar's head, at its right end beside the app's name. Without room for its word (long in
+   some languages, UpdatePillButton.tsx measures it) only the icon in the circle stays, and in the
+   narrowest sidebar the logo makes room for it, never the name. */
+.update-pill.in-head {
+  margin-inline-end: 6px;
+}
+
+.update-pill.wordless {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  padding: 0;
+}
+
+.update-pill.wordless .update-pill-icon {
+  display: inline-grid;
+}
+
+.update-pill.wordless .update-pill-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@container (max-width: 190px) {
+  .brand:has(+ .update-pill) .logo {
+    display: none;
+  }
+
+  .brand:has(+ .update-pill) > * {
+    grid-column: 1 / -1;
   }
 }
 

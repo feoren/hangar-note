@@ -44,6 +44,20 @@
         "ru": "В виде «Бумага» карточки лежат свободно: перетащи их куда угодно, и они там останутся. «Упорядочить карточки» снова наведёт порядок.",
         "tr": "Kâğıt görünümünde kartlar serbesttir: istediğin yere sürükle, orada kalırlar. “Kartları düzenle” onları yeniden sıraya koyar.",
         "zh": "在“纸张”外观中，卡片可以自由摆放：用鼠标拖到任意位置，它们就会留在那里。“整理卡片”可让它们重新排列整齐。"
+      },
+      {
+        "de": "„Update“ steht jetzt oben in der Seitenleiste neben dem Namen, wie in Hangar. Ist die Seitenleiste eingeklappt, steht der Knopf oben rechts.",
+        "en": "“Update” now sits at the top of the sidebar beside the app’s name, as in Hangar. With the sidebar folded away it is at the top right.",
+        "el": "Η «Ενημέρωση» είναι τώρα πάνω στην πλαϊνή στήλη δίπλα στο όνομα, όπως στο Hangar. Αν η στήλη είναι κλειστή, βρίσκεται πάνω δεξιά.",
+        "es": "«Actualizar» está ahora arriba en la barra lateral, junto al nombre, como en Hangar. Con la barra plegada aparece arriba a la derecha.",
+        "fr": "« Mettre à jour » se trouve en haut de la barre latérale, à côté du nom, comme dans Hangar. Barre repliée, il est en haut à droite.",
+        "it": "«Aggiorna» ora è in alto nella barra laterale accanto al nome, come in Hangar. Con la barra chiusa si trova in alto a destra.",
+        "ja": "「更新」ボタンは Hangar と同じく、サイドバー上部のアプリ名の横に表示されます。サイドバーを閉じているときは右上に表示されます。",
+        "pl": "„Aktualizuj” jest teraz u góry paska bocznego obok nazwy, jak w Hangarze. Gdy pasek jest zwinięty, przycisk jest w prawym górnym rogu.",
+        "pt": "“Atualizar” agora fica no topo da barra lateral, ao lado do nome, como no Hangar. Com a barra recolhida, aparece no canto superior direito.",
+        "ru": "Кнопка «Обновить» теперь вверху боковой панели рядом с названием, как в Hangar. Если панель свёрнута, кнопка находится справа вверху.",
+        "tr": "“Güncelle” artık Hangar’daki gibi kenar çubuğunun üstünde, adın yanında. Kenar çubuğu kapalıyken sağ üstte durur.",
+        "zh": "“更新”按钮现在位于侧边栏顶部的应用名称旁，与 Hangar 一致。侧边栏收起时，它显示在右上角。"
       }
     ]
   },

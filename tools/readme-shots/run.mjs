@@ -590,6 +590,44 @@ const SCENES = [
     ],
   },
   {
+    // Check only (ADR 0040): an update waits, "Update" at the right end of the sidebar's head, and
+    // nowhere else. Runs with --lang and --look as well; a long word gives way to the icon.
+    name: "update-button",
+    file: "hangar-note-update-button",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: `(${count(".update-pill", 1)} && ${shows(".nav-head .update-pill")})` },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Check only (ADR 0040): the same in the narrowest sidebar, the app's name uncut.
+    name: "update-button-slim",
+    file: "hangar-note-update-button-slim",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: `(${count(".update-pill", 1)} && ${shows(".nav-head .update-pill.wordless")})` },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Check only (ADR 0040): the sidebar folded away, "Update" at the top right before the look
+    // switch.
+    name: "update-button-folded",
+    file: "hangar-note-update-button-folded",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: `(${count(".update-pill", 1)} && ${shows(".shell-main .update-pill")})` },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
     // Help > "Third-party licenses" (ADR 0026): the real THIRD_PARTY_NOTICES.md (mock.ts reads it)
     // in its dialog, scrolled to the summary table, the MPL-2.0 sources and the first crates, with
     // the header that stays.

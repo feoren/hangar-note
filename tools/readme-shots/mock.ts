@@ -766,9 +766,9 @@ const settings: SettingsView = {
   look: LOOK,
   autostart: false,
   hubOnTop: false,
-  sidebarOpen: true,
+  sidebarOpen: SCENE !== "update-button-folded",
   // A little wider than the default, so "Project folders" and the version stand whole.
-  sidebarWidth: 248,
+  sidebarWidth: SCENE === "update-button-slim" ? 180 : 248,
   listWidth: null,
   lastProject: null,
   newNoteShortcut: "win-alt-n",
@@ -1759,13 +1759,15 @@ const handlers: Record<string, (args: Args) => unknown> = {
   import_cancel: () => null,
   // Help > "Third-party licenses" (ADR 0026): the repository's own generated file.
   third_party_notices: () => thirdPartyNotices,
-  // The app's own updates (ADR 0014): this build updates itself and is the latest; a check
-  // finds nothing new and an installation never starts.
+  // The app's own updates (ADR 0014): this build updates itself and is the latest, but in the
+  // scenes of the "Update" button; a check finds nothing new and an installation never starts.
   update_status: () => ({
     enabled: true,
     current: "0.4.0-60",
     lastCheckMs: ago(2 * HOUR),
-    phase: "upToDate",
+    ...(SCENE.startsWith("update-button")
+      ? { phase: "available", version: "0.5.0-70" }
+      : { phase: "upToDate" }),
   }),
   check_update: () => ({
     enabled: true,
