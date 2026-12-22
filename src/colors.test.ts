@@ -108,6 +108,30 @@ describe("note colors", () => {
     },
   );
 
+  it.each(["light", "dark"] as const)(
+    "keep line numbers at 4.5 : 1 on their darker column in the %s theme",
+    (theme) => {
+      const chrome = chromeTokens(theme);
+      const shade = numberShade(theme);
+      // The eight colors, and a note without one on the app's own background.
+      const notes = [
+        ...NOTE_COLORS.map((color) => NOTE_TONES[theme][color]),
+        { background: chrome["--bg"] ?? "", muted: chrome["--muted"] ?? "" },
+      ];
+      for (const { background, muted } of notes) {
+        const surface = background.replace(/[0-9a-f]{2}/gi, (channel) =>
+          Math.round(Number.parseInt(channel, 16) * (1 - shade))
+            .toString(16)
+            .padStart(2, "0"),
+        );
+        expect(
+          contrastRatio(muted, surface),
+          `${theme} ${muted} on ${surface}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    },
+  );
+
   it("have a name in every language", () => {
     for (const color of NOTE_COLORS) {
       for (const dictionary of Object.values(DICTIONARIES)) {
@@ -122,6 +146,15 @@ describe("note colors", () => {
     expect(contrastRatio("#767676", "#ffffff")).toBeCloseTo(4.54, 2);
   });
 });
+
+/** The share of black in the column of line numbers (`--number-shade`), 0 to 1. */
+function numberShade(theme: "light" | "dark"): number {
+  const css = readFileSync(join(import.meta.dirname, "styles.css"), "utf8");
+  const [dark, light] = Array.from(css.matchAll(/--number-shade:\s*(\d+)%;/g), (m) => m[1]);
+  const share = Number(theme === "dark" ? dark : light);
+  expect(share).toBeGreaterThan(0);
+  return share / 100;
+}
 
 /** The custom properties of a theme in styles.css: dark in `:root`, light in its own block. */
 function chromeTokens(theme: "light" | "dark"): Record<string, string> {

@@ -90,6 +90,23 @@ describe("createNoteEditor", () => {
     parent.remove();
   });
 
+  it("tells its page about the column of numbers only while there is one", () => {
+    const parent = document.createElement("div");
+    parent.className = "note-page";
+    document.body.append(parent);
+    const editor = createNoteEditor(parent, { ...options, text: "eins", lineNumbers: true });
+    expect(parent.hasAttribute("data-numbered")).toBe(true);
+    // Another note is a new state: the old column goes, the new one stays.
+    editor.load("zwei");
+    expect(parent.hasAttribute("data-numbered")).toBe(true);
+    editor.setLineNumbers(false);
+    expect(parent.hasAttribute("data-numbered")).toBe(false);
+    editor.setLineNumbers(true);
+    editor.destroy();
+    expect(parent.hasAttribute("data-numbered")).toBe(false);
+    parent.remove();
+  });
+
   it("reports the cursor, the selection and the length as they change", () => {
     const parent = document.createElement("div");
     document.body.append(parent);

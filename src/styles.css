@@ -45,6 +45,8 @@
   --scrim: rgb(0 0 0 / 55%);
   --shadow: rgb(0 0 0 / 45%);
   --note-selection: rgb(90 169 255 / 30%);
+  /* How much black the column of line numbers takes on over the note's color. */
+  --number-shade: 35%;
   /* Ring around color dots and swatches; they are pale, so the light theme needs a firm one. */
   --swatch-border: rgb(255 255 255 / 22%);
   /* The logo's two tones (the folded N of the app icon and its bar). */
@@ -111,6 +113,7 @@
   --scrim: rgb(31 35 40 / 28%);
   --shadow: rgb(31 35 40 / 18%);
   --note-selection: rgb(9 105 218 / 22%);
+  --number-shade: 8%;
   --swatch-border: #6e7781;
   --brand-n: #d98a14;
   --brand-mark: #8a6420;
@@ -3058,10 +3061,57 @@ kbd {
   overflow: auto;
 }
 
+/* As wide and at least as high as its pane, so the column of line numbers can be drawn on it from
+   edge to edge; its padding centers the text beyond the measure. */
 .note-page {
-  max-width: var(--page-max);
-  margin-inline: auto;
-  padding: 12px var(--page-pad) 32px;
+  --page-inset: max(var(--page-pad), calc((100% - var(--page-max)) / 2 + var(--page-pad)));
+  position: relative;
+  isolation: isolate;
+  min-height: 100%;
+  padding: 12px var(--page-inset) 32px;
+}
+
+/* The column of line numbers (lineNumberColumn.ts): a darker surface with a line at its end. */
+.note-pane,
+.note {
+  --number-surface: color-mix(in srgb, #000000 var(--number-shade), var(--note-bg));
+  --number-line: color-mix(in srgb, var(--note-muted) 45%, var(--note-bg));
+}
+
+/* The numbers sit at the pane's edge, so their surface is never wider than they are. Title, text and
+   the links below start together, 12 px after the line, with the measure of a page without numbers;
+   a wide room stays free at the end. 35 px is the column with two digits, until it is measured. */
+.note-page[data-numbered]:not(:has(> .note-preview)) {
+  --text-start: calc(var(--number-column, 35px) + 12px);
+  padding-inline: var(--text-start)
+    max(var(--page-pad), calc(100% - var(--text-start) - var(--page-max) + 2 * var(--page-pad)));
+}
+
+.note-page[data-numbered]:not(:has(> .note-preview))::before {
+  position: absolute;
+  z-index: -1;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: var(--number-column, 35px);
+  border-inline-end: 1px solid var(--number-line);
+  background: var(--number-surface);
+  content: "";
+}
+
+.note-page .note-editor .cm-gutters {
+  margin-inline: calc(-12px - var(--number-column, 35px)) 12px;
+  border-color: transparent;
+  background: none;
+}
+
+/* A sticky note keeps the room of its formatting bar: the column goes on there while it is empty. */
+.note[data-look="hangar"][data-numbered] > .format-slot:empty::before {
+  display: block;
+  width: var(--number-column, 35px);
+  height: 100%;
+  border-inline-end: 1px solid var(--number-line);
+  background: var(--number-surface);
+  content: "";
 }
 
 .note-heading {
@@ -5366,7 +5416,7 @@ pre.versions-text {
 
 /* hangar's page (`.hangar-editor .note-page`): its --page-pad and 14 px above, 24 px below. */
 .paper-sheet .note-page {
-  max-width: none;
+  --page-inset: var(--page-pad);
   padding-block: 14px 24px;
 }
 
@@ -5902,7 +5952,7 @@ pre.versions-text {
 
   .note-page {
     --page-pad: 16px;
-    padding: 12px var(--page-pad) 24px;
+    padding-block: 12px 24px;
   }
 
   .note-held {

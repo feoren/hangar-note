@@ -16,6 +16,20 @@
         "ru": "Вставляй скопированное изображение в личную заметку или стикер через Ctrl+V. Оно видно при письме, в просмотре и на печати.",
         "tr": "Kopyaladığın görseli Ctrl+V ile özel bir nota veya yapışkan nota yapıştır. Yazarken, önizlemede ve baskıda görünür.",
         "zh": "用 Ctrl+V 把复制的图片粘贴到私人笔记或便笺中。编辑、预览和打印时都会显示。"
+      },
+      {
+        "de": "Die Spalte mit den Zeilennummern hebt sich dunkler vom Text ab, ihre Linie reicht bis ganz nach unten, und die Zahlen sind besser zu lesen.",
+        "en": "The line number column is darker than the text area, its line runs all the way down, and the numbers are easier to read.",
+        "el": "Η στήλη με τους αριθμούς γραμμών είναι πιο σκούρα από το κείμενο, η γραμμή της φτάνει ως κάτω και οι αριθμοί διαβάζονται πιο εύκολα.",
+        "es": "La columna de números de línea es más oscura que el texto, su línea llega hasta abajo del todo y los números se leen mejor.",
+        "fr": "La colonne des numéros de ligne est plus foncée que le texte, son trait descend jusqu’en bas et les numéros se lisent mieux.",
+        "it": "La colonna dei numeri di riga è più scura del testo, la sua linea arriva fino in fondo e i numeri si leggono meglio.",
+        "ja": "行番号の列が本文より濃い色になり、区切り線がいちばん下まで続きます。番号も読みやすくなりました。",
+        "pl": "Kolumna z numerami wierszy jest ciemniejsza od tekstu, jej linia sięga do samego dołu, a numery łatwiej odczytać.",
+        "pt": "A coluna dos números de linha é mais escura que o texto, sua linha vai até o fim e os números ficam mais fáceis de ler.",
+        "ru": "Столбец с номерами строк темнее текста, его линия доходит до самого низа, а номера легче читать.",
+        "tr": "Satır numaralarının sütunu metinden daha koyu, çizgisi en alta kadar iniyor ve numaralar daha kolay okunuyor.",
+        "zh": "行号栏的颜色比正文更深，分隔线一直延伸到底部，行号也更容易看清。"
       }
     ]
   },
