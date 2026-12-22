@@ -225,9 +225,15 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 ## Look and comfort
 
 - **Two looks.** _Hangar_ (the default) shows three columns with everything at a glance, like
-  Hangar, and switches to a narrow layout in small windows. _Paper_ shows notes as colored slips in
-  a grid, with checklists you tick right on them; a note opens as a sheet only when you choose it.
-  Sticky notes follow the chosen look. A small switch at the top right changes the look.
+  Hangar, and switches to a narrow layout in small windows. _Paper_ shows notes as colored cards on a
+  free board, with checklists you tick right on them; a note opens as a sheet only when you choose
+  it. Sticky notes follow the chosen look. A small switch at the top right changes the look.
+- **Cards where you want them.** In the Paper look, drag a card to any place on the board; it stays
+  there, also after a restart. Cards may overlap, and the one moved last lies on top. Cards you have
+  not moved fill the free room by themselves. Several selected cards move together, and `Alt` with
+  the arrow keys moves a card without the mouse. _Tidy up cards_ at the top puts the cards shown
+  back in columns, and _Undo_ brings your places back. In a narrow window the cards stand in one
+  column.
 - **Light or dark.** Follow the system or switch with one click at the bottom of the sidebar.
 - **A sidebar that gets out of the way.** Resize it by dragging, fold it away with the round button
   on its edge or with `Ctrl+Shift+S`.
@@ -237,10 +243,10 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 - **Light on memory.** A closed main window gives its memory back after five minutes, hidden
   windows save memory, and each window loads only your language.
 - **Updates in one click.** Hangar Note looks for a new version once a day and offers it as an
-  _Update_ button at the top right of the notes area, as in Hangar, in the settings and in the tray
-  menu; _Help > Check for updates_ asks right away. It
-  installs only when you click, after every open note is saved, and only an update signed with
-  the release key.
+  _Update_ button beside the app's name at the top of the sidebar, as in Hangar, in the settings and
+  in the tray menu; with the sidebar folded away it sits at the top right of the notes.
+  _Help > Check for updates_ asks right away. It installs only when you click, after every open note
+  is saved, and only an update signed with the release key.
 - **One instance.** Starting Hangar Note a second time brings the running app to the front.
 - **Start with the system**, if you like, and keep the notes area on top.
 - **Twelve languages.** English, German, Greek, Spanish, French, Italian, Japanese, Polish,
@@ -253,9 +259,9 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
     <td valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-paper-light.png">
-        <img alt="The Paper look: notes as colored slips in a grid with their checklists, which can be ticked right on the slip, and small dots for their categories" src="images/hangar-note-paper-dark.png">
+        <img alt="The Paper look: notes as colored cards lying freely on a board with their checklists, which can be ticked right on the card, and small dots for their categories" src="images/hangar-note-paper-dark.png">
       </picture>
-      <br><sub>The Paper look shows notes as colored slips with the same calm spacing as the Hangar look.</sub>
+      <br><sub>The Paper look shows notes as colored cards that stay where you drag them.</sub>
     </td>
   </tr>
 </table>
@@ -319,6 +325,8 @@ editor needs for typing.
 - `Delete` on a note in the list: move it to the trash
 - `Ctrl+click`, `Shift+click` on notes in the list: select several, `Ctrl+A` selects every note
   shown
+- `Alt` and an arrow key on a card in the Paper look: move the card, also several selected ones; the
+  arrow keys alone go to the nearest card
 - `Ctrl+P`: print the open note or save it as a PDF
 - `Shift+F10` or the menu key: open the menu of a note, a color or a category
 - `Ctrl+1` to `Ctrl+3`: show the level Private, Project or Team

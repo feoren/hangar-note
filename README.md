@@ -80,7 +80,7 @@ agents: both show the same notes, and nothing has to be imported.
         <img alt="The Paper look with notes as colored cards" src="docs/images/hangar-note-paper-dark.png">
       </picture>
       <br><strong>Two looks, light and dark</strong><br>
-      A list with the open note beside it, or colorful cards. Switch at any time.
+      A list with the open note beside it, or colorful cards that you place where you like. Switch at any time.
     </td>
     <td width="50%" valign="top">
       <picture>

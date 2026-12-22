@@ -899,3 +899,6 @@ The README shows selection, open tasks by due date, a `has:tasks` search and the
 
 ## [2026-12-22] schema | ADR 0038: paste images into private notes
 Decided where a pasted image is stored, which images are taken, how its address is read safely, and what an export, a template and an import do with it, including the limits after the security review. Pages changed: decisions/0038-images-in-notes.md (new), index.md.
+
+## [2026-12-22] schema | ADR 0039 and 0040: free cards, simpler writing
+Decided how cards lie freely in the Paper look and keep their places, and how writing and the sidebar become calmer (hidden marks, format bar, color dots, update button beside the name). Pages changed: decisions/0039-free-cards-in-paper.md (new), decisions/0040-simpler-writing.md (new), index.md.
