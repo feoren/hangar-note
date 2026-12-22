@@ -3,11 +3,16 @@ import { describe, expect, it } from "vitest";
 import {
   CARD_GAP,
   CARD_WIDTH,
+  cellAt,
   columnCount,
   edgeScroll,
   editsFailed,
   editsLoaded,
   editsSaved,
+  GRID_ROW,
+  gridLanding,
+  gridRoom,
+  gridStep,
   layoutBoard,
   limited,
   MAX_POSITION,
@@ -17,12 +22,15 @@ import {
   nearestCard,
   NO_EDITS,
   PEEK,
+  shifted,
   viewOfCards,
   viewWith,
+  wayTo,
   withEdits,
   type BoardCard,
   type BoardLayout,
   type CardPlace,
+  type Direction,
   type Seat,
 } from "./cardLayout";
 
@@ -206,7 +214,12 @@ describe("moving", () => {
   });
 
   it("lays moved cards on top, in their own order, and touches no other", () => {
-    const places = movedPlaces(layout, cards, new Set(["a", "b"]), { x: 10.4, y: 5 }, 1_000_000);
+    const places = movedPlaces(
+      layout,
+      cards,
+      shifted(layout, new Set(["a", "b"]), { x: 10.4, y: 5 }),
+      1_000_000,
+    );
     expect(Object.fromEntries(places)).toEqual({
       b: { x: 310, y: 55, z: 1000 },
       a: { x: 10, y: 5, z: 1001 },
@@ -218,8 +231,7 @@ describe("moving", () => {
     const places = movedPlaces(
       layoutBoard(later, WIDE),
       later,
-      new Set(["a"]),
-      { x: 0, y: 0 },
+      new Map([["a", { x: 0, y: 0 }]]),
       1000,
     );
     expect(places.get("a")?.z).toBe(5001);
@@ -235,8 +247,7 @@ describe("moving", () => {
     const places = movedPlaces(
       layoutBoard(full, WIDE),
       full,
-      new Set(["a"]),
-      { x: 20, y: 0 },
+      new Map([["a", { x: 20, y: 0 }]]),
       Date.now(),
     );
     expect(Object.fromEntries(places)).toEqual({
@@ -252,7 +263,12 @@ describe("moving", () => {
       card("b", 100, { x: 300, y: 0, z: MAX_Z - 1 }),
     ];
     const move = (keys: string[]) =>
-      movedPlaces(layoutBoard(nearly, WIDE), nearly, new Set(keys), { x: 0, y: 0 }, 0);
+      movedPlaces(
+        layoutBoard(nearly, WIDE),
+        nearly,
+        new Map(keys.map((key) => [key, { x: 0, y: 0 }])),
+        0,
+      );
     expect(Object.fromEntries(move(["a"]))).toEqual({ a: { x: 0, y: 0, z: MAX_Z } });
     expect([...move(["a", "b"]).values()].every(({ z }) => z <= MAX_Z)).toBe(true);
   });
@@ -261,6 +277,272 @@ describe("moving", () => {
     expect(edgeScroll(300, 0, 600)).toBe(0);
     expect(edgeScroll(40, 0, 600)).toBeLessThan(0);
     expect(edgeScroll(599, 0, 600)).toBeGreaterThan(edgeScroll(560, 0, 600));
+  });
+});
+
+describe("the grid", () => {
+  const land = (
+    cards: readonly BoardCard[],
+    keys: readonly string[],
+    delta: { x: number; y: number },
+    width = WIDE,
+  ) => {
+    const layout = layoutBoard(cards, width);
+    const lead = keys[0] ?? "";
+    const { x, y } = at(layout, lead);
+    const cell = cellAt({ x: x + delta.x, y: y + delta.y }, width);
+    return Object.fromEntries(
+      gridLanding(gridRoom(layout, cards, new Set(keys), width), lead, cell) ?? [],
+    );
+  };
+
+  it("finds the nearest field the board has", () => {
+    expect(cellAt({ x: 140, y: 29 }, WIDE)).toEqual({ column: 0, row: 1 });
+    expect(cellAt({ x: 150, y: 31 }, WIDE)).toEqual({ column: 1, row: 2 });
+    expect(cellAt({ x: 5000, y: -40 }, WIDE)).toEqual({ column: 2, row: 0 });
+    expect(cellAt({ x: 5000, y: 0 }, 100)).toEqual({ column: 0, row: 0 });
+  });
+
+  it("lays a card into the columns of the cards without a place, in even steps", () => {
+    const cards = [card("a", 100, { x: 13, y: 7, z: 1 })];
+    expect(land(cards, ["a"], { x: 260, y: 96 })).toEqual({ a: { x: 290, y: 100 } });
+  });
+
+  it("takes the nearest free place, below or above, where another placed card lies", () => {
+    const cards = [card("a", 100, { x: 0, y: 0, z: 1 }), card("b", 200, { x: 290, y: 200, z: 2 })];
+    expect(land(cards, ["a"], { x: 290, y: 330 })).toEqual({ a: { x: 290, y: 420 } });
+    expect(land(cards, ["a"], { x: 290, y: 130 })).toEqual({ a: { x: 290, y: 80 } });
+    // No room above the uppermost card, so it goes below.
+    const top = [card("a", 100, { x: 0, y: 0, z: 1 }), card("b", 200, { x: 290, y: 40, z: 2 })];
+    expect(land(top, ["a"], { x: 290, y: 10 })).toEqual({ a: { x: 290, y: 260 } });
+  });
+
+  /** Lays `keys` down after `delta` and draws the board anew, as the window does. */
+  const drop = (
+    cards: readonly BoardCard[],
+    keys: readonly string[],
+    delta: { x: number; y: number },
+    width = WIDE,
+  ) => {
+    const landing = new Map(Object.entries(land(cards, keys, delta, width)));
+    const places = movedPlaces(layoutBoard(cards, width), cards, landing, 1_000_000);
+    const after = layoutBoard(
+      cards.map((each) => ({ ...each, card: places.get(each.key) ?? each.card })),
+      width,
+    );
+    return { landing, after };
+  };
+  /** The moved cards lie at their outlines and on no other card with a place. */
+  const expectClear = (
+    cards: readonly BoardCard[],
+    { landing, after }: ReturnType<typeof drop>,
+  ) => {
+    for (const [key, point] of landing) {
+      expect(at(after, key)).toMatchObject(point);
+      for (const { key: other, card: place } of cards) {
+        if (other === key || place === null) continue;
+        expect(overlap(at(after, key), at(after, other)), `${key} on ${other}`).toBe(false);
+      }
+    }
+  };
+
+  it("counts on the card below going back to its own place once the upper one is gone", () => {
+    const cards = [
+      card("low", 136, { x: 290, y: 300, z: 1 }),
+      card("top", 136, { x: 290, y: 300, z: 2 }),
+    ];
+    expect(at(layoutBoard(cards, WIDE), "low").y).toBe(328);
+    for (const y of [-60, -110, -10, 40, 90]) {
+      const result = drop(cards, ["top"], { x: 0, y });
+      expect(result.landing.size).toBe(1);
+      expectClear(cards, result);
+    }
+  });
+
+  it("covers no placed card after the drop, whatever the arrangement", () => {
+    let seed = 7;
+    const random = (below: number) => {
+      seed = (seed * 16_807) % 2_147_483_647;
+      return seed % below;
+    };
+    for (let round = 0; round < 1500; round += 1) {
+      const width = [400, 600, WIDE, 1200][random(4)] ?? WIDE;
+      const cards = Array.from({ length: 3 + random(14) }, (_, n) =>
+        card(
+          `c${String(n)}`,
+          50 + random(260),
+          random(5) === 0
+            ? null
+            : { x: random(3) * 145 + random(2) * random(500), y: random(700), z: random(40) },
+        ),
+      );
+      const keys = cards.slice(0, 1 + random(3)).map(({ key }) => key);
+      const result = drop(cards, keys, { x: random(900) - 450, y: random(900) - 450 }, width);
+      expect(result.landing.size).toBe(keys.length);
+      expectClear(cards, result);
+    }
+  });
+
+  it("finds the free place quickly among thousands of cards", () => {
+    // Gaps just too small for the moving cards, in every column and all the way down.
+    const lying = Array.from({ length: 2500 }, (_, n) =>
+      card(`l${String(n)}`, 60, { x: (n % 3) * 290, y: Math.floor(n / 3) * 118, z: n }),
+    );
+    const moving = Array.from({ length: 100 }, (_, n) =>
+      card(`m${String(n)}`, 40 + (n % 5) * 9, { x: (n % 3) * 290, y: n * 70, z: 5000 + n }),
+    );
+    const cards = [...moving, ...lying];
+    const layout = layoutBoard(cards, WIDE);
+    const keys = new Set(moving.map(({ key }) => key));
+    const room = gridRoom(layout, cards, keys, WIDE);
+    const start = performance.now();
+    for (let row = 0; row < 10; row += 1) gridLanding(room, "m0", { column: 0, row });
+    expect((performance.now() - start) / 10).toBeLessThan(100);
+  });
+
+  it("respects a card that lies freely across two columns", () => {
+    const cards = [card("a", 100, { x: 580, y: 0, z: 1 }), card("b", 100, { x: 145, y: 0, z: 2 })];
+    expect(land(cards, ["a"], { x: -580, y: 0 })).toEqual({ a: { x: 0, y: 120 } });
+    expect(land(cards, ["a"], { x: -290, y: 0 })).toEqual({ a: { x: 290, y: 120 } });
+  });
+
+  it("lets cards without a place make way", () => {
+    const cards = [card("a", 100, { x: 580, y: 0, z: 1 }), card("f1"), card("f2")];
+    const landing = land(cards, ["a"], { x: -580, y: 0 });
+    expect(landing).toEqual({ a: { x: 0, y: 0 } });
+    const layout = layoutBoard(
+      [card("a", 100, { x: 0, y: 0, z: 1 }), card("f1"), card("f2")],
+      WIDE,
+    );
+    expect(overlap(at(layout, "a"), at(layout, "f1"))).toBe(false);
+    expect(overlap(at(layout, "a"), at(layout, "f2"))).toBe(false);
+  });
+
+  it("moves several cards as one block, held by the board's edges and by cards in the way", () => {
+    const cards = [
+      card("a", 100, { x: 0, y: 0, z: 1 }),
+      card("b", 100, { x: 290, y: 40, z: 2 }),
+      card("c", 100, { x: 580, y: 300, z: 3 }),
+    ];
+    expect(land(cards, ["a", "b"], { x: 290, y: 100 })).toEqual({
+      a: { x: 290, y: 100 },
+      b: { x: 580, y: 140 },
+    });
+    // "b" would lie on "c": both go on together.
+    expect(land(cards, ["a", "b"], { x: 290, y: 320 })).toEqual({
+      a: { x: 290, y: 380 },
+      b: { x: 580, y: 420 },
+    });
+    expect(land(cards, ["b", "a"], { x: 9999, y: -500 })).toEqual({
+      a: { x: 290, y: 0 },
+      b: { x: 580, y: 40 },
+    });
+  });
+
+  it("puts cards that covered each other one below the other", () => {
+    const cards = [
+      card("a", 100, { x: 0, y: 0, z: 1 }),
+      card("b", 100, { x: 40, y: 20, z: 2 }),
+      card("c", 100, { x: 60, y: 50, z: 3 }),
+    ];
+    const landing = land(cards, ["b", "a", "c"], { x: 290, y: 0 });
+    expect(landing).toEqual({
+      a: { x: 290, y: 0 - 0 },
+      b: { x: 290, y: 120 },
+      c: { x: 290, y: 240 },
+    });
+  });
+
+  it("never lays a card on a placed one, wherever it is dropped", () => {
+    const cards = [
+      card("a", 130, { x: 0, y: 900, z: 9 }),
+      card("a2", 90, { x: 300, y: 930, z: 8 }),
+      ...Array.from({ length: 14 }, (_, n) =>
+        card(`p${String(n)}`, 60 + n * 13, { x: (n * 137) % 590, y: (n * 71) % 800, z: n }),
+      ),
+    ];
+    const layout = layoutBoard(cards, WIDE);
+    const moving = new Set(["a", "a2"]);
+    const room = gridRoom(layout, cards, moving, WIDE);
+    for (let x = 0; x < 900; x += 97) {
+      for (let y = 0; y < 1000; y += 33) {
+        const landing = gridLanding(room, "a", cellAt({ x, y }, WIDE));
+        expect(landing?.size).toBe(2);
+        for (const [key, point] of landing ?? []) {
+          expect(point.x % (CARD_WIDTH + CARD_GAP)).toBe(0);
+          expect(point.y % GRID_ROW).toBe(0);
+          const seat = { ...at(layout, key), ...point };
+          for (const [other, taken] of layout.seats) {
+            if (!moving.has(other)) expect(overlap(seat, taken)).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  describe("by keyboard", () => {
+    const step = (
+      cards: readonly BoardCard[],
+      direction: Direction,
+      keys: readonly string[] = ["a"],
+    ) => {
+      const layout = layoutBoard(cards, WIDE);
+      const landing = gridStep(
+        gridRoom(layout, cards, new Set(keys), WIDE),
+        keys[0] ?? "",
+        direction,
+      );
+      return landing === null ? null : Object.fromEntries(landing);
+    };
+
+    it("goes one field further, from between two fields to the next one that way", () => {
+      const on = [card("a", 100, { x: 290, y: 100, z: 1 })];
+      expect(step(on, "right")).toEqual({ a: { x: 580, y: 100 } });
+      expect(step(on, "left")).toEqual({ a: { x: 0, y: 100 } });
+      expect(step(on, "down")).toEqual({ a: { x: 290, y: 120 } });
+      expect(step(on, "up")).toEqual({ a: { x: 290, y: 80 } });
+      const off = [card("a", 100, { x: 200, y: 111, z: 1 })];
+      expect(step(off, "right")).toEqual({ a: { x: 290, y: 120 } });
+      expect(step(off, "left")).toEqual({ a: { x: 0, y: 120 } });
+      expect(step(off, "down")).toEqual({ a: { x: 290, y: 120 } });
+      expect(step(off, "up")).toEqual({ a: { x: 290, y: 100 } });
+    });
+
+    it("stops at the edges and never goes the other way there", () => {
+      const corner = [card("a", 100, { x: 0, y: 0, z: 1 })];
+      expect(step(corner, "left")).toBeNull();
+      expect(step(corner, "up")).toBeNull();
+      const beyond = [card("a", 100, { x: 700, y: 0, z: 1 })];
+      const wider = layoutBoard(beyond, WIDE + 200);
+      const room = gridRoom(wider, beyond, new Set(["a"]), WIDE + 200);
+      expect(gridStep(room, "a", "right")).toBeNull();
+      // The other card of the block is at the edge already; this one lies between two columns.
+      const pair = [card("a", 100, { x: 150, y: 0, z: 1 }), card("b", 100, { x: 0, y: 300, z: 2 })];
+      expect(step(pair, "left", ["a", "b"])).toBeNull();
+    });
+
+    it("passes the cards in the way, up and down", () => {
+      const cards = (y: number) => [
+        card("a", 100, { x: 0, y, z: 1 }),
+        card("b", 200, { x: 0, y: 120, z: 2 }),
+        card("c", 100, { x: 0, y: 340, z: 3 }),
+      ];
+      expect(step(cards(0), "down")).toEqual({ a: { x: 0, y: 460 } });
+      expect(step(cards(460), "up")).toEqual({ a: { x: 0, y: 0 } });
+    });
+
+    it("gets from everywhere to the end of the column", () => {
+      const others = Array.from({ length: 9 }, (_, n) =>
+        card(`p${String(n)}`, 50 + n * 17, { x: (n * 83) % 300, y: 60 + n * 190, z: n + 2 }),
+      );
+      let y = 0;
+      for (let press = 0; press < 200 && y < 2000; press += 1) {
+        const next = step([card("a", 100, { x: 0, y, z: 1 }), ...others], "down")?.a;
+        expect(next?.y).toBeGreaterThan(y);
+        y = next?.y ?? y;
+      }
+      expect(y).toBeGreaterThanOrEqual(2000);
+    });
   });
 });
 
@@ -277,6 +559,15 @@ describe("what is in sight", () => {
     expect(viewWith(seat(850), view)).toBe(850 + 100 + CARD_GAP - 400);
     expect(viewWith(seat(480), view)).toBe(480 - CARD_GAP);
     expect(viewWith(seat(850, 600), view)).toBe(850 - CARD_GAP);
+  });
+
+  it("says which way a card lies that is not in sight", () => {
+    const view = { top: 500, height: 400 };
+    expect(wayTo({ y: 380, height: 100 }, view)).toBe("up");
+    expect(wayTo({ y: 420, height: 100 }, view)).toBe("up");
+    expect(wayTo({ y: 430, height: 100 }, view)).toBeNull();
+    expect(wayTo({ y: 870, height: 100 }, view)).toBeNull();
+    expect(wayTo({ y: 880, height: 100 }, view)).toBe("down");
   });
 
   it("goes to the uppermost card only while none is in sight", () => {

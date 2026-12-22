@@ -5,7 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-import type { CardPlace } from "./cardLayout";
+import type { CardMode, CardPlace } from "./cardLayout";
 import { isNoteColor, type NoteColor } from "./colors";
 import type { Language, MessageKey } from "./i18n";
 import type { Look } from "./looks";
@@ -357,6 +357,8 @@ export interface SettingsView extends Settings {
    * Optional for the same reason: a backend without it leaves it out, and the sidebar is open.
    */
   sidebarOpen?: boolean;
+  /** How the paper look's cards behave when moved (ADR 0039); left out by an older backend. */
+  cardMode?: CardMode;
   /** The sidebar's width in px as dragged (`settings.json`); left out by an older backend. */
   sidebarWidth?: number;
   /**
@@ -1001,6 +1003,8 @@ export const setSettings = (value: Settings) => invoke<Settings>("set_settings",
 export const setHubOnTop = (onTop: boolean) => invoke<boolean>("set_hub_on_top", { onTop });
 /** Shows or folds away the notes area's sidebar for the next start too; answers the stored state. */
 export const setSidebarOpen = (open: boolean) => invoke<boolean>("set_sidebar_open", { open });
+/** Stores how the paper look's cards behave when they are moved; answers the stored choice. */
+export const setCardMode = (mode: CardMode) => invoke<CardMode>("set_card_mode", { mode });
 /** Where syncing through Hangar Drive stands; rejects without a backend that knows it. */
 export const getDriveSyncStatus = () =>
   invoke<unknown>("drive_sync_status").then(parseDriveSyncView);

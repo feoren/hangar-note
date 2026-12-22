@@ -42,3 +42,37 @@ be moved with the mouse and keep their place.
 - An older build drops the `card` of every note on its next change of `meta.json`, since it writes
   the whole file without the fields it does not know. The cards then lie in the columns again; notes,
   colors and window places stay.
+
+## Amendment 2026-12-22: Fixed, Snap and Free
+The owner wants to choose how cards behave: fixed, free, or sticking to a grid like an anchor.
+
+- One choice for the whole board, kept in the settings: **Fixed**, no card is moved, by mouse or by
+  keyboard; dropping a card on a category still files it. **Snap**, a moved card comes to rest on the
+  grid. **Free**, a card lies exactly where it is dropped, as before and the default.
+- The grid has the columns of the cards without a place (card width plus gap) and even steps down.
+- Switching moves no card and forgets no place: the choice applies from the next move on, so
+  trying a mode never costs an arrangement. "Tidy up cards" stays the way to order everything.
+
+How it is built:
+- `cardMode` (`fixed`, `snap`, `free`; anything else reads as `free`) in `settings.json`, changed only
+  by the hub command `set_card_mode`; the settings page's save keeps it.
+- The switch is a radio group beside "Tidy up cards", words where the bar has room for them and icons
+  below that (an anchor for Fixed, since a lock means encrypted or read only and a pin means
+  pinned), away below 560 px where no card moves anyway.
+  "Tidy up cards" is hidden on a fixed board: a button that moves every card would contradict it.
+- The grid: columns 290 px apart, steps of 20 px (`GRID_ROW`), the step of Alt+arrow on a free board.
+- Placed cards are solid: a card that would lie on one takes the nearest free place in its column, up
+  or down. Cards without a place make way, as on a free board; treating them as solid too would send
+  every card to the end of a full column. Only the cards shown count, so a card hidden by a search
+  can lie below one snapped there.
+- A place counts as taken where its card is drawn once the moving cards are gone: a card that only
+  looks out from below a moving one goes back to its own place after the drop.
+- The free place can be far away. After the drop the view goes to the card; while dragging, an arrow
+  at the upper or lower edge shows the way to an outline out of sight.
+- Several cards move as one block, their columns and rows apart kept; cards that covered each other
+  end up one below the other. The whole block looks for the free place.
+- Alt+arrow goes to the next free field in that direction, past any card in the way, and does nothing
+  where only the edge is left. That includes a card whose column has no free room above it.
+- Fixed means that cards cannot be moved, not that they stay where they are: a card without a place
+  still follows the list's order, so it moves when a note changes. The texts say it that way.
+- On a fixed board the drag gesture only files a note; over the board the cursor stays plain.

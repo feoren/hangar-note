@@ -60,6 +60,20 @@
         "zh": "在“纸张”外观中，卡片可以自由摆放：用鼠标拖到任意位置，它们就会留在那里。“整理卡片”可让它们重新排列整齐。"
       },
       {
+        "de": "Oben bei den Karten wählst du jetzt, wie sie sich bewegen: Fest (nicht verschiebbar), Haften (rasten am Raster ein) oder Frei (liegen, wo du sie ablegst).",
+        "en": "Above the cards you now choose how they move: Fixed cards cannot be moved, Snap lines them up on a grid, Free leaves them exactly where you drop them.",
+        "el": "Πάνω από τις κάρτες διαλέγεις πλέον πώς κινούνται: Σταθερές δεν μετακινούνται, Με πλέγμα στοιχίζονται, Ελεύθερες μένουν όπου τις αφήσεις.",
+        "es": "Encima de las tarjetas eliges ahora cómo se mueven: Fijas no se pueden mover, Con imán se ajustan a la cuadrícula, Libres quedan justo donde las sueltas.",
+        "fr": "Au-dessus des cartes, tu choisis comment elles bougent : Fixes ne se déplacent pas, Aimantées suivent la grille, Libres restent là où tu les déposes.",
+        "it": "Sopra le schede ora scegli come si muovono: Fisse non si possono spostare, Magnetiche si agganciano alla griglia, Libere restano dove le lasci.",
+        "ja": "カードの上で動かし方を選べるようになりました。「固定」では動かせず、「吸着」はグリッドにそろい、「自由」は置いた場所に残ります。",
+        "pl": "Nad kartami wybierasz teraz, jak się przesuwają: Stałych nie można przesuwać, Do siatki się do niej przyciągają, Swobodne leżą tam, gdzie je upuścisz.",
+        "pt": "Acima dos cartões você agora escolhe como eles se movem: Fixos não podem ser movidos, Com ímã se encaixam na grade, Livres ficam onde você os solta.",
+        "ru": "Над карточками теперь можно выбрать, как они двигаются: «На месте»: передвинуть нельзя, «По сетке» встают ровно, «Свободно» лежат, где отпустишь.",
+        "tr": "Kartların üstünde artık nasıl hareket edeceklerini seçersin: Sabit taşınamaz, Izgaralı ızgaraya oturur, Serbest bıraktığın yerde kalır.",
+        "zh": "现在可以在卡片上方选择移动方式：“固定”时卡片无法移动，“吸附”让卡片对齐网格，“自由”让卡片停在你放下的位置。"
+      },
+      {
         "de": "„Update“ steht jetzt oben in der Seitenleiste neben dem Namen, wie in Hangar. Ist die Seitenleiste eingeklappt, steht der Knopf oben rechts.",
         "en": "“Update” now sits at the top of the sidebar beside the app’s name, as in Hangar. With the sidebar folded away it is at the top right.",
         "el": "Η «Ενημέρωση» είναι τώρα πάνω στην πλαϊνή στήλη δίπλα στο όνομα, όπως στο Hangar. Αν η στήλη είναι κλειστή, βρίσκεται πάνω δεξιά.",

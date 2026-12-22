@@ -404,6 +404,24 @@ const SCENES = [
     ready: `(${shows(".card.dragging", "API ideas")} && ${count(".card.dragging", 1)} && ${DOC}.querySelector(".drag-ghost") === null)`,
   },
   {
+    // Check only (ADR 0039): the same with cards that snap to the grid; the outline shows where the
+    // card will lie, and the switch at the top right shows the choice.
+    name: "paper-snap",
+    file: "hangar-note-paper-snap",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "paper",
+    steps: [
+      { ready: count(".paper-grid.free .card", 7) },
+      { ready: count('[data-card-mode="snap"][aria-checked="true"]', 1) },
+    ],
+    drag: {
+      from: { selector: ".card-open", text: "API ideas" },
+      to: { selector: ".card-open", text: "Weekly sync" },
+    },
+    ready: `(${shows(".card.dragging", "API ideas")} && ${count(".card-landing", 1)})`,
+  },
+  {
     // Send to Hangar (ADR 0020): "Send to Hangar" from the release checklist's "…" menu, the dialog
     // with the running agent sessions (the active one first, one waiting for the person, one
     // without a title, one with a title too long for its row); behind it "API ideas" waits in

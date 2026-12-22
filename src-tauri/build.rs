@@ -49,6 +49,7 @@ const COMMANDS: &[&str] = &[
     "set_tray_labels",
     "set_hub_on_top",
     "set_sidebar_open",
+    "set_card_mode",
     "set_sidebar_width",
     "set_list_width",
     "set_last_project",

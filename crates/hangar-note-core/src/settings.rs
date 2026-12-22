@@ -82,6 +82,31 @@ impl<'de> Deserialize<'de> for Look {
     }
 }
 
+/// How the cards of the paper look behave when they are moved (ADR 0039). A value this version does
+/// not know reads as [`CardMode::Free`], so it never throws away the other settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CardMode {
+    /// Cards cannot be moved.
+    Fixed,
+    /// A moved card comes to rest on the grid.
+    Snap,
+    /// A card lies exactly where it is dropped.
+    #[default]
+    Free,
+}
+
+impl<'de> Deserialize<'de> for CardMode {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            Some("fixed") => Self::Fixed,
+            Some("snap") => Self::Snap,
+            _ => Self::Free,
+        })
+    }
+}
+
 /// What a new note of the day starts with (ADR 0015): nothing, or the built-in day plan, whose
 /// text the window has in its language. A value this version does not know reads as
 /// [`TodayTemplate::Blank`], so a hand edit never throws away the other settings.
@@ -181,6 +206,10 @@ pub struct Settings {
     /// without the field never switches it.
     #[serde(default = "open_by_default", deserialize_with = "tolerant_on")]
     pub keep_versions: bool,
+    /// How the paper look's cards behave when they are moved. Changed only through
+    /// `set_card_mode`, kept by [`SettingsStore::set`].
+    #[serde(default)]
+    pub card_mode: CardMode,
 }
 
 fn open_by_default() -> bool {
@@ -255,6 +284,7 @@ impl Default for Settings {
             last_update_check: None,
             today_template: TodayTemplate::Blank,
             keep_versions: true,
+            card_mode: CardMode::default(),
         }
     }
 }
@@ -440,8 +470,9 @@ impl SettingsStore {
     /// ([`Settings::hub_on_top`], [`Settings::sidebar_open`], [`Settings::sidebar_width`],
     /// [`Settings::list_width`], [`Settings::last_project`], [`Settings::new_note_shortcut`],
     /// [`Settings::quick_search_shortcut`], [`Settings::clipboard_note_shortcut`],
-    /// [`Settings::update_checks`], [`Settings::last_update_check`], [`Settings::keep_versions`]):
-    /// those keep their stored values, since the settings page sends its settings without them.
+    /// [`Settings::update_checks`], [`Settings::last_update_check`], [`Settings::keep_versions`],
+    /// [`Settings::card_mode`]): those keep their stored values, since the settings page sends its
+    /// settings without them.
     /// The fields are named one by one, so a new field has to be sorted to one side or the other.
     pub fn set(&self, settings: Settings) -> Result<Settings, SettingsError> {
         let Settings {
@@ -462,6 +493,7 @@ impl SettingsStore {
             last_update_check: _,
             today_template,
             keep_versions: _,
+            card_mode: _,
         } = tidy(settings);
         self.update(|stored| {
             stored.language = language;
@@ -554,6 +586,11 @@ impl SettingsStore {
         self.update(|settings| settings.keep_versions = enabled)
     }
 
+    /// Stores how the paper look's cards behave when they are moved; no card's place changes.
+    pub fn set_card_mode(&self, mode: CardMode) -> Result<Settings, SettingsError> {
+        self.update(|settings| settings.card_mode = mode)
+    }
+
     /// Remembers when the last background check for updates went through.
     pub fn set_last_update_check(&self, seconds: u64) -> Result<Settings, SettingsError> {
         self.update(|settings| settings.last_update_check = Some(seconds))
@@ -593,6 +630,7 @@ mod tests {
             last_update_check: None,
             today_template: TodayTemplate::DayPlan,
             keep_versions: true,
+            card_mode: CardMode::Free,
         };
         store.set(changed.clone()).unwrap();
         assert_eq!(SettingsStore::open(dir.path()).get(), changed);
@@ -608,7 +646,7 @@ mod tests {
                 "quickSearchShortcut": "win-alt-f", "clipboardNoteShortcut": "win-alt-v",
                 "updateChecks": true,
                 "lastUpdateCheck": null, "todayTemplate": "day-plan",
-                "keepVersions": true
+                "keepVersions": true, "cardMode": "free"
             })
         );
     }
@@ -654,6 +692,38 @@ mod tests {
             .unwrap();
         assert!(!saved.keep_versions);
         assert!(!SettingsStore::open(dir.path()).get().keep_versions);
+    }
+
+    /// ADR 0039: cards are free unless the person chose otherwise, only the board's own switch
+    /// changes that, and a value this build does not know never loses the other settings.
+    #[test]
+    fn the_card_mode_has_its_own_command_and_is_free_by_default() {
+        let dir = TempDir::new("settings-card-mode");
+        let store = SettingsStore::open(dir.path());
+        assert_eq!(store.get().card_mode, CardMode::Free);
+        for (mode, text) in [
+            (CardMode::Fixed, "fixed"),
+            (CardMode::Snap, "snap"),
+            (CardMode::Free, "free"),
+        ] {
+            assert_eq!(store.set_card_mode(mode).unwrap().card_mode, mode);
+            assert_eq!(load(store.path()).card_mode, mode);
+            assert_eq!(serde_json::to_value(mode).unwrap(), text);
+        }
+        store.set_card_mode(CardMode::Snap).unwrap();
+        let sent: Settings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert_eq!(store.set(sent).unwrap().card_mode, CardMode::Snap);
+        for text in [
+            r#"{"version":1,"theme":"dark","cardMode":"magnet"}"#,
+            r#"{"version":1,"theme":"dark","cardMode":3}"#,
+            r#"{"version":1,"theme":"dark","cardMode":null}"#,
+            r#"{"version":1,"theme":"dark"}"#,
+        ] {
+            fs::write(store.path(), text).unwrap();
+            let loaded = load(store.path());
+            assert_eq!(loaded.card_mode, CardMode::Free, "{text}");
+            assert_eq!(loaded.theme, Theme::Dark, "{text}");
+        }
     }
 
     #[test]

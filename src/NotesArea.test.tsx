@@ -96,6 +96,7 @@ const api = vi.hoisted(() => ({
   setQuickSearchShortcut: vi.fn(),
   setClipboardNoteShortcut: vi.fn(),
   setSidebarOpen: vi.fn(),
+  setCardMode: vi.fn(),
   setSidebarWidth: vi.fn(),
   setListWidth: vi.fn(),
   setLastProject: vi.fn(),
@@ -213,6 +214,7 @@ vi.mock("./api", async (importOriginal) => ({
   setHubOnTop: api.setHubOnTop,
   arrangeStickies: api.arrangeStickies,
   setSidebarOpen: api.setSidebarOpen,
+  setCardMode: api.setCardMode,
   setSidebarWidth: api.setSidebarWidth,
   setListWidth: api.setListWidth,
   setLastProject: api.setLastProject,
@@ -660,6 +662,7 @@ beforeEach(() => {
   api.restoreNote.mockImplementation((_folder: unknown, id: string) => Promise.resolve(id));
   api.setSettings.mockImplementation((value: unknown) => Promise.resolve(value));
   api.setSidebarOpen.mockImplementation((open: boolean) => Promise.resolve(open));
+  api.setCardMode.mockImplementation((mode: string) => Promise.resolve(mode));
   api.setSidebarWidth.mockImplementation((width: number) => Promise.resolve(width));
   api.setListWidth.mockImplementation((width: number | null) => Promise.resolve(width));
   api.setLastProject.mockImplementation((folder: string | null) => Promise.resolve(folder));
@@ -2885,6 +2888,140 @@ describe("notes area: paper look", () => {
     expect(seatOf("Projekt")).toBe("320px 78px");
     expect(api.setNoteCards.mock.calls[0]?.[0]).toHaveLength(2);
     expect(selectedTitles()).toHaveLength(2);
+  });
+
+  describe("the choice of how cards move", () => {
+    const mode = (name: "fixed" | "snap" | "free") => {
+      const radio = container.querySelector<HTMLElement>(`[data-card-mode="${name}"]`);
+      if (!radio) throw new Error("switch missing");
+      return radio;
+    };
+    const landings = () =>
+      Array.from(container.querySelectorAll<HTMLElement>(".card-landing")).map((each) =>
+        each.style.getPropertyValue("translate"),
+      );
+
+    it("is a radio group for mouse and arrow keys, free at first, away in a narrow room", async () => {
+      withBoard();
+      await render("paper");
+      expect(mode("free").getAttribute("aria-checked")).toBe("true");
+      expect(mode("free").tabIndex).toBe(0);
+      expect(mode("snap").tabIndex).toBe(-1);
+      expect(mode("snap").getAttribute("aria-label")).toBe(t("cards.snap"));
+      expect(mode("snap").title).toContain(t("cards.snapHint"));
+      await press(mode("free"), "ArrowLeft");
+      expect(document.activeElement).toBe(mode("snap"));
+      expect(api.setCardMode).toHaveBeenLastCalledWith("snap");
+      await press(mode("snap"), "Home");
+      expect(mode("fixed").getAttribute("aria-checked")).toBe("true");
+      expect(api.setCardMode).toHaveBeenLastCalledWith("fixed");
+    });
+
+    it("is away in a narrow room", async () => {
+      withBoard(500);
+      await render("paper");
+      expect(container.querySelector(".card-modes")).toBeNull();
+    });
+
+    it("moves nothing on a fixed board and still files a card in a category", async () => {
+      withBoard();
+      const work = { id: "c-work", name: "Beruf", color: "sky" };
+      api.listCategories.mockResolvedValue([work]);
+      api.setNoteCategory.mockResolvedValue([work.id]);
+      await render("paper");
+      await drag("Projekt", { x: 300, y: 200 });
+      const places = [seatOf("Einkaufen"), seatOf("Projekt")];
+      expect(container.querySelector(".cards-tidy")).not.toBeNull();
+      api.setNoteCards.mockClear();
+      await click(mode("fixed"));
+      expect([seatOf("Einkaufen"), seatOf("Projekt")]).toEqual(places);
+      expect(container.querySelector(".cards-tidy")).toBeNull();
+      await drag("Einkaufen", { x: 40, y: 200 });
+      await press(rowButton("Einkaufen"), "ArrowRight", { altKey: true });
+      expect([seatOf("Einkaufen"), seatOf("Projekt")]).toEqual(places);
+      expect(api.setNoteCards).not.toHaveBeenCalled();
+
+      const pill = container.querySelector(".nav-pill");
+      if (!pill) throw new Error("pill missing");
+      Reflect.set(document, "elementFromPoint", () => pill);
+      try {
+        await drag("Einkaufen", { x: -150, y: 20 });
+      } finally {
+        Reflect.deleteProperty(document, "elementFromPoint");
+      }
+      expect(api.setNoteCategory).toHaveBeenCalledWith(GENERAL, A, work.id, true);
+      expect(api.setNoteCards).not.toHaveBeenCalled();
+    });
+
+    it("outlines where a card snaps to and lays it there", async () => {
+      withBoard();
+      await render("paper");
+      await click(mode("snap"));
+      expect(api.setNoteCards).not.toHaveBeenCalled();
+      await pointer("pointerdown", 100, 100, rowButton("Einkaufen"));
+      await pointer("pointermove", 100 + 250, 100 + 211);
+      expect(landings()).toEqual(["290px 220px"]);
+      // Outside the board nothing is laid down.
+      await pointer("pointermove", -50, 311);
+      expect(landings()).toEqual([]);
+      await pointer("pointermove", 100 + 250, 100 + 211);
+      await pointer("pointerup", 100 + 250, 100 + 211);
+      await settle();
+      expect(landings()).toEqual([]);
+      expect(seatOf("Einkaufen")).toBe("290px 220px");
+      expect(api.setNoteCards).toHaveBeenCalledTimes(1);
+      // Onto the placed card: the nearest free place in its column.
+      await drag("Projekt", { x: 295, y: 240 });
+      const [x, y] = seatOf("Projekt").split(" ").map(parseFloat);
+      expect(x).toBe(290);
+      expect(Math.abs((y ?? 0) - 220)).toBeGreaterThanOrEqual(110);
+      await press(rowButton("Einkaufen"), "ArrowRight", { altKey: true });
+      expect(seatOf("Einkaufen")).toBe("580px 220px");
+    });
+
+    it("points to an outline out of sight and scrolls to the card once it is dropped", async () => {
+      withBoard();
+      api.listNotes.mockResolvedValue([
+        row(A, "Einkaufen", "mint", { card: { x: 0, y: 0, z: 1 } }),
+        // The second column is full far below the 700 px in sight.
+        ...Array.from({ length: 12 }, (_, n) =>
+          row(
+            `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+            `Karte ${String(n)}`,
+            "sky",
+            { card: { x: 290, y: n * 120, z: n + 2 } },
+          ),
+        ),
+      ]);
+      await render("paper");
+      await click(mode("snap"));
+      const room = container.querySelector(".paper-board");
+      if (!room) throw new Error("board missing");
+      room.scrollTop = 0;
+      await pointer("pointerdown", 100, 100, rowButton("Einkaufen"));
+      await pointer("pointermove", 390, 600);
+      // The middle of the column: the free place is above or below, both out of sight.
+      expect(landings()).toEqual(["290px 1440px"]);
+      const hint = container.querySelector(".landing-way");
+      expect(hint?.classList.contains("down")).toBe(true);
+      expect(hint?.getAttribute("aria-hidden")).toBe("true");
+      await pointer("pointermove", 110, 110);
+      expect(container.querySelector(".landing-way")).toBeNull();
+      await pointer("pointermove", 390, 600);
+      await pointer("pointerup", 390, 600);
+      await settle();
+      expect(container.querySelector(".landing-way")).toBeNull();
+      expect(seatOf("Einkaufen")).toBe("290px 1440px");
+      expect(room.scrollTop).toBe(1440 + 100 + 10 - 700);
+    });
+
+    it("keeps the choice while the app runs when it could not be stored", async () => {
+      withBoard();
+      api.setCardMode.mockRejectedValue("io");
+      await render("paper");
+      await click(mode("snap"));
+      expect(mode("snap").getAttribute("aria-checked")).toBe("true");
+    });
   });
 
   /** The hook alone, with `count` placed cards: a board of thousands is slow to draw here. */

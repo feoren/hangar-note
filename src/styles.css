@@ -5319,6 +5319,80 @@ pre.versions-text {
     background-color 200ms var(--ease-out);
 }
 
+/* Two choices side by side, each its own frame. Words alone where the bar (`.list-top`) has room for
+   them in every language beside "Update"; icons alone below that. */
+.card-modes {
+  margin-inline-end: 8px;
+}
+
+.card-modes .look-option {
+  width: auto;
+  min-width: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.card-modes .look-option svg {
+  display: none;
+}
+
+@container (max-width: 860px) {
+  .card-modes .look-option {
+    padding: 0;
+  }
+
+  .card-modes .look-option svg {
+    display: block;
+  }
+
+  .card-mode-name {
+    display: none;
+  }
+}
+
+/* Where a dragged card comes to rest on the grid. */
+.card-landing {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 2px solid var(--accent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  pointer-events: none;
+}
+
+/* The outline lies above or below what is in sight: a quiet arrow at that edge, in its column. The
+   edges come from the drag (CardBoard.tsx). */
+.landing-way {
+  position: absolute;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-inline-start: -16px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--on-primary);
+  pointer-events: none;
+  translate: 0 calc(var(--view-bottom, 0px) - 40px);
+}
+
+.landing-way.up {
+  translate: 0 calc(var(--view-top, 0px) + 8px);
+}
+
+.landing-way.up svg {
+  rotate: 180deg;
+}
+
+/* On a fixed board a dragged note only goes onto a category, so the board itself promises no hold. */
+:root.row-dragging .paper-board:has(.paper-grid.fixed),
+:root.row-dragging .paper-board:has(.paper-grid.fixed) * {
+  cursor: default !important;
+}
+
 /* The card the keyboard is on is never hidden under another one. */
 .paper-grid.free .card:has(:focus-visible) {
   z-index: 99999 !important;

@@ -58,6 +58,7 @@ import {
   sendNoteToHangar,
   notesWithOpenTasks,
   searchNotes,
+  setCardMode,
   setHubOnTop,
   setLastProject,
   setNoteArchived,
@@ -94,7 +95,7 @@ import {
   withMembership,
 } from "./categories";
 import { dragsWith, dropTargetOf, ghostPlace, passedThreshold, type Point } from "./categoryDrag";
-import type { CardPlace, Direction } from "./cardLayout";
+import type { CardMode, CardPlace, Direction } from "./cardLayout";
 import type { BoardDrag, BoardHandle } from "./CardBoard";
 import { copyText } from "./clipboard";
 import {
@@ -1491,6 +1492,16 @@ export function useNotesArea(app: AppSettings) {
     reload: () => void reloadRef.current(),
   });
   const { loading: cardsLoading, loaded: cardsLoaded } = cards;
+  /**
+   * How the cards behave when moved: what this window chose wins over what the settings brought. A
+   * choice the backend could not store holds while the app runs, as with the sidebar.
+   */
+  const [cardModeSet, setCardModeSet] = useState<CardMode | null>(null);
+  const cardMode = cardModeSet ?? settings?.cardMode ?? "free";
+  const chooseCardMode = (mode: CardMode) => {
+    setCardModeSet(mode);
+    void setCardMode(mode).catch(() => null);
+  };
 
   const reloadList = useCallback(async () => {
     const load = cardsLoading();
@@ -4925,6 +4936,8 @@ export function useNotesArea(app: AppSettings) {
     rowDragProps,
     registerBoard,
     cards,
+    cardMode,
+    chooseCardMode,
     /** The focus onto the card (or row) that Tab reaches. */
     focusCurrentRow: () => {
       focusRow(rovingKey);

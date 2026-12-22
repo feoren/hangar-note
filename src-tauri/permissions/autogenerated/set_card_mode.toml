@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-card-mode"
+description = "Enables the set_card_mode command without any pre-configured scope."
+commands.allow = ["set_card_mode"]
+
+[[permission]]
+identifier = "deny-set-card-mode"
+description = "Denies the set_card_mode command without any pre-configured scope."
+commands.deny = ["set_card_mode"]

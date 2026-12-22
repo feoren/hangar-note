@@ -410,6 +410,45 @@ export function TidyIcon(props: IconProps) {
   );
 }
 
+/** Cards that cannot be moved: an anchor. */
+export function CardsFixedIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="8" cy="3.5" r="1.75" />
+      <path d="M8 5.25V14M5.5 7.75h5M2.5 9.25c.25 2.75 2.5 4.75 5.5 4.75s5.25-2 5.5-4.75" />
+    </Svg>
+  );
+}
+
+/** Straight down; turned by the styles where it points up. */
+export function ArrowDownIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M8 2.75v10.5M3.75 9 8 13.25 12.25 9" />
+    </Svg>
+  );
+}
+
+/** Cards that come to rest on the grid: a magnet. */
+export function CardsSnapIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M2.5 2.5h3.25v5.75a2.25 2.25 0 0 0 4.5 0V2.5h3.25v5.75a5.5 5.5 0 0 1-11 0z" />
+      <path d="M2.5 5.5h3.25M10.25 5.5h3.25" />
+    </Svg>
+  );
+}
+
+/** Cards that lie anywhere: two slips, one over the other. */
+export function CardsFreeIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M5.5 9.5H3.25A1.25 1.25 0 0 1 2 8.25v-5C2 2.56 2.56 2 3.25 2h5c.69 0 1.25.56 1.25 1.25V4" />
+      <rect x="6.25" y="6.75" width="7.75" height="7.25" rx="1.25" />
+    </Svg>
+  );
+}
+
 /** The look "hangar": a window with a list column and a note under its header. */
 export function HangarLookIcon(props: IconProps) {
   return (

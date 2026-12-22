@@ -41,7 +41,7 @@ use hangar_note_core::service::{
     NoteVersions, NotesService, OpenTasks, OpenedNote, ProjectBranch, Renamed, TaskNotes,
     TodayCreated, TodayNote, TrashRow,
 };
-use hangar_note_core::settings::{Look, Settings, SettingsStore, Theme};
+use hangar_note_core::settings::{CardMode, Look, Settings, SettingsStore, Theme};
 use hangar_note_core::templates::{DeletedTemplateRef, TemplateView};
 use hangar_note_core::to_hangar::{HangarLink, SendView, SessionsView, WaitingNote};
 use hangar_note_core::update::UpdateView;
@@ -978,6 +978,21 @@ pub async fn set_sidebar_open(
     let saved = settings.set_sidebar_open(open)?;
     let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
     Ok(saved.sidebar_open)
+}
+
+/// How the paper look's cards behave when they are moved (ADR 0039), stored in `settings.json`.
+/// Moves no card. Returns the stored value.
+#[tauri::command]
+pub async fn set_card_mode(
+    app: AppHandle,
+    window: WebviewWindow,
+    settings: State<'_, SettingsStore>,
+    mode: CardMode,
+) -> Result<CardMode, AppError> {
+    hub_only(&window)?;
+    let saved = settings.set_card_mode(mode)?;
+    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    Ok(saved.card_mode)
 }
 
 /// The width of the notes area's sidebar in px, as dragged; stored within its range for the next

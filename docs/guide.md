@@ -242,6 +242,12 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
   the arrow keys moves a card without the mouse. _Tidy up cards_ at the top puts the cards shown
   back in columns, and _Undo_ brings your places back. In a narrow window the cards stand in one
   column.
+- **Fixed, Snap or Free.** The small switch at the top of the cards chooses how they move. _Fixed_
+  means cards cannot be moved, so nothing slips by accident; you can still drag a note onto a
+  category, and cards you never placed still follow the order of the list.
+  _Snap_ lines a moved card up on a grid: an outline shows where it will lie, and it takes the next
+  free place instead of covering a card you placed. _Free_ leaves a card exactly where you drop it.
+  Switching moves no card.
 - **Light or dark.** Follow the system or switch with one click at the bottom of the sidebar.
 - **A sidebar that gets out of the way.** Resize it by dragging, fold it away with the round button
   on its edge or with `Ctrl+Shift+S`.

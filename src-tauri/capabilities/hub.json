@@ -44,6 +44,7 @@
     "allow-set-hub-on-top",
     "allow-arrange-stickies",
     "allow-set-sidebar-open",
+    "allow-set-card-mode",
     "allow-set-sidebar-width",
     "allow-set-list-width",
     "allow-set-last-project",

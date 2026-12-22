@@ -2,7 +2,8 @@
 // in columns around them (cardLayout.ts). This component measures the room and the cards, places
 // them and moves them: by mouse through the one drag gesture of the notes area (`BoardHandle`, see
 // `startRowDrag` in useNotesArea.tsx), by keyboard with Alt and the arrow keys. In a narrow room
-// the cards stand in one plain column.
+// the cards stand in one plain column. How a moved card behaves is the person's choice (`CardMode`):
+// not at all, on the grid with an outline where it will lie, or freely.
 //
 // The list's order stays the order in the document, for Tab and for screen readers.
 
@@ -18,9 +19,14 @@ import {
 
 import {
   CARD_GAP,
+  CARD_WIDTH,
+  cellAt,
   DIRECTIONS,
   edgeScroll,
   FREE_BOARD_MIN,
+  gridLanding,
+  gridRoom,
+  gridStep,
   KEY_STEP,
   layoutBoard,
   limited,
@@ -28,16 +34,21 @@ import {
   movedPlaces,
   moveLimits,
   nearestCard,
+  shifted,
   viewOfCards,
   viewWith,
+  wayTo,
   type BoardCard,
   type BoardLayout,
+  type CardMode,
   type CardPlace,
   type Direction,
+  type GridRoom,
   type Point,
   type Seat,
   type View,
 } from "./cardLayout";
+import { ArrowDownIcon } from "./icons";
 import { noteKey } from "./notes";
 import { matchMoveShortcut } from "./shortcuts";
 import type { NotesModel, Row } from "./useNotesArea";
@@ -80,6 +91,9 @@ interface Held {
   moving: ReadonlySet<string>;
 }
 
+/** Where the cards of a running drag will lie on the grid. */
+type Landing = ReadonlyMap<string, Point>;
+
 const UNMEASURED: Measured = { narrow: true, width: 0, heights: new Map() };
 /** Above every card of the pile while it is dragged. */
 const DRAG_Z = 100_000;
@@ -113,12 +127,16 @@ export interface CardProps {
 }
 
 export function CardBoard({ m, card: Card }: { m: NotesModel; card: ComponentType<CardProps> }) {
-  const { t, visible, cards, registerBoard } = m;
+  const { t, visible, cards, cardMode, registerBoard } = m;
   const board = useRef<HTMLUListElement>(null);
   const elements = useRef(new Map<string, HTMLElement>());
   const observer = useRef<ResizeObserver | null>(null);
   const [measured, setMeasured] = useState<Measured>(UNMEASURED);
   const [held, setHeld] = useState<Held | null>(null);
+  /** Outlined on the board while cards are dragged over the grid. */
+  const [landing, setLanding] = useState<Landing | null>(null);
+  /** Where the outline of the card under the pointer lies while it is out of sight. */
+  const [way, setWay] = useState<{ x: number; to: "up" | "down" } | null>(null);
   /** Told to screen readers after a step by keyboard. */
   const [told, setTold] = useState("");
   const { narrow, width } = measured;
@@ -192,14 +210,9 @@ export function CardBoard({ m, card: Card }: { m: NotesModel; card: ComponentTyp
       ),
     );
 
-  /** Lays `moving` down `delta` away from where `from` drew them; their new places come back. */
-  const lay = (
-    from: BoardLayout,
-    moving: ReadonlySet<string>,
-    delta: Point,
-    soon: boolean,
-  ): ReadonlyMap<string, CardPlace> => {
-    const places = movedPlaces(from, boardCards, moving, delta, Date.now());
+  /** Lays cards that `from` drew down at `to`; their new places come back. */
+  const lay = (from: BoardLayout, to: Landing, soon: boolean): ReadonlyMap<string, CardPlace> => {
+    const places = movedPlaces(from, boardCards, to, Date.now());
     cards.place(
       visible.flatMap((row) => {
         const card = places.get(noteKey(row));
@@ -210,10 +223,32 @@ export function CardBoard({ m, card: Card }: { m: NotesModel; card: ComponentTyp
     return places;
   };
 
-  const latest = useRef({ layout, width, travellers, lay, glide: cards.glide });
-  useEffect(() => {
-    latest.current = { layout, width, travellers, lay, glide: cards.glide };
+  const latest = useRef({
+    layout,
+    boardCards,
+    width,
+    mode: cardMode,
+    travellers,
+    lay,
+    glide: cards.glide,
   });
+  useEffect(() => {
+    latest.current = {
+      layout,
+      boardCards,
+      width,
+      mode: cardMode,
+      travellers,
+      lay,
+      glide: cards.glide,
+    };
+  });
+
+  /**
+   * The card moved by a key or laid down on the grid, brought into sight. Reckoned from its new
+   * seat: on the screen the card still glides there and would be measured where it was.
+   */
+  const reveal = useRef<string | null>(null);
 
   // ---- The drag --------------------------------------------------------------------------------
 
@@ -224,21 +259,57 @@ export function CardBoard({ m, card: Card }: { m: NotesModel; card: ComponentTyp
     const list = board.current;
     const room = list?.closest<HTMLElement>(".paper-board");
     const from = latest.current.layout;
-    if (!list || !room || from === null || !from.seats.has(noteKey(row))) return null;
+    const lead = noteKey(row);
+    const leadSeat = from?.seats.get(lead);
+    if (!list || !room || from === null || leadSeat === undefined) return null;
+    const mode: CardMode = latest.current.mode;
+    if (mode === "fixed") return null;
     const moving = latest.current.travellers(row);
     const listTop = list.getBoundingClientRect().top - room.getBoundingClientRect().top;
     const viewBottom = room.clientHeight - listTop - CARD_GAP;
-    const limits = moveLimits(from, moving, latest.current.width, viewBottom);
+    const boardWidth = latest.current.width;
+    const limits = moveLimits(from, moving, boardWidth, viewBottom);
     const scrolled = room.scrollTop;
     let at = start;
     let delta: Point = { x: 0, y: 0 };
     let frame: number | null = null;
+    let field = "";
+    let to: Landing | null = null;
+    let shownWay: "up" | "down" | null = null;
+    const grid =
+      mode === "snap" ? gridRoom(from, latest.current.boardCards, moving, boardWidth) : null;
 
+    /** Where the cards come to rest; reckoned and drawn again only on another field. */
+    const outline = (room: GridRoom) => {
+      const cell = cellAt({ x: leadSeat.x + delta.x, y: leadSeat.y + delta.y }, boardWidth);
+      const next = over() ? `${String(cell.column)} ${String(cell.row)}` : "";
+      const moved = next !== field;
+      if (moved) {
+        field = next;
+        to = next === "" ? null : gridLanding(room, lead, cell);
+        setLanding(to);
+      }
+      // The scrolling board alone can take the outline out of sight, too.
+      const rest = to?.get(lead);
+      const view = boardView(list)?.view;
+      const seen =
+        rest === undefined || view === undefined
+          ? null
+          : wayTo({ y: rest.y, height: leadSeat.height }, view);
+      if (view !== undefined) {
+        list.style.setProperty("--view-top", px(view.top));
+        list.style.setProperty("--view-bottom", px(view.top + view.height));
+      }
+      if (!moved && seen === shownWay) return;
+      shownWay = seen;
+      setWay(rest === undefined || seen === null ? null : { x: rest.x, to: seen });
+    };
     // The cards follow through two variables, so a move of the pointer renders nothing.
     const follow = () => {
       delta = limited({ x: at.x - start.x, y: at.y - start.y + room.scrollTop - scrolled }, limits);
       list.style.setProperty("--drag-x", px(delta.x));
       list.style.setProperty("--drag-y", px(delta.y));
+      if (grid !== null) outline(grid);
     };
     const over = () => {
       const box = room.getBoundingClientRect();
@@ -261,8 +332,12 @@ export function CardBoard({ m, card: Card }: { m: NotesModel; card: ComponentTyp
       room.removeEventListener("scroll", follow);
       list.style.removeProperty("--drag-x");
       list.style.removeProperty("--drag-y");
+      list.style.removeProperty("--view-top");
+      list.style.removeProperty("--view-bottom");
       stopDrag.current = null;
       setHeld(null);
+      setLanding(null);
+      setWay(null);
     };
     room.addEventListener("scroll", follow);
     stopDrag.current = stop;
@@ -278,7 +353,12 @@ export function CardBoard({ m, card: Card }: { m: NotesModel; card: ComponentTyp
       drop: () => {
         if (stopDrag.current !== stop) return;
         stop();
-        if (delta.x !== 0 || delta.y !== 0) latest.current.lay(from, moving, delta, false);
+        if (delta.x === 0 && delta.y === 0) return;
+        const down = grid === null ? shifted(from, moving, delta) : to;
+        if (down === null) return;
+        latest.current.lay(from, down, false);
+        // The free place may be far from where the pointer let go.
+        if (grid !== null) reveal.current = lead;
       },
       cancel: () => {
         if (stopDrag.current !== stop) return;
@@ -298,20 +378,21 @@ export function CardBoard({ m, card: Card }: { m: NotesModel; card: ComponentTyp
   const setFree = cards.setFree;
   useEffect(() => {
     setFree(!narrow);
-    registerBoard(narrow ? null : { grab: grab.current });
     return () => {
       setFree(false);
+    };
+  }, [narrow, setFree]);
+  // A board that moves nothing offers no drag: the gesture then only files a note in a category.
+  const movable = !narrow && cardMode !== "fixed";
+  useEffect(() => {
+    registerBoard(movable ? { grab: grab.current } : null);
+    return () => {
       registerBoard(null);
     };
-  }, [narrow, registerBoard, setFree]);
+  }, [movable, registerBoard]);
 
   // ---- The keyboard ----------------------------------------------------------------------------
 
-  /**
-   * The card moved by a key, brought into sight. Reckoned from its new seat: on the screen the card
-   * still glides there and would be measured where it was.
-   */
-  const reveal = useRef<string | null>(null);
   useEffect(() => {
     if (reveal.current === null) return;
     const seat = layout?.seats.get(reveal.current);
@@ -325,18 +406,30 @@ export function CardBoard({ m, card: Card }: { m: NotesModel; card: ComponentTyp
     if (direction === null) return false;
     // Also where nothing moves: Alt+Left would leave the page.
     event.preventDefault();
-    if (layout === null || held !== null) return true;
+    if (layout === null || held !== null || cardMode === "fixed") return true;
     const moving = travellers(row);
-    const step = DIRECTIONS[direction];
-    // By keyboard a card may go below everything: the board grows and the page follows.
-    const limits = moveLimits(layout, moving, width, MAX_POSITION);
-    const delta = limited({ x: step.x * KEY_STEP, y: step.y * KEY_STEP }, limits);
-    if (delta.x === 0 && delta.y === 0) return true;
     const key = noteKey(row);
-    const place = lay(layout, moving, delta, true).get(key);
+    const to =
+      cardMode === "snap"
+        ? gridStep(gridRoom(layout, boardCards, moving, width), key, direction)
+        : freeStep(layout, moving, direction);
+    if (to === null) return true;
+    const place = lay(layout, to, true).get(key);
     reveal.current = key;
     if (place) setTold(t("cards.position", { x: place.x, y: place.y }));
     return true;
+  };
+
+  const freeStep = (
+    from: BoardLayout,
+    moving: ReadonlySet<string>,
+    direction: Direction,
+  ): Landing | null => {
+    const step = DIRECTIONS[direction];
+    // By keyboard a card may go below everything: the board grows and the page follows.
+    const limits = moveLimits(from, moving, width, MAX_POSITION);
+    const delta = limited({ x: step.x * KEY_STEP, y: step.y * KEY_STEP }, limits);
+    return delta.x === 0 && delta.y === 0 ? null : shifted(from, moving, delta);
   };
 
   const seatOf = (key: string, row: Row): CardSeat => {
@@ -372,6 +465,7 @@ export function CardBoard({ m, card: Card }: { m: NotesModel; card: ComponentTyp
   const boardClass = [
     "paper-grid",
     layout === null ? "" : "free",
+    layout !== null && cardMode === "fixed" ? "fixed" : "",
     cards.gliding && held === null ? "gliding" : "",
   ]
     .filter((name) => name !== "")
@@ -387,6 +481,28 @@ export function CardBoard({ m, card: Card }: { m: NotesModel; card: ComponentTyp
           const key = noteKey(row);
           return <Card key={key} m={m} row={row} index={index} seat={seatOf(key, row)} />;
         })}
+        {[...(landing ?? [])].map(([key, { x, y }]) => (
+          <li
+            key={`landing ${key}`}
+            className="card-landing"
+            aria-hidden="true"
+            style={{
+              zIndex: DRAG_Z - 1,
+              width: px(CARD_WIDTH),
+              height: px(layout?.seats.get(key)?.height ?? 0),
+              translate: `${px(x)} ${px(y)}`,
+            }}
+          />
+        ))}
+        {way !== null && (
+          <li
+            className={`landing-way ${way.to}`}
+            aria-hidden="true"
+            style={{ left: px(way.x + CARD_WIDTH / 2), zIndex: DRAG_Z * 2 }}
+          >
+            <ArrowDownIcon size={18} />
+          </li>
+        )}
       </ul>
       <span className="sr-only" role="status">
         {told}

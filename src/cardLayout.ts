@@ -14,6 +14,13 @@ export interface Point {
   y: number;
 }
 
+/**
+ * How cards behave when they are moved (`CardMode` in settings.rs): they cannot be, a moved card comes
+ * to rest on the grid, or it lies exactly where it is dropped. Switching moves no card.
+ */
+export const CARD_MODES = ["fixed", "snap", "free"] as const;
+export type CardMode = (typeof CARD_MODES)[number];
+
 /** Every card is this wide, so cards laid side by side stay so in a window of another size. */
 export const CARD_WIDTH = 280;
 /** Between cards that lie in the columns, the rows' inset (`--row-inset`). */
@@ -22,6 +29,8 @@ export const CARD_GAP = 10;
 export const FREE_BOARD_MIN = 560;
 /** How far one press of Alt and an arrow key moves a card. */
 export const KEY_STEP = 20;
+/** The grid's even steps down; its columns are those of the cards without a place. */
+export const GRID_ROW = 20;
 /** The limits of the backend (`CardPlace` in meta.rs). */
 export const MAX_POSITION = 100_000;
 export const MAX_Z = 4_294_967_295;
@@ -238,8 +247,202 @@ export function limited(delta: Point, limits: MoveLimits): Point {
   };
 }
 
+// ---- The grid ------------------------------------------------------------------------------------
+
+/** From one column of the grid to the next. */
+const GRID_COLUMN = CARD_WIDTH + CARD_GAP;
+
+/** A field of the grid, counted from the board's corner. */
+export interface GridCell {
+  column: number;
+  row: number;
+}
+
+/** The field nearest to a point; the column is one the board has. */
+export function cellAt(point: Point, width: number): GridCell {
+  return {
+    column: clamp(Math.round(point.x / GRID_COLUMN), 0, columnCount(width) - 1),
+    row: Math.max(0, Math.round(point.y / GRID_ROW)),
+  };
+}
+
+/** The rows a card of this height needs until the next one can begin below it. */
+function rowsOf(height: number): number {
+  return Math.ceil((height + CARD_GAP) / GRID_ROW);
+}
+
+interface GridCard extends GridCell {
+  key: string;
+  height: number;
+}
+
 /**
- * The places to save after `moving` moved by `delta`: they lie on top of the pile and keep their
+ * The moving cards on the grid, each on the field nearest to where it is drawn. Cards that covered
+ * each other there stand one below the other, so none hides another once they are laid down.
+ */
+function gridCards(
+  layout: BoardLayout,
+  moving: ReadonlySet<string>,
+  width: number,
+): readonly GridCard[] {
+  /** The first free row of each column. */
+  const next = new Map<number, number>();
+  return [...layout.seats]
+    .filter(([key]) => moving.has(key))
+    .sort(([, a], [, b]) => a.y - b.y || a.x - b.x)
+    .map(([key, seat]) => {
+      const cell = cellAt(seat, width);
+      const row = Math.max(cell.row, next.get(cell.column) ?? 0);
+      next.set(cell.column, row + rowsOf(seat.height));
+      return { key, height: seat.height, column: cell.column, row };
+    });
+}
+
+/** What a move over the grid needs to know; reckoned once, when the cards are taken up. */
+export interface GridRoom {
+  seats: ReadonlyMap<string, Seat>;
+  block: readonly GridCard[];
+  width: number;
+  /** The cards with a place of their own that reach into each column. */
+  columns: readonly (readonly Seat[])[];
+}
+
+/**
+ * The grid for `moving`. The other cards count where they are drawn once these are gone: a card
+ * that only looks out from below a moving one goes back to its own place then.
+ */
+export function gridRoom(
+  layout: BoardLayout,
+  cards: readonly BoardCard[],
+  moving: ReadonlySet<string>,
+  width: number,
+): GridRoom {
+  const lying = placedSeats(
+    cards.filter(({ key }) => !moving.has(key)),
+    width,
+  ).map(([, seat]) => seat);
+  return {
+    seats: layout.seats,
+    block: gridCards(layout, moving, width),
+    width,
+    columns: Array.from({ length: columnCount(width) }, (_, column) =>
+      lying.filter((seat) => Math.abs(seat.x - column * GRID_COLUMN) < GRID_COLUMN),
+    ),
+  };
+}
+
+/**
+ * For the block `aside` columns further, whether a card is in its way with its uppermost card on
+ * row 0, 1, 2 and so on; every row after the last one is free. Each pair of a moving and a lying
+ * card bars one run of rows. Only the ends of the runs are noted and then added up, so the work
+ * grows with the pairs and the rows, not with their product.
+ */
+function barredRows(room: GridRoom, aside: number, highest: number): readonly boolean[] {
+  /** At each row how many runs begin, less how many ended right before it. */
+  const turns: number[] = [];
+  for (const card of room.block) {
+    const below = card.row - highest;
+    for (const seat of room.columns[card.column + aside] ?? []) {
+      const first = Math.floor((seat.y - CARD_GAP - card.height) / GRID_ROW) + 1 - below;
+      const end = Math.ceil((seat.y + seat.height + CARD_GAP) / GRID_ROW) - below;
+      if (end <= 0) continue;
+      while (turns.length <= end) turns.push(0);
+      const from = Math.max(0, first);
+      turns[from] = (turns[from] ?? 0) + 1;
+      turns[end] = (turns[end] ?? 0) - 1;
+    }
+  }
+  let runs = 0;
+  return turns.map((turn) => {
+    runs += turn;
+    return runs > 0;
+  });
+}
+
+/**
+ * Where the moving cards come to rest on the grid when the card `lead` goes to the field `cell`.
+ * They move as one block, so they keep their arrangement. Where one of them would lie on a card
+ * with a place of its own, the block takes the nearest free place in its columns, or, with `way`,
+ * the next one that way; cards without a place make way by themselves (`layoutBoard`). `null`: there
+ * is none.
+ */
+export function gridLanding(
+  room: GridRoom,
+  lead: string,
+  cell: GridCell,
+  way: 1 | -1 | null = null,
+): ReadonlyMap<string, Point> | null {
+  const { block } = room;
+  const first = block.find(({ key }) => key === lead);
+  if (first === undefined) return null;
+  const columns = block.map(({ column }) => column);
+  const aside = clamp(
+    cell.column - first.column,
+    0 - Math.min(...columns),
+    room.columns.length - 1 - Math.max(...columns),
+  );
+  const highest = Math.min(...block.map(({ row }) => row));
+  const wish = highest + cell.row - first.row;
+  if (way === -1 && wish < 0) return null;
+  // The upper edge holds the whole block back, not only the card under the pointer.
+  const start = Math.max(0, wish);
+  const barred = barredRows(room, aside, highest);
+  let down = start;
+  while (barred[down] === true) down += 1;
+  let up = start;
+  while (barred[up] === true) up -= 1;
+  if (way === -1 && up < 0) return null;
+  const nearerUp = up >= 0 && start - up < down - start;
+  const top = way === -1 || (way === null && nearerUp) ? up : down;
+  return new Map(
+    block.map(({ key, column, row }) => [
+      key,
+      { x: (column + aside) * GRID_COLUMN, y: (row - highest + top) * GRID_ROW },
+    ]),
+  );
+}
+
+/**
+ * Where a press of Alt and an arrow key takes the cards on the grid: one field further, past the
+ * cards in the way. `null` where nothing lies that way but the edge.
+ */
+export function gridStep(
+  room: GridRoom,
+  lead: string,
+  direction: Direction,
+): ReadonlyMap<string, Point> | null {
+  const seat = room.seats.get(lead);
+  if (seat === undefined) return null;
+  const { x: dx, y: dy } = DIRECTIONS[direction];
+  // From between two fields the next one that way, also when the other is nearer.
+  const next = (value: number, step: number, sign: number) =>
+    sign > 0 ? Math.floor(value / step) + 1 : Math.ceil(value / step) - 1;
+  const cell = cellAt(seat, room.width);
+  if (dx !== 0) cell.column = next(seat.x, GRID_COLUMN, dx);
+  else cell.row = next(seat.y, GRID_ROW, dy);
+  const way = dy > 0 ? 1 : dy < 0 ? -1 : null;
+  const landing = gridLanding(room, lead, cell, way);
+  const at = landing?.get(lead);
+  // At the edge a card off the grid would otherwise go back a little.
+  if (at === undefined || (at.x - seat.x) * dx + (at.y - seat.y) * dy <= 0) return null;
+  return landing;
+}
+
+/** Where `moving` lies after all of it moved by `delta`. */
+export function shifted(
+  layout: BoardLayout,
+  moving: ReadonlySet<string>,
+  delta: Point,
+): ReadonlyMap<string, Point> {
+  return new Map(
+    [...layout.seats].flatMap(([key, { x, y }]) =>
+      moving.has(key) ? [[key, { x: x + delta.x, y: y + delta.y }] as const] : [],
+    ),
+  );
+}
+
+/**
+ * The places to save for cards laid down at `landing`: they lie on top of the pile and keep their
  * order among themselves. The first gets a `z` above every other card and of at least the time in
  * seconds, so it also lies above cards moved earlier in another view. Where the backend's limit
  * leaves no room for that (a `meta.json` changed by hand), the whole pile is counted again from 0,
@@ -248,30 +451,28 @@ export function limited(delta: Point, limits: MoveLimits): Point {
 export function movedPlaces(
   layout: BoardLayout,
   cards: readonly Pick<BoardCard, "key" | "card">[],
-  moving: ReadonlySet<string>,
-  delta: Point,
+  landing: ReadonlyMap<string, Point>,
   nowMs: number,
 ): Map<string, CardPlace> {
   const places = new Map<string, CardPlace>();
   const others = cards
-    .flatMap(({ key, card }) => (card === null || moving.has(key) ? [] : [{ key, card }]))
+    .flatMap(({ key, card }) => (card === null || landing.has(key) ? [] : [{ key, card }]))
     .sort((a, b) => a.card.z - b.card.z);
   const highest = others.at(-1)?.card.z ?? -1;
   let z = Math.max(highest + 1, Math.floor(nowMs / 1000));
-  if (z + moving.size - 1 > MAX_Z) {
+  if (z + landing.size - 1 > MAX_Z) {
     z = 0;
     for (const { key, card } of others) {
       places.set(key, { ...card, z });
       z += 1;
     }
   }
-  const pile = [...layout.seats]
-    .filter(([key]) => moving.has(key))
-    .sort(([, a], [, b]) => a.rank - b.rank);
-  for (const [key, seat] of pile) {
+  const rank = (key: string) => layout.seats.get(key)?.rank ?? 0;
+  const pile = [...landing].sort(([a], [b]) => rank(a) - rank(b));
+  for (const [key, { x, y }] of pile) {
     places.set(key, {
-      x: clamp(Math.round(seat.x + delta.x), 0, MAX_POSITION),
-      y: clamp(Math.round(seat.y + delta.y), 0, MAX_POSITION),
+      x: clamp(Math.round(x), 0, MAX_POSITION),
+      y: clamp(Math.round(y), 0, MAX_POSITION),
       z,
     });
     z += 1;
@@ -304,6 +505,13 @@ export function viewWith(seat: Seat, view: View): number {
   return Math.min(first, Math.max(view.top, last));
 }
 
+/** The way to a card of which not even `PEEK` px are in sight; `null` while it can be seen. */
+export function wayTo(seat: Pick<Seat, "y" | "height">, view: View): "up" | "down" | null {
+  const spot = Math.min(PEEK, seat.height);
+  if (seat.y + seat.height - view.top < spot) return "up";
+  return view.top + view.height - seat.y < spot ? "down" : null;
+}
+
 /**
  * Where the view must begin after other cards came in, so the board never looks empty: at the
  * uppermost card while none is in sight, else `null`.
@@ -311,9 +519,7 @@ export function viewWith(seat: Seat, view: View): number {
 export function viewOfCards(layout: BoardLayout, view: View): number | null {
   let first: Seat | null = null;
   for (const seat of layout.seats.values()) {
-    const seen =
-      Math.min(seat.y + seat.height, view.top + view.height) - Math.max(seat.y, view.top);
-    if (seen >= Math.min(PEEK, seat.height)) return null;
+    if (wayTo(seat, view) === null) return null;
     if (first === null || seat.y < first.y) first = seat;
   }
   return first === null ? null : viewWith(first, view);

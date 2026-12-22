@@ -8,6 +8,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { CardBoard, type CardProps } from "./CardBoard";
+import { CardModeSwitch } from "./CardModeSwitch";
 import { colorName, NOTE_COLORS, noteTone, toneVariables } from "./colors";
 import { CheckIcon, CloseIcon, DesktopIcon, MoreIcon, TidyIcon } from "./icons";
 import { LookSwitch } from "./LookSwitch";
@@ -102,6 +103,7 @@ export function PaperLayout({ m }: { m: NotesModel }) {
           end={
             <>
               <TidyButton m={m} />
+              <CardModeSwitch m={m} />
               <LookSwitch m={m} />
             </>
           }
@@ -214,11 +216,11 @@ export function PaperLayout({ m }: { m: NotesModel }) {
 
 /**
  * "Tidy up cards" (ADR 0039): the cards shown go back into the columns, with "Undo". There only while
- * one of them has a place of its own.
+ * one of them has a place of its own, and not on a fixed board, where nothing moves the cards.
  */
 function TidyButton({ m }: { m: NotesModel }) {
-  const { t, cards, visible } = m;
-  if (!cards.free || visible.every((row) => row.card === null)) return null;
+  const { t, cards, cardMode, visible } = m;
+  if (!cards.free || cardMode === "fixed" || visible.every((row) => row.card === null)) return null;
   return (
     <button
       type="button"

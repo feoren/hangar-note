@@ -778,6 +778,7 @@ const settings: SettingsView = {
   autostart: false,
   hubOnTop: false,
   sidebarOpen: SCENE !== "update-button-folded",
+  cardMode: SCENE === "paper-snap" ? "snap" : "free",
   // A little wider than the default, so "Project folders" and the version stand whole.
   sidebarWidth: SCENE.endsWith("-slim") ? 180 : 248,
   listWidth: null,
@@ -1444,6 +1445,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
   },
   set_hub_on_top: (args) => args.onTop === true,
   set_sidebar_open: (args) => args.open !== false,
+  set_card_mode: (args) => args.mode,
   set_sidebar_width: (args) => (typeof args.width === "number" ? args.width : 248),
   set_list_width: (args) => (typeof args.width === "number" ? args.width : null),
   set_last_project: (args) => (typeof args.folder === "string" ? args.folder : null),
