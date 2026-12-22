@@ -918,5 +918,8 @@ Added the decision on eight more fixed colors and colors of one's own. Pages cha
 ## [2026-12-22] ingest | More note colors and own ones built (ADR 0041)
 Recorded how 0.9.0 and Hangar treat unknown color values and the resulting storage format. Pages changed: decisions/0041-more-and-own-colors.md.
 
+## [2026-12-22] lint | README screenshots for 0.10.0
+Brought the list of README scenes to 0.10.0: images, format bar and colors are new, the search image shows the quick search, links and the filters moved to the user guide. Pages changed: syntheses/release-process.md.
+
 ## [2026-12-22] ingest | Fonts and text size of notes (ADR 0042)
 Recorded the decision for shipped fonts and one text size, with what was built: steps, keys, storage, font list and file sizes. Pages changed: decisions/0042-note-fonts-and-text-size.md.

@@ -13,7 +13,8 @@
 //            NAV_MIN_WIDTH), so no scene can start there.
 //   --lang   the app's language, one of the twelve (default en); the scenes that wait for an
 //            English text (overview, drive, project-hidden) need en; settings, sticky, search,
-//            quick-search, see-through, rolled-up, rolled-up-paper, project-sticky and the import scenes run in every language
+//            see-through, rolled-up, rolled-up-paper, project-sticky and the import scenes run in
+//            every language
 //   --out    a folder under tests/.tmp for the images instead of docs/images, for a look at a
 //            change without touching the README's images; never inside tests/.tmp/readme-shots,
 //            which is removed at the end. The names get the look, width and language.
@@ -222,7 +223,8 @@ const helpOpen = () => [
  * and moved onto `to` (each `{ selector, text }`), the pointer left there for the screenshot;
  * `ready`: what must show once the keys and the drag are done; `closeUp`: the element whose left
  * edge starts a close-up, the window from there to its right edge enlarged to the full image
- * (default: the whole window); `check`: a scene for looking at a change, not a README image, run
+ * (default: the whole window); `zoom`: the whole app in a window this much smaller, enlarged to the
+ * full image, so its texts read well in the README's small pictures (default 1); `check`: a scene for looking at a change, not a README image, run
  * only when named and only with `--out`; `media`: the CSS media type for the screenshot (`print`
  * for a print check), set once the scene is ready. The mock reads the scene's name too (mock.ts
  * `SCENE`).
@@ -240,6 +242,175 @@ const SCENES = [
       { ready: count(".note-row", 7) },
       ...openNote("Release checklist"),
       { ready: shows(".note-backlinks .note-backlink", "Weekly sync") },
+    ],
+  },
+  {
+    // A sticky note on the desktop with its line numbers on: the switch at the start of its status
+    // line, the cursor in the text and the formatting bar shown while it is being written. A second
+    // one is docked below it, beside a drawn program window and above a drawn taskbar (sticky.html).
+    name: "sticky",
+    file: "hangar-note-sticky",
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    look: "hangar",
+    storage: { [LINE_NUMBERS_KEY]: "1" },
+    boot: STICKY_BOOT,
+    steps: [
+      { ready: `(${shows(".cm-lineNumbers")} && ${shows('.footer-switch[aria-checked="true"]')})` },
+      {
+        run: `(() => { ${DOC}.querySelector(".note .cm-content").focus(); return true; })()`,
+        ready: shows(".format-bar"),
+      },
+      {
+        run: "window.addSecondNote()",
+        ready: `(document.querySelector("#second")?.contentDocument?.querySelector(".note .cm-content")?.textContent.includes("Gift ideas") === true)`,
+      },
+    ],
+    // From the end of the text (where the cursor starts) onto the end of "Pack the rain jacket".
+    // Language neutral (the line number, not the status line's words), so the scene runs with
+    // --lang as well.
+    keys: ["ArrowUp", "End"],
+    ready: `(${DOC}.querySelector(".cm-activeLineGutter")?.textContent.trim() === "4")`,
+  },
+  {
+    // The Paper look: the notes as cards on a table, each in its color with its first lines.
+    name: "paper",
+    file: "hangar-note-paper",
+    maxBytes: 300 * KB,
+    look: "paper",
+    zoom: 1.2,
+    steps: [{ ready: count(".note-row, .paper-card, .card", 7) }, { run: BLUR, ready: "true" }],
+  },
+  {
+    // Images in notes (ADR 0038): the trip with a route map pasted into it, enlarged to the open
+    // note, with the pointer on the handle in the map's lower right corner.
+    name: "images",
+    file: "hangar-note-images",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("Trip to the coast"),
+      {
+        ready: `(${count(".cm-image-handle", 1)} && ${DOC}.querySelector(".cm-note-image img")?.complete === true)`,
+      },
+    ],
+    hover: { selector: ".cm-image-handle", index: 0 },
+    closeUp: ".hangar-head",
+  },
+  {
+    // The bar over a selection (ADR 0040), enlarged to the open note: words in bold selected with
+    // Shift and the arrow keys, so "Bold" is pressed and the line shows its marks.
+    name: "format-bar",
+    file: "hangar-note-format-bar",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("Weekly sync"),
+      {
+        run: `(() => { ${DOC}.querySelector(".note-body .cm-content").focus(); return true; })()`,
+        ready: "true",
+      },
+    ],
+    // From the end of the text up to the first line below the title, then over the bold words.
+    keys: [
+      ...Array(12).fill("ArrowUp"),
+      "End",
+      ...Array(3).fill("ArrowLeft"),
+      ...Array("first for our own team".length).fill("Shift+ArrowLeft"),
+    ],
+    ready: shows('.cm-format-bar:not([hidden]) [data-format="bold"][aria-pressed="true"]'),
+    closeUp: ".hangar-head",
+  },
+  {
+    // Colors of one's own (ADR 0041): the settings with the sixteen fixed colors and six own
+    // ones, the picker open on one of them with its preview in light and dark.
+    name: "colors",
+    file: "hangar-note-colors",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    zoom: 1.35,
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click('.nav-foot-button[data-focus-id="settings"]'), ready: count(".own-color", 6) },
+      {
+        run: click("[data-own-color]"),
+        ready: count(".color-picker[open] .color-sample", 2),
+      },
+      {
+        // The row of colors to the top, clear of the picker, whatever settings stand above it.
+        run: `(() => {
+          const row = ${DOC}.querySelector(".swatch.add");
+          let box = row;
+          while (box && box.scrollHeight <= box.clientHeight) box = box.parentElement;
+          if (!row || !box) return false;
+          box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - 44;
+          return true;
+        })()`,
+        ready: "true",
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Open tasks (ADR 0016) by due date (ADR 0036): the open tasks of "All notes" under Overdue,
+    // Today, This week, Later and No date, each note in its color, each date as a badge (the
+    // overdue one in red with its words). The dates stand in the notes of the mock.
+    name: "tasks",
+    file: "hangar-note-tasks",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    zoom: 1.2,
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click('.nav-item[data-nav="all"]'), ready: count(".note-row", 12) },
+      {
+        run: click('[data-focus-id="tasks"]'),
+        ready: `(${count(".due-section", 5)} && ${shows(".due-badge.is-overdue")})`,
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // The quick search (ADR 0017) over a calm desktop, first with the notes changed last, then with
+    // "deploy" typed: the hits of every place, the first one chosen, so Enter opens it.
+    name: "search",
+    file: "hangar-note-search",
+    maxBytes: 300 * KB,
+    page: "search.html",
+    look: "hangar",
+    boot: SEARCH_BOOT,
+    steps: [
+      // Language neutral (the note titles are the mock's), so the scene runs with --lang as well.
+      { ready: `(${shows(".quick-search-heading")} && ${shows(".quick-search-row")})` },
+      {
+        run: `(() => {
+          window.__firstHeading = ${DOC}.querySelector(".quick-search-heading").textContent;
+          const input = ${DOC}.querySelector(".quick-search-field input");
+          input.focus();
+          ${DOC}.execCommand("insertText", false, "deploy");
+          return true;
+        })()`,
+        ready: `(${DOC}.querySelector(".quick-search-heading")?.textContent !== window.__firstHeading && ${shows(".quick-search-title", "Deploy steps")})`,
+      },
+    ],
+    ready: `(${DOC}.querySelector('.quick-search-row[aria-selected="true"]')?.textContent.includes("Deploy steps") === true)`,
+  },
+  {
+    // Shared project notes (ADR 0021): the shared notes of atlas-web open, as rows under its
+    // private notes, with the quiet line of what is not committed yet; a private note open beside
+    // them (the bug triage, as the deploy steps show in the links scene already).
+    name: "shared-open",
+    file: "hangar-note-shared",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    zoom: 1.2,
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click(".nav-item", "atlas-web"), ready: count(".shared-list .note-row", 3) },
+      { ready: shows(".shared-hints") },
+      ...openNote("Bug triage"),
     ],
   },
   {
@@ -279,31 +450,13 @@ const SCENES = [
     ],
   },
   {
-    // Open tasks (ADR 0016) by due date (ADR 0036): the open tasks of "All notes" under Overdue,
-    // Today, This week, Later and No date, each note in its color, each date as a badge (the
-    // overdue one in red with its words). The mock dates a few tasks from the scene's day.
-    name: "tasks",
-    file: "hangar-note-tasks",
-    maxBytes: 300 * KB,
-    look: "hangar",
-    steps: [
-      { ready: count(".note-row", 7) },
-      { run: click('.nav-item[data-nav="all"]'), ready: count(".note-row", 12) },
-      {
-        run: click('[data-focus-id="tasks"]'),
-        ready: `(${count(".due-section", 5)} && ${shows(".due-badge.is-overdue")})`,
-      },
-      { run: BLUR, ready: "true" },
-    ],
-  },
-  {
     // Search filters (ADR 0025): "has:tasks" typed into the notes area's search lists the notes
     // with open tasks of every place, each with its project or "Private" and its count of ticked
     // items; the deploy steps open beside them. No suggestion list: it would cover the first hits
     // (the check scene filter-suggestions shows it). Language neutral (the English keys work in
     // every language).
-    name: "search",
-    file: "hangar-note-search",
+    name: "search-tasks",
+    file: "hangar-note-filters",
     maxBytes: 300 * KB,
     look: "hangar",
     steps: [
@@ -343,50 +496,27 @@ const SCENES = [
     ],
   },
   {
-    // A sticky note on the desktop with its line numbers on: the switch at the start of its status
-    // line, the cursor in the text and the formatting bar shown while it is being written.
-    name: "sticky",
-    file: "hangar-note-sticky",
+    // Send to Hangar (ADR 0020): "Send to Hangar" from the gift ideas' "…" menu, the dialog
+    // with the running agent sessions (the active one first, one waiting for the person, one
+    // without a title, one with a title too long for its row); behind it "API ideas" waits in
+    // Hangar with its small mark in the list. Language neutral (the mock's titles and the menu
+    // item's key).
+    name: "to-hangar",
+    file: "hangar-note-to-hangar",
     maxBytes: 300 * KB,
-    page: "sticky.html",
     look: "hangar",
-    storage: { [LINE_NUMBERS_KEY]: "1" },
-    boot: STICKY_BOOT,
     steps: [
-      { ready: `(${shows(".cm-lineNumbers")} && ${shows('.footer-switch[aria-checked="true"]')})` },
+      { ready: `(${count(".note-row", 7)} && ${shows(".note-row-hangar")})` },
+      ...openNote("Gift ideas"),
       {
-        run: `(() => { ${DOC}.querySelector(".note .cm-content").focus(); return true; })()`,
-        ready: shows(".format-bar"),
+        run: click('.hangar-head button[aria-haspopup="menu"]:has(svg)'),
+        ready: shows('.popup-menu [data-menu-key="hangar"]'),
+      },
+      {
+        run: click('.popup-menu [data-menu-key="hangar"]'),
+        ready: count(".to-hangar-session", 4),
       },
     ],
-    // From the end of the text (where the cursor starts) onto the end of "Pack the rain jacket".
-    // Language neutral (the line number, not the status line's words), so the scene runs with
-    // --lang as well.
-    keys: ["ArrowUp", "End"],
-    ready: `(${DOC}.querySelector(".cm-activeLineGutter")?.textContent.trim() === "4")`,
-  },
-  {
-    // Shared project notes (ADR 0021): the shared notes of atlas-web open, as rows under its
-    // private notes, with the quiet line of what is not committed yet; a private note open beside
-    // them (the bug triage, as the deploy steps show in the links scene already).
-    name: "shared-open",
-    file: "hangar-note-shared",
-    maxBytes: 300 * KB,
-    look: "hangar",
-    steps: [
-      { ready: count(".note-row", 7) },
-      { run: click(".nav-item", "atlas-web"), ready: count(".shared-list .note-row", 3) },
-      { ready: shows(".shared-hints") },
-      ...openNote("Bug triage"),
-    ],
-  },
-  {
-    // The Paper look: the notes as cards on a table, each in its color with its first lines.
-    name: "paper",
-    file: "hangar-note-paper",
-    maxBytes: 300 * KB,
-    look: "paper",
-    steps: [{ ready: count(".note-row, .paper-card, .card", 7) }, { run: BLUR, ready: "true" }],
   },
   {
     // Check only (ADR 0039): a card of the free board under the pointer, over the others, which
@@ -420,29 +550,6 @@ const SCENES = [
       to: { selector: ".card-open", text: "Weekly sync" },
     },
     ready: `(${shows(".card.dragging", "API ideas")} && ${count(".card-landing", 1)})`,
-  },
-  {
-    // Send to Hangar (ADR 0020): "Send to Hangar" from the release checklist's "…" menu, the dialog
-    // with the running agent sessions (the active one first, one waiting for the person, one
-    // without a title, one with a title too long for its row); behind it "API ideas" waits in
-    // Hangar with its small mark in the list. Language neutral (the mock's titles and the menu
-    // item's key).
-    name: "to-hangar",
-    file: "hangar-note-to-hangar",
-    maxBytes: 300 * KB,
-    look: "hangar",
-    steps: [
-      { ready: `(${count(".note-row", 7)} && ${shows(".note-row-hangar")})` },
-      ...openNote("Release checklist"),
-      {
-        run: click('.hangar-head button[aria-haspopup="menu"]:has(svg)'),
-        ready: shows('.popup-menu [data-menu-key="hangar"]'),
-      },
-      {
-        run: click('.popup-menu [data-menu-key="hangar"]'),
-        ready: count(".to-hangar-session", 4),
-      },
-    ],
   },
   {
     // The categories: the pills above the colors, the list with their small dots, and the trip
@@ -653,7 +760,7 @@ const SCENES = [
     maxBytes: 300 * KB,
     look: "hangar",
     steps: [
-      { ready: count(".nav-color", 8) },
+      { ready: count(".nav-color", 7) },
       { run: click('[data-nav="color:mint"]'), ready: count('.nav-color[aria-pressed="true"]', 1) },
       { run: click('[data-nav="color:sky"]'), ready: count('.nav-color[aria-pressed="true"]', 2) },
       { run: BLUR, ready: "true" },
@@ -667,7 +774,7 @@ const SCENES = [
     maxBytes: 300 * KB,
     look: "hangar",
     steps: [
-      { ready: count(".nav-color", 8) },
+      { ready: count(".nav-color", 7) },
       { run: click('[data-nav="color:mint"]'), ready: count('.nav-color[aria-pressed="true"]', 1) },
       { run: click('[data-nav="color:sky"]'), ready: count('.nav-color[aria-pressed="true"]', 2) },
       { run: BLUR, ready: "true" },
@@ -961,33 +1068,6 @@ const SCENES = [
         ready: `(${DOC}.activeElement?.matches(".note-preview .md-code-copy") === true)`,
       },
     ],
-  },
-  {
-    // Check only (ADR 0017): the quick search over a calm desktop, first with the notes changed
-    // last, then with "deploy" typed: the hits of two projects, the second one chosen.
-    name: "quick-search",
-    file: "hangar-note-quick-search",
-    check: true,
-    maxBytes: 300 * KB,
-    page: "search.html",
-    look: "hangar",
-    boot: SEARCH_BOOT,
-    steps: [
-      // Language neutral (the note titles are the mock's), so the scene runs with --lang as well.
-      { ready: `(${shows(".quick-search-heading")} && ${shows(".quick-search-row")})` },
-      {
-        run: `(() => {
-          window.__firstHeading = ${DOC}.querySelector(".quick-search-heading").textContent;
-          const input = ${DOC}.querySelector(".quick-search-field input");
-          input.focus();
-          ${DOC}.execCommand("insertText", false, "deploy");
-          return true;
-        })()`,
-        ready: `(${DOC}.querySelector(".quick-search-heading")?.textContent !== window.__firstHeading && ${shows(".quick-search-title", "Deploy steps")})`,
-      },
-    ],
-    keys: ["ArrowDown"],
-    ready: `(${DOC}.querySelectorAll('.quick-search-row[aria-selected="true"]').length === 1)`,
   },
   {
     // Check only (ADR 0025): "is" typed into the notes area's search opens the list of filter
@@ -1616,36 +1696,6 @@ const SCENES = [
     ],
   },
   {
-    // Check only (ADR 0038): a note with an image, one that is gone and a link in a code block;
-    // then an image pasted at the end of the text.
-    name: "images",
-    file: "hangar-note-images",
-    check: true,
-    maxBytes: 300 * KB,
-    look: "hangar",
-    steps: [
-      { ready: count(".note-row", 7) },
-      ...openNote("Weekly sync"),
-      { ready: `(${count(".cm-note-image img", 1)} && ${shows(".note-image-missing")})` },
-      { run: PASTE_IMAGE, ready: count(".cm-note-image img", 2) },
-    ],
-  },
-  {
-    // Check only (ADR 0038): an image in a chosen width, with the pointer over it: the handle for its
-    // size stands in the lower right corner.
-    name: "images-size",
-    file: "hangar-note-images-size",
-    check: true,
-    maxBytes: 300 * KB,
-    look: "hangar",
-    steps: [
-      { ready: count(".note-row", 7) },
-      ...openNote("Weekly sync"),
-      { ready: count(".cm-image-handle", 1) },
-    ],
-    hover: { selector: ".cm-note-image img", index: 0 },
-  },
-  {
     // Check only (ADR 0040): the marks of the Markdown show in the line being edited alone, here
     // the link in the third point; bullets are dots, inline code is tinted.
     name: "marks",
@@ -1664,26 +1714,6 @@ const SCENES = [
     // From the end of the text over the code block to the list.
     keys: Array(15).fill("ArrowUp"),
     ready: `(${shows(".cm-activeLine, .cm-line", "[[Webhook design]]")} && ${count(".cm-bullet", 4)})`,
-  },
-  {
-    // Check only (ADR 0040): the bar over the words selected with Shift and the arrow keys; the line is a
-    // bullet, so that button is pressed.
-    name: "format-bar",
-    file: "hangar-note-format-bar",
-    check: true,
-    maxBytes: 300 * KB,
-    look: "hangar",
-    steps: [
-      { ready: count(".note-row", 7) },
-      ...openNote("API ideas"),
-      {
-        run: `(() => { ${DOC}.querySelector(".note-body .cm-content").focus(); return true; })()`,
-        ready: "true",
-      },
-    ],
-    // From the end of the text over the code block to the list, then the line up to its start.
-    keys: [...Array(15).fill("ArrowUp"), "End", "Shift+Home"],
-    ready: shows('.cm-format-bar:not([hidden]) [data-format="bullet"][aria-pressed="true"]'),
   },
   {
     // Check only (ADR 0040): the same in a sticky note, whose fixed buttons are away meanwhile.
@@ -1754,6 +1784,56 @@ const SCENES = [
         ready: `(${DOC}.querySelector(".print-sheet .note-image img")?.complete === true)`,
       },
     ],
+  },
+  {
+    // Check only (ADR 0038): a note with an image, one that is gone and a link in a code block;
+    // then an image pasted at the end of the text.
+    name: "images-paste",
+    file: "hangar-note-images-paste",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("Weekly sync"),
+      { ready: `(${count(".cm-note-image img", 1)} && ${shows(".note-image-missing")})` },
+      { run: PASTE_IMAGE, ready: count(".cm-note-image img", 2) },
+    ],
+  },
+  {
+    // Check only (ADR 0038): an image in a chosen width, with the pointer over it: the handle for its
+    // size stands in the lower right corner.
+    name: "images-size",
+    file: "hangar-note-images-size",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("Weekly sync"),
+      { ready: count(".cm-image-handle", 1) },
+    ],
+    hover: { selector: ".cm-note-image img", index: 0 },
+  },
+  {
+    // Check only (ADR 0040): the bar over the words selected with Shift and the arrow keys; the line is a
+    // bullet, so that button is pressed.
+    name: "format-bar-list",
+    file: "hangar-note-format-bar-list",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("API ideas"),
+      {
+        run: `(() => { ${DOC}.querySelector(".note-body .cm-content").focus(); return true; })()`,
+        ready: "true",
+      },
+    ],
+    // From the end of the text over the code block to the list, then the line up to its start.
+    keys: [...Array(15).fill("ArrowUp"), "End", "Shift+Home"],
+    ready: shows('.cm-format-bar:not([hidden]) [data-format="bullet"][aria-pressed="true"]'),
   },
 ];
 
@@ -1881,7 +1961,7 @@ async function closeUp(page, selector) {
 async function press(page, chord) {
   const shift = chord.startsWith("Shift+");
   const key = shift ? chord.slice("Shift+".length) : chord;
-  const codes = { ArrowDown: 40, ArrowUp: 38, End: 35, Home: 36 };
+  const codes = { ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, ArrowUp: 38, End: 35, Home: 36 };
   const base = { key, code: key, windowsVirtualKeyCode: codes[key] ?? 0, modifiers: shift ? 8 : 0 };
   await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
   await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
@@ -1928,9 +2008,11 @@ async function dragOnto(page, { from, to }) {
  * the scene's own, `lang`: the app's language, each `null` for the default.
  */
 async function render(page, url, scene, scheme, { look, lang }) {
+  const zoom = scene.zoom ?? 1;
+  const view = { width: Math.ceil(WIDTH / zoom), height: Math.ceil(HEIGHT / zoom) };
   await page.send("Emulation.setDeviceMetricsOverride", {
-    width: WIDTH,
-    height: HEIGHT,
+    width: view.width,
+    height: view.height,
     deviceScaleFactor: 1,
     mobile: false,
   });
@@ -1994,8 +2076,8 @@ async function render(page, url, scene, scheme, { look, lang }) {
   if (!scene.drag) {
     await page.send("Input.dispatchMouseEvent", {
       type: "mouseMoved",
-      x: WIDTH - 2,
-      y: HEIGHT - 2,
+      x: view.width - 2,
+      y: view.height - 2,
     });
   }
   if (scene.hover) {
@@ -2019,7 +2101,15 @@ async function render(page, url, scene, scheme, { look, lang }) {
   await sleep(400);
   await page.evaluate(FREEZE_ANIMATIONS);
   await sleep(200);
-  return page.screenshot(scene.closeUp ? await closeUp(page, scene.closeUp) : undefined);
+  if (scene.closeUp) return page.screenshot(await closeUp(page, scene.closeUp));
+  if (zoom === 1) return page.screenshot();
+  return page.screenshot({
+    x: 0,
+    y: 0,
+    width: WIDTH / zoom,
+    height: HEIGHT / zoom,
+    scale: zoom,
+  });
 }
 
 const USAGE =

@@ -25,7 +25,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-light.png">
-  <img alt="Hangar Note: the sidebar, the list of notes and an open checklist" src="docs/images/hangar-note-dark.png">
+  <img alt="The Hangar Note window: the sidebar with categories and colors, the list of notes, and a release checklist open beside it with line numbers" src="docs/images/hangar-note-dark.png">
 </picture>
 
 Hangar Note is a notes app for Windows. Write a note, tick off a list, put it on your desktop. There
@@ -41,61 +41,80 @@ agents: both show the same notes, and nothing has to be imported.
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-sticky-light.png">
-        <img alt="A sticky note with a checklist on the desktop" src="docs/images/hangar-note-sticky-dark.png">
+        <img alt="Two sticky notes docked to the right edge of the desktop, beside a program window" src="docs/images/hangar-note-sticky-dark.png">
       </picture>
       <br><strong>Sticky notes on your desktop</strong><br>
-      Put any note on the desktop with one click. It stays next to your work, snaps into place and is still there after a restart.
+      Put any note on the desktop with one click. It stays beside your work, docks into place and is still there after a restart.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-paper-light.png">
+        <img alt="The Paper look: ten notes as colored cards lying freely on a board, with the choice of Fixed, Snap and Free at the top" src="docs/images/hangar-note-paper-dark.png">
+      </picture>
+      <br><strong>Cards where you want them</strong><br>
+      The Paper look shows notes as cards on a board. Choose how they move: <em>Fixed</em>, <em>Snap</em> to a grid, or <em>Free</em>.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-images-light.png">
+        <img alt="A travel note with a map of the route below its text and the handle for resizing in the map's lower right corner" src="docs/images/hangar-note-images-dark.png">
+      </picture>
+      <br><strong>Images in your notes</strong><br>
+      Copy a picture and press <code>Ctrl+V</code> in a private note. Drag its lower right corner to change the size.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-format-bar-light.png">
+        <img alt="A note with selected bold text and the format bar above it, the button for bold pressed" src="docs/images/hangar-note-format-bar-dark.png">
+      </picture>
+      <br><strong>Formatting where you write</strong><br>
+      Select text and a small bar appears above it. Markdown marks show only in the line you are editing.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-colors-light.png">
+        <img alt="The color picker with a sample note in light and dark, sliders for hue and strength, and the hex value" src="docs/images/hangar-note-colors-dark.png">
+      </picture>
+      <br><strong>Your own colors</strong><br>
+      Choose from 16 colors or add up to 24 of your own. The picker shows how a note looks in light and dark.
     </td>
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-tasks-light.png">
-        <img alt="The list of open tasks, grouped by due date" src="docs/images/hangar-note-tasks-dark.png">
+        <img alt="The list of open tasks, grouped by due date from overdue to no date" src="docs/images/hangar-note-tasks-dark.png">
       </picture>
       <br><strong>Every open task in one list</strong><br>
-      Tick off what is done, without opening a single note. Due dates sort the list into overdue, today, this week and later.
+      Tick off tasks without opening a note. Due dates sort them into overdue, today, this week and later.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-search-light.png">
-        <img alt="Search results from private notes and a project" src="docs/images/hangar-note-search-dark.png">
+        <img alt="The quick search with the word deploy typed and three notes found, the first one chosen" src="docs/images/hangar-note-search-dark.png">
       </picture>
       <br><strong>One search for everything</strong><br>
-      Press <code>Win+Alt+F</code> in any program, type a word, press Enter. The note is open.
-    </td>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-links-light.png">
-        <img alt="A note with links to other notes and the notes that link to it" src="docs/images/hangar-note-links-dark.png">
-      </picture>
-      <br><strong>Notes that belong together</strong><br>
-      Type <code>[[</code> to link to another note. Each note shows which notes link to it.
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-paper-light.png">
-        <img alt="The Paper look with notes as colored cards" src="docs/images/hangar-note-paper-dark.png">
-      </picture>
-      <br><strong>Two looks, light and dark</strong><br>
-      A list with the open note beside it, or colorful cards that you place where you like. Switch at any time.
+      Press <code>Win+Alt+F</code> in any program, type a word and press <code>Enter</code>. The note is open.
     </td>
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-shared-light.png">
-        <img alt="A project with private notes and encrypted shared notes" src="docs/images/hangar-note-shared-dark.png">
+        <img alt="A project folder with four private notes and, below them, three shared notes in the repository" src="docs/images/hangar-note-shared-dark.png">
       </picture>
       <br><strong>Encrypted project notes</strong><br>
-      Keep notes inside a Git repository, readable only by you or your team.
+      Keep notes inside a Git repository, encrypted and readable only by you or your team.
     </td>
   </tr>
 </table>
 
-**And also:** checklists, code blocks, templates, categories and colors, a note for each day or Git
+**And also:** links between notes, code blocks, templates, categories, a note for each day or Git
 branch, earlier versions, an archive, a trash with undo, printing and PDF, import from Markdown and
-Windows Sticky Notes, and twelve languages. The [user guide](docs/guide.md) explains every feature.
+Windows Sticky Notes, a choice of fonts and text sizes, light and dark mode, and twelve languages.
+The [user guide](docs/guide.md) explains every feature.
 
 ## Get started
 
@@ -107,8 +126,8 @@ Windows Sticky Notes, and twelve languages. The [user guide](docs/guide.md) expl
 4. **Sort.** Create a category with the plus in the sidebar and drag the note onto it.
 5. **Keep it in sight.** Choose _To the desktop_, and the note becomes a sticky note.
 
-You need Windows 10 (version 1809 or later) or Windows 11, 64-bit. Windows 11 has everything on
-board; on Windows 10 the installer downloads Microsoft's WebView2 if it is missing.
+You need Windows 10 (version 1809 or later) or Windows 11, 64-bit. Windows 11 has everything it
+needs; on Windows 10 the installer downloads Microsoft's WebView2 if it is missing.
 
 ## Shortcuts worth knowing
 
@@ -122,6 +141,7 @@ board; on Windows 10 the installer downloads Microsoft's WebView2 if it is missi
 | `Ctrl+Shift+9`     | turn a line into a checklist item    |
 | `Ctrl+K`           | link to another note                 |
 | `F2`               | rename a note                        |
+| `Ctrl` and wheel   | make the text larger or smaller      |
 | `Ctrl+P`           | print a note or save it as a PDF     |
 
 You can change or switch off the `Win+Alt` keys in the settings.
@@ -174,7 +194,7 @@ Not yet. macOS 13 or later and Linux x64 are planned, as are signed installers.
 ## The Hangar family
 
 Hangar is at the center, alongside apps for notes, files and backups and a server of your own for
-teams. Hangar, Hangar Note, Hangar Drive and Hangar Backup are open source (MIT), hangar-server is
+teams. Hangar, Hangar Note, Hangar Drive and Hangar Backup are open source (MIT); Hangar Server is
 source-available (Elastic License 2.0). Hangar Backup is at an early stage of development with no
 release yet; the others are in beta.
 
@@ -184,7 +204,7 @@ release yet; the others are in beta.
 | **Hangar Note**                                              | Notes for your projects and your desktop                                                         | Windows                                 |
 | **[Hangar Drive](https://github.com/feoren/hangar-drive)**   | Keeps your folders the same on all your computers, end-to-end encrypted, through your own server | Windows                                 |
 | **[Hangar Backup](https://github.com/feoren/hangar-backup)** | Backs up your computers to your own server (early development, no release yet)                   | Windows, Linux, macOS; server in Docker |
-| **[hangar-server](https://github.com/feoren/hangar-server)** | Your team's own server, end-to-end encrypted. Free for one person, teams need a license          | Linux                                   |
+| **[Hangar Server](https://github.com/feoren/hangar-server)** | Your team's own server, end-to-end encrypted. Free for one person, teams need a license          | Linux                                   |
 
 ## Help and contribute
 

@@ -124,41 +124,40 @@ renders the README images into `docs/images/` from the real frontend with a mock
 scheme, 1296 x 839, at most 300 KB. `--scene <name>` renders single scenes. Temporary files stay
 under `tests/.tmp/readme-shots/` and are removed at the end; a running app is never touched.
 
-Current scenes (files `<file>-dark.png` and `<file>-light.png`, since 0.9.0), in the order the
-README shows them; `SCENES` in `run.mjs` lists them first, in the same order:
+Current scenes (files `<file>-dark.png` and `<file>-light.png`, since 0.10.0). The first nine are
+the README's, in the order it shows them; the others appear only in `docs/guide.md`. `SCENES` in
+`run.mjs` lists them in the same order:
 
 | Scene | File | Shows |
 | --- | --- | --- |
-| `overview` | `hangar-note` | the README hero: main window in the Hangar look, a pinned note, category pills and dots, the release checklist open with "Links to this note" under it |
-| `links` | `hangar-note-links` | a project note with `[[Title]]` links and "Links to this note" naming a private and a project note |
-| `selection` | `hangar-note-selection` | three notes selected with Ctrl+click and Shift+click, their check marks and the selection's bar, a note open beside them (since 0.9.0) |
-| `tasks` | `hangar-note-tasks` | "Open tasks" of All notes grouped by due date (Overdue, Today, This week, Later, No date) with the date badges; the mock dates a few tasks relative to the scene's day (since 0.9.0) |
-| `search` | `hangar-note-search` | `has:tasks` in the notes area's search: the notes with open tasks of two places, one open beside them (since 0.9.0; `color:mint` before) |
-| `archive` | `hangar-note-archive` | the archive's page from All notes: six finished notes of three places with "Bring back" (since 0.9.0) |
-| `sticky` | `hangar-note-sticky` | a sticky note with line numbers and their switch |
+| `overview` | `hangar-note` | the README hero: main window in the Hangar look, a pinned note, category pills, color dots, the release checklist open with its line numbers and "Links to this note" under it |
+| `sticky` | `hangar-note-sticky` | two sticky notes docked to each other at the edge of a drawn desktop (program window and taskbar in `sticky.html`, only for this scene), one being edited |
+| `paper` | `hangar-note-paper` | the Paper look with ten cards placed by hand in fixed and own colors, Free chosen beside Fixed and Snap (ADR 0039, 0041) |
+| `images` | `hangar-note-images` | a note with a route map and the handle that changes its size (ADR 0038); the map is drawn by `routeMap.ts` |
+| `format-bar` | `hangar-note-format-bar` | bold words selected with the bar above them, the marks shown only in that line (ADR 0040) |
+| `colors` | `hangar-note-colors` | the color picker over the settings with its preview in light and dark, the row of colors clear above it and the sidebar folded (ADR 0041) |
+| `tasks` | `hangar-note-tasks` | "Open tasks" of All notes, one group per due date; the mock dates a few tasks relative to the scene's day |
+| `search` | `hangar-note-search` | the quick search window with a word typed and the first hit chosen |
 | `shared-open` | `hangar-note-shared` | a project's encrypted shared notes under its private notes |
-| `paper` | `hangar-note-paper` | the Paper look |
+| `links` | `hangar-note-links` | a project note with `[[Title]]` links and "Links to this note" naming a private and a project note |
+| `selection` | `hangar-note-selection` | three notes selected, their check marks and the selection's bar |
+| `search-tasks` | `hangar-note-filters` | `has:tasks` in the notes area's search: the notes with open tasks of two places |
+| `archive` | `hangar-note-archive` | the archive's page: six finished notes of three places with "Bring back" |
 | `to-hangar` | `hangar-note-to-hangar` | the dialog "Send to Hangar" with Hangar's agent sessions |
 
-Every other scene in `run.mjs` is a check scene (`check: true`): it renders only when named and
-only with `--out`, for a look at a change. `drive`, `settings` and `projects` became check scenes
-in 0.4.0; `categories`, `tasks` and `versions` in 0.5.0, when the README dropped their images;
-`code`, `branch` and `import` in 0.9.0, when the README made room for the features of 0.9.0
-(their feature texts stay). The earlier `links`, `code`, `branch` and `search` scenes stay as the
-check scenes `link-suggestions`, `code-copy`, `branch-draft` and `quick-search`. The preview of a
-folder import, the `import` image until 0.7.0, stays as the check scene `import-preview`. In 0.9.0
-the earlier states of the new README scenes became check scenes of their own: `selection-toast`
-(the toast with "Undo" after pinning), `tasks-tick` (a task ticked in the list) and `search-color`
-(`color:mint`). The README's search image shows no suggestion list: under the field it covers the
-first hits, so `filter-suggestions` keeps it as a check scene.
+The README shows its images at half width, where the full window is hard to read. `closeUp`
+enlarges the open note (`images`, `format-bar`), `zoom` renders the whole app in a smaller window
+and enlarges it (`paper`, `tasks`, `shared-open`, `colors`).
 
-The README places each image in the feature section it shows: the hero under the badges, links
-under "Writing", selection, tasks, search and archive as two rows of two under "Finding and
-sorting", the others one per section (since 0.9.0; from 0.5.0 links, code, branch and import were
-the two rows of two under "Writing"). The Team level overview (`team`, a check scene) stays out of
-the README: titles and times alone leave most of the window empty, so the shared notes of one
-project show the encrypted notes instead. Rolled up sticky notes (`rolled-up`) stay out as well:
-a 36 px strip does not read in a 1296 x 839 image.
+Every other scene in `run.mjs` is a check scene (`check: true`): it renders only when named and
+only with `--out`, for a look at a change. Since 0.10.0 the check scenes for pasting an image, for
+its size and for the format bar on a list are named `images-paste`, `images-size` and
+`format-bar-list`. The check scene `quick-search` became the README's `search`, and the filter
+search that had this name is `search-tasks`.
+
+The Team level overview (`team`, a check scene) stays out of the README: titles and times alone
+leave most of the window empty. Rolled up sticky notes (`rolled-up`) stay out as well: a 36 px
+strip does not read in a 1296 x 839 image.
 
 The `categories` check scene holds a real drag: the driver presses the mouse on the row over the
 DevTools protocol and moves it onto the pill without letting go (`drag` in `run.mjs`), so the

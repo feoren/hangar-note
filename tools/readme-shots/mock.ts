@@ -23,11 +23,14 @@ import type {
   Status,
   Template,
 } from "../../src/api";
+import { drawRouteMap } from "./routeMap";
 import type { CardPlace } from "../../src/cardLayout";
+import { lineDue } from "../../src/dueDates";
 import { isNoteColor, type CustomColor, type NoteColor } from "../../src/colors";
 import { resolveLink, textLinks } from "../../src/links";
 import { LANGUAGES } from "../../src/i18n";
 import type { NoteVersions, VersionRow } from "../../src/versions";
+import { APP_VERSION } from "../../src/version";
 import thirdPartyNotices from "../../THIRD_PARTY_NOTICES.md?raw";
 
 interface ReadmeShotsControl {
@@ -101,8 +104,9 @@ const DAY = 24 * HOUR;
 
 // A fixed clock, so every time the app shows ("5 min ago") is the same in each run: it starts at
 // FIXED_START and stands at SHOT_TIME once the driver freezes the scene. `new Date()` without
-// arguments reads the same clock; every other form and every static method stay real.
-const FIXED_START = Date.UTC(2026, 10, 27, 14, 30, 0);
+// arguments reads the same clock; every other form and every static method stay real. The day is a
+// Thursday: the release is planned for the next morning, "Tomorrow" in the open tasks.
+const FIXED_START = Date.UTC(2026, 11, 10, 14, 30, 0);
 const SHOT_TIME = FIXED_START + 30_000;
 const realNow = Date.now.bind(Date);
 const clockOffset = FIXED_START - realNow();
@@ -153,8 +157,8 @@ const RELEASE_CHECKLIST = lines(
   "- [x] Freeze the main branch",
   "- [x] Update the changelog",
   "- [x] Run the full test suite",
-  "- [ ] Check the staging deploy, step by step in [[Deploy steps]]",
-  "- [ ] Tag the release",
+  "- [ ] Test the [[Deploy steps]] @2026-12-10",
+  "- [ ] Tag the release @2026-12-11",
   "",
   "## After the release",
   "",
@@ -162,11 +166,28 @@ const RELEASE_CHECKLIST = lines(
   "- Watch the error rate for an hour",
   "- Close the milestone",
   "",
-  "> Roll back with `deploy --previous` if the error rate doubles.",
+  "Roll back with `deploy --previous` if the error rate doubles.",
 );
 
+/** The person's own colors (ADR 0041), named as somebody might. */
+const RASPBERRY: CustomColor = "#e0457b";
+const LAGOON: CustomColor = "#1fa8a0";
+const ORCHID: CustomColor = "#b455d6";
+const MORE_OWN_COLORS: { color: CustomColor; name: string }[] = [
+  { color: "#e2703a", name: "Apricot" },
+  { color: "#3f8f5b", name: "Fern" },
+  { color: "#3d6fd1", name: "Cobalt" },
+];
+
+/** The README's scene of the images: a route map in the note of the trip, which is off the desktop. */
+const ROUTE_SCENE = SCENE === "images";
+/** The README's scene of the open tasks: fewer of them, so every group stands whole in the window. */
+const TASKS_SCENE = SCENE === "tasks";
+/** A task ticked only in the README's scene of the open tasks. */
+const tickedForTasks = (text: string) => `- [${TASKS_SCENE ? "x" : " "}] ${text}`;
+
 /** Scenes for images in notes (ADR 0038): what `read_note_image` draws, and one that is gone. */
-const IMAGE_SCENE = SCENE.startsWith("images");
+const IMAGE_SCENE = SCENE.startsWith("images-");
 const IMAGE_PATH = `assets/${"a".repeat(64)}.png`;
 const PASTED_PATH = `assets/${"b".repeat(64)}.png`;
 const MISSING_PATH = `assets/${"0".repeat(64)}.png`;
@@ -180,8 +201,12 @@ const IMAGE_SIZES: Readonly<Record<string, readonly [number, number]>> = {
   [`assets/${"e".repeat(64)}.png`]: [700, 5000],
 };
 
-/** A small landscape drawn here, so no picture has to be kept in the repository. */
-function mockImage(args: Record<string, unknown>): { mime: string; data: string } {
+/**
+ * A small landscape drawn here, so no picture has to be kept in the repository; the README's scene
+ * gets the route map (routeMap.ts).
+ */
+function mockImage(args: Record<string, unknown>): unknown {
+  if (ROUTE_SCENE) return drawRouteMap();
   const size = IMAGE_SIZES[String(args.path)];
   if (size === undefined) throw new Error("image-missing");
   const canvas = document.createElement("canvas");
@@ -246,11 +271,23 @@ const PRIVATE: MockNote[] = [
     text: lines(
       "# Weekly sync",
       "",
-      "Search is twice as fast since the new index.",
-      "",
+      ...(SCENE === "format-bar"
+        ? [
+            "The new search goes live on Friday, **first for our own team**.",
+            "",
+            "## Decisions",
+            "",
+            "- Keep the old index for two more weeks",
+            "- Show the load test results in the next demo",
+            "- One owner per open question",
+            "",
+            "## Next steps",
+            "",
+          ]
+        : ["Search is twice as fast since the new index.", ""]),
       "- [x] Share the load test results",
-      "- [ ] Plan the onboarding flow",
-      "- [ ] Walk the team through the [[Release checklist]]",
+      "- [ ] Plan the onboarding flow @2026-12-21",
+      tickedForTasks("Walk the team through the [[Release checklist]]"),
       ...(IMAGE_SCENE
         ? [
             "",
@@ -273,7 +310,7 @@ const PRIVATE: MockNote[] = [
   {
     id: "d4e5f6a1b2c3",
     title: "Reading list",
-    color: "lilac",
+    color: "indigo",
     updatedAt: ago(DAY + 2 * HOUR),
     text: lines(
       "# Reading list",
@@ -287,21 +324,24 @@ const PRIVATE: MockNote[] = [
     id: "e5f6a1b2c3d4",
     title: "Trip to the coast",
     color: "peach",
-    updatedAt: ago(2 * DAY),
+    updatedAt: ROUTE_SCENE ? ago(2 * MINUTE) : ago(2 * DAY),
     text: lines(
       "# Trip to the coast",
       "",
+      ...(ROUTE_SCENE
+        ? ["Three stops, all within walking distance.", "", `![Our route|420](${IMAGE_PATH})`, ""]
+        : []),
       ...(IMAGE_SCENE ? [`![](${IMAGE_PATH})`, ""] : []),
       "- [x] Book the train",
-      "- [ ] Pack the rain jacket",
+      tickedForTasks("Pack the rain jacket"),
       "- [ ] Find a place for dinner",
     ),
-    onDesktop: true,
+    onDesktop: !ROUTE_SCENE,
   },
   {
     id: "f6a1b2c3d4e5",
     title: "Shell snippets",
-    color: "slate",
+    color: "teal",
     updatedAt: ago(5 * DAY),
     text: lines(
       "# Shell snippets",
@@ -314,10 +354,41 @@ const PRIVATE: MockNote[] = [
   {
     id: "a6b5c4d3e2f1",
     title: "Gift ideas",
-    color: "rose",
+    color: RASPBERRY,
     updatedAt: ago(9 * DAY),
     text: lines("# Gift ideas", "", "- A good notebook", "- Concert tickets", "- A plant"),
   },
+  // More cards for the README's picture of the board, each in one of the newer colors.
+  ...(SCENE === "paper"
+    ? [
+        {
+          id: "c0a1b2c3d4e1",
+          title: "Sourdough",
+          color: "amber" as const,
+          updatedAt: ago(3 * DAY),
+          text: lines("# Sourdough", "", "500 g flour, 350 g water, 100 g starter, 10 g salt."),
+        },
+        {
+          id: "c0a1b2c3d4e2",
+          title: "Balcony",
+          color: "lime" as const,
+          updatedAt: ago(4 * DAY),
+          text: lines("# Balcony", "", "- [x] Repot the basil", "- [ ] Order tomato seeds"),
+        },
+        {
+          id: "c0a1b2c3d4e3",
+          title: "Interview questions",
+          color: ORCHID,
+          updatedAt: ago(6 * DAY),
+          text: lines(
+            "# Interview questions",
+            "",
+            "- What would you remove first?",
+            "- Which bug taught you the most?",
+          ),
+        },
+      ]
+    : []),
   // Finished notes that only the archive scene has, all of them archived (ARCHIVED).
   ...(ARCHIVE_SCENE
     ? [
@@ -358,8 +429,8 @@ const PROJECT_NOTES: Readonly<Record<string, MockNote[]>> = {
         "",
         "- [x] Cache headers on the assets",
         "- [x] Source maps stay private",
-        "- [ ] The bundle stays within the [[Performance budget]]",
-        "- [ ] Error tracking gets the release",
+        tickedForTasks("The bundle stays within the [[Performance budget]]"),
+        "- [ ] Error tracking gets the release @2026-12-10",
         "",
         "Keep the previous bundle for a quick rollback.",
       ),
@@ -372,8 +443,8 @@ const PROJECT_NOTES: Readonly<Record<string, MockNote[]>> = {
       text: lines(
         "# Bug triage",
         "",
-        "- [ ] Date picker jumps a month",
-        "- [ ] Avatar upload fails over 5 MB",
+        "- [ ] Date picker jumps a month @2026-12-08",
+        tickedForTasks("Avatar upload fails over 5 MB @2026-12-15"),
         "- [x] Footer overlaps on small phones",
         "",
         "Fixes ship with the next run of [[Deploy steps]].",
@@ -589,13 +660,26 @@ function onDesktop(note: MockNote): boolean {
 
 /** Where cards lie on the paper look's board (ADR 0039): some placed by hand in its scenes. */
 const CARDS = new Map<string, CardPlace>(
-  SCENE.startsWith("paper")
+  SCENE === "paper"
     ? [
-        ["a1b2c3d4e5f6", { x: 24, y: 18, z: 1 }],
-        ["b2c3d4e5f6a1", { x: 352, y: 54, z: 2 }],
-        ["d4e5f6a1b2c3", { x: 566, y: 196, z: 3 }],
+        ["a1b2c3d4e5f6", { x: 14, y: 10, z: 1 }],
+        ["e5f6a1b2c3d4", { x: 40, y: 304, z: 2 }],
+        ["f6a1b2c3d4e5", { x: 10, y: 494, z: 3 }],
+        ["b2c3d4e5f6a1", { x: 340, y: 14, z: 4 }],
+        ["d4e5f6a1b2c3", { x: 384, y: 206, z: 5 }],
+        ["c0a1b2c3d4e2", { x: 344, y: 358, z: 6 }],
+        ["c0a1b2c3d4e1", { x: 376, y: 511, z: 7 }],
+        ["a6b5c4d3e2f1", { x: 716, y: 34, z: 8 }],
+        ["c3d4e5f6a1b2", { x: 758, y: 196, z: 9 }],
+        ["c0a1b2c3d4e3", { x: 704, y: 424, z: 10 }],
       ]
-    : [],
+    : SCENE.startsWith("paper")
+      ? [
+          ["a1b2c3d4e5f6", { x: 24, y: 18, z: 1 }],
+          ["b2c3d4e5f6a1", { x: 352, y: 54, z: 2 }],
+          ["d4e5f6a1b2c3", { x: 566, y: 196, z: 3 }],
+        ]
+      : [],
 );
 
 /** A place as `set_note_cards` takes it. */
@@ -701,28 +785,6 @@ function backlinksOf(path: string | null, id: unknown): LinkTarget[] {
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
 }
 
-/**
- * Due dates (ADR 0036) for a few tasks, in days from the local today: the texts stay as they are,
- * so the README's other images do not change, and the tasks scene shows its groups on any day.
- */
-const DUE_IN_DAYS: Record<string, number> = {
-  "Date picker jumps a month": -2,
-  "Check the staging deploy, step by step in [[Deploy steps]]": 0,
-  "Error tracking gets the release": 0,
-  "Tag the release": 1,
-  "Avatar upload fails over 5 MB": 5,
-  "Plan the onboarding flow": 9,
-};
-
-function dueFor(text: string): string | null {
-  const days = DUE_IN_DAYS[text];
-  if (days === undefined) return null;
-  const day = new Date();
-  day.setDate(day.getDate() + days);
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${String(day.getFullYear())}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
-}
-
 /** The open tasks as the backend finds them: unticked boxes outside fenced code, newest first. */
 function openTasksOf(paths: (string | null)[]): OpenTasks {
   const wanted = new Set(paths);
@@ -735,7 +797,7 @@ function openTasksOf(paths: (string | null)[]): OpenTasks {
         const open = fence ? null : /^\s*(?:[-*+]|\d+[.)])\s+\[ \](?=\s|$)(.*)$/.exec(line);
         if (open === null) return [];
         const text = (open[1] ?? "").trim();
-        return [{ line: index, text, due: dueFor(text) }];
+        return [{ line: index, text, due: lineDue(line)?.date ?? null }];
       });
       return {
         folderKey: folderKeyOf(path),
@@ -777,7 +839,8 @@ const settings: SettingsView = {
   look: LOOK,
   autostart: false,
   hubOnTop: false,
-  sidebarOpen: SCENE !== "update-button-folded",
+  // The board of the README's picture takes the whole window.
+  sidebarOpen: !["update-button-folded", "paper", "colors"].includes(SCENE),
   cardMode: SCENE === "paper-snap" ? "snap" : "free",
   // A little wider than the default, so "Project folders" and the version stand whole.
   sidebarWidth: SCENE.endsWith("-slim") ? 180 : 248,
@@ -792,6 +855,13 @@ const settings: SettingsView = {
   clipboardNoteShortcutState: "active",
   updateChecks: true,
   keepVersions: true,
+  ownColors: [
+    { color: RASPBERRY, name: "Raspberry" },
+    { color: LAGOON, name: "Lagoon" },
+    { color: ORCHID, name: "Orchid" },
+    // Three more only where the settings show them, so the list fills the room beside the picker.
+    ...(SCENE === "colors" ? MORE_OWN_COLORS : []),
+  ],
 };
 
 // ---- Earlier versions (ADR 0019) ---------------------------------------------------------------
@@ -917,6 +987,7 @@ function quickHits(query: string): QuickHit[] {
     updatedAt: note.updatedAt,
     color: note.color,
     onDesktop: note.onDesktop === true,
+    archived: false,
     // The quick search's scenes show no shared note.
     shared: false,
   }));
@@ -930,9 +1001,9 @@ const status: Status = { access: { state: "writable" }, rootKind: "hangar", proj
  */
 function driveView(): DriveSyncView {
   const synced: Record<string, string[]> = {
-    [GENERAL_KEY]: PRIVATE.filter((note) => note.onDesktop !== true && note.color !== "rose").map(
-      (note) => note.id,
-    ),
+    [GENERAL_KEY]: PRIVATE.filter(
+      (note) => note.onDesktop !== true && note.color !== RASPBERRY,
+    ).map((note) => note.id),
   };
   for (const [path, notes] of Object.entries(PROJECT_NOTES)) {
     synced[folderKeyOf(path)] = notes.map((note) => note.id);
@@ -1048,7 +1119,7 @@ const SHARED_NOTES = [
     color: tone("rose"),
     createdAt: ago(30 * DAY),
     updatedAt: ago(4 * DAY),
-    text: lines("# Release train", "", "Every second Thursday."),
+    text: lines("# Release train", "", "Every second Friday."),
   },
 ];
 
@@ -1418,8 +1489,12 @@ const handlers: Record<string, (args: Args) => unknown> = {
       if (!note) throw new Error("not-found");
       return opened(ATLAS_WEB, note);
     }
-    if (!STICKY_NOTE) throw new Error("not-found");
-    return opened(null, STICKY_NOTE);
+    // The README's desktop has a second sticky note docked to the first: the window's label says
+    // which one this frame shows (sticky.html).
+    const note =
+      (SCENE === "sticky" && PRIVATE.find((each) => LABEL.endsWith(`-${each.id}`))) || STICKY_NOTE;
+    if (!note) throw new Error("not-found");
+    return opened(null, note);
   },
   read_note_image: mockImage,
   read_sticky_image: mockImage,
@@ -1467,6 +1542,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
   set_hub_on_top: (args) => args.onTop === true,
   set_sidebar_open: (args) => args.open !== false,
   set_card_mode: (args) => args.mode,
+  set_note_text_size: (args) => args.size,
   set_sidebar_width: (args) => (typeof args.width === "number" ? args.width : 248),
   set_list_width: (args) => (typeof args.width === "number" ? args.width : null),
   set_last_project: (args) => (typeof args.folder === "string" ? args.folder : null),
@@ -1757,7 +1833,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
       { id: 8, title: "", program: "gemini", folderName: null, state: "idle", active: false },
       {
         id: 9,
-        title: "A rather long session title that does not fit in one line",
+        title: "Move the orders endpoints to cursor based paging and update the docs",
         program: "claude",
         folderName: "atlas-api",
         state: "starting",
@@ -1797,15 +1873,15 @@ const handlers: Record<string, (args: Args) => unknown> = {
   // scenes of the "Update" button; a check finds nothing new and an installation never starts.
   update_status: () => ({
     enabled: true,
-    current: "0.4.0-60",
+    current: APP_VERSION,
     lastCheckMs: ago(2 * HOUR),
     ...(SCENE.startsWith("update-button")
-      ? { phase: "available", version: "0.5.0-70" }
+      ? { phase: "available", version: "0.11.0-300" }
       : { phase: "upToDate" }),
   }),
   check_update: () => ({
     enabled: true,
-    current: "0.4.0-60",
+    current: APP_VERSION,
     lastCheckMs: ago(0),
     phase: "upToDate",
   }),

@@ -84,6 +84,25 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 
 <table>
   <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-images-light.png">
+        <img alt="The note Trip to the coast in peach with a map of the route below its text: a dotted line from the station to the stops Harbor, Lighthouse and Sandy Bay; the handle for resizing sits in the map's lower right corner" src="images/hangar-note-images-dark.png">
+      </picture>
+      <br><sub>An image pasted with Ctrl+V; its lower right corner changes the size.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-format-bar-light.png">
+        <img alt="The note Weekly sync in mint with the bold words first for our own team selected; above them the format bar with bold, italic, strikethrough, heading, bulleted list, checklist item and link, bold pressed. Only the edited line shows its Markdown marks" src="images/hangar-note-format-bar-dark.png">
+      </picture>
+      <br><sub>The format bar over a selection; only the edited line shows its marks.</sub>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
     <td valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-links-light.png">
@@ -126,7 +145,7 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 - **Colors.** Sixteen fixed ones: Lemon, Peach, Mint, Sky, Lilac, Rose, Sand, Slate, Coral, Amber,
   Lime, Teal, Indigo, Violet, Cocoa and Snow. Filter the list by one or more colors, and give a
   color a name of your own, such as "Work", with `F2` or a double click.
-- **Colors of your own.** The tile with a plus behind the swatches opens a small picker (hue,
+- **Colors of your own.** The tile with a plus after the swatches opens a small picker (hue,
   strength or a hex value) with a preview in light and dark; the app keeps text readable on whatever
   you pick. Up to 24, named, changed and removed in the settings; a note keeps a color you remove.
   An older version of Hangar Note shows the nearest of the first eight colors instead.
@@ -149,7 +168,7 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-tasks-light.png">
-        <img alt="Open tasks in All notes, grouped by due date: under Overdue the task Date picker jumps a month of Bug triage with the red badge Overdue: Wed, Nov 25; under Today one task each of Release checklist and Deploy steps; under This week Tag the release, due Tomorrow; under Later two tasks due Wed, Dec 2 and Sun, Dec 6; and under No date the rest, each note in its color and naming its place" src="images/hangar-note-tasks-dark.png">
+        <img alt="Open tasks in All notes, grouped by due date: under Overdue the task Date picker jumps a month of Bug triage with the red badge Overdue: Tue, Dec 8; under Today one task each of Release checklist and Deploy steps; under This week Tag the release, due Tomorrow; under Later Plan the onboarding flow, due Mon, Dec 21; under No date Find a place for dinner of Trip to the coast; each note in its color and naming its place" src="images/hangar-note-tasks-dark.png">
       </picture>
       <br><sub>Open tasks by due date: overdue, today, this week, later.</sub>
     </td>
@@ -158,9 +177,25 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-search-light.png">
-        <img alt="The notes area with has:tasks in the search field and the five notes with open tasks found in two places, Release checklist, Weekly sync and Trip to the coast in Private and Deploy steps and Bug triage in atlas-web, each row naming its place and how many of its tasks are ticked; Deploy steps open beside them in mint" src="images/hangar-note-search-dark.png">
+        <img alt="The quick search with deploy typed and three notes found: Deploy steps and Bug triage in atlas-web and Release checklist in Private, the first one chosen; the foot reads Enter opens, Esc closes" src="images/hangar-note-search-dark.png">
+      </picture>
+      <br><sub>The quick search opens over any program with Win+Alt+F.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-filters-light.png">
+        <img alt="The notes area with has:tasks in the search field and the five notes with open tasks found in two places, Release checklist, Weekly sync and Trip to the coast in Private and Deploy steps and Bug triage in atlas-web, each row naming its place and how many of its tasks are ticked; Deploy steps open beside them in mint" src="images/hangar-note-filters-dark.png">
       </picture>
       <br><sub>Filters such as has:tasks, is:pinned or category: narrow any search.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-colors-light.png">
+        <img alt="The dialog Change color over the settings: a sample note in light and in dark, a slider for the hue, one for the strength and the hex value; behind it the sixteen fixed colors, six own ones with their names and the plus for another" src="images/hangar-note-colors-dark.png">
+      </picture>
+      <br><sub>The picker for a color of your own, with its preview in light and dark.</sub>
     </td>
     <td width="50%" valign="top">
       <picture>
@@ -199,9 +234,9 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
     <td valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-sticky-light.png">
-        <img alt="A sticky note Trip to the coast in peach on the desktop, with line numbers 1 to 5, one of three checklist items ticked, the format bar, and the line number switch switched on at the bottom left of its status line" src="images/hangar-note-sticky-dark.png">
+        <img alt="A desktop with a program window and two sticky notes docked to each other at the right edge of the screen: Trip to the coast in peach, being edited, with line numbers, one of three checklist items ticked and the format bar at its bottom, and below it Gift ideas in a color of its own" src="images/hangar-note-sticky-dark.png">
       </picture>
-      <br><sub>Any note on the desktop as a sticky note, with line numbers at one switch.</sub>
+      <br><sub>Sticky notes dock to each other and to the edge of the screen; line numbers are one switch away.</sub>
     </td>
   </tr>
 </table>
@@ -253,6 +288,14 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
   _Snap_ lines a moved card up on a grid: an outline shows where it will lie, and it takes the next
   free place instead of covering a card you placed. _Free_ leaves a card exactly where you drop it.
   Switching moves no card.
+- **Text size.** Hold `Ctrl` and turn the mouse wheel over a note, or press `Ctrl+Plus` and
+  `Ctrl+Minus`; `Ctrl+0` brings the normal size back. The size goes from 70 to 250 percent, shows
+  for a moment when it changes, and holds for all notes and sticky notes, also after a restart. Only
+  the text and its line numbers change; buttons, lists, cards and prints keep their size.
+- **Font.** Choose the font of your notes in the settings, where each one shows a sample of itself.
+  It applies to the text of all notes, also in sticky notes, on cards and in print; code keeps its
+  fixed-width font. The fonts come with the app and work offline. Without a choice, notes use the
+  system's font.
 - **Light or dark.** Follow the system or switch with one click at the bottom of the sidebar.
 - **A sidebar that gets out of the way.** Resize it by dragging, fold it away with the round button
   on its edge or with `Ctrl+Shift+S`.
@@ -278,9 +321,9 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
     <td valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-paper-light.png">
-        <img alt="The Paper look: notes as colored cards lying freely on a board with their checklists, which can be ticked right on the card, and small dots for their categories" src="images/hangar-note-paper-dark.png">
+        <img alt="The Paper look: ten notes as colored cards lying freely on a board, some with checklists to tick right on the card and small dots for their categories; at the top the button Tidy up cards and the choice of Fixed, Snap and Free, set to Free" src="images/hangar-note-paper-dark.png">
       </picture>
-      <br><sub>The Paper look shows notes as colored cards that stay where you drag them.</sub>
+      <br><sub>Cards in the Paper look stay where you drag them; the switch at the top chooses Fixed, Snap or Free.</sub>
     </td>
   </tr>
 </table>
@@ -318,7 +361,7 @@ Hangar Note is built to work next to the Hangar desktop app.
     <td valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-to-hangar-light.png">
-        <img alt="The dialog Send to Hangar over the note Release checklist, listing four running agent sessions of Hangar with their state, agent and project, the first one chosen; in the list behind it a small mark shows that API ideas already waits in Hangar" src="images/hangar-note-to-hangar-dark.png">
+        <img alt="The dialog Send to Hangar over the note Gift ideas, listing four running agent sessions of Hangar with their state, agent and project, the first one chosen; in the list behind it a small mark shows that API ideas already waits in Hangar" src="images/hangar-note-to-hangar-dark.png">
       </picture>
       <br><sub>Send to Hangar: the note waits at an agent session until you paste it there.</sub>
     </td>
@@ -350,6 +393,8 @@ editor needs for typing.
 - `Shift+F10` or the menu key: open the menu of a note, a color or a category
 - `Ctrl+1` to `Ctrl+3`: show the level Private, Project or Team
 - `Ctrl+Shift+S`: show or hide the sidebar
+- `Ctrl+Plus`, `Ctrl+Minus` or `Ctrl` and the mouse wheel over a note: larger or smaller text
+- `Ctrl+0`: normal text size
 - `Ctrl+B`, `Ctrl+I`, `Ctrl+Shift+X`: bold, italic, strikethrough
 - `Ctrl+Shift+H`: heading
 - `Ctrl+Shift+8`, `Ctrl+Shift+9`: bulleted list, checklist item

@@ -149,6 +149,8 @@ export async function launchBrowser(executable, profileDir) {
       "--hide-scrollbars",
       "--mute-audio",
       "--force-color-profile=srgb",
+      // Gray edges on the letters: subpixel ones show as colored fringes in an image.
+      "--disable-lcd-text",
       // English dates and weeks in the shots, whatever the machine's language.
       "--lang=en-US",
       "about:blank",
