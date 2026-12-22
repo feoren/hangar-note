@@ -39,6 +39,16 @@ rows of the sidebar. On 2026-12-22 the owner chose three changes out of six prop
   context menu for renaming stays. Colors without notes are quieter.
 - Same editor, so sticky notes and shared notes get the first two as well.
 
+## Amendment 2026-12-22: details from building it
+- After a click the marks of a line show 260 ms later, so nothing moves under the pointer; with the
+  keyboard they show at once. The bar comes 280 ms after the mouse button is released.
+- A stored image's address folds into its alternative text or "Image". `===` below a heading, an
+  empty heading and web links stay visible. Shared notes keep `[[ ]]` and image addresses visible and
+  have no link button, since links and images do not work there.
+- A sticky note's fixed buttons stay, since they act on the line without a selection; while the bar
+  over a selection shows, they step aside, so never two rows of buttons at once.
+- Heading, list and task replace each other. New shortcuts: Ctrl+Shift+H and Ctrl+K.
+
 ## Consequences
 - The preview stays for ticking and printing, but is needed less.
 

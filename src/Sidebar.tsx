@@ -1,7 +1,9 @@
 // The one navigation of the notes area, the same in every look (ADR 0004). At the top, as in
 // Hangar, the app menu (the three lines), the logo and the name with the version, and at the right
-// end "Update" while an update waits (UpdatePillButton.tsx); a line across the whole sidebar below. Where that line meets the sidebar's right edge sits Hangar's round button
-// that folds the sidebar away and back (Ctrl+Shift+S, EdgeToggle below; NotesArea.tsx places it). Under it the three levels ("Private", "Project", "Team", LevelBar.tsx), then "All notes",
+// end "Update" while an update waits (UpdatePillButton.tsx); a line across the whole sidebar below.
+// Where that line meets the sidebar's right edge sits Hangar's round button
+// that folds the sidebar away and back (Ctrl+Shift+S, EdgeToggle below; NotesArea.tsx places it).
+// Under it the three levels ("Private", "Project", "Team", LevelBar.tsx), then "All notes",
 // the project folders by their name (choosing one shows it in the "Project" level; the section is
 // called "Project folders" so it never reads as a second "Project", and Hangar's small logo beside
 // its heading says they are Hangar's projects, ADR 0013), the person's own categories as
