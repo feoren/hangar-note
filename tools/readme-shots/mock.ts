@@ -139,6 +139,9 @@ interface MockNote {
 
 const lines = (...rows: string[]) => rows.join("\n");
 
+/** The archive's scene (ADR 0032): a few more finished notes, in the archive from the start. */
+const ARCHIVE_SCENE = SCENE === "archive";
+
 const RELEASE_CHECKLIST = lines(
   "# Release checklist",
   "",
@@ -259,6 +262,25 @@ const PRIVATE: MockNote[] = [
     updatedAt: ago(9 * DAY),
     text: lines("# Gift ideas", "", "- A good notebook", "- Concert tickets", "- A plant"),
   },
+  // Finished notes that only the archive scene has, all of them archived (ARCHIVED).
+  ...(ARCHIVE_SCENE
+    ? [
+        {
+          id: "a0c1e2d3b4f1",
+          title: "Conference talk draft",
+          color: "lilac" as const,
+          updatedAt: ago(12 * DAY),
+          text: lines("# Conference talk draft", "", "Thirty minutes on calm interfaces."),
+        },
+        {
+          id: "a0c1e2d3b4f2",
+          title: "Moving checklist",
+          color: "sand" as const,
+          updatedAt: ago(26 * DAY),
+          text: lines("# Moving checklist", "", "- [x] Book the van", "- [x] Forward the mail"),
+        },
+      ]
+    : []),
 ];
 
 const PROJECT_NOTES: Readonly<Record<string, MockNote[]>> = {
@@ -325,6 +347,17 @@ const PROJECT_NOTES: Readonly<Record<string, MockNote[]>> = {
         "- First paint under 1.2 s on a mid phone",
       ),
     },
+    ...(ARCHIVE_SCENE
+      ? [
+          {
+            id: "a0c1e2d3b4f4",
+            title: "Landing page launch",
+            color: "sky" as const,
+            updatedAt: ago(8 * DAY),
+            text: lines("# Landing page launch", "", "- [x] Copy reviewed", "- [x] Live on Monday"),
+          },
+        ]
+      : []),
     // The note of the checked out branch (ADR 0027), only in the scene that opens it.
     ...(BRANCH_HAS_NOTE
       ? [
@@ -375,6 +408,17 @@ const PROJECT_NOTES: Readonly<Record<string, MockNote[]>> = {
       updatedAt: ago(4 * DAY),
       text: lines("# Load test notes", "", "2,000 requests per second hold at p99 under 80 ms."),
     },
+    ...(ARCHIVE_SCENE
+      ? [
+          {
+            id: "a0c1e2d3b4f3",
+            title: "v1 API sunset",
+            color: "slate" as const,
+            updatedAt: ago(40 * DAY),
+            text: lines("# v1 API sunset", "", "The last v1 client moved on in October."),
+          },
+        ]
+      : []),
   ],
   [ORBIT_DOCS]: [
     {
@@ -431,10 +475,21 @@ function setMember(id: string, category: string, member: boolean): string[] {
 const PINNED = new Set<string>(["a6b5c4d3e2f1"]);
 
 /**
- * The archive (ADR 0032). The README's scenes have none; the check scene of its page starts with
- * two finished notes in it, which `list_notes` leaves out and `list_archive` lists.
+ * The archive (ADR 0032). The other scenes have none; the archive's scene starts with six finished
+ * notes of three places in it, which `list_notes` leaves out and `list_archive` lists.
  */
-const ARCHIVED = new Set<string>(SCENE === "archive" ? ["d4e5f6a1b2c3", "f6a1b2c3d4e5"] : []);
+const ARCHIVED = new Set<string>(
+  ARCHIVE_SCENE
+    ? [
+        "d4e5f6a1b2c3",
+        "f6a1b2c3d4e5",
+        "a0c1e2d3b4f1",
+        "a0c1e2d3b4f2",
+        "a0c1e2d3b4f3",
+        "a0c1e2d3b4f4",
+      ]
+    : [],
+);
 
 /** Two templates of the person's own, for the menu beside "+" and the settings. */
 const TEMPLATES: Template[] = [
@@ -571,9 +626,11 @@ function backlinksOf(path: string | null, id: unknown): LinkTarget[] {
  * so the README's other images do not change, and the tasks scene shows its groups on any day.
  */
 const DUE_IN_DAYS: Record<string, number> = {
-  "Tag the release": -2,
-  "Pack the rain jacket": 0,
-  "Find a place for dinner": 1,
+  "Date picker jumps a month": -2,
+  "Check the staging deploy, step by step in [[Deploy steps]]": 0,
+  "Error tracking gets the release": 0,
+  "Tag the release": 1,
+  "Avatar upload fails over 5 MB": 5,
   "Plan the onboarding flow": 9,
 };
 
@@ -1493,6 +1550,12 @@ const handlers: Record<string, (args: Args) => unknown> = {
   open_tasks: (args) => {
     const folders = Array.isArray(args.folders) ? args.folders : [];
     return openTasksOf(folders.map((folder) => folderPath({ folder })));
+  },
+  // `has:tasks` in a search (ADR 0025): the notes of the scopes with an open task.
+  notes_with_open_tasks: (args) => {
+    const folders = Array.isArray(args.folders) ? args.folders : [];
+    const { notes } = openTasksOf(folders.map((folder) => folderPath({ folder })));
+    return { notes: notes.map(({ folderKey, id }) => ({ folderKey, id })), cut: false };
   },
   // A tick answers a new version and changes nothing: the scene shows the box ticked in the list.
   set_task_done: () => "v2",

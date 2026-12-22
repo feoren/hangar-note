@@ -192,8 +192,8 @@ const helpOpen = () => [
 ];
 
 /**
- * The scenes, in README order. `file`: the image name without scheme; `maxBytes`: the size limit
- * of one image; `page`: the harness page to load (default index.html, the main window); `look`:
+ * The scenes: the README's first, in the order its images appear, then the check scenes. `file`:
+ * the image name without scheme; `maxBytes`: the size limit of one image; `page`: the harness page to load (default index.html, the main window); `look`:
  * the look the settings name (mock.ts reads it); `width`: a check scene's own window width in px,
  * also below --width's range (a phone); `storage`: more localStorage entries before the
  * app starts; `boot`: what must show for the app to count as started; `steps`: what to run once
@@ -221,6 +221,175 @@ const SCENES = [
       { ready: count(".note-row", 7) },
       ...openNote("Release checklist"),
       { ready: shows(".note-backlinks .note-backlink", "Weekly sync") },
+    ],
+  },
+  {
+    // Links between notes (ADR 0016 and 0024): atlas-web's deploy steps with links to two notes of
+    // its project, and under the text "Links to this note" with the release checklist in "Private"
+    // and the bug triage of the same project.
+    name: "links",
+    file: "hangar-note-links",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click(".nav-item", "atlas-web"), ready: shows(".note-row", "Deploy steps") },
+      ...openNote("Deploy steps"),
+      {
+        ready: `(${shows(".cm-note-link", "Bug triage")} && ${count(".note-backlinks .note-backlink", 2)})`,
+      },
+    ],
+  },
+  {
+    // Several notes at once (ADR 0033): beside the open release checklist, three notes chosen with
+    // Ctrl+click and Shift+click, each with its check mark, and the selection's bar at the foot of
+    // the list with its actions. The toast after an action is the check scene selection-toast.
+    name: "selection",
+    file: "hangar-note-selection",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("Release checklist"),
+      { run: modClick(".note-row", "API ideas"), ready: count(".note-item.selected", 1) },
+      {
+        run: modClick(".note-row", "Reading list", true),
+        ready: `(${count(".note-item.selected", 3)} && ${shows(".selection-bar")})`,
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Open tasks (ADR 0016) by due date (ADR 0036): the open tasks of "All notes" under Overdue,
+    // Today, This week, Later and No date, each note in its color, each date as a badge (the
+    // overdue one in red with its words). The mock dates a few tasks from the scene's day.
+    name: "tasks",
+    file: "hangar-note-tasks",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click('.nav-item[data-nav="all"]'), ready: count(".note-row", 12) },
+      {
+        run: click('[data-focus-id="tasks"]'),
+        ready: `(${count(".due-section", 5)} && ${shows(".due-badge.is-overdue")})`,
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Search filters (ADR 0025): "has:tasks" typed into the notes area's search lists the notes
+    // with open tasks of every place, each with its project or "Private" and its count of ticked
+    // items; the deploy steps open beside them. No suggestion list: it would cover the first hits
+    // (the check scene filter-suggestions shows it). Language neutral (the English keys work in
+    // every language).
+    name: "search",
+    file: "hangar-note-search",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      {
+        run: `(() => {
+          const input = ${DOC}.querySelector('input[type="search"]');
+          input.focus();
+          ${DOC}.execCommand("insertText", false, "has:tasks");
+          return true;
+        })()`,
+        ready: `(${count(".note-row", 5)} && ${shows(".note-row", "Bug triage")} && !${shows(".note-row", "Reading list")})`,
+      },
+      {
+        run: click(".note-row", "Deploy steps"),
+        ready: shows(".note-body .cm-content", "Promote staging"),
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // The archive (ADR 0032): with "All notes" chosen, its page from the sidebar's bottom row lists
+    // six finished notes of three places, newest change first, each naming its place, with
+    // "Bring back" and a delete button.
+    name: "archive",
+    file: "hangar-note-archive",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 5) },
+      { run: click('.nav-item[data-nav="all"]'), ready: count(".note-row", 11) },
+      {
+        run: click('[data-focus-id="archive"]'),
+        ready: `(${count(".trash-row", 6)} && ${shows(".trash-row .note-row-project", "atlas-api")})`,
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // A sticky note on the desktop with its line numbers on: the switch at the start of its status
+    // line, the cursor in the text and the formatting bar shown while it is being written.
+    name: "sticky",
+    file: "hangar-note-sticky",
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    look: "hangar",
+    storage: { [LINE_NUMBERS_KEY]: "1" },
+    boot: STICKY_BOOT,
+    steps: [
+      { ready: `(${shows(".cm-lineNumbers")} && ${shows('.footer-switch[aria-checked="true"]')})` },
+      {
+        run: `(() => { ${DOC}.querySelector(".note .cm-content").focus(); return true; })()`,
+        ready: shows(".format-bar"),
+      },
+    ],
+    // From the end of the text (where the cursor starts) onto the end of "Pack the rain jacket".
+    // Language neutral (the line number, not the status line's words), so the scene runs with
+    // --lang as well.
+    keys: ["ArrowUp", "End"],
+    ready: `(${DOC}.querySelector(".cm-activeLineGutter")?.textContent.trim() === "4")`,
+  },
+  {
+    // Shared project notes (ADR 0021): the shared notes of atlas-web open, as rows under its
+    // private notes, with the quiet line of what is not committed yet; a private note open beside
+    // them (the bug triage, as the deploy steps show in the links scene already).
+    name: "shared-open",
+    file: "hangar-note-shared",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click(".nav-item", "atlas-web"), ready: count(".shared-list .note-row", 3) },
+      { ready: shows(".shared-hints") },
+      ...openNote("Bug triage"),
+    ],
+  },
+  {
+    // The Paper look: the notes as cards on a table, each in its color with its first lines.
+    name: "paper",
+    file: "hangar-note-paper",
+    maxBytes: 300 * KB,
+    look: "paper",
+    steps: [{ ready: count(".note-row, .paper-card, .card", 7) }, { run: BLUR, ready: "true" }],
+  },
+  {
+    // Send to Hangar (ADR 0020): "Send to Hangar" from the release checklist's "…" menu, the dialog
+    // with the running agent sessions (the active one first, one waiting for the person, one
+    // without a title, one with a title too long for its row); behind it "API ideas" waits in
+    // Hangar with its small mark in the list. Language neutral (the mock's titles and the menu
+    // item's key).
+    name: "to-hangar",
+    file: "hangar-note-to-hangar",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: `(${count(".note-row", 7)} && ${shows(".note-row-hangar")})` },
+      ...openNote("Release checklist"),
+      {
+        run: click('.hangar-head button[aria-haspopup="menu"]:has(svg)'),
+        ready: shows('.popup-menu [data-menu-key="hangar"]'),
+      },
+      {
+        run: click('.popup-menu [data-menu-key="hangar"]'),
+        ready: count(".to-hangar-session", 4),
+      },
     ],
   },
   {
@@ -261,50 +430,11 @@ const SCENES = [
     ],
   },
   {
-    // A sticky note on the desktop with its line numbers on: the switch at the start of its status
-    // line, the cursor in the text and the formatting bar shown while it is being written.
-    name: "sticky",
-    file: "hangar-note-sticky",
-    maxBytes: 300 * KB,
-    page: "sticky.html",
-    look: "hangar",
-    storage: { [LINE_NUMBERS_KEY]: "1" },
-    boot: STICKY_BOOT,
-    steps: [
-      { ready: `(${shows(".cm-lineNumbers")} && ${shows('.footer-switch[aria-checked="true"]')})` },
-      {
-        run: `(() => { ${DOC}.querySelector(".note .cm-content").focus(); return true; })()`,
-        ready: shows(".format-bar"),
-      },
-    ],
-    // From the end of the text (where the cursor starts) onto the end of "Pack the rain jacket".
-    // Language neutral (the line number, not the status line's words), so the scene runs with
-    // --lang as well.
-    keys: ["ArrowUp", "End"],
-    ready: `(${DOC}.querySelector(".cm-activeLineGutter")?.textContent.trim() === "4")`,
-  },
-  {
-    // Links between notes (ADR 0016 and 0024): atlas-web's deploy steps with links to two notes of
-    // its project, and under the text "Links to this note" with the release checklist in "Private"
-    // and the bug triage of the same project.
-    name: "links",
-    file: "hangar-note-links",
-    maxBytes: 300 * KB,
-    look: "hangar",
-    steps: [
-      { ready: count(".note-row", 7) },
-      { run: click(".nav-item", "atlas-web"), ready: shows(".note-row", "Deploy steps") },
-      ...openNote("Deploy steps"),
-      {
-        ready: `(${shows(".cm-note-link", "Bug triage")} && ${count(".note-backlinks .note-backlink", 2)})`,
-      },
-    ],
-  },
-  {
     // Code blocks (ADR 0024): a TypeScript block in "API ideas" in its colors, the pointer over it
     // so its copy button shows in the top right corner.
     name: "code",
     file: "hangar-note-code",
+    check: true,
     maxBytes: 300 * KB,
     look: "hangar",
     steps: [
@@ -320,6 +450,7 @@ const SCENES = [
     // button beside "Today" opens the branch's note, which exists already, with its checklist.
     name: "branch",
     file: "hangar-note-branch",
+    check: true,
     maxBytes: 300 * KB,
     look: "hangar",
     steps: [
@@ -341,6 +472,7 @@ const SCENES = [
     // half sentence of the empty pane peeks out. The folder import is the scene import-preview.
     name: "import",
     file: "hangar-note-import",
+    check: true,
     maxBytes: 300 * KB,
     look: "hangar",
     steps: [
@@ -351,11 +483,12 @@ const SCENES = [
     ],
   },
   {
-    // Search filters (ADR 0025): "color:mint" typed into the notes area's search lists the mint
-    // notes of every place, each with its project or "Private"; the weekly sync open beside them.
-    // Language neutral (the English keys work in every language).
-    name: "search",
-    file: "hangar-note-search",
+    // Check only (ADR 0025): "color:mint" typed into the notes area's search lists the mint notes
+    // of every place, each with its project or "Private"; the weekly sync open beside them. The
+    // README's search image until 0.8.0. Language neutral.
+    name: "search-color",
+    file: "hangar-note-search-color",
+    check: true,
     maxBytes: 300 * KB,
     look: "hangar",
     steps: [
@@ -539,10 +672,9 @@ const SCENES = [
     ],
   },
   {
-    // Open tasks (ADR 0016): the open tasks of "All notes", grouped by note in their colors, one of
-    // them ticked and struck through.
-    name: "tasks",
-    file: "hangar-note-tasks",
+    // Check only (ADR 0016): the same list with one task ticked there and struck through.
+    name: "tasks-tick",
+    file: "hangar-note-tasks-tick",
     check: true,
     maxBytes: 300 * KB,
     look: "hangar",
@@ -555,25 +687,11 @@ const SCENES = [
     ],
   },
   {
-    // Check only (ADR 0032): the archive's page from the sidebar's bottom row, two finished notes
-    // in it, each with "Bring back" and a delete button.
-    name: "archive",
-    file: "hangar-note-archive",
-    check: true,
-    maxBytes: 300 * KB,
-    look: "hangar",
-    steps: [
-      { ready: count(".note-row", 5) },
-      { run: click('[data-focus-id="archive"]'), ready: count(".trash-row", 2) },
-      { run: BLUR, ready: "true" },
-    ],
-  },
-  {
     // Check only (ADR 0033): beside an open note, three notes chosen with Ctrl+click and
     // Shift+click, each with its check mark, the selection's bar at the foot of the list, and the
     // toast with "Undo" after pinning them.
-    name: "selection",
-    file: "hangar-note-selection",
+    name: "selection-toast",
+    file: "hangar-note-selection-toast",
     check: true,
     maxBytes: 300 * KB,
     look: "hangar",
@@ -822,52 +940,6 @@ const SCENES = [
         ready: `(${count(".version-row", 3)} && ${shows(".diff-back", "Ask QA")} && ${shows(".diff-gone", "Friday")})`,
       },
       { run: BLUR, ready: "true" },
-    ],
-  },
-  {
-    // Shared project notes (ADR 0021): the shared notes of atlas-web open, as rows under its
-    // private notes, with the quiet line of what is not committed yet; a private note open beside
-    // them (the bug triage, as the deploy steps show in the links scene already).
-    name: "shared-open",
-    file: "hangar-note-shared",
-    maxBytes: 300 * KB,
-    look: "hangar",
-    steps: [
-      { ready: count(".note-row", 7) },
-      { run: click(".nav-item", "atlas-web"), ready: count(".shared-list .note-row", 3) },
-      { ready: shows(".shared-hints") },
-      ...openNote("Bug triage"),
-    ],
-  },
-  {
-    // The Paper look: the notes as cards on a table, each in its color with its first lines.
-    name: "paper",
-    file: "hangar-note-paper",
-    maxBytes: 300 * KB,
-    look: "paper",
-    steps: [{ ready: count(".note-row, .paper-card, .card", 7) }, { run: BLUR, ready: "true" }],
-  },
-  {
-    // Send to Hangar (ADR 0020): "Send to Hangar" from the release checklist's "…" menu, the dialog
-    // with the running agent sessions (the active one first, one waiting for the person, one
-    // without a title, one with a title too long for its row); behind it "API ideas" waits in
-    // Hangar with its small mark in the list. Language neutral (the mock's titles and the menu
-    // item's key).
-    name: "to-hangar",
-    file: "hangar-note-to-hangar",
-    maxBytes: 300 * KB,
-    look: "hangar",
-    steps: [
-      { ready: `(${count(".note-row", 7)} && ${shows(".note-row-hangar")})` },
-      ...openNote("Release checklist"),
-      {
-        run: click('.hangar-head button[aria-haspopup="menu"]:has(svg)'),
-        ready: shows('.popup-menu [data-menu-key="hangar"]'),
-      },
-      {
-        run: click('.popup-menu [data-menu-key="hangar"]'),
-        ready: count(".to-hangar-session", 4),
-      },
     ],
   },
   {

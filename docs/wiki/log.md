@@ -893,3 +893,6 @@ The notes changed last read through `NotesStore::recent_texts`, outside every lo
 
 ## [2026-12-22] ingest | ADR 0037: print a note and save it as a PDF
 Read how Tauri 2.12.7 and wry 0.57.4 print (`window.print()` on Windows and Linux, `plugin:webview|print` with `core:webview:allow-print` only on macOS) and WebView2's print dialog kinds; decided the print sheet with `@media print`, the sticky note's detour through the notes area (`print_sticky`) and Ctrl+P. Pages changed: decisions/0037-print-a-note.md (new), index.md.
+
+## [2026-12-22] lint | README screenshots for 0.9.0
+The README shows selection, open tasks by due date, a `has:tasks` search and the archive; code, branch and import became check scenes, their images left the README, and `SCENES` lists the README's scenes first in its order. The earlier states stay as the check scenes `selection-toast`, `tasks-tick` and `search-color`. Pages changed: syntheses/release-process.md.

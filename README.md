@@ -52,6 +52,9 @@ is built and what is planned is listed below.
 - **Checklists that count.** Tick items right in the text; the note shows how many are done.
   _Untick all_ in the note's menu resets a checklist for the next round, and `Ctrl+Z` brings the
   ticks back.
+- **Due dates for tasks.** Type `@` in a task and pick _Today_, _Tomorrow_, _Next Monday_ or a day
+  of your own. The date stays plain Markdown in the text, such as `@2026-12-01`, and Obsidian's
+  calendar dates are read as well.
 - **Code blocks.** Fenced code shows the colors of its language, and a small button copies the
   block without its fences.
 - **A format bar and shortcuts.** Bold, italic, strikethrough, bulleted list and checklist item, by
@@ -98,38 +101,17 @@ is built and what is planned is listed below.
   only what is new.
   On Windows, _File > Import from Sticky Notes_ brings in the text of your Sticky Notes with their
   colors, from a copy of its data; Sticky Notes itself is never changed, and images are not imported.
+- **Print or save as a PDF.** _Print …_ in the note's menu or `Ctrl+P` lays the note out neatly
+  on paper, also from a sticky note. Choose a PDF printer in the print dialog to save it as a PDF.
 
 <table>
   <tr>
-    <td width="50%" valign="top">
+    <td valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-links-light.png">
         <img alt="The note Deploy steps of the project atlas-web in mint, with links to Bug triage and Performance budget in its text and, under the text, Links to this note naming Release checklist from Private and Bug triage from the same project" src="docs/images/hangar-note-links-dark.png">
       </picture>
       <br><sub>[[Title]] links notes, and under each note the notes that link to it.</sub>
-    </td>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-code-light.png">
-        <img alt="The note API ideas in sky with a fenced TypeScript block of eleven lines in syntax colors, keywords, types, strings, numbers and the comment each in their own color, and the copy button in the top right corner of the block" src="docs/images/hangar-note-code-dark.png">
-      </picture>
-      <br><sub>Code blocks in the colors of their language, copied with one click.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-branch-light.png">
-        <img alt="The Project level of atlas-web with the branch button beside the calendar above the list, and the note feature/login-form in peach that it opened: one line on the goal, a to do list with two of five items ticked, and links to Design review and Performance budget" src="docs/images/hangar-note-branch-dark.png">
-      </picture>
-      <br><sub>In a Git project, the branch button opens the note of the branch checked out right now.</sub>
-    </td>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-import-light.png">
-        <img alt="The dialog Import notes for Windows Sticky Notes into Private: 18 notes to import, 2 already here and skipped, 3 deleted in Sticky Notes and skipped, 2 notes with images that are not imported, one skipped note that is empty, and the line that Sticky Notes stays as it is, above the buttons Cancel and Import" src="docs/images/hangar-note-import-dark.png">
-      </picture>
-      <br><sub>Import from Windows Sticky Notes shows first what it will do; Sticky Notes stays as it is.</sub>
     </td>
   </tr>
 </table>
@@ -142,14 +124,24 @@ is built and what is planned is listed below.
 - **One search for all notes.** Search your private notes, the notes of every project and the
   shared notes you have opened at once.
 - **Search filters.** Narrow a search with `color:mint`, `in:private` or `in:` and the start of a
-  project's name, and `open:` for notes on the desktop, in the notes area and in the quick search.
-  Colors go by their name in your language too, or by a name you gave them.
+  project's name, `category:` and the start of a category's name, `is:pinned`, `is:archived`,
+  `has:tasks` for notes with open tasks, and `open:` for notes on the desktop, in the notes area
+  and in the quick search. While you type, a short list under the field suggests the filters that
+  fit. Colors go by their name in your language too, or by a name you gave them.
 - **Quick search from anywhere.** `Win+Alt+F` opens a small search field over any program. Type,
   press `Enter`, and the note is open.
 - **All open tasks at a glance.** Every unticked checklist item of your notes in one list, grouped
-  by note. Ticking one there ticks it in its note; a click jumps to it.
+  by due date under _Overdue_, _Today_, _This week_, _Later_ and _No date_, and within each by
+  note. A date shows as a small badge, and an overdue one says so in words, not only in red.
+  Ticking a task there ticks it in its note; a click jumps to it.
+- **Several notes at once.** `Ctrl+click` adds a note to the selection and `Shift+click` selects a
+  range. A bar at the foot of the list colors, files, pins, archives or deletes them together, and
+  one _Undo_ takes the whole action back.
 - **Pinned notes.** Pin a note from its menu and it stays at the top of the list, however long ago
   you last changed it.
+- **An archive for finished notes.** _Move to archive_ takes a note out of the list without
+  deleting it. Search still finds it, marked as archived, and the archive button at the bottom of
+  the sidebar lists every archived note with _Bring back_.
 - **Categories of your own.** Create them with the plus in the sidebar, each in one of the colors,
   and drag a note onto one to file it there. A click on a category filters the list. A note can be
   in several, and small dots in its row show which. Rename a category with `F2` or a double click.
@@ -164,12 +156,35 @@ is built and what is planned is listed below.
 
 <table>
   <tr>
-    <td valign="top">
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-selection-light.png">
+        <img alt="The notes area with Release checklist open in lemon; in the list API ideas, Weekly sync and Reading list are selected, each outlined and with a check mark, and the bar at the foot of the list reads 3 notes selected, with buttons to color, file, pin, archive and delete them and one to end the selection" src="docs/images/hangar-note-selection-dark.png">
+      </picture>
+      <br><sub>Ctrl+click and Shift+click select several notes; the bar acts on all of them.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-tasks-light.png">
+        <img alt="Open tasks in All notes, grouped by due date: under Overdue the task Date picker jumps a month of Bug triage with the red badge Overdue: Wed, Nov 25; under Today one task each of Release checklist and Deploy steps; under This week Tag the release, due Tomorrow; under Later two tasks due Wed, Dec 2 and Sun, Dec 6; and under No date the rest, each note in its color and naming its place" src="docs/images/hangar-note-tasks-dark.png">
+      </picture>
+      <br><sub>Open tasks by due date: overdue, today, this week, later.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-search-light.png">
-        <img alt="The notes area with color:mint in the search field and three mint notes found in three places, Deploy steps in atlas-web, Weekly sync in Private and Schema changes in atlas-api, each row naming its place; Weekly sync open beside them, and only Mint left among the colors in the sidebar" src="docs/images/hangar-note-search-dark.png">
+        <img alt="The notes area with has:tasks in the search field and the five notes with open tasks found in two places, Release checklist, Weekly sync and Trip to the coast in Private and Deploy steps and Bug triage in atlas-web, each row naming its place and how many of its tasks are ticked; Deploy steps open beside them in mint" src="docs/images/hangar-note-search-dark.png">
       </picture>
-      <br><sub>Filters such as color:mint, in:private or open: narrow any search.</sub>
+      <br><sub>Filters such as has:tasks, is:pinned or category: narrow any search.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-archive-light.png">
+        <img alt="The Archive page with six finished notes from Private, atlas-web and atlas-api, newest change first, each with its color, its place, when it last changed, a Bring back button and a delete button" src="docs/images/hangar-note-archive-dark.png">
+      </picture>
+      <br><sub>Finished notes leave the list for the archive and come back with one click.</sub>
     </td>
   </tr>
 </table>
@@ -179,6 +194,10 @@ is built and what is planned is listed below.
 - **Any note on the desktop.** One click puts a note into its own small, frameless window that
   stays visible next to any program. The header in the note's color moves the window.
 - **Keep on top.** A sticky note can stay above all other windows.
+- **Docks into place.** While you drag a sticky note, it snaps to the edges of the screen and to
+  other sticky notes. Hold `Alt` to move it freely.
+- **Rolls up.** A double click on its title bar rolls a sticky note up to just its title, and
+  another rolls it out again, also from its menu. Its height is kept.
 - **See-through when not in use.** From its menu a sticky note turns half transparent while you
   work elsewhere, and comes back fully the moment you point at it or switch to it.
 - **Only with its project.** The sticky note of a project's private note can show only while
@@ -376,6 +395,9 @@ editor needs for typing.
   in the settings; `Win+Shift+Alt+N` is the other choice)
 - `F2`: rename the open note, or a color or category in the sidebar
 - `Delete` on a note in the list: move it to the trash
+- `Ctrl+click`, `Shift+click` on notes in the list: select several, `Ctrl+A` selects every note
+  shown
+- `Ctrl+P`: print the open note or save it as a PDF
 - `Shift+F10` or the menu key: open the menu of a note, a color or a category
 - `Ctrl+1` to `Ctrl+3`: show the level Private, Project or Team
 - `Ctrl+Shift+S`: show or hide the sidebar
