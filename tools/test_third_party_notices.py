@@ -224,6 +224,13 @@ class TextHelpersTest(unittest.TestCase):
         self.assertEqual(notices.classify(MIT), "MIT")
         self.assertEqual(notices.classify("Apache License\nVersion 2.0, January 2004"), "Apache-2.0")
         self.assertIsNone(notices.classify("All rights reserved."))
+        # The grant of the font license reads like MIT's; its title decides.
+        self.assertEqual(
+            notices.classify(
+                "SIL OPEN FONT LICENSE Version 1.1\n\nPermission is hereby granted, free of charge,"
+            ),
+            "OFL-1.1",
+        )
 
     def test_an_or_takes_the_preferred_license_the_package_ships(self):
         preference = ["MIT", "Apache-2.0"]

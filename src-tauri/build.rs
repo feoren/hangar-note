@@ -46,6 +46,7 @@ const COMMANDS: &[&str] = &[
     "get_settings",
     "set_settings",
     "add_own_color",
+    "set_note_text_size",
     "update_own_color",
     "remove_own_color",
     "set_autostart",

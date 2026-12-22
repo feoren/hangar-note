@@ -4,6 +4,34 @@
     "date": null,
     "items": [
       {
+        "de": "Neue Schriften für deine Notizen: wähle in den Einstellungen zum Beispiel JetBrains Mono, eine Buchschrift oder eine Handschrift.",
+        "en": "New fonts for your notes: pick one in the settings, such as JetBrains Mono, a book face or a handwriting.",
+        "el": "Νέες γραμματοσειρές για τις σημειώσεις σου: διάλεξε στις ρυθμίσεις, π.χ. JetBrains Mono, γραμματοσειρά βιβλίου ή χειρόγραφη.",
+        "es": "Nuevos tipos de letra para tus notas: elige en los ajustes, por ejemplo JetBrains Mono, uno de libro o uno a mano.",
+        "fr": "De nouvelles polices pour tes notes : choisis dans les réglages, par exemple JetBrains Mono, une police de livre ou manuscrite.",
+        "it": "Nuovi caratteri per le tue note: scegli nelle impostazioni, per esempio JetBrains Mono, un carattere da libro o a mano.",
+        "ja": "ノート用の新しいフォント。設定で JetBrains Mono、書籍向け、手書き風などを選べます。",
+        "pl": "Nowe czcionki dla notatek: wybierz w ustawieniach np. JetBrains Mono, czcionkę książkową albo odręczną.",
+        "pt": "Novos tipos de letra para as tuas notas: escolhe nas definições, por exemplo JetBrains Mono, um de livro ou manuscrito.",
+        "ru": "Новые шрифты для заметок: выбери в настройках, например JetBrains Mono, книжный или рукописный.",
+        "tr": "Notların için yeni yazı tipleri: ayarlardan seç, örneğin JetBrains Mono, bir kitap yazısı veya el yazısı.",
+        "zh": "笔记新字体：在设置中选择，例如 JetBrains Mono、书本字体或手写字体。"
+      },
+      {
+        "de": "Ändere die Textgröße deiner Notizen mit Strg und Mausrad oder mit Strg+Plus, Strg+Minus und Strg+0.",
+        "en": "Change the text size of your notes with Ctrl and the wheel, or with Ctrl+Plus, Ctrl+Minus and Ctrl+0.",
+        "el": "Άλλαξε το μέγεθος του κειμένου με Ctrl και ροδέλα ή με Ctrl+Συν, Ctrl+Πλην και Ctrl+0.",
+        "es": "Cambia el tamaño del texto con Ctrl y la rueda, o con Ctrl+Más, Ctrl+Menos y Ctrl+0.",
+        "fr": "Change la taille du texte avec Ctrl et la molette, ou avec Ctrl+Plus, Ctrl+Moins et Ctrl+0.",
+        "it": "Cambia la dimensione del testo con Ctrl e la rotellina, oppure con Ctrl+Più, Ctrl+Meno e Ctrl+0.",
+        "ja": "Ctrl とホイール、または Ctrl+プラス、Ctrl+マイナス、Ctrl+0 で文字サイズを変えられます。",
+        "pl": "Zmień rozmiar tekstu notatek klawiszem Ctrl i kółkiem myszy albo Ctrl+Plus, Ctrl+Minus i Ctrl+0.",
+        "pt": "Muda o tamanho do texto com Ctrl e a roda, ou com Ctrl+Mais, Ctrl+Menos e Ctrl+0.",
+        "ru": "Меняй размер текста заметок: Ctrl и колёсико или Ctrl+Плюс, Ctrl+Минус и Ctrl+0.",
+        "tr": "Notlarının metin boyutunu Ctrl ve tekerlekle ya da Ctrl+Artı, Ctrl+Eksi ve Ctrl+0 ile değiştir.",
+        "zh": "按住 Ctrl 滚动滚轮，或用 Ctrl+加号、Ctrl+减号、Ctrl+0 调整笔记文字大小。"
+      },
+      {
         "de": "Mehr Farben: acht neue und bis zu 24 eigene. Wähle sie im kleinen Farbwähler hinter dem Plus, er zeigt die Notiz in Hell und Dunkel.",
         "en": "More colors: eight new ones and up to 24 of your own. Pick them in the small picker behind the plus, which previews the note in light and dark.",
         "el": "Περισσότερα χρώματα: οκτώ νέα και έως 24 δικά σου. Διάλεξέ τα στον μικρό επιλογέα πίσω από το συν, με προεπισκόπηση σε φωτεινό και σκούρο.",

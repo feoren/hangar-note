@@ -10,6 +10,7 @@ import { installBrowserGuard } from "./browserGuard";
 import { reuseRoot } from "./hotRoot";
 import { restoreSession } from "./hubSession";
 import { I18nContext } from "./i18n";
+import { NoteTextControls } from "./NoteTextControls";
 
 // The backend opens every window with the same URL; the label picks the view (windows.rs): `hub`
 // is the notes area, `note-<scope>-<id>` one sticky note, `shared-note-<n>` one shared project
@@ -54,6 +55,12 @@ function Root() {
   if (!app.settings || !app.ready) return null;
   return (
     <I18nContext.Provider value={app.t}>
+      <NoteTextControls
+        language={app.language}
+        font={app.settings.noteFont}
+        size={app.settings.textSize}
+        onSaved={app.applyTextSize}
+      />
       <Suspense fallback={null}>
         {sharedSticky ? (
           <SharedNoteWindow

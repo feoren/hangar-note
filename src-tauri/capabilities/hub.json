@@ -37,6 +37,7 @@
     "allow-get-settings",
     "allow-set-settings",
     "allow-add-own-color",
+    "allow-set-note-text-size",
     "allow-update-own-color",
     "allow-remove-own-color",
     "allow-set-autostart",

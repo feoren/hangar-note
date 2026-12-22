@@ -722,5 +722,22 @@
   "keys.moveCard": "Déplacer une carte (apparence Papier)",
   "image.dropped": "L'image n'a pas été collée, car la note a changé entre-temps. Colle-la à nouveau.",
   "image.exportMissing.one": "{count} image manque à côté du fichier.",
-  "image.exportMissing.other": "{count} images manquent à côté du fichier."
+  "image.exportMissing.other": "{count} images manquent à côté du fichier.",
+  "settings.noteFont": "Police",
+  "settings.noteFontHint": "Pour le texte de toutes les notes. Le code reste en chasse fixe.",
+  "fonts.system": "Par défaut (système)",
+  "fonts.readable": "Très lisibles",
+  "fonts.book": "Comme un livre",
+  "fonts.mono": "Chasse fixe",
+  "fonts.hand": "Écriture manuscrite",
+  "fonts.sample": "Courses : 2 × pain, pommes 0O1l",
+  "settings.textSize": "Taille du texte",
+  "settings.textSizeHint": "Tu peux aussi la changer avec {keys}.",
+  "textSize.smaller": "Plus petit",
+  "textSize.larger": "Plus grand",
+  "textSize.reset": "Réinitialiser",
+  "textSize.shown": "Taille du texte {percent}",
+  "key.plus": "Plus",
+  "key.minus": "Moins",
+  "key.wheel": "molette"
 }

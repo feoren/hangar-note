@@ -251,3 +251,29 @@ describe("images on paper (ADR 0038)", () => {
     }
   });
 });
+
+describe("printing in a shipped font (ADR 0042)", () => {
+  it("loads the font's faces before the dialog opens", async () => {
+    let arrive: () => void = () => undefined;
+    const faces = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    const load = vi.fn(() => faces);
+    Object.defineProperty(document, "fonts", { value: { load }, configurable: true });
+    document.documentElement.dataset.noteFont = "lora";
+    const print = stubPrint(() => undefined);
+    try {
+      printNote(window, { title: "Title", text: "Text" }, words);
+      expect(load).toHaveBeenCalledWith('11pt "Note Lora"', "Title\nText");
+      expect(print).not.toHaveBeenCalled();
+      arrive();
+      await vi.waitFor(() => {
+        expect(print).toHaveBeenCalledOnce();
+      });
+    } finally {
+      delete document.documentElement.dataset.noteFont;
+      Reflect.deleteProperty(document, "fonts");
+      window.dispatchEvent(new Event("afterprint"));
+    }
+  });
+});

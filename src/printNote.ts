@@ -12,6 +12,7 @@
 // Loaded only when a note is printed (dynamic import), as it brings the Markdown renderer.
 
 import { renderMarkdown } from "./markdownPreview";
+import { loadNoteFont } from "./noteTextStyle";
 import type { ImageSource } from "./noteImages";
 import { fillImages, type ImageWords } from "./noteImageView";
 import { titleFromText } from "./notes";
@@ -117,7 +118,9 @@ export function printNote(
   const mine = latest;
   const sheet = buildSheet(win.document, note, words);
   const drawn = images === undefined ? null : fillImages(sheet, images.source, images.words);
-  if (drawn === null || drawn.count === 0) {
+  const pictures = drawn === null || drawn.count === 0 ? null : drawn.done;
+  const font = loadNoteFont(win.document, `${note.title}\n${note.text}`);
+  if (pictures === null && font === null) {
     openDialog(win, sheet, printFileTitle(note.title, words.untitled));
     return;
   }
@@ -125,7 +128,7 @@ export function printNote(
   const waited = new Promise<void>((resolve) => {
     timer = win.setTimeout(resolve, IMAGE_WAIT_MS);
   });
-  void Promise.race([drawn.done, waited]).then(() => {
+  void Promise.race([Promise.all([pictures, font]), waited]).then(() => {
     win.clearTimeout(timer);
     if (mine === latest) openDialog(win, sheet, printFileTitle(note.title, words.untitled));
   });

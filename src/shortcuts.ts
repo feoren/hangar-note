@@ -157,6 +157,34 @@ const SIDEBAR: Chord = { shift: true, key: "S" };
 
 const PRINT: Chord = { shift: false, key: "P" };
 
+export type TextSizeKey = "larger" | "smaller" | "reset";
+
+/**
+ * Ctrl (Cmd) with plus, minus or 0: the size of the notes' text (ADR 0042), matched by the
+ * character so every layout's plus and minus keys work, and by the number pad.
+ */
+export function matchTextSizeShortcut(event: KeyInfo, platform: Platform): TextSizeKey | null {
+  if (!commandKey(event, platform)) return null;
+  const { key, code, shiftKey } = event;
+  // "+" is a key of its own on German and many other layouts and Shift+"=" on US ones, where
+  // people press it without Shift too. Shift+0 types "=" on the German layout: that is no plus.
+  if (key === "+" || code === "NumpadAdd" || (key === "=" && code !== "Digit0")) return "larger";
+  if (key === "-" || code === "NumpadSubtract" || (key === "_" && code === "Minus")) {
+    return "smaller";
+  }
+  // By position too: the 0 of the French layout types "à" without Shift. The number pad's 0 only
+  // while it types a digit: with Num Lock off it is Insert, and Ctrl+Insert copies.
+  if (!shiftKey && (code === "Digit0" || key === "0")) return "reset";
+  return null;
+}
+
+/** "Strg+Plus, Strg+Minus, Strg+0, Strg+Mausrad" in the UI language. */
+export function textSizeShortcutLabel(platform: Platform, t: Translate): string {
+  return [t("key.plus"), t("key.minus"), "0", t("key.wheel")]
+    .map((key) => chordLabel({ shift: false, key }, platform, t))
+    .join(", ");
+}
+
 /** The chord of a level, 1 to 3. */
 function levelChord(position: number): Chord {
   return { shift: false, key: String(position) };

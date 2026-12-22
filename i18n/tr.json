@@ -722,5 +722,22 @@
   "keys.moveCard": "Kartı taşı (Kâğıt görünümü)",
   "image.dropped": "Not bu sırada değiştiği için görsel yapıştırılmadı. Tekrar yapıştır.",
   "image.exportMissing.one": "Dosyanın yanında {count} görsel eksik.",
-  "image.exportMissing.other": "Dosyanın yanında {count} görsel eksik."
+  "image.exportMissing.other": "Dosyanın yanında {count} görsel eksik.",
+  "settings.noteFont": "Yazı tipi",
+  "settings.noteFontHint": "Tüm notların metni için. Kod sabit genişlikte kalır.",
+  "fonts.system": "Varsayılan (sistem)",
+  "fonts.readable": "Kolay okunan",
+  "fonts.book": "Kitap gibi",
+  "fonts.mono": "Sabit genişlik",
+  "fonts.hand": "El yazısı",
+  "fonts.sample": "Alışveriş: 2 × ekmek, elma 0O1l",
+  "settings.textSize": "Metin boyutu",
+  "settings.textSizeHint": "Şununla da değiştirebilirsin: {keys}.",
+  "textSize.smaller": "Daha küçük",
+  "textSize.larger": "Daha büyük",
+  "textSize.reset": "Sıfırla",
+  "textSize.shown": "Metin boyutu {percent}",
+  "key.plus": "Artı",
+  "key.minus": "Eksi",
+  "key.wheel": "tekerlek"
 }

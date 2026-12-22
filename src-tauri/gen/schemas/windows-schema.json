@@ -759,6 +759,12 @@
           "markdownDescription": "Enables the set_note_see_through command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_note_text_size command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-note-text-size",
+          "markdownDescription": "Enables the set_note_text_size command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_quick_search_shortcut command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-quick-search-shortcut",
@@ -1645,6 +1651,12 @@
           "type": "string",
           "const": "deny-set-note-see-through",
           "markdownDescription": "Denies the set_note_see_through command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_note_text_size command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-note-text-size",
+          "markdownDescription": "Denies the set_note_text_size command without any pre-configured scope."
         },
         {
           "description": "Denies the set_quick_search_shortcut command without any pre-configured scope.",

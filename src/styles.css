@@ -14,6 +14,8 @@
    Orange stays apart from the note colors: as text and rings it is a line, never an area, and a
    filled button carries dark text, which no note does. The text selection inside a note keeps
    its blue: an orange tint would vanish on lemon and peach notes. */
+
+@import "./noteFonts.css";
 :root {
   --bg: #0e1116;
   --panel: #151a21;
@@ -278,6 +280,7 @@ kbd {
 .icon-button:disabled,
 .primary-button:disabled,
 .secondary-button:disabled,
+.secondary-button[aria-disabled="true"],
 .ghost-button:disabled {
   cursor: default;
   opacity: 0.45;
@@ -969,8 +972,8 @@ kbd {
 }
 
 .cm-task {
-  width: 14px;
-  height: 14px;
+  width: calc(14px * var(--note-scale, 1));
+  height: calc(14px * var(--note-scale, 1));
   margin: 0 6px 0 0;
   vertical-align: -2px;
   accent-color: var(--note-accent);
@@ -3517,7 +3520,7 @@ kbd {
 /* The editor grows with its text; the page scrolls as one, title included. */
 .notes-area .note-editor .cm-editor {
   height: auto;
-  font-size: 15px;
+  font-size: calc(15px * var(--note-scale, 1));
 }
 
 .notes-area .note-editor .cm-scroller {
@@ -3532,7 +3535,7 @@ kbd {
 
 .note-preview {
   padding: 0 0 40px;
-  font-size: 15px;
+  font-size: calc(15px * var(--note-scale, 1));
   line-height: 1.6;
   outline: none;
   overflow-wrap: anywhere;
@@ -3696,6 +3699,12 @@ kbd {
   vertical-align: -2px;
   accent-color: var(--note-accent);
   cursor: pointer;
+}
+
+/* In the preview the boxes grow with the text; the printed sheet keeps its size. */
+.note-preview:not(.print-body) .md-task {
+  width: calc(14px * var(--note-scale, 1));
+  height: calc(14px * var(--note-scale, 1));
 }
 
 .md-task:disabled {
@@ -6196,7 +6205,7 @@ pre.versions-text {
 }
 
 .layout-hangar .note-editor .cm-editor {
-  font-size: 14px;
+  font-size: calc(14px * var(--note-scale, 1));
 }
 
 .hangar-keys {
@@ -7014,6 +7023,189 @@ p.shared-line {
    colors out unless asked. */
 .print-sheet {
   display: none;
+}
+
+/* ---- The font and size of the notes' text (ADR 0042, noteTextStyle.ts) ---- */
+
+/* A sticky note's text has the note's 14 px at 100 percent. */
+.note .cm-editor {
+  font-size: calc(14px * var(--note-scale, 1));
+}
+
+/* In a narrow sticky note large line numbers would leave the text no room: they stop at 20 px.
+   Each still stands beside its line, and the column keeps its four digits. */
+@media (max-width: 360px) {
+  .note .cm-editor .cm-gutters {
+    font-size: min(1em, 20px);
+  }
+}
+
+/* The editor's own popups keep their size. */
+.note .cm-editor .cm-tooltip {
+  font-size: 14px;
+}
+
+.notes-area .note-editor .cm-editor .cm-tooltip {
+  font-size: 15px;
+}
+
+.layout-hangar .note-editor .cm-editor .cm-tooltip {
+  font-size: 14px;
+}
+
+:root[data-note-font="inter"] {
+  --note-family: "Note Inter";
+}
+
+:root[data-note-font="atkinson-hyperlegible"] {
+  --note-family: "Note Atkinson";
+}
+
+:root[data-note-font="ibm-plex-sans"] {
+  --note-family: "Note IBM Plex Sans";
+}
+
+:root[data-note-font="literata"] {
+  --note-family: "Note Literata";
+}
+
+:root[data-note-font="lora"] {
+  --note-family: "Note Lora";
+}
+
+:root[data-note-font="jetbrains-mono"] {
+  --note-family: "Note JetBrains Mono";
+}
+
+:root[data-note-font="fira-code"] {
+  --note-family: "Note Fira Code";
+}
+
+:root[data-note-font="caveat"] {
+  --note-family: "Note Caveat";
+}
+
+:root[data-note-font="kalam"] {
+  --note-family: "Note Kalam";
+}
+
+/* What stands in for a character the note's font lacks, also in the settings' samples. */
+:root {
+  --note-fallback: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+/* With the system's font nothing here applies. A character the font lacks (Japanese, Chinese, or
+   Greek in some) comes from the system's. */
+:root[data-note-font] :is(.cm-editor, .note-preview, .card-title, .card-body),
+:root[data-note-font] .print-sheet {
+  font-family: var(--note-family), var(--note-fallback);
+}
+
+/* Inter would draw "->" as an arrow (a contextual alternate): the text stays as typed. */
+:root[data-note-font="inter"]
+  :is(.cm-editor, .note-preview, .card-title, .card-body, .print-sheet) {
+  font-variant-ligatures: no-contextual;
+}
+
+/* A code font shows code too, and draws no ligatures: Markdown's marks stay apart while typed. */
+:root:is([data-note-font="jetbrains-mono"], [data-note-font="fira-code"])
+  :is(.cm-editor, .note-preview, .card-title, .card-body, .print-sheet) {
+  --mono: var(--note-family), "Cascadia Mono", Consolas, monospace;
+  font-variant-ligatures: none;
+}
+
+/* The settings' choice of a font: each card in its own face, the chosen one ringed. */
+.font-group {
+  margin-block-start: 8px;
+}
+
+.font-group-name {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.font-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px;
+}
+
+.font-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.font-choice:hover {
+  background: var(--hover);
+}
+
+.font-choice:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--selected);
+}
+
+.font-choice input {
+  flex: none;
+  margin: 3px 0 0;
+  accent-color: var(--primary);
+}
+
+.font-choice-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-variant-ligatures: none;
+}
+
+.font-choice-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.font-choice-sample {
+  color: var(--muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.text-size {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.text-size output {
+  min-width: 6ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The percentage after a change of the text size; empty, it takes no room. */
+.text-size-note {
+  position: fixed;
+  z-index: 60;
+  inset-inline: 0;
+  bottom: 40%;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.text-size-note span {
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-raised);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 6px 20px var(--shadow);
 }
 
 @media print {

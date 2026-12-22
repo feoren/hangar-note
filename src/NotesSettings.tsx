@@ -11,6 +11,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 import {
+  setNoteTextSize,
   addOwnColor,
   removeOwnColor,
   setAutostart,
@@ -23,6 +24,9 @@ import {
   type ShortcutState,
   type ThemeSetting,
 } from "./api";
+import { NoteFontField, TextSizeField } from "./NoteFontFields";
+import { shippedFont } from "./noteFonts";
+import { TEXT_SIZE_DEFAULT } from "./textSize";
 import { settingsWith, type AppSettings } from "./appSettings";
 import { ColorPicker } from "./ColorPicker";
 import { errorMessage } from "./errors";
@@ -337,6 +341,23 @@ export function NotesSettings({
             ))}
           </div>
         </fieldset>
+
+        <NoteFontField
+          font={shippedFont(settings.noteFont) ?? "system"}
+          onFont={(noteFont) => {
+            save({ noteFont });
+          }}
+        />
+
+        <TextSizeField
+          size={settings.textSize ?? TEXT_SIZE_DEFAULT}
+          language={app.language}
+          onSize={(size) => {
+            setNoteTextSize(size).then(app.applyTextSize, (e: unknown) => {
+              setFailed(settingsError(e));
+            });
+          }}
+        />
 
         <fieldset className="field">
           <legend>{t("settings.newNoteColor")}</legend>

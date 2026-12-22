@@ -127,6 +127,7 @@ const api = vi.hoisted(() => ({
   addOwnColor: vi.fn(),
   updateOwnColor: vi.fn(),
   removeOwnColor: vi.fn(),
+  setNoteTextSize: vi.fn(),
   listArchive: vi.fn(),
   setNoteArchived: vi.fn(),
   listTrash: vi.fn(),
@@ -192,6 +193,7 @@ vi.mock("./api", async (importOriginal) => ({
   addOwnColor: api.addOwnColor,
   updateOwnColor: api.updateOwnColor,
   removeOwnColor: api.removeOwnColor,
+  setNoteTextSize: api.setNoteTextSize,
   toDesktop: api.toDesktop,
   fromDesktop: api.fromDesktop,
   copyNote: vi.fn(),
@@ -422,6 +424,7 @@ const baseApp: AppSettings = {
   applyShortcut: () => undefined,
   applyUpdateChecks: () => undefined,
   applyKeepVersions: () => undefined,
+  applyTextSize: () => undefined,
 };
 
 let app: AppSettings = baseApp;
@@ -5418,6 +5421,68 @@ describe("notes area: the focus after the color picker (ADR 0041)", () => {
         await new Promise((resolve) => requestAnimationFrame(resolve));
       });
     }
+  });
+});
+
+describe("notes area: the notes' font and size in the settings (ADR 0042)", () => {
+  async function openSettings() {
+    const nav = container.querySelector<HTMLElement>('[data-focus-id="settings"]');
+    if (!nav) throw new Error("settings entry missing");
+    await click(nav);
+  }
+
+  function byLabel(label: string): HTMLButtonElement {
+    const found = container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    if (!found) throw new Error(`${label} missing`);
+    return found;
+  }
+
+  it("offers each font as a radio button and saves the choice", async () => {
+    await render("hangar");
+    await openSettings();
+    const fonts = Array.from(
+      container.querySelectorAll<HTMLInputElement>(".font-choice input[type='radio']"),
+    );
+    expect(fonts).toHaveLength(10);
+    expect(fonts.find((font) => font.checked)?.value).toBe("system");
+    const mono = fonts.find((font) => font.value === "jetbrains-mono");
+    if (!mono) throw new Error("JetBrains Mono missing");
+    await click(mono);
+    expect(api.setSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({ noteFont: "jetbrains-mono" }),
+    );
+  });
+
+  it.each([
+    [70, "smaller"],
+    [250, "larger"],
+    [100, "reset"],
+  ] as const)("keeps the focus on the button with nothing to do at %i", async (size, name) => {
+    stored = { textSize: size };
+    await render("hangar");
+    await openSettings();
+    const stuck = name === "reset" ? button(t("textSize.reset")) : byLabel(t(`textSize.${name}`));
+    api.setNoteTextSize.mockClear();
+    stuck.focus();
+    await click(stuck);
+    expect(api.setNoteTextSize).not.toHaveBeenCalled();
+    expect(stuck.getAttribute("aria-disabled")).toBe("true");
+    expect(stuck.hasAttribute("disabled")).toBe(false);
+    expect(document.activeElement).toBe(stuck);
+  });
+
+  it("changes the text size a step at a time and back to normal", async () => {
+    api.setNoteTextSize.mockImplementation((size: number) => Promise.resolve(size));
+    stored = { textSize: 150 };
+    await render("hangar");
+    await openSettings();
+    expect(container.querySelector(".text-size output")?.textContent).toBe("150\u00a0%");
+    await click(byLabel(t("textSize.larger")));
+    expect(api.setNoteTextSize).toHaveBeenLastCalledWith(175);
+    await click(byLabel(t("textSize.smaller")));
+    expect(api.setNoteTextSize).toHaveBeenLastCalledWith(125);
+    await click(button(t("textSize.reset")));
+    expect(api.setNoteTextSize).toHaveBeenLastCalledWith(100);
   });
 });
 

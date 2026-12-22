@@ -18,7 +18,7 @@ use crate::shortcut::{self, ShortcutStatus};
 use crate::tray::{self, TrayLabels};
 use crate::updates;
 use crate::windows::{
-    self, checked_key, notify_hub, AppError, BoundsSaver, HUB_LABEL, SEARCH_LABEL,
+    self, checked_key, notify_hub, AppError, BoundsSaver, TextSizeSaver, HUB_LABEL, SEARCH_LABEL,
 };
 use hangar_note_core::access::{Access, AccessGate, RootKind};
 use hangar_note_core::categories::{Category, DeletedCategory};
@@ -1040,6 +1040,27 @@ pub async fn set_card_mode(
     let saved = settings.set_card_mode(mode)?;
     let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
     Ok(saved.card_mode)
+}
+
+/// The size of every note's text in percent (ADR 0042), from the notes area or either kind of
+/// sticky note. Every window gets it at once; the file is written when the steps pause.
+#[tauri::command]
+pub async fn set_note_text_size(
+    app: AppHandle,
+    window: WebviewWindow,
+    settings: State<'_, SettingsStore>,
+    saver: State<'_, TextSizeSaver>,
+    size: u16,
+) -> Result<u16, AppError> {
+    let label = window.label();
+    if label != windows::HUB_LABEL && !windows::is_sticky(label) {
+        return Err(AppError::NotAllowed);
+    }
+    if let Some(shown) = settings.set_text_size(size)? {
+        let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &shown);
+        saver.changed();
+    }
+    Ok(size)
 }
 
 /// The width of the notes area's sidebar in px, as dragged; stored within its range for the next

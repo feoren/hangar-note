@@ -722,5 +722,22 @@
   "keys.moveCard": "Mover um cartão (aparência Papel)",
   "image.dropped": "A imagem não foi colada porque a nota mudou nesse meio-tempo. Cole-a novamente.",
   "image.exportMissing.one": "Falta {count} imagem junto ao arquivo.",
-  "image.exportMissing.other": "Faltam {count} imagens junto ao arquivo."
+  "image.exportMissing.other": "Faltam {count} imagens junto ao arquivo.",
+  "settings.noteFont": "Tipo de letra",
+  "settings.noteFontHint": "Para o texto de todas as notas. O código continua com largura fixa.",
+  "fonts.system": "Predefinido (sistema)",
+  "fonts.readable": "Fáceis de ler",
+  "fonts.book": "Como num livro",
+  "fonts.mono": "Largura fixa",
+  "fonts.hand": "Letra manuscrita",
+  "fonts.sample": "Compras: 2 × pão, maçãs 0O1l",
+  "settings.textSize": "Tamanho do texto",
+  "settings.textSizeHint": "Também podes mudá-lo com {keys}.",
+  "textSize.smaller": "Mais pequeno",
+  "textSize.larger": "Maior",
+  "textSize.reset": "Repor",
+  "textSize.shown": "Tamanho do texto {percent}",
+  "key.plus": "Mais",
+  "key.minus": "Menos",
+  "key.wheel": "roda"
 }

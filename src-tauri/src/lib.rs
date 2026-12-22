@@ -34,7 +34,7 @@ use hangar_note_core::{capture, capture_note, drive, fsio, install, watch};
 use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Emitter as _, Manager as _, RunEvent, Runtime};
 
-use crate::windows::BoundsSaver;
+use crate::windows::{BoundsSaver, TextSizeSaver, TEXT_SIZE_SAVE_AFTER};
 
 /// Hangar writes the same notes folder (ADR 0005): a light poll tells the windows about its
 /// changes within about [`watch::POLL_INTERVAL`], without anyone pressing a key. The first pass
@@ -408,6 +408,12 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             app.manage(jumplist::JumpList::default());
             app.manage(BoundsSaver::start(service.clone()));
             app.manage(windows::RolledNotes::default());
+            let handle = app.handle().clone();
+            app.manage(TextSizeSaver::start(TEXT_SIZE_SAVE_AFTER, move || {
+                if let Err(error) = handle.state::<SettingsStore>().save_text_size() {
+                    eprintln!("hangar-note: text size not saved: {error}");
+                }
+            })?);
             app.manage(service.clone());
             app.manage(Replies::default());
             app.manage(hangar_note_core::family::FamilyGate::default());
@@ -556,6 +562,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::set_hub_on_top,
             commands::set_sidebar_open,
             commands::set_card_mode,
+            commands::set_note_text_size,
             commands::set_sidebar_width,
             commands::set_list_width,
             commands::set_last_project,
@@ -683,5 +690,9 @@ pub(crate) fn before_exit<R: Runtime>(handle: &AppHandle<R>) {
     }
     if let Some(state) = handle.try_state::<ChannelState>() {
         remove_endpoint(&state);
+    }
+    // Last: the write may wait for a file lock, which must hold back nothing above.
+    if let Err(error) = handle.state::<SettingsStore>().save_text_size() {
+        eprintln!("hangar-note: text size not saved: {error}");
     }
 }

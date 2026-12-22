@@ -722,5 +722,22 @@
   "keys.moveCard": "Sposta una scheda (aspetto Carta)",
   "image.dropped": "L'immagine non è stata incollata perché nel frattempo la nota è cambiata. Incollala di nuovo.",
   "image.exportMissing.one": "Manca {count} immagine accanto al file.",
-  "image.exportMissing.other": "Mancano {count} immagini accanto al file."
+  "image.exportMissing.other": "Mancano {count} immagini accanto al file.",
+  "settings.noteFont": "Carattere",
+  "settings.noteFontHint": "Per il testo di tutte le note. Il codice resta a larghezza fissa.",
+  "fonts.system": "Predefinito (sistema)",
+  "fonts.readable": "Ben leggibili",
+  "fonts.book": "Come in un libro",
+  "fonts.mono": "Larghezza fissa",
+  "fonts.hand": "Scrittura a mano",
+  "fonts.sample": "Spesa: 2 × pane, mele 0O1l",
+  "settings.textSize": "Dimensione del testo",
+  "settings.textSizeHint": "Puoi cambiarla anche con {keys}.",
+  "textSize.smaller": "Più piccolo",
+  "textSize.larger": "Più grande",
+  "textSize.reset": "Ripristina",
+  "textSize.shown": "Dimensione del testo {percent}",
+  "key.plus": "Più",
+  "key.minus": "Meno",
+  "key.wheel": "rotellina"
 }

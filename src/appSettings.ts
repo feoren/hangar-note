@@ -72,6 +72,7 @@ export function settingsWith(view: Settings, look: Look, change: Partial<Setting
     look,
     // Left out while the backend sent none, so an older one is not handed a field it lacks.
     ...(view.todayTemplate === undefined ? {} : { todayTemplate: view.todayTemplate }),
+    ...(view.noteFont === undefined ? {} : { noteFont: view.noteFont }),
     ...change,
   };
 }
@@ -109,6 +110,8 @@ export interface AppSettings {
   applyUpdateChecks: (enabled: boolean) => void;
   /** Keeping earlier versions as the backend stored it (ADR 0019). */
   applyKeepVersions: (enabled: boolean) => void;
+  /** The size of the notes' text as the backend took it (ADR 0042). */
+  applyTextSize: (size: number) => void;
 }
 
 export function useAppSettings(): AppSettings {
@@ -210,6 +213,10 @@ export function useAppSettings(): AppSettings {
     setSettingsState((current) => (current ? { ...current, keepVersions: enabled } : current));
   }, []);
 
+  const applyTextSize = useCallback((size: number) => {
+    setSettingsState((current) => (current ? { ...current, textSize: size } : current));
+  }, []);
+
   return {
     settings,
     ready,
@@ -222,5 +229,6 @@ export function useAppSettings(): AppSettings {
     applyShortcut,
     applyUpdateChecks,
     applyKeepVersions,
+    applyTextSize,
   };
 }

@@ -722,5 +722,22 @@
   "keys.moveCard": "カードを動かす（外観「ペーパー」）",
   "image.dropped": "その間にメモが変わったため、画像は貼り付けられませんでした。もう一度貼り付けてください。",
   "image.exportMissing.one": "ファイルの横に画像が {count} 件ありません。",
-  "image.exportMissing.other": "ファイルの横に画像が {count} 件ありません。"
+  "image.exportMissing.other": "ファイルの横に画像が {count} 件ありません。",
+  "settings.noteFont": "フォント",
+  "settings.noteFontHint": "すべてのノートの本文に使います。コードは等幅のままです。",
+  "fonts.system": "標準(システム)",
+  "fonts.readable": "読みやすい",
+  "fonts.book": "本のような",
+  "fonts.mono": "等幅",
+  "fonts.hand": "手書き風",
+  "fonts.sample": "買い物: パン×2、りんご 0O1l",
+  "settings.textSize": "文字サイズ",
+  "settings.textSizeHint": "{keys} でも変えられます。",
+  "textSize.smaller": "小さく",
+  "textSize.larger": "大きく",
+  "textSize.reset": "元に戻す",
+  "textSize.shown": "文字サイズ {percent}",
+  "key.plus": "プラス",
+  "key.minus": "マイナス",
+  "key.wheel": "ホイール"
 }

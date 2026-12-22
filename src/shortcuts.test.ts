@@ -30,6 +30,8 @@ import {
   selectionClick,
   selectionKeyLabels,
   matchSuggestKey,
+  matchTextSizeShortcut,
+  textSizeShortcutLabel,
   QUICK_SEARCH_SHORTCUTS,
   quickSearchShortcutLabel,
   platformOf,
@@ -796,5 +798,62 @@ describe("the keys of a selection of notes (ADR 0033)", () => {
     // The keys are matched here; useNotesArea.tsx applies them only to a key typed on a row.
     expect(matchHubShortcut(press({ key: "a", code: "KeyA", ctrl: true }), "windows")).toBeNull();
     expect(matchNoteShortcut(press({ key: "a", code: "KeyA", ctrl: true }), "windows")).toBeNull();
+  });
+});
+
+describe("the text size keys (ADR 0042)", () => {
+  const match = (key: string, code: string, extra: Partial<KeyInfo> = {}) =>
+    matchTextSizeShortcut(
+      { key, code, ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, ...extra },
+      "windows",
+    );
+
+  it.each([
+    ["German plus", "+", "BracketRight", false],
+    ["US plus with Shift", "+", "Equal", true],
+    ["US equals without Shift", "=", "Equal", false],
+    ["French plus with Shift", "+", "Equal", true],
+    ["number pad", "+", "NumpadAdd", false],
+  ])("enlarge: %s", (_name, key, code, shiftKey) => {
+    expect(match(key, code, { shiftKey })).toBe("larger");
+  });
+
+  it.each([
+    ["German minus", "-", "Slash", false],
+    ["US minus", "-", "Minus", false],
+    ["US minus with Shift", "_", "Minus", true],
+    ["French minus on the 6", "-", "Digit6", false],
+    ["number pad", "-", "NumpadSubtract", false],
+  ])("reduce: %s", (_name, key, code, shiftKey) => {
+    expect(match(key, code, { shiftKey })).toBe("smaller");
+  });
+
+  it("goes back to normal with 0, on every layout and the number pad", () => {
+    expect(match("0", "Digit0")).toBe("reset");
+    expect(match("à", "Digit0")).toBe("reset");
+    expect(match("0", "Numpad0")).toBe("reset");
+    // Num Lock off: Ctrl+Insert copies.
+    expect(match("Insert", "Numpad0")).toBeNull();
+    // German Shift+0 types "=": neither plus nor reset.
+    expect(match("=", "Digit0", { shiftKey: true })).toBeNull();
+  });
+
+  it("never fires with AltGr, without Ctrl, or on the digits of the levels", () => {
+    expect(match("+", "BracketRight", { altKey: true })).toBeNull();
+    expect(match("-", "Slash", { altKey: true })).toBeNull();
+    expect(match("+", "BracketRight", { ctrlKey: false })).toBeNull();
+    for (const digit of ["1", "2", "3"]) expect(match(digit, `Digit${digit}`)).toBeNull();
+  });
+
+  it("takes Cmd on macOS", () => {
+    const cmd = { key: "+", code: "Equal", shiftKey: true, altKey: false };
+    expect(matchTextSizeShortcut({ ...cmd, metaKey: true, ctrlKey: false }, "mac")).toBe("larger");
+    expect(matchTextSizeShortcut({ ...cmd, metaKey: false, ctrlKey: true }, "mac")).toBeNull();
+  });
+
+  it("is named in the UI language", () => {
+    expect(textSizeShortcutLabel("windows", createTranslator("de"))).toBe(
+      "Strg+Plus, Strg+Minus, Strg+0, Strg+Mausrad",
+    );
   });
 });

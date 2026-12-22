@@ -110,6 +110,32 @@ impl<'de> Deserialize<'de> for CardMode {
     }
 }
 
+/// The font the notes' text is shown in (ADR 0042); the window has the faces. Strict, so a window
+/// cannot send another one; `parse_file` reads an unknown value in the file as the default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NoteFont {
+    #[default]
+    System,
+    Inter,
+    AtkinsonHyperlegible,
+    IbmPlexSans,
+    Literata,
+    Lora,
+    JetbrainsMono,
+    FiraCode,
+    Caveat,
+    Kalam,
+}
+
+/// The sizes a note's text can have, in percent (ADR 0042).
+pub const TEXT_SIZES: [u16; 11] = [70, 80, 90, 100, 110, 125, 150, 175, 200, 225, 250];
+pub const TEXT_SIZE_DEFAULT: u16 = 100;
+
+fn default_text_size() -> u16 {
+    TEXT_SIZE_DEFAULT
+}
+
 /// What a new note of the day starts with (ADR 0015): nothing, or the built-in day plan, whose
 /// text the window has in its language. A value this version does not know reads as
 /// [`TodayTemplate::Blank`], so a hand edit never throws away the other settings.
@@ -221,6 +247,14 @@ pub struct Settings {
     /// `set_card_mode`, kept by [`SettingsStore::set`].
     #[serde(default)]
     pub card_mode: CardMode,
+    /// The font of the notes' text; set by the settings page like the color of new notes. An
+    /// older build drops it when it writes the file, and the default applies.
+    #[serde(default)]
+    pub note_font: NoteFont,
+    /// The size of the notes' text in percent, one of [`TEXT_SIZES`]. Changed only through
+    /// [`SettingsStore::set_text_size`], kept by [`SettingsStore::set`].
+    #[serde(default = "default_text_size")]
+    pub text_size: u16,
 }
 
 fn open_by_default() -> bool {
@@ -311,6 +345,8 @@ impl Default for Settings {
             today_template: TodayTemplate::Blank,
             keep_versions: true,
             card_mode: CardMode::default(),
+            note_font: NoteFont::default(),
+            text_size: TEXT_SIZE_DEFAULT,
         }
     }
 }
@@ -339,6 +375,8 @@ pub enum SettingsError {
     /// Not a color of one's own, one the palette has already, or one too many.
     #[error("Invalid color")]
     InvalidColor,
+    #[error("Invalid text size")]
+    InvalidTextSize,
     #[error("Invalid project: an absolute path of at most {MAX_PROJECT_PATH_CHARS} characters")]
     InvalidProject,
     /// Shown and logged without the path (security review B3).
@@ -358,6 +396,7 @@ impl SettingsError {
             Self::UnknownLanguage
             | Self::InvalidColorName
             | Self::InvalidColor
+            | Self::InvalidTextSize
             | Self::InvalidProject => None,
         }
     }
@@ -389,6 +428,9 @@ pub fn validate(settings: &Settings) -> Result<(), SettingsError> {
         .any(|name| name.is_empty() || !palette::valid_name(name));
     if bad_name {
         return Err(SettingsError::InvalidColorName);
+    }
+    if !TEXT_SIZES.contains(&settings.text_size) {
+        return Err(SettingsError::InvalidTextSize);
     }
     if let Some(project) = &settings.last_project {
         if !valid_project(project) {
@@ -433,8 +475,8 @@ pub fn load(path: &Path) -> Settings {
     read_valid(path).unwrap_or_default()
 }
 
-/// A file's content. A color this build does not know costs that color alone, not the settings;
-/// [`Settings`] itself stays strict, so a window cannot send one.
+/// A file's content. A color, font or text size this build does not know costs that value alone,
+/// not the settings; [`Settings`] itself stays strict, so a window cannot send one.
 fn parse_file(bytes: &[u8]) -> Result<SettingsFile, serde_json::Error> {
     let mut value: serde_json::Value = serde_json::from_slice(bytes)?;
     if let Some(fields) = value.as_object_mut() {
@@ -454,6 +496,20 @@ fn parse_file(bytes: &[u8]) -> Result<SettingsFile, serde_json::Error> {
                 .map(|(key, name)| (key.clone(), name.clone()))
                 .collect();
             *names = serde_json::Value::Object(kept);
+        }
+    }
+    if let Some(fields) = value.as_object_mut() {
+        let font = |value: &serde_json::Value| NoteFont::deserialize(value).is_ok();
+        if fields.get("noteFont").is_some_and(|value| !font(value)) {
+            fields.remove("noteFont");
+        }
+        let size = |value: &serde_json::Value| {
+            TEXT_SIZES
+                .iter()
+                .any(|size| value.as_u64() == Some(u64::from(*size)))
+        };
+        if fields.get("textSize").is_some_and(|value| !size(value)) {
+            fields.remove("textSize");
         }
     }
     serde_json::from_value(value)
@@ -530,6 +586,16 @@ pub struct SettingsStore {
     /// cannot fall between the read and the write.
     lock_path: PathBuf,
     current: Mutex<Settings>,
+    /// A text size shown but not yet written ([`SettingsStore::set_text_size`]). Locked only
+    /// while `current` is held, or alone.
+    unsaved_size: Mutex<UnsavedSize>,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+struct UnsavedSize {
+    /// Counts the changes, so a write knows whether a newer one followed.
+    ticket: u64,
+    size: Option<u16>,
 }
 
 impl SettingsStore {
@@ -541,6 +607,7 @@ impl SettingsStore {
             path,
             lock_path,
             current,
+            unsaved_size: Mutex::default(),
         }
     }
 
@@ -577,6 +644,8 @@ impl SettingsStore {
             today_template,
             keep_versions: _,
             card_mode: _,
+            note_font,
+            text_size: _,
         } = tidy(settings);
         // An own color's name lives with the color (`update_own_color`).
         color_names.retain(|color, _| !matches!(color, NoteColor::Own(_)));
@@ -587,6 +656,7 @@ impl SettingsStore {
             stored.color_names = color_names;
             stored.look = look;
             stored.today_template = today_template;
+            stored.note_font = note_font;
         })
     }
 
@@ -629,6 +699,11 @@ impl SettingsStore {
                 settings
             },
         );
+        // A size not yet written goes with whatever is written now, and is never undone by it.
+        let unsaved = *lock(&self.unsaved_size);
+        if let Some(size) = unsaved.size {
+            settings.text_size = size;
+        }
         let on_disk = palette::read(&palette_path);
         if let PaletteRead::Valid(palette) = &on_disk {
             palette.apply(&mut settings);
@@ -658,8 +733,38 @@ impl SettingsStore {
             }
             write_atomic(&palette_path, &bytes).map_err(palette_error)?;
         }
+        let mut pending = lock(&self.unsaved_size);
+        if pending.ticket == unsaved.ticket {
+            pending.size = None;
+        }
         *current = settings.clone();
         Ok(settings)
+    }
+
+    /// Shows another size of the notes' text at once and leaves writing it to
+    /// [`SettingsStore::save_text_size`], so turning the wheel does not write a file per step.
+    /// Returns the settings to show, `None` when that size is shown already.
+    pub fn set_text_size(&self, size: u16) -> Result<Option<Settings>, SettingsError> {
+        if !TEXT_SIZES.contains(&size) {
+            return Err(SettingsError::InvalidTextSize);
+        }
+        let mut current = lock(&self.current);
+        if current.text_size == size {
+            return Ok(None);
+        }
+        let mut unsaved = lock(&self.unsaved_size);
+        unsaved.ticket += 1;
+        unsaved.size = Some(size);
+        current.text_size = size;
+        Ok(Some(current.clone()))
+    }
+
+    /// Writes the size shown, if one still waits.
+    pub fn save_text_size(&self) -> Result<(), SettingsError> {
+        if lock(&self.unsaved_size).size.is_none() {
+            return Ok(());
+        }
+        self.update(|_| {}).map(drop)
     }
 
     /// Adds a color of one's own at the end of the palette; one that is there already stays as
@@ -822,6 +927,8 @@ mod tests {
             today_template: TodayTemplate::DayPlan,
             keep_versions: true,
             card_mode: CardMode::Free,
+            note_font: NoteFont::JetbrainsMono,
+            text_size: TEXT_SIZE_DEFAULT,
         };
         store.set(changed.clone()).unwrap();
         assert_eq!(SettingsStore::open(dir.path()).get(), changed);
@@ -837,9 +944,51 @@ mod tests {
                 "quickSearchShortcut": "win-alt-f", "clipboardNoteShortcut": "win-alt-v",
                 "updateChecks": true,
                 "lastUpdateCheck": null, "todayTemplate": "day-plan",
-                "keepVersions": true, "cardMode": "free"
+                "keepVersions": true, "cardMode": "free",
+                "noteFont": "jetbrains-mono", "textSize": 100
             })
         );
+    }
+
+    /// ADR 0042: the size has a command of its own, shows at once and is written later, once.
+    #[test]
+    fn the_text_size_is_shown_at_once_and_written_later() {
+        let dir = TempDir::new("settings-text-size");
+        let store = SettingsStore::open(dir.path());
+        assert!(store.set_text_size(100).unwrap().is_none(), "shown already");
+        store.set_text_size(110).unwrap();
+        let shown = store.set_text_size(125).unwrap().unwrap();
+        assert_eq!((shown.text_size, store.get().text_size), (125, 125));
+        assert!(!store.path().exists(), "a step writes nothing");
+        store.save_text_size().unwrap();
+        assert_eq!(load(store.path()).text_size, 125);
+        // The settings page's save keeps a size still waiting, and writes it along.
+        store.set_text_size(150).unwrap();
+        let saved = store.set(Settings::default()).unwrap();
+        assert_eq!(saved.text_size, 150);
+        assert_eq!(load(store.path()).text_size, 150);
+        // The app's end writes what waits.
+        store.set_text_size(70).unwrap();
+        store.save_text_size().unwrap();
+        assert_eq!(load(store.path()).text_size, 70);
+        for odd in [0, 69, 101, 300] {
+            assert!(store.set_text_size(odd).is_err(), "{odd}");
+        }
+    }
+
+    /// ADR 0042: unknown values in the file cost themselves alone; from a window they are refused.
+    #[test]
+    fn the_note_font_and_size_read_forgivingly_from_the_file_alone() {
+        assert!(serde_json::from_str::<Settings>(r#"{"noteFont":"comic"}"#).is_err());
+        let dir = TempDir::new("settings-note-font");
+        fs::write(
+            dir.path().join(SETTINGS_FILE),
+            br#"{"version":1,"language":"pl","noteFont":"comic","textSize":1000}"#,
+        )
+        .unwrap();
+        let read = SettingsStore::open(dir.path()).get();
+        assert_eq!(read.language.as_deref(), Some("pl"));
+        assert_eq!((read.note_font, read.text_size), (NoteFont::System, 100));
     }
 
     /// ADR 0015: the start of a note of the day is the settings page's to set; a file without it,

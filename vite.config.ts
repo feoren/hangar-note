@@ -19,6 +19,8 @@ export default defineConfig({
     // The note window's chunk is CodeMirror with Markdown (about 510 kB). It loads from the app
     // bundle on disk, never over the network, so the default 500 kB warning does not apply.
     chunkSizeWarningLimit: 700,
+    // A font never becomes a data: URL, which the content policy (font-src 'self') would refuse.
+    assetsInlineLimit: (file: string) => (file.endsWith(".woff2") ? false : undefined),
   },
   test: {
     setupFiles: ["src/testSetup.ts"],

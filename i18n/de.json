@@ -722,5 +722,22 @@
   "keys.moveCard": "Karte verschieben (Aussehen Papier)",
   "image.dropped": "Das Bild wurde nicht eingefügt, weil sich die Notiz inzwischen geändert hat. Füge es noch einmal ein.",
   "image.exportMissing.one": "{count} Bild fehlt neben der Datei.",
-  "image.exportMissing.other": "{count} Bilder fehlen neben der Datei."
+  "image.exportMissing.other": "{count} Bilder fehlen neben der Datei.",
+  "settings.noteFont": "Schrift",
+  "settings.noteFontHint": "Für den Text aller Notizen. Code bleibt in fester Breite.",
+  "fonts.system": "Standard (System)",
+  "fonts.readable": "Gut lesbar",
+  "fonts.book": "Wie im Buch",
+  "fonts.mono": "Feste Breite",
+  "fonts.hand": "Handschrift",
+  "fonts.sample": "Einkaufen: 2 × Brot, Äpfel 0O1l",
+  "settings.textSize": "Textgröße",
+  "settings.textSizeHint": "Du änderst sie auch so: {keys}.",
+  "textSize.smaller": "Kleiner",
+  "textSize.larger": "Größer",
+  "textSize.reset": "Zurücksetzen",
+  "textSize.shown": "Textgröße {percent}",
+  "key.plus": "Plus",
+  "key.minus": "Minus",
+  "key.wheel": "Mausrad"
 }

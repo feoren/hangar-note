@@ -404,6 +404,7 @@ describe("shared notes on the desktop", () => {
       "allow-note-flushed",
       // The picker's one command (ADR 0041); changing and removing stay with the notes area.
       "allow-add-own-color",
+      "allow-set-note-text-size",
       "allow-copy-text",
       "allow-open-hub",
       "allow-get-settings",

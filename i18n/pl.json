@@ -722,5 +722,22 @@
   "keys.moveCard": "Przesuń kartę (wygląd Papier)",
   "image.dropped": "Obraz nie został wklejony, ponieważ notatka w międzyczasie się zmieniła. Wklej go ponownie.",
   "image.exportMissing.one": "Obok pliku brakuje {count} obrazu.",
-  "image.exportMissing.other": "Obrazy, których brakuje obok pliku: {count}"
+  "image.exportMissing.other": "Obrazy, których brakuje obok pliku: {count}",
+  "settings.noteFont": "Czcionka",
+  "settings.noteFontHint": "Dla tekstu wszystkich notatek. Kod zostaje w stałej szerokości.",
+  "fonts.system": "Domyślna (systemowa)",
+  "fonts.readable": "Czytelne",
+  "fonts.book": "Jak w książce",
+  "fonts.mono": "Stała szerokość",
+  "fonts.hand": "Pismo odręczne",
+  "fonts.sample": "Zakupy: 2 × chleb, jabłka 0O1l",
+  "settings.textSize": "Rozmiar tekstu",
+  "settings.textSizeHint": "Możesz go też zmienić: {keys}.",
+  "textSize.smaller": "Mniejszy",
+  "textSize.larger": "Większy",
+  "textSize.reset": "Przywróć",
+  "textSize.shown": "Rozmiar tekstu {percent}",
+  "key.plus": "Plus",
+  "key.minus": "Minus",
+  "key.wheel": "kółko myszy"
 }

@@ -17,6 +17,7 @@ import {
   quickSearchShortcutLabel,
   selectionKeyLabels,
   shortcutLabel,
+  textSizeShortcutLabel,
   sidebarShortcutLabel,
 } from "./shortcuts";
 import { PLATFORM, type NotesModel } from "./useNotesArea";
@@ -107,6 +108,7 @@ export function keyList(m: NotesModel): KeyEntry[] {
     ),
     fixed(sidebarShortcutLabel(PLATFORM, t), t("nav.toggle")),
     fixed(printShortcutLabel(PLATFORM, t), t("keys.print")),
+    fixed(textSizeShortcutLabel(PLATFORM, t), t("settings.textSize")),
     fixed(shortcutLabel("bold", PLATFORM, t), t("format.bold")),
     fixed(shortcutLabel("italic", PLATFORM, t), t("format.italic")),
     fixed(shortcutLabel("strike", PLATFORM, t), t("format.strike")),

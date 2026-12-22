@@ -617,6 +617,37 @@ impl BoundsSaver {
     }
 }
 
+/// How long after the last step a new text size is written.
+pub const TEXT_SIZE_SAVE_AFTER: Duration = Duration::from_millis(500);
+
+/// Writes a new text size (ADR 0042) on one thread of its own, once its steps pause. A change
+/// that arrives while it writes waits in the channel and is written next.
+#[derive(Debug)]
+pub struct TextSizeSaver {
+    sender: mpsc::Sender<()>,
+}
+
+impl TextSizeSaver {
+    pub fn start(delay: Duration, save: impl Fn() + Send + 'static) -> std::io::Result<Self> {
+        let (sender, receiver) = mpsc::channel::<()>();
+        std::thread::Builder::new()
+            .name("text-size-saver".to_owned())
+            .spawn(move || {
+                while receiver.recv().is_ok() {
+                    while receiver.recv_timeout(delay).is_ok() {}
+                    save();
+                }
+            })?;
+        Ok(Self { sender })
+    }
+
+    /// The size changed: write it once the steps pause. Were the thread gone, the app's end
+    /// would still write it.
+    pub fn changed(&self) {
+        let _ = self.sender.send(());
+    }
+}
+
 /// The sticky windows that are rolled up to their title bar now (ADR 0034). The window's own
 /// height says it too, but only this answers at once for events that arrive while the window
 /// still changes its size.
@@ -2136,6 +2167,29 @@ mod webview_rest {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_text_size_is_written_once_per_pause_and_again_after_a_change_during_the_write() {
+        let (writing, written) = std::sync::mpsc::channel();
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let saver = super::TextSizeSaver::start(std::time::Duration::from_millis(50), move || {
+            let _ = writing.send(());
+            let _ = held.recv();
+        })
+        .unwrap();
+        let patience = std::time::Duration::from_secs(5);
+        for _ in 0..5 {
+            saver.changed();
+        }
+        written.recv_timeout(patience).unwrap();
+        saver.changed();
+        release.send(()).unwrap();
+        written.recv_timeout(patience).unwrap();
+        release.send(()).unwrap();
+        assert!(written
+            .recv_timeout(std::time::Duration::from_millis(200))
+            .is_err());
+    }
+
     use super::*;
 
     /// ADR 0041: a window gets the exact color, not the classic base the file keeps in `color`.
@@ -2463,6 +2517,7 @@ mod tests {
             AppError::Settings(SettingsError::UnknownLanguage),
             AppError::Settings(SettingsError::InvalidColorName),
             AppError::Settings(SettingsError::InvalidColor),
+            AppError::Settings(SettingsError::InvalidTextSize),
             AppError::Settings(SettingsError::InvalidProject),
             AppError::Settings(SettingsError::Io {
                 path: path(),
@@ -2560,6 +2615,7 @@ mod tests {
                 SettingsError::UnknownLanguage
                 | SettingsError::InvalidColorName
                 | SettingsError::InvalidColor
+                | SettingsError::InvalidTextSize
                 | SettingsError::InvalidProject
                 | SettingsError::Io { .. },
             )
@@ -2747,6 +2803,7 @@ mod tests {
             "invalid-id",
             "invalid",
             "versions-off",
+            "invalid",
             "invalid",
             "invalid",
             "invalid",

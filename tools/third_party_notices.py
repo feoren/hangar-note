@@ -94,6 +94,8 @@ TEXT_MARKERS = (
     ("MPL-2.0", ("mozilla public license", "2.0")),
     ("PSF-2.0", ("python software foundation license version 2",)),
     ("BSL-1.0", ("boost software license",)),
+    # The fonts of the notes (ADR 0042). Before MIT, whose grant its text repeats word for word.
+    ("OFL-1.1", ("sil open font license", "version 1.1")),
     ("ISC", ("permission to use, copy, modify, and/or distribute this software for any purpose",)),
     ("MIT", ("permission is hereby granted, free of charge",)),
     ("BSD-3-Clause", ("redistribution and use in source and binary forms", "endorse or promote")),

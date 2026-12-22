@@ -722,5 +722,22 @@
   "keys.moveCard": "Μετακίνηση κάρτας (εμφάνιση Χαρτί)",
   "image.dropped": "Η εικόνα δεν επικολλήθηκε, επειδή η σημείωση άλλαξε στο μεταξύ. Επικόλλησέ την ξανά.",
   "image.exportMissing.one": "Λείπει {count} εικόνα δίπλα στο αρχείο.",
-  "image.exportMissing.other": "Εικόνες που λείπουν δίπλα στο αρχείο: {count}"
+  "image.exportMissing.other": "Εικόνες που λείπουν δίπλα στο αρχείο: {count}",
+  "settings.noteFont": "Γραμματοσειρά",
+  "settings.noteFontHint": "Για το κείμενο όλων των σημειώσεων. Ο κώδικας μένει σε σταθερό πλάτος.",
+  "fonts.system": "Προεπιλογή (συστήματος)",
+  "fonts.readable": "Ευανάγνωστες",
+  "fonts.book": "Σαν βιβλίο",
+  "fonts.mono": "Σταθερό πλάτος",
+  "fonts.hand": "Γραφικός χαρακτήρας",
+  "fonts.sample": "Ψώνια: 2 × ψωμί, μήλα 0O1l",
+  "settings.textSize": "Μέγεθος κειμένου",
+  "settings.textSizeHint": "Το αλλάζεις και με {keys}.",
+  "textSize.smaller": "Μικρότερο",
+  "textSize.larger": "Μεγαλύτερο",
+  "textSize.reset": "Επαναφορά",
+  "textSize.shown": "Μέγεθος κειμένου {percent}",
+  "key.plus": "Συν",
+  "key.minus": "Πλην",
+  "key.wheel": "ροδέλα"
 }

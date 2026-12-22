@@ -344,7 +344,24 @@ export interface Settings {
    * starts it blank.
    */
   todayTemplate?: TodayTemplate;
+  /** The font of the notes' text (ADR 0042); left out, the system's. */
+  noteFont?: NoteFont;
+  /** The size of the notes' text in percent; changed only through `setNoteTextSize`. */
+  textSize?: number;
 }
+
+/** The fonts a note can be shown in; the same values as the core's `NoteFont`. */
+export type NoteFont =
+  | "system"
+  | "inter"
+  | "atkinson-hyperlegible"
+  | "ibm-plex-sans"
+  | "literata"
+  | "lora"
+  | "jetbrains-mono"
+  | "fira-code"
+  | "caveat"
+  | "kalam";
 
 /** The start of a new note of the day: nothing, or the built-in day plan. */
 export type TodayTemplate = "blank" | "day-plan";
@@ -1140,6 +1157,8 @@ export const installUpdate = () => invoke<null>("install_update");
 /** Switches the automatic update check on or off; answers the stored state. */
 export const setUpdateChecks = (enabled: boolean) =>
   invoke<boolean>("set_update_checks", { enabled });
+/** Every note's text in another size (ADR 0042); answers the size. */
+export const setNoteTextSize = (size: number) => invoke<number>("set_note_text_size", { size });
 export const setTrayLabels = (labels: TrayLabels) => invoke<null>("set_tray_labels", { labels });
 export const listCategories = () => invoke<Category[]>("list_categories");
 /** A new category at the end; without `color` in the next free one. */

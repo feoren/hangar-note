@@ -722,5 +722,22 @@
   "keys.moveCard": "移动卡片（“纸张”外观）",
   "image.dropped": "笔记在此期间发生了变化，图片未粘贴。请重新粘贴。",
   "image.exportMissing.one": "文件旁缺少 {count} 张图片。",
-  "image.exportMissing.other": "文件旁缺少 {count} 张图片。"
+  "image.exportMissing.other": "文件旁缺少 {count} 张图片。",
+  "settings.noteFont": "字体",
+  "settings.noteFontHint": "用于所有笔记的正文。代码仍使用等宽字体。",
+  "fonts.system": "默认(系统)",
+  "fonts.readable": "易读",
+  "fonts.book": "书本风格",
+  "fonts.mono": "等宽",
+  "fonts.hand": "手写",
+  "fonts.sample": "购物：面包×2、苹果 0O1l",
+  "settings.textSize": "文字大小",
+  "settings.textSizeHint": "你也可以用 {keys} 调整。",
+  "textSize.smaller": "缩小",
+  "textSize.larger": "放大",
+  "textSize.reset": "重置",
+  "textSize.shown": "文字大小 {percent}",
+  "key.plus": "加号",
+  "key.minus": "减号",
+  "key.wheel": "滚轮"
 }

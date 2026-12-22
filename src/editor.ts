@@ -97,6 +97,7 @@ import { editorText, fencedBody, taskMarkOffset, tickedMarkOffsets } from "./not
 import { lineIcon } from "./lineIcon";
 import { lineNumberColumn } from "./lineNumberColumn";
 import { isFollowClick, matchFollowLinkShortcut, type Platform } from "./shortcuts";
+import { TEXT_STYLE_EVENT } from "./noteTextStyle";
 
 /**
  * The style nonce Tauri put into index.html for this load, `null` without one (the dev server
@@ -256,6 +257,26 @@ const highlight = HighlightStyle.define([
   { tag: [tags.comment, tags.docComment], color: "var(--note-muted)", fontStyle: "italic" },
   { tag: tags.invalid, textDecoration: "underline wavy" },
 ]);
+
+/**
+ * The font or size of the notes' text changed, or a font arrived (ADR 0042): the editor measures
+ * again, so the cursor and the selection stay on their letters.
+ */
+const remeasure = ViewPlugin.define((view) => {
+  const again = () => {
+    view.requestMeasure();
+  };
+  const win = view.dom.ownerDocument.defaultView;
+  const fonts = "fonts" in view.dom.ownerDocument ? view.dom.ownerDocument.fonts : undefined;
+  win?.addEventListener(TEXT_STYLE_EVENT, again);
+  fonts?.addEventListener("loadingdone", again);
+  return {
+    destroy: () => {
+      win?.removeEventListener(TEXT_STYLE_EVENT, again);
+      fonts?.removeEventListener("loadingdone", again);
+    },
+  };
+});
 
 const theme = EditorView.theme({
   "&": { height: "100%", color: "var(--note-text)", backgroundColor: "transparent" },
@@ -1233,6 +1254,7 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
           ? []
           : formatBar({ bar: options.formatBar, links: options.links !== undefined, run: format }),
         EditorView.lineWrapping,
+        remeasure,
         placeholder(options.placeholder),
         numbers.of(lineNumberColumn(numbered)),
         EditorView.contentAttributes.of({ "aria-label": options.label, spellcheck: "true" }),

@@ -722,5 +722,22 @@
   "keys.moveCard": "Mover una tarjeta (aspecto Papel)",
   "image.dropped": "La imagen no se ha pegado porque la nota ha cambiado mientras tanto. Vuelve a pegarla.",
   "image.exportMissing.one": "Falta {count} imagen junto al archivo.",
-  "image.exportMissing.other": "Faltan {count} imágenes junto al archivo."
+  "image.exportMissing.other": "Faltan {count} imágenes junto al archivo.",
+  "settings.noteFont": "Tipo de letra",
+  "settings.noteFontHint": "Para el texto de todas las notas. El código sigue en ancho fijo.",
+  "fonts.system": "Predeterminado (sistema)",
+  "fonts.readable": "Fácil de leer",
+  "fonts.book": "Como un libro",
+  "fonts.mono": "Ancho fijo",
+  "fonts.hand": "Letra a mano",
+  "fonts.sample": "Compra: 2 × pan, manzanas 0O1l",
+  "settings.textSize": "Tamaño del texto",
+  "settings.textSizeHint": "También puedes cambiarlo con {keys}.",
+  "textSize.smaller": "Más pequeño",
+  "textSize.larger": "Más grande",
+  "textSize.reset": "Restablecer",
+  "textSize.shown": "Tamaño del texto {percent}",
+  "key.plus": "Más",
+  "key.minus": "Menos",
+  "key.wheel": "rueda"
 }

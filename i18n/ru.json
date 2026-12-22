@@ -722,5 +722,22 @@
   "keys.moveCard": "Переместить карточку (вид «Бумага»)",
   "image.dropped": "Изображение не вставлено, потому что заметка тем временем изменилась. Вставь его ещё раз.",
   "image.exportMissing.one": "Рядом с файлом не хватает изображений: {count}",
-  "image.exportMissing.other": "Рядом с файлом не хватает изображений: {count}"
+  "image.exportMissing.other": "Рядом с файлом не хватает изображений: {count}",
+  "settings.noteFont": "Шрифт",
+  "settings.noteFontHint": "Для текста всех заметок. Код остаётся моноширинным.",
+  "fonts.system": "Обычный (системный)",
+  "fonts.readable": "Хорошо читаются",
+  "fonts.book": "Как в книге",
+  "fonts.mono": "Моноширинные",
+  "fonts.hand": "Рукописные",
+  "fonts.sample": "Покупки: 2 × хлеб, яблоки 0O1l",
+  "settings.textSize": "Размер текста",
+  "settings.textSizeHint": "Ты можешь менять его и так: {keys}.",
+  "textSize.smaller": "Меньше",
+  "textSize.larger": "Больше",
+  "textSize.reset": "Сбросить",
+  "textSize.shown": "Размер текста {percent}",
+  "key.plus": "Плюс",
+  "key.minus": "Минус",
+  "key.wheel": "колёсико"
 }
