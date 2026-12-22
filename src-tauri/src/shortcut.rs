@@ -54,9 +54,21 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
     tauri_plugin_global_shortcut::Builder::new().build()
 }
 
-/// What a press of `action`'s combination does. Runs on the thread that receives the key, the
-/// main thread on Windows, as the tray's clicks do.
-fn run<R: Runtime>(app: &AppHandle<R>, action: GlobalAction) {
+/// A press of `action`'s combination, on the thread that receives the key: the main thread on
+/// Windows, maybe in the middle of a window being built, so what opens a window waits its turn
+/// (`after_start`). The note from the clipboard names the program in front right away and builds
+/// its window on a thread of its own.
+fn pressed<R: Runtime>(app: &AppHandle<R>, action: GlobalAction) {
+    match action {
+        GlobalAction::ClipboardNote => clip_note::take(app),
+        GlobalAction::NewNote | GlobalAction::QuickSearch => {
+            crate::from_outside(app, crate::Outside::Key(action));
+        }
+    }
+}
+
+/// What `action` does, off the thread that received the key.
+pub(crate) fn run<R: Runtime>(app: &AppHandle<R>, action: GlobalAction) {
     match action {
         GlobalAction::NewNote => {
             if let Err(error) = windows::new_sticky(app) {
@@ -103,7 +115,7 @@ pub fn apply<R: Runtime>(
     let registered = accelerator.map(|accelerator| {
         let handler = move |app: &AppHandle<R>, _: &Shortcut, event: ShortcutEvent| {
             if event.state == KeyState::Pressed {
-                run(app, action);
+                pressed(app, action);
             }
         };
         match app.global_shortcut().on_shortcut(accelerator, handler) {

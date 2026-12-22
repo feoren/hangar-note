@@ -5,6 +5,7 @@
 //! use the same store.
 
 pub mod access;
+pub mod after_start;
 pub mod bounds;
 pub mod branch;
 pub mod capture;

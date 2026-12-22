@@ -58,6 +58,7 @@ use hangar_note_core::replies::{
 use hangar_note_core::requests::{HubAtStart, HubRequest, Requests};
 use hangar_note_core::service::{NoteKey, NotesService, OpenedNote, ServiceError};
 use hangar_note_core::settings::{SettingsError, SettingsStore, Theme};
+pub use hangar_note_core::ui::building::BuildFlag as HubBuild;
 use hangar_note_core::ui::hub_life::{GoneStep, HubPhase, SavedStep, ShowStep};
 pub use hangar_note_core::ui::hub_life::{HubLife, HubTimer, HUB_CLOSE_AFTER};
 pub use hangar_note_core::ui::new_note::NewNoteGate;
@@ -1828,6 +1829,16 @@ pub fn open_hub<R: Runtime>(app: &AppHandle<R>) -> Result<(), AppError> {
     if !may_show(app, HUB_LABEL) {
         return Ok(());
     }
+    if let Some(window) = app.get_webview_window(HUB_LABEL) {
+        show_and_focus(&window);
+        return Ok(());
+    }
+    // Another thread builds it right now: it shows in a moment and takes the waiting requests.
+    let flag = app.state::<HubBuild>();
+    let Some(_building) = flag.begin() else {
+        return Ok(());
+    };
+    // Built between the look above and the flag.
     if let Some(window) = app.get_webview_window(HUB_LABEL) {
         show_and_focus(&window);
         return Ok(());

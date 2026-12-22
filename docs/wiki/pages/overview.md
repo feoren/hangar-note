@@ -2,9 +2,9 @@
 title: Overview
 type: overview
 tags: [overview]
-sources: ["[[llm-wiki-pattern]]", "[[version-number-wikipedia]]", "[[native-ui-measurement]]", "[[native-editor-measurement]]", "[[native-sticky-measurement]]", "[[native-sticky-finish-measurement]]", "[[webview2-memory-code-reading]]", "[[webview2-memory-measurement]]", "[[new-note-measurement]]", "[[onenote-shortcuts]]", "[[windows-shortcuts]]", "[[linux-ci-dry-run]]", "[[rusqlite-binary-size]]"]
+sources: ["[[llm-wiki-pattern]]", "[[version-number-wikipedia]]", "[[native-ui-measurement]]", "[[native-editor-measurement]]", "[[native-sticky-measurement]]", "[[native-sticky-finish-measurement]]", "[[nested-window-hang]]", "[[webview2-memory-code-reading]]", "[[webview2-memory-measurement]]", "[[new-note-measurement]]", "[[onenote-shortcuts]]", "[[windows-shortcuts]]", "[[linux-ci-dry-run]]", "[[rusqlite-binary-size]]"]
 created: 2026-11-25
-updated: 2026-12-18
+updated: 2026-12-22
 ---
 
 # Overview
@@ -41,6 +41,8 @@ updated: 2026-12-18
   measured ([[rusqlite-binary-size]]).
 - GitHub Actions runs the check suite on Windows, macOS and Linux ([[release-process]], section
   Continuous integration); the Linux job was run under WSL first ([[linux-ci-dry-run]]).
+- A window built inside a window procedure hangs the app ([[webview2-nested-windows]]); second starts
+  and key combinations therefore act on a thread of their own.
 
 ## Open questions
 - Whether the updater and the NSIS bundler treat `X.Y.Z+B` in Hangar Note's own build as in

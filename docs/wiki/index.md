@@ -3,7 +3,7 @@
 Catalog of all wiki pages. Updated on every ingest.
 
 ## Overview
-- [[overview]]: state of knowledge, open risks and questions (sources: 11, updated: 2026-12-18)
+- [[overview]]: state of knowledge, open risks and questions (sources: 14, updated: 2026-12-22)
 
 ## Decisions
 - [[0040-simpler-writing]]: accepted: simpler writing and a calmer sidebar: Markdown marks hidden outside the line being edited, a small format bar at a selection, the colors as one row of dots, and the update button beside the app's name in the sidebar's head (top right only while the sidebar is folded) (sources: 0, updated: 2026-12-22)
@@ -50,6 +50,7 @@ Catalog of all wiki pages. Updated on every ingest.
 ## Components
 
 ## Platforms
+- [[webview2-nested-windows]]: building a window inside a window procedure hangs the app; second starts and key combinations act on a thread of their own (sources: 1, updated: 2026-12-22)
 
 ## Concepts
 - [[hangar-notes-format]]: Hangar's private notes layout and the facts that keep it compatible (Hangar's `deny_unknown_fields` and Hangar Note's tolerant parsing that keeps unknown fields, pretty JSON without trailing newline, path normalization and a known key value, the scope lock and the rules for two writers, content hash versions, untrusted entries and links, indexes of unknown shape left byte for byte and non-JSON ones set aside, the hardened lock file, stale temp sweep, read-only rules) (sources: 0, updated: 2026-11-26)
@@ -67,6 +68,7 @@ Catalog of all wiki pages. Updated on every ingest.
 - [[rusqlite-binary-size]]: own measurement, size-optimized release build: opening a database through rusqlite with the bundled SQLite makes a program 1.23 MB against 0.11 MB without it, about 1.1 MB more (sources: 0, updated: 2026-12-18)
 - [[updater-code-reading]]: own reading of tauri-plugin-updater 2.14.1, semver 1.0.28 and the NSIS template and signer of Tauri CLI 2.12.6: build metadata counts in the plugin's comparison, check and install flow on Windows, `/R` and `/ARGS`, the signer takes a key path only as `TAURI_SIGNING_PRIVATE_KEY_PATH` (sources: 0, updated: 2026-11-29)
 - [[new-note-measurement]]: own measurement, debug build: `hangar-note new` to the visible sticky note 693 ms cold and 518 ms with the app running (medians of five), always in front with the focus in the editor; Win+Alt+N held by the app (error 1409 for others); jump list written with both tasks; the installer hook's shortcut macro read back (sources: 0, updated: 2026-11-29)
+- [[nested-window-hang]]: measurement: the main thread's stack of 0.10.0-258 hanging at the start (sources: 0, updated: 2026-12-22)
 - [[windows-shortcuts]]: Microsoft Support: Windows' own Win+Alt shortcuts (B, D, H, K, Up, Down, Enter, digits) and Win+N; Win+Alt+N and Win+Shift+N not among them (sources: 0, updated: 2026-11-29)
 - [[onenote-shortcuts]]: Microsoft Support: OneNote desktop uses Alt+Win+N for a Quick Note and Win+Shift+N to open OneNote (sources: 0, updated: 2026-11-29)
 - [[linux-ci-dry-run]]: own measurement, the Linux CI job under WSL Ubuntu 26.04.1 with rustc 1.100.0: core clippy fails with one `needless_bool` in `is_link_meta` (Windows does not see it; fixed in 247d150), 333 core and 20 app tests pass without a display including the POSIX local time test, 5 Python tool tests fail on Linux by design (sources: 0, updated: 2026-11-29)

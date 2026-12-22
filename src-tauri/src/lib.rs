@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use hangar_note_core::access::{self, Access, AccessGate, RootKind};
+use hangar_note_core::after_start::AfterStart;
 use hangar_note_core::channel::{self, Actions, Channel};
 use hangar_note_core::cli::{self, CliCommand};
 use hangar_note_core::hotkey::GlobalAction;
@@ -197,6 +198,37 @@ impl Actions for AppActions {
     }
 }
 
+/// What arrives through a window procedure of the main thread and may open a window. Never done
+/// right there, only through [`from_outside`].
+#[derive(Debug)]
+pub(crate) enum Outside {
+    /// The command line of a second start; `None` when it could not be read.
+    Forwarded(Option<CliCommand>),
+    Key(GlobalAction),
+}
+
+/// Leaves `what` for the thread that acts once the app has started (`after_start`).
+pub(crate) fn from_outside<R: Runtime>(app: &AppHandle<R>, what: Outside) {
+    let taken = app
+        .try_state::<AfterStart<Outside>>()
+        .is_some_and(|queue| queue.push(what));
+    if !taken {
+        eprintln!("hangar-note: a call from outside was not taken");
+    }
+}
+
+fn act_on_outside(app: &AppHandle, what: Outside) {
+    match what {
+        Outside::Forwarded(Some(command)) => act_on_forwarded(app, command),
+        Outside::Forwarded(None) => {
+            if let Err(error) = windows::open_hub(app) {
+                eprintln!("hangar-note: notes area not opened: {error}");
+            }
+        }
+        Outside::Key(action) => shortcut::run(app, action),
+    }
+}
+
 /// What a command handed over by a second start does: `new` without a folder opens a sticky note
 /// (ADR 0012), everything else goes to the notes area.
 fn act_on_forwarded(app: &AppHandle, command: CliCommand) {
@@ -269,21 +301,21 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
         builder = builder.plugin(capture_guard());
     }
     let app = builder
+        // Before the plugins, whose callbacks may come while the app still starts.
+        .manage(AfterStart::<Outside>::default())
         // First of all plugins (after the capture guard), so a second start hands over and exits
         // before anything else runs. Unlike Hangar, debug builds are not exempt: a dev build and
         // an installed one share Hangar's notes folder, and two writers would lose changes (the
         // writer lock refuses the second one anyway).
         .plugin(tauri_plugin_single_instance::init(
             |app, args, _cwd| match cli::parse_forwarded(&args) {
-                Ok(command) => act_on_forwarded(app, command),
+                Ok(command) => from_outside(app, Outside::Forwarded(Some(command))),
                 Err(error) => {
                     eprintln!(
                         "hangar-note: ignoring the forwarded command line: {}",
                         error.for_log()
                     );
-                    if let Err(error) = windows::open_hub(app) {
-                        eprintln!("hangar-note: notes area not opened: {error}");
-                    }
+                    from_outside(app, Outside::Forwarded(None));
                 }
             },
         ))
@@ -388,6 +420,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             app.manage(updates::Updates::new(updates::enabled(), updates::manual()));
             app.manage(windows::NewNoteGate::default());
             app.manage(windows::HubLife::default());
+            app.manage(windows::HubBuild::default());
             match windows::start_hub_timer(app.handle()) {
                 Ok(timer) => {
                     app.manage(timer);
@@ -460,6 +493,15 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
                     _ => requests::plan(command.clone(), capture_text.clone()),
                 };
                 windows::deliver(app.handle(), &app.state::<Requests>(), project, list);
+            }
+            // Every window of the start is built: a second start or a key pressed meanwhile is
+            // done now.
+            let handle = app.handle().clone();
+            if let Err(error) = app
+                .state::<AfterStart<Outside>>()
+                .start(move |what| act_on_outside(&handle, what))
+            {
+                eprintln!("hangar-note: second starts and key combinations do nothing: {error}");
             }
             Ok(())
         })

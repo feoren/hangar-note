@@ -128,6 +128,20 @@
         "ru": "Выдели текст, и над ним появится небольшая панель: жирный, курсив, зачёркнутый, заголовок, список, задача и ссылка на заметку.",
         "tr": "Metin seçince üstünde küçük bir çubuk belirir: kalın, italik, üstü çizili, başlık, liste, görev ve nota bağlantı.",
         "zh": "选中文字后，上方会出现一个小工具栏：粗体、斜体、删除线、标题、列表、任务，以及指向笔记的链接。"
+      },
+      {
+        "de": "Hangar Note hängt sich nicht mehr auf, wenn du es während des Starts noch einmal öffnest oder ein Tastenkürzel drückst.",
+        "en": "Hangar Note no longer freezes when you open it again or press a key combination while it is still starting.",
+        "el": "Το Hangar Note δεν παγώνει πια όταν το ανοίγεις ξανά ή πατάς μια συντόμευση ενώ ακόμη ξεκινά.",
+        "es": "Hangar Note ya no se bloquea si lo abres otra vez o pulsas un atajo mientras aún se inicia.",
+        "fr": "Hangar Note ne se fige plus si tu l’ouvres à nouveau ou utilises un raccourci pendant son démarrage.",
+        "it": "Hangar Note non si blocca più se lo apri di nuovo o premi una scorciatoia mentre si sta ancora avviando.",
+        "ja": "起動中にもう一度開いたりショートカットキーを押したりしても、Hangar Note が固まらなくなりました。",
+        "pl": "Hangar Note nie zawiesza się już, gdy podczas uruchamiania otworzysz go ponownie lub użyjesz skrótu.",
+        "pt": "O Hangar Note não trava mais se você o abrir de novo ou usar um atalho enquanto ele ainda inicia.",
+        "ru": "Hangar Note больше не зависает, если открыть его ещё раз или нажать сочетание клавиш во время запуска.",
+        "tr": "Hangar Note, açılırken onu yeniden açtığında veya bir kısayola bastığında artık donmuyor.",
+        "zh": "在 Hangar Note 启动过程中再次打开它或按下快捷键时，不再卡死。"
       }
     ]
   },
