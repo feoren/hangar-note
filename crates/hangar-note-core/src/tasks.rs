@@ -13,6 +13,8 @@
 //! the date), which is only ever read. The rule lives in [`due_date`]; `src/dueDates.ts` follows
 //! it for the editor, and both test suites read `src/dueDates.cases.json`.
 
+use crate::images::without_images;
+
 /// Longest task text handed to a window, in characters; the note keeps the whole line.
 pub const MAX_TASK_CHARS: usize = 300;
 
@@ -21,7 +23,8 @@ pub const MAX_TASK_CHARS: usize = 300;
 pub struct Task {
     /// The 0-based line in the note's text.
     pub line: usize,
-    /// The text after the box, trimmed, at most [`MAX_TASK_CHARS`] characters.
+    /// The text after the box, trimmed, at most [`MAX_TASK_CHARS`] characters, an image as its
+    /// alternative text (ADR 0038).
     pub text: String,
     pub done: bool,
     /// The due date as `YYYY-MM-DD` (ADR 0036), found in the whole line, not only the part of it
@@ -116,8 +119,7 @@ fn for_each_line(text: &str, mut visit: impl FnMut(&str, usize, usize)) {
 
 /// The text after the box, cut for a window.
 fn task_text(line: &str, mark: TaskMark) -> String {
-    line.get(mark.inside + 2..)
-        .unwrap_or_default()
+    without_images(line.get(mark.inside + 2..).unwrap_or_default())
         .trim()
         .chars()
         .take(MAX_TASK_CHARS)
@@ -376,6 +378,14 @@ mod tests {
         }
         // A box at the end of the line is a task without text.
         assert_eq!(open_lines("- [ ]"), vec![(0, String::new())]);
+    }
+
+    #[test]
+    fn a_task_shows_an_image_as_its_alternative_text() {
+        let link = format!("![plan](assets/{}.png)", "a3f0".repeat(16));
+        let found = open_tasks(&format!("- [ ] look at {link}\n- [ ] {link}{link}"));
+        assert_eq!(found[0].text, "look at plan");
+        assert_eq!(found[1].text, "planplan");
     }
 
     #[test]

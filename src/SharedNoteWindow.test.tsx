@@ -551,3 +551,16 @@ describe("sending a shared sticky note to Hangar", () => {
     expect(api.send).toHaveBeenCalledWith(7, true);
   });
 });
+
+describe("images in a shared sticky note (ADR 0038)", () => {
+  it("are refused with a short line that goes when you type", async () => {
+    await render();
+    act(() => {
+      editor.options?.onImageRefused?.();
+    });
+    expect(editor.options?.images).toBeUndefined();
+    expect(container.textContent).toContain(t("image.privateOnly"));
+    await type("weiter");
+    expect(container.textContent).not.toContain(t("image.privateOnly"));
+  });
+});

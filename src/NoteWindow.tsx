@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
+  addStickyImage,
   closeNote,
   deleteNote,
   followLink,
@@ -48,6 +49,7 @@ import {
   storageError,
   utf8Bytes,
   windowReady,
+  readStickyImage,
   writeSticky,
   type NoteFolder,
   type OpenedNote,
@@ -99,6 +101,8 @@ import {
   type NoteAction,
 } from "./shortcuts";
 import { useHangarInstalled, useHangarWaiting } from "./useHangar";
+import { createImageCache } from "./noteImages";
+import { useImageNotice } from "./useImageNotice";
 
 interface Props {
   /** The window's label (`note-<scope>-<id>`); requests to this window carry it. */
@@ -184,6 +188,13 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
   /** The note had a ticked task when its menu opened: the menu offers "Untick all". */
   const [canUntick, setCanUntick] = useState(false);
   const synced = useNoteSynced(note?.folderKey ?? null, note?.id ?? null);
+  /** The note's images (ADR 0038); the backend knows their scope by the window. */
+  const [images] = useState(() =>
+    createImageCache().scope("", { read: readStickyImage, add: addStickyImage }),
+  );
+  /** Why a pasted image was not taken. */
+  const imageNotice = useImageNotice();
+  const { show: showImageNotice, clear: clearImageNotice } = imageNotice;
   /** The cursor's numbers for the status line; only the status line renders when they change. */
   const [cursor] = useState(createCursorStore);
   const progressTimer = useRef<number | null>(null);
@@ -273,6 +284,7 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
           onCursor: cursor.set,
           onChange: (text) => {
             textRef.current = text;
+            clearImageNotice();
             if (progressTimer.current !== null) window.clearTimeout(progressTimer.current);
             progressTimer.current = window.setTimeout(() => {
               progressTimer.current = null;
@@ -307,6 +319,21 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
           },
           hiddenChar: (code) => latest.current.t("code.hiddenChar", { code }),
           due: editorDue(latest.current.t),
+          images: {
+            scope: () => images,
+            words: {
+              image: latest.current.t("image.name"),
+              unavailable: latest.current.t("image.unavailable"),
+            },
+            onFailed: (error) => {
+              const message = errorMessage(error, "action");
+              // Read only has its own line.
+              if (message !== null) showImageNotice(message.key);
+            },
+            onDropped: () => {
+              showImageNotice("image.dropped");
+            },
+          },
         });
         // An empty note is there to be written in.
         if (content.text === "" && canWrite) editor.current.focus();
@@ -323,7 +350,7 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
       editor.current?.destroy();
       editor.current = null;
     };
-  }, [saver, retitle, file, cursor]);
+  }, [saver, retitle, file, cursor, images, showImageNotice, clearImageNotice]);
 
   // Not disposed on unmount: StrictMode unmounts once in development, and the window's end is a
   // destroy anyway. What is still pending goes out right away.
@@ -337,6 +364,10 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
   const close = useCallback(async () => {
     if (closing.current) return;
     closing.current = true;
+    // An image on its way into the note: waited for, or it would be lost with the window, and a new
+    // note would be dropped as empty.
+    const images = editor.current?.pendingImages();
+    if (images) await images;
     // A failed write (full disk, folder gone) or a text over the limit keeps the window: closing
     // it would throw away the text that only exists here. The note offers to copy it; closing
     // again within 10 s closes anyway (leaveAnyway.ts), so the note cannot trap the person.
@@ -1008,6 +1039,12 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
       {(tooLarge || saveState === "failed") && !stuck && conflict === null && (
         <p key="saveError" className="note-message note-error" role="status">
           {tooLarge ? t("note.tooLarge") : t(saveError)}
+        </p>
+      )}
+
+      {imageNotice.key !== null && (
+        <p key="imageNotice" className="note-message note-error" role="status">
+          {t(imageNotice.key)}
         </p>
       )}
 

@@ -101,6 +101,7 @@ export function SharedPage({ m }: { m: NotesModel }) {
           codeCopy: { label: t("code.copy"), copied: t("code.copied"), copy: copyText },
           hiddenChar: (code) => t("code.hiddenChar", { code }),
           due: editorDue(t),
+          onImageRefused: m.imagesOnlyPrivate,
         });
         setLoad({ state: "ready" });
         editor.current.focus();

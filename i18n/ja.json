@@ -671,5 +671,13 @@
   "selection.partial.archive": "アーカイブに移動: {done}/{total}件。それ以外のメモは変更されず、選択されたままです。",
   "selection.partial.delete": "削除: {done}/{total}件。それ以外のメモは変更されず、選択されたままです。",
   "selection.partial.undo": "元に戻した: {done}/{total}件。それ以外のメモは変更されていません。",
-  "selection.delete": "選択したメモを削除"
+  "selection.delete": "選択したメモを削除",
+  "image.name": "画像",
+  "image.unavailable": "画像を表示できません",
+  "image.type": "この画像形式は使えません。PNG、JPEG、GIF、WebP を使ってください。",
+  "image.tooLarge": "画像が大きすぎます。10 MiB、5000 万画素までにしてください。",
+  "image.privateOnly": "画像を貼り付けられるのはプライベートのメモだけです。",
+  "image.dropped": "その間にメモが変わったため、画像は貼り付けられませんでした。もう一度貼り付けてください。",
+  "image.exportMissing.one": "ファイルの横に画像が {count} 件ありません。",
+  "image.exportMissing.other": "ファイルの横に画像が {count} 件ありません。"
 }

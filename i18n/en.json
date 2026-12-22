@@ -671,5 +671,13 @@
   "selection.partial.archive": "Moved to the archive: {done} of {total}. The other notes are unchanged and stay selected.",
   "selection.partial.delete": "Deleted: {done} of {total}. The other notes are unchanged and stay selected.",
   "selection.partial.undo": "Undone: {done} of {total}. The other notes are unchanged.",
-  "selection.delete": "Delete selected notes"
+  "selection.delete": "Delete selected notes",
+  "image.name": "Image",
+  "image.unavailable": "Image not available",
+  "image.type": "This image format does not work here. Use PNG, JPEG, GIF or WebP.",
+  "image.tooLarge": "The image is too large. It can be at most 10 MiB and 50 megapixels.",
+  "image.privateOnly": "You can only paste images into private notes.",
+  "image.dropped": "The image was not pasted because the note changed meanwhile. Paste it again.",
+  "image.exportMissing.one": "{count} image is missing beside the file.",
+  "image.exportMissing.other": "{count} images are missing beside the file."
 }

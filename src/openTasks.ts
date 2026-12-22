@@ -8,6 +8,7 @@
 import type { NoteColor } from "./colors";
 import type { OpenTasks } from "./api";
 import { dueBucket, DUE_BUCKETS, stripDue, type DueBucket, type WeekStart } from "./dueDates";
+import { withoutImageLinks } from "./noteImages";
 
 export interface TaskItem {
   /** The 0-based line in the note's text as the backend read it. */
@@ -147,10 +148,10 @@ export function dueSections(
 
 /**
  * A task's text as plain words: the date that counts, Markdown marks and the brackets of links
- * go, white space is one space. Only ever shown as text.
+ * go, an image is its alternative text, white space is one space. Only ever shown as text.
  */
 export function taskLabel(text: string): string {
-  return stripDue(text)
+  return withoutImageLinks(stripDue(text))
     .replace(/\[\[([^[\]\n]+)\]\]/g, "$1")
     .replace(/[*_`~]+/g, "")
     .replace(/\s+/g, " ")

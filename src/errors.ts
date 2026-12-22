@@ -51,6 +51,9 @@ export const COMMAND_ERROR_TEXTS: Readonly<Record<CommandError, MessageKey>> = {
   "update-none": "update.none",
   "update-off": "update.off",
   "versions-off": "versions.offError",
+  "image-type": "image.type",
+  "image-too-large": "image.tooLarge",
+  "image-missing": "image.unavailable",
 };
 
 /** The sentence (and the helpful button) for `error`; `null` for "read-only". */

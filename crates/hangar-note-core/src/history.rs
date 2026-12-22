@@ -34,6 +34,7 @@ use crate::fsio::{
     create_private_dir, is_link_meta, lock, read_capped, storage_log_io, take_lock, write_atomic,
     StorageCode,
 };
+use crate::images::without_images;
 use crate::notes::{check_id, content_version, GENERAL_KEY, MAX_NOTE_BYTES};
 use crate::vault::looks::SHARED_SCOPE_PREFIX;
 use hangar_team_crypto::notes::MAX_FILE_LEN;
@@ -308,11 +309,17 @@ fn due(newest: Option<u64>, now: u64) -> bool {
     newest.is_none_or(|at| at > now || now - at >= KEEP_EVERY_MS)
 }
 
+/// Whether a line shows any text: one with nothing but images without a description does not.
+fn shows_text(line: &str) -> bool {
+    !line.trim().is_empty() && !without_images(line).trim().is_empty()
+}
+
 /// The first line with text of `text`, at most [`PREVIEW_CHARS`] characters, white space made
-/// plain spaces.
+/// plain spaces, an image as its alternative text (ADR 0038).
 pub fn preview_line(text: &str) -> String {
-    let line = text.lines().map(str::trim).find(|line| !line.is_empty());
-    line.unwrap_or("")
+    let line = text.lines().find(|line| shows_text(line)).unwrap_or("");
+    without_images(line)
+        .trim()
         .chars()
         .map(|c| {
             if c.is_whitespace() || c.is_control() {
@@ -333,7 +340,7 @@ pub fn distinct_line(version: &str, current: &str) -> String {
     let mut lines = version
         .lines()
         .map(str::trim)
-        .filter(|line| !line.is_empty());
+        .filter(|line| shows_text(line));
     let first = lines.clone().next().unwrap_or("");
     preview_line(lines.find(|line| !now.contains(line)).unwrap_or(first))
 }
@@ -1408,6 +1415,12 @@ mod tests {
             PREVIEW_CHARS
         );
         assert_eq!(preview_line("a\u{7}b"), "a b");
+        let image = |alt: &str| format!("![{alt}](assets/{}.png)", "a3f0".repeat(16));
+        assert_eq!(preview_line(&format!("{}\n# Plan", image(""))), "# Plan");
+        assert_eq!(preview_line(&image("cat")), "cat");
+        assert_eq!(preview_line(&image("")), "");
+        let version = format!("# Plan\n{}\n{}", image(""), image("cat"));
+        assert_eq!(distinct_line(&version, "# Plan"), "cat");
     }
 
     #[test]

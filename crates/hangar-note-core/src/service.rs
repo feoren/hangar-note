@@ -33,6 +33,7 @@ use crate::branch::{branch_title, read_head, valid_branch, Head};
 use crate::categories::{Category, CategoryError, CategoryStore, DeletedCategory};
 use crate::fsio::{lock, now_ms};
 use crate::history::{HistoryError, HistoryStore, HistorySummary, VersionKind, VersionRow};
+use crate::images::without_images_cut;
 use crate::links::{self, Candidate};
 use crate::marks::{valid_day, MarkError, MarkStore, Marks};
 use crate::meta::{MetaError, MetaStore, NoteColor, NoteLook};
@@ -256,7 +257,7 @@ pub struct NoteRow {
     pub pinned: bool,
     /// In the archive (ADR 0032): only the archive's list answers rows that say so.
     pub archived: bool,
-    /// The first [`PREVIEW_BYTES`] of the content.
+    /// The first [`PREVIEW_BYTES`] of the content, an image as its alternative text (ADR 0038).
     pub preview: String,
 }
 
@@ -725,7 +726,7 @@ impl NotesService {
                     order: info.order,
                     color: look.color,
                     on_desktop: look.open,
-                    preview,
+                    preview: without_images_cut(&preview),
                 }
             })
             .collect())
@@ -3582,6 +3583,24 @@ mod tests {
             service.write(Editor::Hub, &folder, &note.id, "from the list", None),
             Err(ServiceError::OnDesktop)
         ));
+    }
+
+    /// ADR 0038: also where the start of a long note ends within an image's address.
+    #[test]
+    fn a_list_never_shows_an_image_address() {
+        let dir = TempDir::new("service-image-list");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let link = format!("![cat](assets/{}.png)", "a3f0".repeat(16));
+        let text = format!("{link}\n{}{link}", "x".repeat(PREVIEW_BYTES - 120));
+        service
+            .create_with_text(&folder, "Images", &text, NoteColor::Lemon)
+            .unwrap();
+        let rows = service.list_notes(&folder).unwrap();
+        assert!(rows[0].preview.starts_with("cat\nxxx"));
+        assert!(rows[0].preview.ends_with("xcat"));
+        let excerpts = service.excerpts(&folder, 10).unwrap();
+        assert!(excerpts[0].excerpt.starts_with("cat xxx"));
     }
 
     #[test]

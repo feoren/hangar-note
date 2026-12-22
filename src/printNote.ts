@@ -12,6 +12,8 @@
 // Loaded only when a note is printed (dynamic import), as it brings the Markdown renderer.
 
 import { renderMarkdown } from "./markdownPreview";
+import type { ImageSource } from "./noteImages";
+import { fillImages, type ImageWords } from "./noteImageView";
 import { titleFromText } from "./notes";
 
 /** On the root while a note waits to be printed; the print style shows only its sheet then. */
@@ -35,6 +37,15 @@ export interface PrintWords {
   untitled: string;
 }
 
+/** The images of the note (ADR 0038), read from its scope. */
+export interface PrintImages {
+  source: ImageSource;
+  words: ImageWords;
+}
+
+/** How long the dialog waits for the note's images; what is not there by then is left out. */
+export const IMAGE_WAIT_MS = 10_000;
+
 /**
  * The heading above the note, or `null` when the note's own first line already says its title (a
  * title that follows the first line, or a first line the person wrote as the title): the paper
@@ -55,6 +66,8 @@ export function printFileTitle(title: string, untitled: string): string {
 
 /** Puts the sheet back out and the title back, once; set while a sheet waits. */
 let pending: (() => void) | null = null;
+/** The latest print asked for: one still waiting for its images gives way to it. */
+let latest = 0;
 
 /** The sheet for `note`: its heading (if the text does not start with it) and its Markdown. */
 export function buildSheet(doc: Document, note: PrintableNote, words: PrintWords): HTMLElement {
@@ -74,7 +87,7 @@ export function buildSheet(doc: Document, note: PrintableNote, words: PrintWords
   // Tasks as enabled boxes: a disabled one prints pale grey, and nobody can reach the sheet to
   // tick one (it never shows on screen). No copy button on code, no link targets: paper cannot
   // use them.
-  // renderMarkdown emits no raw HTML, links or images (html: false, markdownPreview.ts), the same
+  // renderMarkdown emits no raw HTML, links or loaded images (html: false, markdownPreview.ts), the same
   // output the preview sets as its inner HTML.
   body.innerHTML = renderMarkdown(
     note.text,
@@ -89,17 +102,41 @@ export function buildSheet(doc: Document, note: PrintableNote, words: PrintWords
 }
 
 /**
- * Opens the print dialog for `note` in `win`. The dialog blocks the page while it is open; the
+ * Opens the print dialog for `note` in `win`, once its images stand on the sheet: the dialog takes
+ * the page as it is. A note without images opens it at once. The dialog blocks the page while it is open; the
  * sheet stays until it closes, so a dialog that renders its preview later still finds it.
  */
-export function printNote(win: Window, note: PrintableNote, words: PrintWords): void {
+export function printNote(
+  win: Window,
+  note: PrintableNote,
+  words: PrintWords,
+  images?: PrintImages,
+): void {
   pending?.();
+  latest += 1;
+  const mine = latest;
+  const sheet = buildSheet(win.document, note, words);
+  const drawn = images === undefined ? null : fillImages(sheet, images.source, images.words);
+  if (drawn === null || drawn.count === 0) {
+    openDialog(win, sheet, printFileTitle(note.title, words.untitled));
+    return;
+  }
+  let timer = 0;
+  const waited = new Promise<void>((resolve) => {
+    timer = win.setTimeout(resolve, IMAGE_WAIT_MS);
+  });
+  void Promise.race([drawn.done, waited]).then(() => {
+    win.clearTimeout(timer);
+    if (mine === latest) openDialog(win, sheet, printFileTitle(note.title, words.untitled));
+  });
+}
+
+function openDialog(win: Window, sheet: HTMLElement, title: string): void {
   const doc = win.document;
-  const sheet = buildSheet(doc, note, words);
   const before = doc.title;
   doc.body.append(sheet);
   doc.documentElement.classList.add(PRINT_CLASS);
-  doc.title = printFileTitle(note.title, words.untitled);
+  doc.title = title;
   const finish = () => {
     if (pending !== finish) return;
     pending = null;

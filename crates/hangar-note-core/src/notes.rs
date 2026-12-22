@@ -8,6 +8,7 @@
 //!   <32 hex from SHA-256>/     per working folder, key from the normalized path
 //!     folder.json              original path, title, order and stable IDs
 //!     <title>.md               the notes, readable in Explorer as well
+//!     assets/                  images the notes link (Hangar Note only, `images.rs`)
 //!     .trash/                  deleted notes (moved, not deleted)
 //!       trash.json             ID, title and time of each deleted note, for restoring
 //! ```
@@ -68,6 +69,7 @@ use crate::fsio::{
     storage_log, storage_log_io, take_lock_with, try_set_aside, utf8_prefix, write_atomic,
     write_atomic_versioned, HeldLock, StorageCode,
 };
+use crate::images::{without_images, IMAGES_DIR};
 use crate::naming::{
     is_reserved_on_windows, is_title_control, without_invisible, FORBIDDEN_CHARS, JOINERS,
 };
@@ -804,13 +806,14 @@ const STALE_TEMP_AGE: Duration = Duration::from_secs(10 * 60);
 
 /// Removes the leftovers of crashed atomic writes in `dir`: regular files (no link, no reparse
 /// point, no folder) named exactly `.<name>.<pid>.<n>.tmp` ([`is_atomic_temp_name`]) and last
-/// changed more than [`STALE_TEMP_AGE`] ago. Nothing else is ever removed. Returns how many went.
+/// changed more than [`STALE_TEMP_AGE`] ago. Nothing else is ever removed. Looks at no more than
+/// [`MAX_DIR_ENTRIES`] entries, as every listing. Returns how many went.
 fn sweep_temps_in(dir: &Path, now: SystemTime) -> usize {
     let Ok(entries) = fs::read_dir(dir) else {
         return 0;
     };
     let mut removed = 0;
-    for entry in entries.flatten() {
+    for entry in entries.take(MAX_DIR_ENTRIES).flatten() {
         let Ok(name) = entry.file_name().into_string() else {
             continue;
         };
@@ -1589,13 +1592,14 @@ fn excerpt_chars(text: &str) -> impl Iterator<Item = char> + '_ {
 /// Up to [`EXCERPT_MAX_CHARS`] characters around the first match of `query_lower` in `content`,
 /// whitespace collapsed, without control or invisible characters (`naming::without_invisible`
 /// keeps the joiners an emoji or a script needs); `…` marks a cut. Without a match the start of
-/// the content.
+/// the content. An image shows as its alternative text ([`without_images`]).
 pub fn excerpt(content: &str, query_lower: &str) -> String {
-    excerpt_in(content, &content.to_lowercase(), query_lower)
+    let shown = without_images(content);
+    excerpt_in(&shown, &shown.to_lowercase(), query_lower)
 }
 
 /// [`excerpt`] with the lower case copy of `content` given (`lower` must be
-/// `content.to_lowercase()`): a caller that holds a wiped copy already (the shared notes' search)
+/// `content.to_lowercase()`) and `content` already [`without_images`]: a caller that holds a wiped copy already (the shared notes' search)
 /// makes no other one. Only the returned excerpt is a plain `String`; what is built on the way is
 /// wiped.
 pub fn excerpt_in(content: &str, lower: &str, query_lower: &str) -> String {
@@ -1662,7 +1666,7 @@ impl NotesStore {
         }
     }
 
-    /// Removes stale temporary files of crashed atomic writes in the scope and its trash
+    /// Removes stale temporary files of crashed atomic writes in the scope, its trash and its images
     /// ([`sweep_temps_in`]), at most once per [`STALE_TEMP_AGE`] per scope, since a younger file
     /// could not be stale yet. Called while the scope is opened for writing, with its lock held.
     fn sweep_stale_temps(&self, key: &str, dir: &Path) {
@@ -1678,9 +1682,11 @@ impl NotesStore {
         }
         let now = SystemTime::now();
         let mut removed = sweep_temps_in(dir, now);
-        let trash = dir.join(TRASH_DIR);
-        if is_plain_dir(&trash) {
-            removed += sweep_temps_in(&trash, now);
+        for below in [TRASH_DIR, IMAGES_DIR] {
+            let below = dir.join(below);
+            if is_plain_dir(&below) {
+                removed += sweep_temps_in(&below, now);
+            }
         }
         if removed > 0 {
             let cause = format!("{removed} stale temporary files removed");
@@ -3074,7 +3080,8 @@ impl NotesStore {
 
     /// Case-insensitive substring search in titles and contents of all scopes, read only (no
     /// folder is synced or rewritten). Files above [`MAX_NOTE_BYTES`] or not UTF-8 are skipped
-    /// ([`read_within`]). Title hits come first, then by modification time, newest first.
+    /// ([`read_within`]). Title hits come first, then by modification time, newest first. An image
+    /// is found by its alternative text, never by its address (ADR 0038).
     pub fn search(&self, query: &str) -> Result<Vec<SearchHit>, NotesError> {
         self.search_where(query, || false, |_| true)
     }
@@ -3131,7 +3138,10 @@ impl NotesStore {
                     continue;
                 };
                 let in_title = note.title.to_lowercase().contains(&query);
-                if !in_title && !content.to_lowercase().contains(&query) {
+                // What is searched is what the excerpt is cut from, so its place is right.
+                let shown = without_images(&content);
+                let lower = shown.to_lowercase();
+                if !in_title && !lower.contains(&query) {
                     continue;
                 }
                 if !keep(&content) {
@@ -3144,7 +3154,7 @@ impl NotesStore {
                         path: path.clone(),
                         id: note.id,
                         title: note.title,
-                        excerpt: excerpt(&content, &query),
+                        excerpt: excerpt_in(&shown, &lower, &query),
                         updated_at: modified(&file),
                     },
                 ));
@@ -3178,6 +3188,30 @@ impl NotesStore {
             .open(folder, true, Hold::WhileSyncing)?
             .ok_or(NotesError::InvalidFolder("cannot be created"))?;
         Ok(opened.dir.clone())
+    }
+
+    /// The folder of an existing scope, for reading a file beside its notes (`images.rs`): nothing
+    /// is synced, made or locked. `None` when it does not exist or is a link.
+    pub(crate) fn scope_dir(&self, folder: &NoteFolder) -> Result<Option<PathBuf>, NotesError> {
+        let dir = self.root.join(folder_key(folder)?);
+        Ok(is_plain_dir(&dir).then_some(dir))
+    }
+
+    /// Runs `write` with the folder of the scope while its lock is held, for a file beside the notes
+    /// (`images.rs`). The scope is made if needed, as for a new note; an unreadable `folder.json`
+    /// does not stop it, since the index is not touched. [`NotesError::ReadOnly`] while read only.
+    pub(crate) fn with_scope_locked<T, E: From<NotesError>>(
+        &self,
+        folder: &NoteFolder,
+        write: impl FnOnce(&Path) -> Result<T, E>,
+    ) -> Result<T, E> {
+        self.check_writable()?;
+        let _guard = lock(&self.guard);
+        // The scope lock stays with `opened` until this returns.
+        let opened = self
+            .open(folder, true, Hold::ForText)?
+            .ok_or(NotesError::InvalidFolder("cannot be created"))?;
+        write(&opened.dir)
     }
 
     /// One-time move from the German folder names (`allgemein/`, `.papierkorb/`) to the current
@@ -3304,6 +3338,39 @@ mod tests {
         }
         all.sort();
         all
+    }
+
+    /// ADR 0038: the hash in an image's address is no text of the person.
+    #[test]
+    fn a_search_never_finds_or_shows_an_image_address() {
+        let notes = TempNotes::new("image-search");
+        let id = notes.0.create_note(&general(), "Trip").unwrap();
+        let link = format!("![Ålesund harbor](assets/{}.png)", "a3f0".repeat(16));
+        let text = format!(
+            "{}{link}{} marker-end",
+            "İ word ".repeat(30),
+            link.repeat(20)
+        );
+        notes.0.write_note(&general(), &id, &text).unwrap();
+        for query in ["a3f", "assets", ".png", "assets/a3f0"] {
+            assert!(notes.0.search(query).unwrap().is_empty(), "{query}");
+        }
+        for query in ["ÅLESUND", "marker-end", "trip"] {
+            let hits = notes.0.search(query).unwrap();
+            assert_eq!(hits.len(), 1, "{query}");
+            let excerpt = &hits[0].excerpt;
+            assert!(
+                !excerpt.contains("a3f") && !excerpt.contains("assets"),
+                "{excerpt}"
+            );
+            if query != "trip" {
+                assert!(
+                    excerpt.to_lowercase().contains(&query.to_lowercase()),
+                    "{excerpt}"
+                );
+            }
+        }
+        assert_eq!(excerpt(&link, ""), "Ålesund harbor");
     }
 
     #[test]

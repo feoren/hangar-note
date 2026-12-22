@@ -213,7 +213,8 @@ fn is_area(name: &str) -> bool {
         || (name.len() == 32 && name.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-/// The scope folder `path` belongs to: itself, its folder, or, for the trash, the folder above.
+/// The scope folder `path` belongs to: itself, its folder, or, for the trash and the images, the
+/// folder above.
 /// `-` outside the notes tree. Only the scope key ever reaches the log, never a name below it.
 fn log_area(path: &Path) -> String {
     let name = |p: Option<&Path>| {
@@ -223,11 +224,16 @@ fn log_area(path: &Path) -> String {
     let own = name(Some(path));
     let parent = name(path.parent());
     let grandparent = name(path.parent().and_then(Path::parent));
-    let trash = |n: &Option<String>| matches!(n.as_deref(), Some(".trash" | ".papierkorb"));
+    let below = |n: &Option<String>| {
+        matches!(
+            n.as_deref(),
+            Some(".trash" | ".papierkorb" | crate::images::IMAGES_DIR)
+        )
+    };
     [
         own.clone().filter(|_| path.extension().is_none()),
         parent.clone(),
-        grandparent.filter(|_| trash(&parent) || trash(&own)),
+        grandparent.filter(|_| below(&parent) || below(&own)),
     ]
     .into_iter()
     .flatten()
@@ -1167,6 +1173,10 @@ mod tests {
             (
                 root.join(key).join(".trash"),
                 format!("folder in area {key} ({os})"),
+            ),
+            (
+                root.join(key).join("assets").join(format!("{marker}.png")),
+                format!("file in area {key} ({os})"),
             ),
             (
                 root.join(".hangar-note-meta.json"),

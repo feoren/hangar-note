@@ -896,3 +896,6 @@ Read how Tauri 2.12.7 and wry 0.57.4 print (`window.print()` on Windows and Linu
 
 ## [2026-12-22] lint | README screenshots for 0.9.0
 The README shows selection, open tasks by due date, a `has:tasks` search and the archive; code, branch and import became check scenes, their images left the README, and `SCENES` lists the README's scenes first in its order. The earlier states stay as the check scenes `selection-toast`, `tasks-tick` and `search-color`. Pages changed: syntheses/release-process.md.
+
+## [2026-12-22] schema | ADR 0038: paste images into private notes
+Decided where a pasted image is stored, which images are taken, how its address is read safely, and what an export, a template and an import do with it, including the limits after the security review. Pages changed: decisions/0038-images-in-notes.md (new), index.md.

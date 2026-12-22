@@ -4,6 +4,7 @@
 
 import type { NoteFolder } from "./api";
 import type { NoteColor } from "./colors";
+import { withoutImageLinks } from "./noteImages";
 
 export const GENERAL_FOLDER: NoteFolder = { path: null };
 
@@ -56,7 +57,7 @@ export const AUTO_TITLE_LENGTH = 60;
  */
 export function titleFromText(text: string): string | null {
   for (const raw of text.split(/\r?\n/)) {
-    const line = raw
+    const line = withoutImageLinks(raw)
       .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)*/, "")
       // Markdown marks go, escaped characters stay as typed: "x\_y" (a captured folder name in a
       // heading) gives "x_y", not "x\y".

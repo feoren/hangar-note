@@ -3,6 +3,8 @@
 // them alike. Checklists, excerpt and capture are taken from Hangar's src/noteText.ts
 // (MIT, same owner); the toggles are this app's (ADR 0001).
 
+import { withoutCutImageLinks, withoutImageLinks } from "./noteImages";
+
 /** A Markdown task line: list marker, then `[ ]` or `[x]`. Group 1: everything before the box. */
 const TASK_LINE = /^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\](?=\s|$)/;
 /** Any list item (bullet or numbered), with or without a task box. */
@@ -160,7 +162,7 @@ export function noteExcerpt(text: string, title: string): string {
     .split(/\r?\n/)
     .map((raw) => ({
       item: isListLine(raw),
-      text: raw
+      text: withoutImageLinks(raw)
         .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)*/, "")
         .replace(/^(`{3,}|~{3,}).*$/, "")
         .replace(NOTE_LINK, "$1")
@@ -195,10 +197,11 @@ export function noteExcerpt(text: string, title: string): string {
  * `+`, `[ ]`, `[x]`), quotes, emphasis (`**`, `*`, `_` at a word's edge, `` ` ``, `~~`) go
  * wherever they stand as marks, `[[Link]]` reads `Link`. A number goes only with a task box: in
  * one line a list number reads like a date ("am 3. Dezember"), so it stays. A leading title the
- * note repeats is dropped; the ellipses of a cut excerpt stay.
+ * note repeats is dropped; the ellipses of a cut excerpt stay. An image reads as its alternative
+ * text, never as its address.
  */
 export function plainExcerpt(excerpt: string, title: string): string {
-  const plain = excerpt
+  const plain = withoutCutImageLinks(excerpt)
     .replace(NOTE_LINK, "$1")
     .replace(/(^|\s)#{1,6}(?=\s|$)/g, "$1")
     .replace(/(^|\s)(?:[-*+]|\d{1,3}[.)])\s+\[[ xX]\](?=\s|$)/g, "$1")
@@ -357,7 +360,7 @@ export type CardLine =
 
 /** Markdown marks off a line's text, as the excerpt does. */
 function plainText(text: string): string {
-  return text
+  return withoutImageLinks(text)
     .replace(NOTE_LINK, "$1")
     .replace(/[*_`~]+/g, "")
     .replace(/\s+/g, " ")

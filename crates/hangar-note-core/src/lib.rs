@@ -23,6 +23,7 @@ pub mod history;
 pub mod host_watch;
 pub mod hotkey;
 pub mod i18n;
+pub mod images;
 pub mod import;
 pub mod install;
 pub mod links;

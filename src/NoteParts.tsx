@@ -37,6 +37,7 @@ import {
   TrashIcon,
 } from "./icons";
 import { FilterSuggestionList } from "./FilterSuggestions";
+import { fillImages } from "./noteImageView";
 import { noteKey } from "./notes";
 import { MAX_SEARCH_CHARS } from "./quickSearch";
 import { SharedGroup } from "./SharedGroup";
@@ -765,7 +766,15 @@ export function RenameField({ m, className }: { m: NotesModel; className: string
  * preview or the editor. `heading: false` for a look that names the note in its header instead.
  */
 export function NotePage({ m, heading = true }: { m: NotesModel; heading?: boolean }) {
-  const { t, note, writable } = m;
+  const { t, note, writable, previewHtml, previewImages, imageWords } = m;
+  const previewRef = useRef<HTMLDivElement>(null);
+  // The preview's image slots (ADR 0038) are filled before it is painted, again after each render
+  // of the Markdown, which replaces them.
+  useLayoutEffect(() => {
+    const root = previewRef.current;
+    if (root === null || previewHtml === null || previewImages === null) return;
+    fillImages(root, previewImages, imageWords);
+  }, [previewHtml, previewImages, imageWords, m.preview]);
   return (
     <div className="note-page">
       {note !== null && heading && m.renaming && <RenameField m={m} className="note-rename" />}
@@ -786,18 +795,20 @@ export function NotePage({ m, heading = true }: { m: NotesModel; heading?: boole
       )}
       {m.preview && (
         <div
+          ref={previewRef}
           className="note-preview"
           role="region"
           tabIndex={0}
           aria-label={t("notes.previewOf", { title: m.shownTitle })}
           onClick={m.onPreviewClick}
           onKeyDown={m.onPreviewKeyDown}
-          // Safe: markdownPreview.ts renders with html: false, without links or images; the
-          // only elements it adds are the task checkboxes, the spans of links to other notes,
+          // Safe: markdownPreview.ts renders with html: false, without links or loaded
+          // images; the only elements it adds are the task checkboxes, empty slots for the note's
+          // own images (a checked address and the escaped alternative text), the spans of links to other notes,
           // whose titles it escapes, the marks of hidden characters in code (a fixed class and
           // the escaped name) and the code blocks' copy buttons (a fixed icon and the escaped
           // label).
-          dangerouslySetInnerHTML={{ __html: m.previewHtml ?? "" }}
+          dangerouslySetInnerHTML={{ __html: previewHtml ?? "" }}
         />
       )}
       <EditorHost attach={m.attachEditorHost} hidden={m.preview} />

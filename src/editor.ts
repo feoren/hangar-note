@@ -66,6 +66,13 @@ import { codeInk, codeTint } from "./codeColors";
 import { countChars, countLines, type CursorStats } from "./cursorStats";
 import { dueSuggestions, lineDue, localIso, parseIso, typedDue, type EditorDue } from "./dueDates";
 import {
+  imagePaste,
+  imagesRefused,
+  pendingImages,
+  shownImages,
+  type EditorImages,
+} from "./editorImages";
+import {
   codePointName,
   contextualHiddenChars,
   EDITOR_EXTRA_HIDDEN,
@@ -127,6 +134,8 @@ export interface NoteEditor {
    * blocks stay as they are. Answers how many were unticked: 0 while read only or with none.
    */
   untickAll: () => number;
+  /** Pasted images still on their way into this note (ADR 0038), `null` without one. */
+  pendingImages: () => Promise<void> | null;
   destroy: () => void;
 }
 
@@ -192,6 +201,10 @@ export interface EditorOptions {
    * suggestions today, tomorrow, next Monday and "Pick a date". Without it, both are off.
    */
   due?: EditorDue;
+  /** Images in the text (ADR 0038): shown below their line and taken from a paste. */
+  images?: EditorImages;
+  /** Instead of `images`, for a note that takes none: called when an image is pasted. */
+  onImageRefused?: () => void;
 }
 
 /** Texts up to this many UTF-16 units are recounted at once; longer ones after a pause. */
@@ -1242,6 +1255,14 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
   const numbers = new Compartment();
   const allowed = styleNonce(parent.ownerDocument);
   const nonce: Extension = allowed === null ? [] : EditorView.cspNonce.of(allowed);
+  /** The images of the note in this state: another note, another scope. */
+  const images = (): Extension => {
+    if (options.images === undefined) {
+      return options.onImageRefused === undefined ? [] : imagesRefused(options.onImageRefused);
+    }
+    const scope = options.images.scope();
+    return [shownImages(scope, options.images.words), imagePaste(scope, options.images)];
+  };
   const state = (raw: string) => {
     const text = editorText(raw);
     return EditorState.create({
@@ -1266,6 +1287,7 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
         options.links === undefined ? [] : linkPlugin(options.links),
         options.due === undefined ? [] : duePlugin(options.due),
         completions(options.links?.suggest, options.due),
+        images(),
         EditorView.lineWrapping,
         placeholder(options.placeholder),
         numbers.of(lineNumberColumn(numbered)),
@@ -1342,6 +1364,7 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
       });
       return offsets.length;
     },
+    pendingImages: () => pendingImages(view),
     destroy: () => {
       cursor.stop();
       view.destroy();

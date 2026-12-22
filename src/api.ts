@@ -816,6 +816,9 @@ export const COMMAND_ERRORS = [
   "update-none",
   "update-off",
   "versions-off",
+  "image-type",
+  "image-too-large",
+  "image-missing",
 ] as const;
 export type CommandError = (typeof COMMAND_ERRORS)[number];
 
@@ -890,6 +893,18 @@ export const writeNote = (folder: NoteFolder, id: string, text: string, expected
 /** A sticky note saves its own text; the backend knows the note by the window. */
 export const writeSticky = (text: string, expected?: string) =>
   invoke<string>("write_sticky", { text, expected });
+/**
+ * Stores an image (standard Base64) for the notes of `folder` and answers its address in a note's
+ * text, `assets/<sha256>.<ext>` (ADR 0038). `noteImages.ts` checks what comes back.
+ */
+export const addNoteImage = (folder: NoteFolder, data: string) =>
+  invoke<string>("add_note_image", { folder, data });
+/** An image of the notes of `folder` as `{ mime, data }`, read by `noteImages.ts`. */
+export const readNoteImage = (folder: NoteFolder, path: string) =>
+  invoke<unknown>("read_note_image", { folder, path });
+/** The same for a sticky note; the backend knows its scope by the window. */
+export const addStickyImage = (data: string) => invoke<string>("add_sticky_image", { data });
+export const readStickyImage = (path: string) => invoke<unknown>("read_sticky_image", { path });
 /** A new note titled "`base` N" (the smallest free N). */
 export const createNote = (folder: NoteFolder, base: string) =>
   invoke<OpenedNote>("create_note", { folder, base });
@@ -955,9 +970,15 @@ export const toDesktop = (folder: NoteFolder, id: string) =>
 export const fromDesktop = (folder: NoteFolder, id: string) =>
   invoke<null>("from_desktop", { folder, id });
 export const closeNote = () => invoke<null>("close_note");
-/** The path written, or `null` when the save dialog was cancelled. */
+/** What an export wrote. */
+export interface ExportedNote {
+  path: string;
+  /** Images the note names that are not beside the file (ADR 0038). */
+  missingImages: number;
+}
+/** `null` when the save dialog was cancelled. */
 export const exportNote = (folder: NoteFolder, id: string) =>
-  invoke<string | null>("export_note", { folder, id });
+  invoke<ExportedNote | null>("export_note", { folder, id });
 export const revealNote = (folder: NoteFolder, id: string) =>
   invoke<null>("reveal_note", { folder, id });
 export const revealNotesFolder = (folder: NoteFolder) =>

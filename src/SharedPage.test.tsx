@@ -110,11 +110,15 @@ function isUsedModel(value: unknown): value is NotesModel {
     typeof value.backToNotes === "function" &&
     "openSharedColors" in value &&
     typeof value.openSharedColors === "function" &&
+    "imagesOnlyPrivate" in value &&
+    typeof value.imagesOnlyPrivate === "function" &&
     "shared" in value &&
     typeof value.shared === "object" &&
     value.shared !== null
   );
 }
+
+const imagesOnlyPrivate = vi.fn();
 
 function model(): NotesModel {
   const partial = {
@@ -122,6 +126,7 @@ function model(): NotesModel {
     shownScopeLabel: "Project",
     backToNotes: noop,
     openSharedColors: noop,
+    imagesOnlyPrivate,
     shared: sharedApi,
   };
   if (!isUsedModel(partial)) throw new Error("model incomplete");
@@ -266,5 +271,14 @@ describe("code blocks on the shared note page", () => {
       expect(options.codeCopy?.copy).toBe(copyText);
       expect(options.codeCopy?.label).toBe(t("code.copy"));
     }
+  });
+});
+
+describe("images on the shared note page (ADR 0038)", () => {
+  it("are refused with the notes area's notice", async () => {
+    await render("Plan");
+    editor.options[0]?.onImageRefused?.();
+    expect(editor.options[0]?.images).toBeUndefined();
+    expect(imagesOnlyPrivate).toHaveBeenCalledTimes(1);
   });
 });

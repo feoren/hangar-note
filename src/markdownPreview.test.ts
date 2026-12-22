@@ -35,6 +35,15 @@ describe("renderMarkdown", () => {
     expect(html).toContain("[Logo &quot;x&quot;]");
   });
 
+  it("leaves an empty slot for an image of the note itself, its text escaped", () => {
+    const path = `assets/${"a".repeat(64)}.png`;
+    const html = renderMarkdown(`![A "b" <i>](${path})`);
+    expect(html).not.toContain("<img");
+    expect(html).toContain(`data-note-image="${path}" data-alt="A &quot;b&quot; `);
+    expect(html).not.toContain("<i>");
+    expect(renderMarkdown(`![x](../${path})`)).not.toContain("data-note-image");
+  });
+
   it("blocks dangerous addresses while parsing", () => {
     // markdown-it leaves the link as plain text; no reference is created.
     const html = renderMarkdown("[x](javascript:alert(1))");

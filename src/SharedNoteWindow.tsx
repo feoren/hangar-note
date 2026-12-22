@@ -86,6 +86,7 @@ import {
 import { fadeVariables, isFaded } from "./stickyFade";
 import { currentPlatform, matchNoteShortcut, shortcutLabel, type NoteAction } from "./shortcuts";
 import { useHangarInstalled, useHangarWaiting } from "./useHangar";
+import { useImageNotice } from "./useImageNotice";
 
 interface Props {
   /** The window's label (`shared-note-<n>`); requests to this window carry it. */
@@ -119,6 +120,9 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [saveError, setSaveError] = useState<MessageKey | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  /** An image was pasted: images work in private notes only (ADR 0038). */
+  const imageNotice = useImageNotice();
+  const { show: showImageNotice, clear: clearImageNotice } = imageNotice;
   const [stuck, setStuck] = useState(false);
   const [copyResult, setCopyResult] = useState<"copied" | "failed" | null>(null);
   const [focused, setFocused] = useState(false);
@@ -245,6 +249,7 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
       taskLabel: latest.current.t("note.task"),
       onChange: (text) => {
         setCopied(null);
+        clearImageNotice();
         started.change(text);
       },
       onFocus: (has) => {
@@ -257,8 +262,11 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
       },
       hiddenChar: (code) => latest.current.t("code.hiddenChar", { code }),
       due: editorDue(latest.current.t),
+      onImageRefused: () => {
+        showImageNotice("image.privateOnly");
+      },
     });
-  }, [leaveAnyway]);
+  }, [leaveAnyway, showImageNotice, clearImageNotice]);
 
   /** The state of the vault; open, the note (first time) or the note as it is now (later). */
   const check = useCallback(async () => {
@@ -783,6 +791,12 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
         <p key="hangarWaiting" className="note-message note-waiting" role="status">
           <SendIcon size={14} />
           {t("hangar.waiting")}
+        </p>
+      )}
+
+      {imageNotice.key !== null && (
+        <p key="imageNotice" className="note-message note-error" role="status">
+          {t(imageNotice.key)}
         </p>
       )}
 

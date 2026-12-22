@@ -39,6 +39,7 @@ use serde::Serialize;
 
 use crate::access::on_network_drive;
 use crate::fsio::{create_private_dir, is_cloud_placeholder, is_link_meta, is_regular_dir};
+use crate::images::without_images;
 use crate::meta::NoteColor;
 use crate::notes::{NoteFolder, NotesError, MAX_NOTE_BYTES};
 use crate::service::NotesService;
@@ -689,7 +690,10 @@ fn plan_database(
             }
         };
         let shaped = shape_text(&raw);
-        let first = shaped.text.lines().find(|line| !line.trim().is_empty());
+        let first = shaped
+            .text
+            .lines()
+            .find(|line| !without_images(line).trim().is_empty());
         let (title, reason) = match first {
             None => (None, SkipReason::Empty),
             Some(line) => (clean_title(line), SkipReason::NoTitle),

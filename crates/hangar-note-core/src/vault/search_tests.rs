@@ -57,6 +57,12 @@ fn a_search_finds_titles_first_then_texts_of_open_vaults_only() {
         "{}",
         hits[1].excerpt
     );
+    // The address of an image is neither found nor shown (ADR 0038).
+    let link = format!("![marker-alt](assets/{}.png)", "a3f0".repeat(16));
+    notes.create_with(&repo, "Image", &link).unwrap();
+    assert!(notes.search("a3f", &meta, resolver(&repo)).is_empty());
+    let images = notes.search("marker-alt", &meta, resolver(&repo));
+    assert_eq!(images[0].excerpt, "marker-alt");
     // What the window gets: no path, no rank, nothing of the vault.
     let json = serde_json::to_value(&hits[1]).unwrap();
     let mut fields: Vec<&str> = json

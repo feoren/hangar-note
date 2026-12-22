@@ -671,5 +671,13 @@
   "selection.partial.archive": "Movidas al archivo: {done} de {total}. Las demás notas no han cambiado y siguen seleccionadas.",
   "selection.partial.delete": "Eliminadas: {done} de {total}. Las demás notas no han cambiado y siguen seleccionadas.",
   "selection.partial.undo": "Deshecho: {done} de {total}. Las demás notas no han cambiado.",
-  "selection.delete": "Eliminar las notas seleccionadas"
+  "selection.delete": "Eliminar las notas seleccionadas",
+  "image.name": "Imagen",
+  "image.unavailable": "Imagen no disponible",
+  "image.type": "Este formato de imagen no funciona aquí. Usa PNG, JPEG, GIF o WebP.",
+  "image.tooLarge": "La imagen es demasiado grande. Puede tener como máximo 10 MiB y 50 megapíxeles.",
+  "image.privateOnly": "Solo puedes pegar imágenes en notas privadas.",
+  "image.dropped": "La imagen no se ha pegado porque la nota ha cambiado mientras tanto. Vuelve a pegarla.",
+  "image.exportMissing.one": "Falta {count} imagen junto al archivo.",
+  "image.exportMissing.other": "Faltan {count} imágenes junto al archivo."
 }

@@ -165,3 +165,11 @@ describe("pinned notes", () => {
     expect(pinnedFirst([])).toEqual([]);
   });
 });
+
+describe("a title from an image (ADR 0038)", () => {
+  it("skips a line that is only an image and never shows its address", () => {
+    const path = `assets/${"a".repeat(64)}.png`;
+    expect(titleFromText(`![](${path})\nGroceries`)).toBe("Groceries");
+    expect(titleFromText(`![Receipt](${path})`)).toBe("Receipt");
+  });
+});

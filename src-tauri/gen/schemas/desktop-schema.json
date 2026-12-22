@@ -177,6 +177,18 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Enables the add_note_image command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-add-note-image",
+          "markdownDescription": "Enables the add_note_image command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the add_sticky_image command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-add-sticky-image",
+          "markdownDescription": "Enables the add_sticky_image command without any pre-configured scope."
+        },
+        {
           "description": "Enables the arrange_stickies command without any pre-configured scope.",
           "type": "string",
           "const": "allow-arrange-stickies",
@@ -517,6 +529,18 @@
           "type": "string",
           "const": "allow-read-note",
           "markdownDescription": "Enables the read_note command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the read_note_image command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-read-note-image",
+          "markdownDescription": "Enables the read_note_image command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the read_sticky_image command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-read-sticky-image",
+          "markdownDescription": "Enables the read_sticky_image command without any pre-configured scope."
         },
         {
           "description": "Enables the read_version command without any pre-configured scope.",
@@ -1011,6 +1035,18 @@
           "markdownDescription": "Enables the write_sticky command without any pre-configured scope."
         },
         {
+          "description": "Denies the add_note_image command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-add-note-image",
+          "markdownDescription": "Denies the add_note_image command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the add_sticky_image command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-add-sticky-image",
+          "markdownDescription": "Denies the add_sticky_image command without any pre-configured scope."
+        },
+        {
           "description": "Denies the arrange_stickies command without any pre-configured scope.",
           "type": "string",
           "const": "deny-arrange-stickies",
@@ -1351,6 +1387,18 @@
           "type": "string",
           "const": "deny-read-note",
           "markdownDescription": "Denies the read_note command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the read_note_image command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-read-note-image",
+          "markdownDescription": "Denies the read_note_image command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the read_sticky_image command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-read-sticky-image",
+          "markdownDescription": "Denies the read_sticky_image command without any pre-configured scope."
         },
         {
           "description": "Denies the read_version command without any pre-configured scope.",

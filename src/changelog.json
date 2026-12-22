@@ -2,7 +2,22 @@
   {
     "version": "0.10.0",
     "date": null,
-    "items": []
+    "items": [
+      {
+        "de": "Kopierte Bilder fügst du mit Strg+V in private Notizen und Haftnotizen ein. Du siehst sie beim Schreiben, in der Vorschau und im Druck.",
+        "en": "Paste a copied image into a private note or sticky note with Ctrl+V. It shows while you write, in the preview and in print.",
+        "el": "Επικόλλησε μια αντιγραμμένη εικόνα σε ιδιωτική σημείωση ή αυτοκόλλητο με Ctrl+V. Φαίνεται στη γραφή, στην προεπισκόπηση και στην εκτύπωση.",
+        "es": "Pega una imagen copiada en una nota privada o adhesiva con Ctrl+V. Se ve al escribir, en la vista previa y al imprimir.",
+        "fr": "Colle une image copiée dans une note privée ou autocollante avec Ctrl+V. Elle s’affiche à l’écriture, dans l’aperçu et à l’impression.",
+        "it": "Incolla un’immagine copiata in una nota privata o adesiva con Ctrl+V. La vedi mentre scrivi, nell’anteprima e in stampa.",
+        "ja": "コピーした画像を Ctrl+V でプライベートのメモや付箋に貼り付けられます。編集中もプレビューでも印刷でも表示されます。",
+        "pl": "Wklej skopiowany obraz do prywatnej notatki lub karteczki skrótem Ctrl+V. Widać go podczas pisania, w podglądzie i na wydruku.",
+        "pt": "Cole uma imagem copiada em uma nota privada ou adesiva com Ctrl+V. Ela aparece ao escrever, na prévia e na impressão.",
+        "ru": "Вставляй скопированное изображение в личную заметку или стикер через Ctrl+V. Оно видно при письме, в просмотре и на печати.",
+        "tr": "Kopyaladığın görseli Ctrl+V ile özel bir nota veya yapışkan nota yapıştır. Yazarken, önizlemede ve baskıda görünür.",
+        "zh": "用 Ctrl+V 把复制的图片粘贴到私人笔记或便笺中。编辑、预览和打印时都会显示。"
+      }
+    ]
   },
   {
     "version": "0.9.0",

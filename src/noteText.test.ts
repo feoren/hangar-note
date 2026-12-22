@@ -341,3 +341,13 @@ describe("cardLines", () => {
     expect(lines[1]).toMatchObject({ kind: "task", text: "echt", line: 4 });
   });
 });
+
+describe("images in the list and on cards (ADR 0038)", () => {
+  const link = `![Coast](assets/${"a".repeat(64)}.png)`;
+
+  it("read as their alternative text, never as an address", () => {
+    expect(noteExcerpt(`# Trip\n\n${link} by train`, "Trip")).toBe("Coast by train");
+    expect(plainExcerpt(`…see ${link} now…`, "Trip")).toBe("…see Coast now…");
+    expect(JSON.stringify(cardLines(`# Trip\n\n${link}\nText`, "Trip"))).not.toContain("assets");
+  });
+});

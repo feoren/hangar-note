@@ -4,8 +4,10 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { createImageCache } from "./noteImages";
 import {
   buildSheet,
+  IMAGE_WAIT_MS,
   printFileTitle,
   printHeading,
   printNote,
@@ -175,6 +177,77 @@ describe("the print style", () => {
     );
     for (const [color] of print.matchAll(/#[0-9a-f]{6}\b/gi)) {
       expect(allowed.has(color.toLowerCase()), color).toBe(true);
+    }
+  });
+});
+
+describe("images on paper (ADR 0038)", () => {
+  const path = `assets/${"a".repeat(64)}.png`;
+  const note = { title: "Trip", text: `![Coast](${path})` };
+  const imageWords = { image: "Image", unavailable: "Image not available" };
+  const source = (read: () => Promise<unknown>) => ({
+    source: createImageCache().scope("", { read, add: () => Promise.resolve(path) }),
+    words: imageWords,
+  });
+
+  it("opens the dialog once the image stands", async () => {
+    let answer: (image: unknown) => void = () => undefined;
+    let seen: string | null | undefined;
+    const print = stubPrint(() => {
+      seen = document.querySelector(".print-sheet img")?.getAttribute("alt");
+    });
+    printNote(
+      window,
+      note,
+      words,
+      source(
+        () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      ),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(print).not.toHaveBeenCalled();
+    // happy-dom tells the load of a data: address by itself.
+    answer({ mime: "image/png", data: "AAAA" });
+    await vi.waitFor(() => {
+      expect(print).toHaveBeenCalledTimes(1);
+    });
+    expect(seen).toBe("Coast");
+    window.dispatchEvent(new Event("afterprint"));
+  });
+
+  it("prints a calm line for a missing image, and only the note asked for last", async () => {
+    const print = stubPrint(() => undefined);
+    const missing = source(() => Promise.reject(new Error("image-missing")));
+    printNote(window, note, words, missing);
+    printNote(window, { ...note, title: "Second" }, words, missing);
+    await vi.waitFor(() => {
+      expect(print).toHaveBeenCalled();
+    });
+    await Promise.resolve();
+    expect(print).toHaveBeenCalledTimes(1);
+    expect(document.title).toBe("Second");
+    expect(document.querySelector(".print-sheet")?.textContent).toContain("Image not available");
+    window.dispatchEvent(new Event("afterprint"));
+  });
+
+  it("does not wait for an image that never comes", async () => {
+    vi.useFakeTimers();
+    try {
+      const print = stubPrint(() => undefined);
+      printNote(
+        window,
+        note,
+        words,
+        source(() => new Promise(() => undefined)),
+      );
+      await vi.advanceTimersByTimeAsync(IMAGE_WAIT_MS);
+      expect(print).toHaveBeenCalledTimes(1);
+      window.dispatchEvent(new Event("afterprint"));
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

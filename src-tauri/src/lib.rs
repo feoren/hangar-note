@@ -4,6 +4,7 @@
 pub mod clip_note;
 pub mod commands;
 pub mod hangar;
+pub mod image_gate;
 pub mod import;
 pub mod jumplist;
 pub mod project_sticky;
@@ -382,6 +383,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             app.manage(QuitMemory::default());
             app.manage(Requests::default());
             app.manage(import::Imports::default());
+            app.manage(image_gate::ImageGate::default());
             app.manage(tray::CurrentLabels::default());
             app.manage(updates::Updates::new(updates::enabled(), updates::manual()));
             app.manage(windows::NewNoteGate::default());
@@ -473,6 +475,10 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::get_sticky,
             commands::write_note,
             commands::write_sticky,
+            commands::read_note_image,
+            commands::add_note_image,
+            commands::read_sticky_image,
+            commands::add_sticky_image,
             commands::create_note,
             commands::new_sticky,
             commands::rename_note,

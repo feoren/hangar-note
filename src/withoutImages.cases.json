@@ -1,0 +1,77 @@
+[
+  {
+    "name": "link without an alternative text",
+    "text": "- [ ] milk ![](assets/{hash}.png)",
+    "shown": "- [ ] milk "
+  },
+  {
+    "name": "link with an alternative text",
+    "text": "- [ ] ![a cat](assets/{hash}.png) feed",
+    "shown": "- [ ] a cat feed"
+  },
+  {
+    "name": "several links",
+    "text": "![a](assets/{hash}.png) and ![b](assets/{hash}.webp)",
+    "shown": "a and b"
+  },
+  {
+    "name": "bare address",
+    "text": "see assets/{hash}.png here",
+    "shown": "see  here"
+  },
+  {
+    "name": "bare address in brackets",
+    "text": "see assets/{hash}.png.",
+    "shown": "see ."
+  },
+  {
+    "name": "a plain link to an image",
+    "text": "[y](assets/{hash}.png)",
+    "shown": "[y]()"
+  },
+  {
+    "name": "a link with a title",
+    "text": "![x](assets/{hash}.png \"t\")",
+    "shown": "![x]( \"t\")"
+  },
+  {
+    "name": "brackets in the alternative text",
+    "text": "![a [b]](assets/{hash}.png)",
+    "shown": "![a [b]]()"
+  },
+  {
+    "name": "an HTML tag",
+    "text": "<img src=\"assets/{hash}.png\">",
+    "shown": "<img src=\"\">"
+  },
+  {
+    "name": "part of a longer path",
+    "text": "other/assets/{hash}.png ./assets/{hash}.png",
+    "shown": "other/assets/{hash}.png ./assets/{hash}.png"
+  },
+  {
+    "name": "part of a longer word",
+    "text": "myassets/{hash}.png äassets/{hash}.png",
+    "shown": "myassets/{hash}.png äassets/{hash}.png"
+  },
+  {
+    "name": "an extension that goes on",
+    "text": "assets/{hash}.pngx",
+    "shown": "assets/{hash}.pngx"
+  },
+  {
+    "name": "a short hash",
+    "text": "![x](assets/abc.png)",
+    "shown": "![x](assets/abc.png)"
+  },
+  {
+    "name": "another extension",
+    "text": "![x](assets/{hash}.svg)",
+    "shown": "![x](assets/{hash}.svg)"
+  },
+  {
+    "name": "no image",
+    "text": "- [ ] a [link](https://example.com)",
+    "shown": "- [ ] a [link](https://example.com)"
+  }
+]

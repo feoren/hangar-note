@@ -11,9 +11,10 @@
 // (`noteTitles`) to mark, complete and follow `[[Title]]`; a link without its note offers
 // "Create note". The page of open tasks ticks through the backend against the version it read.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import {
+  addNoteImage,
   arrangeStickies,
   copyNote,
   createBranchNote,
@@ -46,6 +47,7 @@ import {
   noteBacklinks,
   projectBranch,
   readNote,
+  readNoteImage,
   renameNote,
   restoreCategory,
   restoreNote,
@@ -106,7 +108,7 @@ import { editorDue } from "./dueDates";
 import { createNoteEditor, type EditCommand, type NoteEditor } from "./editor";
 import { errorActionLabel, errorMessage, type ErrorAction, type ErrorMessage } from "./errors";
 import { captureStamp } from "./format";
-import { UNTITLED_TITLES, useT, type MessageKey } from "./i18n";
+import { pluralKey, UNTITLED_TITLES, useT, type MessageKey } from "./i18n";
 import { HangarSendDialog } from "./HangarSendDialog";
 import { ImportDialog } from "./ImportDialog";
 import { useImport } from "./useImport";
@@ -128,6 +130,7 @@ import {
   cleanTitle,
   colorCounts,
   filterByColors,
+  folderId,
   folderName,
   GENERAL_FOLDER,
   isUntitled,
@@ -168,6 +171,8 @@ import {
   type ChecklistProgress,
 } from "./noteText";
 import { gatedRead } from "./gatedRead";
+import { createImageCache, withoutImages } from "./noteImages";
+import type { ImageWords } from "./noteImageView";
 import type { Look } from "./looks";
 import type { TaskGroup } from "./openTasks";
 import { lookToHold, opensOnlyByChoice } from "./paperSheet";
@@ -512,6 +517,20 @@ export function useNotesArea(app: AppSettings) {
     firstTitle: null,
   });
   const [previewHtml, setPreviewHtml] = useState<string | null>(null);
+  /** The images of the notes shown here (ADR 0038), each asked for in its note's folder. */
+  const [imageCache] = useState(createImageCache);
+  const imagesOf = useCallback(
+    (folder: NoteFolder) =>
+      imageCache.scope(folderId(folder), {
+        read: (path) => readNoteImage(folder, path),
+        add: (data) => addNoteImage(folder, data),
+      }),
+    [imageCache],
+  );
+  const imageWords = useMemo<ImageWords>(
+    () => ({ image: t("image.name"), unavailable: t("image.unavailable") }),
+    [t],
+  );
   const [previewTick, setPreviewTick] = useState(0);
   const [renaming, setRenaming] = useState(false);
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -1135,6 +1154,11 @@ export function useNotesArea(app: AppSettings) {
    * note that ended up empty. `false` when the text could not be saved.
    */
   const leave = useCallback(async (): Promise<boolean> => {
+    // An image on its way into a new or empty note: waited for, or the note would be dropped as
+    // empty and the image with it.
+    const empty = noteRef.current?.id === null || textRef.current.trim() === "";
+    const images = empty ? editor.current?.pendingImages() : null;
+    if (images) await images;
     await (creating.current ?? Promise.resolve(true));
     const saved = await flush();
     const open = noteRef.current;
@@ -1334,9 +1358,19 @@ export function useNotesArea(app: AppSettings) {
       codeCopy: { label: t("code.copy"), copied: t("code.copied"), copy: copyText },
       hiddenChar: (code) => tRef.current("code.hiddenChar", { code }),
       due: editorDue(t),
+      images: {
+        scope: () => imagesOf(noteRef.current?.folder ?? GENERAL_FOLDER),
+        words: imageWords,
+        onFailed: fail,
+        onDropped: () => {
+          report({ message: t("image.dropped") });
+        },
+        // A note deleted or gone to the desktop leaves the editor as it was.
+        takes: () => noteRef.current !== null && !noteRef.current.onDesktop,
+      },
     });
     return editor.current;
-  }, [flush, t, cursor, linkScope]);
+  }, [flush, t, cursor, linkScope, imagesOf, imageWords, fail, report]);
 
   useEffect(
     () => () => {
@@ -2422,7 +2456,10 @@ export function useNotesArea(app: AppSettings) {
       try {
         const fresh = await readNote(row.folder, row.id);
         const lines = fresh.text.split(/\r?\n/);
-        if (fresh.onDesktop || lines[line] !== source) {
+        // The card's line has no image addresses (the backend's preview), or all of them (after a
+        // tick here); the file's line has them.
+        const now = lines[line];
+        if (fresh.onDesktop || now === undefined || withoutImages(now) !== withoutImages(source)) {
           await reloadRef.current();
           return;
         }
@@ -3484,8 +3521,14 @@ export function useNotesArea(app: AppSettings) {
       label: t("notes.export"),
       run: () => {
         withSaved(ref, async (folder, id) => {
-          const path = await exportNote(folder, id);
-          if (path !== null) inform({ message: t("notes.exported", { path }) });
+          const exported = await exportNote(folder, id);
+          if (exported === null) return;
+          const { path, missingImages: count } = exported;
+          const missing = pluralKey(language, "image.exportMissing", count);
+          inform({
+            message: t("notes.exported", { path }),
+            ...(count > 0 ? { detail: t(missing, { count }) } : {}),
+          });
         });
       },
     },
@@ -4360,7 +4403,10 @@ export function useNotesArea(app: AppSettings) {
         ? { title: open.title, text: textRef.current }
         : await readNote(ref.folder, ref.id);
       const sheet = await import("./printNote");
-      sheet.printNote(window, { title: printed.title, text: printed.text }, words);
+      sheet.printNote(window, { title: printed.title, text: printed.text }, words, {
+        source: imagesOf(here ? open.folder : ref.folder),
+        words: imageWords,
+      });
     })().catch(fail);
   };
   useEffect(() => {
@@ -4847,6 +4893,9 @@ export function useNotesArea(app: AppSettings) {
     commitRename,
     preview,
     previewHtml,
+    /** The open note's images and their words, for the preview's image slots (ADR 0038). */
+    previewImages: note === null ? null : imagesOf(note.folder),
+    imageWords,
     onPreviewClick,
     onPreviewKeyDown,
     togglePreview,
@@ -4906,6 +4955,10 @@ export function useNotesArea(app: AppSettings) {
     openSharedHit,
     openSharedNote,
     openSharedColors,
+    /** An image pasted into a shared note: they take none (ADR 0038). */
+    imagesOnlyPrivate: () => {
+      inform({ message: t("image.privateOnly") });
+    },
     // Earlier versions (ADR 0019)
     versionsOf,
     restoreVersionOf,

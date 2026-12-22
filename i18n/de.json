@@ -671,5 +671,13 @@
   "selection.partial.archive": "Ins Archiv verschoben: {done} von {total}. Die übrigen Notizen sind unverändert und bleiben ausgewählt.",
   "selection.partial.delete": "Gelöscht: {done} von {total}. Die übrigen Notizen sind unverändert und bleiben ausgewählt.",
   "selection.partial.undo": "Rückgängig gemacht: {done} von {total}. Die übrigen Notizen sind unverändert.",
-  "selection.delete": "Ausgewählte Notizen löschen"
+  "selection.delete": "Ausgewählte Notizen löschen",
+  "image.name": "Bild",
+  "image.unavailable": "Bild nicht verfügbar",
+  "image.type": "Dieses Bildformat geht hier nicht. Nimm PNG, JPEG, GIF oder WebP.",
+  "image.tooLarge": "Das Bild ist zu groß. Es darf höchstens 10 MiB und 50 Megapixel haben.",
+  "image.privateOnly": "Bilder kannst du nur in private Notizen einfügen.",
+  "image.dropped": "Das Bild wurde nicht eingefügt, weil sich die Notiz inzwischen geändert hat. Füge es noch einmal ein.",
+  "image.exportMissing.one": "{count} Bild fehlt neben der Datei.",
+  "image.exportMissing.other": "{count} Bilder fehlen neben der Datei."
 }

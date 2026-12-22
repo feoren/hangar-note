@@ -164,6 +164,33 @@ const RELEASE_CHECKLIST = lines(
   "> Roll back with `deploy --previous` if the error rate doubles.",
 );
 
+/** Scenes for images in notes (ADR 0038): what `read_note_image` draws, and one that is gone. */
+const IMAGE_SCENE = SCENE.startsWith("images");
+const IMAGE_PATH = `assets/${"a".repeat(64)}.png`;
+const PASTED_PATH = `assets/${"b".repeat(64)}.png`;
+const MISSING_PATH = `assets/${"0".repeat(64)}.png`;
+
+/** A small landscape drawn here, so no picture has to be kept in the repository. */
+function mockImage(args: Record<string, unknown>): { mime: string; data: string } {
+  if (args.path !== IMAGE_PATH && args.path !== PASTED_PATH) throw new Error("image-missing");
+  const canvas = document.createElement("canvas");
+  canvas.width = 960;
+  canvas.height = 540;
+  const draw = canvas.getContext("2d");
+  if (!draw) throw new Error("no canvas");
+  const parts: [string, number, number, number, number][] = [
+    ["#9cc9e8", 0, 0, 960, 300],
+    ["#f6e3b4", 700, 70, 90, 90],
+    ["#3f7fa6", 0, 300, 960, 120],
+    ["#e6cf9f", 0, 420, 960, 120],
+  ];
+  for (const [color, x, y, width, height] of parts) {
+    draw.fillStyle = color;
+    draw.fillRect(x, y, width, height);
+  }
+  return { mime: "image/png", data: canvas.toDataURL("image/png").split(",")[1] ?? "" };
+}
+
 const PRIVATE: MockNote[] = [
   {
     id: "a1b2c3d4e5f6",
@@ -213,6 +240,22 @@ const PRIVATE: MockNote[] = [
       "- [x] Share the load test results",
       "- [ ] Plan the onboarding flow",
       "- [ ] Walk the team through the [[Release checklist]]",
+      ...(IMAGE_SCENE
+        ? [
+            "",
+            `![The coast](${IMAGE_PATH})`,
+            "",
+            "Text below the image.",
+            "",
+            `![](${MISSING_PATH})`,
+            "",
+            "```",
+            `![](${IMAGE_PATH})`,
+            "```",
+            "",
+            "Pasted: ",
+          ]
+        : []),
     ),
   },
   {
@@ -236,6 +279,7 @@ const PRIVATE: MockNote[] = [
     text: lines(
       "# Trip to the coast",
       "",
+      ...(IMAGE_SCENE ? [`![](${IMAGE_PATH})`, ""] : []),
       "- [x] Book the train",
       "- [ ] Pack the rain jacket",
       "- [ ] Find a place for dinner",
@@ -1340,6 +1384,10 @@ const handlers: Record<string, (args: Args) => unknown> = {
     if (!STICKY_NOTE) throw new Error("not-found");
     return opened(null, STICKY_NOTE);
   },
+  read_note_image: mockImage,
+  read_sticky_image: mockImage,
+  add_note_image: () => PASTED_PATH,
+  add_sticky_image: () => PASTED_PATH,
   // Nothing is ever written: a save answers a new version and changes nothing.
   write_note: () => "v2",
   write_sticky: () => "v2",

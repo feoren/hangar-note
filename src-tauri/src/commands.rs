@@ -12,6 +12,7 @@ use tauri::{AppHandle, Emitter as _, Manager as _, State, WebviewWindow};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_clipboard_manager::ClipboardExt as _;
 
+use crate::image_gate::ImageGate;
 use crate::project_sticky::{self, ProjectStickies};
 use crate::shortcut::{self, ShortcutStatus};
 use crate::tray::{self, TrayLabels};
@@ -27,6 +28,7 @@ use hangar_note_core::history::HistorySummary;
 use hangar_note_core::hotkey::{
     ClipboardNoteShortcut, GlobalAction, NewNoteShortcut, QuickSearchShortcut, ShortcutState,
 };
+use hangar_note_core::images::{self, ImageData};
 use hangar_note_core::meta::NoteColor;
 use hangar_note_core::notes::{FolderInfo, NoteFolder, GENERAL_KEY};
 use hangar_note_core::notices;
@@ -358,6 +360,83 @@ pub async fn write_sticky(
     Ok(version)
 }
 
+/// Stores an image pasted into a note of `folder` (ADR 0038): `data` is its file in base64, the
+/// answer the address the note links it with. On a blocking thread, as it may be 10 MiB.
+#[tauri::command]
+pub async fn add_note_image(
+    window: WebviewWindow,
+    service: Service<'_>,
+    gate: State<'_, ImageGate>,
+    folder: NoteFolder,
+    data: String,
+) -> Result<String, AppError> {
+    hub_only(&window)?;
+    add_image(&gate, service.inner(), folder, data).await
+}
+
+/// The image a note of `folder` links as `path`, exactly as `add_note_image` answered it.
+#[tauri::command]
+pub async fn read_note_image(
+    window: WebviewWindow,
+    service: Service<'_>,
+    gate: State<'_, ImageGate>,
+    folder: NoteFolder,
+    path: String,
+) -> Result<ImageData, AppError> {
+    hub_only(&window)?;
+    read_image(&gate, service.inner(), folder, path).await
+}
+
+/// `add_note_image` for a sticky note; the scope is the one of its window.
+#[tauri::command]
+pub async fn add_sticky_image(
+    window: WebviewWindow,
+    service: Service<'_>,
+    gate: State<'_, ImageGate>,
+    data: String,
+) -> Result<String, AppError> {
+    let key = windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
+    let folder = windows::folder_of(&service, &key)?;
+    add_image(&gate, service.inner(), folder, data).await
+}
+
+/// `read_note_image` for a sticky note; the scope is the one of its window.
+#[tauri::command]
+pub async fn read_sticky_image(
+    window: WebviewWindow,
+    service: Service<'_>,
+    gate: State<'_, ImageGate>,
+    path: String,
+) -> Result<ImageData, AppError> {
+    let key = windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
+    let folder = windows::folder_of(&service, &key)?;
+    read_image(&gate, service.inner(), folder, path).await
+}
+
+async fn add_image(
+    gate: &ImageGate,
+    service: &Arc<NotesService>,
+    folder: NoteFolder,
+    data: String,
+) -> Result<String, AppError> {
+    let service = Arc::clone(service);
+    Ok(gate
+        .run(move || images::add(service.store(), &folder, &data))
+        .await??)
+}
+
+async fn read_image(
+    gate: &ImageGate,
+    service: &Arc<NotesService>,
+    folder: NoteFolder,
+    path: String,
+) -> Result<ImageData, AppError> {
+    let service = Arc::clone(service);
+    Ok(gate
+        .run(move || images::read(service.store(), &folder, &path))
+        .await??)
+}
+
 /// A new, empty note in `folder` titled "`base` N", for the notes area's quick note.
 #[tauri::command]
 pub async fn create_note(
@@ -645,8 +724,18 @@ pub async fn close_note(
     windows::close_sticky(&app, &service, &saver, &key)
 }
 
+/// What an export wrote.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportedNote {
+    path: String,
+    /// Images the note names that are not beside the file.
+    missing_images: usize,
+}
+
 /// Saves a note as `.md`: the backend opens the save dialog, so the window never chooses a path.
-/// `null` when the dialog was cancelled, otherwise the path written.
+/// The images the note names go into `assets/` beside the file (ADR 0038); one that cannot be copied
+/// is counted in the answer and never fails the export. `null` when the dialog was cancelled.
 #[tauri::command]
 pub async fn export_note(
     app: AppHandle,
@@ -654,7 +743,7 @@ pub async fn export_note(
     service: Service<'_>,
     folder: NoteFolder,
     id: String,
-) -> Result<Option<String>, AppError> {
+) -> Result<Option<ExportedNote>, AppError> {
     use tauri_plugin_dialog::DialogExt as _;
     hub_only(&window)?;
     let (title, content) = service.store().note_for_export(&folder, &id)?;
@@ -673,7 +762,17 @@ pub async fn export_note(
     };
     let path = chosen.into_path().map_err(|_| ExportError::NotAPath)?;
     export::write(&path, &content)?;
-    Ok(Some(path.display().to_string()))
+    let shown = path.display().to_string();
+    let worker = Arc::clone(service.inner());
+    let missing = tauri::async_runtime::spawn_blocking(move || {
+        images::copy_beside(worker.store(), &folder, &content, &path)
+    })
+    .await
+    .map_err(|error| AppError::Task(error.to_string()))?;
+    Ok(Some(ExportedNote {
+        path: shown,
+        missing_images: missing,
+    }))
 }
 
 #[tauri::command]

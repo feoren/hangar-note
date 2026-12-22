@@ -671,5 +671,13 @@
   "selection.partial.archive": "Przeniesiono do archiwum: {done} z {total}. Pozostałe notatki bez zmian, nadal zaznaczone.",
   "selection.partial.delete": "Usunięto: {done} z {total}. Pozostałe notatki bez zmian, nadal zaznaczone.",
   "selection.partial.undo": "Cofnięto: {done} z {total}. Pozostałe notatki bez zmian.",
-  "selection.delete": "Usuń zaznaczone notatki"
+  "selection.delete": "Usuń zaznaczone notatki",
+  "image.name": "Obraz",
+  "image.unavailable": "Obraz niedostępny",
+  "image.type": "Ten format obrazu tutaj nie działa. Użyj PNG, JPEG, GIF lub WebP.",
+  "image.tooLarge": "Obraz jest za duży. Może mieć najwyżej 10 MiB i 50 megapikseli.",
+  "image.privateOnly": "Obrazy możesz wklejać tylko do prywatnych notatek.",
+  "image.dropped": "Obraz nie został wklejony, ponieważ notatka w międzyczasie się zmieniła. Wklej go ponownie.",
+  "image.exportMissing.one": "Obok pliku brakuje {count} obrazu.",
+  "image.exportMissing.other": "Obrazy, których brakuje obok pliku: {count}"
 }

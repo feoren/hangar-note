@@ -120,7 +120,9 @@ const editor = vi.hoisted(() => {
     created: number;
     numbers: boolean[];
     unticked: number;
-  } = { options: null, loads: [], created: 0, numbers: [], unticked: 0 };
+    /** The pasted image on its way, as the real editor answers it. */
+    pending: Promise<void> | null;
+  } = { options: null, loads: [], created: 0, numbers: [], unticked: 0, pending: null };
   return state;
 });
 
@@ -147,6 +149,7 @@ vi.mock("./editor", () => ({
         return 1;
       },
       setReadOnly: vi.fn(),
+      pendingImages: () => editor.pending,
       setLineNumbers: (on: boolean) => {
         editor.numbers.push(on);
       },
@@ -537,6 +540,70 @@ describe("note window", () => {
     await request("flush");
     expect(container.textContent).toContain(t("storage.diskFull"));
     expect(container.textContent).not.toContain("disk-full");
+  });
+
+  it("says why an image was not pasted until you type on", async () => {
+    await render();
+    act(() => {
+      editor.options?.images?.onFailed("image-too-large");
+    });
+    expect(container.querySelector(".note-message[role=status]")?.textContent).toBe(
+      t("image.tooLarge"),
+    );
+    await type("weiter");
+    expect(container.textContent).not.toContain(t("image.tooLarge"));
+  });
+});
+
+describe("note window and a pasted image", () => {
+  afterEach(() => {
+    editor.pending = null;
+  });
+
+  it("says that an image was not pasted", async () => {
+    await render();
+    act(() => {
+      editor.options?.images?.onDropped();
+    });
+    expect(container.querySelector(".note-message[role=status]")?.textContent).toBe(
+      t("image.dropped"),
+    );
+  });
+
+  it("waits for an image on its way into a note with text before it closes", async () => {
+    await render();
+    let stored: () => void = () => undefined;
+    editor.pending = new Promise<void>((resolve) => {
+      stored = resolve;
+    });
+    await request("close");
+    expect(api.closeNote).not.toHaveBeenCalled();
+    await act(async () => {
+      stored();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(api.closeNote).toHaveBeenCalledOnce();
+  });
+
+  it("does not drop a new note as empty while an image is on its way into it", async () => {
+    api.getSticky.mockResolvedValue({ ...note, text: "", autoTitled: true });
+    await render();
+    let stored: () => void = () => undefined;
+    editor.pending = new Promise<void>((resolve) => {
+      stored = resolve;
+    });
+    await request("close");
+    expect(api.closeNote).not.toHaveBeenCalled();
+    await act(async () => {
+      editor.options?.onChange(`![](assets/${"a".repeat(64)}.png)`);
+      stored();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(api.deleteNote).not.toHaveBeenCalled();
+    expect(api.writeSticky).toHaveBeenCalled();
+    expect(api.closeNote).toHaveBeenCalled();
   });
 });
 

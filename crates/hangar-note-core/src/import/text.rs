@@ -15,6 +15,7 @@
 //!   written and is counted for the preview. Embeds (`![[...]]`, `![](...)`) stay as text and are
 //!   counted: images are not imported.
 
+use crate::images::without_images;
 use crate::links::{self, fence};
 use crate::naming::{is_title_control, without_invisible, JOINERS};
 use crate::notes::{validate_title, MAX_TITLE_CHARS};
@@ -219,11 +220,11 @@ pub fn first_heading(text: &str) -> Option<String> {
     None
 }
 
-/// A title from text that was never meant as one: invisible characters dropped, control
+/// A title from text that was never meant as one: an image as its alternative text, invisible characters dropped, control
 /// characters and line separators as spaces, cut to [`MAX_TITLE_CHARS`] (never leaving a joiner
 /// at the end), then held to [`validate_title`]. `None` when nothing visible is left.
 pub fn clean_title(raw: &str) -> Option<String> {
-    let flat: String = without_invisible(raw)
+    let flat: String = without_invisible(&without_images(raw))
         .chars()
         .map(|c| if is_title_control(c) { ' ' } else { c })
         .collect();
@@ -480,6 +481,17 @@ mod tests {
         );
         assert_eq!(first_heading("#tag\n#\n# #\n# C#").as_deref(), Some("C#"));
         assert_eq!(first_heading("no heading"), None);
+    }
+
+    #[test]
+    fn a_title_never_shows_an_image_address() {
+        let image = |alt: &str| format!("![{alt}](assets/{}.png)", "a3f0".repeat(16));
+        assert_eq!(clean_title(&image("Cat")).as_deref(), Some("Cat"));
+        assert_eq!(clean_title(&image("")), None);
+        assert_eq!(
+            choose_title(None, Some(&image("")), "file").as_deref(),
+            Some("file")
+        );
     }
 
     #[test]

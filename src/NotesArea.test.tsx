@@ -66,6 +66,7 @@ function opened(id: string, title: string, extra: Partial<OpenedNote> = {}): Ope
 const writable: Status = { access: { state: "writable" }, rootKind: "development", project: null };
 
 const api = vi.hoisted(() => ({
+  exportNote: vi.fn(),
   handlers: new Map<string, () => void>(),
   getStatus: vi.fn(),
   takeHubRequests: vi.fn(),
@@ -73,6 +74,7 @@ const api = vi.hoisted(() => ({
   listNoteFolders: vi.fn(),
   listNotes: vi.fn(),
   readNote: vi.fn(),
+  readNoteImage: vi.fn(),
   writeNote: vi.fn(),
   createNote: vi.fn(),
   renameNote: vi.fn(),
@@ -165,6 +167,7 @@ vi.mock("./api", async (importOriginal) => ({
   listNotes: api.listNotes,
   searchNotes: vi.fn(() => Promise.resolve([])),
   readNote: api.readNote,
+  readNoteImage: api.readNoteImage,
   writeNote: api.writeNote,
   createNote: api.createNote,
   renameNote: api.renameNote,
@@ -175,7 +178,7 @@ vi.mock("./api", async (importOriginal) => ({
   toDesktop: api.toDesktop,
   fromDesktop: api.fromDesktop,
   copyNote: vi.fn(),
-  exportNote: vi.fn(),
+  exportNote: api.exportNote,
   revealNote: vi.fn(),
   revealNotesFolder: vi.fn(),
   noteFlushed: api.noteFlushed,
@@ -318,12 +321,15 @@ const editor = vi.hoisted(
     formatted: { parent: HTMLElement; format: unknown }[];
     /** Every `edit` call (undo, redo, select all). */
     edits: unknown[];
+    /** The pasted image on its way, as the real editor answers it. */
+    pending: Promise<void> | null;
   } => ({
     options: null,
     text: "",
     revealed: null,
     formatted: [],
     edits: [],
+    pending: null,
   }),
 );
 
@@ -348,6 +354,7 @@ vi.mock("./editor", () => ({
       toggleTask: vi.fn(),
       setReadOnly: vi.fn(),
       setLineNumbers: vi.fn(),
+      pendingImages: () => editor.pending,
       refreshLinks: vi.fn(),
       revealLine: (line: number) => {
         editor.revealed = line;
@@ -585,6 +592,7 @@ async function click(element: HTMLElement) {
 
 beforeEach(() => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+  editor.pending = null;
   // A test that needs another width mocks it again; `render` sets the one of its variant.
   vi.spyOn(window, "innerWidth", "get").mockImplementation(() => windowWidth);
   api.getStatus.mockResolvedValue(writable);
@@ -861,6 +869,64 @@ describe("notes area", () => {
     // Leaving the note gives it the first line as its title.
     await click(button(t("notes.backToList")));
     expect(api.renameNote).toHaveBeenCalledWith(GENERAL, A, "Einkaufsliste", false);
+  });
+
+  it("waits for an image on its way into a new empty note instead of dropping it", async () => {
+    api.takeHubRequests.mockResolvedValue([{ kind: "quick" }]);
+    await render();
+    await act(async () => {
+      editor.options?.onChange("x");
+      await Promise.resolve();
+    });
+    await settle();
+    await act(async () => {
+      editor.options?.onChange("");
+      await Promise.resolve();
+    });
+    let stored: () => void = () => undefined;
+    editor.pending = new Promise<void>((resolve) => {
+      stored = resolve;
+    });
+    await click(button(t("notes.backToList")));
+    expect(api.deleteNote).not.toHaveBeenCalled();
+    const link = `![](assets/${"a3f0".repeat(16)}.png)`;
+    await act(async () => {
+      editor.options?.onChange(link);
+      editor.pending = null;
+      stored();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(api.deleteNote).not.toHaveBeenCalled();
+    expect(api.writeNote).toHaveBeenLastCalledWith(GENERAL, A, link, expect.anything());
+  });
+
+  it("says that an image was not pasted", async () => {
+    await render();
+    await click(rowButton("Einkaufen"));
+    await act(async () => {
+      editor.options?.images?.onDropped();
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain(t("image.dropped"));
+  });
+
+  it.each([
+    [0, false],
+    [1, true],
+    [3, true],
+  ])("tells after an export that %i images are missing beside the file", async (count, told) => {
+    api.exportNote.mockResolvedValue({ path: "Einkaufen.md", missingImages: count });
+    await render("hangar");
+    const item = rowButton("Einkaufen").closest("li");
+    await act(async () => {
+      item?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    await click(menuItem(t("notes.export")));
+    expect(container.textContent).toContain(t("notes.exported", { path: "Einkaufen.md" }));
+    const key = count === 1 ? "image.exportMissing.one" : "image.exportMissing.other";
+    expect(container.textContent.includes(t(key, { count }))).toBe(told);
   });
 
   it("drops a new note left empty and answers a flush request with the save result", async () => {
@@ -2408,6 +2474,48 @@ describe("notes area: paper look", () => {
       "Einkaufen\n- [x] eins\n- [x] zwei\nRest",
       `v-${A}`,
     );
+  });
+
+  const image = `assets/${"a3f0".repeat(16)}.png`;
+
+  // The card shows the backend's preview, which has no image address (`without_images`); the file
+  // has the link.
+  it.each([
+    ["a link without an alternative text", `- [ ] zwei ![](${image})`, "- [ ] zwei "],
+    ["a link with an alternative text", `- [ ] ![Plan](${image}) zwei`, "- [ ] Plan zwei"],
+    ["a bare address", `- [ ] zwei [y](${image})`, "- [ ] zwei [y]()"],
+  ])("ticks a task with %s on its card", async (_name, line, shown) => {
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint", { preview: `Einkaufen\n${shown}` }),
+    ]);
+    api.readNote.mockResolvedValue(opened(A, "Einkaufen", { text: `Einkaufen\n${line}` }));
+    await render("paper");
+    const card = rowButton("Einkaufen").closest(".card");
+    await click(card?.querySelector<HTMLInputElement>(".card-task input") ?? container);
+    const ticked = line.replace("[ ]", "[x]");
+    expect(api.writeNote).toHaveBeenCalledWith(GENERAL, A, `Einkaufen\n${ticked}`, `v-${A}`);
+  });
+
+  it("ticks two tasks with images one after the other", async () => {
+    const lines = (first: string, second: string) =>
+      `Einkaufen\n- [${first}] eins ![](${image})\n- [${second}] zwei ![](${image})`;
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint", { preview: "Einkaufen\n- [ ] eins \n- [ ] zwei " }),
+    ]);
+    api.readNote.mockResolvedValueOnce(opened(A, "Einkaufen", { text: lines(" ", " ") }));
+    api.readNote.mockResolvedValueOnce(opened(A, "Einkaufen", { text: lines("x", " ") }));
+    await render("paper");
+    const box = (at: number) => {
+      const card = rowButton("Einkaufen").closest(".card");
+      return card?.querySelectorAll<HTMLInputElement>(".card-task input")[at] ?? container;
+    };
+    await click(box(0));
+    await click(box(1));
+    expect(api.writeNote).toHaveBeenLastCalledWith(GENERAL, A, lines("x", "x"), `v-${A}`);
+    // The card now holds the full text; its line with the link must still be tickable.
+    api.readNote.mockResolvedValueOnce(opened(A, "Einkaufen", { text: lines("x", "x") }));
+    await click(box(0));
+    expect(api.writeNote).toHaveBeenLastCalledWith(GENERAL, A, lines(" ", "x"), `v-${A}`);
   });
 
   it("does not write a tick when the line changed meanwhile", async () => {
@@ -8270,5 +8378,30 @@ describe("notes area: printing (ADR 0037)", () => {
     expect(api.readNote).toHaveBeenCalledWith(GENERAL, B);
     expect(paper[0]).toContain("Text");
     window.dispatchEvent(new Event("afterprint"));
+  });
+});
+
+describe("notes area: images (ADR 0038)", () => {
+  const path = `assets/${"a".repeat(64)}.png`;
+
+  it("fills the preview from the note's own folder", async () => {
+    api.readNote.mockResolvedValue({ ...opened(A, "Einkaufen"), text: `![Liste](${path})` });
+    api.readNoteImage.mockResolvedValue({ mime: "image/png", data: "AAAA" });
+    await render();
+    await click(rowButton("Einkaufen"));
+    await click(button(t("notes.preview")));
+    await vi.waitFor(() => {
+      expect(container.querySelector(".note-preview img")?.getAttribute("alt")).toBe("Liste");
+    });
+    expect(api.readNoteImage).toHaveBeenCalledWith(expect.objectContaining({ path: null }), path);
+  });
+
+  it("says why an image was not pasted", async () => {
+    await render();
+    await click(rowButton("Einkaufen"));
+    act(() => {
+      editor.options?.images?.onFailed("image-type");
+    });
+    expect(container.textContent).toContain(t("image.type"));
   });
 });

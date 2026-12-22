@@ -107,6 +107,25 @@ const openNote = (title) => [
   { run: BLUR, ready: "true" },
 ];
 
+/** Pastes a picture at the end of the open text, as Ctrl+V would (ADR 0038). */
+const PASTE_IMAGE = `(() => {
+  const content = ${DOC}.querySelector(".cm-content");
+  const win = content.ownerDocument.defaultView;
+  content.focus();
+  content.dispatchEvent(new win.KeyboardEvent("keydown", { key: "End", code: "End", keyCode: 35, ctrlKey: true, bubbles: true, cancelable: true }));
+  const canvas = document.createElement("canvas");
+  canvas.width = 240;
+  canvas.height = 120;
+  const draw = canvas.getContext("2d");
+  draw.fillStyle = "#d9793f";
+  draw.fillRect(0, 0, 240, 120);
+  const bytes = Uint8Array.from(atob(canvas.toDataURL("image/png").split(",")[1]), (each) => each.charCodeAt(0));
+  const data = new win.DataTransfer();
+  data.items.add(new win.File([bytes], "image.png", { type: "image/png" }));
+  content.dispatchEvent(new win.ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  return true;
+})()`;
+
 /** The main window is up: the sidebar with the version, and the first list of notes. */
 const HUB_BOOT = `(() => {
   const doc = ${DOC};
@@ -1494,6 +1513,73 @@ const SCENES = [
           return true;
         })()`,
         ready: shows(".print-sheet .md-task"),
+      },
+    ],
+  },
+  {
+    // Check only (ADR 0038): a note with an image, one that is gone and a link in a code block;
+    // then an image pasted at the end of the text.
+    name: "images",
+    file: "hangar-note-images",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("Weekly sync"),
+      { ready: `(${count(".cm-note-image img", 1)} && ${shows(".note-image-missing")})` },
+      { run: PASTE_IMAGE, ready: count(".cm-note-image img", 2) },
+    ],
+  },
+  {
+    // Check only: the same note in the preview.
+    name: "images-preview",
+    file: "hangar-note-images-preview",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("Weekly sync"),
+      {
+        run: `(() => { ${DOC}.querySelector(".hangar-head .icon-button.toggle").click(); return true; })()`,
+        ready: `(${count(".note-preview .note-image img", 1)} && ${shows(".note-preview .note-image-missing")})`,
+      },
+    ],
+  },
+  {
+    // Check only: an image in a sticky note, and one pasted into it.
+    name: "images-sticky",
+    file: "hangar-note-images-sticky",
+    check: true,
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    look: "hangar",
+    boot: STICKY_BOOT,
+    steps: [
+      { ready: count(".cm-note-image img", 1) },
+      { run: PASTE_IMAGE, ready: count(".cm-note-image img", 2) },
+    ],
+  },
+  {
+    // Check only: the note with its image on paper; the dialog opens once the image stands.
+    name: "images-print",
+    file: "hangar-note-images-print",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    media: "print",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("Weekly sync"),
+      {
+        run: `(() => {
+          const win = ${DOC}.defaultView;
+          win.print = () => undefined;
+          win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "p", code: "KeyP", ctrlKey: true, bubbles: true, cancelable: true }));
+          return true;
+        })()`,
+        ready: `(${DOC}.querySelector(".print-sheet .note-image img")?.complete === true)`,
       },
     ],
   },

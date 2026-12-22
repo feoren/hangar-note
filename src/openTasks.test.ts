@@ -230,3 +230,11 @@ describe("the list by due date (ADR 0036)", () => {
     expect(taskLabel("**send** 📅 2026-12-24 now")).toBe("send now");
   });
 });
+
+describe("a task with an image (ADR 0038)", () => {
+  it("shows the alternative text only", () => {
+    const path = `assets/${"a".repeat(64)}.png`;
+    expect(taskLabel(`Call ![Ann](${path}) back`)).toBe("Call Ann back");
+    expect(taskLabel(`![](${path})`)).toBe("");
+  });
+});

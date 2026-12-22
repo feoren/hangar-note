@@ -10,8 +10,8 @@
 //!   would need every file sent to Hangar in batches of 64 files, at most one `team/open` at a
 //!   time, beside the person's saves and within Hangar's rates (its ADR 0036).
 //! - A solo vault's notes are opened here, one file after the other, within [`MAX_SEARCH_FILES`]
-//!   and [`MAX_SEARCH_BYTES`] for one search over all vaults. Every plaintext and its lower case
-//!   copy live in wiped buffers (`Zeroizing`) only for the look at that note; nothing is written
+//!   and [`MAX_SEARCH_BYTES`] for one search over all vaults. Every plaintext and its copies
+//!   for the search live in wiped buffers (`Zeroizing`) only for the look at that note; nothing is written
 //!   to disk and no index is kept. A hit carries its title and one excerpt, as a private one.
 //!
 //! Hits are ordered as private ones: title hits first, then the newest; at most
@@ -28,6 +28,7 @@ use super::looks::scope_of;
 use super::store::{note_file, read_file, stamp, Keys, Open, TeamKeys};
 use super::{SharedNotes, SharedStatus, VaultError};
 use crate::fsio::lock;
+use crate::images::without_images;
 use crate::meta::{MetaStore, NoteColor};
 use crate::notes::{self, excerpt_in, validate_query, MAX_SEARCH_RESULTS};
 use crate::quick_search::project_name;
@@ -255,12 +256,14 @@ impl SharedNotes {
                 continue;
             };
             let in_title = Zeroizing::new(plain.meta.title.to_lowercase()).contains(query);
-            let lower = Zeroizing::new(plain.body.to_lowercase());
+            // An image is found by its alternative text, never by its address (ADR 0038).
+            let shown = Zeroizing::new(without_images(&plain.body).into_owned());
+            let lower = Zeroizing::new(shown.to_lowercase());
             if !in_title && !lower.contains(query) {
                 continue;
             }
             found.push(Found {
-                excerpt: excerpt_in(&plain.body, &lower, query),
+                excerpt: excerpt_in(&shown, &lower, query),
                 id,
                 title: plain.meta.title.clone(),
                 updated_at: plain.meta.updated,

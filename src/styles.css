@@ -758,6 +758,46 @@ kbd {
   text-decoration: line-through;
 }
 
+/* Images of a note (ADR 0038, noteImageView.ts), alike in the editor, the preview and on paper: at
+   most as wide as the text and never enlarged, of limited height. The image's own size arrives as
+   custom properties, so its place is right before it is decoded and nothing below it moves. */
+.note-image {
+  --image-max: min(420px, 60vh);
+  display: block;
+}
+
+.note-image img {
+  display: block;
+  width: min(100%, var(--image-width, 100%), calc(var(--image-max) * var(--image-ratio, 1)));
+  height: auto;
+  max-height: var(--image-max);
+  aspect-ratio: var(--image-ratio, auto);
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+.note-image-missing {
+  color: var(--note-muted);
+  font-size: 0.9em;
+  font-style: italic;
+}
+
+/* Below its line in the editor. Padding, not margin: the editor measures a block without margins. */
+.cm-content .cm-note-image {
+  padding: 4px 0 8px;
+}
+
+/* The long address of an image is there to be edited, not to be read: small, quiet, no underline. */
+.cm-content .cm-image-link,
+.cm-content .cm-image-link * {
+  color: var(--note-muted);
+  text-decoration: none;
+}
+
+.cm-content .cm-image-link {
+  font-size: 0.75em;
+}
+
 /* Links to other notes (ADR 0016): the title in the note's accent, the brackets quiet; a title
    without a note dotted and muted, so it reads as "not there yet" without shouting. The Markdown
    parser may read "[Title]" as a link of its own and style a span inside the mark; the selectors
@@ -6601,6 +6641,12 @@ p.shared-line {
   .print-sheet .md-task {
     accent-color: #1f2328;
     print-color-adjust: exact;
+  }
+
+  /* A tall image keeps to one page. */
+  .print-sheet .note-image {
+    --image-max: 180mm;
+    break-inside: avoid;
   }
 
   .print-sheet table {

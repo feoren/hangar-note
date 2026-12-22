@@ -4,7 +4,9 @@
 // Security: `html: false` renders HTML in the Markdown as text. Links never become <a>, because a
 // click would navigate the WebView itself away from the app: they stay highlighted, copyable text
 // with the address in the tooltip. Images are not loaded but shown as their alt text; the CSP
-// forbids external images anyway.
+// forbids external images anyway. Only an image of the note itself (`assets/<sha256>.<ext>`, ADR
+// 0038, noteImages.ts) becomes a slot the window fills from the backend (noteImageView.ts); without
+// that it stays its alt text as well.
 //
 // Task items (`- [ ]`, `- [x]`) become real checkboxes with `data-line`, the 0-based source line,
 // so a click can tick the task in the text (toggleTaskAtLine); `readOnly` disables them.
@@ -29,6 +31,8 @@ import MarkdownIt, { type StateCore, type Token } from "markdown-it";
 import { lineDue } from "./dueDates";
 import { markHiddenChars } from "./hiddenChars";
 import { lineLinks } from "./links";
+import { isImagePath } from "./noteImages";
+import { IMAGE_SLOT, IMAGE_SLOT_ALT } from "./noteImageView";
 
 /** What the preview needs to mark links whose note is missing. */
 export interface PreviewLinks {
@@ -133,6 +137,9 @@ function createRenderer(editableTasks: boolean) {
     const token = tokens[index];
     const alt = token?.content ?? "";
     const src = String(token?.attrGet("src") ?? "");
+    if (isImagePath(src)) {
+      return `<span class="note-image" ${IMAGE_SLOT}="${src}" ${IMAGE_SLOT_ALT}="${escape(alt)}">[${escape(alt)}]</span>`;
+    }
     return `<span class="md-image" title="${escape(src)}">[${escape(alt)}]</span>`;
   };
 
@@ -229,8 +236,8 @@ const editable = createRenderer(true);
 const readOnly = createRenderer(false);
 
 /**
- * Markdown as HTML for `dangerouslySetInnerHTML`; contains no links, no images, no raw HTML, only
- * the task checkboxes (disabled with `readOnlyTasks`), the spans of links to other notes, the
+ * Markdown as HTML for `dangerouslySetInnerHTML`; contains no links, no images (only empty slots
+ * for the note's own ones, filled by `fillImages`), no raw HTML, only the task checkboxes (disabled with `readOnlyTasks`), the spans of links to other notes, the
  * marked hidden characters in code (their tooltip from `hiddenChar`, given the code point
  * as `U+202E`) and, with `copyCode` (the button's label), a copy button on each fenced code block,
  * drawn here; a due date of a task is a badge span, its words from `dueText`.

@@ -43,6 +43,9 @@ use hangar_note_core::bounds::{self, Area, Frame, Note, Screen};
 use hangar_note_core::export::ExportError;
 use hangar_note_core::family::FamilyError;
 use hangar_note_core::fsio::StorageCode;
+use hangar_note_core::images::{
+    ImageError, IMAGE_MISSING_CODE, IMAGE_TOO_LARGE_CODE, IMAGE_TYPE_CODE,
+};
 use hangar_note_core::import::ImportError;
 use hangar_note_core::meta::{Bounds, MetaError, NoteLook, MAX_SIDE};
 use hangar_note_core::notes::{
@@ -146,6 +149,9 @@ pub enum AppError {
     Settings(#[from] SettingsError),
     #[error(transparent)]
     Export(#[from] ExportError),
+    /// An image pasted into a private note or linked by one (ADR 0038).
+    #[error(transparent)]
+    Image(#[from] ImageError),
     /// The shared project notes (ADR 0021).
     #[error(transparent)]
     Vault(#[from] hangar_note_core::vault::VaultError),
@@ -224,6 +230,7 @@ impl AppError {
             Self::Import(ImportError::Service(ServiceError::Notes(error))) => error.storage_code(),
             Self::Settings(error) => error.storage_code(),
             Self::Export(error) => error.storage_code(),
+            Self::Image(ImageError::Notes(error)) => error.storage_code(),
             _ => None,
         }
     }
@@ -239,6 +246,7 @@ impl AppError {
             Self::Export(error) => error
                 .storage_code()
                 .map_or(hangar_note_core::notes::INVALID_CODE, StorageCode::as_str),
+            Self::Image(error) => error.code(),
             Self::Family(error) => error.code(),
             Self::Notices(error) => error.code(),
             Self::Import(error) => error.code(),
@@ -254,7 +262,8 @@ impl AppError {
     }
 
     /// The log line of an error, `None` for the answers that are part of normal work (read only,
-    /// another editor, a change from outside, a sticky note's menu texts). Its text holds no path
+    /// another editor, a change from outside, an image that is none or gone, a sticky note's menu
+    /// texts). Its text holds no path
     /// below the notes root and no title: storage errors describe themselves by scope key, kind of
     /// file and OS error number (`fsio::storage_log`, B3).
     pub fn log_line(&self) -> Option<String> {
@@ -265,6 +274,9 @@ impl AppError {
             NOT_OPEN_CODE,
             NOT_SAVED_CODE,
             hangar_note_core::notes::CHANGED_CODE,
+            IMAGE_TYPE_CODE,
+            IMAGE_TOO_LARGE_CODE,
+            IMAGE_MISSING_CODE,
         ];
         let quiet = matches!(self, Self::LabelsKept) || expected.contains(&code);
         (!quiet).then(|| format!("hangar-note: {code}: {self}"))
@@ -2425,6 +2437,10 @@ mod tests {
                 source: io(),
             }),
             AppError::Export(ExportError::NotAPath),
+            AppError::Image(ImageError::Type),
+            AppError::Image(ImageError::TooLarge),
+            AppError::Image(ImageError::Missing),
+            AppError::Image(ImageError::Notes(NotesError::ReadOnly)),
             AppError::Family(FamilyError::NotInstalled),
             AppError::Family(FamilyError::Start(io())),
             AppError::Family(FamilyError::Page(io())),
@@ -2511,6 +2527,12 @@ mod tests {
             )
             | AppError::Export(
                 ExportError::TooLarge { .. } | ExportError::Io { .. } | ExportError::NotAPath,
+            )
+            | AppError::Image(
+                ImageError::Type
+                | ImageError::TooLarge
+                | ImageError::Missing
+                | ImageError::Notes(_),
             )
             | AppError::Family(
                 FamilyError::NotInstalled | FamilyError::Start(_) | FamilyError::Page(_),
@@ -2691,6 +2713,10 @@ mod tests {
             "too-large",
             "io",
             "not-a-path",
+            "image-type",
+            "image-too-large",
+            "image-missing",
+            "read-only",
             "not-installed",
             "start-failed",
             "page-failed",
