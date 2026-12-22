@@ -318,8 +318,11 @@ function taskDecorations(view: EditorView, label: string): DecorationSet {
         ranges.push(
           Decoration.replace({ widget: new TaskWidget(checked, label) }).range(start, node.to),
         );
-        if (checked && node.to < line.to) {
-          ranges.push(Decoration.mark({ class: "cm-task-done" }).range(node.to, line.to));
+        // The line through starts at the text, not at the space after the box.
+        const text = view.state.sliceDoc(node.to, line.to);
+        const textFrom = line.to - text.trimStart().length;
+        if (checked && textFrom < line.to) {
+          ranges.push(Decoration.mark({ class: "cm-task-done" }).range(textFrom, line.to));
         }
       },
     });

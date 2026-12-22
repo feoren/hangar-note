@@ -693,6 +693,12 @@ describe("due dates (ADR 0036)", () => {
     parent.remove();
   });
 
+  it("strikes a ticked task through from its first letter, not from the space before it", () => {
+    const { parent } = open("- [x] done\n- [x]  two\n- [ ] open\n- [x] \n");
+    const struck = [...parent.querySelectorAll(".cm-task-done")].map((el) => el.textContent);
+    expect(struck).toEqual(["done", "two"]);
+  });
+
   it("marks nothing outside task lines, in code or without the option", () => {
     const text =
       "plain @2026-12-24\n- item @2026-12-24\n```\n- [ ] x @2026-12-24\n```\n- [ ] `@2026-12-24`\n";
