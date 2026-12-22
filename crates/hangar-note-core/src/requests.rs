@@ -43,6 +43,10 @@ pub enum HubRequest {
     /// "Earlier versions" chosen in a sticky note (ADR 0019): the notes area shows the earlier
     /// versions of that note. The note comes from the sticky window's label, never from its word.
     Versions { folder: Option<PathBuf>, id: String },
+    /// "Print" chosen in a sticky note (ADR 0037): the notes area prints that note, as its window
+    /// has the room the print dialog needs. The note comes from the sticky window's label, never
+    /// from its word.
+    Print { folder: Option<PathBuf>, id: String },
     /// A captured text that could not become a note in the backend (a capture that started the
     /// app while the notes stayed read only): the notes area holds it in a draft to copy. A
     /// capture over the local channel is on disk first and arrives as [`HubRequest::OpenNote`].
@@ -75,6 +79,7 @@ impl std::fmt::Display for HubRequest {
             Self::Today => "note of today",
             Self::Link { .. } => "link",
             Self::Versions { .. } => "earlier versions",
+            Self::Print { .. } => "print",
             Self::Capture { .. } => "capture",
             Self::SharedUnavailable => "shared unavailable",
             Self::OpenShared { .. } => "open shared note",
@@ -352,6 +357,21 @@ mod tests {
         // Old entries go: the map holds only recent windows.
         assert!(gate.admit("note-c", start + LINK_PAUSE * 10));
         assert_eq!(lock(&gate.last).len(), 1);
+    }
+
+    /// ADR 0037: printing from a sticky note reaches the notes area with the note's scope and ID;
+    /// the log names the kind only.
+    #[test]
+    fn a_print_names_its_note() {
+        let print = HubRequest::Print {
+            folder: Some(abs()),
+            id: "marker-id-7c2".into(),
+        };
+        assert_eq!(print.to_string(), "print");
+        assert_eq!(
+            serde_json::to_value(&print).unwrap(),
+            serde_json::json!({ "kind": "print", "folder": abs(), "id": "marker-id-7c2" })
+        );
     }
 
     /// ADR 0016: a link from a sticky note reaches the notes area with its scope and title; the

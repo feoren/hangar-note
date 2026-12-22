@@ -1523,6 +1523,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
   },
   delete_versions: () => 0,
   show_versions: () => null,
+  print_sticky: () => null,
   rename_note: () => ({ relinked: 0, skipped: 0 }),
   delete_note: () => null,
   restore_note: () => "v1",

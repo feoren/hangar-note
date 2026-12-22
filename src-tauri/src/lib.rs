@@ -560,6 +560,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::versions_summary,
             commands::set_keep_versions,
             commands::show_versions,
+            commands::print_sticky,
             commands::hangar_installed,
             commands::hangar_sessions,
             commands::send_note_to_hangar,

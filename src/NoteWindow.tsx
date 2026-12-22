@@ -44,6 +44,7 @@ import {
   setNoteSeeThrough,
   setNoteProjectOnly,
   showVersions,
+  printSticky,
   storageError,
   utf8Bytes,
   windowReady,
@@ -90,7 +91,13 @@ import { checklistProgress, type ChecklistProgress } from "./noteText";
 import { hasTrouble, isRollGesture, noticeKey, useRollUp } from "./rollUp";
 import { createSaver, type SaveState } from "./saver";
 import { fadeVariables, isFaded } from "./stickyFade";
-import { currentPlatform, matchNoteShortcut, shortcutLabel, type NoteAction } from "./shortcuts";
+import {
+  currentPlatform,
+  matchNoteShortcut,
+  matchPrintShortcut,
+  shortcutLabel,
+  type NoteAction,
+} from "./shortcuts";
 import { useHangarInstalled, useHangarWaiting } from "./useHangar";
 
 interface Props {
@@ -469,6 +476,19 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
     };
   }, [label, close, remove, saver, followOutside]);
 
+  /**
+   * "Print" (ADR 0037): the notes area prints this note, as this window is too small for the print
+   * dialog. Saved first, as the notes area prints the note as it is saved; a failed save keeps the
+   * dialog away, and the note's own line says why.
+   */
+  const print = useCallback(() => {
+    setMenuOpen(false);
+    void saver
+      .flush()
+      .then((saved) => (saved ? printSticky() : null))
+      .catch(() => null);
+  }, [saver]);
+
   const createNew = useCallback(() => {
     if (!writable) return;
     void newSticky(t("notes.untitled")).catch(() => null);
@@ -480,6 +500,14 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
     const onKey = (event: KeyboardEvent) => {
       // The dialog has the keys while it is open; its Escape closes only it.
       if (hangarOpen) return;
+      if (matchPrintShortcut(event, PLATFORM)) {
+        // Never the WebView's print of this small window, also in development where the guard
+        // lets the key through (browserGuard.ts).
+        event.preventDefault();
+        event.stopPropagation();
+        print();
+        return;
+      }
       const action = matchNoteShortcut(event, PLATFORM);
       if (action === null) return;
       if (action === "leave") {
@@ -502,7 +530,7 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
     return () => {
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [menuOpen, createNew, hangarOpen]);
+  }, [menuOpen, createNew, hangarOpen, print]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -896,6 +924,10 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
           >
             <span className="menu-check" />
             {t("versions.open")}
+          </button>
+          <button type="button" role="menuitem" className="menu-item" onClick={print}>
+            <span className="menu-check" />
+            {t("notes.print")}
           </button>
           {hangar.installed && (
             <button

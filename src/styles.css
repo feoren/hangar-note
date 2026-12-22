@@ -6483,3 +6483,139 @@ p.shared-line {
 .notes-welcome .shared-line p {
   margin: 0;
 }
+
+/* Printing a note (ADR 0037, printNote.ts). The sheet sits at the end of <body> and never shows on
+   screen; while the root carries .print-note, the paper holds the sheet and nothing else. Paper is
+   light whatever theme the window shows: the sheet sets the light theme's values (above) on the
+   variables the preview reads, and draws lines instead of fills, as a printer leaves background
+   colors out unless asked. */
+.print-sheet {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 16mm 18mm;
+  }
+
+  :root.print-note {
+    color-scheme: light;
+    background: #ffffff;
+  }
+
+  :root.print-note,
+  :root.print-note body {
+    height: auto;
+    overflow: visible;
+    background: #ffffff;
+  }
+
+  :root.print-note body > :not(.print-sheet) {
+    display: none !important;
+  }
+
+  :root.print-note .print-sheet {
+    --text: #1f2328;
+    --muted: #59636e;
+    --border: #d0d7de;
+    --panel: #ffffff;
+    --accent: #1f2328;
+    --error: #cf222e;
+    --note-text: #1f2328;
+    --note-muted: #59636e;
+    --note-accent: #1f2328;
+    display: block;
+    color: #1f2328;
+    background: #ffffff;
+    font-size: 11pt;
+    line-height: 1.5;
+  }
+
+  .print-sheet .print-title {
+    margin: 0 0 0.8em;
+    font-size: 18pt;
+    font-weight: 600;
+    line-height: 1.25;
+    break-after: avoid;
+  }
+
+  .print-sheet .note-preview {
+    padding: 0;
+    font-size: inherit;
+    line-height: inherit;
+    overflow-wrap: anywhere;
+  }
+
+  /* Paper has room for a clearer step between the headings than the preview's column. */
+  .print-sheet .note-preview h1 {
+    font-size: 1.6em;
+  }
+
+  .print-sheet .note-preview h2 {
+    font-size: 1.3em;
+  }
+
+  .print-sheet h1,
+  .print-sheet h2,
+  .print-sheet h3,
+  .print-sheet h4,
+  .print-sheet h5,
+  .print-sheet h6 {
+    break-after: avoid;
+    break-inside: avoid;
+  }
+
+  .print-sheet p,
+  .print-sheet li {
+    orphans: 3;
+    widows: 3;
+  }
+
+  .print-sheet li,
+  .print-sheet blockquote,
+  .print-sheet tr {
+    break-inside: avoid;
+  }
+
+  /* Long lines of code wrap on paper instead of running off the page; a long block may still
+     break between pages, so it never leaves a page empty. */
+  .print-sheet pre {
+    overflow: visible;
+    border: 1px solid #d0d7de;
+    background: none;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .print-sheet .md-link,
+  .print-sheet .md-note-link {
+    color: inherit;
+  }
+
+  .print-sheet .md-due {
+    border: 1px solid #d0d7de;
+    background: none;
+  }
+
+  /* The box's dark fill is what shows a task as done: printed even without background colors. */
+  .print-sheet .md-task {
+    accent-color: #1f2328;
+    print-color-adjust: exact;
+  }
+
+  .print-sheet table {
+    border-collapse: collapse;
+  }
+
+  .print-sheet th,
+  .print-sheet td {
+    padding: 4px 8px;
+    border: 1px solid #d0d7de;
+    text-align: start;
+  }
+
+  .print-sheet hr {
+    border: 0;
+    border-top: 1px solid #d0d7de;
+  }
+}

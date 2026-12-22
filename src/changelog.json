@@ -100,6 +100,20 @@
         "ru": "Быстрый поиск сразу показывает последние заметки, даже если другая программа блокирует папку заметок. Сохранение больше не ждёт.",
         "tr": "Hızlı arama, başka bir program not klasörünü kilitlese bile son notları hemen gösterir. Kaydetme artık bunu beklemiyor.",
         "zh": "即使其他程序锁定了笔记文件夹，快速搜索也会立即显示最近的笔记。保存也不再需要等待。"
+      },
+      {
+        "de": "Drucke eine Notiz sauber gesetzt oder speichere sie als PDF: im Menü der Notiz unter „Drucken …“ oder mit Strg+P, auch aus einer Haftnotiz.",
+        "en": "Print a note neatly laid out or save it as a PDF: choose “Print …” in the note's menu or press Ctrl+P, also from a sticky note.",
+        "el": "Εκτύπωσε μια σημείωση καλοστημένη ή αποθήκευσέ τη ως PDF: «Εκτύπωση …» στο μενού της σημείωσης ή Ctrl+P, και από αυτοκόλλητο σημείωμα.",
+        "es": "Imprime una nota bien maquetada o guárdala como PDF: «Imprimir …» en el menú de la nota o Ctrl+P, también desde una nota adhesiva.",
+        "fr": "Imprime une note joliment mise en page ou enregistre-la en PDF : « Imprimer … » dans le menu de la note ou Ctrl+P, aussi depuis une note autocollante.",
+        "it": "Stampa una nota impaginata con cura o salvala come PDF: «Stampa …» nel menu della nota o Ctrl+P, anche da una nota adesiva.",
+        "ja": "メモをきれいに整えて印刷したり、PDF として保存したりできます。メモのメニューの「印刷 …」または Ctrl+P で、付箋からも使えます。",
+        "pl": "Wydrukuj ładnie złożoną notatkę lub zapisz ją jako PDF: „Drukuj …” w menu notatki albo Ctrl+P, także z karteczki.",
+        "pt": "Imprima uma nota bem formatada ou salve-a como PDF: “Imprimir …” no menu da nota ou Ctrl+P, também a partir de uma nota adesiva.",
+        "ru": "Распечатай аккуратно свёрстанную заметку или сохрани её в PDF: «Распечатать …» в меню заметки или Ctrl+P, и из стикера тоже.",
+        "tr": "Bir notu düzgün biçimde yazdır ya da PDF olarak kaydet: notun menüsünde “Yazdır …” ya da Ctrl+P, yapışkan nottan da.",
+        "zh": "可将笔记排版整齐地打印，或另存为 PDF：在笔记菜单中选择“打印 …”或按 Ctrl+P，便笺中也可以。"
       }
     ]
   },

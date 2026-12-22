@@ -890,3 +890,6 @@ Build provenance for the AppImage and the .deb (attestation in CI, `gh attestati
 
 ## [2026-12-22] schema | ADR 0017: the empty quick search never waits for a scope lock
 The notes changed last read through `NotesStore::recent_texts`, outside every lock and without syncing a scope, so a foreign scope lock no longer delays the list or saving (before: 2 s per row). Pages changed: decisions/0017-quick-search-and-clipboard-note.md, index.md.
+
+## [2026-12-22] ingest | ADR 0037: print a note and save it as a PDF
+Read how Tauri 2.12.7 and wry 0.57.4 print (`window.print()` on Windows and Linux, `plugin:webview|print` with `core:webview:allow-print` only on macOS) and WebView2's print dialog kinds; decided the print sheet with `@media print`, the sticky note's detour through the notes area (`print_sticky`) and Ctrl+P. Pages changed: decisions/0037-print-a-note.md (new), index.md.

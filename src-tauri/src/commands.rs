@@ -1528,6 +1528,34 @@ pub async fn show_versions(
     Ok(())
 }
 
+/// "Print" in a sticky note (ADR 0037): the notes area prints that note, as a sticky window is too
+/// small for the print dialog. As for its earlier versions, the note comes from the window's
+/// label, never from the window's word, and the same gate holds the notes area back.
+#[tauri::command]
+pub async fn print_sticky(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    requests: State<'_, Requests>,
+    gate: State<'_, LinkGate>,
+) -> Result<(), AppError> {
+    let key = windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
+    if !gate.admit(window.label(), Instant::now()) {
+        return Ok(());
+    }
+    let folder = windows::folder_of(&service, &key)?;
+    windows::deliver(
+        &app,
+        &requests,
+        None,
+        vec![HubRequest::Print {
+            folder: folder.path,
+            id: key.id,
+        }],
+    );
+    Ok(())
+}
+
 /// Whether each sister app is installed (ADR 0013), looked at anew: only a yes or no per
 /// app, never a path.
 #[tauri::command]

@@ -121,6 +121,8 @@
   "notes.copyMarkdown": "Копировать как Markdown",
   "notes.copied": "Скопировано как Markdown.",
   "notes.export": "Экспортировать …",
+  "notes.print": "Распечатать …",
+  "keys.print": "Распечатать заметку",
   "notes.exported": "Сохранено: {path}",
   "notes.revealExplorer": "Показать в Проводнике",
   "notes.revealFinder": "Показать в Finder",

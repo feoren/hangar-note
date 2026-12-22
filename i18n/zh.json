@@ -121,6 +121,8 @@
   "notes.copyMarkdown": "复制为 Markdown",
   "notes.copied": "已复制为 Markdown。",
   "notes.export": "导出 …",
+  "notes.print": "打印 …",
+  "keys.print": "打印笔记",
   "notes.exported": "已保存：{path}",
   "notes.revealExplorer": "在资源管理器中显示",
   "notes.revealFinder": "在 Finder 中显示",

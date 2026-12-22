@@ -121,6 +121,8 @@
   "notes.copyMarkdown": "Markdown olarak kopyala",
   "notes.copied": "Markdown olarak kopyalandı.",
   "notes.export": "Dışa aktar …",
+  "notes.print": "Yazdır …",
+  "keys.print": "Notu yazdır",
   "notes.exported": "Kaydedildi: {path}",
   "notes.revealExplorer": "Gezgin'de göster",
   "notes.revealFinder": "Finder'da göster",

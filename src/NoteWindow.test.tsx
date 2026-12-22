@@ -7,6 +7,7 @@ import type { OpenedNote, Status } from "./api";
 import type { EditorOptions } from "./editor";
 import type { Look } from "./looks";
 import { createTranslator, I18nContext } from "./i18n";
+import { currentPlatform } from "./shortcuts";
 
 const ID = "1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5";
 const LABEL = `note-general-${ID}`;
@@ -50,6 +51,7 @@ const api = vi.hoisted(() => {
     noteRolledUp: vi.fn(),
     setNoteProjectOnly: vi.fn(),
     showVersions: vi.fn(() => Promise.resolve(null)),
+    printSticky: vi.fn(() => Promise.resolve(null)),
     hangarInstalled: vi.fn(),
     hangarSessions: vi.fn(),
     sendStickyToHangar: vi.fn(),
@@ -95,6 +97,7 @@ vi.mock("./api", async (importOriginal) => ({
   noteRolledUp: api.noteRolledUp,
   setNoteProjectOnly: api.setNoteProjectOnly,
   showVersions: api.showVersions,
+  printSticky: api.printSticky,
   hangarInstalled: api.hangarInstalled,
   hangarSessions: api.hangarSessions,
   sendStickyToHangar: api.sendStickyToHangar,
@@ -1187,6 +1190,71 @@ describe("sticky note: earlier versions (ADR 0019)", () => {
     await settle();
     expect(api.showVersions).toHaveBeenCalledTimes(1);
     expect(container.querySelector(".note-menu")).toBeNull();
+  });
+});
+
+describe("sticky note: printing (ADR 0037)", () => {
+  const PLATFORM = currentPlatform();
+  const openMenu = async () => {
+    await act(async () => {
+      get("[aria-haspopup=menu]", HTMLButtonElement).click();
+      await Promise.resolve();
+    });
+  };
+  const printItem = () =>
+    Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
+      (each) => each.textContent === t("notes.print"),
+    );
+
+  it("saves first, then asks the notes area to print the note", async () => {
+    await render();
+    await type("Einkaufen\nMilch");
+    api.writeSticky.mockClear();
+    await openMenu();
+    const item = printItem();
+    if (!item) throw new Error("print item missing");
+    await act(async () => {
+      item.click();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(api.writeSticky).toHaveBeenCalledTimes(1);
+    expect(api.printSticky).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(".note-menu")).toBeNull();
+  });
+
+  it("prints with Ctrl+P and keeps the WebView's own print away", async () => {
+    await render();
+    const event = new KeyboardEvent("keydown", {
+      key: "p",
+      code: "KeyP",
+      ctrlKey: PLATFORM !== "mac",
+      metaKey: PLATFORM === "mac",
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => {
+      window.dispatchEvent(event);
+      await Promise.resolve();
+    });
+    await settle();
+    expect(event.defaultPrevented).toBe(true);
+    expect(api.printSticky).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not print a note that could not be saved", async () => {
+    await render();
+    api.writeSticky.mockRejectedValue(new Error("disk full"));
+    await type("Einkaufen\nMilch");
+    await openMenu();
+    const item = printItem();
+    if (!item) throw new Error("print item missing");
+    await act(async () => {
+      item.click();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(api.printSticky).not.toHaveBeenCalled();
   });
 });
 

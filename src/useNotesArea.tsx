@@ -172,6 +172,7 @@ import type { Look } from "./looks";
 import type { TaskGroup } from "./openTasks";
 import { lookToHold, opensOnlyByChoice } from "./paperSheet";
 import { PopupMenu, type MenuItem } from "./PopupMenu";
+import type { PrintableNote, PrintWords } from "./printNote";
 import { rememberSession, resetSession, session } from "./hubSession";
 import {
   matchesFilters,
@@ -220,7 +221,9 @@ import {
   matchHubShortcut,
   matchLevelShortcut,
   matchNoteShortcut,
+  matchPrintShortcut,
   matchRowShortcut,
+  printShortcutLabel,
 } from "./shortcuts";
 
 const SAVE_DELAY_MS = 500;
@@ -622,6 +625,10 @@ export function useNotesArea(app: AppSettings) {
   >(() => Promise.resolve());
   /** Shows a note's earlier versions (a sticky note's request); filled below. */
   const openVersionsRef = useRef<(ref: NoteRef) => void>(() => undefined);
+  /** Prints a note (a sticky note's request, ADR 0037); filled below. */
+  const printRef = useRef<(ref: NoteRef) => void>(() => undefined);
+  /** Prints the open note (Ctrl+P); `null` while none is shown. Filled below. */
+  const printOpenRef = useRef<(() => void) | null>(null);
   /** Opens a shared note once its project shows (`open --shared`); filled below. */
   const openSharedRef = useRef<(folderKey: string, id: string) => void>(() => undefined);
   /** The translation the editor's link tooltips use, current after a change of language. */
@@ -1944,6 +1951,11 @@ export function useNotesArea(app: AppSettings) {
             // "Earlier versions" in a sticky note (ADR 0019): that note's page here.
             openVersionsRef.current({ folder: { path: request.folder }, id: request.id });
             break;
+          case "print":
+            // "Print" in a sticky note (ADR 0037): its window is too small for the dialog, so it
+            // opens here, over whatever the notes area shows.
+            printRef.current({ folder: { path: request.folder }, id: request.id });
+            break;
           case "capture": {
             // A text the backend could not store (read only): never created here, only held in
             // a draft with "Copy as Markdown", so it is not lost. The heading names the source,
@@ -2584,6 +2596,18 @@ export function useNotesArea(app: AppSettings) {
           event.preventDefault();
           setRenaming(true);
         }
+        return;
+      }
+      if (matchPrintShortcut(event, PLATFORM)) {
+        // Never the WebView's print of the whole window, also in development where the guard
+        // lets the key through (browserGuard.ts).
+        event.preventDefault();
+        // A modal dialog (the shortcuts, the licenses, an import, "Send to Hangar") has the keys
+        // while it is open: the note behind it is not what the person looks at. The native
+        // <dialog> is the only modal of the notes area; the paper look's open note is a sheet,
+        // not a dialog, and prints.
+        if (document.querySelector("dialog[open]") !== null) return;
+        printOpenRef.current?.();
         return;
       }
       const target = event.target;
@@ -3467,6 +3491,16 @@ export function useNotesArea(app: AppSettings) {
     },
     {
       type: "action",
+      key: "print",
+      label: t("notes.print"),
+      // Ctrl+P prints the open note only, so only its entry names the key.
+      ...(isOpen(ref) ? { shortcut: printShortcutLabel(PLATFORM, t) } : {}),
+      run: () => {
+        printNote(ref);
+      },
+    },
+    {
+      type: "action",
       key: "reveal",
       label: t(revealKey()),
       run: () => {
@@ -4306,6 +4340,33 @@ export function useNotesArea(app: AppSettings) {
     openVersionsRef.current = openVersions;
   });
 
+  // ---- Printing (ADR 0037) ---------------------------------------------------------------------
+
+  /**
+   * Opens the print dialog for a note: the open one as the editor shows it, saved or not, so the
+   * paper has every word; any other, and a note on the desktop (its sticky note is its editor), as
+   * it is saved. Nothing is saved for it, and the notes area stays where it is.
+   */
+  const printNote = (ref: NoteRef) => {
+    const open = noteRef.current;
+    const here = open !== null && isOpen(ref) && !open.onDesktop;
+    const words: PrintWords = {
+      hiddenChar: (code) => t("code.hiddenChar", { code }),
+      due: editorDue(t).format,
+      untitled: t("notes.untitled"),
+    };
+    void (async () => {
+      const printed: PrintableNote = here
+        ? { title: open.title, text: textRef.current }
+        : await readNote(ref.folder, ref.id);
+      const sheet = await import("./printNote");
+      sheet.printNote(window, { title: printed.title, text: printed.text }, words);
+    })().catch(fail);
+  };
+  useEffect(() => {
+    printRef.current = printNote;
+  });
+
   /**
    * Brings a version back, against the version the page read: the backend keeps the text now as a
    * version first. Done, the note opens with the text brought back and says how to undo it; a note
@@ -4428,6 +4489,20 @@ export function useNotesArea(app: AppSettings) {
   const editNote = (command: EditCommand) => {
     if (canEdit) editor.current?.edit(command);
   };
+
+  /**
+   * "Print …" of the open note, from the app menu and Ctrl+P; `null` while no saved note shows.
+   * Also a note on the desktop: the notes area prints it as it is saved.
+   */
+  const printOpen =
+    note?.id == null || view !== "browse"
+      ? null
+      : () => {
+          printNote({ folder: note.folder, id: note.id ?? "" });
+        };
+  useEffect(() => {
+    printOpenRef.current = printOpen;
+  });
 
   /** "Export …" of the open note, from the app menu; `null` while no saved note is open. */
   const exportOpen =
@@ -4729,6 +4804,7 @@ export function useNotesArea(app: AppSettings) {
     canEdit,
     editNote,
     exportOpen,
+    printOpen,
     revealFolder,
     onTop,
     toggleOnTop,

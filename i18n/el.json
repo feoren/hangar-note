@@ -121,6 +121,8 @@
   "notes.copyMarkdown": "Αντιγραφή ως Markdown",
   "notes.copied": "Αντιγράφηκε ως Markdown.",
   "notes.export": "Εξαγωγή …",
+  "notes.print": "Εκτύπωση …",
+  "keys.print": "Εκτύπωση σημείωσης",
   "notes.exported": "Αποθηκεύτηκε: {path}",
   "notes.revealExplorer": "Εμφάνιση στην Εξερεύνηση",
   "notes.revealFinder": "Εμφάνιση στο Finder",

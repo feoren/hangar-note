@@ -204,7 +204,9 @@ const helpOpen = () => [
  * `ready`: what must show once the keys and the drag are done; `closeUp`: the element whose left
  * edge starts a close-up, the window from there to its right edge enlarged to the full image
  * (default: the whole window); `check`: a scene for looking at a change, not a README image, run
- * only when named and only with `--out`. The mock reads the scene's name too (mock.ts `SCENE`).
+ * only when named and only with `--out`; `media`: the CSS media type for the screenshot (`print`
+ * for a print check), set once the scene is ready. The mock reads the scene's name too (mock.ts
+ * `SCENE`).
  */
 const SCENES = [
   {
@@ -1399,6 +1401,30 @@ const SCENES = [
     boot: `(${DOC}.querySelector(".nav .brand-version") !== null && ${DOC}.querySelector(".import-hint") !== null)`,
     steps: [],
   },
+  {
+    // Check only (ADR 0037): the release checklist as it goes to paper, in print media. The
+    // browser's dialog is replaced by nothing, so the sheet stays (no afterprint); Ctrl+P is
+    // pressed in the window as a person would. Light in both schemes, nothing of the app around.
+    name: "print",
+    file: "hangar-note-print",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    media: "print",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("Release checklist"),
+      {
+        run: `(() => {
+          const win = ${DOC}.defaultView;
+          win.print = () => undefined;
+          win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "p", code: "KeyP", ctrlKey: true, bubbles: true, cancelable: true }));
+          return true;
+        })()`,
+        ready: shows(".print-sheet .md-task"),
+      },
+    ],
+  },
 ];
 
 function freePort() {
@@ -1617,6 +1643,16 @@ async function render(page, url, scene, scheme, { look, lang }) {
   }
   for (const key of scene.keys ?? []) await press(page, key);
   if (scene.drag) await dragOnto(page, scene.drag);
+  // A print check (ADR 0037): the page as the print dialog lays it out, in the same scheme.
+  if (scene.media) {
+    await page.send("Emulation.setEmulatedMedia", {
+      media: scene.media,
+      features: [
+        { name: "prefers-color-scheme", value: scheme },
+        { name: "prefers-reduced-motion", value: "no-preference" },
+      ],
+    });
+  }
   if (scene.ready) {
     await waitFor(() => page.evaluate(scene.ready), { what: `the end of the scene ${scene.name}` });
   }

@@ -255,6 +255,22 @@ describe("earlier versions", () => {
     expect(permissionsOf("capabilities/hub.json")).not.toContain("allow-show-versions");
     expect(permissionsOf("capabilities/search.json")).not.toContain("allow-show-versions");
   });
+
+  it("lets only a sticky note ask the notes area to print its note (ADR 0037)", () => {
+    expect(permissionsOf("capabilities/note.json")).toContain("allow-print-sticky");
+    for (const other of ["hub", "search", "shared-notes", "shared-note"]) {
+      expect(permissionsOf(`capabilities/${other}.json`)).not.toContain("allow-print-sticky");
+    }
+    // Printing itself is the page's own window.print(): no window may call Tauri's print.
+    for (const each of ["hub", "note", "search", "shared-notes", "shared-note"]) {
+      expect(
+        permissionsOf(`capabilities/${each}.json`).some(
+          (permission) =>
+            JSON.stringify(permission).includes("print") && permission !== "allow-print-sticky",
+        ),
+      ).toBe(false);
+    }
+  });
 });
 
 /**

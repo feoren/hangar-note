@@ -22,6 +22,7 @@ import {
   currentPlatform,
   matchHubShortcut,
   matchLevelShortcut,
+  matchPrintShortcut,
   matchSidebarShortcut,
   newNoteShortcutLabel,
   quickSearchShortcutLabel,
@@ -4731,7 +4732,8 @@ describe("notes area: the app menu", () => {
       const answered =
         matchHubShortcut(event, platform) !== null ||
         matchLevelShortcut(event, platform) !== null ||
-        matchSidebarShortcut(event, platform);
+        matchSidebarShortcut(event, platform) ||
+        matchPrintShortcut(event, platform);
       expect(answered, `${label}: ${hint}`).toBe(true);
     }
     await openAppMenu(t("menu.file"));
@@ -8139,5 +8141,134 @@ describe("notes area, selecting several notes: categories and the drag (ADR 0033
     expect(container.textContent).toContain(
       doneText("selection.done.categoryAdd", 1, { name: "Beruf" }),
     );
+  });
+});
+
+describe("notes area: printing (ADR 0037)", () => {
+  const PLATFORM = currentPlatform();
+
+  /** happy-dom has no print dialog: a stand-in that keeps what the paper would show. */
+  function stubPrint() {
+    const paper: string[] = [];
+    const print = vi.fn(() => {
+      paper.push(document.querySelector(".print-sheet")?.textContent ?? "");
+    });
+    Object.defineProperty(window, "print", { value: print, configurable: true, writable: true });
+    return { print, paper };
+  }
+
+  function ctrlP(): KeyboardEvent {
+    const event = new KeyboardEvent("keydown", {
+      key: "p",
+      code: "KeyP",
+      ctrlKey: PLATFORM !== "mac",
+      metaKey: PLATFORM === "mac",
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      window.dispatchEvent(event);
+    });
+    return event;
+  }
+
+  it("prints the open note as the editor shows it with Ctrl+P, without saving it", async () => {
+    const { print, paper } = stubPrint();
+    await render();
+    await click(rowButton("Einkaufen"));
+    api.writeNote.mockClear();
+    await act(async () => {
+      editor.options?.onChange("Einkaufen\n- [ ] Milch neu");
+      await Promise.resolve();
+    });
+    const event = ctrlP();
+    expect(event.defaultPrevented).toBe(true);
+    await vi.waitFor(() => {
+      expect(print).toHaveBeenCalledTimes(1);
+    });
+    expect(paper[0]).toContain("Milch neu");
+    expect(api.writeNote).not.toHaveBeenCalled();
+    // The sheet goes once the dialog closes.
+    window.dispatchEvent(new Event("afterprint"));
+    expect(document.querySelector(".print-sheet")).toBeNull();
+  });
+
+  it("prints nothing while a modal dialog is open over the note", async () => {
+    const { print } = stubPrint();
+    await render();
+    await click(rowButton("Einkaufen"));
+    await openAppMenu(t("menu.help"));
+    await click(appMenuItem(t("menu.keys")));
+    const dialog = container.querySelector<HTMLDialogElement>("dialog.keys-dialog");
+    if (!dialog) throw new Error("shortcuts dialog missing");
+    // The dialog shows modally in the app; the test's DOM may not, so it is marked open here.
+    dialog.setAttribute("open", "");
+    const event = ctrlP();
+    expect(event.defaultPrevented).toBe(true);
+    // Long enough for the sheet's module to load, had the key printed.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    await settle();
+    expect(print).not.toHaveBeenCalled();
+    // Closed again, the key prints the note.
+    dialog.removeAttribute("open");
+    ctrlP();
+    await vi.waitFor(() => {
+      expect(print).toHaveBeenCalledTimes(1);
+    });
+    window.dispatchEvent(new Event("afterprint"));
+  });
+
+  it("keeps the WebView's print away while no note is open", async () => {
+    const { print } = stubPrint();
+    await render();
+    const event = ctrlP();
+    expect(event.defaultPrevented).toBe(true);
+    await settle();
+    expect(print).not.toHaveBeenCalled();
+  });
+
+  it("prints a note from its row's menu as it is saved", async () => {
+    const { print, paper } = stubPrint();
+    api.readNote.mockImplementation((_folder: unknown, id: string) =>
+      Promise.resolve(
+        opened(id, id === A ? "Einkaufen" : "Projekt", {
+          text: id === A ? "Einkaufen\nText" : "Projekt\nmarker-saved-4b1",
+        }),
+      ),
+    );
+    await render();
+    const item = rowButton("Projekt").closest("li");
+    if (!item) throw new Error("row missing");
+    await act(async () => {
+      item.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    const entry = Array.from(document.querySelectorAll<HTMLButtonElement>(".menu-item")).find(
+      (each) => each.textContent.startsWith(t("notes.print")),
+    );
+    if (!entry) throw new Error("Print missing");
+    // Not the open note: Ctrl+P would print another one, so this entry names no key.
+    expect(entry.textContent).toBe(t("notes.print"));
+    await click(entry);
+    await vi.waitFor(() => {
+      expect(print).toHaveBeenCalledTimes(1);
+    });
+    expect(api.readNote).toHaveBeenCalledWith(GENERAL, B);
+    expect(paper[0]).toContain("marker-saved-4b1");
+    window.dispatchEvent(new Event("afterprint"));
+  });
+
+  it("prints the note a sticky note asks for", async () => {
+    const { print, paper } = stubPrint();
+    api.takeHubRequests.mockResolvedValue([{ kind: "print", folder: null, id: B }]);
+    await render();
+    await vi.waitFor(() => {
+      expect(print).toHaveBeenCalledTimes(1);
+    });
+    expect(api.readNote).toHaveBeenCalledWith(GENERAL, B);
+    expect(paper[0]).toContain("Text");
+    window.dispatchEvent(new Event("afterprint"));
   });
 });

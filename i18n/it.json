@@ -121,6 +121,8 @@
   "notes.copyMarkdown": "Copia come Markdown",
   "notes.copied": "Copiata come Markdown.",
   "notes.export": "Esporta …",
+  "notes.print": "Stampa …",
+  "keys.print": "Stampa la nota",
   "notes.exported": "Salvata: {path}",
   "notes.revealExplorer": "Mostra in Esplora file",
   "notes.revealFinder": "Mostra nel Finder",

@@ -4,6 +4,7 @@
 // clipboard; no "About": the sidebar's header shows the version). Help also opens the third-party
 // licenses (ADR 0026). Items that need an open note are greyed out while none is open; the note of
 // the project's branch (ADR 0027) is offered only while the project has a branch checked out.
+// "Print …" (ADR 0037) prints the open note, on paper or as a PDF through the print dialog.
 // "Import notes" (ADR 0029) brings a folder of Markdown files into where "New note" writes.
 // Help's "Check for updates" (ADR 0014) is there only in a build that updates itself (no debug
 // build, no platform without updates); it opens the settings at their section on updates and
@@ -16,6 +17,7 @@ import {
   editShortcutLabel,
   hubShortcutLabel,
   levelShortcutLabel,
+  printShortcutLabel,
   sidebarShortcutLabel,
 } from "./shortcuts";
 import { PLATFORM, type NotesModel } from "./useNotesArea";
@@ -66,6 +68,7 @@ export function appMenuGroups(
   const { t } = m;
   const separator = (key: string): AppMenuItem => ({ type: "separator", key });
   const exportOpen = m.exportOpen;
+  const printOpen = m.printOpen;
 
   const file: AppMenuItem[] = [
     {
@@ -87,6 +90,16 @@ export function appMenuGroups(
       disabled: exportOpen === null,
       run: () => {
         exportOpen?.();
+      },
+    },
+    // The open note on paper or as a PDF (ADR 0037); greyed out while none is open.
+    {
+      type: "action",
+      label: t("notes.print"),
+      shortcut: printShortcutLabel(PLATFORM, t),
+      disabled: printOpen === null,
+      run: () => {
+        printOpen?.();
       },
     },
     // Into where "New note" writes (ADR 0029): greyed out where nothing can be written.

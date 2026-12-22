@@ -37,6 +37,11 @@
 // CodeMirror binds Ctrl+Enter itself (a blank line below), and no layout types a character with
 // Alt+Enter.
 //
+// Ctrl+P (Cmd+P) prints the open note (ADR 0037), as in every program that prints: the notes area
+// prints the note it shows, a sticky note hands its own to the notes area. No text field and no
+// CodeMirror keymap uses Ctrl+P, and the WebView's own print of the whole page stays caught
+// (`isBrowserKey`), so the key only ever prints a note.
+//
 // The app menu binds nothing itself: it names the notes area's keys, and beside them the editor's
 // own (Ctrl+Z, Ctrl+Y, Ctrl+A; CodeMirror binds them).
 //
@@ -133,6 +138,8 @@ const QUICK_NOTE: Chord = { shift: true, key: "N" };
 
 const SIDEBAR: Chord = { shift: true, key: "S" };
 
+const PRINT: Chord = { shift: false, key: "P" };
+
 /** The chord of a level, 1 to 3. */
 function levelChord(position: number): Chord {
   return { shift: false, key: String(position) };
@@ -200,6 +207,16 @@ export function matchSidebarShortcut(event: KeyInfo, platform: Platform): boolea
 /** "Strg+Umschalt+S" or "⇧⌘S", for the sidebar button's tooltip. */
 export function sidebarShortcutLabel(platform: Platform, t: Translate): string {
   return chordLabel(SIDEBAR, platform, t);
+}
+
+/** Ctrl+P (Cmd+P on macOS): print the note (ADR 0037). */
+export function matchPrintShortcut(event: KeyInfo, platform: Platform): boolean {
+  return pressed(event, PRINT, platform);
+}
+
+/** "Strg+P" or "⌘P", for the menus and the shortcuts dialog. */
+export function printShortcutLabel(platform: Platform, t: Translate): string {
+  return chordLabel(PRINT, platform, t);
 }
 
 /**
@@ -411,8 +428,10 @@ export function hubShortcutLabel(action: HubAction, platform: Platform, t: Trans
 
 /**
  * Keys with which the WebView would reload, print or search the page (F5, Ctrl+R, Ctrl+P, Ctrl+F
- * and F3, also with Shift or Ctrl). A reload throws away what a note has not saved yet; printing
- * and the browser's find bar do not belong in the app. The editor has no search of its own.
+ * and F3, also with Shift or Ctrl). A reload throws away what a note has not saved yet; the
+ * WebView's print would put the whole window on paper, and the browser's find bar does not belong
+ * in the app. The editor has no search of its own. Ctrl+P stays caught here and prints the note
+ * instead (`matchPrintShortcut`, ADR 0037).
  */
 export function isBrowserKey(event: KeyInfo, platform: Platform): boolean {
   if (event.key === "F5" || event.key === "F3") return !event.altKey && !event.metaKey;

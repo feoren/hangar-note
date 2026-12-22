@@ -101,6 +101,7 @@ const COMMANDS: &[&str] = &[
     "versions_summary",
     "set_keep_versions",
     "show_versions",
+    "print_sticky",
     "hangar_installed",
     "hangar_sessions",
     "send_note_to_hangar",

@@ -121,6 +121,8 @@
   "notes.copyMarkdown": "Markdown としてコピー",
   "notes.copied": "Markdown としてコピーしました。",
   "notes.export": "エクスポート …",
+  "notes.print": "印刷 …",
+  "keys.print": "メモを印刷",
   "notes.exported": "保存しました: {path}",
   "notes.revealExplorer": "エクスプローラーで表示",
   "notes.revealFinder": "Finder で表示",

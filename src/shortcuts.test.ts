@@ -15,6 +15,7 @@ import {
   matchFollowLinkShortcut,
   matchLevelShortcut,
   matchNoteShortcut,
+  matchPrintShortcut,
   matchRowShortcut,
   matchSidebarShortcut,
   NEW_NOTE_SHORTCUTS,
@@ -29,6 +30,7 @@ import {
   QUICK_SEARCH_SHORTCUTS,
   quickSearchShortcutLabel,
   platformOf,
+  printShortcutLabel,
   radioTarget,
   shortcutLabel,
   sidebarShortcutLabel,
@@ -263,6 +265,49 @@ describe("labels and bindings", () => {
     }
     expect(hubShortcutLabel("quickNote", "windows", de)).toBe("Strg+Umschalt+N");
     expect(hubShortcutLabel("quickNote", "mac", de)).toBe("⇧⌘N");
+  });
+});
+
+describe("printing (ADR 0037)", () => {
+  const de = createTranslator("de");
+
+  it("prints with Ctrl+P, Cmd+P on macOS, and by the letter on other layouts", () => {
+    expect(matchPrintShortcut(press({ key: "p", code: "KeyP", ctrl: true }), "windows")).toBe(true);
+    expect(matchPrintShortcut(press({ key: "p", code: "KeyP", ctrl: true }), "linux")).toBe(true);
+    expect(matchPrintShortcut(press({ key: "p", code: "KeyP", meta: true }), "mac")).toBe(true);
+    // Dvorak has its P on QWERTY's R; the Cyrillic layout falls back to the key's place.
+    expect(matchPrintShortcut(press({ key: "p", code: "KeyR", ctrl: true }), "windows")).toBe(true);
+    expect(matchPrintShortcut(press({ key: "з", code: "KeyP", ctrl: true }), "windows")).toBe(true);
+  });
+
+  it("leaves typing, other chords and AltGr alone", () => {
+    const free: [Platform, Press][] = [
+      ["windows", { key: "p", code: "KeyP" }],
+      ["windows", { key: "P", code: "KeyP", ctrl: true, shift: true }],
+      ["windows", { key: "p", code: "KeyP", ctrl: true, alt: true }],
+      ["windows", { key: "p", code: "KeyP", meta: true }],
+      ["mac", { key: "p", code: "KeyP", ctrl: true }],
+    ];
+    for (const [platform, keys] of free) {
+      expect(matchPrintShortcut(press(keys), platform), JSON.stringify(keys)).toBe(false);
+    }
+  });
+
+  it("is no key of the editor's formatting", () => {
+    expect(matchNoteShortcut(press({ key: "p", code: "KeyP", ctrl: true }), "windows")).toBeNull();
+  });
+
+  it("keeps the WebView's own print of the whole window caught", () => {
+    expect(isBrowserKey(press({ key: "p", code: "KeyP", ctrl: true }), "windows")).toBe(true);
+  });
+
+  it("names exactly the key that prints", () => {
+    for (const platform of ["windows", "mac", "linux"] as const) {
+      const keys = pressOf(printShortcutLabel(platform, de), platform, de);
+      expect(matchPrintShortcut(keys, platform), platform).toBe(true);
+    }
+    expect(printShortcutLabel("windows", de)).toBe("Strg+P");
+    expect(printShortcutLabel("mac", de)).toBe("⌘P");
   });
 });
 

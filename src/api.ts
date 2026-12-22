@@ -255,6 +255,8 @@ export type HubRequest =
   | { kind: "link"; folder: string | null; title: string }
   /** "Earlier versions" chosen in a sticky note (ADR 0019): the page of that note. */
   | { kind: "versions"; folder: string | null; id: string }
+  /** "Print" chosen in a sticky note (ADR 0037): the notes area prints that note. */
+  | { kind: "print"; folder: string | null; id: string }
   | { kind: "capture"; folder: string | null; source: string | null; text: string }
   /** `shared` on the channel's `/open`, which still shows the private notes there. */
   | { kind: "sharedUnavailable" }
@@ -1172,6 +1174,11 @@ export const setKeepVersions = (enabled: boolean) =>
   invoke<boolean>("set_keep_versions", { enabled });
 /** A sticky note asks the notes area to show its earlier versions. */
 export const showVersions = () => invoke<null>("show_versions");
+/**
+ * "Print" in a sticky note (ADR 0037): the notes area opens the print dialog for it, as a sticky
+ * window is too small for the dialog. The backend takes the note from the window.
+ */
+export const printSticky = () => invoke<null>("print_sticky");
 /** Whether Hangar is installed (ADR 0013); "Send to Hangar" is offered only then. */
 export const hangarInstalled = () =>
   invoke<unknown>("hangar_installed").then((value) => value === true);
