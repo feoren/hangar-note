@@ -2925,6 +2925,60 @@ impl NotesStore {
         Ok(titles)
     }
 
+    /// The notes changed last with their texts, newest first (a note without a time last, ties by
+    /// scope and ID): of the first `max` listed notes, the first `count` that `keep` accepts and
+    /// whose file can be read. Read only, as [`Self::search`] reads: the indexes as they were last
+    /// written, the files outside every lock and within the search's byte budget, so a scope lock
+    /// another program holds delays nothing and a file the index does not know is neither shown
+    /// nor adopted (the quick search's empty field, ADR 0017). A file that cannot be read right
+    /// now (removed meanwhile, too large, not UTF-8) is left out.
+    pub fn recent_texts(
+        &self,
+        max: usize,
+        count: usize,
+        mut keep: impl FnMut(&ListedNote) -> bool,
+    ) -> Result<Vec<(ListedNote, String)>, NotesError> {
+        let mut listed: Vec<(ListedNote, PathBuf)> = Vec::new();
+        'scopes: for scope in self.listed_scopes(None)? {
+            for note in scope.notes {
+                if listed.len() >= max {
+                    break 'scopes;
+                }
+                let file = scope.dir.join(&note.file);
+                listed.push((
+                    ListedNote {
+                        updated_at: modified(&file),
+                        scope: scope.key.clone(),
+                        path: scope.path.clone(),
+                        id: note.id,
+                        title: note.title,
+                    },
+                    file,
+                ));
+            }
+        }
+        listed.sort_by(|(a, _), (b, _)| {
+            b.updated_at
+                .cmp(&a.updated_at)
+                .then_with(|| a.scope.cmp(&b.scope))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        let mut budget = MAX_SEARCH_BYTES;
+        let mut found = Vec::with_capacity(count.min(listed.len()));
+        for (note, file) in listed {
+            if found.len() >= count || budget == 0 {
+                break;
+            }
+            if !keep(&note) {
+                continue;
+            }
+            if let ScanRead::Text(text) = read_within(&file, None, &mut budget) {
+                found.push((note, text));
+            }
+        }
+        Ok(found)
+    }
+
     /// Reads the listed notes of `only` (or of every scope) one after the other, outside the lock,
     /// as the search does, and hands each one's text and [`content_version`] to `visit` until it
     /// answers `false`. At most as many files and bytes as a search reads; files above

@@ -26,7 +26,9 @@ use crate::bounds::Area;
 use crate::i18n::Language;
 use crate::marks::Marks;
 use crate::meta::NoteColor;
-use crate::notes::{check_id, excerpt, is_folder_key, validate_query, NoteFolder, NotesError};
+use crate::notes::{
+    check_id, excerpt, is_folder_key, validate_query, ListedNote, NoteFolder, NotesError,
+};
 use crate::search_filters::{
     names_a_place, parse_search, FilterRow, SearchFilters, SearchVocabulary,
 };
@@ -256,20 +258,14 @@ pub fn quick_search(
 
 /// The [`QUICK_HITS`] notes changed last that pass `filters`, newest first, each with the start
 /// of its text. The titles and times come from the indexes and file times, color and place from
-/// the metadata; only the notes shown are read.
+/// the metadata; only the notes shown are read. Everything is read as the search reads it,
+/// outside every lock ([`crate::notes::NotesStore::recent_texts`]): a scope another program
+/// holds locked (a sync) delays neither this list nor saving a note, and a file its index does
+/// not know yet is not listed until the notes area adopts it.
 fn recent(
     service: &NotesService,
     filters: Option<&SearchFilters>,
 ) -> Result<Vec<QuickHit>, ServiceError> {
-    let mut listed = service.store().note_titles(MAX_LINK_TARGETS)?;
-    // Newest first; a note without a time last, ties by scope and ID so the order is stable.
-    listed.sort_by(|a, b| {
-        b.updated_at
-            .cmp(&a.updated_at)
-            .then_with(|| a.scope.cmp(&b.scope))
-            .then_with(|| a.id.cmp(&b.id))
-    });
-    let mut rows = Vec::with_capacity(QUICK_HITS);
     let marks = service.marks().with(Marks::clone);
     // The notes with an open task, found in one bounded read of the texts, only for `has:tasks`.
     let with_tasks = match filters {
@@ -282,51 +278,45 @@ fn recent(
     };
     // The archive's own filter lists it; any other list leaves it out (ADR 0032).
     let archive_only = filters.is_some_and(|filters| filters.archived);
-    for note in listed {
-        if rows.len() >= QUICK_HITS {
-            break;
-        }
+    let keep = |note: &ListedNote| {
         let archived = marks.is_archived(&note.scope, &note.id);
         if archived != archive_only {
-            continue;
+            return false;
         }
-        if let Some(filters) = filters {
-            let look = service.meta().get(&note.scope, &note.id);
-            let project = note.path.as_deref().map(project_name);
-            let categories = service.categories().of(&note.scope, &note.id);
-            let passes = filters.matches(FilterRow {
-                color: look.color,
-                on_desktop: look.open,
-                project: project.as_deref(),
-                categories: &categories,
-                pinned: marks.is_pinned(&note.scope, &note.id),
-                archived,
-                has_tasks: with_tasks
-                    .as_ref()
-                    .is_some_and(|found| found.contains(&(note.scope.clone(), note.id.clone()))),
-            });
-            if !passes {
-                continue;
-            }
-        }
-        let folder = NoteFolder {
-            path: note.path.clone(),
+        let Some(filters) = filters else {
+            return true;
         };
-        // A note that cannot be read right now (removed meanwhile, too large) is left out.
-        let Ok(text) = service.store().read_note(&folder, &note.id) else {
-            continue;
-        };
-        rows.push(row(
-            service,
-            note.scope,
-            note.path.as_deref(),
-            note.id,
-            note.title,
-            excerpt(&text, ""),
-            note.updated_at,
-        ));
-    }
-    Ok(rows)
+        let look = service.meta().get(&note.scope, &note.id);
+        let project = note.path.as_deref().map(project_name);
+        let categories = service.categories().of(&note.scope, &note.id);
+        filters.matches(FilterRow {
+            color: look.color,
+            on_desktop: look.open,
+            project: project.as_deref(),
+            categories: &categories,
+            pinned: marks.is_pinned(&note.scope, &note.id),
+            archived,
+            has_tasks: with_tasks
+                .as_ref()
+                .is_some_and(|found| found.contains(&(note.scope.clone(), note.id.clone()))),
+        })
+    };
+    Ok(service
+        .store()
+        .recent_texts(MAX_LINK_TARGETS, QUICK_HITS, keep)?
+        .into_iter()
+        .map(|(note, text)| {
+            row(
+                service,
+                note.scope,
+                note.path.as_deref(),
+                note.id,
+                note.title,
+                excerpt(&text, ""),
+                note.updated_at,
+            )
+        })
+        .collect())
 }
 
 /// The note a row of the window names: the folder key in its normal (lowercase) form, the ID
@@ -800,6 +790,79 @@ mod tests {
         );
         assert!(hits.len() >= 4, "{}", hits.len());
         assert_eq!(std::fs::read(scope.join("folder.json")).unwrap(), index);
+    }
+
+    /// An empty field, and filters without a text, read the notes changed last as the search
+    /// reads them, outside every lock: a scope lock another program holds (a sync) delays
+    /// nothing, a file the index does not know is neither shown nor adopted, and `folder.json`
+    /// stays as it was. The rows come from the index as it was last written.
+    #[test]
+    fn the_notes_changed_last_never_wait_for_a_scope_lock() {
+        let dir = TempDir::new("quick-search-recent-lock");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        let atlas = NoteFolder::at(project());
+        let mut known = Vec::new();
+        for n in 0..3 {
+            known.push(
+                service
+                    .create_with_text(
+                        &general,
+                        &format!("Known {n}"),
+                        &format!("known text {n}"),
+                        NoteColor::Mint,
+                    )
+                    .unwrap(),
+            );
+        }
+        known.push(
+            service
+                .create_with_text(&atlas, "Project note", "project text", NoteColor::Sky)
+                .unwrap(),
+        );
+        let notes = dir.path().join("notes");
+        let scopes = [
+            notes.join(GENERAL_KEY),
+            notes.join(crate::notes::folder_key(&atlas).unwrap()),
+        ];
+        let mut indexes = Vec::new();
+        let mut held = Vec::new();
+        for scope in &scopes {
+            // A note the index does not know yet: reading the scope through the store would
+            // adopt it, and saving that needs the scope lock.
+            std::fs::write(scope.join("Stray.md"), "stray text").unwrap();
+            indexes.push(std::fs::read(scope.join("folder.json")).unwrap());
+            held.push(
+                crate::fsio::take_lock(
+                    &scope.join(".lock"),
+                    std::time::Duration::from_millis(200),
+                    std::time::Duration::from_millis(5),
+                )
+                .unwrap(),
+            );
+        }
+        for query in ["", "   ", "color:mint", "in:atlas"] {
+            let started = std::time::Instant::now();
+            let rows = search(&service, query, Vec::new());
+            assert!(
+                started.elapsed() < std::time::Duration::from_millis(500),
+                "{query:?}: {:?}",
+                started.elapsed()
+            );
+            assert!(!rows.is_empty(), "{query:?}");
+            assert!(
+                rows.iter().all(|row| known.contains(&row.id)),
+                "{query:?}: {rows:?}"
+            );
+            assert!(rows.iter().all(|row| !row.excerpt.contains("stray")));
+        }
+        let all = search(&service, "", Vec::new());
+        assert_eq!(all.len(), known.len());
+        assert!(all.iter().any(|row| row.excerpt == "project text"));
+        for (scope, index) in scopes.iter().zip(&indexes) {
+            assert_eq!(&std::fs::read(scope.join("folder.json")).unwrap(), index);
+        }
+        drop(held);
     }
 
     /// The task rule decides before the hits are cut to the store's limit: a note with an open

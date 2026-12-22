@@ -887,3 +887,6 @@ Rework of the Linux first stage: pinned AppImage tools in CI, package patterns w
 
 ## [2026-12-22] lint | ADR 0035 after the manager and security review
 Build provenance for the AppImage and the .deb (attestation in CI, `gh attestation verify` before signing), a fixed compiler version and library hashes in the bundle job, `HostWatch` moved to the core crate and a kept session bus connection, the unreliable shortcut text and list entry, a test for the manual update section. Clippy, fmt and tests of both crates pass on Ubuntu in WSL (scratch copy); the hand checks on a real desktop stay open. Pages changed: decisions/0035-linux-release.md.
+
+## [2026-12-22] schema | ADR 0017: the empty quick search never waits for a scope lock
+The notes changed last read through `NotesStore::recent_texts`, outside every lock and without syncing a scope, so a foreign scope lock no longer delays the list or saving (before: 2 s per row). Pages changed: decisions/0017-quick-search-and-clipboard-note.md, index.md.

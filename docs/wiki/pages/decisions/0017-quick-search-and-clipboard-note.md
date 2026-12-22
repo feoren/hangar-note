@@ -6,7 +6,7 @@ superseded_by:
 tags: [global-shortcut, search, clipboard, windows, webview2, memory, capabilities, i18n]
 sources: ["[[windows-shortcuts]]", "[[webview2-memory-measurement]]", "[[webview2-memory-code-reading]]", "[[new-note-measurement]]"]
 created: 2026-11-29
-updated: 2026-11-29
+updated: 2026-12-22
 ---
 
 # ADR 0017: Quick search and a note from the clipboard
@@ -238,3 +238,21 @@ Twelve languages for the settings fields and hints, the keys dialog, the search 
   `src-tauri/capabilities/search.json`; `src/SearchWindow.tsx`, `src/quickSearch.ts`,
   `src/shortcuts.ts`, `src/NotesSettings.tsx`, `src/KeysDialog.tsx`; the check scene `search` of
   `tools/readme-shots` (`--scene search --out <dir under tests/.tmp>`).
+
+## Addendum 2026-12-22: the empty field never waits for a scope lock (0.9.0)
+
+The notes changed last used to read each shown note through `NotesStore::read_note`, which syncs
+the scope with its files first. A scope with a file its index did not know (a sync writing into
+the folder) then wanted to save, took the scope lock and, while another program held it, waited
+up to `SCOPE_LOCK_WAIT` (2 s) per row, under the store's own guard: up to 16 s for 8 rows, and
+saving a note waited as long. Measured in the test below before the fix: 8.0 s for 4 rows.
+
+Now `quick_search::recent` reads through `NotesStore::recent_texts`, as the text search reads
+(`search_where`): the indexes as they were last written, the files outside every lock and within
+the search's byte budget. Nothing is synced or written, so a file the index does not know is not
+listed until the notes area adopts it; the list is the last known index. Filters without a text
+take the same way (`has:tasks` alone already read through `scan_texts_until`).
+
+Evidence: `quick_search::tests::the_notes_changed_last_never_wait_for_a_scope_lock` (a foreign
+scope lock held on two scopes with stray files; an empty field, a blank one, `color:` and `in:`
+answer within 0.5 s, show only indexed notes, and both `folder.json` stay byte for byte).

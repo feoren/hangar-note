@@ -86,6 +86,20 @@
         "ru": "Новые фильтры в обоих поисках: category:, is:pinned, is:archived и has:tasks для заметок с открытыми задачами.",
         "tr": "Her iki aramada yeni filtreler: category:, is:pinned, is:archived ve açık görevi olan notlar için has:tasks.",
         "zh": "两种搜索都新增了筛选词：category:、is:pinned、is:archived，以及查找有未完成任务笔记的 has:tasks。"
+      },
+      {
+        "de": "Die Schnellsuche zeigt die letzten Notizen sofort, auch während ein anderes Programm den Notizordner sperrt. Speichern wartet nicht mehr darauf.",
+        "en": "The quick search shows the latest notes at once, even while another program locks the notes folder. Saving no longer waits for it.",
+        "el": "Η γρήγορη αναζήτηση δείχνει αμέσως τις πρόσφατες σημειώσεις, ακόμη κι όταν άλλο πρόγραμμα κλειδώνει τον φάκελο. Η αποθήκευση δεν περιμένει πια.",
+        "es": "La búsqueda rápida muestra las últimas notas al instante, aunque otro programa bloquee la carpeta de notas. Guardar ya no espera por ello.",
+        "fr": "La recherche rapide affiche aussitôt les dernières notes, même si un autre programme verrouille le dossier. L’enregistrement n’attend plus.",
+        "it": "La ricerca rapida mostra subito le ultime note, anche mentre un altro programma blocca la cartella delle note. Il salvataggio non attende più.",
+        "ja": "クイック検索は、別のプログラムがメモのフォルダーをロックしていても、最近のメモをすぐに表示します。保存も待たされなくなりました。",
+        "pl": "Szybkie wyszukiwanie od razu pokazuje ostatnie notatki, nawet gdy inny program blokuje folder notatek. Zapisywanie już na to nie czeka.",
+        "pt": "A pesquisa rápida mostra as últimas notas na hora, mesmo quando outro programa bloqueia a pasta de notas. Salvar não espera mais por isso.",
+        "ru": "Быстрый поиск сразу показывает последние заметки, даже если другая программа блокирует папку заметок. Сохранение больше не ждёт.",
+        "tr": "Hızlı arama, başka bir program not klasörünü kilitlese bile son notları hemen gösterir. Kaydetme artık bunu beklemiyor.",
+        "zh": "即使其他程序锁定了笔记文件夹，快速搜索也会立即显示最近的笔记。保存也不再需要等待。"
       }
     ]
   },
