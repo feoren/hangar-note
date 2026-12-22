@@ -1,7 +1,7 @@
 // The Markdown editor of a note (CodeMirror 6), modeled on Hangar's notes editor. Live styling:
-// bold shows bold, headings large, struck text struck through; the marks themselves stay visible
-// but quiet, so the content stays plain Markdown. Task boxes (`- [ ]`) show as checkboxes you can
-// click. Tab indents list items only; elsewhere it leaves the editor like any input field.
+// bold shows bold, headings large, struck text struck through; the marks themselves are hidden
+// outside the lines being edited (ADR 0040, editorMarks.ts), and the content stays plain Markdown.
+// Task boxes (`- [ ]`) show as checkboxes you can click. Tab indents list items only; elsewhere it leaves the editor like any input field.
 //
 // Links to other notes (`[[Title]]`, ADR 0016) show as links, a missing target quieter and dotted.
 // One click on a link's title follows it, unless the cursor stands in that link (then it is being
@@ -70,6 +70,7 @@ import {
   shownImages,
   type EditorImages,
 } from "./editorImages";
+import { inCode, quietMarkdown } from "./editorMarks";
 import {
   codePointName,
   contextualHiddenChars,
@@ -378,22 +379,6 @@ function taskPlugin(label: string) {
 
 /** The links changed their targets (another note was made, renamed or deleted). */
 const linksChanged = StateEffect.define();
-
-/** Syntax nodes that hold code, where nothing is a link. */
-const CODE_NODES = new Set(["InlineCode", "FencedCode", "CodeBlock", "CodeText"]);
-
-type TreeNode = ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]>;
-
-function inCode(state: EditorState, pos: number): boolean {
-  for (
-    let node: TreeNode | null = syntaxTree(state).resolveInner(pos, 1);
-    node !== null;
-    node = node.parent
-  ) {
-    if (CODE_NODES.has(node.name)) return true;
-  }
-  return false;
-}
 
 /** Whether `head` stands in the link of `line` (from the line's start `at`), brackets included. */
 function headIn(link: LinkSpan, at: number, head: number): boolean {
@@ -1252,6 +1237,10 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
         options.due === undefined ? [] : duePlugin(options.due),
         completions(options.links?.suggest, options.due),
         images(),
+        quietMarkdown({
+          links: options.links !== undefined,
+          image: options.images?.words.image ?? null,
+        }),
         EditorView.lineWrapping,
         placeholder(options.placeholder),
         numbers.of(lineNumberColumn(numbered)),

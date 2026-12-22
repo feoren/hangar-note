@@ -72,6 +72,20 @@
         "ru": "Цвета на боковой панели теперь один ряд точек. Щелчок фильтрует, название и число видны в подсказке, F2 переименовывает.",
         "tr": "Kenar çubuğundaki renkler artık tek sıra nokta. Tıklama filtreler, ad ve sayı ipucunda görünür, F2 yeniden adlandırır.",
         "zh": "侧边栏中的颜色现在是一排圆点。点击即可筛选，悬停显示名称和数量，按 F2 可重命名。"
+      },
+      {
+        "de": "Markdown-Zeichen wie #, ** und [[ ]] sind beim Lesen ausgeblendet. Du siehst sie nur in der Zeile, die du bearbeitest.",
+        "en": "Markdown marks such as #, ** and [[ ]] are hidden while you read. You see them only in the line you are editing.",
+        "el": "Τα σύμβολα Markdown όπως #, ** και [[ ]] κρύβονται όταν διαβάζεις. Τα βλέπεις μόνο στη γραμμή που επεξεργάζεσαι.",
+        "es": "Los signos de Markdown como #, ** y [[ ]] se ocultan al leer. Solo los ves en la línea que estás editando.",
+        "fr": "Les signes Markdown comme #, ** et [[ ]] sont masqués à la lecture. Tu ne les vois que dans la ligne que tu modifies.",
+        "it": "I segni Markdown come #, ** e [[ ]] sono nascosti durante la lettura. Li vedi solo nella riga che stai modificando.",
+        "ja": "#、**、[[ ]] などの Markdown 記号は、読むときは表示されません。編集中の行にだけ表示されます。",
+        "pl": "Znaki Markdown, takie jak #, ** i [[ ]], są ukryte podczas czytania. Widzisz je tylko w wierszu, który edytujesz.",
+        "pt": "Os sinais de Markdown como #, ** e [[ ]] ficam ocultos na leitura. Você só os vê na linha que está editando.",
+        "ru": "Знаки Markdown, такие как #, ** и [[ ]], скрыты при чтении. Ты видишь их только в строке, которую редактируешь.",
+        "tr": "#, ** ve [[ ]] gibi Markdown işaretleri okurken gizlenir. Onları yalnızca düzenlediğin satırda görürsün.",
+        "zh": "阅读时，#、** 和 [[ ]] 等 Markdown 符号会隐藏，只在你正在编辑的那一行显示。"
       }
     ]
   },

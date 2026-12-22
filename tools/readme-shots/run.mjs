@@ -1613,6 +1613,26 @@ const SCENES = [
     ],
   },
   {
+    // Check only (ADR 0040): the marks of the Markdown show in the line being edited alone, here
+    // the link in the third point; bullets are dots, inline code is tinted.
+    name: "marks",
+    file: "hangar-note-marks",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("API ideas"),
+      {
+        run: `(() => { ${DOC}.querySelector(".note-body .cm-content").focus(); return true; })()`,
+        ready: "true",
+      },
+    ],
+    // From the end of the text over the code block to the list.
+    keys: Array(15).fill("ArrowUp"),
+    ready: `(${shows(".cm-activeLine, .cm-line", "[[Webhook design]]")} && ${count(".cm-bullet", 4)})`,
+  },
+  {
     // Check only: the same note in the preview.
     name: "images-preview",
     file: "hangar-note-images-preview",

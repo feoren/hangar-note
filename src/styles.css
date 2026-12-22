@@ -790,13 +790,16 @@ kbd {
   padding: 4px 0 8px;
 }
 
-/* The long address of an image is there to be edited, not to be read: small, quiet, no underline. */
+/* The long address of an image is there to be edited, not to be read: small, quiet, no underline.
+   Outside the line being edited only its name is left of it (editorMarks.ts), in the same style. */
+.cm-content .cm-image-name,
 .cm-content .cm-image-link,
 .cm-content .cm-image-link * {
   color: var(--note-muted);
   text-decoration: none;
 }
 
+.cm-content .cm-image-name,
 .cm-content .cm-image-link {
   font-size: 0.75em;
 }

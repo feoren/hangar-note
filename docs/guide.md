@@ -15,7 +15,9 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 ## Writing
 
 - **Markdown with live styling.** Headings, bold, italic, strikethrough, lists and checklists show
-  as you type, and the content stays plain Markdown. A preview shows the rendered note.
+  as you type, and the content stays plain Markdown. The marks (`#`, `**`, `[[ ]]`) show only in the
+  line you are editing, so the rest reads like a finished page; code blocks show every character,
+  and copying gives you the Markdown. A preview shows the rendered note.
 - **Checklists that count.** Tick items right in the text; the note shows how many are done.
   _Untick all_ in the note's menu resets a checklist for the next round, and `Ctrl+Z` brings the
   ticks back.
