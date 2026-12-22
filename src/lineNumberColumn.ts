@@ -19,6 +19,10 @@ import {
 export const NUMBERED = "data-numbered";
 export const COLUMN_WIDTH = "--number-column";
 
+/** Room for this many digits from the first line on, so the text never moves while a note grows; only
+ * beyond 9999 lines the column widens. */
+const DIGITS = 4;
+
 const theme = EditorView.theme({
   ".cm-gutters": {
     border: "none",
@@ -28,7 +32,7 @@ const theme = EditorView.theme({
     userSelect: "none",
   },
   ".cm-lineNumbers .cm-gutterElement": {
-    minWidth: "calc(2ch + 18px)",
+    minWidth: `calc(${String(DIGITS)}ch + 18px)`,
     padding: "0 10px 0 8px",
     fontVariantNumeric: "tabular-nums",
   },

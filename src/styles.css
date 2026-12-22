@@ -3275,9 +3275,9 @@ kbd {
 
 /* The numbers sit at the pane's edge, so their surface is never wider than they are. Title, text and
    the links below start together, 12 px after the line, with the measure of a page without numbers;
-   a wide room stays free at the end. 35 px is the column with two digits, until it is measured. */
+   a wide room stays free at the end. 51 px is the column with its four digits, until it is measured. */
 .note-page[data-numbered]:not(:has(> .note-preview)) {
-  --text-start: calc(var(--number-column, 35px) + 12px);
+  --text-start: calc(var(--number-column, 51px) + 12px);
   padding-inline: var(--text-start)
     max(var(--page-pad), calc(100% - var(--text-start) - var(--page-max) + 2 * var(--page-pad)));
 }
@@ -3287,14 +3287,14 @@ kbd {
   z-index: -1;
   inset-block: 0;
   inset-inline-start: 0;
-  width: var(--number-column, 35px);
+  width: var(--number-column, 51px);
   border-inline-end: 1px solid var(--number-line);
   background: var(--number-surface);
   content: "";
 }
 
 .note-page .note-editor .cm-gutters {
-  margin-inline: calc(-12px - var(--number-column, 35px)) 12px;
+  margin-inline: calc(-12px - var(--number-column, 51px)) 12px;
   border-color: transparent;
   background: none;
 }
@@ -3302,7 +3302,7 @@ kbd {
 /* A sticky note keeps the room of its formatting bar: the column goes on there while it is empty. */
 .note[data-look="hangar"][data-numbered] > .format-slot:empty::before {
   display: block;
-  width: var(--number-column, 35px);
+  width: var(--number-column, 51px);
   height: 100%;
   border-inline-end: 1px solid var(--number-line);
   background: var(--number-surface);
