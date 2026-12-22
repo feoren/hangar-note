@@ -30,7 +30,12 @@ import {
   viewOf,
   type SearchView,
 } from "./quickSearch";
+import { FilterSuggestionList } from "./FilterSuggestions";
 import { matchSearchKey } from "./shortcuts";
+import { useFilterSuggestions } from "./useFilterSuggestions";
+
+/** The quick search knows no categories or projects (its window may only search): fixed words. */
+const NO_NAMES = { categories: [], projects: [] };
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
@@ -126,7 +131,11 @@ export function QuickSearch({ look }: { look: Look }) {
     });
   };
 
-  const activeId = chosen >= 0 && chosen < rows.length ? `${listId}-${String(chosen)}` : undefined;
+  const suggestions = useFilterSuggestions(query, setQuery, NO_NAMES);
+  const helpId = `${listId}-help`;
+  const activeId =
+    suggestions.activeId ??
+    (chosen >= 0 && chosen < rows.length ? `${listId}-${String(chosen)}` : undefined);
 
   return (
     <div className="quick-search" data-look={look}>
@@ -135,8 +144,9 @@ export function QuickSearch({ look }: { look: Look }) {
         <input
           type="text"
           role="combobox"
-          aria-expanded={rows.length > 0}
-          aria-controls={listId}
+          aria-expanded={rows.length > 0 || suggestions.words.length > 0}
+          aria-controls={suggestions.words.length > 0 ? `${listId} ${suggestions.listId}` : listId}
+          aria-describedby={helpId}
           aria-activedescendant={activeId}
           aria-autocomplete="list"
           aria-label={t("search.label")}
@@ -153,6 +163,7 @@ export function QuickSearch({ look }: { look: Look }) {
             setQuery(event.target.value);
           }}
           onKeyDown={(event) => {
+            if (suggestions.onKeyDown(event)) return;
             const key = matchSearchKey(event);
             if (key === null) return;
             event.preventDefault();
@@ -162,7 +173,11 @@ export function QuickSearch({ look }: { look: Look }) {
           }}
         />
       </div>
+      <span id={helpId} className="sr-only">
+        {t("search.filtersTip")}
+      </span>
       <div className="quick-search-body">
+        <FilterSuggestionList s={suggestions} t={t} className="quick-search-list filter-list" />
         {view.kind === "rows" && (
           <>
             <div className="quick-search-heading" id={`${listId}-heading`}>
@@ -179,7 +194,7 @@ export function QuickSearch({ look }: { look: Look }) {
                   key={`${hit.shared ? "shared" : "own"}-${hit.folderKey}-${hit.id}`}
                   id={`${listId}-${String(index)}`}
                   role="option"
-                  aria-selected={index === chosen}
+                  aria-selected={index === chosen && suggestions.active < 0}
                   className="quick-search-row"
                   onMouseMove={() => {
                     if (index !== chosen) setChosen(index);

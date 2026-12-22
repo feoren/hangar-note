@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notes-with-open-tasks"
+description = "Enables the notes_with_open_tasks command without any pre-configured scope."
+commands.allow = ["notes_with_open_tasks"]
+
+[[permission]]
+identifier = "deny-notes-with-open-tasks"
+description = "Denies the notes_with_open_tasks command without any pre-configured scope."
+commands.deny = ["notes_with_open_tasks"]

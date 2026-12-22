@@ -1691,6 +1691,8 @@ kbd {
    and no line: it belongs to the list. It is a container: on a narrow list "Read only" shrinks to
    its lock, so the search keeps room for its words. */
 .list-top {
+  /* Holds the absolutely placed filter words under the search field. */
+  position: relative;
   container-type: inline-size;
   display: flex;
   flex: none;
@@ -2448,6 +2450,69 @@ kbd {
 .search:focus-within {
   border-color: var(--accent);
   background: var(--bg);
+}
+
+/* The field and its filter words are siblings in one wrapper that adds no box of its own: the
+   words are placed against the list's top (`.list-top`, positioned for them), under the field. */
+.search-wrap {
+  display: contents;
+}
+
+/* The filter words under a search field (ADR 0025). */
+.filter-suggestions {
+  position: absolute;
+  top: calc(100% - 4px);
+  right: var(--row-inset);
+  left: var(--row-inset);
+  z-index: 20;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: 0 6px 18px var(--shadow);
+  color: var(--text);
+}
+
+/* The paper search stops at 420 px (above), its words with it. */
+.layout-paper .filter-suggestions {
+  right: auto;
+  width: min(420px, calc(100% - 2 * var(--row-inset)));
+}
+
+.filter-suggestion {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 8px;
+  border-radius: var(--row-radius);
+  cursor: pointer;
+}
+
+.filter-suggestion[aria-selected="true"] {
+  background: var(--selected);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.filter-suggestion-word {
+  flex: none;
+  font-weight: 600;
+}
+
+.filter-suggestion-help {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-search-list.filter-list {
+  margin-bottom: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
 }
 
 .search input {
@@ -5337,6 +5402,11 @@ pre.versions-text {
   .layout-paper .search {
     max-width: none;
     margin: 0;
+  }
+  /* The field spans the whole top here, so its words do too (the top's right inset is 8 px). */
+  .layout-paper .filter-suggestions {
+    right: 8px;
+    width: auto;
   }
   .paper-grid {
     grid-template-columns: minmax(0, 1fr);

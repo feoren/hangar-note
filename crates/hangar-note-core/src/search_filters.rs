@@ -1,13 +1,17 @@
 //! Filters in the quick search (ADR 0025): `color:<color>`, `in:<project or private>` and `open:`
-//! (the note lies on the desktop) narrow what the text finds, or list what they match alone. The
-//! notes area reads the same words in its window (`src/searchFilters.ts`), with the same rules and
-//! the same test cases (`src/searchFilters.cases.json`, read by both test suites).
+//! (the note lies on the desktop) narrow what the text finds, or list what they match alone;
+//! `category:<start of a name>`, `is:pinned`, `is:archived` and `has:tasks` join them (addendum
+//! of 0.9.0). The notes area reads the same words in its window (`src/searchFilters.ts`), with
+//! the same rules and the same test cases (`src/searchFilters.cases.json`, read by both test
+//! suites).
 //!
 //! A word is a filter only when it is complete and names something known: `color:` takes a
 //! color's key (`mint`), its name in the app's language or the person's own name of it; `in:` the
-//! start of a project's name or of "private" (also in the app's language); `open:` nothing more.
+//! start of a project's name or of "private" (also in the app's language); `open:` nothing more;
+//! `category:` the start of the name of one of the person's categories; `is:` only `pinned` or
+//! `archived`, `has:` only `tasks` (a note with an open task, as "All open tasks" counts it).
 //! Anything else, `color:`, `color:teal` or `in:nowhere`, is searched as text, never an error.
-//! The keys stay English in every language. Pure.
+//! The keys and the values of `is:` and `has:` stay English in every language. Pure.
 
 use std::collections::BTreeMap;
 
@@ -23,6 +27,8 @@ pub struct SearchVocabulary {
     pub private_names: Vec<String>,
     /// The names of the projects the notes folder knows, as a row shows them.
     pub projects: Vec<String>,
+    /// The person's categories: each ID with its name in lower case.
+    pub categories: Vec<(String, String)>,
 }
 
 /// An `in:` word: the start it names, and whether the private notes and any project have it.
@@ -40,6 +46,13 @@ pub struct SearchFilters {
     pub colors: Vec<NoteColor>,
     pub places: Vec<PlaceFilter>,
     pub open: bool,
+    /// The IDs of every category a `category:` word names, sorted; a note in any of them passes.
+    pub categories: Vec<String>,
+    pub pinned: bool,
+    pub archived: bool,
+    /// A note with at least one open task. Needs the note's text, which only the caller can read
+    /// ([`FilterRow::has_tasks`]); a caller that reads texts asks first whether it is set.
+    pub has_tasks: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,12 +63,19 @@ pub struct ParsedSearch {
     pub filters: Option<SearchFilters>,
 }
 
-/// A row as the filters see it: `project` is `None` for a private note of no project.
+/// A row as the filters see it: `project` is `None` for a private note of no project. A shared
+/// note has no categories, no pin, no archive and no task state here, so the filters for those
+/// never match it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FilterRow<'a> {
     pub color: NoteColor,
     pub on_desktop: bool,
     pub project: Option<&'a str>,
+    /// The IDs of the note's categories.
+    pub categories: &'a [String],
+    pub pinned: bool,
+    pub archived: bool,
+    pub has_tasks: bool,
 }
 
 /// The key of a color as the files and the windows write it.
@@ -86,6 +106,19 @@ fn color_label(color: NoteColor) -> Key {
 }
 
 impl SearchVocabulary {
+    /// The same vocabulary naming `categories` (ID and name) as well.
+    #[must_use]
+    pub fn with_categories(
+        mut self,
+        categories: impl IntoIterator<Item = (String, String)>,
+    ) -> Self {
+        self.categories = categories
+            .into_iter()
+            .map(|(id, name)| (id, name.trim().to_lowercase()))
+            .collect();
+        self
+    }
+
     /// The vocabulary of `language`, the person's own color names and the projects' names.
     pub fn new(
         language: Language,
@@ -118,6 +151,7 @@ impl SearchVocabulary {
                 .into_iter()
                 .map(|name| name.to_lowercase())
                 .collect(),
+            categories: Vec::new(),
         }
     }
 }
@@ -126,6 +160,10 @@ enum Word {
     Colors(Vec<NoteColor>),
     Place(PlaceFilter),
     Open,
+    Categories(Vec<String>),
+    Pinned,
+    Archived,
+    HasTasks,
 }
 
 /// The filter a word names, `None` for a word that is searched as text.
@@ -137,6 +175,24 @@ fn filter_of(word: &str, vocabulary: &SearchVocabulary) -> Option<Word> {
     let value = value.to_lowercase();
     match key.to_lowercase().as_str() {
         "open" => value.is_empty().then_some(Word::Open),
+        "is" => match value.as_str() {
+            "pinned" => Some(Word::Pinned),
+            "archived" => Some(Word::Archived),
+            _ => None,
+        },
+        "has" => (value == "tasks").then_some(Word::HasTasks),
+        "category" => {
+            if value.is_empty() {
+                return None;
+            }
+            let ids: Vec<String> = vocabulary
+                .categories
+                .iter()
+                .filter(|(_, name)| name.starts_with(&value))
+                .map(|(id, _)| id.clone())
+                .collect();
+            (!ids.is_empty()).then_some(Word::Categories(ids))
+        }
         "color" => {
             if value.is_empty() {
                 return None;
@@ -184,6 +240,8 @@ pub fn parse_search(query: &str, vocabulary: &SearchVocabulary) -> ParsedSearch 
     let mut colors = Vec::new();
     let mut places = Vec::new();
     let mut open = false;
+    let mut categories: Vec<String> = Vec::new();
+    let (mut pinned, mut archived, mut has_tasks) = (false, false, false);
     let mut any = false;
     let mut text = Vec::new();
     for word in query.split_whitespace() {
@@ -195,6 +253,10 @@ pub fn parse_search(query: &str, vocabulary: &SearchVocabulary) -> ParsedSearch 
                     Word::Colors(found) => colors.extend(found),
                     Word::Place(place) => places.push(place),
                     Word::Open => open = true,
+                    Word::Categories(ids) => categories.extend(ids),
+                    Word::Pinned => pinned = true,
+                    Word::Archived => archived = true,
+                    Word::HasTasks => has_tasks = true,
                 }
             }
         }
@@ -205,6 +267,8 @@ pub fn parse_search(query: &str, vocabulary: &SearchVocabulary) -> ParsedSearch 
             filters: None,
         };
     }
+    categories.sort();
+    categories.dedup();
     ParsedSearch {
         text: text.join(" "),
         filters: Some(SearchFilters {
@@ -214,6 +278,10 @@ pub fn parse_search(query: &str, vocabulary: &SearchVocabulary) -> ParsedSearch 
                 .collect(),
             places,
             open,
+            categories,
+            pinned,
+            archived,
+            has_tasks,
         }),
     }
 }
@@ -225,6 +293,17 @@ impl SearchFilters {
             return false;
         }
         if self.open && !row.on_desktop {
+            return false;
+        }
+        if (self.pinned && !row.pinned)
+            || (self.archived && !row.archived)
+            || (self.has_tasks && !row.has_tasks)
+        {
+            return false;
+        }
+        if !self.categories.is_empty()
+            && !row.categories.iter().any(|id| self.categories.contains(id))
+        {
             return false;
         }
         if self.places.is_empty() {
@@ -264,6 +343,13 @@ mod tests {
         colors: BTreeMap<NoteColor, Vec<String>>,
         private_names: Vec<String>,
         projects: Vec<String>,
+        categories: Vec<CaseCategory>,
+    }
+
+    #[derive(Deserialize)]
+    struct CaseCategory {
+        id: String,
+        name: String,
     }
 
     #[derive(Deserialize)]
@@ -273,11 +359,17 @@ mod tests {
         filters: Option<CaseFilters>,
     }
 
-    #[derive(Deserialize)]
+    /// A case names only what it sets; the rest is off.
+    #[derive(Deserialize, Default)]
+    #[serde(default, rename_all = "camelCase")]
     struct CaseFilters {
         colors: Vec<NoteColor>,
         places: Vec<CasePlace>,
         open: bool,
+        categories: Vec<String>,
+        pinned: bool,
+        archived: bool,
+        has_tasks: bool,
     }
 
     #[derive(Deserialize)]
@@ -288,11 +380,29 @@ mod tests {
     }
 
     #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
+    #[serde(default, rename_all = "camelCase")]
     struct CaseRow {
         color: NoteColor,
         on_desktop: bool,
         project: Option<String>,
+        categories: Vec<String>,
+        pinned: bool,
+        archived: bool,
+        has_tasks: bool,
+    }
+
+    impl Default for CaseRow {
+        fn default() -> Self {
+            Self {
+                color: NoteColor::Lemon,
+                on_desktop: false,
+                project: None,
+                categories: Vec::new(),
+                pinned: false,
+                archived: false,
+                has_tasks: false,
+            }
+        }
     }
 
     #[derive(Deserialize)]
@@ -313,6 +423,12 @@ mod tests {
                 .collect(),
             private_names: cases.vocabulary.private_names.clone(),
             projects: cases.vocabulary.projects.clone(),
+            categories: cases
+                .vocabulary
+                .categories
+                .iter()
+                .map(|category| (category.id.clone(), category.name.clone()))
+                .collect(),
         };
         (cases, vocabulary)
     }
@@ -336,6 +452,10 @@ mod tests {
                         })
                         .collect(),
                     open: filters.open,
+                    categories: filters.categories,
+                    pinned: filters.pinned,
+                    archived: filters.archived,
+                    has_tasks: filters.has_tasks,
                 }),
             };
             assert_eq!(
@@ -356,6 +476,10 @@ mod tests {
                 color: case.row.color,
                 on_desktop: case.row.on_desktop,
                 project: case.row.project.as_deref(),
+                categories: &case.row.categories,
+                pinned: case.row.pinned,
+                archived: case.row.archived,
+                has_tasks: case.row.has_tasks,
             };
             assert_eq!(filters.matches(row), case.matches, "{}", case.query);
         }
@@ -422,24 +546,40 @@ mod tests {
     /// The tip in the search field names words that work as filters, in every language.
     #[test]
     fn the_tip_names_working_filters_in_every_language() {
+        const KEYS: [&str; 7] = [
+            "color:",
+            "in:",
+            "open:",
+            "category:",
+            "is:pinned",
+            "is:archived",
+            "has:tasks",
+        ];
         for language in Language::ALL {
             let tip = Translator::new(language).t(Key::SearchFiltersTip);
             let words: Vec<&str> = tip
                 .split_whitespace()
-                .filter(|word| {
-                    word.starts_with("color:")
-                        || word.starts_with("in:")
-                        || word.starts_with("open:")
-                })
+                .filter(|word| KEYS.iter().any(|key| word.starts_with(key)))
                 .collect();
-            assert_eq!(words.len(), 3, "{language}");
-            let vocabulary = SearchVocabulary::new(language, &BTreeMap::new(), Vec::new());
+            assert_eq!(words.len(), KEYS.len(), "{language}");
+            for (word, key) in words.iter().zip(KEYS) {
+                assert!(word.starts_with(key), "{language}: {word}");
+            }
+            // The category the tip names stands for any of the person's own.
+            let named = words[3].trim_start_matches("category:").to_lowercase();
+            let vocabulary = SearchVocabulary::new(language, &BTreeMap::new(), Vec::new())
+                .with_categories([("c-1".to_owned(), named)]);
             let parsed = parse_search(&words.join(" "), &vocabulary);
             assert_eq!(parsed.text, "", "{language}");
             let filters = parsed.filters.unwrap();
             assert_eq!(filters.colors.len(), 1, "{language}");
             assert!(filters.places[0].private, "{language}");
             assert!(filters.open, "{language}");
+            assert_eq!(filters.categories, ["c-1"], "{language}");
+            assert!(
+                filters.pinned && filters.archived && filters.has_tasks,
+                "{language}"
+            );
         }
     }
 }

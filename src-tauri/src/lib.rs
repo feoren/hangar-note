@@ -529,6 +529,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::delete_template,
             commands::restore_template,
             commands::open_tasks,
+            commands::notes_with_open_tasks,
             commands::set_task_done,
             commands::note_titles,
             commands::note_backlinks,

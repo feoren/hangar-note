@@ -54,6 +54,7 @@ import {
   revealNotesFolder,
   saveTemplate,
   sendNoteToHangar,
+  notesWithOpenTasks,
   searchNotes,
   setHubOnTop,
   setLastProject,
@@ -172,7 +173,14 @@ import type { TaskGroup } from "./openTasks";
 import { lookToHold, opensOnlyByChoice } from "./paperSheet";
 import { PopupMenu, type MenuItem } from "./PopupMenu";
 import { rememberSession, resetSession, session } from "./hubSession";
-import { matchesFilters, parseSearch, searchVocabulary, type SearchFilters } from "./searchFilters";
+import {
+  matchesFilters,
+  parseSearch,
+  searchVocabulary,
+  taskNoteKey,
+  type FilterRow,
+  type SearchFilters,
+} from "./searchFilters";
 import { forgetColorSection } from "./sidebarColors";
 import { sharedSearch } from "./sharedApi";
 import {
@@ -334,7 +342,7 @@ function listedRows(listed: readonly NoteRow[]): Row[] {
 function filteredRows<T>(
   rows: readonly T[],
   filters: SearchFilters | null,
-  look: (row: T) => { color: NoteColor; onDesktop: boolean; project: string | null },
+  look: (row: T) => FilterRow,
 ): T[] {
   return filters === null ? [...rows] : rows.filter((row) => matchesFilters(look(row), filters));
 }
@@ -481,7 +489,17 @@ export function useNotesArea(app: AppSettings) {
   const [pane, setPane] = useState<"list" | "note">("list");
   const [list, setList] = useState<Row[] | null>(null);
   const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<{ query: string; rows: Row[] } | null>(null);
+  const [hits, setHits] = useState<{
+    query: string;
+    rows: Row[];
+    /** The notes with an open task (`has:tasks`), as `taskNoteKey` names them; else `null`. */
+    withTasks: ReadonlySet<string> | null;
+    /** The words the rows were found for: a changed vocabulary makes them stale at once. */
+    text: string;
+    wantsTasks: boolean;
+    /** The task look did not read every note (`has:tasks`). */
+    cut: boolean;
+  } | null>(null);
   /** The shared notes the same search found (ADR 0021), in projects opened in this run. */
   const [sharedHits, setSharedHits] = useState<{ query: string; rows: SharedHit[] } | null>(null);
   const [note, setNote] = useState<Current | null>(null);
@@ -685,18 +703,19 @@ export function useNotesArea(app: AppSettings) {
    * The color names go in as stored, not as `colorNames` (a fresh `{}` without any): React's
    * compiler would count that object as changed by the call and give up memoizing this hook.
    */
+  const projectNames = [
+    ...folders.flatMap((info) => (info.path === null ? [] : [info.name ?? folderName(info.path)])),
+    ...[opened, project?.path ?? null].flatMap((path) => (path === null ? [] : [folderName(path)])),
+  ];
+  /** The names the filter suggestions complete (ADR 0025). */
+  const filterNames = { categories: categories.map((each) => each.name), projects: projectNames };
   const searched = parseSearch(
     query,
-    searchVocabulary(t, settings?.colorNames, [
-      ...folders.flatMap((info) =>
-        info.path === null ? [] : [info.name ?? folderName(info.path)],
-      ),
-      ...[opened, project?.path ?? null].flatMap((path) =>
-        path === null ? [] : [folderName(path)],
-      ),
-    ]),
+    searchVocabulary(t, settings?.colorNames, projectNames, categories),
   );
   const searchText = searched.text.trim();
+  /** The search holds `has:tasks`: the backend tells which notes have an open task. */
+  const wantsTasks = searched.filters?.hasTasks === true;
   const projectPath = project?.path ?? null;
 
   /**
@@ -1514,7 +1533,7 @@ export function useNotesArea(app: AppSettings) {
             Promise.all(every.flatMap((folder) => [listNotes(folder), listArchive(folder)])).then(
               (lists) => listedRows(lists.flat()),
             )
-          : searchNotes(searchText).then((rows) =>
+          : searchNotes(searchText, wantsTasks).then((rows) =>
               rows.map((hit) => ({
                 folder: { path: hit.path },
                 folderKey: hit.folderKey,
@@ -1531,9 +1550,32 @@ export function useNotesArea(app: AppSettings) {
                 preview: null,
               })),
             );
-      found
-        .then((rows) => {
-          if (live) setHits({ query: trimmed, rows });
+      // `has:tasks`: with a text the search itself keeps only notes with an open task (decided
+      // before its hits are cut), so every row found has one; without a text the notes of the
+      // scopes searched that have an open task are asked for.
+      const withTasks: Promise<{ keys: ReadonlySet<string>; cut: boolean } | null> = !wantsTasks
+        ? Promise.resolve(null)
+        : searchText !== ""
+          ? found.then((rows) => ({
+              keys: new Set(rows.map((row) => taskNoteKey(row.folderKey, row.id))),
+              cut: false,
+            }))
+          : notesWithOpenTasks(every).then((answer) => ({
+              keys: new Set(answer.notes.map((note) => taskNoteKey(note.folderKey, note.id))),
+              cut: answer.cut,
+            }));
+      Promise.all([found, withTasks])
+        .then(([rows, tasked]) => {
+          if (live) {
+            setHits({
+              query: trimmed,
+              rows,
+              withTasks: tasked?.keys ?? null,
+              text: searchText,
+              wantsTasks,
+              cut: tasked?.cut ?? false,
+            });
+          }
         })
         .catch((e: unknown) => {
           if (live) fail(e);
@@ -1543,7 +1585,7 @@ export function useNotesArea(app: AppSettings) {
       live = false;
       window.clearTimeout(timer);
     };
-  }, [query, searchText, folders, projectPath, fail, list]);
+  }, [query, searchText, wantsTasks, folders, projectPath, fail, list]);
 
   // The shared notes beside them: a search that fails finds none here, as the private search
   // already says what went wrong with the text.
@@ -2658,13 +2700,22 @@ export function useNotesArea(app: AppSettings) {
   /** The search holds filters (ADR 0025): "nothing found" then says "matches", not "contains". */
   const searchFiltered = searched.filters !== null;
   const shownHits =
-    searching && hits?.query === query.trim()
+    searching &&
+    hits?.query === query.trim() &&
+    hits.text === searchText &&
+    hits.wantsTasks === wantsTasks
       ? filteredRows(hits.rows, searched.filters, (row) => ({
           color: row.color,
           onDesktop: row.onDesktop,
           project: row.folder.path === null ? null : folderName(row.folder.path),
+          categories: row.categories,
+          pinned: row.pinned,
+          archived: row.archived,
+          hasTasks: hits.withTasks?.has(taskNoteKey(row.folderKey, row.id)) ?? false,
         }))
       : null;
+  /** `has:tasks` could not read every note: the list may miss some (said once the answer is in). */
+  const tasksCut = shownHits !== null && wantsTasks && hits?.cut === true;
   const allRows = shownHits ?? (searching ? [] : (list ?? []));
   /** The chosen categories that still exist. */
   const shownCategories = liveChoice(chosenCategories, categories);
@@ -4186,6 +4237,11 @@ export function useNotesArea(app: AppSettings) {
     color: hit.color,
     onDesktop: hit.onDesktop,
     project: hit.project,
+    // A shared note has no categories, pin, archive or task state: those filters never match it.
+    categories: [],
+    pinned: false,
+    archived: false,
+    hasTasks: false,
   }));
   /** The shared notes of the project shown, while they are listed (not while searching). */
   const listedShared =
@@ -4682,6 +4738,8 @@ export function useNotesArea(app: AppSettings) {
     setQuery,
     searching,
     searchFiltered,
+    tasksCut,
+    filterNames,
     shownHits,
     attachSearch,
     focusSearch,

@@ -752,6 +752,53 @@ const SCENES = [
     ready: `(${DOC}.querySelectorAll('.quick-search-row[aria-selected="true"]').length === 1)`,
   },
   {
+    // Check only (ADR 0025): "is" typed into the notes area's search opens the list of filter
+    // words under the field, the first one chosen. Language neutral (the words are English keys).
+    name: "filter-suggestions",
+    file: "hangar-note-filter-suggestions",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      {
+        run: `(() => {
+          const input = ${DOC}.querySelector('input[type="search"]');
+          input.focus();
+          ${DOC}.execCommand("insertText", false, "is");
+          return true;
+        })()`,
+        ready: `(${DOC}.querySelectorAll(".filter-suggestion").length === 2)`,
+      },
+    ],
+    keys: ["ArrowDown"],
+    ready: `(${DOC}.querySelectorAll('.filter-suggestion[aria-selected="true"]').length === 1)`,
+  },
+  {
+    // Check only (ADR 0025): the same in the quick search, the list above the notes.
+    name: "filter-suggestions-quick",
+    file: "hangar-note-filter-suggestions-quick",
+    check: true,
+    maxBytes: 300 * KB,
+    page: "search.html",
+    look: "hangar",
+    boot: SEARCH_BOOT,
+    steps: [
+      { ready: `(${shows(".quick-search-heading")} && ${shows(".quick-search-row")})` },
+      {
+        run: `(() => {
+          const input = ${DOC}.querySelector(".quick-search-field input");
+          input.focus();
+          ${DOC}.execCommand("insertText", false, "is");
+          return true;
+        })()`,
+        ready: `(${DOC}.querySelectorAll(".filter-suggestion").length === 2)`,
+      },
+    ],
+    keys: ["ArrowDown"],
+    ready: `(${DOC}.querySelectorAll('.filter-suggestion[aria-selected="true"]').length === 1)`,
+  },
+  {
     // Earlier versions (ADR 0019): the earlier versions of the release checklist from its "…" menu,
     // the newest chosen, its lines that would come back marked and the one that would go struck
     // through, with the button that brings it back. Language neutral (the mock's texts and the

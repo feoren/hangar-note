@@ -266,6 +266,17 @@ pub fn open_tasks(text: &str) -> Vec<Task> {
     tasks(text).into_iter().filter(|task| !task.done).collect()
 }
 
+/// Whether `text` holds a task not ticked yet: what [`open_tasks`] finds, without building the
+/// list. The `has:tasks` filter of the searches asks it (ADR 0025), so a note counts there as it
+/// counts in the list of open tasks.
+pub fn has_open_task(text: &str) -> bool {
+    let mut found = false;
+    for_each_line(text, |line, _, _| {
+        found = found || task_mark(line).is_some_and(|mark| !mark.done);
+    });
+    found
+}
+
 /// `text` with the task on line `line` (0-based) ticked (`done`) or not. A task already in that
 /// state keeps its mark (`[X]` stays `[X]`); every other byte stays as it was, line endings too.
 /// `None` when that line is no task outside a code block.
@@ -380,6 +391,33 @@ mod tests {
     fn multibyte_text_is_kept_whole() {
         let found = open_tasks("- [ ] Äpfel kaufen 🍎\n");
         assert_eq!(found[0].text, "Äpfel kaufen 🍎");
+    }
+
+    /// `has:tasks` and the list of open tasks never disagree about a note.
+    #[test]
+    fn has_open_task_agrees_with_the_open_tasks() {
+        for text in [
+            "",
+            "plain text",
+            "- [ ] open",
+            "- [x] done\n- [X] done too\n",
+            "- [x] done\n  1) [ ] open later\n",
+            "```\n- [ ] in code\n```\n",
+            "```\n- [ ] in code\n```\n- [x] after\n",
+            "~~~~\n- [ ] tilde\n~~~\n- [ ] still code\n~~~~\n- [ ] out\n",
+            "- [ ]x glued\n> - [ ] quoted\n- [] empty\n",
+            "- [ ]",
+            "a\r\n- [ ] crlf\r\n",
+            "```rust\n- [ ] never\n",
+        ] {
+            assert_eq!(
+                has_open_task(text),
+                !open_tasks(text).is_empty(),
+                "{text:?}"
+            );
+        }
+        assert!(has_open_task("- [x] a\n- [ ] b"));
+        assert!(!has_open_task("- [x] a"));
     }
 
     #[test]

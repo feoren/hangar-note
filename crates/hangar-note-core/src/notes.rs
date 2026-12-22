@@ -2933,12 +2933,27 @@ impl NotesStore {
     pub fn scan_texts(
         &self,
         only: Option<&[String]>,
+        visit: impl FnMut(&ListedNote, &str, String) -> bool,
+    ) -> Result<bool, NotesError> {
+        self.scan_texts_until(only, || false, visit)
+    }
+
+    /// As [`Self::scan_texts`], but `cancelled` is asked before every file is read, also before
+    /// one that would be skipped, so a scan that was replaced stops at once. A cancelled scan
+    /// answers `true` like one `visit` ended.
+    pub fn scan_texts_until(
+        &self,
+        only: Option<&[String]>,
+        cancelled: impl Fn() -> bool,
         mut visit: impl FnMut(&ListedNote, &str, String) -> bool,
     ) -> Result<bool, NotesError> {
         let mut files = 0usize;
         let mut budget = MAX_SEARCH_BYTES;
         for scope in self.listed_scopes(only)? {
             for note in scope.notes {
+                if cancelled() {
+                    return Ok(true);
+                }
                 if files >= MAX_SEARCH_FILES || budget == 0 {
                     return Ok(false);
                 }
@@ -3007,6 +3022,20 @@ impl NotesStore {
     /// folder is synced or rewritten). Files above [`MAX_NOTE_BYTES`] or not UTF-8 are skipped
     /// ([`read_within`]). Title hits come first, then by modification time, newest first.
     pub fn search(&self, query: &str) -> Result<Vec<SearchHit>, NotesError> {
+        self.search_where(query, || false, |_| true)
+    }
+
+    /// As [`Self::search`], but a note that matches the text is kept only when `keep` says so for
+    /// its content, and that before the hits are cut to [`MAX_SEARCH_RESULTS`], so a note that
+    /// passes is found however many others hold the text. `cancelled` is asked before every file
+    /// is read; a cancelled search answers no hits. The content is read where the search reads
+    /// it, bounded and outside the lock (the `has:tasks` filter, ADR 0025).
+    pub fn search_where(
+        &self,
+        query: &str,
+        cancelled: impl Fn() -> bool,
+        mut keep: impl FnMut(&str) -> bool,
+    ) -> Result<Vec<SearchHit>, NotesError> {
         let Some(query) = validate_query(query)? else {
             return Ok(Vec::new());
         };
@@ -3036,6 +3065,9 @@ impl NotesStore {
         let mut budget = MAX_SEARCH_BYTES;
         'scopes: for (key, dir, path, notes) in scopes {
             for note in notes {
+                if cancelled() {
+                    return Ok(Vec::new());
+                }
                 if files >= MAX_SEARCH_FILES || budget == 0 {
                     break 'scopes;
                 }
@@ -3046,6 +3078,9 @@ impl NotesStore {
                 };
                 let in_title = note.title.to_lowercase().contains(&query);
                 if !in_title && !content.to_lowercase().contains(&query) {
+                    continue;
+                }
+                if !keep(&content) {
                     continue;
                 }
                 hits.push((
@@ -4537,6 +4572,73 @@ mod tests {
         assert_eq!(hits.len(), 1);
         // A search changes nothing on disk.
         assert!(!dir.join(TRASH_DIR).exists());
+    }
+
+    /// `has:tasks` decides inside the search, before the cut to [`MAX_SEARCH_RESULTS`]; a search
+    /// asked to stop reads no further file and answers nothing.
+    #[test]
+    fn a_search_can_keep_by_content_before_the_cut_and_be_cancelled() {
+        let t = TempNotes::new("search-where");
+        let folder = general();
+        for n in 0..(MAX_SEARCH_RESULTS + 3) {
+            let id = t.0.create_note(&folder, &format!("Plain {n}")).unwrap();
+            t.0.write_note(&folder, &id, "marker-w1 plain").unwrap();
+        }
+        let wanted = t.0.create_note(&folder, "Wanted").unwrap();
+        t.0.write_note(&folder, &wanted, "marker-w1 wanted")
+            .unwrap();
+        assert_eq!(t.0.search("marker-w1").unwrap().len(), MAX_SEARCH_RESULTS);
+        let kept =
+            t.0.search_where("marker-w1", || false, |text| text.contains("wanted"))
+                .unwrap();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].id, wanted);
+        // Cancelled before the first file: nothing is read, nothing answered.
+        let mut read = 0;
+        let none =
+            t.0.search_where(
+                "marker-w1",
+                || true,
+                |_| {
+                    read += 1;
+                    true
+                },
+            )
+            .unwrap();
+        assert!(none.is_empty());
+        assert_eq!(read, 0);
+    }
+
+    /// The scan asks to stop before every file, also before one it would skip.
+    #[test]
+    fn a_text_scan_stops_before_the_next_file_even_a_skipped_one() {
+        let t = TempNotes::new("scan-cancel");
+        let folder = general();
+        let first = t.0.create_note(&folder, "A first").unwrap();
+        t.0.write_note(&folder, &first, "text").unwrap();
+        let big = t.0.create_note(&folder, "B big").unwrap();
+        t.0.write_note(&folder, &big, "x").unwrap();
+        let last = t.0.create_note(&folder, "C last").unwrap();
+        t.0.write_note(&folder, &last, "text").unwrap();
+        let dir = t.0.root().join(GENERAL_KEY);
+        fs::write(dir.join("B big.md"), "y".repeat(MAX_NOTE_BYTES + 1)).unwrap();
+        let asked = std::cell::Cell::new(0);
+        let mut visited = Vec::new();
+        t.0.scan_texts_until(
+            None,
+            || {
+                asked.set(asked.get() + 1);
+                // Replaced while the second file (the skipped one) is next.
+                asked.get() >= 2
+            },
+            |note, _, _| {
+                visited.push(note.id.clone());
+                true
+            },
+        )
+        .unwrap();
+        assert_eq!(visited.len(), 1);
+        assert_eq!(asked.get(), 2);
     }
 
     #[test]

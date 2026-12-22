@@ -123,6 +123,7 @@ const api = vi.hoisted(() => ({
   noteTitles: vi.fn(),
   noteBacklinks: vi.fn(),
   openTasks: vi.fn(),
+  notesWithOpenTasks: vi.fn(),
   setTaskDone: vi.fn(),
   createLinkedNote: vi.fn(),
   hangarInstalled: vi.fn(),
@@ -230,6 +231,7 @@ vi.mock("./api", async (importOriginal) => ({
   noteTitles: api.noteTitles,
   noteBacklinks: api.noteBacklinks,
   openTasks: api.openTasks,
+  notesWithOpenTasks: api.notesWithOpenTasks,
   setTaskDone: api.setTaskDone,
   createLinkedNote: api.createLinkedNote,
   hangarInstalled: api.hangarInstalled,
@@ -681,6 +683,7 @@ beforeEach(() => {
   api.noteBacklinks.mockResolvedValue([]);
   editor.edits = [];
   api.openTasks.mockResolvedValue({ notes: [], cut: false } satisfies OpenTasks);
+  api.notesWithOpenTasks.mockResolvedValue({ notes: [], cut: false });
   api.setTaskDone.mockResolvedValue("v-ticked");
   api.createLinkedNote.mockImplementation((_folder: unknown, title: string) =>
     Promise.resolve({ note: opened(B, title, { text: "" }), existed: false }),
@@ -2903,6 +2906,7 @@ describe("notes area: small fixes", () => {
   });
 });
 
+const ARCHIVED = "c3d4e5f6-0000-4000-8000-000000000009";
 const SHOP = "C:\\Projekte\\shop";
 const WEB = "C:\\Projekte\\homepage";
 const IDEAS = "c3d4e5f6-0000-4000-8000-000000000001";
@@ -5998,7 +6002,7 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     await render();
     // The filter's word is not searched for; the shared rose note does not pass "mint".
     await searchFor("plan color:minze");
-    expect(searchNotes).toHaveBeenLastCalledWith("plan");
+    expect(searchNotes).toHaveBeenLastCalledWith("plan", false);
     expect(shared.sharedSearch).toHaveBeenLastCalledWith("plan");
     expect(titles()).toEqual(["Einkaufen"]);
     // A shared note is never private.
@@ -6024,9 +6028,253 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     expect(titles()).toEqual(["Kunden"]);
     // An unknown color is plain text.
     await searchFor("color:teal");
-    expect(searchNotes).toHaveBeenLastCalledWith("color:teal");
+    expect(searchNotes).toHaveBeenLastCalledWith("color:teal", false);
     expect(shared.sharedSearch).toHaveBeenLastCalledWith("color:teal");
     expect(titles()).toEqual(["Einkaufen", "Plan", "Plan am Desktop"]);
+  });
+
+  it("filters by category, pin, archive and open tasks, with a text and alone (ADR 0025)", async () => {
+    withProjects();
+    shared.sharedStatus.mockResolvedValue(OPEN);
+    shared.sharedSearch.mockResolvedValue([
+      {
+        folderKey: "s",
+        id: SHARED_ID,
+        title: "Plan",
+        project: "shop",
+        excerpt: "plan",
+        updatedAt: 2,
+        color: "rose",
+        onDesktop: false,
+      },
+    ]);
+    api.listCategories.mockResolvedValue([
+      { id: "c-work", name: "Beruf", color: "sky" },
+      { id: "c-home", name: "Zuhause", color: "mint" },
+    ]);
+    api.listNotes.mockImplementation((folder: { path: string | null }) =>
+      Promise.resolve(
+        folder.path === null
+          ? [
+              row(A, "Einkaufen", "mint", { pinned: true, categories: ["c-work"] }),
+              row(IDEAS, "Ideen", "sky", { categories: ["c-home"] }),
+            ]
+          : folder.path === SHOP
+            ? [row(B, "Kunden", "rose", { path: SHOP, folderKey: "s" })]
+            : [],
+      ),
+    );
+    api.listArchive.mockImplementation((folder: { path: string | null }) =>
+      Promise.resolve(
+        folder.path === null
+          ? [row(ARCHIVED, "Alt", "lemon", { archived: true, categories: ["c-work"] })]
+          : [],
+      ),
+    );
+    api.notesWithOpenTasks.mockResolvedValue({
+      notes: [
+        { folderKey: "general", id: IDEAS },
+        { folderKey: "general", id: ARCHIVED },
+      ],
+      cut: false,
+    });
+    const planHits: Awaited<ReturnType<typeof searchNotes>> = [
+      {
+        folderKey: "general",
+        path: null,
+        id: A,
+        title: "Einkaufen",
+        excerpt: "plan",
+        updatedAt: 1,
+        color: "mint",
+        onDesktop: false,
+        categories: ["c-work"],
+        pinned: true,
+      },
+      {
+        folderKey: "general",
+        path: null,
+        id: IDEAS,
+        title: "Ideen",
+        excerpt: "plan",
+        updatedAt: 1,
+        color: "sky",
+        onDesktop: false,
+        categories: ["c-home"],
+        pinned: false,
+      },
+    ];
+    // With `hasTasks` the backend keeps only the notes with an open task, before it cuts the hits.
+    vi.mocked(searchNotes).mockImplementation((_query, hasTasks) =>
+      Promise.resolve(planHits.filter((hit) => !hasTasks || hit.id === IDEAS)),
+    );
+    await render();
+    // Alone, over every note of "All notes", the archive's included: the start of a category's
+    // name in any case.
+    await searchFor("category:beru");
+    expect(titles()).toEqual(["Einkaufen", "Alt"]);
+    expect(api.notesWithOpenTasks).not.toHaveBeenCalled();
+    await searchFor("CATEGORY:Zuhause");
+    expect(titles()).toEqual(["Ideen"]);
+    await searchFor("is:pinned");
+    expect(titles()).toEqual(["Einkaufen"]);
+    await searchFor("is:archived");
+    expect(titles()).toEqual(["Alt"]);
+    // `has:tasks` asks the backend which notes have an open task, over the scopes searched.
+    await searchFor("has:tasks");
+    expect(api.notesWithOpenTasks).toHaveBeenCalledWith(
+      expect.arrayContaining([{ path: null }, { path: SHOP }]),
+    );
+    expect(titles()).toEqual(["Alt", "Ideen"]);
+    await searchFor("has:tasks is:archived");
+    expect(titles()).toEqual(["Alt"]);
+    // With a text, the hits are filtered; the shared note has none of these and never passes.
+    await searchFor("plan category:beruf");
+    expect(searchNotes).toHaveBeenLastCalledWith("plan", false);
+    expect(titles()).toEqual(["Einkaufen"]);
+    api.notesWithOpenTasks.mockClear();
+    await searchFor("plan has:tasks");
+    // The search itself keeps the notes with a task; no second look through the folders.
+    expect(searchNotes).toHaveBeenLastCalledWith("plan", true);
+    expect(api.notesWithOpenTasks).not.toHaveBeenCalled();
+    expect(titles()).toEqual(["Ideen"]);
+    await searchFor("plan is:pinned");
+    expect(titles()).toEqual(["Einkaufen"]);
+    await searchFor("plan is:archived");
+    expect(titles()).toEqual([]);
+    // Without a filter word an unknown value is text.
+    await searchFor("plan is:done");
+    expect(searchNotes).toHaveBeenLastCalledWith("plan is:done", false);
+    await searchFor("plan category:nowhere");
+    expect(searchNotes).toHaveBeenLastCalledWith("plan category:nowhere", false);
+    // No such filter, no task look.
+    api.notesWithOpenTasks.mockClear();
+    await searchFor("plan is:pinned");
+    expect(api.notesWithOpenTasks).not.toHaveBeenCalled();
+  });
+
+  it("suggests filter words under the field, with the person's categories (ADR 0025)", async () => {
+    filterFixtures();
+    await render();
+    const field = () => {
+      const input = container.querySelector<HTMLInputElement>('input[type="search"]');
+      if (!input) throw new Error("search missing");
+      return input;
+    };
+    const words = () =>
+      [...container.querySelectorAll(".filter-suggestion-word")].map((el) => el.textContent);
+    const key = async (name: string) => {
+      await act(async () => {
+        field().dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }));
+        await Promise.resolve();
+      });
+    };
+    await searchFor("category:b");
+    expect(words()).toEqual(["category:Beruf"]);
+    expect(field().getAttribute("role")).toBe("combobox");
+    expect(field().getAttribute("aria-expanded")).toBe("true");
+    // Nothing chosen: Escape closes the list, and only then clears the text.
+    await key("Escape");
+    expect(words()).toEqual([]);
+    expect(field().value).toBe("category:b");
+    await searchFor("has");
+    expect(words()).toEqual(["has:tasks"]);
+    await key("ArrowDown");
+    expect(field().getAttribute("aria-activedescendant")).not.toBeNull();
+    await key("Enter");
+    await settle();
+    expect(field().value).toBe("has:tasks ");
+    expect(words()).toEqual([]);
+    // The help is reachable as the field's description, not only as a tooltip.
+    const describedBy = field().getAttribute("aria-describedby") ?? "";
+    expect(container.querySelector(`[id="${describedBy}"]`)?.textContent).toBe(
+      t("search.filtersTip"),
+    );
+  });
+
+  /** The fixtures the next three tests share: two categories, notes with and without tasks. */
+  function filterFixtures() {
+    withProjects();
+    api.listCategories.mockResolvedValue([{ id: "c-work", name: "Beruf", color: "sky" }]);
+    api.listNotes.mockImplementation((folder: { path: string | null }) =>
+      Promise.resolve(
+        folder.path === null
+          ? [row(A, "Einkaufen", "mint", { categories: ["c-work"] }), row(IDEAS, "Ideen", "sky")]
+          : [],
+      ),
+    );
+    api.listArchive.mockResolvedValue([]);
+  }
+
+  it("says calmly that not every note was checked for open tasks, with and without hits (ADR 0025)", async () => {
+    filterFixtures();
+    await render();
+    const hint = t("search.tasksCut");
+    api.notesWithOpenTasks.mockResolvedValue({
+      notes: [{ folderKey: "general", id: IDEAS }],
+      cut: true,
+    });
+    await searchFor("has:tasks");
+    expect(titles()).toEqual(["Ideen"]);
+    expect(container.textContent).toContain(hint);
+    // Also when nothing is left.
+    api.notesWithOpenTasks.mockResolvedValue({ notes: [], cut: true });
+    await searchFor("has:tasks color:lilac");
+    expect(titles()).toEqual([]);
+    expect(container.textContent).toContain(hint);
+    // A complete look, or no look at all, says nothing.
+    api.notesWithOpenTasks.mockResolvedValue({ notes: [], cut: false });
+    await searchFor("has:tasks");
+    expect(container.textContent).not.toContain(hint);
+    api.notesWithOpenTasks.mockResolvedValue({ notes: [], cut: true });
+    await searchFor("is:pinned");
+    expect(container.textContent).not.toContain(hint);
+  });
+
+  it("shows no stale rows when a deleted category turns its filter into text (ADR 0025)", async () => {
+    filterFixtures();
+    await render();
+    await searchFor("category:beruf");
+    expect(titles()).toEqual(["Einkaufen"]);
+    // The category goes (another window, or a rename): the same query now means something else.
+    api.listCategories.mockResolvedValue([]);
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await Promise.resolve();
+    });
+    await settle();
+    // Until the new answer is in, no list of every note, archive and all, shows, and no
+    // "nothing found" either.
+    expect(titles()).toEqual([]);
+    expect(container.querySelector(".notes-empty")).toBeNull();
+  });
+
+  it("drops a late has:tasks answer of a search that was left (ADR 0025)", async () => {
+    filterFixtures();
+    await render();
+    let late: (value: {
+      notes: { folderKey: string; id: string }[];
+      cut: boolean;
+    }) => void = () => {
+      throw new Error("not asked");
+    };
+    api.notesWithOpenTasks.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          late = resolve;
+        }),
+    );
+    await searchFor("has:tasks");
+    expect(titles()).toEqual([]);
+    await searchFor("category:beruf");
+    expect(titles()).toEqual(["Einkaufen"]);
+    await act(async () => {
+      late({ notes: [{ folderKey: "general", id: IDEAS }], cut: true });
+      await Promise.resolve();
+    });
+    await settle();
+    expect(titles()).toEqual(["Einkaufen"]);
+    expect(container.textContent).not.toContain(t("search.tasksCut"));
   });
 
   it("lists the open project's shared notes too for filters alone (ADR 0025)", async () => {

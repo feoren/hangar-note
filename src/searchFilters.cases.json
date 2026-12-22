@@ -1,5 +1,5 @@
 {
-  "about": "Test cases of the search filters (ADR 0025), read by src/searchFilters.test.ts and by crates/hangar-note-core/src/search_filters.rs, so both searches follow the same rules.",
+  "about": "Test cases of the search filters (ADR 0025 and its addendum of 0.9.0), read by src/searchFilters.test.ts and by crates/hangar-note-core/src/search_filters.rs, so both searches follow the same rules.",
   "vocabulary": {
     "colors": {
       "lemon": ["lemon", "zitrone"],
@@ -12,7 +12,13 @@
       "slate": ["slate", "schiefer"]
     },
     "privateNames": ["private", "privat"],
-    "projects": ["atlas-web", "atlas-api", "shop", "ünterwegs"]
+    "projects": ["atlas-web", "atlas-api", "shop", "ünterwegs"],
+    "categories": [
+      { "id": "c-work", "name": "work" },
+      { "id": "c-workshop", "name": "workshop" },
+      { "id": "c-home", "name": "home office" },
+      { "id": "c-away", "name": "ünterwegs" }
+    ]
   },
   "parse": [
     { "query": "plan", "text": "plan", "filters": null },
@@ -92,7 +98,68 @@
         ],
         "open": true
       }
-    }
+    },
+    {
+      "query": "category:WORK plan",
+      "text": "plan",
+      "filters": { "categories": ["c-work", "c-workshop"] }
+    },
+    {
+      "query": "category:workS",
+      "text": "",
+      "filters": { "categories": ["c-workshop"] }
+    },
+    {
+      "query": "category:home",
+      "text": "",
+      "filters": { "categories": ["c-home"] }
+    },
+    {
+      "query": "category:home office",
+      "text": "office",
+      "filters": { "categories": ["c-home"] }
+    },
+    {
+      "query": "category:ÜNTER category:home",
+      "text": "",
+      "filters": { "categories": ["c-away", "c-home"] }
+    },
+    { "query": "category:", "text": "category:", "filters": null },
+    { "query": "category:nowhere", "text": "category:nowhere", "filters": null },
+    { "query": "category:ork", "text": "category:ork", "filters": null },
+    {
+      "query": "IS:Pinned",
+      "text": "",
+      "filters": { "pinned": true }
+    },
+    {
+      "query": "is:archived notes",
+      "text": "notes",
+      "filters": { "archived": true }
+    },
+    {
+      "query": "has:tasks",
+      "text": "",
+      "filters": { "hasTasks": true }
+    },
+    {
+      "query": "is:pinned is:archived has:tasks category:work open: color:sky",
+      "text": "",
+      "filters": {
+        "colors": ["sky"],
+        "open": true,
+        "categories": ["c-work", "c-workshop"],
+        "pinned": true,
+        "archived": true,
+        "hasTasks": true
+      }
+    },
+    { "query": "is:", "text": "is:", "filters": null },
+    { "query": "is:done", "text": "is:done", "filters": null },
+    { "query": "is:pinnedd", "text": "is:pinnedd", "filters": null },
+    { "query": "has:", "text": "has:", "filters": null },
+    { "query": "has:notes", "text": "has:notes", "filters": null },
+    { "query": "has:task", "text": "has:task", "filters": null }
   ],
   "match": [
     {
@@ -159,6 +226,82 @@
       "query": "in:shop color:sky open:",
       "row": { "color": "sky", "onDesktop": false, "project": "shop" },
       "matches": false
+    },
+    {
+      "query": "category:work",
+      "row": { "color": "sky", "onDesktop": false, "project": null, "categories": ["c-work"] },
+      "matches": true
+    },
+    {
+      "query": "category:work",
+      "row": { "color": "sky", "onDesktop": false, "project": null, "categories": ["c-workshop"] },
+      "matches": true
+    },
+    {
+      "query": "category:workshop",
+      "row": { "color": "sky", "onDesktop": false, "project": null, "categories": ["c-work"] },
+      "matches": false
+    },
+    {
+      "query": "category:work",
+      "row": { "color": "sky", "onDesktop": false, "project": null },
+      "matches": false
+    },
+    {
+      "query": "category:home category:ünter",
+      "row": { "color": "sky", "onDesktop": false, "project": null, "categories": ["c-away"] },
+      "matches": true
+    },
+    {
+      "query": "category:work color:mint",
+      "row": { "color": "sky", "onDesktop": false, "project": null, "categories": ["c-work"] },
+      "matches": false
+    },
+    {
+      "query": "is:pinned",
+      "row": { "color": "sky", "onDesktop": false, "project": null, "pinned": true },
+      "matches": true
+    },
+    {
+      "query": "is:pinned",
+      "row": { "color": "sky", "onDesktop": false, "project": null },
+      "matches": false
+    },
+    {
+      "query": "is:archived",
+      "row": { "color": "sky", "onDesktop": false, "project": null, "archived": true },
+      "matches": true
+    },
+    {
+      "query": "is:archived",
+      "row": { "color": "sky", "onDesktop": false, "project": null },
+      "matches": false
+    },
+    {
+      "query": "has:tasks",
+      "row": { "color": "sky", "onDesktop": false, "project": null, "hasTasks": true },
+      "matches": true
+    },
+    {
+      "query": "has:tasks",
+      "row": { "color": "sky", "onDesktop": false, "project": null },
+      "matches": false
+    },
+    {
+      "query": "is:pinned has:tasks in:shop",
+      "row": { "color": "sky", "onDesktop": false, "project": "shop", "pinned": true },
+      "matches": false
+    },
+    {
+      "query": "is:pinned has:tasks in:shop",
+      "row": {
+        "color": "sky",
+        "onDesktop": false,
+        "project": "shop",
+        "pinned": true,
+        "hasTasks": true
+      },
+      "matches": true
     }
   ]
 }

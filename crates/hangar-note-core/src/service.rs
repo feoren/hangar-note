@@ -74,6 +74,13 @@ const MAX_LINK_CACHE_BYTES: usize = 8 * 1024 * 1024;
 /// A scope key and note ID.
 type NoteAt = (String, String);
 
+/// The notes a task scan found, and whether it read all of them.
+#[derive(Debug)]
+pub(crate) struct TaskScan {
+    pub found: HashSet<NoteAt>,
+    pub complete: bool,
+}
+
 /// What a note linked to when its file was in the state `stamp`.
 #[derive(Debug)]
 struct CachedLinks {
@@ -412,6 +419,25 @@ pub struct OpenTasks {
     pub cut: bool,
 }
 
+/// A note that has open tasks, named for the `has:tasks` filter (ADR 0025).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskNoteRef {
+    pub folder_key: String,
+    pub id: String,
+}
+
+/// The notes of some scopes that have an open task, archived ones included (the filter may be
+/// combined with `is:archived`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskNotes {
+    pub notes: Vec<TaskNoteRef>,
+    /// Not every note was read: the limits of a search were reached, or a newer ask replaced this
+    /// one.
+    pub cut: bool,
+}
+
 /// A note a link can name (ADR 0016): the fields the notes area needs to resolve and complete a
 /// link, nothing else.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -521,6 +547,14 @@ pub struct NotesService {
     /// it opens and drops the answers it no longer needs, so a look that a newer one replaced
     /// stops at its next note instead of reading on (each look reads up to the search's budget).
     backlinks_generation: AtomicU64,
+    /// The number of the latest [`Self::notes_with_open_tasks`] ask of the notes area, and of the
+    /// latest `has:tasks` look of the quick search: the same rule as for backlinks, so a scan a
+    /// newer one replaced stops at its next note. Apart, so one window never cancels the other.
+    task_scan_generation: AtomicU64,
+    quick_task_generation: AtomicU64,
+    /// The number of the latest [`Self::search_with`] of the notes area, so a `has:tasks` search
+    /// that a newer one replaced stops at its next file.
+    search_generation: AtomicU64,
     /// Tests only: called between the notes area's editor check and its write, so a test can
     /// put the switch onto the desktop exactly there (B2).
     #[cfg(test)]
@@ -580,6 +614,9 @@ impl NotesService {
             editors: Mutex::default(),
             link_cache: Mutex::default(),
             backlinks_generation: AtomicU64::new(0),
+            task_scan_generation: AtomicU64::new(0),
+            quick_task_generation: AtomicU64::new(0),
+            search_generation: AtomicU64::new(0),
             #[cfg(test)]
             after_hub_check: None,
             #[cfg(test)]
@@ -814,10 +851,29 @@ impl NotesService {
             .set_member(&key.scope, &key.id, category, member)?)
     }
 
+    /// Not counted by [`Self::search_with`]'s generation: the local channel searches through here, and
+    /// it must never cancel (or be cancelled by) the notes area's search.
     pub fn search(&self, query: &str) -> Result<Vec<HitRow>, ServiceError> {
-        Ok(self
-            .store
-            .search(query)?
+        self.rows_of(self.store.search(query)?)
+    }
+
+    /// As [`Self::search`]; with `has_tasks` only notes with an open task are kept, decided where
+    /// the search reads each note and before the hits are cut to the store's limit, so a note
+    /// with a task is found however many others hold the text (`has:tasks`, ADR 0025). A newer
+    /// notes-area search stops an older one at its next file (the older one answers no hits, and
+    /// the window has dropped its answer already).
+    pub fn search_with(&self, query: &str, has_tasks: bool) -> Result<Vec<HitRow>, ServiceError> {
+        let generation = self.search_generation.fetch_add(1, Ordering::Relaxed) + 1;
+        let hits = self.store.search_where(
+            query,
+            || self.search_generation.load(Ordering::Relaxed) != generation,
+            |content| !has_tasks || tasks::has_open_task(content),
+        )?;
+        self.rows_of(hits)
+    }
+
+    fn rows_of(&self, hits: Vec<SearchHit>) -> Result<Vec<HitRow>, ServiceError> {
+        Ok(hits
             .into_iter()
             .map(|hit| {
                 let look = self.meta.get(&hit.folder_key, &hit.id);
@@ -1782,6 +1838,66 @@ impl NotesService {
             notes,
             cut: cut || !complete,
         })
+    }
+
+    /// The notes of `folders` that have an open task (the `has:tasks` filter, ADR 0025), archived
+    /// ones included. Found by [`tasks::has_open_task`], the rule of the list of open tasks, and
+    /// read as a search reads (bounded, outside the lock). The latest ask wins: one that a newer
+    /// one replaced stops at its next note and answers `cut`, as the notes area has dropped its
+    /// answer already.
+    pub fn notes_with_open_tasks(&self, folders: &[NoteFolder]) -> Result<TaskNotes, ServiceError> {
+        let mut keys: Vec<String> = Vec::new();
+        for folder in folders.iter().take(MAX_SCOPES) {
+            let key = folder_key(folder)?;
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+        let scan = self.scan_task_notes(Some(&keys), &self.task_scan_generation, || {})?;
+        let mut notes: Vec<TaskNoteRef> = scan
+            .found
+            .into_iter()
+            .map(|(folder_key, id)| TaskNoteRef { folder_key, id })
+            .collect();
+        notes.sort_by(|a, b| (&a.folder_key, &a.id).cmp(&(&b.folder_key, &b.id)));
+        Ok(TaskNotes {
+            notes,
+            cut: !scan.complete,
+        })
+    }
+
+    /// Reads the notes of `only` (every scope for `None`) and collects those with an open task.
+    /// `counter` numbers the asks of one caller: a scan stops once a newer one has started.
+    /// `after_note` runs after each note read (a test starts the newer ask there).
+    pub(crate) fn scan_task_notes(
+        &self,
+        only: Option<&[String]>,
+        counter: &AtomicU64,
+        mut after_note: impl FnMut(),
+    ) -> Result<TaskScan, ServiceError> {
+        let generation = counter.fetch_add(1, Ordering::Relaxed) + 1;
+        let mut found = HashSet::new();
+        // Asked before every file, also one that is skipped (too large, not text), so a scan
+        // that was replaced reads nothing more.
+        let replaced = || counter.load(Ordering::Relaxed) != generation;
+        let complete = self
+            .store
+            .scan_texts_until(only, replaced, |note, text, _| {
+                if tasks::has_open_task(text) {
+                    found.insert((note.scope.clone(), note.id.clone()));
+                }
+                after_note();
+                true
+            })?;
+        Ok(TaskScan {
+            found,
+            complete: complete && !replaced(),
+        })
+    }
+
+    /// The counter of the quick search's `has:tasks` looks.
+    pub(crate) fn quick_task_counter(&self) -> &AtomicU64 {
+        &self.quick_task_generation
     }
 
     /// Ticks (`done`) or unticks the task on line `line` of a note, from the list of open tasks.
@@ -3787,6 +3903,150 @@ mod tests {
             dues,
             vec![(0, Some("2026-12-24")), (1, None), (3, Some("2026-12-02"))]
         );
+    }
+
+    /// ADR 0025: `has:tasks` names the notes the list of open tasks would list, archived ones too,
+    /// of the scopes asked for; a newer ask replaces an older one.
+    #[test]
+    fn notes_with_open_tasks_follow_the_rule_of_the_task_list() {
+        let dir = TempDir::new("service-task-notes");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        let project = NoteFolder::at(dir.path().join("work"));
+        let open = service
+            .create_with_text(&general, "Open", "- [ ] milk\n- [x] bread", NoteColor::Mint)
+            .unwrap();
+        service
+            .create_with_text(
+                &general,
+                "Done",
+                "- [X] all done\n```\n- [ ] code\n```",
+                NoteColor::Lemon,
+            )
+            .unwrap();
+        let archived = service
+            .create_with_text(&general, "Old", "1) [ ] old task", NoteColor::Lemon)
+            .unwrap();
+        service.set_archived(&general, &archived, true).unwrap();
+        let p = service
+            .create_with_text(&project, "Work", "+ [ ] report", NoteColor::Sky)
+            .unwrap();
+        let ids = |folders: &[NoteFolder]| -> Vec<String> {
+            let found = service.notes_with_open_tasks(folders).unwrap();
+            assert!(!found.cut);
+            let mut ids: Vec<String> = found.notes.into_iter().map(|note| note.id).collect();
+            ids.sort();
+            ids
+        };
+        let mut both = vec![open.clone(), archived.clone()];
+        both.sort();
+        assert_eq!(ids(std::slice::from_ref(&general)), both);
+        // The same notes the list of open tasks names, but the archived one (its tasks are not
+        // open ones there).
+        let listed: Vec<String> = service
+            .open_tasks(std::slice::from_ref(&general))
+            .unwrap()
+            .notes
+            .into_iter()
+            .map(|note| note.id)
+            .collect();
+        assert_eq!(listed, [open.as_str()]);
+        assert_eq!(ids(std::slice::from_ref(&project)), [p.as_str()]);
+        assert!(ids(&[]).is_empty());
+    }
+
+    /// `has:tasks` in the notes area's search finds a note behind the first hits (ADR 0025).
+    #[test]
+    fn search_with_has_tasks_finds_a_note_behind_the_first_hits() {
+        let dir = TempDir::new("service-search-tasks-behind");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        for n in 0..(crate::notes::MAX_SEARCH_RESULTS + 5) {
+            service
+                .create_with_text(
+                    &general,
+                    &format!("Plain {n}"),
+                    "marker-k3",
+                    NoteColor::Mint,
+                )
+                .unwrap();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let old = service
+            .create_with_text(&general, "Old", "marker-k3\n- [ ] todo", NoteColor::Mint)
+            .unwrap();
+        let file = dir.path().join("notes").join(GENERAL_KEY).join("Old.md");
+        let past = std::time::SystemTime::now() - std::time::Duration::from_secs(86_400);
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(past)
+            .unwrap();
+        let ids: Vec<String> = service
+            .search_with("marker-k3", true)
+            .unwrap()
+            .into_iter()
+            .map(|row| row.hit.id)
+            .collect();
+        assert_eq!(ids, [old]);
+        assert_eq!(
+            service.search_with("marker-k3", false).unwrap().len(),
+            crate::notes::MAX_SEARCH_RESULTS
+        );
+    }
+
+    /// The channel's plain search never cancels a notes-area search, nor the other way round.
+    #[test]
+    fn the_plain_search_does_not_count_as_a_newer_notes_area_search() {
+        let dir = TempDir::new("service-search-no-race");
+        let service = service(&dir);
+        service
+            .create_with_text(&NoteFolder::general(), "A", "marker-m5", NoteColor::Mint)
+            .unwrap();
+        service.search_with("marker-m5", false).unwrap();
+        let before = service.search_generation.load(Ordering::Relaxed);
+        assert_eq!(service.search("marker-m5").unwrap().len(), 1);
+        assert_eq!(service.search_generation.load(Ordering::Relaxed), before);
+        // A notes-area search does count, and still finds the note.
+        assert_eq!(service.search_with("marker-m5", false).unwrap().len(), 1);
+        assert_eq!(
+            service.search_generation.load(Ordering::Relaxed),
+            before + 1
+        );
+    }
+
+    /// A scan for `has:tasks` that a newer ask replaced stops at its next note.
+    #[test]
+    fn a_newer_ask_stops_the_task_scan() {
+        let dir = TempDir::new("service-task-scan-cancel");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        for n in 0..3 {
+            service
+                .create_with_text(
+                    &general,
+                    &format!("Note {n}"),
+                    "- [ ] todo",
+                    NoteColor::Mint,
+                )
+                .unwrap();
+        }
+        let counter = AtomicU64::new(0);
+        let mut visited = 0;
+        let scan = service
+            .scan_task_notes(None, &counter, || {
+                visited += 1;
+                // A second ask begins while the first one reads its first note.
+                counter.fetch_add(1, Ordering::Relaxed);
+            })
+            .unwrap();
+        assert!(!scan.complete);
+        assert_eq!(visited, 1);
+        assert!(scan.found.len() <= 1);
+        let scan = service.scan_task_notes(None, &counter, || {}).unwrap();
+        assert!(scan.complete);
+        assert_eq!(scan.found.len(), 3);
     }
 
     /// ADR 0016: a tick writes only with the version the list read; a note changed since is

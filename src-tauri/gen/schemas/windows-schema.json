@@ -459,6 +459,12 @@
           "markdownDescription": "Enables the note_titles command without any pre-configured scope."
         },
         {
+          "description": "Enables the notes_with_open_tasks command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-notes-with-open-tasks",
+          "markdownDescription": "Enables the notes_with_open_tasks command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_family_app command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-family-app",
@@ -1279,6 +1285,12 @@
           "type": "string",
           "const": "deny-note-titles",
           "markdownDescription": "Denies the note_titles command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the notes_with_open_tasks command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-notes-with-open-tasks",
+          "markdownDescription": "Denies the notes_with_open_tasks command without any pre-configured scope."
         },
         {
           "description": "Denies the open_family_app command without any pre-configured scope.",

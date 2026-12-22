@@ -228,3 +228,56 @@ describe("the quick search window (ADR 0017)", () => {
     expect(api.openSearchHit).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("the filter suggestions in the quick search (ADR 0025)", () => {
+  const words = () =>
+    [...container.querySelectorAll(".filter-suggestion-word")].map((el) => el.textContent);
+
+  it("offers the filter words for the unfinished last word, described for a screen reader", async () => {
+    await render();
+    await type("plan is");
+    expect(words()).toEqual(["is:pinned", "is:archived"]);
+    expect(field().getAttribute("aria-expanded")).toBe("true");
+    expect(field().getAttribute("aria-controls")).toContain(
+      container.querySelector('[aria-label="' + t("search.suggestions") + '"]')?.id ?? "?",
+    );
+    const help = container.querySelector(
+      `#${CSS.escape(field().getAttribute("aria-describedby") ?? "")}`,
+    );
+    expect(help?.textContent).toBe(t("search.filtersTip"));
+    await type("plan ");
+    expect(words()).toEqual([]);
+  });
+
+  it("takes a chosen word with Enter or Tab, and leaves Enter alone while none is chosen", async () => {
+    await render();
+    await type("is");
+    // Nothing chosen: Enter still opens the first note.
+    await press("Enter");
+    expect(api.openSearchHit).toHaveBeenCalledTimes(1);
+    expect(field().value).toBe("is");
+    await press("ArrowDown");
+    await press("ArrowDown");
+    expect(
+      container.querySelector('.filter-suggestion[aria-selected="true"]')?.textContent,
+    ).toContain("is:archived");
+    expect(field().getAttribute("aria-activedescendant")).toBe(
+      container.querySelector('.filter-suggestion[aria-selected="true"]')?.id,
+    );
+    await press("Tab");
+    expect(field().value).toBe("is:archived ");
+    expect(words()).toEqual([]);
+    expect(api.closeSearch).not.toHaveBeenCalled();
+  });
+
+  it("closes the list with Escape before it closes the window", async () => {
+    await render();
+    await type("has");
+    expect(words()).toEqual(["has:tasks"]);
+    await press("Escape");
+    expect(words()).toEqual([]);
+    expect(api.closeSearch).not.toHaveBeenCalled();
+    await press("Escape");
+    expect(api.closeSearch).toHaveBeenCalledTimes(1);
+  });
+});

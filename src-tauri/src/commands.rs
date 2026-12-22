@@ -36,7 +36,8 @@ use hangar_note_core::replies::{NoteReply, Replies};
 use hangar_note_core::requests::{HubRequest, LinkGate, Requests};
 use hangar_note_core::service::{
     BranchCreated, BranchLookup, Editor, HitRow, LinkTarget, LinkedNote, NoteRow, NoteVersions,
-    NotesService, OpenTasks, OpenedNote, ProjectBranch, Renamed, TodayCreated, TodayNote, TrashRow,
+    NotesService, OpenTasks, OpenedNote, ProjectBranch, Renamed, TaskNotes, TodayCreated,
+    TodayNote, TrashRow,
 };
 use hangar_note_core::settings::{Look, Settings, SettingsStore, Theme};
 use hangar_note_core::templates::{DeletedTemplateRef, TemplateView};
@@ -279,9 +280,18 @@ pub async fn search_notes(
     window: WebviewWindow,
     service: Service<'_>,
     query: String,
+    has_tasks: Option<bool>,
 ) -> Result<Vec<HitRow>, AppError> {
     hub_only(&window)?;
-    Ok(service.search(&query)?)
+    // The search reads files (and `has:tasks` every note's text): on a blocking thread, as the
+    // task scan runs.
+    let worker = Arc::clone(service.inner());
+    let has_tasks = has_tasks.unwrap_or(false);
+    Ok(
+        tauri::async_runtime::spawn_blocking(move || worker.search_with(&query, has_tasks))
+            .await
+            .map_err(|error| AppError::Task(error.to_string()))??,
+    )
 }
 
 #[tauri::command]
@@ -1276,6 +1286,24 @@ pub async fn open_tasks(
     let worker = Arc::clone(service.inner());
     Ok(
         tauri::async_runtime::spawn_blocking(move || worker.open_tasks(&folders))
+            .await
+            .map_err(|error| AppError::Task(error.to_string()))??,
+    )
+}
+
+/// The notes of `folders` that have an open task, for the `has:tasks` filter of the search
+/// (ADR 0025): the rule of the list of open tasks, the limits of a search, and a newer ask stops
+/// an older one. Read on a blocking thread.
+#[tauri::command]
+pub async fn notes_with_open_tasks(
+    window: WebviewWindow,
+    service: Service<'_>,
+    folders: Vec<NoteFolder>,
+) -> Result<TaskNotes, AppError> {
+    hub_only(&window)?;
+    let worker = Arc::clone(service.inner());
+    Ok(
+        tauri::async_runtime::spawn_blocking(move || worker.notes_with_open_tasks(&folders))
             .await
             .map_err(|error| AppError::Task(error.to_string()))??,
     )

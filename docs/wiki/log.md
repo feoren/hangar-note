@@ -871,3 +871,9 @@ ADR 0033 records the multi-selection of 0.9.0: keys and clicks, the bar and menu
 
 ## [2026-12-22] ingest | Selection checked in the harness
 The check scenes `selection` and `selection-paper` show the marks and the bar; a card no longer shows its check mark twice. After review: actions and their Undo queue instead of being dropped, the Mac toggles with Cmd+Return (Cmd+Space is Spotlight), a drag onto a category that holds every note already says so. Pages changed: decisions/0033-multi-selection.md, index.md.
+
+## [2026-12-20] schema | ADR 0025 addendum: category, pin, archive and task filters
+The addendum of 0.9.0 adds `category:`, `is:pinned`, `is:archived` and `has:tasks` to both searches, with the cost of `has:tasks` (new hub command `notes_with_open_tasks`, search limits, cancelling) and the shared notes rule. Pages changed: decisions/0025-template-placeholders-and-search-filters.md, index.md.
+
+## [2026-12-22] schema | ADR 0025: has:tasks in the search, filter suggestions
+`has:tasks` with a text is decided inside the store's search (`search_notes(query, has_tasks)`), the channel's search no longer shares its cancel counter, and both search fields suggest filter words. Pages changed: decisions/0025-template-placeholders-and-search-filters.md.

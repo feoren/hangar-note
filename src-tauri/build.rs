@@ -70,6 +70,7 @@ const COMMANDS: &[&str] = &[
     "delete_template",
     "restore_template",
     "open_tasks",
+    "notes_with_open_tasks",
     "set_task_done",
     "note_titles",
     "note_backlinks",

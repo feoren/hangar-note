@@ -25,6 +25,7 @@ import {
   matchSelectionShortcut,
   selectionClick,
   selectionKeyLabels,
+  matchSuggestKey,
   QUICK_SEARCH_SHORTCUTS,
   quickSearchShortcutLabel,
   platformOf,
@@ -535,6 +536,19 @@ describe("the quick search and the note from the clipboard (ADR 0017)", () => {
     expect(matchSearchKey(press({ key: "Escape", ctrl: true }))).toBeNull();
     expect(matchSearchKey(press({ key: "a" }))).toBeNull();
     expect(matchSearchKey(press({ key: "Home" }))).toBeNull();
+  });
+});
+
+describe("the filter suggestions' keys (ADR 0025)", () => {
+  it("choose with Up and Down, take with Enter or Tab, close with Escape, plain keys only", () => {
+    expect(matchSuggestKey(press({ key: "ArrowUp" }))).toBe("up");
+    expect(matchSuggestKey(press({ key: "ArrowDown" }))).toBe("down");
+    expect(matchSuggestKey(press({ key: "Enter" }))).toBe("accept");
+    expect(matchSuggestKey(press({ key: "Tab" }))).toBe("accept");
+    expect(matchSuggestKey(press({ key: "Escape" }))).toBe("close");
+    expect(matchSuggestKey(press({ key: "Tab", shift: true }))).toBeNull();
+    expect(matchSuggestKey(press({ key: "Enter", ctrl: true }))).toBeNull();
+    expect(matchSuggestKey(press({ key: "a" }))).toBeNull();
   });
 });
 

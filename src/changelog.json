@@ -72,6 +72,20 @@
         "ru": "У задач есть срок: введи «@» в задаче. «Открытые задачи» делятся на Просрочено, Сегодня, На этой неделе и Позже.",
         "tr": "Görevlere son tarih verilebilir: bir görevde “@” yaz. “Açık görevler” Gecikmiş, Bugün, Bu hafta ve Daha sonra diye gruplanır.",
         "zh": "任务可以设置截止日期：在任务中输入“@”。“未完成的任务”按已逾期、今天、本周和以后分组。"
+      },
+      {
+        "de": "Neue Suchfilter in beiden Suchen: category:, is:pinned, is:archived und has:tasks für Notizen mit offenen Aufgaben.",
+        "en": "New search filters in both searches: category:, is:pinned, is:archived and has:tasks for notes with open tasks.",
+        "el": "Νέα φίλτρα και στις δύο αναζητήσεις: category:, is:pinned, is:archived και has:tasks για σημειώσεις με ανοιχτές εργασίες.",
+        "es": "Nuevos filtros en ambas búsquedas: category:, is:pinned, is:archived y has:tasks para notas con tareas pendientes.",
+        "fr": "Nouveaux filtres dans les deux recherches : category:, is:pinned, is:archived et has:tasks pour les notes avec des tâches ouvertes.",
+        "it": "Nuovi filtri in entrambe le ricerche: category:, is:pinned, is:archived e has:tasks per le note con attività aperte.",
+        "ja": "両方の検索に新しいフィルターを追加: category:、is:pinned、is:archived、未完了のタスクがあるメモ用の has:tasks。",
+        "pl": "Nowe filtry w obu wyszukiwaniach: category:, is:pinned, is:archived oraz has:tasks dla notatek z otwartymi zadaniami.",
+        "pt": "Novos filtros nas duas pesquisas: category:, is:pinned, is:archived e has:tasks para notas com tarefas abertas.",
+        "ru": "Новые фильтры в обоих поисках: category:, is:pinned, is:archived и has:tasks для заметок с открытыми задачами.",
+        "tr": "Her iki aramada yeni filtreler: category:, is:pinned, is:archived ve açık görevi olan notlar için has:tasks.",
+        "zh": "两种搜索都新增了筛选词：category:、is:pinned、is:archived，以及查找有未完成任务笔记的 has:tasks。"
       }
     ]
   },

@@ -67,6 +67,7 @@
     "allow-delete-template",
     "allow-restore-template",
     "allow-open-tasks",
+    "allow-notes-with-open-tasks",
     "allow-set-task-done",
     "allow-note-titles",
     "allow-note-backlinks",

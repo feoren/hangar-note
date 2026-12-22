@@ -8,14 +8,17 @@
 //!   `archived` (ADR 0032), which a row says in words.
 //! - [`quick_search`]: the hits of a text through the notes area's own search, merged with the
 //!   shared notes the shared store found (`vault::search`), or, for an empty field, the private
-//!   notes changed last; filter words (`color:`, `in:`, `open:`, ADR 0025, [`crate::search_filters`])
-//!   narrow either, and the text without them is what is searched for.
+//!   notes changed last; filter words (`color:`, `in:`, `open:`, `category:`, `is:pinned`,
+//!   `is:archived`, `has:tasks`, ADR 0025, [`crate::search_filters`]) narrow either, and the text
+//!   without them is what is searched for. Pin, categories and tasks are read for the filter
+//!   only; a row never carries them.
 //! - [`target`]: the note a row names, checked again against the store: the folder key and the
 //!   ID come from the window, so they are normalized and must name a note that exists.
 //! - [`place`]: where the window stands on the monitor of the pointer.
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::atomic::Ordering;
 
 use serde::Serialize;
 
@@ -28,6 +31,7 @@ use crate::search_filters::{
     names_a_place, parse_search, FilterRow, SearchFilters, SearchVocabulary,
 };
 use crate::service::{NoteKey, NotesService, ServiceError, MAX_LINK_TARGETS};
+use crate::tasks::has_open_task;
 use crate::vault::search::SharedHit;
 
 /// The rows one answer holds: what the small window shows without scrolling.
@@ -116,24 +120,50 @@ fn shared_row(hit: SharedHit) -> QuickHit {
     }
 }
 
-/// What the filter words may name besides the projects: the app's language and the person's own
-/// color names (`settings.json`).
+/// What the filter words may name besides the projects and the categories: the app's language and
+/// the person's own color names (`settings.json`).
 #[derive(Debug, Clone, Copy)]
 pub struct SearchWords<'a> {
     pub language: Language,
     pub color_names: &'a BTreeMap<NoteColor, String>,
 }
 
-/// Whether `hit` passes `filters`.
-fn passes(filters: Option<&SearchFilters>, hit: &QuickHit) -> bool {
-    filters.is_none_or(|filters| {
-        filters.matches(FilterRow {
-            color: hit.color,
-            on_desktop: hit.on_desktop,
-            // A shared note always names its project, so it is never a private one.
-            project: hit.project.as_deref(),
-        })
-    })
+/// Whether `hit` passes `filters`. What a row does not carry (categories, pin) is read here, and
+/// only when a filter asks for it. `has_tasks` says the note is known to have an open task: a
+/// text search has kept only such notes already, so every private hit has it, and a shared note
+/// never does.
+fn passes(
+    service: &NotesService,
+    filters: Option<&SearchFilters>,
+    hit: &QuickHit,
+    has_tasks: bool,
+) -> bool {
+    let Some(filters) = filters else {
+        return true;
+    };
+    // A shared note has no categories, pin, archive or task state here.
+    let own = !hit.shared;
+    let categories = if own && !filters.categories.is_empty() {
+        service.categories().of(&hit.folder_key, &hit.id)
+    } else {
+        Vec::new()
+    };
+    let pinned = own
+        && filters.pinned
+        && service
+            .marks()
+            .with(|marks| marks.is_pinned(&hit.folder_key, &hit.id));
+    let row = FilterRow {
+        color: hit.color,
+        on_desktop: hit.on_desktop,
+        // A shared note always names its project, so it is never a private one.
+        project: hit.project.as_deref(),
+        categories: &categories,
+        pinned,
+        archived: hit.archived,
+        has_tasks: own && has_tasks,
+    };
+    filters.matches(row)
 }
 
 /// The hits of `query` in every scope and in the shared notes `shared` finds for the same text
@@ -160,16 +190,32 @@ pub fn quick_search(
     } else {
         Vec::new()
     };
-    let vocabulary = SearchVocabulary::new(words.language, words.color_names, projects);
+    let categories = service
+        .categories()
+        .list()
+        .into_iter()
+        .map(|category| (category.id, category.name));
+    let vocabulary = SearchVocabulary::new(words.language, words.color_names, projects)
+        .with_categories(categories);
     let parsed = parse_search(query, &vocabulary);
     let filters = parsed.filters.as_ref();
     let Some(lower) = validate_query(&parsed.text)? else {
         return recent(service, filters);
     };
     let text = parsed.text.trim();
+    // Numbered before the searches run, so a look that starts meanwhile replaces this one.
+    let counter = service.quick_task_counter();
+    let generation = counter.fetch_add(1, Ordering::Relaxed) + 1;
+    let wants_tasks = filters.is_some_and(|filters| filters.has_tasks);
     let mut ranked: Vec<(bool, QuickHit)> = service
         .store()
-        .search(text)?
+        // `has:tasks` is decided where the search reads each note, before the hits are cut to
+        // the store's limit, outside every lock; a newer look stops this one at its next file.
+        .search_where(
+            text,
+            || counter.load(Ordering::Relaxed) != generation,
+            |content| !wants_tasks || has_open_task(content),
+        )?
         .into_iter()
         .map(|hit| {
             let in_title = hit.title.to_lowercase().contains(&lower);
@@ -190,7 +236,11 @@ pub fn quick_search(
             .into_iter()
             .map(|hit| (hit.in_title, shared_row(hit))),
     );
-    ranked.retain(|(_, hit)| passes(filters, hit));
+    if counter.load(Ordering::Relaxed) != generation {
+        // A newer look replaced this one; the window has dropped its answer already.
+        return Ok(Vec::new());
+    }
+    ranked.retain(|(_, hit)| passes(service, filters, hit, wants_tasks));
     // Stable: equal ranks keep the order each search gave.
     ranked.sort_by(|(a_title, a), (b_title, b)| {
         b_title
@@ -220,22 +270,40 @@ fn recent(
             .then_with(|| a.id.cmp(&b.id))
     });
     let mut rows = Vec::with_capacity(QUICK_HITS);
-    let archived = service.marks().with(Marks::clone);
+    let marks = service.marks().with(Marks::clone);
+    // The notes with an open task, found in one bounded read of the texts, only for `has:tasks`.
+    let with_tasks = match filters {
+        Some(filters) if filters.has_tasks => Some(
+            service
+                .scan_task_notes(None, service.quick_task_counter(), || {})?
+                .found,
+        ),
+        _ => None,
+    };
+    // The archive's own filter lists it; any other list leaves it out (ADR 0032).
+    let archive_only = filters.is_some_and(|filters| filters.archived);
     for note in listed {
         if rows.len() >= QUICK_HITS {
             break;
         }
-        // The notes changed last are the list's, which leaves the archive out (ADR 0032).
-        if archived.is_archived(&note.scope, &note.id) {
+        let archived = marks.is_archived(&note.scope, &note.id);
+        if archived != archive_only {
             continue;
         }
         if let Some(filters) = filters {
             let look = service.meta().get(&note.scope, &note.id);
             let project = note.path.as_deref().map(project_name);
+            let categories = service.categories().of(&note.scope, &note.id);
             let passes = filters.matches(FilterRow {
                 color: look.color,
                 on_desktop: look.open,
                 project: project.as_deref(),
+                categories: &categories,
+                pinned: marks.is_pinned(&note.scope, &note.id),
+                archived,
+                has_tasks: with_tasks
+                    .as_ref()
+                    .is_some_and(|found| found.contains(&(note.scope.clone(), note.id.clone()))),
             });
             if !passes {
                 continue;
@@ -583,6 +651,258 @@ mod tests {
         .unwrap();
         assert!(hits.is_empty());
         assert_eq!(asked, ["color:teal"]);
+    }
+
+    /// ADR 0025, addendum of 0.9.0: `category:`, `is:pinned`, `is:archived` and `has:tasks` in the
+    /// quick search, with a text and alone; shared notes never pass them; no pin, category or
+    /// task state reaches a row.
+    #[test]
+    fn the_filters_of_the_archive_the_pin_the_categories_and_the_tasks_narrow_the_hits() {
+        let dir = TempDir::new("quick-search-more-filters");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        let atlas = NoteFolder::at(project());
+        let work = service.create_category("Work stuff", None).unwrap();
+        let home = service.create_category("Home", None).unwrap();
+        let task = service
+            .create_with_text(
+                &general,
+                "Task note",
+                "marker-g1\n- [ ] call",
+                NoteColor::Mint,
+            )
+            .unwrap();
+        let done = service
+            .create_with_text(
+                &general,
+                "Done note",
+                "marker-g1\n- [x] called",
+                NoteColor::Mint,
+            )
+            .unwrap();
+        let plain = service
+            .create_with_text(&atlas, "Plain note", "marker-g1 nothing", NoteColor::Sky)
+            .unwrap();
+        let code = service
+            .create_with_text(
+                &general,
+                "Code note",
+                "marker-g1\n```\n- [ ] no\n```",
+                NoteColor::Sky,
+            )
+            .unwrap();
+        service
+            .set_note_category(&general, &task, &work.id, true)
+            .unwrap();
+        service
+            .set_note_category(&atlas, &plain, &home.id, true)
+            .unwrap();
+        service.set_pinned(&general, &done, true).unwrap();
+        service.set_archived(&atlas, &plain, true).unwrap();
+        service.set_archived(&general, &code, true).unwrap();
+        let shared_hit = SharedHit {
+            folder_key: "0123456789abcdef0123456789abcdef".to_owned(),
+            id: "00112233-4455-4677-8899-aabbccddeeff".to_owned(),
+            title: "Shared".to_owned(),
+            project: "atlas-web".to_owned(),
+            excerpt: String::new(),
+            updated_at: 1,
+            color: NoteColor::Mint,
+            on_desktop: false,
+            in_title: false,
+        };
+        let ids = |query: &str| -> Vec<String> {
+            let mut found = search(&service, query, vec![shared_hit.clone()]);
+            found.sort_by(|a, b| a.id.cmp(&b.id));
+            found.into_iter().map(|hit| hit.id).collect()
+        };
+        let sorted = |mut list: Vec<&String>| -> Vec<String> {
+            list.sort();
+            list.into_iter().cloned().collect()
+        };
+        // With a text.
+        assert_eq!(ids("marker-g1 category:WORK"), [task.as_str()]);
+        assert_eq!(ids("marker-g1 category:ho"), [plain.as_str()]);
+        assert_eq!(ids("marker-g1 is:pinned"), [done.as_str()]);
+        assert_eq!(ids("marker-g1 is:archived"), sorted(vec![&plain, &code]));
+        // The open task of "All open tasks": a ticked box or a box in code is none.
+        assert_eq!(ids("marker-g1 has:tasks"), [task.as_str()]);
+        assert_eq!(ids("marker-g1 has:tasks is:archived"), Vec::<String>::new());
+        assert_eq!(
+            ids("marker-g1 is:archived color:sky in:atlas"),
+            [plain.as_str()]
+        );
+        // Without them an archived note is found all the same (ADR 0032), a shared one too.
+        assert_eq!(ids("marker-g1").len(), 5);
+        // Shared notes never pass a filter they do not have.
+        for query in [
+            "marker-g1 category:work",
+            "marker-g1 is:pinned",
+            "marker-g1 is:archived",
+            "marker-g1 has:tasks",
+        ] {
+            assert!(!ids(query).contains(&shared_hit.id), "{query}");
+        }
+        // An unknown value is text: nothing is filtered, and no private note holds the whole text
+        // (the fake shared search answers whatever is asked).
+        for query in ["marker-g1 is:done", "marker-g1 category:nowhere"] {
+            assert_eq!(ids(query), [shared_hit.id.as_str()], "{query}");
+        }
+        // Alone, the notes changed last: the archive only for `is:archived`.
+        assert_eq!(ids("category:work"), [task.as_str()]);
+        assert_eq!(ids("is:pinned"), [done.as_str()]);
+        assert_eq!(ids("has:tasks"), [task.as_str()]);
+        assert_eq!(ids("is:archived"), sorted(vec![&plain, &code]));
+        assert_eq!(ids("is:archived has:tasks"), Vec::<String>::new());
+        assert_eq!(ids("is:archived category:home"), [plain.as_str()]);
+        assert_eq!(ids("has:tasks color:sky"), Vec::<String>::new());
+        // A row says nothing about pin, categories or tasks.
+        let json = serde_json::to_string(&search(&service, "category:work", Vec::new())).unwrap();
+        assert!(
+            !json.contains("pinned") && !json.contains("categories") && !json.contains(&work.id)
+        );
+    }
+
+    /// `has:tasks` with a text reads the notes where the search reads them, outside every lock:
+    /// a scope lock another program holds, a file the index does not know and many hits delay
+    /// nothing, and the search leaves `folder.json` as it was.
+    #[test]
+    fn has_tasks_with_a_text_never_waits_for_a_scope_lock() {
+        let dir = TempDir::new("quick-search-tasks-lock");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        for n in 0..4 {
+            service
+                .create_with_text(
+                    &general,
+                    &format!("Hit {n}"),
+                    &format!("marker-k5 {n}\n- [ ] todo"),
+                    NoteColor::Mint,
+                )
+                .unwrap();
+        }
+        let scope = dir.path().join("notes").join(GENERAL_KEY);
+        // A note the index does not know yet: reading it through the store would adopt it.
+        std::fs::write(scope.join("Stray.md"), "marker-k5 stray\n- [ ] todo").unwrap();
+        let index = std::fs::read(scope.join("folder.json")).unwrap();
+        let _foreign = crate::fsio::take_lock(
+            &scope.join(".lock"),
+            std::time::Duration::from_millis(200),
+            std::time::Duration::from_millis(5),
+        )
+        .unwrap();
+        let started = std::time::Instant::now();
+        let hits = search(&service, "marker-k5 has:tasks", Vec::new());
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(hits.len() >= 4, "{}", hits.len());
+        assert_eq!(std::fs::read(scope.join("folder.json")).unwrap(), index);
+    }
+
+    /// The task rule decides before the hits are cut to the store's limit: a note with an open
+    /// task is found however many other notes hold the text.
+    #[test]
+    fn has_tasks_finds_a_note_behind_the_first_hits() {
+        let dir = TempDir::new("quick-search-tasks-behind");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        for n in 0..(crate::notes::MAX_SEARCH_RESULTS + 5) {
+            service
+                .create_with_text(
+                    &general,
+                    &format!("Plain {n}"),
+                    "marker-j8",
+                    NoteColor::Mint,
+                )
+                .unwrap();
+            // Newest notes lead among equal ranks, so the one with a task comes last.
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let old = service
+            .create_with_text(&general, "Old", "marker-j8\n- [ ] todo", NoteColor::Mint)
+            .unwrap();
+        // Make it the oldest of all hits.
+        let file = dir.path().join("notes").join(GENERAL_KEY).join("Old.md");
+        let past = std::time::SystemTime::now() - std::time::Duration::from_secs(86_400);
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(past)
+            .unwrap();
+        let ids: Vec<String> = search(&service, "marker-j8 has:tasks", Vec::new())
+            .into_iter()
+            .map(|hit| hit.id)
+            .collect();
+        assert_eq!(ids, [old]);
+    }
+
+    /// A measurement, not a check: `cargo test --release -- --ignored measure_has_tasks` prints
+    /// what 5000 notes cost with and without `has:tasks` (ADR 0025).
+    #[test]
+    #[ignore = "a measurement for the ADR, run by hand in a release build"]
+    fn measure_has_tasks_over_5000_notes() {
+        let dir = TempDir::new("quick-search-measure");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        let notes: Vec<(String, String)> = (0..5000)
+            .map(|n| {
+                let task = if n % 2 == 0 {
+                    "- [ ] todo\n"
+                } else {
+                    "- [x] done\n"
+                };
+                (
+                    format!("Note {n}"),
+                    format!("marker-m9 {n}\n{task}{}", "filler text ".repeat(150)),
+                )
+            })
+            .collect();
+        service.create_imported(&general, &notes).unwrap();
+        for query in [
+            "marker-m9",
+            "marker-m9 has:tasks",
+            "marker-m9",
+            "marker-m9 has:tasks",
+        ] {
+            let started = std::time::Instant::now();
+            let hits = search(&service, query, Vec::new());
+            eprintln!("{query:22} {:?} {} hits", started.elapsed(), hits.len());
+        }
+    }
+
+    /// `has:tasks` reads texts: a newer look stops an older one at its next note.
+    #[test]
+    fn a_newer_task_look_stops_the_older_one() {
+        let dir = TempDir::new("quick-search-task-cancel");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        service
+            .create_with_text(
+                &general,
+                "Task note",
+                "marker-h2\n- [ ] call",
+                NoteColor::Mint,
+            )
+            .unwrap();
+        let names = BTreeMap::new();
+        let words = SearchWords {
+            language: Language::En,
+            color_names: &names,
+        };
+        // The first look's shared search starts the second look, which replaces it.
+        let hits = quick_search(&service, "marker-h2 has:tasks", words, |_| {
+            service
+                .quick_task_counter()
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Vec::new()
+        })
+        .unwrap();
+        assert!(hits.is_empty());
+        assert_eq!(search(&service, "marker-h2 has:tasks", Vec::new()).len(), 1);
     }
 
     #[test]

@@ -36,9 +36,11 @@ import {
   TagIcon,
   TrashIcon,
 } from "./icons";
+import { FilterSuggestionList } from "./FilterSuggestions";
 import { noteKey } from "./notes";
 import { MAX_SEARCH_CHARS } from "./quickSearch";
 import { SharedGroup } from "./SharedGroup";
+import { useFilterSuggestions } from "./useFilterSuggestions";
 import { PLATFORM, type NotesModel, type Row } from "./useNotesArea";
 
 /** The note's color as a thin edge (a row, the top of the open note, a card's strip). */
@@ -48,46 +50,62 @@ export function edgeStyle(color: NoteColor, theme: Theme): Record<string, string
 
 export function SearchField({ m, placeholder }: { m: NotesModel; placeholder?: string }) {
   const { t, query } = m;
+  const suggestions = useFilterSuggestions(query, m.setQuery, m.filterNames);
+  const helpId = `${suggestions.listId}-help`;
   return (
-    <label className="search">
-      <SearchIcon />
-      <SearchInput
-        attach={m.attachSearch}
-        type="search"
-        value={query}
-        placeholder={placeholder ?? t("notes.searchShort")}
-        aria-label={t("notes.search")}
-        // The filters (ADR 0025), told once the pointer rests on the field.
-        title={t("search.filtersTip")}
-        maxLength={MAX_SEARCH_CHARS}
-        onChange={(event) => {
-          m.setQuery(event.currentTarget.value);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && query !== "") {
-            event.preventDefault();
-            m.setQuery("");
-          } else if (event.key === "ArrowDown") {
-            event.preventDefault();
-            m.moveRowFocus(-1, 1);
-          }
-        }}
-      />
-      {query !== "" && (
-        <button
-          type="button"
-          className="icon-button search-clear"
-          aria-label={t("notes.searchClear")}
-          title={t("notes.searchClear")}
-          onClick={() => {
-            m.setQuery("");
-            m.focusSearch();
+    <div className="search-wrap">
+      <label className="search">
+        <SearchIcon />
+        <SearchInput
+          attach={m.attachSearch}
+          type="search"
+          role="combobox"
+          aria-expanded={suggestions.words.length > 0}
+          aria-controls={suggestions.words.length > 0 ? suggestions.listId : undefined}
+          aria-activedescendant={suggestions.activeId}
+          aria-autocomplete="list"
+          value={query}
+          placeholder={placeholder ?? t("notes.searchShort")}
+          aria-label={t("notes.search")}
+          // The filters (ADR 0025): told once the pointer rests on the field, and to a screen
+          // reader through the description.
+          title={t("search.filtersTip")}
+          aria-describedby={helpId}
+          maxLength={MAX_SEARCH_CHARS}
+          onChange={(event) => {
+            m.setQuery(event.currentTarget.value);
           }}
-        >
-          <CloseIcon size={12} />
-        </button>
-      )}
-    </label>
+          onKeyDown={(event) => {
+            if (suggestions.onKeyDown(event)) return;
+            if (event.key === "Escape" && query !== "") {
+              event.preventDefault();
+              m.setQuery("");
+            } else if (event.key === "ArrowDown") {
+              event.preventDefault();
+              m.moveRowFocus(-1, 1);
+            }
+          }}
+        />
+        {query !== "" && (
+          <button
+            type="button"
+            className="icon-button search-clear"
+            aria-label={t("notes.searchClear")}
+            title={t("notes.searchClear")}
+            onClick={() => {
+              m.setQuery("");
+              m.focusSearch();
+            }}
+          >
+            <CloseIcon size={12} />
+          </button>
+        )}
+      </label>
+      <span id={helpId} className="sr-only">
+        {t("search.filtersTip")}
+      </span>
+      <FilterSuggestionList s={suggestions} t={t} className="filter-suggestions" />
+    </div>
   );
 }
 
@@ -126,6 +144,11 @@ export function ListMessages({ m }: { m: NotesModel }) {
             </button>
           </div>
         )}
+      {searching && m.tasksCut && (
+        <p className="notes-message" role="status">
+          {t("search.tasksCut")}
+        </p>
+      )}
       {/* An empty area while others hold notes: one sentence and the way to start one here. */}
       {!searching && !listFailed && list !== null && allRows.length === 0 && (
         <div className="notes-empty">

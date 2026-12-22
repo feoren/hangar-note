@@ -120,6 +120,13 @@ export interface OpenTasks {
   cut: boolean;
 }
 
+/** The notes of some scopes with an open task, for the `has:tasks` filter (`TaskNotes`). */
+export interface TaskNotes {
+  notes: { folderKey: string; id: string }[];
+  /** Not every note was read: the limits of a search were reached. */
+  cut: boolean;
+}
+
 /** A note a link can name (`LinkTarget`, ADR 0016). */
 export interface LinkTarget {
   folderKey: string;
@@ -855,7 +862,9 @@ export const listNoteFolders = () => invoke<FolderInfo[]>("list_note_folders");
 export const listNotes = (folder: NoteFolder) => invoke<NoteRow[]>("list_notes", { folder });
 /** The archived notes of a scope (ADR 0032); `listNotes` leaves them out. */
 export const listArchive = (folder: NoteFolder) => invoke<NoteRow[]>("list_archive", { folder });
-export const searchNotes = (query: string) => invoke<SearchHit[]>("search_notes", { query });
+/** With `hasTasks` only notes with an open task are kept, decided before the hits are cut. */
+export const searchNotes = (query: string, hasTasks = false) =>
+  invoke<SearchHit[]>("search_notes", { query, hasTasks });
 export const readNote = (folder: NoteFolder, id: string) =>
   invoke<OpenedNote>("read_note", { folder, id });
 export const getSticky = () => invoke<OpenedNote>("get_sticky");
@@ -882,6 +891,9 @@ export const deleteNote = (folder: NoteFolder, id: string) =>
   invoke<null>("delete_note", { folder, id });
 /** The open tasks of the notes in `folders` (ADR 0016). */
 export const openTasks = (folders: NoteFolder[]) => invoke<OpenTasks>("open_tasks", { folders });
+/** The notes of `folders` that have an open task, archived ones included (ADR 0025). */
+export const notesWithOpenTasks = (folders: NoteFolder[]) =>
+  invoke<TaskNotes>("notes_with_open_tasks", { folders });
 /**
  * Ticks (`done`) or unticks the task on `line`, only while the note is still at `expected`;
  * answers the new version, `changed` when the note changed since it was read.

@@ -67,7 +67,10 @@ type ChordAction = (typeof CHORD_ACTIONS)[number];
 
 export type NoteAction = ChordAction | "leave";
 
-type KeyInfo = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey">;
+export type KeyInfo = Pick<
+  KeyboardEvent,
+  "key" | "code" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey"
+>;
 
 export function platformOf(userAgent: string): Platform {
   if (/Windows/i.test(userAgent)) return "windows";
@@ -485,6 +488,31 @@ export function clipboardNoteShortcutLabel(
 }
 
 export type SearchKey = "up" | "down" | "open" | "close";
+
+export type SuggestKey = "up" | "down" | "accept" | "close";
+
+/**
+ * The keys of the filter suggestions under a search field (ADR 0025): Up and Down choose, Enter
+ * or Tab take the chosen word, Escape closes the list. Plain keys only, so Shift+Tab and every
+ * chord keep their meaning.
+ */
+export function matchSuggestKey(event: KeyInfo): SuggestKey | null {
+  const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+  if (!plain) return null;
+  switch (event.key) {
+    case "ArrowUp":
+      return "up";
+    case "ArrowDown":
+      return "down";
+    case "Enter":
+    case "Tab":
+      return "accept";
+    case "Escape":
+      return "close";
+    default:
+      return null;
+  }
+}
 
 /** The quick search's keys (ADR 0017): Up and Down choose, Enter opens, Escape closes. */
 export function matchSearchKey(event: KeyInfo): SearchKey | null {
