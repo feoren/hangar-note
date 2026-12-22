@@ -68,6 +68,7 @@ import { countChars, countLines, type CursorStats } from "./cursorStats";
 import { dueSuggestions, lineDue, localIso, parseIso, typedDue, type EditorDue } from "./dueDates";
 import { formatChange, type Format } from "./editorFormat";
 import { closeFormatBar, formatBar, type EditorFormatBar } from "./editorFormatBar";
+import { cancelImageSize } from "./editorImageSize";
 import {
   imagePaste,
   imagesRefused,
@@ -136,6 +137,8 @@ export interface NoteEditor {
   pendingImages: () => Promise<void> | null;
   /** Closes the format bar over the selection (Escape); `false` when none is open. */
   closeFormatBar: () => boolean;
+  /** Ends a change of an image's size (ADR 0038, Escape); `false` when none is under way. */
+  cancelImageSize: () => boolean;
   destroy: () => void;
 }
 
@@ -1303,6 +1306,7 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     },
     pendingImages: () => pendingImages(view),
     closeFormatBar: () => closeFormatBar(view),
+    cancelImageSize: () => cancelImageSize(view),
     destroy: () => {
       cursor.stop();
       view.destroy();

@@ -1,5 +1,6 @@
-// The line of a sticky note about a pasted image (ADR 0038): why it was not taken. It goes by
-// itself after a while and at the next keystroke, since nothing in the note is lost.
+// The line of a sticky note about a pasted image (ADR 0038): why it was not taken, or that it was
+// scaled down. It goes by itself after a while and at the next keystroke, since nothing in the note
+// is lost.
 
 import { useCallback, useEffect, useState } from "react";
 

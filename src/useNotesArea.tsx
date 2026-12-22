@@ -176,7 +176,7 @@ import {
 } from "./noteText";
 import { gatedRead } from "./gatedRead";
 import { createImageCache, withoutImages } from "./noteImages";
-import type { ImageWords } from "./noteImageView";
+import type { EditorImageWords } from "./editorImages";
 import type { Look } from "./looks";
 import type { TaskGroup } from "./openTasks";
 import { lookToHold, opensOnlyByChoice } from "./paperSheet";
@@ -544,8 +544,13 @@ export function useNotesArea(app: AppSettings) {
       }),
     [imageCache],
   );
-  const imageWords = useMemo<ImageWords>(
-    () => ({ image: t("image.name"), unavailable: t("image.unavailable") }),
+  const imageWords = useMemo<EditorImageWords>(
+    () => ({
+      image: t("image.name"),
+      unavailable: t("image.unavailable"),
+      size: t("image.size"),
+      sizeHint: t("image.sizeHint"),
+    }),
     [t],
   );
   const [previewTick, setPreviewTick] = useState(0);
@@ -1383,12 +1388,15 @@ export function useNotesArea(app: AppSettings) {
         onDropped: () => {
           report({ message: t("image.dropped") });
         },
+        onShrunk: () => {
+          inform({ message: t("image.shrunk") });
+        },
         // A note deleted or gone to the desktop leaves the editor as it was.
         takes: () => noteRef.current !== null && !noteRef.current.onDesktop,
       },
     });
     return editor.current;
-  }, [flush, t, cursor, linkScope, imagesOf, imageWords, fail, report]);
+  }, [flush, t, cursor, linkScope, imagesOf, imageWords, fail, inform, report]);
 
   useEffect(
     () => () => {

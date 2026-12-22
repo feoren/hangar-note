@@ -56,3 +56,34 @@ files take no extra field. Shared project notes are sealed files ([[0021-solo-va
 - Bytes are kept as pasted, so a pasted photo file keeps its EXIF data, the place included.
 - `assets/` has no limit on its total size. A folder swapped for a junction between the check and the
   write is a remaining risk that needs a local program with the person's own rights.
+
+## Addendum 2026-12-22: size of an image, scaling down on paste
+The owner asked for resizable images and for very large ones to be fitted instead of refused.
+
+**Width in the text.** `![Name|400](assets/...)`, the form Obsidian uses, so the size travels with the
+note and the same image can have two sizes. Only a whole number from 40 to 4000 without leading zeros at
+the very end of the alternative text counts, in CSS pixels; anything else is part of the name. A bar
+escaped as `\|` counts too, since a table needs it, and the editor writes it that way there. The width
+is never shown as text: `splitWidth` (`src/imageWidth.ts`) and `shown_name` (`images.rs`) hold the same
+rule, both tested with `src/withoutImages.cases.json`. An image in a chosen width has no height limit on
+screen; the width of the text and the image's own width stay the upper bounds. On paper an image is at
+most one page high.
+
+**The handle** (`src/editorImageSize.ts`) stands in the lower right corner while the image is pointed at,
+clicked or focused, in the editor alone and never in a locked note. A drag changes only the drawing and
+writes the text once at the end, as one undo step. The link's place is kept in a state field that moves
+with the text and is lost when the link changes or another note is loaded, so a size never reaches
+another image. It is a slider for assistive technology: arrow keys, Enter or leaving it to keep, Escape
+to take back, Delete or a double-click for the automatic size.
+
+**Scaling down** (`src/imageShrink.ts`). The backend's limits are a security rule and stay as they are;
+the window fits the image before it is stored. An image within the limits keeps its bytes. A larger PNG or
+WebP is encoded as PNG, or where that stays over 10 MiB as JPEG (on white) or WebP (when something shows
+through), then with fewer pixels until it fits; a JPEG stays a JPEG. The target is at most 16383 px a
+side, the limit of WebP. The source is limited to 100 MiB, 120 megapixels and 65535 px a side, read from
+the file's head before anything is decoded: 120 megapixels are 480 MB decoded for a moment, plus the canvas
+and the browser's own work, enough for a phone's 108 megapixels. Images are scaled down one at a time
+over all pastes, so a held Ctrl+V does not fill the memory. A PNG whose picture data does not start
+within the first 4 MiB counts as moving. Beyond that, and for an image that moves (GIF, animated WebP or PNG), which would
+lose all but its first picture, the refusal stays. Encoding anew drops the metadata of the file, such as
+the place a photo was taken. No change to the CSP or the permissions.

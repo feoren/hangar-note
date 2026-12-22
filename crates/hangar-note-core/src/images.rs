@@ -22,7 +22,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fs;
 use std::io;
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 use std::path::Path;
 
 use data_encoding::BASE64;
@@ -510,10 +510,28 @@ fn link_before(text: &str, from: usize, address: usize) -> Option<(usize, &str)>
         .then(|| (from + start, &before[open + 1..]))
 }
 
-/// `text` as a search and an excerpt read it: an image link is its alternative text, any other image
-/// address is gone, so no hash is ever found or shown. Offsets belong to the returned text: search
-/// and cut the same one. The copy is made in one buffer that never grows, so a caller that wipes it
-/// leaves nothing behind.
+/// The widths an image can be given in its alternative text, in CSS pixels.
+const IMAGE_WIDTHS: RangeInclusive<u32> = 40..=4000;
+
+/// The alternative text without the width a person gave the image (`![Name|400](...)`): a whole
+/// number in range without leading zeros at its very end, the bar escaped or not (a table needs
+/// it). Everything else belongs to the name. The window has the same rule (`src/imageWidth.ts`).
+fn shown_name(alt: &str) -> &str {
+    let Some((name, width)) = alt.rsplit_once('|') else {
+        return alt;
+    };
+    let plain = !width.starts_with('0') && width.bytes().all(|b| b.is_ascii_digit());
+    if plain && width.parse().is_ok_and(|w| IMAGE_WIDTHS.contains(&w)) {
+        name.strip_suffix('\\').unwrap_or(name)
+    } else {
+        alt
+    }
+}
+
+/// `text` as a search and an excerpt read it: an image link is its name (its alternative text
+/// without a width), any other image address is gone, so no hash is ever found or shown. Offsets
+/// belong to the returned text: search and cut the same one. The copy is made in one buffer that
+/// never grows, so a caller that wipes it leaves nothing behind.
 pub fn without_images(text: &str) -> Cow<'_, str> {
     let mut shown: Option<String> = None;
     let mut from = 0;
@@ -526,7 +544,7 @@ pub fn without_images(text: &str) -> Cow<'_, str> {
         match link {
             Some((start, alt)) => {
                 out.push_str(&text[from..start]);
-                out.push_str(alt);
+                out.push_str(shown_name(alt));
                 from = place.end + 1;
             }
             None => {
@@ -545,7 +563,7 @@ pub fn without_images(text: &str) -> Cow<'_, str> {
 }
 
 /// [`without_images`] for the first bytes of a longer text, which may end within an image link: the
-/// started link is its alternative text as well.
+/// started link is its name as well.
 pub fn without_images_cut(text: &str) -> String {
     let started = text.rfind("](").and_then(|at| {
         let address = at + 2;
@@ -553,7 +571,7 @@ pub fn without_images_cut(text: &str) -> String {
         starts_address(&text[address..]).then_some((start, alt))
     });
     match started {
-        Some((start, alt)) => format!("{}{alt}", without_images(&text[..start])),
+        Some((start, alt)) => format!("{}{}", without_images(&text[..start]), shown_name(alt)),
         None => without_images(text).into_owned(),
     }
 }
@@ -1226,6 +1244,9 @@ mod tests {
         for end in started..=text.len() {
             assert_eq!(without_images_cut(&text[..end]), "ä b and ä b", "{end}");
         }
+        let sized = format!("![a|400]({}", address(WEBP));
+        assert_eq!(without_images_cut(&sized), "a");
+        assert_eq!(without_images_cut("![|400](ass"), "");
         for other in [
             "![x](assets/zz",
             "![x](https://",

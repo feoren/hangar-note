@@ -329,6 +329,8 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
             words: {
               image: latest.current.t("image.name"),
               unavailable: latest.current.t("image.unavailable"),
+              size: latest.current.t("image.size"),
+              sizeHint: latest.current.t("image.sizeHint"),
             },
             onFailed: (error) => {
               const message = errorMessage(error, "action");
@@ -337,6 +339,9 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
             },
             onDropped: () => {
               showImageNotice("image.dropped");
+            },
+            onShrunk: () => {
+              showImageNotice("image.shrunk");
             },
           },
         });
@@ -547,6 +552,12 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
       const action = matchNoteShortcut(event, PLATFORM);
       if (action === null) return;
       if (action === "leave") {
+        // A size being changed at an image is taken back first (ADR 0038).
+        if (!menuOpen && editor.current?.cancelImageSize() === true) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         // The bar over a selection closes first; the next Escape leaves the editor.
         if (!menuOpen && editor.current?.closeFormatBar() === true) {
           event.preventDefault();

@@ -4,11 +4,22 @@ import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createNoteEditor, type NoteEditor } from "./editor";
-import { createImageCache, MAX_IMAGE_BYTES } from "./noteImages";
+import { fitImage, MAX_IMAGE_BYTES } from "./imageShrink";
+import { createImageCache } from "./noteImages";
+
+vi.mock("./imageShrink", async (original) => {
+  const real = await original<typeof import("./imageShrink")>();
+  return { ...real, fitImage: vi.fn((file: Blob) => real.fitImage(file)) };
+});
 
 const PATH = `assets/${"a".repeat(64)}.png`;
 const LINK = `![](${PATH})`;
-const words = { image: "Image", unavailable: "Image not available" };
+const words = {
+  image: "Image",
+  unavailable: "Image not available",
+  size: "Image size",
+  sizeHint: "Drag",
+};
 
 let editor: NoteEditor | null = null;
 let parent: HTMLElement;
@@ -21,6 +32,7 @@ function open(text: string, add?: () => Promise<string>) {
   const onChange = vi.fn();
   const onFailed = vi.fn();
   const onDropped = vi.fn();
+  const onShrunk = vi.fn();
   let taken = true;
   const adding = vi.fn(
     add ??
@@ -40,7 +52,7 @@ function open(text: string, add?: () => Promise<string>) {
     taskLabel: "Task",
     onChange,
     onFocus: () => undefined,
-    images: { scope: () => scope, words, onFailed, onDropped, takes: () => taken },
+    images: { scope: () => scope, words, onFailed, onDropped, onShrunk, takes: () => taken },
   });
   const content = parent.querySelector<HTMLElement>(".cm-content");
   if (!content) throw new Error("editor missing");
@@ -56,7 +68,18 @@ function open(text: string, add?: () => Promise<string>) {
   const leaveNote = () => {
     taken = false;
   };
-  return { view, content, editor, onChange, onFailed, onDropped, adding, finish, leaveNote };
+  return {
+    view,
+    content,
+    editor,
+    onChange,
+    onFailed,
+    onDropped,
+    onShrunk,
+    adding,
+    finish,
+    leaveNote,
+  };
 }
 
 async function settle() {
@@ -272,6 +295,28 @@ describe("pasting an image", () => {
       expect(onFailed).toHaveBeenCalledWith("image-type");
     });
     expect(view.state.doc.toString()).toBe("ab");
+  });
+
+  it("says that an image was scaled down once it is in", async () => {
+    const { view, content, finish, onShrunk, onFailed, onChange } = open("ab");
+    vi.mocked(fitImage).mockResolvedValueOnce({ blob: png(), shrunk: true });
+    paste(content, "", [png()]);
+    expect(onShrunk).not.toHaveBeenCalled();
+    await finish();
+    expect(view.state.doc.toString()).toContain(LINK);
+    expect(onShrunk).toHaveBeenCalledTimes(1);
+    // A change takes the sticky note's line away, so the report has to come after it.
+    expect(onShrunk.mock.invocationCallOrder[0]).toBeGreaterThan(
+      onChange.mock.invocationCallOrder[0] ?? Infinity,
+    );
+    expect(onFailed).not.toHaveBeenCalled();
+  });
+
+  it("says nothing of the kind for an image that fits", async () => {
+    const { content, finish, onShrunk } = open("ab");
+    paste(content, "", [png()]);
+    await finish();
+    expect(onShrunk).not.toHaveBeenCalled();
   });
 
   it("is only answered in a note that takes no images", () => {

@@ -73,5 +73,55 @@
     "name": "no image",
     "text": "- [ ] a [link](https://example.com)",
     "shown": "- [ ] a [link](https://example.com)"
+  },
+  {
+    "name": "a width after the name",
+    "text": "- [ ] ![a cat|400](assets/{hash}.png) feed",
+    "shown": "- [ ] a cat feed"
+  },
+  {
+    "name": "a width without a name",
+    "text": "![|400](assets/{hash}.png)",
+    "shown": ""
+  },
+  {
+    "name": "the narrowest and the widest width",
+    "text": "![a|40](assets/{hash}.png) ![b|4000](assets/{hash}.png)",
+    "shown": "a b"
+  },
+  {
+    "name": "numbers out of range",
+    "text": "![a|39](assets/{hash}.png) ![b|4001](assets/{hash}.png) ![c|12345678901](assets/{hash}.png)",
+    "shown": "a|39 b|4001 c|12345678901"
+  },
+  {
+    "name": "numbers of another form",
+    "text": "![a|0400](assets/{hash}.png) ![b|+400](assets/{hash}.png) ![c|400.5](assets/{hash}.png) ![d|400 ](assets/{hash}.png) ![e|٤٠٠](assets/{hash}.png)",
+    "shown": "a|0400 b|+400 c|400.5 d|400  e|٤٠٠"
+  },
+  {
+    "name": "a bar without a number",
+    "text": "![a|b](assets/{hash}.png) ![c|](assets/{hash}.png) ![400](assets/{hash}.png)",
+    "shown": "a|b c| 400"
+  },
+  {
+    "name": "only the last number is the width",
+    "text": "![a|300|400](assets/{hash}.png)",
+    "shown": "a|300"
+  },
+  {
+    "name": "an escaped bar in a table",
+    "text": "| ![a\\|400](assets/{hash}.png) |",
+    "shown": "| a |"
+  },
+  {
+    "name": "the same image in two sizes",
+    "text": "![a|100](assets/{hash}.png)![a|200](assets/{hash}.png)",
+    "shown": "aa"
+  },
+  {
+    "name": "a width in a link that is none of an image",
+    "text": "[a|400](assets/{hash}.png) ![b|400](https://example.com/x.png)",
+    "shown": "[a|400]() ![b|400](https://example.com/x.png)"
   }
 ]

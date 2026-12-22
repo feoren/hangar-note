@@ -18,6 +18,20 @@
         "zh": "用 Ctrl+V 把复制的图片粘贴到私人笔记或便笺中。编辑、预览和打印时都会显示。"
       },
       {
+        "de": "Bilder änderst du in der Größe, indem du an ihrer unteren rechten Ecke ziehst. Doppelklick setzt sie zurück. Zu große werden beim Einfügen verkleinert.",
+        "en": "Resize an image by dragging its lower right corner; a double-click resets it. Images that are too large are scaled down when you paste them.",
+        "el": "Άλλαξε το μέγεθος μιας εικόνας σέρνοντας την κάτω δεξιά γωνία. Διπλό κλικ το επαναφέρει. Οι πολύ μεγάλες σμικρύνονται στην επικόλληση.",
+        "es": "Cambia el tamaño de una imagen arrastrando su esquina inferior derecha; doble clic lo restablece. Las demasiado grandes se reducen al pegarlas.",
+        "fr": "Change la taille d’une image en tirant son coin inférieur droit ; un double-clic la rétablit. Les images trop grandes sont réduites au collage.",
+        "it": "Cambia la dimensione di un’immagine trascinando l’angolo in basso a destra; doppio clic la ripristina. Quelle troppo grandi vengono ridotte.",
+        "ja": "画像の右下の角をドラッグするとサイズを変えられ、ダブルクリックで元に戻ります。大きすぎる画像は貼り付け時に縮小されます。",
+        "pl": "Zmień rozmiar obrazu, ciągnąc jego prawy dolny róg; dwuklik go przywraca. Zbyt duże obrazy są zmniejszane przy wklejaniu.",
+        "pt": "Mude o tamanho de uma imagem arrastando o canto inferior direito; clique duplo o restaura. As grandes demais são reduzidas ao colar.",
+        "ru": "Меняй размер изображения, потянув за правый нижний угол; двойной щелчок возвращает его. Слишком большие уменьшаются при вставке.",
+        "tr": "Bir görselin boyutunu sağ alt köşesinden sürükleyerek değiştir; çift tıklama sıfırlar. Çok büyük görseller yapıştırılırken küçültülür.",
+        "zh": "拖动图片右下角即可调整大小，双击恢复自动大小。过大的图片会在粘贴时自动缩小。"
+      },
+      {
         "de": "Die Spalte mit den Zeilennummern hebt sich dunkler vom Text ab, ihre Linie reicht bis ganz nach unten, und die Zahlen sind besser zu lesen.",
         "en": "The line number column is darker than the text area, its line runs all the way down, and the numbers are easier to read.",
         "el": "Η στήλη με τους αριθμούς γραμμών είναι πιο σκούρα από το κείμενο, η γραμμή της φτάνει ως κάτω και οι αριθμοί διαβάζονται πιο εύκολα.",

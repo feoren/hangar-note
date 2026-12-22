@@ -8,7 +8,8 @@
 //
 // A paste stores the image first, which takes a moment. The place is kept in a state field too: it
 // moves with every change, and a note loaded meanwhile starts a new state that does not know it, so
-// an image never ends up in another note; the person is told when it went nowhere.
+// an image never ends up in another note; the person is told when it went nowhere. One over the
+// limits is scaled down before (imageShrink.ts). Resizing an image is editorImageSize.ts.
 
 import { isolateHistory } from "@codemirror/commands";
 import { syntaxTree } from "@codemirror/language";
@@ -29,26 +30,32 @@ import {
   type DecorationSet,
 } from "@codemirror/view";
 
+import { imageSizes, type LinkPlace, type ResizeWords } from "./editorImageSize";
+import { fitImage } from "./imageShrink";
 import {
   fileBase64,
   imageLinks,
   imageMarkdown,
-  MAX_IMAGE_BYTES,
   pastedImages,
   type ImageScope,
   type ImageSource,
 } from "./noteImages";
-import { drawImage, type ImageWords } from "./noteImageView";
+import { drawImage, setChosenWidth, type ImageWords } from "./noteImageView";
+
+/** The words of an image in the editor. */
+export type EditorImageWords = ImageWords & ResizeWords;
 
 /** What the editor needs to show and take images. */
 export interface EditorImages {
   /** The images of the note being loaded, asked for at each load. */
   scope: () => ImageScope;
-  words: ImageWords;
+  words: EditorImageWords;
   /** An image was not pasted: an error code of the backend, or "image-too-large" from here. */
   onFailed: (error: unknown) => void;
   /** An image was stored, but its note was left, reloaded or locked before it was put in. */
   onDropped: () => void;
+  /** Images were pasted, at least one of them scaled down to fit. */
+  onShrunk: () => void;
   /** Whether the note in the editor still takes one, for a window that leaves a note without
    * loading another into the editor. Without it, it does. */
   takes?: () => boolean;
@@ -56,31 +63,71 @@ export interface EditorImages {
 
 // ---- Showing -----------------------------------------------------------------------------------
 
+/** The widget each element was last drawn for. */
+const current = new WeakMap<HTMLElement, ImageWidget>();
+
 class ImageWidget extends WidgetType {
   constructor(
     readonly path: string,
     readonly alt: string,
+    readonly width: number | null,
+    /** Whether its size can be changed: not in a locked note. */
+    readonly resizable: boolean,
     readonly source: ImageSource,
-    readonly words: ImageWords,
+    readonly words: EditorImageWords,
   ) {
     super();
   }
 
   override eq(other: ImageWidget): boolean {
-    return other.path === this.path && other.alt === this.alt && other.source === this.source;
+    return (
+      this.sameImage(other) &&
+      other.alt === this.alt &&
+      other.width === this.width &&
+      other.resizable === this.resizable
+    );
+  }
+
+  private sameImage(other: ImageWidget): boolean {
+    return other.path === this.path && other.source === this.source;
+  }
+
+  private get name(): string {
+    return this.alt.trim() === "" ? this.words.image : this.alt.trim();
+  }
+
+  private handle(slot: HTMLElement, view: EditorView): void {
+    sizes.handle(view, slot, this.name, this.resizable ? this.words : null);
   }
 
   toDOM(view: EditorView): HTMLElement {
     const slot = view.dom.ownerDocument.createElement("div");
     slot.className = "cm-note-image";
+    current.set(slot, this);
+    setChosenWidth(slot, this.width);
     void drawImage(slot, this.path, this.alt, this.source, this.words, () => {
+      // Another name or a lock may have come since the image was asked for.
+      (current.get(slot) ?? this).handle(slot, view);
       view.requestMeasure();
     });
     return slot;
   }
 
-  override ignoreEvent(): boolean {
-    return false;
+  /** The same image in another size keeps its element: it neither blinks nor loses the focus. */
+  override updateDOM(slot: HTMLElement, view: EditorView): boolean {
+    const before = current.get(slot);
+    const img = slot.querySelector("img");
+    if (before === undefined || img === null || !this.sameImage(before)) return false;
+    current.set(slot, this);
+    img.alt = this.name;
+    setChosenWidth(slot, this.width);
+    this.handle(slot, view);
+    return true;
+  }
+
+  override ignoreEvent(event: Event): boolean {
+    // The handle's events are its own; a press on the image puts the cursor beside it.
+    return event.target instanceof Element && event.target.closest(".cm-image-handle") !== null;
   }
 }
 
@@ -105,7 +152,7 @@ const quietLink = Decoration.mark({ class: "cm-image-link" });
 function imageDecorations(
   state: EditorState,
   source: ImageSource,
-  words: ImageWords,
+  words: EditorImageWords,
   before: DecorationSet,
 ): DecorationSet {
   const links = imageLinks(state.doc.toString());
@@ -119,12 +166,12 @@ function imageDecorations(
     return found;
   };
   const ranges: Range<Decoration>[] = [];
-  for (const { from, to, alt, path } of links) {
+  for (const { from, to, alt, width, path } of links) {
     if (to <= parsed ? !isImageAt(state, from) : !shownBefore(from, to)) continue;
     ranges.push(quietLink.range(from, to));
     ranges.push(
       Decoration.widget({
-        widget: new ImageWidget(path, alt, source, words),
+        widget: new ImageWidget(path, alt, width, !state.readOnly, source, words),
         block: true,
         side: 1,
       }).range(state.doc.lineAt(to).to),
@@ -133,16 +180,45 @@ function imageDecorations(
   return Decoration.set(ranges, true);
 }
 
-/** Shows each image of the note below the line that links it. */
-export function shownImages(source: ImageSource, words: ImageWords): Extension {
-  return StateField.define<DecorationSet>({
+/**
+ * The link the image in `slot` stands for: the images of one line stand below it in the order of
+ * their links. `null` where that cannot be told for sure.
+ */
+function placeOf(view: EditorView, slot: HTMLElement): LinkPlace | null {
+  const widget = current.get(slot);
+  const { state } = view;
+  const line = state.doc.lineAt(view.posAtDOM(slot));
+  let index = 0;
+  let above = slot.previousElementSibling;
+  for (
+    ;
+    above?.classList.contains("cm-note-image") === true;
+    above = above.previousElementSibling
+  ) {
+    index += 1;
+  }
+  const link = imageLinks(line.text).filter(({ from }) => isImageAt(state, line.from + from))[
+    index
+  ];
+  if (link === undefined || link.path !== widget?.path || link.width !== widget.width) return null;
+  return { from: line.from + link.from, to: line.from + link.to };
+}
+
+const sizes = imageSizes(placeOf);
+
+/** Shows each image of the note below the line that links it, with the handle for its size. */
+export function shownImages(source: ImageSource, words: EditorImageWords): Extension {
+  const shown = StateField.define<DecorationSet>({
     create: (state) => imageDecorations(state, source, words, Decoration.none),
     update: (shown, tr) =>
-      tr.docChanged || syntaxTree(tr.startState) !== syntaxTree(tr.state)
+      tr.docChanged ||
+      syntaxTree(tr.startState) !== syntaxTree(tr.state) ||
+      tr.startState.readOnly !== tr.state.readOnly
         ? imageDecorations(tr.state, source, words, shown.map(tr.changes))
         : shown,
     provide: (field) => EditorView.decorations.from(field),
   });
+  return [shown, sizes.extension];
 }
 
 // ---- Pasting -----------------------------------------------------------------------------------
@@ -252,24 +328,18 @@ function showPasted(view: EditorView, pos: number): void {
 }
 
 /** What the windows are told about a paste (see [`EditorImages`]). */
-type PasteReports = Pick<EditorImages, "onFailed" | "onDropped" | "takes">;
+type PasteReports = Pick<EditorImages, "onFailed" | "onDropped" | "onShrunk" | "takes">;
 
 async function storeImages(
   view: EditorView,
   files: readonly File[],
   scope: ImageScope,
-  { onFailed, onDropped, takes }: PasteReports,
+  { onFailed, onDropped, onShrunk, takes }: PasteReports,
   gone: () => boolean,
 ): Promise<void> {
-  // Asked before reading, so a huge file never fills the memory.
-  const small = files.filter((file) => file.size <= MAX_IMAGE_BYTES);
   // Reported at the end: a window takes its line away at the next change, the paste below included.
-  let failure: { error: unknown } | null =
-    small.length < files.length ? { error: "image-too-large" } : null;
-  if (small.length === 0) {
-    onFailed(failure?.error);
-    return;
-  }
+  let failure: { error: unknown } | null = null;
+  let shrunk = false;
   const { from, to } = view.state.selection.main;
   lastPaste += 1;
   const id = lastPaste;
@@ -283,8 +353,15 @@ async function storeImages(
   const links: string[] = [];
   try {
     try {
-      for (const file of small) {
-        links.push(imageMarkdown(await scope.add(await fileBase64(file))));
+      // One after another: a large one takes a lot of memory while it is scaled down.
+      for (const file of files) {
+        const image = await fitImage(file);
+        if (image === null) {
+          failure = { error: "image-too-large" };
+          continue;
+        }
+        links.push(imageMarkdown(await scope.add(await fileBase64(image.blob))));
+        shrunk ||= image.shrunk;
       }
     } catch (error) {
       failure = { error };
@@ -293,6 +370,7 @@ async function storeImages(
     const placed = !gone() && finishPaste(view, id, takes?.() === false ? "" : links.join("\n"));
     if (links.length > 0 && !placed) onDropped();
     else if (failure !== null) onFailed(failure.error);
+    else if (shrunk) onShrunk();
   } finally {
     over();
   }

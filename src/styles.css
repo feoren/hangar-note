@@ -843,6 +843,13 @@ kbd {
   border-radius: 6px;
 }
 
+/* A width the person chose (imageWidth.ts): it may be higher than the automatic size, never wider
+   than the text or the image itself. */
+.note-image-sized img {
+  width: min(100%, var(--image-width, 100%), var(--image-chosen));
+  max-height: none;
+}
+
 .note-image-missing {
   color: var(--note-muted);
   font-size: 0.9em;
@@ -851,7 +858,75 @@ kbd {
 
 /* Below its line in the editor. Padding, not margin: the editor measures a block without margins. */
 .cm-content .cm-note-image {
+  --image-shown: min(
+    100%,
+    var(--image-width, 100%),
+    calc(var(--image-max) * var(--image-ratio, 1))
+  );
+  position: relative;
   padding: 4px 0 8px;
+}
+
+.cm-content .cm-note-image.note-image-sized {
+  --image-shown: min(100%, var(--image-width, 100%), var(--image-chosen));
+}
+
+/* The handle for the size, in the image's lower right corner (editorImageSize.ts): there with the
+   pointer or the focus on the image, else out of sight. Its place follows the width above. The
+   corner mark is light with a dark edge, so it stands out on any picture. */
+.cm-image-handle {
+  position: absolute;
+  bottom: 8px;
+  left: max(0px, calc(var(--image-shown) - 28px));
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  cursor: nwse-resize;
+  opacity: 0;
+  touch-action: none;
+  transition: opacity 120ms ease;
+}
+
+.cm-image-handle::before,
+.cm-image-handle::after {
+  content: "";
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 13px;
+  height: 13px;
+  border: solid #1f2328;
+  border-width: 0 5px 5px 0;
+  border-radius: 0 0 4px;
+}
+
+.cm-image-handle::after {
+  right: 6px;
+  bottom: 6px;
+  width: 12px;
+  height: 12px;
+  border-color: #ffffff;
+  border-width: 0 3px 3px 0;
+  border-radius: 0 0 3px;
+}
+
+.cm-note-image img:hover + .cm-image-handle,
+.cm-editor.cm-focused .cm-image-picked .cm-image-handle,
+.cm-image-resizing .cm-image-handle,
+.cm-image-handle:hover,
+.cm-image-handle:focus {
+  opacity: 1;
+}
+
+.cm-image-handle:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: -3px;
+  box-shadow: 0 0 0 2px #1f2328;
+}
+
+.cm-image-resizing {
+  cursor: nwse-resize;
+  user-select: none;
 }
 
 /* The long address of an image is there to be edited, not to be read: small, quiet, no underline.
@@ -6860,10 +6935,21 @@ p.shared-line {
     print-color-adjust: exact;
   }
 
-  /* A tall image keeps to one page. */
+  /* A tall image keeps to one page, portrait or landscape: `vh` is the page's height here. */
   .print-sheet .note-image {
-    --image-max: 180mm;
+    --image-max: min(180mm, 95vh);
     break-inside: avoid;
+  }
+
+  /* In a chosen width it may fill the page. */
+  .print-sheet .note-image-sized img {
+    width: min(
+      100%,
+      var(--image-width, 100%),
+      var(--image-chosen),
+      calc(95vh * var(--image-ratio, 1))
+    );
+    max-height: 95vh;
   }
 
   .print-sheet table {

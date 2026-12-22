@@ -46,8 +46,9 @@ describe("image addresses", () => {
   it("finds the links with their place and alternative text", () => {
     const text = `a ![Cat](${PATH}) b\n![x](https://example.com/x.png)`;
     expect(imageLinks(text)).toEqual([
-      { from: 2, to: 2 + `![Cat](${PATH})`.length, alt: "Cat", path: PATH },
+      { from: 2, to: 2 + `![Cat](${PATH})`.length, alt: "Cat", width: null, path: PATH },
     ]);
+    expect(imageLinks(`![Cat|400](${PATH})`)[0]).toMatchObject({ alt: "Cat", width: 400 });
     expect(imageLinks("nothing here")).toEqual([]);
   });
 });
@@ -70,6 +71,20 @@ describe("texts without image links", () => {
     for (let cut = 1; cut < link.length; cut++) {
       const rest = withoutCutImageLinks(`…${link.slice(cut)} after`);
       expect(rest, `start ${String(cut)}`).not.toMatch(/[0-9a-f]{8}|assets|png/);
+      expect(rest.endsWith(" after")).toBe(true);
+    }
+  });
+
+  it("never keep a width or a part of one", () => {
+    const link = `![Cat|400](${PATH})`;
+    expect(withoutImageLinks(`${link} ![|40](${PATH})!`)).toBe("Cat !");
+    for (let cut = "![Cat|4".length; cut < link.length; cut++) {
+      const rest = withoutCutImageLinks(`before ${link.slice(0, cut)}…`);
+      expect(rest, `end ${String(cut)}`).toBe("before Cat…");
+    }
+    for (let cut = 1; cut < link.length; cut++) {
+      const rest = withoutCutImageLinks(`…${link.slice(cut)} after`);
+      expect(rest, `start ${String(cut)}`).not.toMatch(/\d/);
       expect(rest.endsWith(" after")).toBe(true);
     }
   });

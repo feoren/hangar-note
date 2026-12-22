@@ -58,8 +58,8 @@ describe("drawImage", () => {
     const slot = document.createElement("div");
     void drawImage(slot, PATH, "", source, words);
     await settle();
-    expect(image(slot).style.getPropertyValue("--image-ratio")).toBe("2");
-    expect(image(slot).style.getPropertyValue("--image-width")).toBe("400px");
+    expect(slot.style.getPropertyValue("--image-ratio")).toBe("2");
+    expect(slot.style.getPropertyValue("--image-width")).toBe("400px");
   });
 });
 
@@ -75,5 +75,23 @@ describe("fillImages", () => {
     expect(root.querySelectorAll("img")).toHaveLength(1);
     expect(image(root).alt).toBe('A "b" <i>');
     expect(root.textContent).toContain("[Net]");
+  });
+
+  it("gives each image the width of its link, and no name one", async () => {
+    const root = document.createElement("div");
+    root.innerHTML = renderMarkdown(
+      `![Cat|300](${PATH}) ![|90](${PATH}) ![Dog|9](${PATH})\n\n| a |\n| - |\n| ![Owl\\|80](${PATH}) |`,
+    );
+    expect(root.textContent).not.toContain("|3");
+    fillImages(root, scopeWith(found), words);
+    await settle();
+    const slots = [...root.querySelectorAll<HTMLElement>(".note-image")];
+    expect(slots.map((slot) => slot.style.getPropertyValue("--image-chosen"))).toEqual([
+      "300px",
+      "90px",
+      "",
+      "80px",
+    ]);
+    expect(slots.map((slot) => image(slot).alt)).toEqual(["Cat", "Image", "Dog|9", "Owl"]);
   });
 });

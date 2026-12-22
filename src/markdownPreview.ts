@@ -31,8 +31,9 @@ import MarkdownIt, { type StateCore, type Token } from "markdown-it";
 import { lineDue } from "./dueDates";
 import { markHiddenChars } from "./hiddenChars";
 import { lineLinks } from "./links";
+import { splitWidth } from "./imageWidth";
 import { isImagePath } from "./noteImages";
-import { IMAGE_SLOT, IMAGE_SLOT_ALT } from "./noteImageView";
+import { IMAGE_SLOT, IMAGE_SLOT_ALT, IMAGE_SLOT_WIDTH } from "./noteImageView";
 
 /** What the preview needs to mark links whose note is missing. */
 export interface PreviewLinks {
@@ -138,7 +139,9 @@ function createRenderer(editableTasks: boolean) {
     const alt = token?.content ?? "";
     const src = String(token?.attrGet("src") ?? "");
     if (isImagePath(src)) {
-      return `<span class="note-image" ${IMAGE_SLOT}="${src}" ${IMAGE_SLOT_ALT}="${escape(alt)}">[${escape(alt)}]</span>`;
+      const { name, width } = splitWidth(alt);
+      const size = width === null ? "" : ` ${IMAGE_SLOT_WIDTH}="${String(width)}"`;
+      return `<span class="note-image" ${IMAGE_SLOT}="${src}" ${IMAGE_SLOT_ALT}="${escape(name)}"${size}>[${escape(name)}]</span>`;
     }
     return `<span class="md-image" title="${escape(src)}">[${escape(alt)}]</span>`;
   };

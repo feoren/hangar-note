@@ -16,16 +16,25 @@ export interface ImageWords {
 /** The attributes of a slot in rendered Markdown (markdownPreview.ts). */
 export const IMAGE_SLOT = "data-note-image";
 export const IMAGE_SLOT_ALT = "data-alt";
+export const IMAGE_SLOT_WIDTH = "data-width";
+
+/** Gives the image in `slot` the width the person chose, `null` for the automatic size. */
+export function setChosenWidth(slot: HTMLElement, width: number | null): void {
+  slot.classList.toggle("note-image-sized", width !== null);
+  if (width === null) slot.style.removeProperty("--image-chosen");
+  else slot.style.setProperty("--image-chosen", `${String(width)}px`);
+}
 
 /** The size as custom properties, so the image's place is kept before it is decoded. */
-function reserve(img: HTMLImageElement, size: ImageSize): void {
-  img.style.setProperty("--image-width", `${String(size.width)}px`);
-  img.style.setProperty("--image-ratio", String(size.width / size.height));
+function reserve(slot: HTMLElement, size: ImageSize): void {
+  slot.style.setProperty("--image-width", `${String(size.width)}px`);
+  slot.style.setProperty("--image-ratio", String(size.width / size.height));
 }
 
 /**
  * Fills `slot` with the image at `path`. Resolves once it stands there or the line in its place
- * does; `changed` is called whenever the slot's height may have changed.
+ * does; `changed` is called whenever the slot's height may have changed. `alt` is the image's name,
+ * without a width (setChosenWidth).
  */
 export function drawImage(
   slot: HTMLElement,
@@ -52,12 +61,12 @@ export function drawImage(
       // In step with the page, so an image drawn anew does not blink.
       img.decoding = "sync";
       const size = source.size(path);
-      if (size !== null) reserve(img, size);
+      if (size !== null) reserve(slot, size);
       img.addEventListener("load", () => {
         const natural = { width: img.naturalWidth, height: img.naturalHeight };
         if (natural.width > 0 && natural.height > 0) {
           source.measured(path, natural);
-          reserve(img, natural);
+          reserve(slot, natural);
         }
         changed();
         resolve();
@@ -87,6 +96,8 @@ export function fillImages(root: ParentNode, source: ImageSource, words: ImageWo
   for (const slot of root.querySelectorAll<HTMLElement>(`[${IMAGE_SLOT}]`)) {
     const path = slot.getAttribute(IMAGE_SLOT);
     if (!isImagePath(path)) continue;
+    const width = slot.getAttribute(IMAGE_SLOT_WIDTH);
+    setChosenWidth(slot, width === null ? null : Number(width));
     drawn.push(drawImage(slot, path, slot.getAttribute(IMAGE_SLOT_ALT) ?? "", source, words));
   }
   return { count: drawn.length, done: Promise.all(drawn).then(() => undefined) };

@@ -7,8 +7,7 @@
 // nothing is loaded from the network. An image shows as a `data:` address, the only source the CSP
 // allows beside the app's own files, and only with one of the four types below: never SVG.
 
-/** The backend's limit per image (images.rs). */
-export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+import { imageName, splitWidth } from "./imageWidth";
 
 const MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
   png: "image/png",
@@ -29,11 +28,14 @@ export function isImagePath(address: unknown): address is string {
   return typeof address === "string" && address.length <= 80 && IMAGE_PATH.test(address);
 }
 
-/** An image link in a text: its place, its alternative text and its address. */
+/** An image link in a text: its place, its name, the width it was given and its address. */
 export interface ImageLink {
   from: number;
   to: number;
+  /** The alternative text without the width. */
   alt: string;
+  /** `null`: the automatic size. */
+  width: number | null;
   path: string;
 }
 
@@ -41,12 +43,11 @@ export interface ImageLink {
 export function imageLinks(text: string): ImageLink[] {
   // Most notes have none; one look for the fixed part answers that.
   if (!text.includes("](assets/")) return [];
-  return Array.from(text.matchAll(IMAGE_LINK), (match) => ({
-    from: match.index,
-    to: match.index + match[0].length,
-    alt: match[1] ?? "",
-    path: match[2] ?? "",
-  }));
+  return Array.from(text.matchAll(IMAGE_LINK), (match) => {
+    const { name, width } = splitWidth(match[1] ?? "");
+    const to = match.index + match[0].length;
+    return { from: match.index, to, alt: name, width, path: match[2] ?? "" };
+  });
 }
 
 /** The Markdown of a pasted image. */
@@ -54,9 +55,9 @@ export function imageMarkdown(path: string): string {
   return `![](${path})`;
 }
 
-/** `text` with each image link as its alternative text: titles and excerpts never show a hash. */
+/** `text` with each image link as its name: titles and excerpts never show a hash or a width. */
 export function withoutImageLinks(text: string): string {
-  return text.replace(IMAGE_LINK, "$1");
+  return text.replace(IMAGE_LINK, (_link, alt: string) => imageName(alt));
 }
 
 // Any mention of the exact form, but not as part of a longer path or word.
@@ -69,9 +70,9 @@ const LINK_START = /!\[([^[\]\n]*)\]\($/;
 
 /**
  * `text` as the backend hands out a card's preview, by the exact rule of its `without_images`
- * (images.rs, both tested with withoutImages.cases.json): an image link is its alternative text,
- * any other image address is gone. Unlike [`withoutImageLinks`] this is for comparing a line of
- * the file with the same line of a preview.
+ * (images.rs, both tested with withoutImages.cases.json): an image link is its name (its
+ * alternative text without the width), any other image address is gone. Unlike
+ * [`withoutImageLinks`] this is for comparing a line of the file with the same line of a preview.
  */
 export function withoutImages(text: string): string {
   let shown = "";
@@ -80,7 +81,7 @@ export function withoutImages(text: string): string {
     const end = match.index + match[0].length;
     const before = text.slice(from, match.index);
     const link = text.startsWith(")", end) ? LINK_START.exec(before) : null;
-    shown += link === null ? before : before.slice(0, link.index) + (link[1] ?? "");
+    shown += link === null ? before : before.slice(0, link.index) + imageName(link[1] ?? "");
     from = link === null ? end : end + 1;
   }
   return shown + text.slice(from);
@@ -88,13 +89,21 @@ export function withoutImages(text: string): string {
 
 /**
  * The same for an excerpt the backend cut (`…`), where the cut may go through a link: the rest of
- * a link at either end goes as well.
+ * a link at either end goes as well, and what is left of its width.
  */
 export function withoutCutImageLinks(excerpt: string): string {
   return withoutImageLinks(excerpt)
-    .replace(new RegExp(`^…([^[\\]]*)\\]\\(${PATH}\\)`), "…$1")
+    .replace(
+      new RegExp(`^…([^[\\]]*)\\]\\(${PATH}\\)`),
+      // Digits alone are the end of a width more likely than a name.
+      (_rest, alt: string) => `…${/^\d{1,4}$/.test(alt) ? "" : imageName(alt)}`,
+    )
     .replace(/^…(?:(?:[^\s/]*\/)?[0-9a-f]{0,64}\.)?(?:png|jpg|gif|webp)\)/, "…")
-    .replace(/!\[([^[\]]*)\]\((?:assets\/[0-9a-f]{0,64}(?:\.[a-z]{0,4})?|[a-z]{0,6})…$/, "$1…");
+    .replace(
+      /!\[([^[\]]*)\]\((?:assets\/[0-9a-f]{0,64}(?:\.[a-z]{0,4})?|[a-z]{0,6})…$/,
+      (_rest, alt: string) => `${imageName(alt)}…`,
+    )
+    .replace(/!\[([^[\]|]*)\\?\|\d{1,4}\]?…$/, "$1…");
 }
 
 // ---- Pasting -----------------------------------------------------------------------------------

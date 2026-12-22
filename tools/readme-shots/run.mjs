@@ -1613,6 +1613,21 @@ const SCENES = [
     ],
   },
   {
+    // Check only (ADR 0038): an image in a chosen width, with the pointer over it: the handle for its
+    // size stands in the lower right corner.
+    name: "images-size",
+    file: "hangar-note-images-size",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("Weekly sync"),
+      { ready: count(".cm-image-handle", 1) },
+    ],
+    hover: { selector: ".cm-note-image img", index: 0 },
+  },
+  {
     // Check only (ADR 0040): the marks of the Markdown show in the line being edited alone, here
     // the link in the third point; bullets are dots, inline code is tinted.
     name: "marks",

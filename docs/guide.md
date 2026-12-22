@@ -25,7 +25,11 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
   of your own. The date stays plain Markdown in the text, such as `@2026-12-01`, and Obsidian's
   calendar dates are read as well.
 - **Images.** Copy a picture or take a screenshot and press `Ctrl+V`: it shows up below its line, in
-  private notes and their sticky notes. PNG, JPEG, GIF and WebP up to 10 MiB and 50 megapixels work.
+  private notes and their sticky notes. PNG, JPEG, GIF and WebP work. A very large picture is scaled
+  down as you paste it; one that moves has to stay within 10 MiB and 50 megapixels. Drag an
+  image's lower right corner to change its size, and double-click the corner for the automatic size.
+  With the keyboard, the arrow keys on the corner do the same, `Enter` keeps the size, `Escape`
+  takes it back. The width stands in the text, as in `![Name|400](...)`.
   The images lie in the folder `assets` beside your notes, and an export takes them along.
 - **Code blocks.** Fenced code shows the colors of its language, and a small button copies the
   block without its fences.

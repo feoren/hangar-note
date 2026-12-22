@@ -902,3 +902,6 @@ Decided where a pasted image is stored, which images are taken, how its address 
 
 ## [2026-12-22] schema | ADR 0039 and 0040: free cards, simpler writing
 Decided how cards lie freely in the Paper look and keep their places, and how writing and the sidebar become calmer (hidden marks, format bar, color dots, update button beside the name). Pages changed: decisions/0039-free-cards-in-paper.md (new), decisions/0040-simpler-writing.md (new), index.md.
+
+## [2026-12-22] schema | ADR 0038: size of an image, scaling down on paste
+Added how an image's width is noted in its link and changed at its corner, and how an image over the limits is scaled down in the window before it is stored, with the limits for its source. Pages changed: decisions/0038-images-in-notes.md, index.md.

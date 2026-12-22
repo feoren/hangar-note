@@ -171,14 +171,24 @@ const IMAGE_PATH = `assets/${"a".repeat(64)}.png`;
 const PASTED_PATH = `assets/${"b".repeat(64)}.png`;
 const MISSING_PATH = `assets/${"0".repeat(64)}.png`;
 
+/** The size of each image there is: a landscape, a very large, a very narrow and a very tall one. */
+const IMAGE_SIZES: Readonly<Record<string, readonly [number, number]>> = {
+  [IMAGE_PATH]: [960, 540],
+  [PASTED_PATH]: [960, 540],
+  [`assets/${"c".repeat(64)}.png`]: [6000, 4000],
+  [`assets/${"d".repeat(64)}.png`]: [64, 900],
+  [`assets/${"e".repeat(64)}.png`]: [700, 5000],
+};
+
 /** A small landscape drawn here, so no picture has to be kept in the repository. */
 function mockImage(args: Record<string, unknown>): { mime: string; data: string } {
-  if (args.path !== IMAGE_PATH && args.path !== PASTED_PATH) throw new Error("image-missing");
+  const size = IMAGE_SIZES[String(args.path)];
+  if (size === undefined) throw new Error("image-missing");
   const canvas = document.createElement("canvas");
-  canvas.width = 960;
-  canvas.height = 540;
+  [canvas.width, canvas.height] = size;
   const draw = canvas.getContext("2d");
   if (!draw) throw new Error("no canvas");
+  draw.scale(canvas.width / 960, canvas.height / 540);
   const parts: [string, number, number, number, number][] = [
     ["#9cc9e8", 0, 0, 960, 300],
     ["#f6e3b4", 700, 70, 90, 90],
@@ -244,7 +254,8 @@ const PRIVATE: MockNote[] = [
       ...(IMAGE_SCENE
         ? [
             "",
-            `![The coast](${IMAGE_PATH})`,
+            // The width a person chose (scene "images-size").
+            `![The coast${SCENE === "images-size" ? "|420" : ""}](${IMAGE_PATH})`,
             "",
             "Text below the image.",
             "",
