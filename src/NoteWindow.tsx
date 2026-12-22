@@ -39,6 +39,7 @@ import {
   renameNote,
   sendStickyToHangar,
   setNoteColor,
+  addOwnColor,
   setNoteOnTop,
   noteRolledUp,
   setNoteRolledUp,
@@ -56,7 +57,9 @@ import {
 } from "./api";
 import {
   colorName,
-  NOTE_COLORS,
+  MAX_OWN_COLORS,
+  paletteColors,
+  type OwnColor,
   noteTone,
   swatchColor,
   toneVariables,
@@ -64,6 +67,7 @@ import {
   type Theme,
 } from "./colors";
 import { copyText } from "./clipboard";
+import { ColorPicker } from "./ColorPicker";
 import { CursorFooter } from "./CursorFooter";
 import { useNoteSynced } from "./driveSync";
 import { DriveSign } from "./DriveSign";
@@ -111,6 +115,7 @@ interface Props {
   label: string;
   theme: Theme;
   colorNames: Partial<Record<NoteColor, string>>;
+  ownColors?: readonly OwnColor[];
   look: Look;
   /** The UI language, for the numbers of the status line. */
   language: Language;
@@ -145,7 +150,7 @@ function createFileState() {
   };
 }
 
-export function NoteWindow({ label, theme, colorNames, look, language }: Props) {
+export function NoteWindow({ label, theme, colorNames, ownColors = [], look, language }: Props) {
   const t = useT();
   const [note, setNote] = useState<OpenedNote | null>(null);
   const [writable, setWritable] = useState(true);
@@ -162,6 +167,8 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
   /** The window is the active one; a see-through note stays solid while it is (ADR 0018). */
   const [windowFocused, setWindowFocused] = useState(() => document.hasFocus());
   const [menuOpen, setMenuOpen] = useState(false);
+  /** The picker of an own color is open. */
+  const [picking, setPicking] = useState(false);
   /** "Send to Hangar": its dialog is open. */
   const [hangarOpen, setHangarOpen] = useState(false);
   const hangar = useHangarInstalled();
@@ -540,7 +547,7 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // The dialog has the keys while it is open; its Escape closes only it.
-      if (hangarOpen) return;
+      if (hangarOpen || picking) return;
       if (matchPrintShortcut(event, PLATFORM)) {
         // Never the WebView's print of this small window, also in development where the guard
         // lets the key through (browserGuard.ts).
@@ -582,7 +589,7 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
     return () => {
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [menuOpen, createNew, hangarOpen, print]);
+  }, [menuOpen, createNew, hangarOpen, picking, print]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -862,7 +869,7 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
             {t("note.color")}
           </p>
           <div className="menu-swatches" role="group" aria-label={t("note.color")}>
-            {NOTE_COLORS.map((option) => (
+            {paletteColors(ownColors, [color]).map((option) => (
               <button
                 key={option}
                 type="button"
@@ -880,6 +887,24 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
                 </span>
               </button>
             ))}
+            {ownColors.length < MAX_OWN_COLORS && (
+              <button
+                type="button"
+                role="menuitem"
+                className="menu-swatch"
+                title={t("colorPicker.new")}
+                aria-label={t("colorPicker.new")}
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setPicking(true);
+                }}
+              >
+                <span className="swatch-dot add">
+                  <PlusIcon size={12} />
+                </span>
+              </button>
+            )}
           </div>
           <div className="menu-separator" role="separator" />
           <button
@@ -1032,6 +1057,19 @@ export function NoteWindow({ label, theme, colorNames, look, language }: Props) 
           <SendIcon size={14} />
           {t("hangar.waiting")}
         </p>
+      )}
+
+      {picking && (
+        <ColorPicker
+          returnFocus={() => menuButton.current}
+          onSave={async (picked) => {
+            await addOwnColor(picked);
+            pickColor(picked);
+          }}
+          onClose={() => {
+            setPicking(false);
+          }}
+        />
       )}
 
       {hangarOpen && (

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-remove-own-color"
+description = "Enables the remove_own_color command without any pre-configured scope."
+commands.allow = ["remove_own_color"]
+
+[[permission]]
+identifier = "deny-remove-own-color"
+description = "Denies the remove_own_color command without any pre-configured scope."
+commands.deny = ["remove_own_color"]

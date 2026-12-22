@@ -5,6 +5,7 @@ import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 
 import { useAppSettings } from "./appSettings";
+import { allColorNames } from "./colors";
 import { installBrowserGuard } from "./browserGuard";
 import { reuseRoot } from "./hotRoot";
 import { restoreSession } from "./hubSession";
@@ -58,7 +59,8 @@ function Root() {
           <SharedNoteWindow
             label={label}
             theme={app.theme}
-            colorNames={app.settings.colorNames}
+            colorNames={allColorNames(app.settings.colorNames, app.settings.ownColors ?? [])}
+            ownColors={app.settings.ownColors ?? []}
             look={app.look}
             language={app.language}
           />
@@ -66,7 +68,8 @@ function Root() {
           <NoteWindow
             label={label}
             theme={app.theme}
-            colorNames={app.settings.colorNames}
+            colorNames={allColorNames(app.settings.colorNames, app.settings.ownColors ?? [])}
+            ownColors={app.settings.ownColors ?? []}
             look={app.look}
             language={app.language}
           />

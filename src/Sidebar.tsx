@@ -24,7 +24,7 @@ import { AppMenu, type AppMenuGroup } from "./AppMenu";
 import { FamilyLogo } from "./FamilyLogo";
 import { categoryNameProblem, MAX_CATEGORY_NAME_LENGTH, type NameProblem } from "./categories";
 import {
-  colorLabelKey,
+  defaultColorName,
   colorName,
   MAX_COLOR_NAME_LENGTH,
   swatchVariables,
@@ -374,11 +374,13 @@ function useColorDots(m: NotesModel): ColorDot[] {
   );
   // Taken over while rendering (React's pattern for state that follows a prop), not in an effect.
   if (countsKey !== null && countsKey !== last.key) setLast({ key: countsKey, counts: m.counts });
-  return m.emptyMode ? [] : colorDots(countsKey !== null ? m.counts : last.counts, m.colors);
+  return m.emptyMode
+    ? []
+    : colorDots(countsKey !== null ? m.counts : last.counts, m.colors, m.ownColors);
 }
 
 /**
- * The colors (ADR 0040): one row of dots, each a filter; several can be chosen. The name and the
+ * The colors (ADR 0040, 0041): one row of dots, each a filter; several can be chosen. The name and the
  * count are its tooltip and its accessible name. A chosen dot has a ring and a check mark, one no
  * shown note uses is smaller. A double click or F2 renames a color in a field below the row, a right
  * click or the menu keys open its menu.
@@ -434,7 +436,7 @@ function ColorDots({
                   className={count === 0 ? "nav-color unused" : "nav-color"}
                   aria-pressed={on}
                   aria-label={on ? `${named}, ${t("nav.colorFilterOn")}` : named}
-                  title={`${named}\n${t("nav.colorRenameHint")}`}
+                  title={m.renamable(color) ? `${named}\n${t("nav.colorRenameHint")}` : named}
                   {...entryProps(`color:${color}`)}
                   onClick={() => {
                     m.toggleColor(color);
@@ -502,7 +504,7 @@ function ColorRename({
 }) {
   const { t } = m;
   const done = useRef(false);
-  const defaultName = t(colorLabelKey(color));
+  const defaultName = defaultColorName(color, t);
 
   const finish = (value: string | null, refocus: boolean) => {
     if (done.current) return;

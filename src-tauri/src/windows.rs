@@ -47,7 +47,7 @@ use hangar_note_core::images::{
     ImageError, IMAGE_MISSING_CODE, IMAGE_TOO_LARGE_CODE, IMAGE_TYPE_CODE,
 };
 use hangar_note_core::import::ImportError;
-use hangar_note_core::meta::{Bounds, MetaError, NoteLook, MAX_SIDE};
+use hangar_note_core::meta::{Bounds, MetaError, NoteColor, NoteLook, MAX_SIDE};
 use hangar_note_core::notes::{
     check_id, is_folder_key, NoteFolder, NotesError, GENERAL_KEY, MAX_NOTE_BYTES, READ_ONLY_CODE,
 };
@@ -1166,11 +1166,22 @@ pub fn notify_outside<R: Runtime>(
     }
 }
 
+/// What [`LOOK_CHANGED_EVENT`] carries: the exact color, never the two fields `meta.json` keeps it
+/// in (ADR 0041).
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+struct LookChanged {
+    color: NoteColor,
+}
+
+fn look_payload(look: &NoteLook) -> LookChanged {
+    LookChanged { color: look.color }
+}
+
 /// Tells a sticky note its new look (the notes area changed its color).
 pub fn notify_sticky<R: Runtime>(app: &AppHandle<R>, key: &NoteKey, look: &NoteLook) {
     let label = sticky_label(key);
     if app.get_webview_window(&label).is_some() {
-        let _ = app.emit_to(&label, LOOK_CHANGED_EVENT, look);
+        let _ = app.emit_to(&label, LOOK_CHANGED_EVENT, look_payload(look));
     }
 }
 
@@ -2127,6 +2138,19 @@ mod webview_rest {
 mod tests {
     use super::*;
 
+    /// ADR 0041: a window gets the exact color, not the classic base the file keeps in `color`.
+    #[test]
+    fn a_sticky_note_is_told_its_exact_color() {
+        for color in ["teal", "#1188aa"] {
+            let look = NoteLook {
+                color: NoteColor::parse(color).expect("a color"),
+                ..NoteLook::default()
+            };
+            let payload = serde_json::to_value(look_payload(&look)).expect("payload");
+            assert_eq!(payload["color"], color);
+        }
+    }
+
     /// ADR 0020: a send from the notes area stops only on a sticky note's failed save.
     #[test]
     fn a_send_goes_on_unless_the_sticky_note_could_not_save() {
@@ -2438,6 +2462,7 @@ mod tests {
             AppError::Service(ServiceError::History(HistoryError::Off)),
             AppError::Settings(SettingsError::UnknownLanguage),
             AppError::Settings(SettingsError::InvalidColorName),
+            AppError::Settings(SettingsError::InvalidColor),
             AppError::Settings(SettingsError::InvalidProject),
             AppError::Settings(SettingsError::Io {
                 path: path(),
@@ -2534,6 +2559,7 @@ mod tests {
             | AppError::Settings(
                 SettingsError::UnknownLanguage
                 | SettingsError::InvalidColorName
+                | SettingsError::InvalidColor
                 | SettingsError::InvalidProject
                 | SettingsError::Io { .. },
             )
@@ -2721,6 +2747,7 @@ mod tests {
             "invalid-id",
             "invalid",
             "versions-off",
+            "invalid",
             "invalid",
             "invalid",
             "invalid",

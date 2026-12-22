@@ -22,9 +22,12 @@ use std::time::Duration;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::fsio::{lock, lock_path_beside, read_capped, take_lock, write_atomic, StorageCode};
+use crate::fsio::{
+    lock, lock_path_beside, read_capped, take_lock, try_set_aside, write_atomic, StorageCode,
+};
 use crate::hotkey::{ClipboardNoteShortcut, NewNoteShortcut, QuickSearchShortcut};
 use crate::meta::NoteColor;
+use crate::palette::{self, OwnColor, Palette, PaletteRead};
 
 pub const SETTINGS_FILE: &str = "settings.json";
 pub const SETTINGS_VERSION: u32 = 1;
@@ -136,11 +139,19 @@ pub struct Settings {
     pub language: Option<String>,
     #[serde(default)]
     pub theme: Theme,
+    /// The exact color. The file keeps its classic base here and the rest in `newNoteShade`
+    /// (`color.rs`), so builds up to 0.9 still read the settings.
     #[serde(default)]
     pub new_note_color: NoteColor,
     /// The person's names of the colors ("Work", "Ideas"); a color without one shows its own name.
+    /// `settings.json` holds the names of the eight classic colors, `colors.json` the others
+    /// (`palette.rs`).
     #[serde(default)]
     pub color_names: BTreeMap<NoteColor, String>,
+    /// The person's own colors, in their order. Kept in `colors.json`, which older builds never
+    /// touch; changed only through [`SettingsStore::add_own_color`] and its neighbors.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    pub own_colors: Vec<OwnColor>,
     /// The notes area stays above other windows ("Always on top"). Changed only through its own
     /// command (`set_hub_on_top`); [`SettingsStore::set`] keeps the stored value, so a window
     /// that sends its settings without this field never switches it off.
@@ -264,6 +275,20 @@ fn tolerant_list_width<'de, D: Deserializer<'de>>(
     Ok(width_value(deserializer)?.map(clamp_list_width))
 }
 
+impl Settings {
+    /// Every name the person gave a color, an own color's included (the search names them).
+    pub fn all_color_names(&self) -> BTreeMap<NoteColor, String> {
+        let mut names = self.color_names.clone();
+        names.extend(
+            self.own_colors
+                .iter()
+                .filter(|own| !own.name.is_empty())
+                .map(|own| (own.color, own.name.clone())),
+        );
+        names
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -271,6 +296,7 @@ impl Default for Settings {
             theme: Theme::default(),
             new_note_color: NoteColor::default(),
             color_names: BTreeMap::new(),
+            own_colors: Vec::new(),
             hub_on_top: false,
             look: Look::default(),
             sidebar_open: true,
@@ -295,6 +321,13 @@ struct SettingsFile {
     version: u32,
     #[serde(flatten)]
     settings: Settings,
+    /// The exact color of new notes where `newNoteColor` holds its base only.
+    #[serde(
+        default,
+        deserialize_with = "crate::color::lenient_exact",
+        skip_serializing_if = "Option::is_none"
+    )]
+    new_note_shade: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -303,6 +336,9 @@ pub enum SettingsError {
     UnknownLanguage,
     #[error("Invalid color name: at most {MAX_COLOR_NAME_CHARS} characters, no line breaks")]
     InvalidColorName,
+    /// Not a color of one's own, one the palette has already, or one too many.
+    #[error("Invalid color")]
+    InvalidColor,
     #[error("Invalid project: an absolute path of at most {MAX_PROJECT_PATH_CHARS} characters")]
     InvalidProject,
     /// Shown and logged without the path (security review B3).
@@ -319,7 +355,10 @@ impl SettingsError {
     pub fn storage_code(&self) -> Option<StorageCode> {
         match self {
             Self::Io { source, .. } => Some(StorageCode::of(source)),
-            Self::UnknownLanguage | Self::InvalidColorName | Self::InvalidProject => None,
+            Self::UnknownLanguage
+            | Self::InvalidColorName
+            | Self::InvalidColor
+            | Self::InvalidProject => None,
         }
     }
 
@@ -344,12 +383,10 @@ pub fn validate(settings: &Settings) -> Result<(), SettingsError> {
             return Err(SettingsError::UnknownLanguage);
         }
     }
-    let bad_name = settings.color_names.values().any(|name| {
-        name.trim() != name
-            || name.is_empty()
-            || name.chars().count() > MAX_COLOR_NAME_CHARS
-            || name.chars().any(char::is_control)
-    });
+    let bad_name = settings
+        .color_names
+        .values()
+        .any(|name| name.is_empty() || !palette::valid_name(name));
     if bad_name {
         return Err(SettingsError::InvalidColorName);
     }
@@ -381,10 +418,45 @@ pub fn tidy(mut settings: Settings) -> Settings {
     settings
 }
 
+/// The stored settings with the palette of `colors.json` beside them.
+fn load_all(path: &Path) -> Settings {
+    let mut settings = load(path);
+    if let PaletteRead::Valid(palette) = palette::read(&palette::path_beside(path)) {
+        palette.apply(&mut settings);
+    }
+    settings
+}
+
 /// The stored settings; a missing, unreadable or invalid file gives the defaults, so a broken
 /// file never keeps the app from starting.
 pub fn load(path: &Path) -> Settings {
     read_valid(path).unwrap_or_default()
+}
+
+/// A file's content. A color this build does not know costs that color alone, not the settings;
+/// [`Settings`] itself stays strict, so a window cannot send one.
+fn parse_file(bytes: &[u8]) -> Result<SettingsFile, serde_json::Error> {
+    let mut value: serde_json::Value = serde_json::from_slice(bytes)?;
+    if let Some(fields) = value.as_object_mut() {
+        let known = |color: &serde_json::Value| color.as_str().and_then(NoteColor::parse);
+        if fields
+            .get("newNoteColor")
+            .is_some_and(|c| known(c).is_none())
+        {
+            fields.remove("newNoteColor");
+        }
+        if let Some(names) = fields.get_mut("colorNames") {
+            let kept = names
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(key, name)| NoteColor::parse(key).is_some() && name.is_string())
+                .map(|(key, name)| (key.clone(), name.clone()))
+                .collect();
+            *names = serde_json::Value::Object(kept);
+        }
+    }
+    serde_json::from_value(value)
 }
 
 /// The settings of a file that is there and readable; `None` for a missing, unreadable or invalid
@@ -402,9 +474,13 @@ fn read_valid(path: &Path) -> Option<Settings> {
             return None;
         }
     };
-    match serde_json::from_slice::<SettingsFile>(&bytes) {
+    match parse_file(&bytes) {
         Ok(file) if file.version == SETTINGS_VERSION => {
             let mut settings = tidy(file.settings);
+            settings.new_note_color =
+                NoteColor::restored(settings.new_note_color, file.new_note_shade.as_deref());
+            // The names of the other colors come from `colors.json` alone.
+            settings.color_names.retain(|color, _| color.is_classic());
             if let Some(code) = &settings.language {
                 if !LANGUAGES.contains(&code.as_str()) {
                     settings.language = None;
@@ -428,9 +504,15 @@ fn read_valid(path: &Path) -> Option<Settings> {
 
 pub fn save(path: &Path, settings: &Settings) -> Result<(), SettingsError> {
     validate(settings)?;
+    let (base, shade) = settings.new_note_color.stored();
+    let mut stored = settings.clone();
+    stored.new_note_color = base;
+    stored.color_names.retain(|color, _| color.is_classic());
+    stored.own_colors.clear();
     let file = SettingsFile {
         version: SETTINGS_VERSION,
-        settings: settings.clone(),
+        settings: stored,
+        new_note_shade: shade,
     };
     let io_error = |source| SettingsError::Io {
         path: path.to_path_buf(),
@@ -454,7 +536,7 @@ impl SettingsStore {
     pub fn open(dir: &Path) -> Self {
         let path = dir.join(SETTINGS_FILE);
         let lock_path = lock_path_beside(&path);
-        let current = Mutex::new(load(&path));
+        let current = Mutex::new(load_all(&path));
         Self {
             path,
             lock_path,
@@ -479,7 +561,8 @@ impl SettingsStore {
             language,
             theme,
             new_note_color,
-            color_names,
+            mut color_names,
+            own_colors: _,
             look,
             hub_on_top: _,
             sidebar_open: _,
@@ -495,6 +578,8 @@ impl SettingsStore {
             keep_versions: _,
             card_mode: _,
         } = tidy(settings);
+        // An own color's name lives with the color (`update_own_color`).
+        color_names.retain(|color, _| !matches!(color, NoteColor::Own(_)));
         self.update(|stored| {
             stored.language = language;
             stored.theme = theme;
@@ -510,20 +595,118 @@ impl SettingsStore {
     /// fields stay as it wrote them. Only a missing, unreadable or invalid file falls back to the
     /// copy in memory, which is then written over it as before. Memory holds what was written.
     fn update(&self, change: impl FnOnce(&mut Settings)) -> Result<Settings, SettingsError> {
-        // The lock file before the mutex: a reader of the copy in memory (`get`, on a UI thread)
+        self.try_update(|settings| {
+            change(settings);
+            Ok(())
+        })
+    }
+
+    /// [`SettingsStore::update`] for a change that can be refused. The palette (`colors.json`) is
+    /// read anew under its own lock file and written only when the change touched it.
+    fn try_update(
+        &self,
+        change: impl FnOnce(&mut Settings) -> Result<(), SettingsError>,
+    ) -> Result<Settings, SettingsError> {
+        let palette_path = palette::path_beside(&self.path);
+        let io_error = |path: &Path, source| SettingsError::Io {
+            path: path.to_path_buf(),
+            source,
+        };
+        // The lock files before the mutex: a reader of the copy in memory (`get`, on a UI thread)
         // never waits for the other app's write.
-        let _held = take_lock(&self.lock_path, SETTINGS_LOCK_WAIT, SETTINGS_LOCK_RETRY).map_err(
-            |source| SettingsError::Io {
-                path: self.lock_path.clone(),
-                source,
-            },
-        )?;
+        let take = |path: &Path| {
+            take_lock(path, SETTINGS_LOCK_WAIT, SETTINGS_LOCK_RETRY)
+                .map_err(|source| io_error(path, source))
+        };
+        let _held = take(&self.lock_path)?;
+        let _palette_held = take(&lock_path_beside(&palette_path))?;
         let mut current = lock(&self.current);
-        let mut settings = read_valid(&self.path).unwrap_or_else(|| current.clone());
-        change(&mut settings);
+        let mut settings = read_valid(&self.path).map_or_else(
+            || current.clone(),
+            |mut settings| {
+                // What `settings.json` does not hold stays as it was until `colors.json` says.
+                Palette::of(&current).apply(&mut settings);
+                settings
+            },
+        );
+        let on_disk = palette::read(&palette_path);
+        if let PaletteRead::Valid(palette) = &on_disk {
+            palette.apply(&mut settings);
+        }
+        let before = Palette::of(&settings);
+        change(&mut settings)?;
+        validate(&settings)?;
+        let after = Palette::of(&settings);
+        match on_disk {
+            _ if after == before => {}
+            PaletteRead::Failed(source) => return Err(io_error(&palette_path, source)),
+            PaletteRead::Valid(palette) => palette::write(&palette_path, &palette.with(after))
+                .map_err(|source| io_error(&palette_path, source))?,
+            PaletteRead::Missing => palette::write(&palette_path, &after)
+                .map_err(|source| io_error(&palette_path, source))?,
+            PaletteRead::Unreadable => {
+                try_set_aside(&palette_path).map_err(|source| io_error(&palette_path, source))?;
+                palette::write(&palette_path, &after)
+                    .map_err(|source| io_error(&palette_path, source))?;
+            }
+        }
         save(&self.path, &settings)?;
         *current = settings.clone();
         Ok(settings)
+    }
+
+    /// Adds a color of one's own at the end of the palette; one that is there already stays as
+    /// it is.
+    pub fn add_own_color(&self, color: NoteColor) -> Result<Settings, SettingsError> {
+        self.try_update(|settings| {
+            let known = settings.own_colors.iter().any(|own| own.color == color);
+            if !matches!(color, NoteColor::Own(_))
+                || (!known && settings.own_colors.len() >= palette::MAX_OWN_COLORS)
+            {
+                return Err(SettingsError::InvalidColor);
+            }
+            if !known {
+                settings.own_colors.push(OwnColor::new(color));
+            }
+            Ok(())
+        })
+    }
+
+    /// Changes an own color's value and name in its place; no note changes its color.
+    pub fn update_own_color(
+        &self,
+        color: NoteColor,
+        next: NoteColor,
+        name: &str,
+    ) -> Result<Settings, SettingsError> {
+        let name = name.trim().to_owned();
+        if !palette::valid_name(&name) {
+            return Err(SettingsError::InvalidColorName);
+        }
+        self.try_update(|settings| {
+            let taken = next != color && settings.own_colors.iter().any(|own| own.color == next);
+            if !matches!(next, NoteColor::Own(_)) || taken {
+                return Err(SettingsError::InvalidColor);
+            }
+            // New notes keep getting the color the person chose for them, as it now looks.
+            // Notes that have the old value keep it.
+            if settings.new_note_color == color {
+                settings.new_note_color = next;
+            }
+            let own = settings
+                .own_colors
+                .iter_mut()
+                .find(|own| own.color == color)
+                .ok_or(SettingsError::InvalidColor)?;
+            own.color = next;
+            own.name = name;
+            Ok(())
+        })
+    }
+
+    /// Takes a color out of the palette; the notes that have it keep it.
+    pub fn remove_own_color(&self, color: NoteColor) -> Result<Settings, SettingsError> {
+        self.update(|settings| settings.own_colors.retain(|own| own.color != color))
     }
 
     /// Switches "Always on top" of the notes area and stores it.
@@ -617,6 +800,7 @@ mod tests {
             theme: Theme::Dark,
             new_note_color: NoteColor::Mint,
             color_names: BTreeMap::from([(NoteColor::Sky, "Arbeit".to_owned())]),
+            own_colors: Vec::new(),
             hub_on_top: false,
             look: Look::Paper,
             sidebar_open: true,

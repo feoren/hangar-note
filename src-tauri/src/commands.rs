@@ -164,7 +164,7 @@ pub async fn quick_search(
 ) -> Result<Vec<QuickHit>, AppError> {
     search_only(&window)?;
     let worker = Arc::clone(service.inner());
-    let color_names = settings.get().color_names;
+    let color_names = settings.get().all_color_names();
     let language =
         crate::tray::settings_language(&app).unwrap_or(hangar_note_core::i18n::Language::En);
     Ok(tauri::async_runtime::spawn_blocking(move || {
@@ -945,6 +945,53 @@ pub async fn set_settings(
     hub_only(&window)?;
     let saved = settings.set(value)?;
     windows::apply_theme(&app, saved.theme);
+    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    Ok(saved)
+}
+
+/// A color of the person's own joins the palette (ADR 0041), from the notes area or a sticky
+/// note's picker. Every window gets the new settings.
+#[tauri::command]
+pub async fn add_own_color(
+    app: AppHandle,
+    window: WebviewWindow,
+    settings: State<'_, SettingsStore>,
+    color: NoteColor,
+) -> Result<Settings, AppError> {
+    if window.label() != HUB_LABEL && !windows::is_sticky(window.label()) {
+        return Err(AppError::NotAllowed);
+    }
+    let saved = settings.add_own_color(color)?;
+    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    Ok(saved)
+}
+
+/// A new value or name for an own color; the notes keep the color they have. Notes area only.
+#[tauri::command]
+pub async fn update_own_color(
+    app: AppHandle,
+    window: WebviewWindow,
+    settings: State<'_, SettingsStore>,
+    color: NoteColor,
+    next: NoteColor,
+    name: String,
+) -> Result<Settings, AppError> {
+    hub_only(&window)?;
+    let saved = settings.update_own_color(color, next, &name)?;
+    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    Ok(saved)
+}
+
+/// Takes an own color out of the palette; no note changes. Notes area only.
+#[tauri::command]
+pub async fn remove_own_color(
+    app: AppHandle,
+    window: WebviewWindow,
+    settings: State<'_, SettingsStore>,
+    color: NoteColor,
+) -> Result<Settings, AppError> {
+    hub_only(&window)?;
+    let saved = settings.remove_own_color(color)?;
     let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
     Ok(saved)
 }

@@ -634,13 +634,13 @@ mod tests {
             color_names: &names,
         };
         let mut asked = Vec::new();
-        let hits = quick_search(&service, "color:teal", words, |text| {
+        let hits = quick_search(&service, "color:beige", words, |text| {
             asked.push(text.to_owned());
             Vec::new()
         })
         .unwrap();
         assert!(hits.is_empty());
-        assert_eq!(asked, ["color:teal"]);
+        assert_eq!(asked, ["color:beige"]);
     }
 
     /// ADR 0025, addendum of 0.9.0: `category:`, `is:pinned`, `is:archived` and `has:tasks` in the

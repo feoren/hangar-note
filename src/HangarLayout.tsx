@@ -194,6 +194,6 @@ export function HangarLayout({
 }
 
 /** The color dot of the open note, in the note's edge tone (styles.css draws the dot). */
-function edgeDot(edge: string): Record<string, string> {
+export function edgeDot(edge: string): Record<string, string> {
   return { "--dot": edge };
 }

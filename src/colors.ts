@@ -1,14 +1,34 @@
-// The eight note colors (ADR 0001), each with a light and a dark variant. Text, the muted icons in
+// The note colors: sixteen fixed ones (ADR 0001, 0041), each with a light and a dark variant, and
+// the person's own (`#rrggbb`), whose variants `customTone` computes. Text, the muted icons in
 // the header and links keep at least 4.5 : 1 against their background in both themes
 // (colors.test.ts measures it). The app chrome around the notes uses Hangar's tokens instead
 // (styles.css).
 
 import type { MessageKey, Translate } from "./i18n";
 
-export type NoteColor = "lemon" | "peach" | "mint" | "sky" | "lilac" | "rose" | "sand" | "slate";
+export type FixedColor =
+  | "lemon"
+  | "peach"
+  | "mint"
+  | "sky"
+  | "lilac"
+  | "rose"
+  | "sand"
+  | "slate"
+  | "coral"
+  | "amber"
+  | "lime"
+  | "teal"
+  | "indigo"
+  | "violet"
+  | "cocoa"
+  | "snow";
+/** A color of the person's own, `#rrggbb` in lower case. */
+export type CustomColor = `#${string}`;
+export type NoteColor = FixedColor | CustomColor;
 export type Theme = "light" | "dark";
 
-export const NOTE_COLORS: readonly NoteColor[] = [
+export const NOTE_COLORS: readonly FixedColor[] = [
   "lemon",
   "peach",
   "mint",
@@ -17,7 +37,24 @@ export const NOTE_COLORS: readonly NoteColor[] = [
   "rose",
   "sand",
   "slate",
+  "coral",
+  "amber",
+  "lime",
+  "teal",
+  "indigo",
+  "violet",
+  "cocoa",
+  "snow",
 ];
+
+/** One color of the person's palette; `name` is empty while it has none. */
+export interface OwnColor {
+  color: CustomColor;
+  name: string;
+}
+
+/** The backend's limit (`MAX_OWN_COLORS` in palette.rs). */
+export const MAX_OWN_COLORS = 24;
 
 export interface NoteTone {
   /** The note's body. */
@@ -53,7 +90,7 @@ function dark(background: string, header: string, edge: string): NoteTone {
   return { background, header, text: DARK_TEXT, muted: DARK_MUTED, accent: DARK_ACCENT, edge };
 }
 
-export const NOTE_TONES: Record<Theme, Record<NoteColor, NoteTone>> = {
+export const NOTE_TONES: Record<Theme, Record<FixedColor, NoteTone>> = {
   light: {
     lemon: light("#fff7c2", "#fbec9a", "#8f7600"),
     peach: light("#ffe6d1", "#fdd3b0", "#c25a16"),
@@ -63,6 +100,14 @@ export const NOTE_TONES: Record<Theme, Record<NoteColor, NoteTone>> = {
     rose: light("#ffe2eb", "#fbcbda", "#c94473"),
     sand: light("#f4ecdc", "#e9dcc4", "#96764a"),
     slate: light("#e5e9ef", "#d3dae3", "#6e7781"),
+    coral: light("#ffd9cf", "#ffbfae", "#b8462f"),
+    amber: light("#ffe8ae", "#ffd469", "#8a5c00"),
+    lime: light("#ebfab8", "#d6f07c", "#587a00"),
+    teal: light("#cdf3f0", "#9fe6e0", "#0c7672"),
+    indigo: light("#dbe0ff", "#c3cafd", "#4550c4"),
+    violet: light("#f6d9fb", "#edbbf7", "#9b34ad"),
+    cocoa: light("#f1e2d8", "#e3cbbb", "#85492f"),
+    snow: light("#fdfdfc", "#f3f3f1", "#60605a"),
   },
   dark: {
     lemon: dark("#3a3415", "#47401a", "#e3c84a"),
@@ -73,25 +118,65 @@ export const NOTE_TONES: Record<Theme, Record<NoteColor, NoteTone>> = {
     rose: dark("#40232f", "#4d2a39", "#ee77a0"),
     sand: dark("#383127", "#443c30", "#cbb08a"),
     slate: dark("#262d36", "#303843", "#8592a3"),
+    coral: dark("#4a211a", "#5a2a20", "#ff7f66"),
+    amber: dark("#472f00", "#573a02", "#f2ad1c"),
+    lime: dark("#2a3708", "#34440b", "#a3d12a"),
+    teal: dark("#08393b", "#0d484a", "#2fc4bd"),
+    indigo: dark("#222457", "#2b2e6b", "#8f97ff"),
+    violet: dark("#421a48", "#512258", "#e070ee"),
+    cocoa: dark("#33201a", "#432b22", "#c4876a"),
+    snow: dark("#35363a", "#424347", "#d2d3d6"),
   },
 };
 
-export function isNoteColor(value: unknown): value is NoteColor {
-  return NOTE_COLORS.some((color) => color === value);
+export function isCustomColor(value: unknown): value is CustomColor {
+  return typeof value === "string" && /^#[0-9a-f]{6}$/.test(value);
 }
 
-export function colorLabelKey(color: NoteColor): MessageKey {
+export function isNoteColor(value: unknown): value is NoteColor {
+  return NOTE_COLORS.some((color) => color === value) || isCustomColor(value);
+}
+
+/**
+ * The colors a picker or a menu offers: the fixed ones, the person's own, then each of `also` that
+ * is neither (the color a note still has after it left the palette).
+ */
+export function paletteColors(
+  own: readonly OwnColor[],
+  also: Iterable<NoteColor> = [],
+): NoteColor[] {
+  const colors = new Set<NoteColor>([...NOTE_COLORS, ...own.map((each) => each.color)]);
+  for (const color of also) colors.add(color);
+  return [...colors];
+}
+
+export function colorLabelKey(color: FixedColor): MessageKey {
   return `color.${color}`;
 }
 
-/** The person's own name of a color, else the color's name in the UI language. */
+/** The color's name in the UI language; an own color is told by its value. */
+export function defaultColorName(color: NoteColor, t: Translate): string {
+  return isCustomColor(color) ? t("color.custom", { hex: color }) : t(colorLabelKey(color));
+}
+
+/** The person's own name of a color, else [`defaultColorName`]. */
 export function colorName(
   color: NoteColor,
   names: Partial<Record<NoteColor, string>>,
   t: Translate,
 ): string {
   const own = names[color]?.trim();
-  return own !== undefined && own !== "" ? own : t(colorLabelKey(color));
+  return own !== undefined && own !== "" ? own : defaultColorName(color, t);
+}
+
+/** Every name the person gave a color, an own color's included. */
+export function allColorNames(
+  names: Partial<Record<NoteColor, string>>,
+  own: readonly OwnColor[],
+): Partial<Record<NoteColor, string>> {
+  const all: Partial<Record<NoteColor, string>> = { ...names };
+  for (const { color, name } of own) if (name !== "") all[color] = name;
+  return all;
 }
 
 /** The backend's limit (`MAX_COLOR_NAME_CHARS` in settings.rs). */
@@ -114,8 +199,74 @@ export function withColorName(
   return next;
 }
 
+/** Hue in degrees, saturation and lightness from 0 to 1. */
+export function hexToHsl(hex: CustomColor): { h: number; s: number; l: number } {
+  const [r = 0, g = 0, b = 0] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const chroma = max - min;
+  const l = (max + min) / 2;
+  if (chroma === 0) return { h: 0, s: 0, l };
+  const sixth =
+    max === r ? (g - b) / chroma : max === g ? (b - r) / chroma + 2 : (r - g) / chroma + 4;
+  return { h: (sixth * 60 + 360) % 360, s: chroma / (1 - Math.abs(2 * l - 1)), l };
+}
+
+export function hslToHex(h: number, s: number, l: number): CustomColor {
+  const amount = s * Math.min(l, 1 - l);
+  const part = (n: number) => {
+    const k = (n + h / 30) % 12;
+    const value = l - amount * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(value * 255)
+      .toString(16)
+      .padStart(2, "0");
+  };
+  return `#${part(0)}${part(8)}${part(4)}`;
+}
+
+/**
+ * How strong an own color is, 0 to 1: its saturation, limited by how far it really is from gray.
+ * The saturation of a color close to white or black is large for a tint nobody sees, and would
+ * turn `#fffffe` into a strong yellow. The colors of the picker's sliders keep their value.
+ */
+export function strengthOf(color: CustomColor): number {
+  const { s, l } = hexToHsl(color);
+  // HSL's chroma, over the chroma of a full slider color (lightness 0.55).
+  return Math.min(s, (s * (1 - Math.abs(2 * l - 1))) / 0.9);
+}
+
+/** The color of `h` and `s` whose WCAG luminance is `target`: lightness found by halving. */
+function atLuminance(h: number, s: number, target: number): string {
+  let low = 0;
+  let high = 1;
+  for (let step = 0; step < 20; step++) {
+    const middle = (low + high) / 2;
+    if (luminance(hslToHex(h, s, middle)) < target) low = middle;
+    else high = middle;
+  }
+  return hslToHex(h, s, (low + high) / 2);
+}
+
+/**
+ * The surfaces of an own color (ADR 0041). Only its hue and strength count: each surface gets a
+ * fixed brightness, so texts, accent and edge keep their contrast whatever the person picked.
+ */
+export function customTone(color: CustomColor, theme: Theme): NoteTone {
+  const { h } = hexToHsl(color);
+  const s = strengthOf(color);
+  return theme === "light"
+    ? light(atLuminance(h, s, 0.84), atLuminance(h, s, 0.71), atLuminance(h, s * 0.85, 0.16))
+    : dark(
+        atLuminance(h, s * 0.6, 0.027),
+        atLuminance(h, s * 0.6, 0.042),
+        atLuminance(h, s * 0.8, 0.32),
+      );
+}
+
+/** Anything that is no color (it never reaches a style) reads as Lemon, as in the backend. */
 export function noteTone(color: NoteColor, theme: Theme): NoteTone {
-  return NOTE_TONES[theme][color];
+  if (isCustomColor(color)) return customTone(color, theme);
+  return NOTE_TONES[theme][NOTE_COLORS.includes(color) ? color : "lemon"];
 }
 
 /**
@@ -123,7 +274,7 @@ export function noteTone(color: NoteColor, theme: Theme): NoteTone {
  * too quiet for a small dot, and the color menu, the filter and the settings show the same tone.
  */
 export function swatchColor(color: NoteColor): string {
-  return NOTE_TONES.light[color].header;
+  return noteTone(color, "light").header;
 }
 
 /**

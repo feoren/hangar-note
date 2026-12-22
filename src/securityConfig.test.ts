@@ -402,6 +402,8 @@ describe("shared notes on the desktop", () => {
       "core:window:allow-start-dragging",
       ...stickyOnly,
       "allow-note-flushed",
+      // The picker's one command (ADR 0041); changing and removing stay with the notes area.
+      "allow-add-own-color",
       "allow-copy-text",
       "allow-open-hub",
       "allow-get-settings",

@@ -369,6 +369,7 @@ export function NotesArea({ app }: { app: AppSettings }) {
         {m.importDialog}
         {m.sharedDialog}
         {m.popup}
+        {m.colorPicker}
         {m.dragGhost}
       </div>
     </UpdatePlaceContext>

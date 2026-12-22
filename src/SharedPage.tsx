@@ -2,8 +2,8 @@
 // the project and "Shared" at the top, its save state and "…" (Rename, Move to this computer,
 // Delete) beside it, the text below in the editor of the private notes, with their line numbers,
 // saved the same way 500 ms after the last keystroke. The palette beside "…" gives the note one of
-// the eight colors, the person's own (kept in Hangar Note's data, never in the repository). The
-// title shows as a heading by the private notes' rule (sharedNotes.ts `sharedTitleShown`): not where the first line already reads as it.
+// the fixed colors or one of the person's own (kept in Hangar Note's data, never in the
+// repository). The title shows as a heading by the private notes' rule (sharedNotes.ts `sharedTitleShown`): not where the first line already reads as it.
 // A click on the heading, "Rename" or F2 renames it (Enter keeps it, Escape leaves it). When
 // another program changes the note, it is read again while nothing typed here waits for its save.
 // A team note still sealed with an old key says so in a quiet line above the text until it is

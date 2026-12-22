@@ -9,7 +9,15 @@
       "lilac": ["lilac", "flieder"],
       "rose": ["rose", "rose", "mint"],
       "sand": ["sand", "sand"],
-      "slate": ["slate", "schiefer"]
+      "slate": ["slate", "schiefer"],
+      "coral": ["coral", "koralle"],
+      "amber": ["amber", "bernstein"],
+      "lime": ["lime", "limette"],
+      "teal": ["teal", "petrol"],
+      "indigo": ["indigo", "indigo"],
+      "violet": ["violet", "violett"],
+      "cocoa": ["cocoa", "kakao"],
+      "snow": ["snow", "schnee"]
     },
     "privateNames": ["private", "privat"],
     "projects": ["atlas-web", "atlas-api", "shop", "ünterwegs"],
@@ -38,7 +46,13 @@
       "text": "",
       "filters": { "colors": ["lemon", "sky"], "places": [], "open": false }
     },
-    { "query": "color:teal plan", "text": "color:teal plan", "filters": null },
+    { "query": "color:beige plan", "text": "color:beige plan", "filters": null },
+    {
+      "query": "color:#1188AA color:petrol color:sky",
+      "text": "",
+      "filters": { "colors": ["sky", "teal", "#1188aa"], "places": [], "open": false }
+    },
+    { "query": "color:#12 plan", "text": "color:#12 plan", "filters": null },
     { "query": "color: plan", "text": "color: plan", "filters": null },
     { "query": "color", "text": "color", "filters": null },
     { "query": ":mint", "text": ":mint", "filters": null },

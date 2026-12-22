@@ -394,7 +394,7 @@ kbd {
   font-size: 12px;
 }
 
-/* Eight fixed 32 px targets; the chosen color has a ring and a check mark, never a wider label,
+/* Fixed 32 px targets; the chosen color has a ring and a check mark, never a wider label,
    so nothing moves when the choice changes. */
 .menu-swatches {
   display: grid;
@@ -465,6 +465,10 @@ kbd {
   padding: 4px 2px 8px;
 }
 
+.swatch-choices {
+  display: contents;
+}
+
 .swatch {
   display: inline-flex;
   align-items: center;
@@ -475,6 +479,147 @@ kbd {
   border: 1px solid var(--swatch-border);
   border-radius: 50%;
   color: #1f2328;
+}
+
+/* The tile that adds a color of one's own (ADR 0041). */
+.swatch.add,
+.swatch-dot.add {
+  border-style: dashed;
+  background: transparent;
+  color: var(--text);
+}
+
+/* The own colors in the settings: the swatch changes the value, then its name and its removal. */
+.own-colors {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.own-color {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.own-color input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The picker of an own color; it fits a sticky note of 200 x 160 by scrolling. */
+.color-picker {
+  width: min(300px, calc(100vw - 8px));
+  max-height: calc(100vh - 8px);
+  overflow: auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-raised);
+  color: var(--text);
+  box-shadow: 0 16px 48px var(--shadow);
+}
+
+.color-picker::backdrop {
+  background: var(--scrim);
+}
+
+.color-picker-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+
+.color-picker h2 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.color-preview {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.color-sample {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--note-edge);
+  border-radius: 8px;
+  background: var(--note-bg);
+  color: var(--note-text);
+  font-size: 12px;
+}
+
+.color-sample-head {
+  padding: 3px 8px;
+  background: var(--note-head);
+  color: var(--note-muted);
+}
+
+.color-sample-body {
+  padding: 8px;
+}
+
+/* In a narrow sticky note the two samples stand below each other, so no word is cut. */
+@media (max-width: 260px) {
+  .color-preview {
+    grid-template-columns: 1fr;
+  }
+}
+
+.color-hex input {
+  color: var(--text);
+}
+
+.color-hex input[aria-invalid="true"] {
+  border-color: var(--warn);
+}
+
+.color-slider,
+.color-hex {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.color-slider input {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.color-slider input.hue {
+  appearance: none;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(to right, red, yellow, lime, aqua, blue, fuchsia, red);
+}
+
+.color-slider input.hue::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--text);
+  border-radius: 50%;
+  background: var(--panel-raised);
+}
+
+.color-picker-hint {
+  margin: 0;
+  min-height: 1.2em;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.color-picker-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .swatch.small {
@@ -559,9 +704,21 @@ kbd {
   transform-origin: top right;
 }
 
-/* A sticky note can be 200 px narrow: its colors form two rows of four. */
+/* A sticky note can be 200 px narrow: its colors form rows of four, of six where it has room,
+   and the menu scrolls in a low one. */
+.note-menu {
+  max-height: calc(100vh - 54px);
+  overflow-y: auto;
+}
+
 .note-menu .menu-swatches {
   grid-template-columns: repeat(4, 32px);
+}
+
+@media (min-width: 260px) {
+  .note-menu .menu-swatches {
+    grid-template-columns: repeat(6, 32px);
+  }
 }
 
 .note > .note-body {
@@ -4836,7 +4993,9 @@ pre.versions-text {
 }
 
 .field select,
-.color-name input {
+.color-name input,
+.own-color input,
+.color-hex input {
   height: 32px;
   padding: 0 8px;
   border: 1px solid var(--border);
@@ -4861,7 +5020,9 @@ pre.versions-text {
   min-width: 0;
 }
 
-.color-name input:focus {
+.color-name input:focus,
+.own-color input:focus,
+.color-hex input:focus {
   border-color: var(--accent);
   outline: none;
 }
@@ -5669,44 +5830,6 @@ pre.versions-text {
   color: var(--note-muted);
 }
 
-.sheet-colors {
-  display: flex;
-  flex-wrap: wrap;
-}
-
-.sheet-swatch {
-  position: relative;
-  display: inline-grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  cursor: pointer;
-}
-
-.sheet-swatch input {
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.sheet-swatch .swatch-dot {
-  width: 20px;
-  height: 20px;
-}
-
-.sheet-swatch:has(input:checked) .swatch-dot {
-  box-shadow:
-    0 0 0 2px var(--note-bg),
-    0 0 0 4px var(--note-text);
-}
-
-.sheet-swatch:has(input:focus-visible) {
-  outline: 2px solid var(--accent);
-}
-
 .sheet-fill {
   flex: 1;
 }
@@ -5818,12 +5941,6 @@ pre.versions-text {
     width: 100%;
     border-radius: 0;
     translate: none;
-  }
-
-  /* Close and the menu stay at the top right; the colors take the second line. */
-  .sheet-colors {
-    flex-basis: 100%;
-    order: 2;
   }
 
   /* As hangar's page in a narrow room. */

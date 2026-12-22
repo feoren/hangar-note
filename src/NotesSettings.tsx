@@ -1,5 +1,5 @@
 // The settings of the notes area: language, theme, the look (ADR 0004), the color of new notes,
-// the person's own names of the eight colors (ADR 0002, "Color categories"), the key combinations
+// the person's own names of the fixed colors (ADR 0002, "Color categories"), the key combinations
 // for a new note, the quick search and a note from the clipboard anywhere in the system (ADR 0012,
 // ADR 0017), the templates (TemplatesSection.tsx, ADR 0015), earlier versions of the notes
 // (VersionsSection.tsx, ADR 0019) and "Start with the system". A change is saved
@@ -8,29 +8,37 @@
 // stands: shown only, since it is confirmed and turned off in Hangar Drive. At the end the Hangar
 // family, Hangar and Hangar Drive (FamilySection.tsx, ADR 0013).
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import {
+  addOwnColor,
+  removeOwnColor,
   setAutostart,
   setClipboardNoteShortcut,
   setNewNoteShortcut,
   setQuickSearchShortcut,
   setSettings,
+  updateOwnColor,
   type Settings,
   type ShortcutState,
   type ThemeSetting,
 } from "./api";
 import { settingsWith, type AppSettings } from "./appSettings";
+import { ColorPicker } from "./ColorPicker";
 import { errorMessage } from "./errors";
 import { FamilySection } from "./FamilySection";
 import {
+  allColorNames,
   colorLabelKey,
   colorName,
   MAX_COLOR_NAME_LENGTH,
+  MAX_OWN_COLORS,
   NOTE_COLORS,
+  paletteColors,
   swatchColor,
   withColorName,
-  type NoteColor,
+  type CustomColor,
+  type FixedColor,
 } from "./colors";
 import { driveSyncText, driveSyncTone, useDriveSync, type DriveSyncTone } from "./driveSync";
 import { relativeTime } from "./format";
@@ -42,7 +50,15 @@ import {
   type MessageKey,
   type Translate,
 } from "./i18n";
-import { AlertIcon, BackIcon, CheckIcon, CloudCheckIcon, InfoIcon } from "./icons";
+import {
+  AlertIcon,
+  BackIcon,
+  CheckIcon,
+  CloseIcon,
+  CloudCheckIcon,
+  InfoIcon,
+  PlusIcon,
+} from "./icons";
 import { LOOK_HINTS, LOOK_NAMES, LOOKS, type Look } from "./looks";
 import {
   CLIPBOARD_NOTE_SHORTCUTS,
@@ -147,6 +163,10 @@ export function NotesSettings({
   /** The sentence of the last failed change, `null` while everything worked. */
   const [failed, setFailed] = useState<MessageKey | null>(null);
   const hintId = useId();
+  /** The picker: a new color (`null`), or the own color being changed. */
+  const [picking, setPicking] = useState<{ color: CustomColor | null } | null>(null);
+  /** Where the focus goes when the picker closes: an own color's swatch, `null` the plus. */
+  const backTo = useRef<CustomColor | null>(null);
   const { settings, applySaved, applyAutostart, applyShortcut, applyUpdateChecks } = app;
   const { applyKeepVersions } = app;
   if (!settings) return null;
@@ -162,7 +182,74 @@ export function NotesSettings({
       });
   };
 
-  const saveName = (color: NoteColor, value: string) => {
+  const own = settings.ownColors ?? [];
+  const names = allColorNames(settings.colorNames, own);
+
+  /** The swatch of an own color in its row; without one, the tile for a new color. */
+  const paletteTarget = (color: CustomColor | null) =>
+    document.querySelector<HTMLElement>(
+      color === null ? ".swatch.add" : `[data-own-color="${color}"]`,
+    );
+
+  const openPicker = (color: CustomColor | null) => {
+    backTo.current = color;
+    setPicking({ color });
+  };
+
+  /** The row goes with its color: the focus moves to the next one. */
+  const removeOwn = (color: CustomColor) => {
+    const next = own[own.findIndex((each) => each.color === color) + 1]?.color ?? null;
+    void changePalette(removeOwnColor(color)).then(
+      () => {
+        requestAnimationFrame(() => {
+          const active = document.activeElement;
+          if (active === null || active === document.body) paletteTarget(next)?.focus();
+        });
+      },
+      () => null,
+    );
+  };
+
+  /** A change of the palette: taken over, and a failure said like any other change's. */
+  const changePalette = (change: Promise<Settings>) =>
+    change.then(
+      (saved) => {
+        applySaved(saved);
+        setFailed(null);
+        return saved;
+      },
+      (e: unknown) => {
+        setFailed(settingsError(e));
+        throw e;
+      },
+    );
+
+  const savePicked = async (picked: CustomColor) => {
+    const edited = picking?.color ?? null;
+    if (edited === null) {
+      const saved = await changePalette(addOwnColor(picked));
+      // With the palette full the tile is gone: then the new color's row.
+      if (own.length + 1 >= MAX_OWN_COLORS) backTo.current = picked;
+      // The new color is chosen at once.
+      setSettings(settingsWith(saved, app.look, { newNoteColor: picked }))
+        .then(applySaved)
+        .catch((e: unknown) => {
+          setFailed(settingsError(e));
+        });
+    } else {
+      const name = own.find((each) => each.color === edited)?.name ?? "";
+      await changePalette(updateOwnColor(edited, picked, name));
+      // The row has a new key now, so its swatch is a new element.
+      backTo.current = picked;
+    }
+  };
+
+  const saveOwnName = (color: CustomColor, name: string, value: string) => {
+    if (value.trim() === name) return;
+    void changePalette(updateOwnColor(color, color, value.trim())).catch(() => null);
+  };
+
+  const saveName = (color: FixedColor, value: string) => {
     const names = withColorName(settings.colorNames, color, value);
     if (names[color] === settings.colorNames[color]) return;
     save({ colorNames: names });
@@ -253,26 +340,108 @@ export function NotesSettings({
 
         <fieldset className="field">
           <legend>{t("settings.newNoteColor")}</legend>
-          <div className="swatches" role="radiogroup">
-            {NOTE_COLORS.map((color) => (
+          <div className="swatches">
+            {/* The radio group alone; the tile beside it is a button of its own. */}
+            <div className="swatch-choices" role="radiogroup">
+              {paletteColors(own, [settings.newNoteColor]).map((color) => (
+                <button
+                  key={color}
+                  type="button"
+                  role="radio"
+                  aria-checked={settings.newNoteColor === color}
+                  className="swatch"
+                  title={colorName(color, names, t)}
+                  aria-label={colorName(color, names, t)}
+                  style={{ background: swatchColor(color) }}
+                  onClick={() => {
+                    save({ newNoteColor: color });
+                  }}
+                >
+                  {settings.newNoteColor === color && <CheckIcon size={14} />}
+                </button>
+              ))}
+            </div>
+            {own.length < MAX_OWN_COLORS && (
               <button
-                key={color}
                 type="button"
-                role="radio"
-                aria-checked={settings.newNoteColor === color}
-                className="swatch"
-                title={colorName(color, settings.colorNames, t)}
-                aria-label={colorName(color, settings.colorNames, t)}
-                style={{ background: swatchColor(color) }}
+                className="swatch add"
+                title={t("colorPicker.new")}
+                aria-label={t("colorPicker.new")}
+                aria-haspopup="dialog"
                 onClick={() => {
-                  save({ newNoteColor: color });
+                  openPicker(null);
                 }}
               >
-                {settings.newNoteColor === color && <CheckIcon size={14} />}
+                <PlusIcon size={14} />
               </button>
-            ))}
+            )}
           </div>
         </fieldset>
+
+        {own.length > 0 && (
+          <fieldset className="field">
+            <legend>{t("settings.ownColors")}</legend>
+            <p className="field-hint">{t("settings.ownColorsHint")}</p>
+            <div className="own-colors">
+              {own.map(({ color, name }) => {
+                const label = colorName(color, names, t);
+                return (
+                  <div key={color} className="own-color">
+                    <button
+                      type="button"
+                      className="swatch"
+                      data-own-color={color}
+                      title={t("settings.ownColorChange", { color: label })}
+                      aria-label={t("settings.ownColorChange", { color: label })}
+                      aria-haspopup="dialog"
+                      style={{ background: swatchColor(color) }}
+                      onClick={() => {
+                        openPicker(color);
+                      }}
+                    />
+                    <input
+                      // A new key after each save, so the field shows what was stored.
+                      key={name}
+                      type="text"
+                      defaultValue={name}
+                      placeholder={color}
+                      aria-label={t("settings.colorNameOf", { color })}
+                      maxLength={MAX_COLOR_NAME_LENGTH}
+                      onBlur={(event) => {
+                        saveOwnName(color, name, event.currentTarget.value);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") event.currentTarget.blur();
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="icon-button"
+                      title={t("settings.ownColorRemove", { color: label })}
+                      aria-label={t("settings.ownColorRemove", { color: label })}
+                      onClick={() => {
+                        removeOwn(color);
+                      }}
+                    >
+                      <CloseIcon size={14} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </fieldset>
+        )}
+        {picking !== null && (
+          <ColorPicker
+            initial={picking.color ?? undefined}
+            taken={own.map((each) => each.color)}
+            onSave={savePicked}
+            returnFocus={() => paletteTarget(backTo.current)}
+            onClose={() => {
+              setPicking(null);
+            }}
+          />
+        )}
 
         <fieldset className="field">
           <legend>{t("settings.colorNames")}</legend>

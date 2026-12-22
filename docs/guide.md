@@ -123,8 +123,13 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 - **Categories of your own.** Create them with the plus in the sidebar, each in one of the colors,
   and drag a note onto one to file it there. A click on a category filters the list. A note can be
   in several, and small dots in its row show which. Rename a category with `F2` or a double click.
-- **Eight colors.** Lemon, Peach, Mint, Sky, Lilac, Rose, Sand and Slate. Filter the list by one or
-  more colors, and give a color a name of your own, such as "Work", with `F2` or a double click.
+- **Colors.** Sixteen fixed ones: Lemon, Peach, Mint, Sky, Lilac, Rose, Sand, Slate, Coral, Amber,
+  Lime, Teal, Indigo, Violet, Cocoa and Snow. Filter the list by one or more colors, and give a
+  color a name of your own, such as "Work", with `F2` or a double click.
+- **Colors of your own.** The tile with a plus behind the swatches opens a small picker (hue,
+  strength or a hex value) with a preview in light and dark; the app keeps text readable on whatever
+  you pick. Up to 24, named, changed and removed in the settings; a note keeps a color you remove.
+  An older version of Hangar Note shows the nearest of the first eight colors instead.
 - **Tools on every row.** Color a note, tick its categories, put it on the desktop or delete it
   right from its row in the list, also with a right click, the menu key or `Shift+F10`.
 - **A trash that forgives.** Deleting moves a note to the trash. Bring it back with _Undo_ or from

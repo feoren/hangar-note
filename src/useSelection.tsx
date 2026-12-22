@@ -102,7 +102,7 @@ export interface SelectionEnv {
   focusRow: (key: string | null) => void;
 }
 
-/** The eight colors as a group of the menu, `chosen` marked (`null`: the notes differ). */
+/** The colors as a group of the menu, `chosen` marked (`null`: the notes differ). */
 type SwatchGroup = (chosen: NoteColor | null, pick: (color: NoteColor) => void) => ReactNode;
 
 /** One step of an action for one row, and the step that takes it back. */

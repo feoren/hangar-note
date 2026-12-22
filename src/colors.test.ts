@@ -10,13 +10,24 @@ import {
   NOTE_COLORS,
   NOTE_TONES,
   rowToneVariables,
+  strengthOf,
   swatchColor,
   swatchVariables,
+  hslToHex,
+  noteTone,
+  type CustomColor,
+  type FixedColor,
 } from "./colors";
 import { DICTIONARIES } from "./allDictionaries";
 
+/** A step of 17 in each channel: 4096 colors spread over the whole space. */
+const COLOR_SPACE: readonly CustomColor[] = (() => {
+  const steps = Array.from({ length: 16 }, (_, n) => (n * 17).toString(16).padStart(2, "0"));
+  return steps.flatMap((r) => steps.flatMap((g) => steps.map((b): CustomColor => `#${r}${g}${b}`)));
+})();
+
 describe("note colors", () => {
-  it("are the eight colors of ADR 0001, Lemon first", () => {
+  it("are the eight colors of ADR 0001, Lemon first, then eight more (ADR 0041)", () => {
     expect(NOTE_COLORS).toEqual([
       "lemon",
       "peach",
@@ -26,6 +37,14 @@ describe("note colors", () => {
       "rose",
       "sand",
       "slate",
+      "coral",
+      "amber",
+      "lime",
+      "teal",
+      "indigo",
+      "violet",
+      "cocoa",
+      "snow",
     ]);
     expect(isNoteColor("mint")).toBe(true);
     expect(isNoteColor("red")).toBe(false);
@@ -325,5 +344,116 @@ describe("small color marks", () => {
       "--edge": NOTE_TONES.dark.sky.edge,
     });
     expect(swatchVariables("sky", "light")["--edge"]).toBe(NOTE_TONES.light.sky.edge);
+  });
+});
+
+describe.each(["light", "dark"] as const)("an own color near white or black, %s", (theme) => {
+  /** How far a color is from gray: the spread of its channels, 0 to 255. */
+  const spread = (hex: string) => {
+    const channels = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+    return Math.max(...channels) - Math.min(...channels);
+  };
+
+  // By saturation alone these are as strong as pure yellow and pure blue.
+  it.each([
+    ["#fffffe", 16],
+    ["#fefefe", 0],
+    ["#000010", 24],
+    ["#fffdf5", 40],
+  ] as const)("stays quiet: %s", (color, most) => {
+    const tone = noteTone(color, theme);
+    for (const surface of [tone.background, tone.header, tone.edge]) {
+      expect(spread(surface)).toBeLessThanOrEqual(most);
+    }
+  });
+});
+
+describe("the strength of an own color", () => {
+  it("is what the slider said for a color from the sliders", () => {
+    for (let h = 0; h < 360; h += 7) {
+      for (let strength = 0; strength <= 100; strength += 5) {
+        expect(Math.round(strengthOf(hslToHex(h, strength / 100, 0.55)) * 100)).toBe(strength);
+      }
+    }
+  });
+});
+
+describe.each(["light", "dark"] as const)("own colors, %s", (theme) => {
+  it("hold the contrast of the fixed colors over the whole color space", () => {
+    const chrome = chromeTokens(theme);
+    const shade = numberShade(theme);
+    const darker = (hex: string) =>
+      hex.replace(/[0-9a-f]{2}/gi, (part) =>
+        Math.round(Number.parseInt(part, 16) * (1 - shade))
+          .toString(16)
+          .padStart(2, "0"),
+      );
+    const token = (name: string) => chrome[name] ?? "";
+    /** The pairs that miss their minimum, so a failure names them all at once. */
+    const misses: string[] = [];
+    for (const color of COLOR_SPACE) {
+      const tone = noteTone(color, theme);
+      const need = (what: string, a: string, b: string, minimum: number) => {
+        const ratio = contrastRatio(a, b);
+        if (ratio < minimum) misses.push(`${color} ${what}: ${ratio.toFixed(2)}`);
+      };
+      need("text on body", tone.text, tone.background, 4.5);
+      need("text on header", tone.text, tone.header, 4.5);
+      need("muted on body", tone.muted, tone.background, 4.5);
+      need("muted on header", tone.muted, tone.header, 4.5);
+      need("link on body", tone.accent, tone.background, 4.5);
+      need("line numbers", tone.muted, darker(tone.background), 4.5);
+      need("edge on its note", tone.edge, tone.background, 3);
+      for (const surface of SURFACES) need(`edge on ${surface}`, tone.edge, token(surface), 3);
+      for (const fill of ["--drive", "--warn", "--muted", "--primary"]) {
+        need(`${fill} on header`, token(fill), tone.header, 3);
+      }
+    }
+    expect(misses.slice(0, 10)).toEqual([]);
+  });
+});
+
+describe("the sixteen fixed colors", () => {
+  /** Distance in OKLab: how different two colors look. */
+  const apart = (a: string, b: string) => {
+    const lab = (hex: string) => {
+      const [r = 0, g = 0, bl = 0] = [1, 3, 5].map((at) => {
+        const c = parseInt(hex.slice(at, at + 2), 16) / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * bl);
+      const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * bl);
+      const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * bl);
+      return [
+        0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+        1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+      ];
+    };
+    const [x, y] = [lab(a), lab(b)];
+    return Math.hypot(...x.map((value, at) => value - (y[at] ?? 0)));
+  };
+
+  // What the swatches show (the light header), the notes themselves, and the edge that marks a
+  // row, in either theme.
+  it.each([
+    ["swatch", (c: FixedColor) => NOTE_TONES.light[c].header, 0.028],
+    ["dark body", (c: FixedColor) => NOTE_TONES.dark[c].background, 0.022],
+    ["light body", (c: FixedColor) => NOTE_TONES.light[c].background, 0.022],
+    // An edge is a mark a few pixels wide on a surface that is not the note: small colored marks
+    // need about twice the distance of a surface to be told apart.
+    ["light edge", (c: FixedColor) => NOTE_TONES.light[c].edge, 0.045],
+    ["dark edge", (c: FixedColor) => NOTE_TONES.dark[c].edge, 0.045],
+  ] as const)("are told apart by their %s", (_what, of, minimum) => {
+    const close: string[] = [];
+    NOTE_COLORS.forEach((a, at) => {
+      for (const b of NOTE_COLORS.slice(at + 1)) {
+        // The eight of ADR 0001 stay as they are.
+        if (at < 8 && NOTE_COLORS.indexOf(b) < 8) continue;
+        const distance = apart(of(a), of(b));
+        if (distance < minimum) close.push(`${a}/${b}: ${distance.toFixed(3)}`);
+      }
+    });
+    expect(close).toEqual([]);
   });
 });

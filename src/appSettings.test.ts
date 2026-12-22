@@ -6,6 +6,7 @@ import {
   settingsWith,
   toggledTheme,
   trayLabels,
+  withSaved,
 } from "./appSettings";
 import { createTranslator } from "./i18n";
 
@@ -59,5 +60,22 @@ describe("settingsWith", () => {
       colorNames: {},
       look: "paper",
     });
+  });
+});
+
+describe("saved settings", () => {
+  it("empty the palette when the backend leaves it out", () => {
+    const view = {
+      language: null,
+      theme: "system" as const,
+      newNoteColor: "mint" as const,
+      colorNames: {},
+      look: "hangar" as const,
+      autostart: true,
+      ownColors: [{ color: "#1188aa" as const, name: "" }],
+    };
+    const { autostart, ownColors, ...saved } = view;
+    expect(withSaved(view, saved)).toEqual({ ...saved, autostart, ownColors: [] });
+    expect(withSaved(view, { ...saved, ownColors }).ownColors).toEqual(ownColors);
   });
 });

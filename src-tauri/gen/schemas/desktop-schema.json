@@ -183,6 +183,12 @@
           "markdownDescription": "Enables the add_note_image command without any pre-configured scope."
         },
         {
+          "description": "Enables the add_own_color command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-add-own-color",
+          "markdownDescription": "Enables the add_own_color command without any pre-configured scope."
+        },
+        {
           "description": "Enables the add_sticky_image command without any pre-configured scope.",
           "type": "string",
           "const": "allow-add-sticky-image",
@@ -553,6 +559,12 @@
           "type": "string",
           "const": "allow-remember-hub",
           "markdownDescription": "Enables the remember_hub command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the remove_own_color command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-remove-own-color",
+          "markdownDescription": "Enables the remove_own_color command without any pre-configured scope."
         },
         {
           "description": "Enables the rename_note command without any pre-configured scope.",
@@ -1017,6 +1029,12 @@
           "markdownDescription": "Enables the update_category command without any pre-configured scope."
         },
         {
+          "description": "Enables the update_own_color command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-update-own-color",
+          "markdownDescription": "Enables the update_own_color command without any pre-configured scope."
+        },
+        {
           "description": "Enables the update_status command without any pre-configured scope.",
           "type": "string",
           "const": "allow-update-status",
@@ -1051,6 +1069,12 @@
           "type": "string",
           "const": "deny-add-note-image",
           "markdownDescription": "Denies the add_note_image command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the add_own_color command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-add-own-color",
+          "markdownDescription": "Denies the add_own_color command without any pre-configured scope."
         },
         {
           "description": "Denies the add_sticky_image command without any pre-configured scope.",
@@ -1423,6 +1447,12 @@
           "type": "string",
           "const": "deny-remember-hub",
           "markdownDescription": "Denies the remember_hub command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the remove_own_color command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-remove-own-color",
+          "markdownDescription": "Denies the remove_own_color command without any pre-configured scope."
         },
         {
           "description": "Denies the rename_note command without any pre-configured scope.",
@@ -1885,6 +1915,12 @@
           "type": "string",
           "const": "deny-update-category",
           "markdownDescription": "Denies the update_category command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the update_own_color command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-update-own-color",
+          "markdownDescription": "Denies the update_own_color command without any pre-configured scope."
         },
         {
           "description": "Denies the update_status command without any pre-configured scope.",

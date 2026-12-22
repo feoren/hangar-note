@@ -13,6 +13,7 @@ pub mod categories;
 pub mod channel;
 pub mod cli;
 pub mod clip_note;
+pub mod color;
 pub mod desktop;
 pub mod docfile;
 pub mod drive;
@@ -34,6 +35,7 @@ pub mod meta;
 pub mod naming;
 pub mod notes;
 pub mod notices;
+pub mod palette;
 #[cfg(unix)]
 pub mod private_dirs;
 pub mod project_sticky;

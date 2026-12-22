@@ -4,6 +4,20 @@
     "date": null,
     "items": [
       {
+        "de": "Mehr Farben: acht neue und bis zu 24 eigene. Wähle sie im kleinen Farbwähler hinter dem Plus, er zeigt die Notiz in Hell und Dunkel.",
+        "en": "More colors: eight new ones and up to 24 of your own. Pick them in the small picker behind the plus, which previews the note in light and dark.",
+        "el": "Περισσότερα χρώματα: οκτώ νέα και έως 24 δικά σου. Διάλεξέ τα στον μικρό επιλογέα πίσω από το συν, με προεπισκόπηση σε φωτεινό και σκούρο.",
+        "es": "Más colores: ocho nuevos y hasta 24 propios. Elígelos en el pequeño selector tras el signo más, con vista previa en claro y oscuro.",
+        "fr": "Plus de couleurs : huit nouvelles et jusqu’à 24 à toi. Choisis-les dans le petit sélecteur derrière le plus, avec aperçu en clair et en sombre.",
+        "it": "Più colori: otto nuovi e fino a 24 tuoi. Sceglili nel piccolo selettore dietro il più, con anteprima in chiaro e in scuro.",
+        "ja": "色が増えました。新色8色と、最大24色の自分の色。プラスを押すと開く小さな色選択で、ライトとダークの見え方を確認できます。",
+        "pl": "Więcej kolorów: osiem nowych i do 24 własnych. Wybierasz je w małym próbniku pod plusem, z podglądem w jasnym i ciemnym motywie.",
+        "pt": "Mais cores: oito novas e até 24 suas. Escolha no pequeno seletor atrás do sinal de mais, com prévia no claro e no escuro.",
+        "ru": "Больше цветов: восемь новых и до 24 своих. Выбирай их в маленьком окне за плюсом с предпросмотром в светлой и тёмной теме.",
+        "tr": "Daha fazla renk: sekiz yeni ve en çok 24 kendi rengin. Artının arkasındaki küçük seçiciden seç; açık ve koyu temada önizleme gösterir.",
+        "zh": "更多颜色：新增 8 种，还可自定义最多 24 种。点击加号打开小型取色器，可预览浅色和深色效果。"
+      },
+      {
         "de": "Kopierte Bilder fügst du mit Strg+V in private Notizen und Haftnotizen ein. Du siehst sie beim Schreiben, in der Vorschau und im Druck.",
         "en": "Paste a copied image into a private note or sticky note with Ctrl+V. It shows while you write, in the preview and in print.",
         "el": "Επικόλλησε μια αντιγραμμένη εικόνα σε ιδιωτική σημείωση ή αυτοκόλλητο με Ctrl+V. Φαίνεται στη γραφή, στην προεπισκόπηση και στην εκτύπωση.",

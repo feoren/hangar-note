@@ -124,6 +124,9 @@ const api = vi.hoisted(() => ({
       ) => Promise<null>
     >(),
   setNoteColor: vi.fn(),
+  addOwnColor: vi.fn(),
+  updateOwnColor: vi.fn(),
+  removeOwnColor: vi.fn(),
   listArchive: vi.fn(),
   setNoteArchived: vi.fn(),
   listTrash: vi.fn(),
@@ -186,6 +189,9 @@ vi.mock("./api", async (importOriginal) => ({
   restoreNote: api.restoreNote,
   listTrash: api.listTrash,
   setNoteColor: api.setNoteColor,
+  addOwnColor: api.addOwnColor,
+  updateOwnColor: api.updateOwnColor,
+  removeOwnColor: api.removeOwnColor,
   toDesktop: api.toDesktop,
   fromDesktop: api.fromDesktop,
   copyNote: vi.fn(),
@@ -5083,20 +5089,11 @@ async function renameTo(text: string, key: string) {
 }
 
 describe("notes area: the sidebar's colors", () => {
-  it("shows all eight as dots, the unused quieter, each with its name and count", async () => {
+  it("shows the colors that notes have, each with its name and count", async () => {
     await render();
     const dots = Array.from(container.querySelectorAll<HTMLElement>(".nav-color"));
     const told = (name: string, count: number) => t("nav.colorNotes", { name, count });
-    const expected = [
-      told(t("color.lemon"), 0),
-      told(t("color.peach"), 0),
-      told(t("color.mint"), 1),
-      told("Arbeit", 1),
-      told(t("color.lilac"), 0),
-      told(t("color.rose"), 0),
-      told(t("color.sand"), 0),
-      told(t("color.slate"), 0),
-    ];
+    const expected = [told(t("color.mint"), 1), told("Arbeit", 1)];
     expect(dots.map((dot) => dot.getAttribute("aria-label"))).toEqual(expected);
     // The tooltip says the same, and how to rename.
     expect(dots.map((dot) => dot.title)).toEqual(
@@ -5200,14 +5197,8 @@ describe("notes area: the sidebar's colors", () => {
       "all",
       "tasks",
       "categories-new",
-      "color:lemon",
-      "color:peach",
       "color:mint",
       "color:sky",
-      "color:lilac",
-      "color:rose",
-      "color:sand",
-      "color:slate",
       "archive",
       "trash",
       "settings",
@@ -5220,16 +5211,213 @@ describe("notes area: the sidebar's colors", () => {
     expect(document.activeElement).toBe(add);
     if (!add) throw new Error("new category button missing");
     await press(add, "ArrowDown");
-    expect(document.activeElement).toBe(navColor(t("color.lemon")));
-    await press(navColor(t("color.lemon")), "ArrowRight");
-    await press(navColor(t("color.peach")), "ArrowRight");
     expect(document.activeElement).toBe(navColor(t("color.mint")));
-    await press(navColor(t("color.mint")), "ArrowLeft");
-    expect(document.activeElement).toBe(navColor(t("color.peach")));
+    await press(navColor(t("color.mint")), "ArrowRight");
+    expect(document.activeElement).toBe(navColor("Arbeit"));
+    await press(navColor("Arbeit"), "ArrowLeft");
+    expect(document.activeElement).toBe(navColor(t("color.mint")));
     // Space or Enter on a color is its click: the filter toggles.
     await click(navColor(t("color.mint")));
     expect(navColor(t("color.mint")).getAttribute("aria-pressed")).toBe("true");
     await click(navColor(t("color.mint")));
+  });
+});
+
+describe("notes area: own colors (ADR 0041)", () => {
+  it("adds a color from a row's menu and gives it to the note", async () => {
+    api.addOwnColor.mockResolvedValue({ ...app.settings, ownColors: [] });
+    api.setNoteColor.mockResolvedValue("#aa3366");
+    await render();
+    await openRowMenu("Einkaufen");
+    const add = document.querySelector<HTMLButtonElement>(
+      `.menu-swatch[aria-label="${t("colorPicker.new")}"]`,
+    );
+    if (!add) throw new Error("tile for a new color missing");
+    await click(add);
+    const field = container.querySelector<HTMLInputElement>(".color-picker input[type='text']");
+    if (!field) throw new Error("picker missing");
+    await act(async () => {
+      Reflect.set(HTMLInputElement.prototype, "value", "#aa3366", field);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      field.form?.requestSubmit();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(api.addOwnColor).toHaveBeenCalledWith("#aa3366");
+    expect(api.setNoteColor).toHaveBeenCalledWith(expect.anything(), A, "#aa3366");
+    expect(container.querySelector(".color-picker")).toBeNull();
+  });
+});
+
+describe("notes area: a color that left the palette (ADR 0041)", () => {
+  it("offers to rename only what can be renamed", async () => {
+    api.listNotes.mockResolvedValue([row(A, "Einkaufen", "#123456"), row(B, "Projekt", "sky")]);
+    await render("hangar");
+    const gone = navColor(t("color.custom", { hex: "#123456" }));
+    expect(gone.title).not.toContain(t("nav.colorRenameHint"));
+    const others = Array.from(container.querySelectorAll<HTMLElement>(".nav-color"));
+    expect(others.filter((dot) => dot.title.includes(t("nav.colorRenameHint")))).toHaveLength(1);
+  });
+});
+
+describe("notes area: the focus after the color picker (ADR 0041)", () => {
+  beforeEach(() => {
+    api.addOwnColor.mockResolvedValue({ ...baseApp.settings, ownColors: [] });
+    api.setNoteColor.mockResolvedValue("#aa3366");
+  });
+
+  /** Picks `#aa3366` through the plus tile of the open color menu. */
+  async function pickOwn(opener?: HTMLElement) {
+    if (opener) await click(opener);
+    const add = document.querySelector<HTMLButtonElement>(
+      `.menu-swatch[aria-label="${t("colorPicker.new")}"]`,
+    );
+    if (!add) throw new Error("tile for a new color missing");
+    await click(add);
+    await submitColor("#aa3366");
+  }
+
+  async function submitColor(color: string) {
+    const field = container.querySelector<HTMLInputElement>(".color-picker input[type='text']");
+    if (!field) throw new Error("picker missing");
+    await act(async () => {
+      Reflect.set(HTMLInputElement.prototype, "value", color, field);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      field.form?.requestSubmit();
+      await Promise.resolve();
+    });
+    await settle();
+  }
+
+  function colorButton(): HTMLButtonElement {
+    const found = container.querySelector<HTMLButtonElement>(
+      `button[aria-haspopup="menu"][aria-label="${t("notes.color")}"]`,
+    );
+    if (!found) throw new Error("color button of the note missing");
+    return found;
+  }
+
+  async function contextMenu(element: Element) {
+    await act(async () => {
+      element.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+  }
+
+  it("returns to the open note's color button", async () => {
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    const opener = colorButton();
+    await pickOwn(opener);
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("returns to the color button of the paper sheet, after saving and after Escape", async () => {
+    await render("paper");
+    await click(rowButton("Einkaufen"));
+    const opener = colorButton();
+    await pickOwn(opener);
+    expect(document.activeElement).toBe(opener);
+    await click(opener);
+    const add = document.querySelector<HTMLButtonElement>(
+      `.menu-swatch[aria-label="${t("colorPicker.new")}"]`,
+    );
+    if (!add) throw new Error("tile for a new color missing");
+    await click(add);
+    const dialog = container.querySelector<HTMLElement>(".color-picker");
+    if (!dialog) throw new Error("picker missing");
+    await press(dialog, "Escape");
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("returns to the row whose menu opened it", async () => {
+    await render();
+    const row = rowButton("Einkaufen");
+    await contextMenu(row);
+    await pickOwn();
+    expect(document.activeElement).toBe(row);
+  });
+
+  it("returns to the category whose menu opened it", async () => {
+    api.listCategories.mockResolvedValue([{ id: "c-work", name: "Beruf", color: "sky" }]);
+    await render("hangar");
+    api.updateCategory.mockResolvedValue({ id: "c-work", name: "Beruf", color: "#aa3366" });
+    const entry = container.querySelector<HTMLElement>(".nav-pill");
+    if (!entry) throw new Error("category missing");
+    await contextMenu(entry);
+    await pickOwn();
+    expect(document.activeElement).toBe(entry);
+  });
+
+  it("returns to the selection bar, or into the list when the bar is gone", async () => {
+    threeNotes();
+    await render();
+    await chooseRows("Einkaufen", "Projekt");
+    await pickOwn(barButton(t("notes.color")));
+    expect(api.setNoteColor).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).not.toBe(menuButton());
+  });
+
+  it("returns to the changed color's row, and after removing to the next one", async () => {
+    stored = {
+      ownColors: [
+        { color: "#112233", name: "" },
+        { color: "#445566", name: "" },
+      ],
+    };
+    const applySaved: AppSettings["applySaved"] = (saved) => {
+      app = { ...app, settings: { ...saved, autostart: false } };
+      root.render(
+        <I18nContext.Provider value={t}>
+          <NotesArea app={app} />
+        </I18nContext.Provider>,
+      );
+    };
+    const palette = (...colors: string[]) => ({
+      ...app.settings,
+      ownColors: colors.map((color) => ({ color, name: "" })),
+    });
+    await render("hangar", { applySaved });
+    const nav = container.querySelector<HTMLElement>('[data-focus-id="settings"]');
+    if (!nav) throw new Error("settings entry missing");
+    await click(nav);
+    const field = (color: string) =>
+      container.querySelector<HTMLButtonElement>(`.own-color [data-own-color="${color}"]`);
+
+    api.updateOwnColor.mockResolvedValue(palette("#778899", "#445566"));
+    const first = field("#112233");
+    if (!first) throw new Error("own color missing");
+    await click(first);
+    await submitColor("#778899");
+    expect(document.activeElement).toBe(field("#778899"));
+
+    api.removeOwnColor.mockResolvedValue(palette("#445566"));
+    await click(removeButton("#778899"));
+    await nextFrame();
+    expect(document.activeElement).toBe(field("#445566"));
+
+    api.removeOwnColor.mockResolvedValue(palette());
+    await click(removeButton("#445566"));
+    await nextFrame();
+    expect(document.activeElement).toBe(container.querySelector(".swatch.add"));
+
+    function removeButton(color: string): HTMLButtonElement {
+      const found = field(color)?.parentElement?.querySelector<HTMLButtonElement>(".icon-button");
+      if (!found) throw new Error("remove button missing");
+      return found;
+    }
+    async function nextFrame() {
+      await act(async () => {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      });
+    }
   });
 });
 
@@ -6794,9 +6982,9 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     await searchFor("in:SHOP");
     expect(titles()).toEqual(["Kunden"]);
     // An unknown color is plain text.
-    await searchFor("color:teal");
-    expect(searchNotes).toHaveBeenLastCalledWith("color:teal", false);
-    expect(shared.sharedSearch).toHaveBeenLastCalledWith("color:teal");
+    await searchFor("color:beige");
+    expect(searchNotes).toHaveBeenLastCalledWith("color:beige", false);
+    expect(shared.sharedSearch).toHaveBeenLastCalledWith("color:beige");
     expect(titles()).toEqual(["Einkaufen", "Plan", "Plan am Desktop"]);
   });
 

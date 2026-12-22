@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import type { CardMode, CardPlace } from "./cardLayout";
-import { isNoteColor, type NoteColor } from "./colors";
+import { isNoteColor, type CustomColor, type NoteColor, type OwnColor } from "./colors";
 import type { Language, MessageKey } from "./i18n";
 import type { Look } from "./looks";
 import type { RollAnswer } from "./rollUp";
@@ -332,6 +332,11 @@ export interface Settings {
   newNoteColor: NoteColor;
   /** The person's own names of the colors. */
   colorNames: Partial<Record<NoteColor, string>>;
+  /**
+   * The person's own colors (ADR 0041). Read only here: changed through `addOwnColor` and its
+   * neighbors.
+   */
+  ownColors?: OwnColor[];
   /** The look of every window (ADR 0004); the backend reads an unknown one as `hangar`. */
   look: Look;
   /**
@@ -996,6 +1001,13 @@ export const copyTextToClipboard = (text: string) => invoke<null>("copy_text", {
 export const openHub = () => invoke<null>("open_hub");
 export const getSettings = () => invoke<SettingsView>("get_settings");
 export const setSettings = (value: Settings) => invoke<Settings>("set_settings", { value });
+/** Adds an own color to the palette; answers the settings with it. */
+export const addOwnColor = (color: CustomColor) => invoke<Settings>("add_own_color", { color });
+/** A new value or name for an own color; no note changes its color. */
+export const updateOwnColor = (color: CustomColor, next: CustomColor, name: string) =>
+  invoke<Settings>("update_own_color", { color, next, name });
+export const removeOwnColor = (color: CustomColor) =>
+  invoke<Settings>("remove_own_color", { color });
 /**
  * Keeps the notes area (window `hub`) above other windows; the backend stores the choice in
  * `settings.json` and answers the state it applied.

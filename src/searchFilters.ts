@@ -10,11 +10,11 @@
 // project's name or of "private" (also in the app's language); `open:` nothing more; `category:`
 // the start of the name of one of the person's categories; `is:` only `pinned` or `archived`,
 // `has:` only `tasks` (a note with an open task, as "All open tasks" counts it). Anything else,
-// `color:`, `color:teal` or `in:nowhere`, is searched as text, never an error. The keys and the
+// `color:`, `color:beige` or `in:nowhere`, is searched as text, never an error. The keys and the
 // values of `is:` and `has:` stay English in every language, as `color:` is no word a note is
 // searched for.
 
-import { NOTE_COLORS, colorLabelKey, type NoteColor } from "./colors";
+import { NOTE_COLORS, colorLabelKey, isCustomColor, paletteColors, type NoteColor } from "./colors";
 import type { Translate } from "./i18n";
 
 /** What the words of a search may name. Every name in lower case. */
@@ -84,11 +84,14 @@ export function searchVocabulary(
   categories: readonly { id: string; name: string }[] = [],
 ): SearchVocabulary {
   return {
-    colors: NOTE_COLORS.map((color) => {
-      const own = ownColorNames?.[color]?.trim() ?? "";
-      const names = [color, t(colorLabelKey(color)), ...(own === "" ? [] : [own])];
-      return { color, names: names.map(lower) };
-    }),
+    colors: paletteColors([], Object.keys(ownColorNames ?? {}).filter(isCustomColor)).map(
+      (color) => {
+        const own = ownColorNames?.[color]?.trim() ?? "";
+        const label = isCustomColor(color) ? [] : [t(colorLabelKey(color))];
+        const names = [color, ...label, ...(own === "" ? [] : [own])];
+        return { color, names: names.map(lower) };
+      },
+    ),
     privateNames: ["private", lower(t("level.private"))],
     projects: projects.map(lower),
     categories: categories.map(({ id, name }) => ({ id, name: lower(name.trim()) })),
@@ -133,6 +136,8 @@ function filterOf(word: string, vocabulary: SearchVocabulary): Word | null {
       const colors = vocabulary.colors
         .filter((each) => each.names.includes(value))
         .map((each) => each.color);
+      // Any color by its value too: one no longer in the palette stays findable.
+      if (isCustomColor(value)) colors.push(value);
       return colors.length === 0 ? null : { kind: "color", colors };
     }
     case "in": {
@@ -180,7 +185,11 @@ export function parseSearch(query: string, vocabulary: SearchVocabulary): Parsed
   return {
     text: text.join(" "),
     filters: {
-      colors: NOTE_COLORS.filter((color) => colors.has(color)),
+      // The palette's order, own colors last.
+      colors: [
+        ...NOTE_COLORS.filter((color) => colors.has(color)),
+        ...[...colors].filter(isCustomColor).sort(),
+      ],
       places,
       open,
       categories: [...categories].sort(),

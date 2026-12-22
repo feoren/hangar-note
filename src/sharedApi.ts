@@ -188,7 +188,7 @@ export const sharedRestoreVersion = (
     (value): SharedNote => checked(parseSharedNote(value)),
   );
 
-/** One of the eight colors for a shared note; answers the color as written. */
+/** A color for a shared note; answers the color as written. */
 export const sharedSetColor = (folderKey: string, id: string, color: NoteColor) =>
   invoke<unknown>("shared_set_color", { folderKey, id, color }).then((value): NoteColor =>
     checked(isNoteColor(value) ? value : null),

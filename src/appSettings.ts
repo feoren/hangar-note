@@ -76,6 +76,14 @@ export function settingsWith(view: Settings, look: Look, change: Partial<Setting
   };
 }
 
+/**
+ * `current` with the settings the backend saved. It leaves an empty palette out (the file has no
+ * such field), so a missing one empties it here too.
+ */
+export function withSaved(current: SettingsView, saved: Settings): SettingsView {
+  return { ...current, ownColors: [], ...saved };
+}
+
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
 function systemPrefersDark(): boolean {
@@ -127,7 +135,7 @@ export function useAppSettings(): AppSettings {
         }
       });
     const unlisten = onSettingsChanged((next) => {
-      setSettingsState((current) => (current ? { ...current, ...next } : current));
+      setSettingsState((current) => (current ? withSaved(current, next) : current));
     }).catch(() => null);
     const media = window.matchMedia(DARK_QUERY);
     const follow = (event: MediaQueryListEvent) => {
@@ -181,7 +189,7 @@ export function useAppSettings(): AppSettings {
   }, [language, t, ready]);
 
   const applySaved = useCallback((saved: Settings) => {
-    setSettingsState((current) => (current ? { ...current, ...saved } : current));
+    setSettingsState((current) => (current ? withSaved(current, saved) : current));
   }, []);
   const applyAutostart = useCallback((enabled: boolean) => {
     setSettingsState((current) => (current ? { ...current, autostart: enabled } : current));

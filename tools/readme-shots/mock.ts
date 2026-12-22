@@ -24,7 +24,7 @@ import type {
   Template,
 } from "../../src/api";
 import type { CardPlace } from "../../src/cardLayout";
-import { isNoteColor, type NoteColor } from "../../src/colors";
+import { isNoteColor, type CustomColor, type NoteColor } from "../../src/colors";
 import { resolveLink, textLinks } from "../../src/links";
 import { LANGUAGES } from "../../src/i18n";
 import type { NoteVersions, VersionRow } from "../../src/versions";
@@ -1440,8 +1440,29 @@ const handlers: Record<string, (args: Args) => unknown> = {
       colorNames: settings.colorNames,
       look: settings.look,
       todayTemplate: settings.todayTemplate ?? "blank",
+      ownColors: settings.ownColors ?? [],
     };
     return saved;
+  },
+  add_own_color: (args) => {
+    const own = settings.ownColors ?? [];
+    const color = args.color as CustomColor;
+    if (!own.some((each) => each.color === color)) {
+      settings.ownColors = [...own, { color, name: "" }];
+    }
+    return { ...settings };
+  },
+  update_own_color: (args) => {
+    const next = { color: args.next as CustomColor, name: String(args.name ?? "") };
+    settings.ownColors = (settings.ownColors ?? []).map((each) =>
+      each.color === args.color ? next : each,
+    );
+    if (settings.newNoteColor === args.color) settings.newNoteColor = next.color;
+    return { ...settings };
+  },
+  remove_own_color: (args) => {
+    settings.ownColors = (settings.ownColors ?? []).filter((each) => each.color !== args.color);
+    return { ...settings };
   },
   set_hub_on_top: (args) => args.onTop === true,
   set_sidebar_open: (args) => args.open !== false,

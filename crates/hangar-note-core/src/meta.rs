@@ -12,6 +12,9 @@
 //! (ADR 0028). `"card": { "x": 40.0, "y": 12.5, "z": 3 }` is added only for a note whose card was
 //! placed by hand in the paper look (ADR 0039).
 //!
+//! `color` is always one of the eight colors of ADR 0001; a newer color of the note lies beside it
+//! as `"shade": "teal"` or `"shade": "#1188aa"` (ADR 0041, `color.rs`).
+//!
 //! Every change is written atomically. A corrupt or newer file is set aside and the defaults
 //! apply, so a broken `meta.json` costs colors and places, never a note. An entry of a note that
 //! was deleted stays, so a restored note keeps its color.
@@ -53,36 +56,7 @@ const MAX_META_BYTES: usize = 16 * 1024 * 1024;
 pub const META_LOCK_WAIT: Duration = Duration::from_secs(2);
 const META_LOCK_RETRY: Duration = Duration::from_millis(5);
 
-/// The eight note colors (ADR 0001). Their light and dark values live in `src/colors.ts`.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
-)]
-#[serde(rename_all = "lowercase")]
-pub enum NoteColor {
-    #[default]
-    Lemon,
-    Peach,
-    Mint,
-    Sky,
-    Lilac,
-    Rose,
-    Sand,
-    Slate,
-}
-
-impl NoteColor {
-    /// The eight colors in their order (ADR 0001), as `src/colors.ts` lists them.
-    pub const ALL: [NoteColor; 8] = [
-        NoteColor::Lemon,
-        NoteColor::Peach,
-        NoteColor::Mint,
-        NoteColor::Sky,
-        NoteColor::Lilac,
-        NoteColor::Rose,
-        NoteColor::Sand,
-        NoteColor::Slate,
-    ];
-}
+pub use crate::color::NoteColor;
 
 /// A window's place in logical pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -136,41 +110,96 @@ fn lenient_card<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Car
     Ok(card.filter(CardPlace::plausible))
 }
 
-/// What Hangar Note keeps about one note.
-#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// What Hangar Note keeps about one note. Deliberately not serializable: `meta.json` writes a
+/// [`StoredLook`], whose `color` is only the classic base, and a window that got that form would
+/// show the wrong color (ADR 0041). Whatever leaves the core takes the fields it needs.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct NoteLook {
-    #[serde(default)]
+    /// The exact color; the file keeps it in two fields (`color.rs`).
     pub color: NoteColor,
-    #[serde(default)]
     pub bounds: Option<Bounds>,
     /// The note sits on the desktop as a sticky note; reopened on the next start.
-    #[serde(default)]
     pub open: bool,
-    #[serde(default)]
     pub on_top: bool,
     /// The sticky note turns see-through while the pointer is elsewhere and it has no focus
     /// (ADR 0018). Written only when on, so the entries of every other note stay as they were.
-    #[serde(default, skip_serializing_if = "is_off")]
     pub see_through: bool,
     /// The sticky note of a project's note shows only while Hangar's active session works in that
     /// project (ADR 0028). Written only when on, like `seeThrough`; an older build drops it on its
     /// next change of the file, and the note then simply shows, as it did before.
-    #[serde(default, skip_serializing_if = "is_off")]
     pub project_only: bool,
     /// The sticky note is rolled up to its title bar (ADR 0034). Written only when on, like
     /// `seeThrough`; an older build drops it on its next change of the file, and the note then
     /// shows at its full height, which `bounds` keeps for exactly that reason.
-    #[serde(default, skip_serializing_if = "is_off")]
     pub rolled_up: bool,
     /// Where the note's card lies in the paper look (ADR 0039). Written only when set; an older
     /// build drops it on its next change of the file, and the card then lies in the columns.
+    pub card: Option<CardPlace>,
+}
+
+/// [`NoteLook`] as the file holds it; used by [`MetaFile`] alone.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredLook {
+    #[serde(default, deserialize_with = "crate::color::lenient")]
+    color: NoteColor,
+    /// The exact color where `color` holds its classic base only; builds up to 0.9 drop it.
+    #[serde(
+        default,
+        deserialize_with = "crate::color::lenient_exact",
+        skip_serializing_if = "Option::is_none"
+    )]
+    shade: Option<String>,
+    #[serde(default)]
+    bounds: Option<Bounds>,
+    #[serde(default)]
+    open: bool,
+    #[serde(default)]
+    on_top: bool,
+    #[serde(default, skip_serializing_if = "is_off")]
+    see_through: bool,
+    #[serde(default, skip_serializing_if = "is_off")]
+    project_only: bool,
+    #[serde(default, skip_serializing_if = "is_off")]
+    rolled_up: bool,
     #[serde(
         default,
         deserialize_with = "lenient_card",
         skip_serializing_if = "Option::is_none"
     )]
-    pub card: Option<CardPlace>,
+    card: Option<CardPlace>,
+}
+
+impl From<StoredLook> for NoteLook {
+    fn from(stored: StoredLook) -> Self {
+        Self {
+            color: NoteColor::restored(stored.color, stored.shade.as_deref()),
+            bounds: stored.bounds,
+            open: stored.open,
+            on_top: stored.on_top,
+            see_through: stored.see_through,
+            project_only: stored.project_only,
+            rolled_up: stored.rolled_up,
+            card: stored.card,
+        }
+    }
+}
+
+impl From<NoteLook> for StoredLook {
+    fn from(look: NoteLook) -> Self {
+        let (color, shade) = look.color.stored();
+        Self {
+            color,
+            shade,
+            bounds: look.bounds,
+            open: look.open,
+            on_top: look.on_top,
+            see_through: look.see_through,
+            project_only: look.project_only,
+            rolled_up: look.rolled_up,
+            card: look.card,
+        }
+    }
 }
 
 fn is_off(value: &bool) -> bool {
@@ -181,8 +210,43 @@ fn is_off(value: &bool) -> bool {
 struct MetaFile {
     version: u32,
     /// Scope key, then note ID.
-    #[serde(default)]
+    #[serde(default, with = "stored_looks")]
     notes: BTreeMap<String, BTreeMap<String, NoteLook>>,
+}
+
+/// The entries of [`MetaFile`], each read and written as a [`StoredLook`].
+mod stored_looks {
+    use std::collections::BTreeMap;
+
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    use super::{NoteLook, StoredLook};
+
+    type Looks = BTreeMap<String, BTreeMap<String, NoteLook>>;
+
+    pub fn serialize<S: Serializer>(looks: &Looks, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(looks.iter().map(|(scope, notes)| {
+            let stored: BTreeMap<&String, StoredLook> = notes
+                .iter()
+                .map(|(id, look)| (id, StoredLook::from(*look)))
+                .collect();
+            (scope, stored)
+        }))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Looks, D::Error> {
+        let stored = BTreeMap::<String, BTreeMap<String, StoredLook>>::deserialize(deserializer)?;
+        Ok(stored
+            .into_iter()
+            .map(|(scope, notes)| {
+                let looks = notes
+                    .into_iter()
+                    .map(|(id, look)| (id, NoteLook::from(look)))
+                    .collect();
+                (scope, looks)
+            })
+            .collect())
+    }
 }
 
 impl Default for MetaFile {

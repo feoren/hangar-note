@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-add-own-color"
+description = "Enables the add_own_color command without any pre-configured scope."
+commands.allow = ["add_own_color"]
+
+[[permission]]
+identifier = "deny-add-own-color"
+description = "Denies the add_own_color command without any pre-configured scope."
+commands.deny = ["add_own_color"]

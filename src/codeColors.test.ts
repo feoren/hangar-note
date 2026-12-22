@@ -4,7 +4,14 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { CODE_INKS, CODE_TINT, codeInk, codeTint, type CodeInkName } from "./codeColors";
-import { contrastRatio, NOTE_COLORS, NOTE_TONES, type Theme } from "./colors";
+import {
+  contrastRatio,
+  NOTE_COLORS,
+  NOTE_TONES,
+  noteTone,
+  type CustomColor,
+  type Theme,
+} from "./colors";
 
 /** The `#rrggbb` tokens of one theme, read from styles.css. */
 function tokens(theme: Theme): Record<string, string> {
@@ -35,6 +42,12 @@ function mix(a: string, b: string, share: number): string {
     )
     .join("")}`;
 }
+
+/** A step of 17 in each channel: 4096 own colors spread over the whole space. */
+const COLOR_SPACE: CustomColor[] = Array.from(
+  { length: 4096 },
+  (_, at): CustomColor => `#${at.toString(16).padStart(3, "0").replace(/./g, "$&$&")}`,
+);
 
 const NAMES: CodeInkName[] = ["keyword", "string", "number", "type"];
 
@@ -75,6 +88,19 @@ describe.each(["light", "dark"] as const)("code colors, %s", (theme) => {
         `${theme} ${name} on tinted ${place}`,
       ).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it.each(NAMES)("keeps %s at 4.5 : 1 on every own color, tinted or not", (name) => {
+    const ink = CODE_INKS[name];
+    const misses: string[] = [];
+    for (const own of COLOR_SPACE) {
+      const { text, background } = noteTone(own, theme);
+      const color = mix(css[ink.token] ?? "", text, ink.share);
+      const tinted = mix(text, background, CODE_TINT);
+      const least = Math.min(contrastRatio(color, background), contrastRatio(color, tinted));
+      if (!(least >= 4.5)) misses.push(`${own}: ${least.toFixed(2)}`);
+    }
+    expect(misses.slice(0, 10)).toEqual([]);
   });
 
   it("keeps the note's text and muted tone readable on the tint", () => {

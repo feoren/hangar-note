@@ -21,18 +21,29 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
-import { noteFlushed, onCloseRequested, onFlushRequested, openHub, windowReady } from "./api";
+import {
+  addOwnColor,
+  noteFlushed,
+  onCloseRequested,
+  onFlushRequested,
+  openHub,
+  windowReady,
+} from "./api";
+
 import { copyText } from "./clipboard";
 import { checklistProgress } from "./noteText";
 import {
   colorName,
-  NOTE_COLORS,
+  MAX_OWN_COLORS,
+  paletteColors,
+  type OwnColor,
   noteTone,
   swatchColor,
   toneVariables,
   type NoteColor,
   type Theme,
 } from "./colors";
+import { ColorPicker } from "./ColorPicker";
 import { editorDue } from "./dueDates";
 import { createNoteEditor, type NoteEditor } from "./editor";
 import type { Format } from "./editorFormat";
@@ -48,6 +59,7 @@ import {
   MoreIcon,
   SendIcon,
   TaskIcon,
+  PlusIcon,
 } from "./icons";
 import { createLeaveAnyway } from "./leaveAnyway";
 import type { Look } from "./looks";
@@ -95,6 +107,7 @@ interface Props {
   label: string;
   theme: Theme;
   colorNames: Partial<Record<NoteColor, string>>;
+  ownColors?: readonly OwnColor[];
   look: Look;
   language: Language;
 }
@@ -112,7 +125,14 @@ const FALLBACK_LABEL = "other version";
 const LOADING: SharedView = { kind: "loading" };
 const DEFAULT_LOOK: StickyLook = { color: "lemon", onTop: false, seeThrough: false };
 
-export function SharedNoteWindow({ label, theme, colorNames, look, language }: Props) {
+export function SharedNoteWindow({
+  label,
+  theme,
+  colorNames,
+  ownColors = [],
+  look,
+  language,
+}: Props) {
   const t = useT();
   const [view, setView] = useState<SharedView>(LOADING);
   const [gone, setGone] = useState(false);
@@ -133,6 +153,8 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
   const [selecting, setSelecting] = useState(false);
   const [windowFocused, setWindowFocused] = useState(() => document.hasFocus());
   const [menuOpen, setMenuOpen] = useState(false);
+  /** The picker of an own color is open. */
+  const [picking, setPicking] = useState(false);
   /** The note had a ticked task when its menu opened: the menu offers "Untick all". */
   const [canUntick, setCanUntick] = useState(false);
   /** Hangar's question about an old key waits for the person's answer. */
@@ -401,7 +423,7 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
   // The note's keys (shortcuts.ts) before the editor sees them; no new note from here.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (sending !== null || asking) return;
+      if (sending !== null || asking || picking) return;
       const action = matchNoteShortcut(event, PLATFORM);
       if (action === null || action === "newNote") return;
       if (action === "leave") {
@@ -427,7 +449,7 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
     return () => {
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [menuOpen, sending, asking]);
+  }, [menuOpen, sending, asking, picking]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -626,6 +648,19 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
         </button>
       </header>
 
+      {picking && (
+        <ColorPicker
+          returnFocus={() => menuButton.current}
+          onSave={async (picked) => {
+            await addOwnColor(picked);
+            changeLook({ kind: "color", color: picked });
+          }}
+          onClose={() => {
+            setPicking(false);
+          }}
+        />
+      )}
+
       {menuOpen && (
         <div
           key="menu"
@@ -641,7 +676,7 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
             {t("note.color")}
           </p>
           <div className="menu-swatches" role="group" aria-label={t("note.color")}>
-            {NOTE_COLORS.map((option) => (
+            {paletteColors(ownColors, [stickyLook.color]).map((option) => (
               <button
                 key={option}
                 type="button"
@@ -659,6 +694,24 @@ export function SharedNoteWindow({ label, theme, colorNames, look, language }: P
                 </span>
               </button>
             ))}
+            {ownColors.length < MAX_OWN_COLORS && (
+              <button
+                type="button"
+                role="menuitem"
+                className="menu-swatch"
+                title={t("colorPicker.new")}
+                aria-label={t("colorPicker.new")}
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setPicking(true);
+                }}
+              >
+                <span className="swatch-dot add">
+                  <PlusIcon size={12} />
+                </span>
+              </button>
+            )}
           </div>
           <div className="menu-separator" role="separator" />
           <button

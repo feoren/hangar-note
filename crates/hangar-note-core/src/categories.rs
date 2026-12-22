@@ -1,4 +1,4 @@
-//! The person's own categories (ADR 0011): named, in one of the eight note colors, in an order of
+//! The person's own categories (ADR 0011): named, in a note color, in an order of
 //! their own, each note in any number of them. Kept in `categories.json` in Hangar Note's data
 //! folder, never in Hangar's files, the memberships keyed by scope key and note ID:
 //!
@@ -7,6 +7,8 @@
 //!   "categories": [ { "id": "<uuid>", "name": "Work", "color": "sky" } ],
 //!   "notes": { "general": { "<note id>": ["<category id>"] } } }
 //! ```
+//!
+//! A color newer than the eight of ADR 0001 lies in `shade` beside `color` (ADR 0041, `color.rs`).
 //!
 //! Not in `meta.json`: its types keep no unknown fields, so any older build writing it would erase
 //! the categories. This file is one no older build touches, and it keeps unknown fields itself (at
@@ -271,10 +273,12 @@ impl Categories {
             return None;
         }
         let name = validate_category_name(&name).ok()?;
-        let color = fields
+        let base = fields
             .remove("color")
-            .and_then(|color| serde_json::from_value::<NoteColor>(color).ok())
+            .and_then(|color| color.as_str().and_then(NoteColor::parse))
             .unwrap_or_default();
+        let shade = fields.remove("shade");
+        let color = NoteColor::restored(base, shade.as_ref().and_then(Value::as_str));
         Some(Category {
             id,
             name,
@@ -285,9 +289,23 @@ impl Categories {
 
     /// The file's bytes: pretty JSON, as Hangar Note writes its other files.
     pub fn to_bytes(&self) -> serde_json::Result<Vec<u8>> {
+        // Older builds read `color` and keep `shade` as an unknown field (`color.rs`).
+        let categories: Vec<Category> = self
+            .list
+            .iter()
+            .map(|category| {
+                let mut stored = category.clone();
+                let (base, shade) = category.color.stored();
+                stored.color = base;
+                if let Some(shade) = shade {
+                    stored.extra.insert("shade".to_owned(), Value::from(shade));
+                }
+                stored
+            })
+            .collect();
         serde_json::to_vec_pretty(&OnDisk {
             version: CATEGORIES_VERSION,
-            categories: &self.list,
+            categories: &categories,
             notes: &self.notes,
             extra: &self.extra,
         })
@@ -324,12 +342,21 @@ impl Categories {
     /// category's, so neighbors differ.
     pub fn next_color(&self) -> NoteColor {
         let used: HashSet<NoteColor> = self.list.iter().map(|c| c.color).collect();
-        if let Some(free) = NoteColor::ALL.iter().find(|color| !used.contains(color)) {
+        if let Some(free) = NoteColor::CLASSIC
+            .iter()
+            .find(|color| !used.contains(color))
+        {
             return *free;
         }
-        let last = self.list.last().map_or(NoteColor::default(), |c| c.color);
-        let at = NoteColor::ALL.iter().position(|c| *c == last).unwrap_or(0);
-        NoteColor::ALL[(at + 1) % NoteColor::ALL.len()]
+        let last = self
+            .list
+            .last()
+            .map_or(NoteColor::default(), |c| c.color.base());
+        let at = NoteColor::CLASSIC
+            .iter()
+            .position(|c| *c == last)
+            .unwrap_or(0);
+        NoteColor::CLASSIC[(at + 1) % NoteColor::CLASSIC.len()]
     }
 
     /// A new category at the end, under the ID given (the caller makes a fresh one).
@@ -777,7 +804,7 @@ mod tests {
         );
         assert_eq!(data.next_color(), NoteColor::Mint);
         let mut full = Categories::default();
-        for (n, color) in NoteColor::ALL.iter().enumerate() {
+        for (n, color) in NoteColor::CLASSIC.iter().enumerate() {
             let id = format!("{n:08}-1111-4111-8111-111111111111");
             full.create(&id, &format!("c{n}"), Some(*color)).unwrap();
         }
@@ -1013,5 +1040,24 @@ mod tests {
         assert_eq!(refused.code(), "too-large");
         assert_eq!(fs::read(&path).unwrap(), before_restore);
         assert!(store.list().is_empty());
+    }
+
+    #[test]
+    fn a_newer_color_keeps_a_classic_one_in_the_old_field() {
+        let mut data = Categories::default();
+        data.create(C3, "Ideas", Some(NoteColor::Teal)).unwrap();
+        let bytes = data.to_bytes().unwrap();
+        let file: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(file["categories"][0]["color"], "mint");
+        assert_eq!(file["categories"][0]["shade"], "teal");
+        let read = Categories::parse(&bytes).unwrap();
+        assert_eq!(read.list()[0].color, NoteColor::Teal);
+        assert_eq!(read, data);
+
+        // An older build recolors the category and keeps the field it does not know.
+        let mut file = file;
+        file["categories"][0]["color"] = "rose".into();
+        let read = Categories::parse(&serde_json::to_vec(&file).unwrap()).unwrap();
+        assert_eq!(read.list()[0].color, NoteColor::Rose);
     }
 }

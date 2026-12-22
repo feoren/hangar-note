@@ -9,8 +9,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { CardBoard, type CardProps } from "./CardBoard";
 import { CardModeSwitch } from "./CardModeSwitch";
-import { colorName, NOTE_COLORS, noteTone, toneVariables } from "./colors";
-import { CheckIcon, CloseIcon, DesktopIcon, MoreIcon, TidyIcon } from "./icons";
+import { colorName, noteTone, toneVariables } from "./colors";
+import { CloseIcon, DesktopIcon, MoreIcon, TidyIcon } from "./icons";
+import { edgeDot } from "./HangarLayout";
 import { LookSwitch } from "./LookSwitch";
 import {
   HeldPanel,
@@ -29,14 +30,11 @@ import {
 import { noteKey } from "./notes";
 import { SharedGroup } from "./SharedGroup";
 import { cardLines } from "./noteText";
-import { dotStyle, type NotesModel } from "./useNotesArea";
+import { type NotesModel } from "./useNotesArea";
 
-/**
- * What can take the focus inside the sheet, for keeping Tab in it. Of the color radios only the
- * chosen one is a Tab stop, as Tab itself treats a radio group.
- */
+/** What can take the focus inside the sheet, for keeping Tab in it. */
 const FOCUSABLE =
-  'button:not([disabled]), input:not([disabled]):not([type="radio"]), input[type="radio"]:checked, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+  'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
 
 /** Where a cut card body starts to fade out, in px from its top (`.card-body.is-cut`). */
 const CARD_FADE_START = 156;
@@ -136,27 +134,19 @@ export function PaperLayout({ m }: { m: NotesModel }) {
           >
             <div className="sheet-head">
               {note.id !== null && (
-                <div className="sheet-colors" role="radiogroup" aria-label={t("notes.color")}>
-                  {NOTE_COLORS.map((color) => {
-                    const name = colorName(color, m.colorNames, t);
-                    return (
-                      <label key={color} className="sheet-swatch" title={name}>
-                        <input
-                          type="radio"
-                          name="sheet-color"
-                          aria-label={name}
-                          checked={note.color === color}
-                          onChange={() => {
-                            m.pickOpenColor(color);
-                          }}
-                        />
-                        <span className="swatch-dot" style={dotStyle(color)}>
-                          {note.color === color && <CheckIcon size={12} />}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={t("notes.color")}
+                  title={colorName(note.color, m.colorNames, t)}
+                  aria-haspopup="menu"
+                  aria-expanded={m.menuOpen("noteColor")}
+                  onClick={(event) => {
+                    m.toggleMenu("noteColor", event);
+                  }}
+                >
+                  <span className="color-dot" style={edgeDot(noteTone(note.color, m.theme).edge)} />
+                </button>
               )}
               <span className="sheet-fill" />
               <HangarWaitingMark m={m} />

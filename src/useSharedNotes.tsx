@@ -653,7 +653,7 @@ export function useSharedNotes(options: SharedNotesOptions) {
     }
   };
 
-  /** One of the eight colors for a shared note of the project, kept in Hangar Note's own data. */
+  /** A color for a shared note of the project, kept in Hangar Note's own data. */
   const setColor = async (id: string, color: NoteColor) => {
     const key = optionsRef.current.folderKey;
     if (key === null) return;

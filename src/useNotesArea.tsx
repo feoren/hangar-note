@@ -64,6 +64,8 @@ import {
   setNoteArchived,
   setNoteCategory,
   setNoteColor,
+  addOwnColor,
+  updateOwnColor,
   setNotePinned,
   setSettings,
   setTaskDone,
@@ -100,7 +102,11 @@ import type { BoardDrag, BoardHandle } from "./CardBoard";
 import { copyText } from "./clipboard";
 import {
   colorName,
-  NOTE_COLORS,
+  allColorNames,
+  isCustomColor,
+  MAX_OWN_COLORS,
+  paletteColors,
+  type CustomColor,
   swatchColor,
   swatchVariables,
   withColorName,
@@ -126,6 +132,7 @@ import {
   PinIcon,
   SendIcon,
   TemplateIcon,
+  PlusIcon,
 } from "./icons";
 import { createLeaveAnyway, leaveStep } from "./leaveAnyway";
 import { backlinkPlaces, linkable, linkSuggestions, normalizeTitle, resolveLink } from "./links";
@@ -182,6 +189,7 @@ import type { Look } from "./looks";
 import type { TaskGroup } from "./openTasks";
 import { lookToHold, opensOnlyByChoice } from "./paperSheet";
 import { PopupMenu, type MenuItem } from "./PopupMenu";
+import { ColorPicker } from "./ColorPicker";
 import type { PrintableNote, PrintWords } from "./printNote";
 import { rememberSession, resetSession, session } from "./hubSession";
 import {
@@ -460,7 +468,10 @@ export function revealKey(): MessageKey {
 export function useNotesArea(app: AppSettings) {
   const t = useT();
   const { theme, language, settings } = app;
-  const colorNames = settings?.colorNames ?? {};
+  const { ownColors, colorNames } = useMemo(() => {
+    const own = settings?.ownColors ?? [];
+    return { ownColors: own, colorNames: allColorNames(settings?.colorNames ?? {}, own) };
+  }, [settings?.colorNames, settings?.ownColors]);
   const [status, setStatus] = useState<Status | null>(null);
   const [folders, setFolders] = useState<FolderInfo[]>([]);
   const [scope, setScope] = useState<NotesScope | null>(session.scope);
@@ -559,6 +570,14 @@ export function useNotesArea(app: AppSettings) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   /** The sidebar color whose name is being edited in place. */
   const [renamingColor, setRenamingColor] = useState<NoteColor | null>(null);
+  /**
+   * The picker of an own color is open: `pick` gets the color once it is in the palette, `anchor`
+   * opened the color menu and gets the focus back.
+   */
+  const [picking, setPicking] = useState<{
+    pick: (color: NoteColor) => void;
+    anchor: HTMLElement | null;
+  } | null>(null);
   /**
    * The one notice place (notices.ts). "Not saved" there means leaving was refused because the
    * open note is not saved: it warns and offers to copy the text.
@@ -749,8 +768,6 @@ export function useNotesArea(app: AppSettings) {
   /**
    * The search's words (ADR 0025): the text the backend searches for, and the filters that narrow
    * what it finds. `in:` knows the projects the notes folder knows, as the sidebar names them.
-   * The color names go in as stored, not as `colorNames` (a fresh `{}` without any): React's
-   * compiler would count that object as changed by the call and give up memoizing this hook.
    */
   const projectNames = [
     ...folders.flatMap((info) => (info.path === null ? [] : [info.name ?? folderName(info.path)])),
@@ -758,10 +775,7 @@ export function useNotesArea(app: AppSettings) {
   ];
   /** The names the filter suggestions complete (ADR 0025). */
   const filterNames = { categories: categories.map((each) => each.name), projects: projectNames };
-  const searched = parseSearch(
-    query,
-    searchVocabulary(t, settings?.colorNames, projectNames, categories),
-  );
+  const searched = parseSearch(query, searchVocabulary(t, colorNames, projectNames, categories));
   const searchText = searched.text.trim();
   /** The search holds `has:tasks`: the backend tells which notes have an open task. */
   const wantsTasks = searched.filters?.hasTasks === true;
@@ -3134,6 +3148,7 @@ export function useNotesArea(app: AppSettings) {
 
   /** A sidebar color's menu: at the pointer for a right click, else below its row. */
   const openColorMenu = (color: NoteColor, anchor: HTMLElement, at?: { x: number; y: number }) => {
+    if (!renamable(color)) return;
     setMenu({ kind: "navColor", anchor, color, ...(at === undefined ? {} : { at }) });
   };
 
@@ -3181,7 +3196,7 @@ export function useNotesArea(app: AppSettings) {
   };
 
   /**
-   * The eight colors as one row of 32 px targets, the chosen one with a ring and a check mark;
+   * The colors as rows of 32 px targets, the chosen one with a ring and a check mark;
    * none is chosen where the notes it acts on differ (a selection, ADR 0033).
    */
   const swatchGroup = (chosen: NoteColor | null, onPick: (color: NoteColor) => void) => (
@@ -3190,7 +3205,7 @@ export function useNotesArea(app: AppSettings) {
         {t("notes.color")}
       </p>
       <div className="menu-swatches" role="group" aria-label={t("notes.color")}>
-        {NOTE_COLORS.map((color) => {
+        {paletteColors(ownColors, chosen === null ? [] : [chosen]).map((color) => {
           const name = colorName(color, colorNames, t);
           const on = color === chosen;
           return (
@@ -3213,9 +3228,38 @@ export function useNotesArea(app: AppSettings) {
             </button>
           );
         })}
+        {ownColors.length < MAX_OWN_COLORS && (
+          <button
+            type="button"
+            role="menuitem"
+            className="menu-swatch"
+            title={t("colorPicker.new")}
+            aria-label={t("colorPicker.new")}
+            aria-haspopup="dialog"
+            onClick={() => {
+              closeMenu("done");
+              setPicking({ pick: onPick, anchor: menu?.anchor ?? null });
+            }}
+          >
+            <span className="swatch-dot add">
+              <PlusIcon size={12} />
+            </span>
+          </button>
+        )}
       </div>
     </div>
   );
+
+  /** Stores the picked color in the palette, then gives it to what the menu was opened for. */
+  const savePicked = async (color: CustomColor) => {
+    const saved = await addOwnColor(color);
+    app.applySaved(saved);
+    picking?.pick(color);
+  };
+
+  /** Whether a color can be renamed: a fixed one, or an own one still in the palette. */
+  const renamable = (color: NoteColor) =>
+    !isCustomColor(color) || ownColors.some((own) => own.color === color);
 
   // ---- The selection of notes (ADR 0033) -----------------------------------------------------
 
@@ -4580,8 +4624,13 @@ export function useNotesArea(app: AppSettings) {
    */
   const renameColor = (color: NoteColor, name: string) => {
     if (!settings) return;
-    const names = withColorName(colorNames, color, name);
-    if (names[color] === colorNames[color]) return;
+    if (isCustomColor(color)) {
+      if (!renamable(color) || name.trim() === (colorNames[color] ?? "")) return;
+      updateOwnColor(color, color, name.trim()).then(app.applySaved).catch(fail);
+      return;
+    }
+    const names = withColorName(settings.colorNames, color, name);
+    if (names[color] === settings.colorNames[color]) return;
     setSettings(settingsWith(settings, app.look, { colorNames: names }))
       .then(app.applySaved)
       .catch(fail);
@@ -4869,6 +4918,7 @@ export function useNotesArea(app: AppSettings) {
     theme,
     language,
     colorNames,
+    renamable,
     now,
     writable,
     view,
@@ -4878,6 +4928,20 @@ export function useNotesArea(app: AppSettings) {
     emptyMode,
     readOnlyReason,
     popup,
+    colorPicker:
+      picking === null ? null : (
+        <ColorPicker
+          onSave={savePicked}
+          returnFocus={() => {
+            if (picking.anchor?.isConnected) return picking.anchor;
+            restoreFocus();
+            return null;
+          }}
+          onClose={() => {
+            setPicking(null);
+          }}
+        />
+      ),
     noticeSlot,
     // "Send to Hangar": its dialog, and which notes wait there
     hangarDialog,
@@ -4945,7 +5009,10 @@ export function useNotesArea(app: AppSettings) {
     drag,
     dragGhost,
     renamingColor,
-    setRenamingColor,
+    setRenamingColor: (color: NoteColor | null) => {
+      if (color === null || renamable(color)) setRenamingColor(color);
+    },
+    ownColors,
     renameColor,
     openColorMenu,
     // The look and the app menu

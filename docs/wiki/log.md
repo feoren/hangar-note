@@ -911,3 +911,9 @@ Added the choice of how the cards of the Paper look move, the rules of the grid 
 
 ## [2026-12-22] ingest | Windows: a second start during the start hung the app
 Measured on the installed 0.10.0-258 (tauri-runtime-wry 2.12, WebView2): the main thread's stack showed a window being built inside another one, waiting for the web context's lock it held itself. Pages changed: sources/nested-window-hang.md (new), platforms/webview2-nested-windows.md (new), overview.md, index.md.
+
+## [2026-12-22] schema | ADR 0041: more note colors and own ones
+Added the decision on eight more fixed colors and colors of one's own. Pages changed: decisions/0041-more-and-own-colors.md (new), index.md.
+
+## [2026-12-22] ingest | More note colors and own ones built (ADR 0041)
+Recorded how 0.9.0 and Hangar treat unknown color values and the resulting storage format. Pages changed: decisions/0041-more-and-own-colors.md.

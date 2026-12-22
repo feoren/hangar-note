@@ -6,11 +6,11 @@
 //! suites).
 //!
 //! A word is a filter only when it is complete and names something known: `color:` takes a
-//! color's key (`mint`), its name in the app's language or the person's own name of it; `in:` the
+//! color's key (`mint`) or value (`#1188aa`), its name in the app's language or the person's own name of it; `in:` the
 //! start of a project's name or of "private" (also in the app's language); `open:` nothing more;
 //! `category:` the start of the name of one of the person's categories; `is:` only `pinned` or
 //! `archived`, `has:` only `tasks` (a note with an open task, as "All open tasks" counts it).
-//! Anything else, `color:`, `color:teal` or `in:nowhere`, is searched as text, never an error.
+//! Anything else, `color:`, `color:beige` or `in:nowhere`, is searched as text, never an error.
 //! The keys and the values of `is:` and `has:` stay English in every language. Pure.
 
 use std::collections::BTreeMap;
@@ -42,7 +42,7 @@ pub struct PlaceFilter {
 /// Within a kind any word may match (two colors: either), across kinds every kind must.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SearchFilters {
-    /// In the order of [`NoteColor::ALL`].
+    /// In the order of [`NoteColor::ALL`], own colors last.
     pub colors: Vec<NoteColor>,
     pub places: Vec<PlaceFilter>,
     pub open: bool,
@@ -78,22 +78,8 @@ pub struct FilterRow<'a> {
     pub has_tasks: bool,
 }
 
-/// The key of a color as the files and the windows write it.
-fn color_key(color: NoteColor) -> &'static str {
-    match color {
-        NoteColor::Lemon => "lemon",
-        NoteColor::Peach => "peach",
-        NoteColor::Mint => "mint",
-        NoteColor::Sky => "sky",
-        NoteColor::Lilac => "lilac",
-        NoteColor::Rose => "rose",
-        NoteColor::Sand => "sand",
-        NoteColor::Slate => "slate",
-    }
-}
-
-fn color_label(color: NoteColor) -> Key {
-    match color {
+fn color_label(color: NoteColor) -> Option<Key> {
+    Some(match color {
         NoteColor::Lemon => Key::ColorLemon,
         NoteColor::Peach => Key::ColorPeach,
         NoteColor::Mint => Key::ColorMint,
@@ -102,7 +88,16 @@ fn color_label(color: NoteColor) -> Key {
         NoteColor::Rose => Key::ColorRose,
         NoteColor::Sand => Key::ColorSand,
         NoteColor::Slate => Key::ColorSlate,
-    }
+        NoteColor::Coral => Key::ColorCoral,
+        NoteColor::Amber => Key::ColorAmber,
+        NoteColor::Lime => Key::ColorLime,
+        NoteColor::Teal => Key::ColorTeal,
+        NoteColor::Indigo => Key::ColorIndigo,
+        NoteColor::Violet => Key::ColorViolet,
+        NoteColor::Cocoa => Key::ColorCocoa,
+        NoteColor::Snow => Key::ColorSnow,
+        NoteColor::Own(_) => return None,
+    })
 }
 
 impl SearchVocabulary {
@@ -126,13 +121,16 @@ impl SearchVocabulary {
         projects: impl IntoIterator<Item = String>,
     ) -> Self {
         let t = Translator::new(language);
+        let own_colors = own_color_names
+            .keys()
+            .copied()
+            .filter(|color| matches!(color, NoteColor::Own(_)));
         let colors = NoteColor::ALL
             .into_iter()
+            .chain(own_colors)
             .map(|color| {
-                let mut names = vec![
-                    color_key(color).to_owned(),
-                    t.t(color_label(color)).to_owned(),
-                ];
+                let mut names = vec![color.to_string()];
+                names.extend(color_label(color).map(|key| t.t(key).to_owned()));
                 if let Some(own) = own_color_names.get(&color).map(|name| name.trim()) {
                     if !own.is_empty() {
                         names.push(own.to_owned());
@@ -202,6 +200,8 @@ fn filter_of(word: &str, vocabulary: &SearchVocabulary) -> Option<Word> {
                 .iter()
                 .filter(|(_, names)| names.contains(&value))
                 .map(|(color, _)| *color)
+                // Any color by its value too: one no longer in the palette stays findable.
+                .chain(NoteColor::parse(&value).filter(|_| value.starts_with('#')))
                 .collect();
             (!colors.is_empty()).then_some(Word::Colors(colors))
         }
@@ -237,7 +237,7 @@ pub fn names_a_place(query: &str) -> bool {
 
 /// The text and the filters of `query`.
 pub fn parse_search(query: &str, vocabulary: &SearchVocabulary) -> ParsedSearch {
-    let mut colors = Vec::new();
+    let mut colors: Vec<NoteColor> = Vec::new();
     let mut places = Vec::new();
     let mut open = false;
     let mut categories: Vec<String> = Vec::new();
@@ -272,10 +272,12 @@ pub fn parse_search(query: &str, vocabulary: &SearchVocabulary) -> ParsedSearch 
     ParsedSearch {
         text: text.join(" "),
         filters: Some(SearchFilters {
-            colors: NoteColor::ALL
-                .into_iter()
-                .filter(|color| colors.contains(color))
-                .collect(),
+            colors: {
+                // The palette's order, own colors last.
+                colors.sort();
+                colors.dedup();
+                colors
+            },
             places,
             open,
             categories,

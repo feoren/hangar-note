@@ -1,21 +1,28 @@
 import { describe, expect, it } from "vitest";
 
-import { NOTE_COLORS, type NoteColor } from "./colors";
+import { type NoteColor } from "./colors";
 import { colorDots } from "./sidebarColors";
 
 describe("colorDots", () => {
-  it("has all eight in the colors' own order, the unused with 0", () => {
+  it("has the colors that notes have, fixed ones first, then the own ones", () => {
     const dots = colorDots(
       new Map<NoteColor, number>([
+        // No longer in the palette, but a note still has it.
+        ["#000001", 1],
+        ["#1188aa", 2],
         ["sky", 3],
+        ["teal", 4],
         ["lemon", 1],
       ]),
       new Set(),
+      [{ color: "#1188aa", name: "" }],
     );
-    expect(dots.map((dot) => dot.color)).toEqual([...NOTE_COLORS]);
-    expect(dots.filter((dot) => dot.count > 0)).toEqual([
+    expect(dots).toEqual([
       { color: "lemon", count: 1 },
       { color: "sky", count: 3 },
+      { color: "teal", count: 4 },
+      { color: "#1188aa", count: 2 },
+      { color: "#000001", count: 1 },
     ]);
   });
 
@@ -25,6 +32,8 @@ describe("colorDots", () => {
   });
 
   it("stays for a chosen color that no shown note uses, so its filter can be switched off", () => {
-    expect(colorDots(new Map(), new Set<NoteColor>(["rose"]))).toHaveLength(8);
+    expect(colorDots(new Map(), new Set<NoteColor>(["rose"]))).toEqual([
+      { color: "rose", count: 0 },
+    ]);
   });
 });
