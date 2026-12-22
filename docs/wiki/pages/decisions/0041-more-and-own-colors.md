@@ -65,6 +65,8 @@ So the old fields never carry a new value:
 - The own colors and the names of the eight new ones are in `colors.json` beside `settings.json`
   (read, modify, write under `.colors.json.lock`), because 0.9.0 rewrites `settings.json` without
   fields it does not know and would drop the palette.
+- A change writes `settings.json` before `colors.json`: when either write fails, the palette still
+  has the old color and the same change can be tried again.
 - The channel to Hangar sends the exact value; Hangar accepts any text.
 - The two fields exist in the files only: `NoteLook` cannot be serialized, so windows and answers
   always carry the exact value.

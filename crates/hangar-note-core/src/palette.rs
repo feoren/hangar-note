@@ -20,7 +20,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::color::NoteColor;
-use crate::fsio::{read_capped, write_atomic};
+use crate::fsio::read_capped;
 use crate::settings::{Settings, MAX_COLOR_NAME_CHARS};
 
 pub const PALETTE_FILE: &str = "colors.json";
@@ -183,7 +183,8 @@ pub(crate) fn read(path: &Path) -> PaletteRead {
     }
 }
 
-pub(crate) fn write(path: &Path, palette: &Palette) -> io::Result<()> {
+/// The file's content, checked before anything is written.
+pub(crate) fn encode(palette: &Palette) -> io::Result<Vec<u8>> {
     #[derive(Serialize)]
     struct OnDisk<'a> {
         version: u32,
@@ -207,7 +208,7 @@ pub(crate) fn write(path: &Path, palette: &Palette) -> io::Result<()> {
             "colors.json too large",
         ));
     }
-    write_atomic(path, &bytes)
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -427,6 +428,56 @@ mod tests {
         let store = SettingsStore::open(dir.path());
         assert!(store.add_own_color(OWN).is_err());
         assert_eq!(fs::read(&path).unwrap(), before);
+    }
+
+    /// A store whose own color `OWN` is the color of new notes.
+    fn store_with_own_new_note_color(dir: &TempDir) -> SettingsStore {
+        let store = SettingsStore::open(dir.path());
+        store.add_own_color(OWN).unwrap();
+        let mut settings = store.get();
+        settings.new_note_color = OWN;
+        store.set(settings).unwrap();
+        store
+    }
+
+    #[test]
+    fn a_change_whose_settings_were_not_written_can_be_tried_again() {
+        let dir = TempDir::new("palette-retry");
+        let store = store_with_own_new_note_color(&dir);
+        let next = NoteColor::Own([0xaa, 0x33, 0x66]);
+        let palette = fs::read(dir.path().join(PALETTE_FILE)).unwrap();
+        // A folder in the file's place: writing the settings fails on every platform.
+        let settings_path = dir.path().join(SETTINGS_FILE);
+        fs::remove_file(&settings_path).unwrap();
+        fs::create_dir(&settings_path).unwrap();
+        assert!(store.update_own_color(OWN, next, "").is_err());
+        assert_eq!(fs::read(dir.path().join(PALETTE_FILE)).unwrap(), palette);
+        fs::remove_dir(&settings_path).unwrap();
+        let settings = store.update_own_color(OWN, next, "").unwrap();
+        assert_eq!(settings.new_note_color, next);
+        assert_eq!(settings.own_colors[0].color, next);
+        assert_eq!(SettingsStore::open(dir.path()).get(), settings);
+    }
+
+    #[test]
+    fn a_refused_palette_leaves_the_settings_as_they_are() {
+        let dir = TempDir::new("palette-refused");
+        let store = store_with_own_new_note_color(&dir);
+        let path = dir.path().join(PALETTE_FILE);
+        let filler = "x".repeat(MAX_PALETTE_BYTES - 100);
+        fs::write(
+            &path,
+            format!(r##"{{"version":1,"own":[{{"color":"#1188aa"}}],"later":"{filler}"}}"##),
+        )
+        .unwrap();
+        let settings = fs::read(dir.path().join(SETTINGS_FILE)).unwrap();
+        let next = NoteColor::Own([0xaa, 0x33, 0x66]);
+        let name = "n".repeat(40);
+        assert!(matches!(
+            store.update_own_color(OWN, next, &name),
+            Err(crate::settings::SettingsError::Io { .. })
+        ));
+        assert_eq!(fs::read(dir.path().join(SETTINGS_FILE)).unwrap(), settings);
     }
 
     /// The window's settings are checked like any input; only the file is read forgivingly.

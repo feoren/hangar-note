@@ -637,20 +637,27 @@ impl SettingsStore {
         change(&mut settings)?;
         validate(&settings)?;
         let after = Palette::of(&settings);
-        match on_disk {
-            _ if after == before => {}
-            PaletteRead::Failed(source) => return Err(io_error(&palette_path, source)),
-            PaletteRead::Valid(palette) => palette::write(&palette_path, &palette.with(after))
-                .map_err(|source| io_error(&palette_path, source))?,
-            PaletteRead::Missing => palette::write(&palette_path, &after)
-                .map_err(|source| io_error(&palette_path, source))?,
-            PaletteRead::Unreadable => {
-                try_set_aside(&palette_path).map_err(|source| io_error(&palette_path, source))?;
-                palette::write(&palette_path, &after)
-                    .map_err(|source| io_error(&palette_path, source))?;
-            }
-        }
+        let palette_error = |source| io_error(&palette_path, source);
+        let unreadable = matches!(on_disk, PaletteRead::Unreadable);
+        let palette = match on_disk {
+            _ if after == before => None,
+            PaletteRead::Failed(source) => return Err(palette_error(source)),
+            PaletteRead::Valid(palette) => Some(palette.with(after)),
+            PaletteRead::Missing | PaletteRead::Unreadable => Some(after),
+        };
+        let palette = palette
+            .map(|palette| palette::encode(&palette))
+            .transpose()
+            .map_err(palette_error)?;
+        // The settings before the palette: when either write fails, the palette still has the old
+        // color, so the same change can be tried again.
         save(&self.path, &settings)?;
+        if let Some(bytes) = palette {
+            if unreadable {
+                try_set_aside(&palette_path).map_err(palette_error)?;
+            }
+            write_atomic(&palette_path, &bytes).map_err(palette_error)?;
+        }
         *current = settings.clone();
         Ok(settings)
     }
