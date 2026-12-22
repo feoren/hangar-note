@@ -22,12 +22,13 @@
 //!   write keeps the text it replaces when the rules say so, a read keeps a change from outside,
 //!   and bringing one back is a write like any other, with the text before it kept first.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 
 use crate::branch::{branch_title, read_head, valid_branch, Head};
 use crate::categories::{Category, CategoryError, CategoryStore, DeletedCategory};
@@ -36,10 +37,10 @@ use crate::history::{HistoryError, HistoryStore, HistorySummary, VersionKind, Ve
 use crate::images::without_images_cut;
 use crate::links::{self, Candidate};
 use crate::marks::{valid_day, MarkError, MarkStore, Marks};
-use crate::meta::{MetaError, MetaStore, NoteColor, NoteLook};
+use crate::meta::{CardPlace, MetaError, MetaStore, NoteColor, NoteLook};
 use crate::notes::{
     check_id, excerpt, folder_key, validate_title, FolderInfo, NoteFolder, NotesError, NotesStore,
-    ScanRead, SearchHit, GENERAL_KEY, MAX_NOTE_BYTES, MAX_SCOPES,
+    ScanRead, SearchHit, GENERAL_KEY, MAX_NOTE_BYTES, MAX_SCOPES, MAX_SCOPE_NOTES,
 };
 use crate::tasks;
 use crate::templates::{
@@ -259,6 +260,8 @@ pub struct NoteRow {
     pub archived: bool,
     /// The first [`PREVIEW_BYTES`] of the content, an image as its alternative text (ADR 0038).
     pub preview: String,
+    /// Where its card lies in the paper look, if it was placed by hand (ADR 0039).
+    pub card: Option<CardPlace>,
 }
 
 /// Which notes of a scope a list holds (ADR 0032).
@@ -288,6 +291,18 @@ pub struct HitRow {
     pub pinned: bool,
     /// In the archive (ADR 0032): a search still finds it and says so.
     pub archived: bool,
+    /// As [`NoteRow::card`].
+    pub card: Option<CardPlace>,
+}
+
+/// One note's card place to set, or to forget with `null` (ADR 0039).
+#[derive(Debug, Clone, Deserialize)]
+pub struct CardChange {
+    pub folder: NoteFolder,
+    pub id: String,
+    /// A [`CardPlace`] or `null`. Checked by [`NotesService::set_cards`], so a wrong one answers with
+    /// the fixed code; a call without the field is refused, never taken for `null`.
+    pub card: serde_json::Value,
 }
 
 /// What `create_today` answers (ADR 0015): the note of the day, and whether it was there already
@@ -727,6 +742,7 @@ impl NotesService {
                     color: look.color,
                     on_desktop: look.open,
                     preview: without_images_cut(&preview),
+                    card: look.card,
                 }
             })
             .collect())
@@ -889,6 +905,7 @@ impl NotesService {
                     hit,
                     color: look.color,
                     on_desktop: look.open,
+                    card: look.card,
                 }
             })
             .collect())
@@ -1389,6 +1406,38 @@ impl NotesService {
             checked.push((check_id(id)?, *color));
         }
         Ok(self.meta.update_colors(&scope, &checked)?)
+    }
+
+    /// Sets or forgets where the cards of several notes lie in the paper look (ADR 0039), in one
+    /// write of `meta.json`: all of them or none. Hangar Note's own data like a window's place, so
+    /// it is written while the notes are read only as well. Only a note that exists gets a place;
+    /// forgetting one asks for nothing. A note named twice ends with the last place.
+    pub fn set_cards(&self, changes: &[CardChange]) -> Result<(), ServiceError> {
+        if changes.len() > MAX_SCOPE_NOTES {
+            return Err(MetaError::InvalidCard.into());
+        }
+        let mut cards = Vec::with_capacity(changes.len());
+        // Each scope is read once, however many of its cards move.
+        let mut existing: HashMap<String, HashSet<String>> = HashMap::new();
+        for change in changes {
+            let key = Self::key(&change.folder, &change.id)?;
+            let card = Option::<CardPlace>::deserialize(&change.card)
+                .map_err(|_| MetaError::InvalidCard)?;
+            if card.is_some() {
+                let ids = match existing.entry(key.scope.clone()) {
+                    Entry::Occupied(found) => found.into_mut(),
+                    Entry::Vacant(free) => {
+                        let notes = self.store.list_notes(&change.folder)?;
+                        free.insert(notes.into_iter().map(|note| note.id).collect())
+                    }
+                };
+                if !ids.contains(&key.id) {
+                    return Err(NotesError::UnknownNote.into());
+                }
+            }
+            cards.push((key.scope, key.id, card));
+        }
+        Ok(self.meta.update_cards(&cards)?)
     }
 
     // ---- Pins, the note of the day and templates (ADR 0015) -------------------------------------
@@ -3583,6 +3632,150 @@ mod tests {
             service.write(Editor::Hub, &folder, &note.id, "from the list", None),
             Err(ServiceError::OnDesktop)
         ));
+    }
+
+    fn card_change(folder: &NoteFolder, id: &str, card: serde_json::Value) -> CardChange {
+        let json = serde_json::json!({ "folder": folder, "id": id, "card": card });
+        serde_json::from_value(json).unwrap()
+    }
+
+    /// ADR 0039: the place comes with the rows of a list and a search and survives everything that
+    /// happens to the note.
+    #[test]
+    fn a_card_keeps_its_place_whatever_happens_to_the_note() {
+        let dir = TempDir::new("service-cards");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        let project = NoteFolder::at(dir.path().join("work"));
+        let make = |folder: &NoteFolder, title: &str| {
+            service
+                .create_with_text(folder, title, "marker-card", NoteColor::Lemon)
+                .unwrap()
+        };
+        let (a, b) = (make(&general, "A"), make(&project, "B"));
+        let row = |folder: &NoteFolder| service.list_notes(folder).unwrap().remove(0);
+        assert_eq!(row(&general).card, None);
+        assert!(serde_json::to_value(row(&general)).unwrap()["card"].is_null());
+
+        let place = serde_json::json!({ "x": 40.0, "y": 12.5, "z": 3 });
+        service
+            .set_cards(&[
+                card_change(&general, &a.to_uppercase(), place.clone()),
+                card_change(
+                    &project,
+                    &b,
+                    serde_json::json!({ "x": 0, "y": 100_000, "z": 0 }),
+                ),
+            ])
+            .unwrap();
+        assert_eq!(serde_json::to_value(row(&general)).unwrap()["card"], place);
+        assert_eq!(row(&project).card.unwrap().y, 100_000.0);
+        let hits = service.search("marker-card").unwrap();
+        assert_eq!(hits.len(), 2);
+        assert!(hits.iter().all(|hit| hit.card.is_some()));
+
+        let key = NotesService::key(&general, &a).unwrap();
+        service.set_color(&general, &a, NoteColor::Sky).unwrap();
+        service.set_open(&key, true).unwrap();
+        service.set_open(&key, false).unwrap();
+        service.rename(&general, &a, "A2", true).unwrap();
+        service.set_archived(&general, &a, true).unwrap();
+        assert!(service.list_archive(&general).unwrap()[0].card.is_some());
+        service.set_archived(&general, &a, false).unwrap();
+        service.delete(&general, &a).unwrap();
+        service.restore(&general, &a).unwrap();
+        let back = row(&general);
+        assert_eq!(serde_json::to_value(&back).unwrap()["card"], place);
+        assert_eq!((back.title.as_str(), back.color), ("A2", NoteColor::Sky));
+
+        // Forgotten, also for a note that is gone.
+        service.delete(&general, &a).unwrap();
+        let none = serde_json::Value::Null;
+        service
+            .set_cards(&[
+                card_change(&general, &a, none.clone()),
+                card_change(&project, &b, none),
+            ])
+            .unwrap();
+        assert_eq!(row(&project).card, None);
+        service.restore(&general, &a).unwrap();
+        assert_eq!(row(&general).card, None);
+    }
+
+    #[test]
+    fn card_places_are_all_set_or_none() {
+        let dir = TempDir::new("service-cards-refused");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let id = service
+            .create_with_text(&folder, "A", "x", NoteColor::Lemon)
+            .unwrap();
+        let place = serde_json::json!({ "x": 1, "y": 2, "z": 3 });
+        let good = card_change(&folder, &id, place.clone());
+        let unknown = "1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5";
+        for (bad, code) in [
+            (card_change(&folder, unknown, place.clone()), "not-found"),
+            (card_change(&folder, "../x", place.clone()), "invalid-id"),
+            (
+                card_change(&NoteFolder::at("relative"), &id, place.clone()),
+                "invalid",
+            ),
+            (card_change(&folder, &id, serde_json::json!({})), "invalid"),
+            (card_change(&folder, &id, serde_json::json!("x")), "invalid"),
+            (
+                card_change(&folder, &id, serde_json::json!({ "x": 1, "y": 2, "z": -1 })),
+                "invalid",
+            ),
+            (
+                card_change(&folder, &id, serde_json::json!({ "x": -1, "y": 2, "z": 1 })),
+                "invalid",
+            ),
+            (
+                card_change(
+                    &folder,
+                    &id,
+                    serde_json::json!({ "x": null, "y": 2, "z": 1 }),
+                ),
+                "invalid",
+            ),
+        ] {
+            let error = service.set_cards(&[good.clone(), bad.clone()]).unwrap_err();
+            assert_eq!(error.code(), code, "{bad:?}");
+            assert_eq!(service.list_notes(&folder).unwrap()[0].card, None);
+        }
+        let many = vec![good.clone(); MAX_SCOPE_NOTES + 1];
+        assert_eq!(service.set_cards(&many).unwrap_err().code(), "invalid");
+        service.set_cards(&many[1..]).unwrap();
+        assert!(service.list_notes(&folder).unwrap()[0].card.is_some());
+        service.set_cards(&[]).unwrap();
+        // A forgotten field is no `null`.
+        let without = serde_json::json!({ "folder": folder, "id": id });
+        assert!(serde_json::from_value::<CardChange>(without).is_err());
+    }
+
+    /// Like a window's place: the app's own data, also while the notes are read only.
+    #[test]
+    fn card_places_are_kept_while_the_notes_are_read_only() {
+        let dir = TempDir::new("service-cards-read-only");
+        let writable = Arc::new(AtomicBool::new(true));
+        let store = NotesStore::new(&dir.path().join("notes"), writable.clone());
+        let meta = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Deferred);
+        let categories =
+            CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Allowed);
+        let (marks, templates) = crate::test_support::own_stores(dir.path());
+        let service = NotesService::new(store, meta, categories, marks, templates);
+        let folder = NoteFolder::general();
+        let id = service
+            .create_with_text(&folder, "A", "x", NoteColor::Lemon)
+            .unwrap();
+        writable.store(false, Ordering::SeqCst);
+        let place = serde_json::json!({ "x": 1, "y": 2, "z": 3 });
+        service
+            .set_cards(&[card_change(&folder, &id, place)])
+            .unwrap();
+        assert!(service.list_notes(&folder).unwrap()[0].card.is_some());
+        let again = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Deferred);
+        assert!(again.get(GENERAL_KEY, &id).card.is_some());
     }
 
     /// ADR 0038: also where the start of a long note ends within an image's address.

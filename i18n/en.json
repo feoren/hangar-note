@@ -677,6 +677,12 @@
   "image.type": "This image format does not work here. Use PNG, JPEG, GIF or WebP.",
   "image.tooLarge": "The image is too large. It can be at most 10 MiB and 50 megapixels.",
   "image.privateOnly": "You can only paste images into private notes.",
+  "cards.tidy": "Tidy up cards",
+  "cards.tidied": "Cards tidied up.",
+  "cards.notSaved": "The new place was not saved. The cards are back where they were.",
+  "cards.partlySaved": "Only some of the cards were saved. Those lie at their new place, the others are back where they were.",
+  "cards.position": "{x} from the left, {y} from the top",
+  "keys.moveCard": "Move a card (Paper look)",
   "image.dropped": "The image was not pasted because the note changed meanwhile. Paste it again.",
   "image.exportMissing.one": "{count} image is missing beside the file.",
   "image.exportMissing.other": "{count} images are missing beside the file."

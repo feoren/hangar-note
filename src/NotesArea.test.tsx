@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   DriveSyncView,
   HubRequest,
+  NoteFolder,
   NoteRow,
   OpenedNote,
   OpenTasks,
@@ -13,9 +14,12 @@ import type {
   UpdateView,
 } from "./api";
 import type { AppSettings } from "./appSettings";
+import type { CardPlace } from "./cardLayout";
 import { NOTE_TONES } from "./colors";
 import type { EditorOptions } from "./editor";
 import { HANGAR_MIN_WIDTH, type Look } from "./looks";
+import type { Notice } from "./NoticeSlot";
+import { useCardPlaces } from "./useCardPlaces";
 import { versionStamp } from "./versions";
 import { createTranslator, I18nContext } from "./i18n";
 import {
@@ -112,6 +116,12 @@ const api = vi.hoisted(() => ({
   setUpdateChecks: vi.fn(),
   getThirdPartyNotices: vi.fn<() => Promise<string>>(),
   setNotePinned: vi.fn(),
+  setNoteCards:
+    vi.fn<
+      (
+        cards: readonly { folder: NoteFolder; id: string; card: CardPlace | null }[],
+      ) => Promise<null>
+    >(),
   setNoteColor: vi.fn(),
   listArchive: vi.fn(),
   setNoteArchived: vi.fn(),
@@ -223,6 +233,7 @@ vi.mock("./api", async (importOriginal) => ({
   setUpdateChecks: api.setUpdateChecks,
   getThirdPartyNotices: api.getThirdPartyNotices,
   setNotePinned: api.setNotePinned,
+  setNoteCards: api.setNoteCards,
   listArchive: api.listArchive,
   setNoteArchived: api.setNoteArchived,
   findTodayNote: api.findTodayNote,
@@ -662,6 +673,7 @@ beforeEach(() => {
   api.checkUpdate.mockResolvedValue(NO_UPDATE_VIEW);
   api.installUpdate.mockResolvedValue(null);
   api.setUpdateChecks.mockImplementation((enabled: boolean) => Promise.resolve(enabled));
+  api.setNoteCards.mockResolvedValue(null);
   api.setNotePinned.mockImplementation((_folder: unknown, _id: string, pinned: boolean) =>
     Promise.resolve(pinned),
   );
@@ -2615,7 +2627,62 @@ describe("notes area: paper look", () => {
     }
   });
 
-  it("moves through the grid by its columns, and to the ends with Home and End", async () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+  /** The backend says the notes changed, so the list loads again. */
+  const changed = async () => {
+    await act(async () => {
+      api.handlers.get("notes-changed")?.();
+      await Promise.resolve();
+    });
+    await settle();
+  };
+
+  /** A room of 1000 px with cards 100 px high; jsdom lays nothing out itself. */
+  function withBoard(width = 1000) {
+    const sizes = {
+      offsetWidth: vi.spyOn(HTMLElement.prototype, "offsetWidth", "get"),
+      clientWidth: vi.spyOn(HTMLElement.prototype, "clientWidth", "get"),
+      offsetHeight: vi.spyOn(HTMLElement.prototype, "offsetHeight", "get"),
+    };
+    sizes.offsetWidth.mockReturnValue(width);
+    sizes.clientWidth.mockReturnValue(width - 20);
+    sizes.offsetHeight.mockReturnValue(100);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(700);
+    // The board from 0 to its width; whatever lies left of it is the sidebar.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, width, 700),
+    );
+  }
+  const seatOf = (name: string) => {
+    const card = rowButton(name).closest<HTMLElement>(".card");
+    if (!card) throw new Error("card missing");
+    return card.style.getPropertyValue("translate");
+  };
+  const pointer = (type: string, x: number, y: number, on: EventTarget = window) =>
+    act(async () => {
+      on.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          pointerId: 1,
+          pointerType: "mouse",
+          button: 0,
+          clientX: x,
+          clientY: y,
+        }),
+      );
+      await Promise.resolve();
+    });
+  const drag = async (name: string, by: { x: number; y: number }) => {
+    await pointer("pointerdown", 100, 100, rowButton(name));
+    await pointer("pointermove", 100 + by.x, 100 + by.y);
+    await pointer("pointerup", 100 + by.x, 100 + by.y);
+    await settle();
+  };
+
+  it("moves the focus to the nearest card, and to the ends with Home and End", async () => {
+    withBoard();
     const ids = Array.from(
       { length: 7 },
       (_, at) => `00000000-0000-4000-8000-00000000000${String(at + 1)}`,
@@ -2624,31 +2691,373 @@ describe("notes area: paper look", () => {
       ids.map((id, at) => row(id, `Karte ${String(at + 1)}`, "mint")),
     );
     await render("paper");
-    const grid = container.querySelector<HTMLElement>(".paper-grid");
-    if (!grid) throw new Error("grid missing");
-    grid.style.gridTemplateColumns = "240px 240px 240px";
     const card = (n: number) => rowButton(`Karte ${String(n)}`);
     const step = async (key: string) => {
       await press(document.activeElement ?? document.body, key);
     };
-    card(1).focus();
+    await act(async () => {
+      card(1).focus();
+      await Promise.resolve();
+    });
     await step("ArrowDown");
     expect(document.activeElement).toBe(card(4));
+    await step("ArrowDown");
+    expect(document.activeElement).toBe(card(7));
+    // Nothing lies below the last one.
     await step("ArrowDown");
     expect(document.activeElement).toBe(card(7));
     await step("ArrowUp");
     expect(document.activeElement).toBe(card(4));
     await step("ArrowRight");
     expect(document.activeElement).toBe(card(5));
-    // Down onto the shorter last row: its last card.
-    await step("ArrowDown");
-    expect(document.activeElement).toBe(card(7));
-    await step("ArrowLeft");
-    expect(document.activeElement).toBe(card(6));
     await step("Home");
     expect(document.activeElement).toBe(card(1));
     await step("End");
     expect(document.activeElement).toBe(card(7));
+    await step("Home");
+    await step("ArrowUp");
+    expect(document.activeElement).toBe(container.querySelector(".search input"));
+  });
+
+  it("goes through one column in a narrow room, where no card moves", async () => {
+    withBoard(500);
+    await render("paper");
+    expect(container.querySelector(".paper-grid.free")).toBeNull();
+    const first = rowButton("Einkaufen");
+    first.focus();
+    await press(first, "ArrowRight", { altKey: true });
+    await drag("Einkaufen", { x: 50, y: 50 });
+    expect(api.setNoteCards).not.toHaveBeenCalled();
+    await press(first, "ArrowDown");
+    expect(document.activeElement).toBe(rowButton("Projekt"));
+  });
+
+  it("lays a dragged card where it was dropped, saves the place and opens nothing", async () => {
+    withBoard();
+    await render("paper");
+    expect(seatOf("Einkaufen")).toBe("0px 0px");
+    await drag("Einkaufen", { x: 40, y: 200 });
+    expect(seatOf("Einkaufen")).toBe("40px 200px");
+    expect(api.setNoteCards).toHaveBeenCalledTimes(1);
+    const cards = api.setNoteCards.mock.calls[0]?.[0];
+    expect(cards).toHaveLength(1);
+    expect(cards).toMatchObject([{ folder: GENERAL, id: A, card: { x: 40, y: 200 } }]);
+    expect(cards?.[0]?.card?.z).toBeGreaterThan(1_000_000_000);
+    expect(container.querySelector(".paper-sheet")).toBeNull();
+    expect(container.querySelector(".drag-ghost")).toBeNull();
+  });
+
+  it("keeps the new place when an older list arrives, and nothing jumps during a drag", async () => {
+    withBoard();
+    await render("paper");
+    // The list loads again while the card is held: another note comes in before it.
+    api.listNotes.mockResolvedValue([
+      row(C, "Ideen", "rose"),
+      row(A, "Einkaufen", "mint"),
+      row(B, "Projekt", "sky"),
+    ]);
+    const before = seatOf("Projekt");
+    await pointer("pointerdown", 100, 100, rowButton("Einkaufen"));
+    await pointer("pointermove", 140, 300);
+    await changed();
+    expect(rowButton("Ideen")).toBeTruthy();
+    expect(seatOf("Projekt")).toBe(before);
+    // The answer of a load that began before the write ended has the old place.
+    let answer: () => void = () => undefined;
+    api.setNoteCards.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = () => {
+            resolve(null);
+          };
+        }),
+    );
+    await pointer("pointerup", 140, 300);
+    await changed();
+    expect(seatOf("Einkaufen")).toBe("40px 200px");
+    await act(async () => {
+      answer();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(seatOf("Einkaufen")).toBe("40px 200px");
+  });
+
+  it("puts the card back and says so when the place cannot be saved", async () => {
+    withBoard();
+    api.setNoteCards.mockRejectedValueOnce("io");
+    await render("paper");
+    await drag("Einkaufen", { x: 40, y: 200 });
+    expect(seatOf("Einkaufen")).toBe("0px 0px");
+    expect(container.textContent).toContain(t("cards.notSaved"));
+  });
+
+  it("goes back on Escape and outside the board", async () => {
+    withBoard();
+    await render("paper");
+    await pointer("pointerdown", 100, 100, rowButton("Einkaufen"));
+    await pointer("pointermove", 300, 300);
+    await press(document.body, "Escape");
+    await pointer("pointerup", 300, 300);
+    await drag("Einkaufen", { x: -300, y: 40 });
+    expect(seatOf("Einkaufen")).toBe("0px 0px");
+    expect(api.setNoteCards).not.toHaveBeenCalled();
+  });
+
+  it("files a card dropped on a category and leaves its place alone", async () => {
+    withBoard();
+    const work = { id: "c-work", name: "Beruf", color: "sky" };
+    api.listCategories.mockResolvedValue([work]);
+    api.setNoteCategory.mockResolvedValue([work.id]);
+    await render("paper");
+    const pill = container.querySelector(".nav-pill");
+    if (!pill) throw new Error("pill missing");
+    Reflect.set(document, "elementFromPoint", () => pill);
+    try {
+      await pointer("pointerdown", 100, 100, rowButton("Einkaufen"));
+      await pointer("pointermove", 120, 120);
+      // Over the board the card shows itself; the label comes with the way to the sidebar.
+      expect(container.querySelector(".drag-ghost")).toBeNull();
+      await pointer("pointermove", -50, 120);
+      expect(container.querySelector(".drag-ghost.over")?.textContent).toBe("Einkaufen");
+      await pointer("pointerup", -50, 120);
+      await settle();
+    } finally {
+      Reflect.deleteProperty(document, "elementFromPoint");
+    }
+    expect(api.setNoteCategory).toHaveBeenCalledWith(GENERAL, A, work.id, true);
+    expect(api.setNoteCards).not.toHaveBeenCalled();
+    expect(seatOf("Einkaufen")).toBe("0px 0px");
+  });
+
+  it("moves the focused card with Alt and the arrows, several steps in one write", async () => {
+    withBoard();
+    await render("paper");
+    vi.useFakeTimers();
+    try {
+      const card = rowButton("Einkaufen");
+      const step = (key: string) =>
+        act(async () => {
+          const event = new KeyboardEvent("keydown", {
+            key,
+            altKey: true,
+            bubbles: true,
+            cancelable: true,
+          });
+          card.dispatchEvent(event);
+          // Alt+Left would leave the page.
+          expect(event.defaultPrevented).toBe(true);
+          await Promise.resolve();
+        });
+      await step("ArrowRight");
+      await step("ArrowRight");
+      await step("ArrowDown");
+      expect(seatOf("Einkaufen")).toBe("40px 20px");
+      expect(container.textContent).toContain(t("cards.position", { x: 40, y: 20 }));
+      expect(api.setNoteCards).not.toHaveBeenCalled();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(api.setNoteCards).toHaveBeenCalledTimes(1);
+      expect(api.setNoteCards.mock.calls[0]?.[0]).toMatchObject([
+        { id: A, card: { x: 40, y: 20 } },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("moves every selected card together", async () => {
+    withBoard();
+    await render("paper");
+    await clickWith(rowButton("Einkaufen"), COMMAND);
+    await clickWith(rowButton("Projekt"), COMMAND);
+    const from = seatOf("Projekt");
+    expect(from).toBe("290px 28px");
+    await drag("Einkaufen", { x: 30, y: 50 });
+    expect(seatOf("Einkaufen")).toBe("30px 50px");
+    expect(seatOf("Projekt")).toBe("320px 78px");
+    expect(api.setNoteCards.mock.calls[0]?.[0]).toHaveLength(2);
+    expect(selectedTitles()).toHaveLength(2);
+  });
+
+  /** The hook alone, with `count` placed cards: a board of thousands is slow to draw here. */
+  async function withPlaces(count: number) {
+    const place = (at: number) => ({ x: at % 700, y: at * 3, z: at });
+    const listed = Array.from({ length: count }, (_, at) =>
+      row(
+        `00000000-0000-4000-8000-${String(at).padStart(12, "0")}`,
+        `Karte ${String(at)}`,
+        "mint",
+        { card: place(at) },
+      ),
+    );
+    const env = {
+      t,
+      inform: vi.fn<(notice: Notice) => void>(),
+      report: vi.fn<(notice: Notice) => void>(),
+      dismiss: vi.fn<(notice: Notice) => void>(),
+      fail: vi.fn<(error: unknown) => void>(),
+      store: vi.fn<(places: ReadonlyMap<string, CardPlace | null>) => void>(),
+      reload: vi.fn<() => void>(),
+    };
+    let run: () => void = () => undefined;
+    let shownPlaces: () => (CardPlace | null)[] = () => [];
+    function Probe() {
+      const places = useCardPlaces(env);
+      const rows = listed.map((each) => ({
+        folder: GENERAL,
+        id: each.id,
+        card: each.card ?? null,
+      }));
+      run = () => {
+        places.tidy(rows);
+      };
+      shownPlaces = () => places.shown(rows).map(({ card }) => card);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    const step = async (action: () => void) => {
+      await act(async () => {
+        action();
+        await Promise.resolve();
+      });
+      await settle();
+    };
+    await step(() => {
+      root.render(<Probe />);
+    });
+    return {
+      env,
+      listed,
+      place,
+      tidy: () =>
+        step(() => {
+          run();
+        }),
+      undo: () =>
+        step(() => {
+          env.inform.mock.calls[0]?.[0].action?.run();
+        }),
+      shown: () => shownPlaces(),
+      sent: () => api.setNoteCards.mock.calls.map(([cards]) => cards),
+      end: () =>
+        step(() => {
+          root.unmount();
+        }),
+    };
+  }
+
+  it("tidies up in parts of 5000 cards, and Undo lays them back", async () => {
+    const { place, tidy, undo, sent, end } = await withPlaces(5002);
+    await tidy();
+    expect(sent().map((cards) => cards.length)).toEqual([5000, 2]);
+    expect(
+      sent()
+        .flat()
+        .every(({ card }) => card === null),
+    ).toBe(true);
+    await undo();
+    expect(sent().map((cards) => cards.length)).toEqual([5000, 2, 5000, 2]);
+    expect(sent()[3]?.[1]?.card).toEqual(place(5001));
+    await end();
+  });
+
+  it("says that only a part was saved, and loads what is there now", async () => {
+    const { env, place, tidy, shown, end } = await withPlaces(5002);
+    api.setNoteCards.mockResolvedValueOnce(null).mockRejectedValueOnce("io");
+    await tidy();
+    expect(env.report).toHaveBeenCalledTimes(1);
+    expect(env.report.mock.calls[0]?.[0].message).toBe(t("cards.partlySaved"));
+    expect(env.reload).toHaveBeenCalledTimes(1);
+    // The first part stays at its new place, the rest is back.
+    expect(env.store.mock.calls[0]?.[0].size).toBe(5000);
+    expect(shown()[0]).toBeNull();
+    expect(shown()[5001]).toEqual(place(5001));
+    await end();
+  });
+
+  it("lays the others back on Undo when one of the notes was deleted meanwhile", async () => {
+    const { env, listed, place, tidy, undo, sent, shown, end } = await withPlaces(3);
+    await tidy();
+    // One of the two left is in the archive, which is not gone.
+    api.listNotes.mockResolvedValue(listed.slice(2));
+    api.listArchive.mockResolvedValue(listed.slice(0, 1));
+    api.setNoteCards.mockRejectedValueOnce("not-found");
+    await undo();
+    expect(sent().map((cards) => cards.length)).toEqual([3, 3, 2]);
+    expect(sent()[2]?.map(({ card }) => card)).toEqual([place(0), place(2)]);
+    expect(shown()[2]).toEqual(place(2));
+    expect(env.report).not.toHaveBeenCalled();
+    await end();
+  });
+
+  /** A board far taller than its room, with the card "Projekt" alone at its lower end. */
+  async function withFarCard() {
+    withBoard();
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint"),
+      row(B, "Projekt", "sky", { card: { x: 300, y: 2400, z: 5 } }),
+    ]);
+    await render("paper");
+    const room = container.querySelector(".paper-board");
+    if (!room) throw new Error("board missing");
+    expect(room.scrollTop).toBe(0);
+    return room;
+  }
+
+  it("scrolls to a card far below that a search leaves alone", async () => {
+    const room = await withFarCard();
+    vi.mocked(searchNotes).mockResolvedValue([
+      {
+        path: null,
+        folderKey: "general",
+        id: B,
+        title: "Projekt",
+        updatedAt: 1,
+        color: "sky",
+        onDesktop: false,
+        excerpt: "",
+        card: { x: 300, y: 2400, z: 5 },
+      },
+    ]);
+    try {
+      await searchForText("Projekt");
+      expect(seatOf("Projekt")).toBe("300px 2400px");
+      // The room is 700 px high; the card ends 10 px above its lower edge.
+      expect(room.scrollTop).toBe(2400 + 100 + 10 - 700);
+    } finally {
+      vi.mocked(searchNotes).mockResolvedValue([]);
+    }
+  });
+
+  it("scrolls to a card far below that a filter leaves alone, not when the list loads again", async () => {
+    const room = await withFarCard();
+    await click(navColor("Arbeit"));
+    expect(room.scrollTop).toBe(2400 + 100 + 10 - 700);
+    room.scrollTop = 0;
+    await changed();
+    expect(room.scrollTop).toBe(0);
+    await click(button(t("nav.colorsClear")));
+    expect(room.scrollTop).toBe(0);
+  });
+
+  it("offers to tidy up only while a card has its own place", async () => {
+    withBoard();
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint", { card: { x: 400, y: 300, z: 2 } }),
+      row(B, "Projekt", "sky"),
+    ]);
+    await render("paper");
+    expect(seatOf("Einkaufen")).toBe("400px 300px");
+    await click(button(t("cards.tidy")));
+    expect(api.setNoteCards).toHaveBeenLastCalledWith([{ folder: GENERAL, id: A, card: null }]);
+    expect(seatOf("Einkaufen")).toBe("0px 0px");
+    expect(container.querySelector(".cards-tidy")).toBeNull();
+    // The button is gone, so the focus is on a card.
+    expect(document.activeElement?.classList.contains("card-open")).toBe(true);
+    await click(button(t("notes.undo")));
+    expect(seatOf("Einkaufen")).toBe("400px 300px");
   });
 
   it("lays the trash on the table", async () => {

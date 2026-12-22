@@ -1,14 +1,15 @@
-// Look "paper" (direction B, ADR 0004): every note is a card in its own soft color, laid out in a
-// grid like slips on a table; checklists can be ticked right on the card. Beside the sidebar
-// (Sidebar.tsx) the search, "+" and the look switch sit at the top of the grid. A note opens, only
-// by choice (paperSheet.ts), as a sheet over the grid (a modal dialog): Escape or the close button closes it, and the focus goes back to its
-// card. While a sheet is open, notices float at its bottom (else at the window's, NotesArea.tsx).
-// One column below 560 px (styles.css).
+// Look "paper" (direction B, ADR 0004): every note is a card in its own soft color, lying freely on
+// a board like slips on a table (CardBoard.tsx, ADR 0039); checklists can be ticked right on the
+// card. Beside the sidebar (Sidebar.tsx) the search, "+" and the look switch sit at the top of the
+// board. A note opens, only by choice (paperSheet.ts), as a sheet over the board (a modal dialog):
+// Escape or the close button closes it, and the focus goes back to its card. While a sheet is open, notices float at its bottom (else at the window's, NotesArea.tsx).
+// One column in a room below 560 px.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { CardBoard, type CardProps } from "./CardBoard";
 import { colorName, NOTE_COLORS, noteTone, toneVariables } from "./colors";
-import { CheckIcon, CloseIcon, DesktopIcon, MoreIcon } from "./icons";
+import { CheckIcon, CloseIcon, DesktopIcon, MoreIcon, TidyIcon } from "./icons";
 import { LookSwitch } from "./LookSwitch";
 import {
   HeldPanel,
@@ -27,7 +28,7 @@ import {
 import { noteKey } from "./notes";
 import { SharedGroup } from "./SharedGroup";
 import { cardLines } from "./noteText";
-import { dotStyle, type NotesModel, type Row } from "./useNotesArea";
+import { dotStyle, type NotesModel } from "./useNotesArea";
 
 /**
  * What can take the focus inside the sheet, for keeping Tab in it. Of the color radios only the
@@ -49,14 +50,6 @@ function firstCutLine(body: HTMLElement): number | null {
   const lines = Array.from(body.children).filter((line) => line instanceof HTMLElement);
   const at = lines.findIndex((line) => line.offsetTop + line.offsetHeight / 2 > CARD_FADE_START);
   return at === -1 ? lines.length : at;
-}
-
-/** How many columns the card grid shows now, from its resolved tracks. */
-function gridColumns(element: Element): number {
-  const grid = element.closest(".paper-grid");
-  if (grid === null) return 1;
-  const tracks = getComputedStyle(grid).gridTemplateColumns.trim();
-  return tracks === "" || tracks === "none" ? 1 : tracks.split(/\s+/).length;
 }
 
 export function PaperLayout({ m }: { m: NotesModel }) {
@@ -103,18 +96,23 @@ export function PaperLayout({ m }: { m: NotesModel }) {
   return (
     <div className={emptyMode ? "notes-area layout-paper is-empty" : "notes-area layout-paper"}>
       <div className="paper-room" inert={note !== null}>
-        <ListTop m={m} className="paper-top" end={<LookSwitch m={m} />} />
+        <ListTop
+          m={m}
+          className="paper-top"
+          end={
+            <>
+              <TidyButton m={m} />
+              <LookSwitch m={m} />
+            </>
+          }
+        />
         {emptyMode ? (
           <Welcome m={m} mark={<PaperStack m={m} />} />
         ) : (
           <>
             <section className="paper-board" aria-label={t("notes.list")}>
               <ListMessages m={m} />
-              <ul className="paper-grid">
-                {m.visible.map((row, index) => (
-                  <Card key={noteKey(row)} m={m} row={row} index={index} />
-                ))}
-              </ul>
+              <CardBoard m={m} card={Card} />
               <SharedGroup m={m} />
             </section>
             <SelectionBar m={m} />
@@ -215,12 +213,37 @@ export function PaperLayout({ m }: { m: NotesModel }) {
 }
 
 /**
+ * "Tidy up cards" (ADR 0039): the cards shown go back into the columns, with "Undo". There only while
+ * one of them has a place of its own.
+ */
+function TidyButton({ m }: { m: NotesModel }) {
+  const { t, cards, visible } = m;
+  if (!cards.free || visible.every((row) => row.card === null)) return null;
+  return (
+    <button
+      type="button"
+      className="icon-button cards-tidy"
+      aria-label={t("cards.tidy")}
+      title={t("cards.tidy")}
+      onClick={() => {
+        cards.tidy(visible);
+        // The button goes with the last place: the focus stays with the cards.
+        m.focusCurrentRow();
+      }}
+    >
+      <TidyIcon />
+    </button>
+  );
+}
+
+/**
  * One note as a card: its title opens it as a sheet, its checklist can be ticked in place, its
  * tools (on the desktop, the note's menu) show on hover and focus. Only the current card is a Tab
  * stop; the arrow keys move between cards.
  */
-function Card({ m, row, index }: { m: NotesModel; row: Row; index: number }) {
+function Card({ m, row, index, seat }: CardProps) {
   const { t, writable } = m;
+  const { attach, className, style, nearest, onMoveKey } = seat;
   const key = noteKey(row);
   const tabStop = key === m.rovingKey ? 0 : -1;
   const lines = row.preview === null ? [] : cardLines(row.preview, row.title);
@@ -248,8 +271,11 @@ function Card({ m, row, index }: { m: NotesModel; row: Row; index: number }) {
   const bodyClass = cutAt === null ? "card-body" : "card-body is-cut";
   return (
     <li
-      className={m.selection.isSelected(row) ? "card selected" : "card"}
-      style={toneVariables(noteTone(row.color, m.theme))}
+      ref={attach}
+      className={["card", m.selection.isSelected(row) ? "selected" : "", className]
+        .filter((name) => name !== "")
+        .join(" ")}
+      style={{ ...toneVariables(noteTone(row.color, m.theme)), ...style }}
       onContextMenu={(event) => {
         m.onRowContextMenu(row, event);
       }}
@@ -269,7 +295,7 @@ function Card({ m, row, index }: { m: NotesModel; row: Row; index: number }) {
             m.onRowClick(row, event);
           }}
           onKeyDown={(event) => {
-            m.onRowKeyDown(row, index, event, gridColumns(event.currentTarget));
+            if (!onMoveKey(event)) m.onRowKeyDown(row, index, event, nearest);
           }}
           onKeyUp={m.selection.onKeyUp}
         >

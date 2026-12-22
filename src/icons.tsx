@@ -398,6 +398,18 @@ export function PaperLookIcon(props: IconProps) {
   );
 }
 
+/** Cards packed into columns: "Tidy up cards". */
+export function TidyIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="2" y="2" width="5" height="7" rx="1.25" />
+      <rect x="9" y="2" width="5" height="3.5" rx="1.25" />
+      <rect x="2" y="11.5" width="5" height="2.5" rx="1.25" />
+      <rect x="9" y="8" width="5" height="6" rx="1.25" />
+    </Svg>
+  );
+}
+
 /** The look "hangar": a window with a list column and a note under its header. */
 export function HangarLookIcon(props: IconProps) {
   return (

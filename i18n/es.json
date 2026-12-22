@@ -677,6 +677,12 @@
   "image.type": "Este formato de imagen no funciona aquí. Usa PNG, JPEG, GIF o WebP.",
   "image.tooLarge": "La imagen es demasiado grande. Puede tener como máximo 10 MiB y 50 megapíxeles.",
   "image.privateOnly": "Solo puedes pegar imágenes en notas privadas.",
+  "cards.tidy": "Ordenar tarjetas",
+  "cards.tidied": "Tarjetas ordenadas.",
+  "cards.notSaved": "El nuevo lugar no se guardó. Las tarjetas están otra vez como antes.",
+  "cards.partlySaved": "Solo se guardó una parte de las tarjetas. Esas están en su nuevo lugar y las demás otra vez como antes.",
+  "cards.position": "{x} desde la izquierda, {y} desde arriba",
+  "keys.moveCard": "Mover una tarjeta (aspecto Papel)",
   "image.dropped": "La imagen no se ha pegado porque la nota ha cambiado mientras tanto. Vuelve a pegarla.",
   "image.exportMissing.one": "Falta {count} imagen junto al archivo.",
   "image.exportMissing.other": "Faltan {count} imágenes junto al archivo."

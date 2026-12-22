@@ -389,6 +389,21 @@ const SCENES = [
     steps: [{ ready: count(".note-row, .paper-card, .card", 7) }, { run: BLUR, ready: "true" }],
   },
   {
+    // Check only (ADR 0039): a card of the free board under the pointer, over the others, which
+    // stay where they are; no category lit and no label at the pointer while it is on the board.
+    name: "paper-drag",
+    file: "hangar-note-paper-drag",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "paper",
+    steps: [{ ready: count(".paper-grid.free .card", 7) }],
+    drag: {
+      from: { selector: ".card-open", text: "API ideas" },
+      to: { selector: ".card-open", text: "Weekly sync" },
+    },
+    ready: `(${shows(".card.dragging", "API ideas")} && ${count(".card.dragging", 1)} && ${DOC}.querySelector(".drag-ghost") === null)`,
+  },
+  {
     // Send to Hangar (ADR 0020): "Send to Hangar" from the release checklist's "…" menu, the dialog
     // with the running agent sessions (the active one first, one waiting for the person, one
     // without a title, one with a title too long for its row); behind it "API ideas" waits in

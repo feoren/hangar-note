@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createTranslator } from "./i18n";
 import {
+  arrowDirection,
   editShortcutLabel,
   followLinkLabels,
   hubShortcutLabel,
@@ -14,7 +15,9 @@ import {
   matchColorRowShortcut,
   matchFollowLinkShortcut,
   matchLevelShortcut,
+  matchMoveShortcut,
   matchNoteShortcut,
+  moveShortcutLabel,
   matchPrintShortcut,
   matchRowShortcut,
   matchSidebarShortcut,
@@ -36,6 +39,7 @@ import {
   sidebarShortcutLabel,
   sidebarTarget,
   tabTarget,
+  type KeyInfo,
   type Platform,
 } from "./shortcuts";
 
@@ -644,6 +648,40 @@ describe("following a link to another note (ADR 0016)", () => {
       click: "Click",
       key: "⌥↩",
     });
+  });
+});
+
+describe("moving a card of the paper look (ADR 0039)", () => {
+  it("takes Alt and an arrow key, and nothing beside them", () => {
+    const alt = (key: string, extra: Partial<KeyInfo> = {}): KeyInfo => ({
+      key,
+      code: key,
+      altKey: true,
+      ctrlKey: false,
+      shiftKey: false,
+      metaKey: false,
+      ...extra,
+    });
+    expect(
+      ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].map((k) => matchMoveShortcut(alt(k))),
+    ).toEqual(["up", "down", "left", "right"]);
+    expect(matchMoveShortcut(alt("Enter"))).toBeNull();
+    for (const extra of [
+      { altKey: false },
+      { ctrlKey: true },
+      { shiftKey: true },
+      { metaKey: true },
+    ]) {
+      expect(matchMoveShortcut(alt("ArrowUp", extra))).toBeNull();
+    }
+    expect(arrowDirection(alt("ArrowUp"))).toBeNull();
+    expect(arrowDirection(alt("ArrowUp", { altKey: false }))).toBe("up");
+  });
+
+  it("names the keys", () => {
+    const de = createTranslator("de");
+    expect(moveShortcutLabel("windows", de)).toBe("Alt+Pfeiltaste");
+    expect(moveShortcutLabel("mac", de)).toBe("⌥Pfeiltaste");
   });
 });
 

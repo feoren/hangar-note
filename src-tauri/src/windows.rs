@@ -2381,6 +2381,7 @@ mod tests {
                 source: io(),
             }),
             AppError::Service(ServiceError::Meta(MetaError::InvalidBounds)),
+            AppError::Service(ServiceError::Meta(MetaError::InvalidCard)),
             AppError::Service(ServiceError::Meta(MetaError::Io {
                 path: path(),
                 source: io(),
@@ -2599,7 +2600,9 @@ mod tests {
                 | ServiceError::NotATask
                 | ServiceError::NoRepository
                 | ServiceError::NotOpen
-                | ServiceError::Meta(MetaError::InvalidBounds | MetaError::Io { .. })
+                | ServiceError::Meta(
+                    MetaError::InvalidBounds | MetaError::InvalidCard | MetaError::Io { .. },
+                )
                 | ServiceError::Categories(
                     CategoryError::InvalidName(_)
                     | CategoryError::Exists
@@ -2677,6 +2680,7 @@ mod tests {
             "read-only",
             "changed",
             "io",
+            "invalid",
             "invalid",
             "io",
             "on-desktop",

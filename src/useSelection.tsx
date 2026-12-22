@@ -18,6 +18,7 @@ import {
   setNotePinned,
   type Category,
 } from "./api";
+import type { Direction } from "./cardLayout";
 import { swatchVariables, type NoteColor, type Theme } from "./colors";
 import { errorMessage } from "./errors";
 import { pluralKey, type Language, type Translate } from "./i18n";
@@ -53,6 +54,13 @@ import { currentPlatform, matchSelectionShortcut, selectionClick } from "./short
 import type { Row } from "./useNotesArea";
 
 const PLATFORM = currentPlatform();
+
+const EXTENDS = {
+  extendUp: "up",
+  extendDown: "down",
+  extendLeft: "left",
+  extendRight: "right",
+} as const;
 
 /** What the selection takes from the notes area. */
 export interface SelectionEnv {
@@ -221,14 +229,14 @@ export function useSelection(env: SelectionEnv) {
   };
 
   /**
-   * The selection's keys on a row (`columns`: the paper look's grid). `true` when the key was
-   * the selection's and nothing else should handle it.
+   * The selection's keys on a row (`nearest`: the nearest card in a direction, on the paper look's
+   * free board). `true` when the key was the selection's and nothing else should handle it.
    */
   const onKey = (
     row: Row,
     index: number,
     event: React.KeyboardEvent<HTMLElement>,
-    columns?: number,
+    nearest?: ((direction: Direction) => string | null) | null,
   ): boolean => {
     const action = matchSelectionShortcut(event, PLATFORM);
     if (action === null) return false;
@@ -248,26 +256,11 @@ export function useSelection(env: SelectionEnv) {
       setSelection(allOf(order));
       return true;
     }
-    const across = Math.max(1, columns ?? 1);
-    const step =
-      action === "extendRight"
-        ? 1
-        : action === "extendLeft"
-          ? -1
-          : action === "extendDown"
-            ? across
-            : -across;
-    let at = index + step;
-    // Down from a full grid row onto a shorter last one: its last card is the nearest.
-    if (
-      at >= order.length &&
-      step > 1 &&
-      Math.floor(index / step) < Math.floor((order.length - 1) / step)
-    ) {
-      at = order.length - 1;
-    }
-    const target = order[at];
-    if (target === undefined) return true;
+    const direction = EXTENDS[action];
+    const target = nearest
+      ? nearest(direction)
+      : order[index + (direction === "down" || direction === "right" ? 1 : -1)];
+    if (target === undefined || target === null) return true;
     setSelection((before) => extended(before, order, key, target));
     envRef.current.focusRow(target);
     return true;

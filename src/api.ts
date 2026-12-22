@@ -5,6 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
+import type { CardPlace } from "./cardLayout";
 import { isNoteColor, type NoteColor } from "./colors";
 import type { Language, MessageKey } from "./i18n";
 import type { Look } from "./looks";
@@ -44,6 +45,8 @@ export interface NoteRow {
   pinned?: boolean;
   /** In the archive (ADR 0032); left out by an older backend. */
   archived?: boolean;
+  /** Where its card lies in the paper look (ADR 0039); none for a card in the columns. */
+  card?: CardPlace | null;
   /** The start of the content (at most 16 KiB). */
   preview: string;
 }
@@ -61,6 +64,7 @@ export interface SearchHit {
   categories?: string[];
   pinned?: boolean;
   archived?: boolean;
+  card?: CardPlace | null;
 }
 
 /** A note with everything an editor needs (`OpenedNote` in service.rs). */
@@ -1144,6 +1148,13 @@ export const setNoteCategory = (
 /** Pins a note to the top of the list or lets it go; answers whether it is pinned. */
 export const setNotePinned = (folder: NoteFolder, id: string, pinned: boolean) =>
   invoke<boolean>("set_note_pinned", { folder, id, pinned });
+/**
+ * Sets where the cards of several notes lie in the paper look, or forgets it with `null` (ADR 0039),
+ * all of them or none; at most 5000 at once.
+ */
+export const setNoteCards = (
+  cards: readonly { folder: NoteFolder; id: string; card: CardPlace | null }[],
+) => invoke<null>("set_note_cards", { cards });
 /**
  * Moves a note into the archive or brings it back (ADR 0032); answers whether it is archived. A
  * note on the desktop is taken off it first.

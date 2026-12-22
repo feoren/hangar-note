@@ -677,6 +677,12 @@
   "image.type": "Ce format d’image ne fonctionne pas ici. Utilise PNG, JPEG, GIF ou WebP.",
   "image.tooLarge": "L’image est trop grande. Elle peut faire 10 MiB et 50 mégapixels au maximum.",
   "image.privateOnly": "Tu ne peux coller des images que dans des notes privées.",
+  "cards.tidy": "Ranger les cartes",
+  "cards.tidied": "Cartes rangées.",
+  "cards.notSaved": "Le nouvel emplacement n’a pas été enregistré. Les cartes sont revenues comme avant.",
+  "cards.partlySaved": "Seule une partie des cartes a été enregistrée. Celles-ci sont au nouvel emplacement, les autres sont revenues comme avant.",
+  "cards.position": "{x} depuis la gauche, {y} depuis le haut",
+  "keys.moveCard": "Déplacer une carte (apparence Papier)",
   "image.dropped": "L'image n'a pas été collée, car la note a changé entre-temps. Colle-la à nouveau.",
   "image.exportMissing.one": "{count} image manque à côté du fichier.",
   "image.exportMissing.other": "{count} images manquent à côté du fichier."

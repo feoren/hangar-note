@@ -693,6 +693,12 @@
           "markdownDescription": "Enables the set_note_archived command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_note_cards command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-note-cards",
+          "markdownDescription": "Enables the set_note_cards command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_note_category command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-note-category",
@@ -1549,6 +1555,12 @@
           "type": "string",
           "const": "deny-set-note-archived",
           "markdownDescription": "Denies the set_note_archived command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_note_cards command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-note-cards",
+          "markdownDescription": "Denies the set_note_cards command without any pre-configured scope."
         },
         {
           "description": "Denies the set_note_category command without any pre-configured scope.",

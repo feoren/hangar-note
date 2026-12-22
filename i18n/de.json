@@ -677,6 +677,12 @@
   "image.type": "Dieses Bildformat geht hier nicht. Nimm PNG, JPEG, GIF oder WebP.",
   "image.tooLarge": "Das Bild ist zu groß. Es darf höchstens 10 MiB und 50 Megapixel haben.",
   "image.privateOnly": "Bilder kannst du nur in private Notizen einfügen.",
+  "cards.tidy": "Karten aufräumen",
+  "cards.tidied": "Karten aufgeräumt.",
+  "cards.notSaved": "Der neue Platz wurde nicht gespeichert. Die Karten liegen wieder wie vorher.",
+  "cards.partlySaved": "Nur ein Teil der Karten wurde gespeichert. Diese liegen am neuen Platz, die übrigen wieder wie vorher.",
+  "cards.position": "{x} von links, {y} von oben",
+  "keys.moveCard": "Karte verschieben (Aussehen Papier)",
   "image.dropped": "Das Bild wurde nicht eingefügt, weil sich die Notiz inzwischen geändert hat. Füge es noch einmal ein.",
   "image.exportMissing.one": "{count} Bild fehlt neben der Datei.",
   "image.exportMissing.other": "{count} Bilder fehlen neben der Datei."

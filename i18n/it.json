@@ -677,6 +677,12 @@
   "image.type": "Questo formato di immagine non funziona qui. Usa PNG, JPEG, GIF o WebP.",
   "image.tooLarge": "L’immagine è troppo grande. Può avere al massimo 10 MiB e 50 megapixel.",
   "image.privateOnly": "Puoi incollare immagini solo nelle note private.",
+  "cards.tidy": "Riordina le schede",
+  "cards.tidied": "Schede riordinate.",
+  "cards.notSaved": "La nuova posizione non è stata salvata. Le schede sono di nuovo come prima.",
+  "cards.partlySaved": "È stata salvata solo una parte delle schede. Queste sono nella nuova posizione, le altre di nuovo come prima.",
+  "cards.position": "{x} da sinistra, {y} dall’alto",
+  "keys.moveCard": "Sposta una scheda (aspetto Carta)",
   "image.dropped": "L'immagine non è stata incollata perché nel frattempo la nota è cambiata. Incollala di nuovo.",
   "image.exportMissing.one": "Manca {count} immagine accanto al file.",
   "image.exportMissing.other": "Mancano {count} immagini accanto al file."

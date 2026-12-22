@@ -487,6 +487,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::list_trash,
             commands::restore_note,
             commands::set_note_color,
+            commands::set_note_cards,
             commands::set_note_on_top,
             commands::set_note_see_through,
             commands::set_note_rolled_up,

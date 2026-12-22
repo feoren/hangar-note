@@ -9,7 +9,8 @@
 //!
 //! `"seeThrough": true` is added only for a sticky note that turns see-through (ADR 0018), and
 //! `"projectOnly": true` only for one that shows only while its project is active in Hangar
-//! (ADR 0028).
+//! (ADR 0028). `"card": { "x": 40.0, "y": 12.5, "z": 3 }` is added only for a note whose card was
+//! placed by hand in the paper look (ADR 0039).
 //!
 //! Every change is written atomically. A corrupt or newer file is set aside and the defaults
 //! apply, so a broken `meta.json` costs colors and places, never a note. An entry of a note that
@@ -31,7 +32,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::value::RawValue;
 
 use crate::fsio::{
     lock, lock_path_beside, read_capped, set_aside, take_lock, try_set_aside, write_atomic,
@@ -40,6 +42,8 @@ use crate::fsio::{
 
 pub const META_FILE: &str = "meta.json";
 pub const META_VERSION: u32 = 1;
+/// The farthest a card lies from the corner of its board, in logical pixels.
+pub const MAX_CARD_POSITION: f64 = 100_000.0;
 /// Larger remembered sides are taken for garbage, not for a huge screen.
 pub const MAX_SIDE: f64 = 16_384.0;
 /// Room for tens of thousands of entries of about 150 bytes each.
@@ -105,6 +109,33 @@ impl Bounds {
     }
 }
 
+/// Where a note's card lies in the paper look (ADR 0039): logical pixels from the corner of the
+/// board, and its place in the pile, higher on top.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct CardPlace {
+    pub x: f64,
+    pub y: f64,
+    pub z: u32,
+}
+
+impl CardPlace {
+    /// Both sides finite and from 0 to [`MAX_CARD_POSITION`].
+    pub fn plausible(&self) -> bool {
+        // A comparison with NaN is false, so this holds for finite numbers only.
+        [self.x, self.y]
+            .iter()
+            .all(|side| (0.0..=MAX_CARD_POSITION).contains(side))
+    }
+}
+
+/// A stored card place, `None` for whatever is none: read apart from the rest of the entry, so a
+/// broken one (even a number no float holds) never costs the note's color or window.
+fn lenient_card<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<CardPlace>, D::Error> {
+    let raw = Box::<RawValue>::deserialize(deserializer)?;
+    let card: Option<CardPlace> = serde_json::from_str(raw.get()).unwrap_or_default();
+    Ok(card.filter(CardPlace::plausible))
+}
+
 /// What Hangar Note keeps about one note.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -124,14 +155,22 @@ pub struct NoteLook {
     pub see_through: bool,
     /// The sticky note of a project's note shows only while Hangar's active session works in that
     /// project (ADR 0028). Written only when on, like `seeThrough`; an older build drops it on its
-    /// next change of the entry, and the note then simply shows, as it did before.
+    /// next change of the file, and the note then simply shows, as it did before.
     #[serde(default, skip_serializing_if = "is_off")]
     pub project_only: bool,
     /// The sticky note is rolled up to its title bar (ADR 0034). Written only when on, like
-    /// `seeThrough`; an older build drops it on its next change of the entry, and the note then
+    /// `seeThrough`; an older build drops it on its next change of the file, and the note then
     /// shows at its full height, which `bounds` keeps for exactly that reason.
     #[serde(default, skip_serializing_if = "is_off")]
     pub rolled_up: bool,
+    /// Where the note's card lies in the paper look (ADR 0039). Written only when set; an older
+    /// build drops it on its next change of the file, and the card then lies in the columns.
+    #[serde(
+        default,
+        deserialize_with = "lenient_card",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub card: Option<CardPlace>,
 }
 
 fn is_off(value: &bool) -> bool {
@@ -181,6 +220,9 @@ impl MetaWrites {
 pub enum MetaError {
     #[error("Invalid window bounds")]
     InvalidBounds,
+    /// A place outside the board or none at all, or too many places in one call.
+    #[error("Invalid card place")]
+    InvalidCard,
     /// Shown and logged without the path (security review B3).
     #[error("{}", crate::fsio::storage_log_io(path, source))]
     Io {
@@ -195,7 +237,7 @@ impl MetaError {
     pub fn storage_code(&self) -> Option<StorageCode> {
         match self {
             Self::Io { source, .. } => Some(StorageCode::of(source)),
-            Self::InvalidBounds => None,
+            Self::InvalidBounds | Self::InvalidCard => None,
         }
     }
 
@@ -203,7 +245,7 @@ impl MetaError {
     pub fn code(&self) -> &'static str {
         match self {
             Self::Io { source, .. } => StorageCode::of(source).as_str(),
-            Self::InvalidBounds => crate::notes::INVALID_CODE,
+            Self::InvalidBounds | Self::InvalidCard => crate::notes::INVALID_CODE,
         }
     }
 }
@@ -266,10 +308,20 @@ fn entry(file: &MetaFile, scope: &str, id: &str) -> Option<NoteLook> {
         .copied()
 }
 
+fn put(file: &mut MetaFile, scope: &str, id: &str, look: NoteLook) {
+    file.notes
+        .entry(scope.to_owned())
+        .or_default()
+        .insert(id.to_owned(), look);
+}
+
 /// Whether the file may hold a changed entry.
 fn check(look: &NoteLook) -> Result<(), MetaError> {
     if look.bounds.is_some_and(|b| !b.plausible()) {
         return Err(MetaError::InvalidBounds);
+    }
+    if look.card.is_some_and(|card| !card.plausible()) {
+        return Err(MetaError::InvalidCard);
     }
     Ok(())
 }
@@ -358,6 +410,26 @@ impl MetaStore {
         id: &str,
         change: impl FnOnce(&MetaFile, &mut NoteLook),
     ) -> Result<NoteLook, MetaError> {
+        self.edit(|file| {
+            let had = entry(file, scope, id);
+            let mut look = had.unwrap_or_default();
+            change(file, &mut look);
+            check(&look)?;
+            let changed = had != Some(look);
+            if changed {
+                put(file, scope, id, look);
+            }
+            Ok((look, changed))
+        })
+    }
+
+    /// The one read, modify, write of the file, as [`MetaStore::update`] describes it. `change`
+    /// answers whether it changed anything; without a change nothing is written, and an error
+    /// leaves the file and memory as they are.
+    fn edit<T>(
+        &self,
+        change: impl FnOnce(&mut MetaFile) -> Result<(T, bool), MetaError>,
+    ) -> Result<T, MetaError> {
         // The lock file before the mutex: a reader of the entries in memory (`get`, on a UI
         // thread) never waits for the other app's write.
         let _held =
@@ -380,24 +452,15 @@ impl MetaStore {
             OnDisk::Failed(source) => return Err(io_error(&self.path, source)),
             OnDisk::Unreadable => (entries.clone(), true),
         };
-        let had = entry(&next, scope, id);
-        let mut look = had.unwrap_or_default();
-        change(&next, &mut look);
-        check(&look)?;
-        if had == Some(look) {
-            *entries = next;
-            return Ok(look);
+        let (answer, changed) = change(&mut next)?;
+        if changed {
+            if unreadable {
+                try_set_aside(&self.path).map_err(|source| io_error(&self.path, source))?;
+            }
+            self.write(&next)?;
         }
-        if unreadable {
-            try_set_aside(&self.path).map_err(|source| io_error(&self.path, source))?;
-        }
-        next.notes
-            .entry(scope.to_owned())
-            .or_default()
-            .insert(id.to_owned(), look);
-        self.write(&next)?;
         *entries = next;
-        Ok(look)
+        Ok(answer)
     }
 
     /// Sets the color of several notes of one scope with one read and one write of the file, for
@@ -410,47 +473,43 @@ impl MetaStore {
         scope: &str,
         colors: &[(String, NoteColor)],
     ) -> Result<(), MetaError> {
-        let _held =
-            take_lock(&self.lock_path, META_LOCK_WAIT, META_LOCK_RETRY).map_err(|source| {
-                MetaError::Io {
-                    path: self.lock_path.clone(),
-                    source,
+        self.edit(|file| {
+            let mut changed = false;
+            for (id, color) in colors {
+                let had = entry(file, scope, id);
+                let mut look = had.unwrap_or_default();
+                look.color = *color;
+                if had != Some(look) {
+                    put(file, scope, id, look);
+                    changed = true;
                 }
-            })?;
-        let mut entries = lock(&self.entries);
-        let io_error = |path: &Path, source| MetaError::Io {
-            path: path.to_path_buf(),
-            source,
-        };
-        let (mut next, unreadable) = match read_disk(&self.path) {
-            OnDisk::Valid(file) => (file, false),
-            OnDisk::Missing => (entries.clone(), false),
-            OnDisk::Failed(source) => return Err(io_error(&self.path, source)),
-            OnDisk::Unreadable => (entries.clone(), true),
-        };
-        let mut changed = false;
-        for (id, color) in colors {
-            let had = entry(&next, scope, id);
-            let mut look = had.unwrap_or_default();
-            look.color = *color;
-            if had != Some(look) {
-                next.notes
-                    .entry(scope.to_owned())
-                    .or_default()
-                    .insert(id.clone(), look);
+            }
+            Ok(((), changed))
+        })
+    }
+
+    /// Sets or forgets (`None`) the card places of several notes, given as scope key, ID and place,
+    /// with one read and one write of the file (ADR 0039): all of them or, on an error, none. Like
+    /// [`MetaStore::update_colors`] it changes only that field. Forgetting the place of a note
+    /// without an entry makes none.
+    pub fn update_cards(
+        &self,
+        cards: &[(String, String, Option<CardPlace>)],
+    ) -> Result<(), MetaError> {
+        self.edit(|file| {
+            let mut changed = false;
+            for (scope, id, card) in cards {
+                let mut look = entry(file, scope, id).unwrap_or_default();
+                if look.card == *card {
+                    continue;
+                }
+                look.card = *card;
+                check(&look)?;
+                put(file, scope, id, look);
                 changed = true;
             }
-        }
-        if !changed {
-            *entries = next;
-            return Ok(());
-        }
-        if unreadable {
-            try_set_aside(&self.path).map_err(|source| io_error(&self.path, source))?;
-        }
-        self.write(&next)?;
-        *entries = next;
-        Ok(())
+            Ok(((), changed))
+        })
     }
 
     /// Carries an entry over to a new ID (a restored note whose old ID was taken again), as the
@@ -859,6 +918,114 @@ mod tests {
             .unwrap();
         let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert!(json["notes"][scope][ID].get("projectOnly").is_none());
+    }
+
+    /// ADR 0039: card places are set and forgotten together, written only when set, and touch no
+    /// other field and no other note, also not what another process wrote meanwhile.
+    #[test]
+    fn card_places_are_set_in_one_write_and_keep_everything_else() {
+        let dir = TempDir::new("meta-cards");
+        let path = dir.path().join(META_FILE);
+        let mine = MetaStore::open(&path, MetaWrites::Allowed);
+        let other = MetaStore::open(&path, MetaWrites::Allowed);
+        other
+            .update("general", ID, |look| {
+                look.bounds = Some(place());
+                look.color = NoteColor::Mint;
+            })
+            .unwrap();
+        let scope = "0123456789abcdef0123456789abcdef";
+        let card = |x, y, z| Some(CardPlace { x, y, z });
+        let of = |scope: &str, id: &str, card| (scope.to_owned(), id.to_owned(), card);
+        mine.update_cards(&[
+            of("general", ID, card(0.0, 12.5, 0)),
+            of(scope, OTHER, card(100_000.0, 7.0, 3)),
+        ])
+        .unwrap();
+        let on_disk = MetaStore::open(&path, MetaWrites::Deferred);
+        let look = on_disk.get("general", ID);
+        assert_eq!((look.color, look.bounds), (NoteColor::Mint, Some(place())));
+        assert_eq!(look.card, card(0.0, 12.5, 0));
+        assert_eq!(on_disk.get(scope, OTHER).card, card(100_000.0, 7.0, 3));
+        assert_eq!(mine.get("general", ID), look);
+
+        // Other changes keep the place, a new ID takes it along.
+        other
+            .update("general", ID, |look| look.open = true)
+            .unwrap();
+        other.rename("general", ID, OTHER).unwrap();
+        assert_eq!(other.get("general", ID).card, card(0.0, 12.5, 0));
+        assert_eq!(other.get("general", OTHER).card, card(0.0, 12.5, 0));
+
+        // One place that is none: nothing is changed.
+        let before = fs::read(&path).unwrap();
+        for bad in [
+            card(-0.5, 0.0, 0),
+            card(0.0, 100_000.5, 0),
+            card(f64::NAN, 0.0, 0),
+            card(0.0, f64::INFINITY, 0),
+        ] {
+            let error = mine
+                .update_cards(&[of("general", ID, card(9.0, 9.0, 9)), of(scope, OTHER, bad)])
+                .unwrap_err();
+            assert_eq!(error.code(), "invalid");
+        }
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_eq!(mine.get("general", ID).card, card(0.0, 12.5, 0));
+
+        // Forgotten, the field is gone and the rest stays; a note without an entry gets none.
+        let unknown = "2c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5";
+        mine.update_cards(&[of("general", ID, None), of("general", unknown, None)])
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(json["notes"]["general"][ID].get("card").is_none());
+        assert_eq!(json["notes"]["general"][ID]["open"], true);
+        assert_eq!(json["notes"]["general"][ID]["color"], "mint");
+        assert!(json["notes"]["general"].get(unknown).is_none());
+        assert_eq!(json["notes"][scope][OTHER]["card"]["z"], 3);
+        // The same again writes nothing.
+        let stamp = fs::metadata(&path).unwrap().modified().unwrap();
+        mine.update_cards(&[of("general", ID, None)]).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), stamp);
+        assert_eq!(broken_files(&dir), 0);
+    }
+
+    #[test]
+    fn a_broken_card_place_costs_nothing_else() {
+        let dir = TempDir::new("meta-card-broken");
+        let path = dir.path().join(META_FILE);
+        for (card, good) in [
+            (r#"{"x":1,"y":2.5,"z":3}"#, true),
+            (r#"{"x":1,"y":2,"z":3,"later":true}"#, true),
+            ("null", false),
+            ("7", false),
+            (r#""here""#, false),
+            ("[]", false),
+            ("{}", false),
+            (r#"{"x":1,"y":2}"#, false),
+            (r#"{"x":-1,"y":2,"z":3}"#, false),
+            (r#"{"x":1,"y":100001,"z":3}"#, false),
+            (r#"{"x":1e999,"y":2,"z":3}"#, false),
+            (r#"{"x":1,"y":2,"z":-1}"#, false),
+            (r#"{"x":1,"y":2,"z":1.5}"#, false),
+            (r#"{"x":1,"y":2,"z":4294967296}"#, false),
+            (r#"{"x":"1","y":2,"z":3}"#, false),
+        ] {
+            let entry = format!(r#"{{"color":"sky","open":true,"card":{card},"onTop":true}}"#);
+            fs::write(
+                &path,
+                format!(r#"{{"version":1,"notes":{{"general":{{"{ID}":{entry}}}}}}}"#),
+            )
+            .unwrap();
+            let look = MetaStore::open(&path, MetaWrites::Allowed).get("general", ID);
+            assert_eq!(look.card.is_some(), good, "{card}");
+            assert_eq!(
+                (look.color, look.open, look.on_top),
+                (NoteColor::Sky, true, true),
+                "{card}"
+            );
+        }
+        assert_eq!(broken_files(&dir), 0);
     }
 
     /// Security review N1: a file that cannot be read (here a folder in its place) is never written

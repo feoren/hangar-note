@@ -31,6 +31,9 @@
 // list, so the text fields (the search, the editor) keep Ctrl+A and Escape; plain Space stays what
 // it is on a button.
 //
+// On the free board of the paper look (ADR 0039) Alt and an arrow key move the card under the focus,
+// with a selection all selected cards. A card's title is a button, so no text needs these keys.
+//
 // A link to another note (`[[Title]]`, ADR 0016) opens with one click on its title (the rule is
 // `plainClickOpens` in links.ts: not while the cursor stands in it, not on a selection), and also
 // with Ctrl+click (Cmd+click on macOS). Alt+Enter opens the link at the cursor from the keyboard;
@@ -61,6 +64,7 @@
 // search; none of them types a character.
 
 import type { ClipboardNoteShortcut, NewNoteShortcut, QuickSearchShortcut } from "./api";
+import type { Direction } from "./cardLayout";
 import type { Translate } from "./i18n";
 
 export type Platform = "windows" | "mac" | "linux";
@@ -328,6 +332,30 @@ export function matchColorRowShortcut(event: KeyInfo): ColorRowAction | null {
 /** The action for a key press on a category of the sidebar: the keys of a color row. */
 export function matchCategoryShortcut(event: KeyInfo): ColorRowAction | null {
   return matchColorRowShortcut(event);
+}
+
+const ARROWS: Readonly<Partial<Record<string, Direction>>> = {
+  ArrowUp: "up",
+  ArrowDown: "down",
+  ArrowLeft: "left",
+  ArrowRight: "right",
+};
+
+/** Alt and an arrow key on a card: the direction it moves in (ADR 0039), or `null`. */
+export function matchMoveShortcut(event: KeyInfo): Direction | null {
+  if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
+  return ARROWS[event.key] ?? null;
+}
+
+/** "Alt+Pfeiltaste" or "⌥Pfeiltaste", for the shortcuts dialog. */
+export function moveShortcutLabel(platform: Platform, t: Translate): string {
+  return `${platform === "mac" ? "⌥" : `${t("key.alt")}+`}${t("key.arrow")}`;
+}
+
+/** An arrow key without any other: the direction the focus moves in, or `null`. */
+export function arrowDirection(event: KeyInfo): Direction | null {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
+  return ARROWS[event.key] ?? null;
 }
 
 export type SelectionKey =

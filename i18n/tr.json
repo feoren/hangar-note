@@ -677,6 +677,12 @@
   "image.type": "Bu görsel biçimi burada çalışmıyor. PNG, JPEG, GIF veya WebP kullan.",
   "image.tooLarge": "Görsel çok büyük. En fazla 10 MiB ve 50 megapiksel olabilir.",
   "image.privateOnly": "Görselleri yalnızca özel notlara yapıştırabilirsin.",
+  "cards.tidy": "Kartları düzenle",
+  "cards.tidied": "Kartlar düzenlendi.",
+  "cards.notSaved": "Yeni yer kaydedilmedi. Kartlar yeniden eskisi gibi duruyor.",
+  "cards.partlySaved": "Kartların yalnızca bir kısmı kaydedildi. Bunlar yeni yerinde, diğerleri yeniden eskisi gibi duruyor.",
+  "cards.position": "Soldan {x}, üstten {y}",
+  "keys.moveCard": "Kartı taşı (Kâğıt görünümü)",
   "image.dropped": "Not bu sırada değiştiği için görsel yapıştırılmadı. Tekrar yapıştır.",
   "image.exportMissing.one": "Dosyanın yanında {count} görsel eksik.",
   "image.exportMissing.other": "Dosyanın yanında {count} görsel eksik."

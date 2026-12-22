@@ -677,6 +677,12 @@
   "image.type": "Ten format obrazu tutaj nie działa. Użyj PNG, JPEG, GIF lub WebP.",
   "image.tooLarge": "Obraz jest za duży. Może mieć najwyżej 10 MiB i 50 megapikseli.",
   "image.privateOnly": "Obrazy możesz wklejać tylko do prywatnych notatek.",
+  "cards.tidy": "Uporządkuj karty",
+  "cards.tidied": "Karty uporządkowane.",
+  "cards.notSaved": "Nowe miejsce nie zostało zapisane. Karty leżą znowu tak jak przedtem.",
+  "cards.partlySaved": "Zapisano tylko część kart. Te leżą w nowym miejscu, pozostałe znowu tak jak przedtem.",
+  "cards.position": "{x} od lewej, {y} od góry",
+  "keys.moveCard": "Przesuń kartę (wygląd Papier)",
   "image.dropped": "Obraz nie został wklejony, ponieważ notatka w międzyczasie się zmieniła. Wklej go ponownie.",
   "image.exportMissing.one": "Obok pliku brakuje {count} obrazu.",
   "image.exportMissing.other": "Obrazy, których brakuje obok pliku: {count}"

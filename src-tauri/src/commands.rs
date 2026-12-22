@@ -37,9 +37,9 @@ use hangar_note_core::quick_search::QuickHit;
 use hangar_note_core::replies::{NoteReply, Replies};
 use hangar_note_core::requests::{HubRequest, LinkGate, Requests};
 use hangar_note_core::service::{
-    BranchCreated, BranchLookup, Editor, HitRow, LinkTarget, LinkedNote, NoteRow, NoteVersions,
-    NotesService, OpenTasks, OpenedNote, ProjectBranch, Renamed, TaskNotes, TodayCreated,
-    TodayNote, TrashRow,
+    BranchCreated, BranchLookup, CardChange, Editor, HitRow, LinkTarget, LinkedNote, NoteRow,
+    NoteVersions, NotesService, OpenTasks, OpenedNote, ProjectBranch, Renamed, TaskNotes,
+    TodayCreated, TodayNote, TrashRow,
 };
 use hangar_note_core::settings::{Look, Settings, SettingsStore, Theme};
 use hangar_note_core::templates::{DeletedTemplateRef, TemplateView};
@@ -576,6 +576,25 @@ pub async fn set_note_color(
     windows::notify_sticky(&app, &key, &look);
     notify_hub(&app);
     Ok(look.color)
+}
+
+/// Where the cards of several notes lie in the paper look (ADR 0039), all in one write of
+/// `meta.json`; `null` forgets a place. On a blocking thread: the scopes named are read and the
+/// write may wait for the other app's.
+#[tauri::command]
+pub async fn set_note_cards(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    cards: Vec<CardChange>,
+) -> Result<(), AppError> {
+    hub_only(&window)?;
+    let worker = Arc::clone(service.inner());
+    tauri::async_runtime::spawn_blocking(move || worker.set_cards(&cards))
+        .await
+        .map_err(|error| AppError::Task(error.to_string()))??;
+    notify_hub(&app);
+    Ok(())
 }
 
 #[tauri::command]

@@ -23,6 +23,7 @@ import type {
   Status,
   Template,
 } from "../../src/api";
+import type { CardPlace } from "../../src/cardLayout";
 import { isNoteColor, type NoteColor } from "../../src/colors";
 import { resolveLink, textLinks } from "../../src/links";
 import { LANGUAGES } from "../../src/i18n";
@@ -575,6 +576,29 @@ function onDesktop(note: MockNote): boolean {
   return note.onDesktop === true || (PROJECT_STICKY && note.id === PROJECT_STICKY_ID);
 }
 
+/** Where cards lie on the paper look's board (ADR 0039): some placed by hand in its scenes. */
+const CARDS = new Map<string, CardPlace>(
+  SCENE.startsWith("paper")
+    ? [
+        ["a1b2c3d4e5f6", { x: 24, y: 18, z: 1 }],
+        ["b2c3d4e5f6a1", { x: 352, y: 54, z: 2 }],
+        ["d4e5f6a1b2c3", { x: 566, y: 196, z: 3 }],
+      ]
+    : [],
+);
+
+/** A place as `set_note_cards` takes it. */
+function isCardPlace(value: unknown): value is CardPlace {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "x" in value &&
+    "y" in value &&
+    "z" in value &&
+    [value.x, value.y, value.z].every((side) => typeof side === "number")
+  );
+}
+
 function row(path: string | null, note: MockNote, order: number): NoteRow {
   return {
     folderKey: folderKeyOf(path),
@@ -588,6 +612,7 @@ function row(path: string | null, note: MockNote, order: number): NoteRow {
     categories: categoriesOf(note.id),
     pinned: PINNED.has(note.id),
     archived: ARCHIVED.has(note.id),
+    card: CARDS.get(note.id) ?? null,
     preview: note.text,
   };
 }
@@ -1530,6 +1555,19 @@ const handlers: Record<string, (args: Args) => unknown> = {
     if (args.pinned === true) PINNED.add(args.id);
     else PINNED.delete(args.id);
     return args.pinned === true;
+  },
+  set_note_cards: (args) => {
+    const cards: unknown[] = Array.isArray(args.cards) ? args.cards : [];
+    for (const each of cards) {
+      if (typeof each !== "object" || each === null || !("id" in each) || !("card" in each)) {
+        throw new Error("invalid");
+      }
+      if (typeof each.id !== "string") throw new Error("invalid-id");
+      if (each.card === null) CARDS.delete(each.id);
+      else if (isCardPlace(each.card)) CARDS.set(each.id, each.card);
+      else throw new Error("invalid");
+    }
+    return null;
   },
   // No note of the day yet: "Today" starts its draft, titled with the shot's date.
   find_today_note: () => null,

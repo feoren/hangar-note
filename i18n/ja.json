@@ -677,6 +677,12 @@
   "image.type": "この画像形式は使えません。PNG、JPEG、GIF、WebP を使ってください。",
   "image.tooLarge": "画像が大きすぎます。10 MiB、5000 万画素までにしてください。",
   "image.privateOnly": "画像を貼り付けられるのはプライベートのメモだけです。",
+  "cards.tidy": "カードを整理",
+  "cards.tidied": "カードを整理しました。",
+  "cards.notSaved": "新しい位置を保存できませんでした。カードは元の位置に戻りました。",
+  "cards.partlySaved": "一部のカードだけ保存されました。保存されたカードは新しい位置に、残りは元の位置にあります。",
+  "cards.position": "左から {x}、上から {y}",
+  "keys.moveCard": "カードを動かす（外観「ペーパー」）",
   "image.dropped": "その間にメモが変わったため、画像は貼り付けられませんでした。もう一度貼り付けてください。",
   "image.exportMissing.one": "ファイルの横に画像が {count} 件ありません。",
   "image.exportMissing.other": "ファイルの横に画像が {count} 件ありません。"

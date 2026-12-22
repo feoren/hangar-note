@@ -26,6 +26,7 @@ const COMMANDS: &[&str] = &[
     "list_trash",
     "restore_note",
     "set_note_color",
+    "set_note_cards",
     "set_note_on_top",
     "set_note_see_through",
     "set_note_rolled_up",

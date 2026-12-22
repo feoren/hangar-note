@@ -5082,6 +5082,8 @@ pre.versions-text {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  /* The room is the same with and without a scroll bar, so cards never move because of it. */
+  scrollbar-gutter: stable;
   /* hangar's list (`.list-wrap`): the rows' inset on every side. */
   padding: var(--row-inset);
 }
@@ -5090,12 +5092,41 @@ pre.versions-text {
    inset as the edges, one even rhythm. */
 .paper-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: var(--row-inset);
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* The free board (CardBoard.tsx, ADR 0039): each card lies at its own point, set through
+   `translate`, so `transform` stays the hover's. The width is CARD_WIDTH of cardLayout.ts. */
+.paper-grid.free {
+  position: relative;
+  display: block;
+  isolation: isolate;
+}
+
+.paper-grid.free .card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 280px;
+}
+
+/* After a move the cards glide into the free room; a new width or a reload never animates. */
+.paper-grid.gliding .card {
+  transition:
+    translate 220ms var(--ease-out),
+    transform 160ms var(--ease-out),
+    box-shadow 160ms var(--ease-out),
+    background-color 200ms var(--ease-out);
+}
+
+/* The card the keyboard is on is never hidden under another one. */
+.paper-grid.free .card:has(:focus-visible) {
+  z-index: 99999 !important;
 }
 
 /* A card in the note's soft color; a 3 px strip in its edge tone carries the color at 3 : 1. */
@@ -5133,6 +5164,21 @@ pre.versions-text {
       0 0 0 1px var(--note-head),
       0 8px 20px var(--shadow);
   }
+}
+
+/* While it is dragged: lifted off the board, whatever lies below it. */
+.paper-grid.free .card.dragging {
+  transform: none;
+  box-shadow:
+    0 0 0 1px var(--note-head),
+    0 14px 32px var(--shadow);
+  transition: box-shadow 160ms var(--ease-out);
+}
+
+.paper-grid.free .card.dragging.selected {
+  box-shadow:
+    0 0 0 2px var(--accent),
+    0 14px 32px var(--shadow);
 }
 
 .card-title {
@@ -5498,10 +5544,6 @@ pre.versions-text {
     right: 8px;
     width: auto;
   }
-  .paper-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .paper-sheet {
     inset: 0;
     width: 100%;
@@ -6013,6 +6055,10 @@ pre.versions-text {
 
   .card:hover {
     transform: none !important;
+  }
+
+  .paper-grid.gliding .card {
+    transition: none;
   }
 
   .icon-button:active,

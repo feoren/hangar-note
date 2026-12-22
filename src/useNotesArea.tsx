@@ -94,6 +94,8 @@ import {
   withMembership,
 } from "./categories";
 import { dragsWith, dropTargetOf, ghostPlace, passedThreshold, type Point } from "./categoryDrag";
+import type { CardPlace, Direction } from "./cardLayout";
+import type { BoardDrag, BoardHandle } from "./CardBoard";
 import { copyText } from "./clipboard";
 import {
   colorName,
@@ -160,6 +162,7 @@ import {
 } from "./notesScope";
 import { clearNotice, noNotices, putNotice, shownNotice, type NoticeSlots } from "./notices";
 import { contextKey } from "./selection";
+import { useCardPlaces } from "./useCardPlaces";
 import { useSelection } from "./useSelection";
 import { NoticeSlot, type Notice } from "./NoticeSlot";
 import {
@@ -220,6 +223,7 @@ import type { TickResult } from "./TasksPage";
 import type { RestoreResult } from "./VersionsPage";
 import { versionStamp, type VersionRow } from "./versions";
 import {
+  arrowDirection,
   currentPlatform,
   hubShortcutLabel,
   levelShortcutLabel,
@@ -319,6 +323,8 @@ export interface Row extends NoteRef {
   archived: boolean;
   excerpt: string;
   progress: ChecklistProgress | null;
+  /** Where its card lies on the free board (ADR 0039); `null` for a card in the columns. */
+  card: CardPlace | null;
   /** The start of the content for a card; `null` for a search hit, which has only its excerpt. */
   preview: string | null;
 }
@@ -340,6 +346,7 @@ function listedRows(listed: readonly NoteRow[]): Row[] {
         archived: row.archived ?? false,
         excerpt: noteExcerpt(row.preview, row.title),
         progress: checklistProgress(row.preview),
+        card: row.card ?? null,
         preview: row.preview,
       })),
     ),
@@ -477,8 +484,17 @@ export function useNotesArea(app: AppSettings) {
   const [chosenCategories, setChosenCategories] = useState<ReadonlySet<string>>(session.categories);
   /** The category whose name is edited in place, `"new"` for the field of a new one. */
   const [editingCategory, setEditingCategory] = useState<string | null>(null);
-  /** A row dragged onto the categories: where the pointer is and the category under it. */
-  const [drag, setDrag] = useState<{ row: Row; at: Point; over: string | null } | null>(null);
+  /**
+   * A row dragged onto the categories: where the pointer is and the category under it. `onBoard`: a
+   * card moving over the paper look's free board, which shows itself and needs no label (`at` is
+   * then where it came onto the board).
+   */
+  const [drag, setDrag] = useState<{
+    row: Row;
+    at: Point;
+    over: string | null;
+    onBoard: boolean;
+  } | null>(null);
   const [view, setView] = useState<View>("browse");
   /** The view now, for the steps that leave it after an await (`leaveShared`). */
   const viewRef = useRef(view);
@@ -497,6 +513,8 @@ export function useNotesArea(app: AppSettings) {
   const [pane, setPane] = useState<"list" | "note">("list");
   const [list, setList] = useState<Row[] | null>(null);
   const [query, setQuery] = useState("");
+  /** The `listKey` of the folders whose notes are in `list`. */
+  const [loadedKey, setLoadedKey] = useState("");
   const [hits, setHits] = useState<{
     query: string;
     rows: Row[];
@@ -1445,11 +1463,35 @@ export function useNotesArea(app: AppSettings) {
 
   // ---- Loading ---------------------------------------------------------------------------------
 
+  /** The places of the cards on the paper look's free board (ADR 0039). */
+  const cards = useCardPlaces({
+    t,
+    inform,
+    report,
+    dismiss: (notice) => {
+      setNotices((slots) => clearNotice(slots, "info", notice));
+    },
+    fail,
+    store: (places) => {
+      const placed = (row: Row): Row => {
+        const card = places.get(noteKey(row));
+        return card === undefined ? row : { ...row, card };
+      };
+      setList((old) => old?.map(placed) ?? old);
+      setHits((old) => (old === null ? old : { ...old, rows: old.rows.map(placed) }));
+    },
+    reload: () => void reloadRef.current(),
+  });
+  const { loading: cardsLoading, loaded: cardsLoaded } = cards;
+
   const reloadList = useCallback(async () => {
+    const load = cardsLoading();
     try {
       const lists = await Promise.all(foldersRef.current.map((folder) => listNotes(folder)));
       const next = listedRows(lists.flat());
       setList(next);
+      setLoadedKey(listKey);
+      cardsLoaded(load);
       setListFailed(false);
       // The titles for links follow every list (ADR 0016): made, renamed, deleted notes.
       reloadTargets();
@@ -1476,9 +1518,8 @@ export function useNotesArea(app: AppSettings) {
         void windowReady().catch(() => null);
       }
     }
-    // `listKey` names the folders; the array itself is rebuilt on every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listKey, fail, remember, show, reloadTargets]);
+    // `listKey` names the folders in `foldersRef`.
+  }, [listKey, fail, remember, show, reloadTargets, cardsLoading, cardsLoaded]);
 
   useEffect(() => {
     reloadRef.current = reloadList;
@@ -1588,6 +1629,7 @@ export function useNotesArea(app: AppSettings) {
                 archived: hit.archived ?? false,
                 excerpt: plainExcerpt(hit.excerpt, hit.title),
                 progress: null,
+                card: hit.card ?? null,
                 preview: null,
               })),
             );
@@ -2777,13 +2819,20 @@ export function useNotesArea(app: AppSettings) {
       : null;
   /** `has:tasks` could not read every note: the list may miss some (said once the answer is in). */
   const tasksCut = shownHits !== null && wantsTasks && hits?.cut === true;
-  const allRows = shownHits ?? (searching ? [] : (list ?? []));
+  const allRows = cards.shown(shownHits ?? (searching ? [] : (list ?? [])));
   /** The chosen categories that still exist. */
   const shownCategories = liveChoice(chosenCategories, categories);
   // Any chosen color and any chosen category; each count says what a click on it would show.
   const visible = filterByCategories(filterByColors(allRows, colors), shownCategories);
   const categoryNotes = categoryCounts(filterByColors(allRows, colors));
   const filtered = colors.size > 0 || shownCategories.size > 0;
+  /** Names what `visible` shows (area, search, filters); a list loaded again keeps the name. */
+  const shownView = JSON.stringify([
+    loadedKey,
+    searching ? [shownHits === null, query.trim()] : null,
+    [...colors].sort(),
+    [...shownCategories].sort(),
+  ]);
   /** Rows name their project only where notes of several projects meet: All, and the search. */
   const showProject = shownScope.kind === "all" || searching;
 
@@ -2975,10 +3024,6 @@ export function useNotesArea(app: AppSettings) {
     const next = ordered[index + step];
     if (next) next.focus();
     else if (index + step < 0) searchInput.current?.focus();
-    else if (step > 1 && Math.floor(index / step) < Math.floor((ordered.length - 1) / step)) {
-      // Down from a full row onto a shorter last one: its last card is the nearest.
-      ordered[ordered.length - 1]?.focus();
-    }
   };
 
   /** The element of a row that opens it, for the roving focus and the menus' anchor. */
@@ -2988,35 +3033,43 @@ export function useNotesArea(app: AppSettings) {
   };
 
   /**
-   * Arrow keys, Delete and the menu key on a row (or a card's title), in every look. `columns`:
-   * the rows stand in a grid of that many columns (the paper look's cards); up and down then move
-   * by a whole row, Home and End go to the first and the last card.
+   * Arrow keys, Delete and the menu key on a row (or a card's title), in every look. `nearest` comes
+   * from the paper look's cards, where Home and End go to the first and the last one: the nearest
+   * card in a direction on the free board, `null` while they stand in one column.
    */
   const onRowKeyDown = (
     row: Row,
     index: number,
     event: React.KeyboardEvent<HTMLElement>,
-    columns?: number,
+    nearest?: ((direction: Direction) => string | null) | null,
   ) => {
     // Shift and an arrow extend the selection instead of only moving the focus (ADR 0033).
-    if (selection.onKey(row, index, event, columns)) return;
-    const across = Math.max(1, columns ?? 1);
+    if (selection.onKey(row, index, event, nearest)) return;
+    const direction = arrowDirection(event);
+    if (nearest && direction !== null) {
+      event.preventDefault();
+      const next = nearest(direction);
+      if (next !== null) focusRow(next);
+      // Up from the top of the board into the search, as from the first row of a list.
+      else if (direction === "up") searchInput.current?.focus();
+      return;
+    }
     const step =
       event.key === "ArrowRight"
         ? 1
         : event.key === "ArrowLeft"
           ? -1
           : event.key === "ArrowDown"
-            ? across
+            ? 1
             : event.key === "ArrowUp"
-              ? -across
+              ? -1
               : 0;
     if (step !== 0) {
       event.preventDefault();
       moveRowFocus(index, step);
       return;
     }
-    if (columns !== undefined && (event.key === "Home" || event.key === "End")) {
+    if (nearest !== undefined && (event.key === "Home" || event.key === "End")) {
       event.preventDefault();
       const ordered = orderedRows();
       (event.key === "Home" ? ordered[0] : ordered[ordered.length - 1])?.focus();
@@ -3943,7 +3996,8 @@ export function useNotesArea(app: AppSettings) {
     ];
   };
 
-  // Dragging a row onto a category. The press listens on the window until the button is released;
+  // One gesture (ADR 0039): a row is dragged onto a category, a card of the paper look also to
+  // another place on its board. The press listens on the window until the button is released;
   // only a move past the threshold makes it a drag, and the click after a drag opens nothing.
   const dragEnd = useRef<(() => void) | null>(null);
   useEffect(
@@ -3965,13 +4019,22 @@ export function useNotesArea(app: AppSettings) {
     refusedRef.current = categoriesReadOnly;
   });
 
+  /** The paper look's free board while it shows one. */
+  const board = useRef<BoardHandle | null>(null);
+  const registerBoard = useCallback((next: BoardHandle | null) => {
+    board.current = next;
+  }, []);
+
   const startRowDrag = (row: Row, event: React.PointerEvent<HTMLElement>) => {
     if (!dragsWith(event.pointerType, event.button) || dragEnd.current !== null) return;
-    if (categories.length === 0) return;
+    if (categories.length === 0 && board.current === null) return;
     const start: Point = { x: event.clientX, y: event.clientY };
     const pointer = event.pointerId;
     let moved = false;
     let dragging = false;
+    /** The cards that move with the pointer, on the free board. */
+    let held: BoardDrag | null = null;
+    let onBoard = false;
     const root = document.documentElement;
     const under = (at: Point) =>
       typeof document.elementFromPoint === "function"
@@ -3990,6 +4053,8 @@ export function useNotesArea(app: AppSettings) {
       root.classList.remove("row-dragging");
       dragEnd.current = null;
       setDrag(null);
+      // After a drop there is nothing left to take back.
+      held?.cancel();
       if (moved) {
         // The click that follows the release would open the note.
         window.addEventListener("click", swallowClick, { capture: true, once: true });
@@ -4004,7 +4069,9 @@ export function useNotesArea(app: AppSettings) {
       if (!dragging) {
         if (!passedThreshold(start, at)) return;
         moved = true;
-        if (!writableRef.current) {
+        // A card's place is Hangar Note's own: it moves also while the notes are read only.
+        held = board.current?.grab(row, start) ?? null;
+        if (held === null && !writableRef.current) {
           refusedRef.current();
           end();
           return;
@@ -4012,13 +4079,24 @@ export function useNotesArea(app: AppSettings) {
         dragging = true;
         root.classList.add("row-dragging");
       }
-      setDrag({ row, at, over: under(at) });
+      const wasOnBoard = onBoard;
+      onBoard = held?.move(at) ?? false;
+      if (onBoard && wasOnBoard) return;
+      setDrag({ row, at, over: onBoard ? null : under(at), onBoard });
     }
     function up(next: PointerEvent) {
       if (next.pointerId !== pointer) return;
-      const target = dragging ? under({ x: next.clientX, y: next.clientY }) : null;
+      const at = { x: next.clientX, y: next.clientY };
+      if (dragging && held?.move(at) === true) {
+        held.drop();
+        end();
+        return;
+      }
+      const target = dragging ? under(at) : null;
       end();
-      if (target !== null) dropRef.current(row, target);
+      if (target === null) return;
+      if (writableRef.current) dropRef.current(row, target);
+      else refusedRef.current();
     }
     function key(next: KeyboardEvent) {
       if (next.key !== "Escape" || !dragging) return;
@@ -4043,7 +4121,7 @@ export function useNotesArea(app: AppSettings) {
 
   /** The note's title beside the pointer while it is dragged. */
   const dragGhost: ReactNode =
-    drag === null ? null : (
+    drag === null || drag.onBoard ? null : (
       <div
         className={drag.over === null ? "drag-ghost" : "drag-ghost over"}
         aria-hidden="true"
@@ -4837,6 +4915,12 @@ export function useNotesArea(app: AppSettings) {
     renameCategory,
     openCategoryMenu,
     rowDragProps,
+    registerBoard,
+    cards,
+    /** The focus onto the card (or row) that Tab reaches. */
+    focusCurrentRow: () => {
+      focusRow(rovingKey);
+    },
     drag,
     dragGhost,
     renamingColor,
@@ -4863,6 +4947,7 @@ export function useNotesArea(app: AppSettings) {
     tasksCut,
     filterNames,
     shownHits,
+    shownView,
     attachSearch,
     focusSearch,
     allRows,

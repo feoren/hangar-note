@@ -30,6 +30,20 @@
         "ru": "Столбец с номерами строк темнее текста, его линия доходит до самого низа, а номера легче читать.",
         "tr": "Satır numaralarının sütunu metinden daha koyu, çizgisi en alta kadar iniyor ve numaralar daha kolay okunuyor.",
         "zh": "行号栏的颜色比正文更深，分隔线一直延伸到底部，行号也更容易看清。"
+      },
+      {
+        "de": "Im Aussehen Papier liegen die Karten frei: Zieh sie mit der Maus, wohin du willst, sie bleiben dort. „Karten aufräumen“ ordnet sie wieder.",
+        "en": "In the Paper look the cards lie freely: drag them wherever you like and they stay there. “Tidy up cards” puts them back in order.",
+        "el": "Στην εμφάνιση Χαρτί οι κάρτες είναι ελεύθερες: σύρε τις όπου θέλεις και μένουν εκεί. Η «Τακτοποίηση καρτών» τις βάζει πάλι σε τάξη.",
+        "es": "En el aspecto Papel las tarjetas están libres: arrástralas adonde quieras y se quedan ahí. «Ordenar tarjetas» las vuelve a ordenar.",
+        "fr": "Dans l’apparence Papier, les cartes sont libres : glisse-les où tu veux, elles y restent. « Ranger les cartes » les remet en ordre.",
+        "it": "Nell’aspetto Carta le schede sono libere: trascinale dove vuoi e restano lì. «Riordina le schede» le rimette in ordine.",
+        "ja": "外観「ペーパー」ではカードを自由に置けます。マウスで好きな場所へ動かすと、その位置に残ります。「カードを整理」で元の並びに戻ります。",
+        "pl": "W wyglądzie Papier karty leżą swobodnie: przeciągnij je, gdzie chcesz, i tam zostaną. „Uporządkuj karty” znów je układa.",
+        "pt": "Na aparência Papel os cartões ficam livres: arraste-os para onde quiser e eles ficam lá. “Arrumar os cartões” os põe em ordem de novo.",
+        "ru": "В виде «Бумага» карточки лежат свободно: перетащи их куда угодно, и они там останутся. «Упорядочить карточки» снова наведёт порядок.",
+        "tr": "Kâğıt görünümünde kartlar serbesttir: istediğin yere sürükle, orada kalırlar. “Kartları düzenle” onları yeniden sıraya koyar.",
+        "zh": "在“纸张”外观中，卡片可以自由摆放：用鼠标拖到任意位置，它们就会留在那里。“整理卡片”可让它们重新排列整齐。"
       }
     ]
   },

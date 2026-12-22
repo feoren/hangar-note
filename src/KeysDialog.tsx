@@ -11,6 +11,7 @@ import {
   clipboardNoteShortcutLabel,
   followLinkLabels,
   levelShortcutLabel,
+  moveShortcutLabel,
   newNoteShortcutLabel,
   printShortcutLabel,
   quickSearchShortcutLabel,
@@ -123,6 +124,8 @@ export function keyList(m: NotesModel): KeyEntry[] {
     ),
     fixed(choose.all, t("keys.selectAll")),
     fixed(choose.clear, t("keys.selectClear")),
+    // The free board of the paper look (ADR 0039).
+    fixed(moveShortcutLabel(PLATFORM, t), t("keys.moveCard")),
   ];
 }
 
