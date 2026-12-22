@@ -343,6 +343,10 @@ impl UpdateMachine {
 #[serde(rename_all = "camelCase")]
 pub struct UpdateView {
     pub enabled: bool,
+    /// This installation is updated by hand (a Linux package: the downloads page brings the new
+    /// one, ADR 0035). The settings say so; no check, no install. Left out while false.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub manual: bool,
     pub current: String,
     /// When the last check went through (ms since the epoch), `None` before the first one.
     pub last_check_ms: Option<u64>,
@@ -462,6 +466,217 @@ pub fn plain_start_command(exe: &std::path::Path) -> std::process::Command {
         command.process_group(0);
     }
     command
+}
+
+/// The variables an AppImage's runtime sets for its own run; a program started from it that is
+/// meant to stand alone must not inherit them.
+#[cfg(unix)]
+pub const APPIMAGE_VARIABLES: [&str; 4] = ["APPIMAGE", "APPDIR", "ARGV0", "OWD"];
+
+/// `value`, a list of paths separated by `:`, without the entries below `appdir` (the mount point
+/// of the AppImage that is about to end); `None` when nothing is left. Works on the raw bytes, as
+/// the environment of a process is not always UTF-8.
+#[cfg(unix)]
+pub fn without_appdir_entries(value: &OsStr, appdir: &OsStr) -> Option<std::ffi::OsString> {
+    use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
+    let appdir = without_trailing_slashes(appdir.as_bytes());
+    let kept: Vec<&[u8]> = value
+        .as_bytes()
+        .split(|byte| *byte == b':')
+        .filter(|entry| {
+            !(*entry == appdir
+                || entry
+                    .strip_prefix(appdir)
+                    .is_some_and(|rest| rest.first() == Some(&b'/')))
+        })
+        .collect();
+    let joined = kept.join(&b':');
+    (!joined.is_empty()).then(|| std::ffi::OsString::from_vec(joined))
+}
+
+/// What a path list `value` becomes once the entries below each of `mounts` (one or two forms of
+/// an AppImage's mount point) are taken out: `None` when no mount occurs in it (the value stays
+/// exactly as it is, an empty entry included), `Some(None)` when nothing is left, `Some(Some(..))`
+/// the shortened list.
+#[cfg(unix)]
+pub fn value_without_mounts(
+    value: &OsStr,
+    mounts: &[&OsStr],
+) -> Option<Option<std::ffi::OsString>> {
+    use std::os::unix::ffi::OsStrExt as _;
+    let occurs = |mount: &&OsStr| {
+        let trimmed = without_trailing_slashes(mount.as_bytes());
+        !trimmed.is_empty()
+            && value
+                .as_bytes()
+                .windows(trimmed.len())
+                .any(|window| window == trimmed)
+    };
+    if !mounts.iter().any(occurs) {
+        return None;
+    }
+    let mut fixed = Some(value.to_owned());
+    for mount in mounts {
+        fixed = fixed.and_then(|text| without_appdir_entries(&text, mount));
+    }
+    Some(fixed)
+}
+
+/// `path` without trailing slashes (the root alone stays).
+#[cfg(unix)]
+fn without_trailing_slashes(path: &[u8]) -> &[u8] {
+    let mut end = path.len();
+    while end > 1 && path[end - 1] == b'/' {
+        end -= 1;
+    }
+    &path[..end]
+}
+
+/// The process that starts the updated AppImage at `appimage` after this one ended: a shell that
+/// waits a second, so the single-instance lock of the old process is gone, then `exec`s the
+/// AppImage, which is passed as an argument (`$0`), never put into the shell's text. The old
+/// run's AppImage variables and every path below its mount point (`appdir`, set by the AppImage's
+/// runtime) are taken out of the environment, since that mount ends with the old process. Detached
+/// as [`plain_start_command`] is, without arguments of this run.
+///
+/// `environment` is this run's environment as `std::env::vars_os` gives it: names and values of
+/// any bytes, as `std::env::vars` would panic on one that is not UTF-8. `real_appdir` is `appdir`
+/// with its links resolved: entries below either form go. A `GDK_BACKEND=x11` that
+/// this run's `main` set itself (`x11_set_by_app`) is not passed on: the new run sets what it
+/// needs, and a backend the person chose stays.
+#[cfg(unix)]
+pub fn appimage_restart_command(
+    appimage: &std::path::Path,
+    appdir: Option<&OsStr>,
+    real_appdir: Option<&OsStr>,
+    x11_set_by_app: bool,
+    environment: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+) -> std::process::Command {
+    use std::os::unix::ffi::OsStrExt as _;
+    use std::process::Stdio;
+    let mut command = std::process::Command::new("/bin/sh");
+    command
+        .arg("-c")
+        .arg("sleep 1; exec \"$0\"")
+        .arg(appimage)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut mounts: Vec<&OsStr> = appdir
+        .filter(|appdir| !appdir.is_empty())
+        .into_iter()
+        .collect();
+    if let Some(real) = real_appdir.filter(|real| !real.is_empty() && Some(*real) != appdir) {
+        mounts.push(real);
+    }
+    for (name, value) in environment {
+        if APPIMAGE_VARIABLES
+            .iter()
+            .any(|own| name.as_bytes() == own.as_bytes())
+            || (x11_set_by_app
+                && name == "GDK_BACKEND"
+                && value == crate::linux_session::X11_BACKEND)
+        {
+            command.env_remove(&name);
+        } else if let Some(fixed) = value_without_mounts(&value, &mounts) {
+            match fixed {
+                Some(rest) => command.env(&name, rest),
+                None => command.env_remove(&name),
+            };
+        }
+    }
+    {
+        use std::os::unix::process::CommandExt as _;
+        command.process_group(0);
+    }
+    command
+}
+
+/// The text of a `/proc/self/mountinfo` field with its escapes undone (`\040` for a space, `\011`,
+/// `\012`, `\134`: a backslash and three octal digits).
+#[cfg(unix)]
+fn mountinfo_unescape(field: &str) -> String {
+    let bytes = field.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let octal = bytes
+            .get(at + 1..at + 4)
+            .filter(|_| bytes[at] == b'\\')
+            .filter(|digits| digits.iter().all(|digit| (b'0'..=b'7').contains(digit)))
+            .map(|digits| {
+                digits
+                    .iter()
+                    .fold(0u32, |sum, digit| sum * 8 + u32::from(digit - b'0'))
+            });
+        match octal.and_then(|value| u8::try_from(value).ok()) {
+            Some(byte) => {
+                out.push(byte);
+                at += 4;
+            }
+            None => {
+                out.push(bytes[at]);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Whether `mountinfo` (the text of `/proc/self/mountinfo`) lists `appdir` as the mount point of
+/// the AppImage runtime: a FUSE or squashfs mount. The runtime names its own program
+/// (`squashfuse`) as the source, so a source that is not a path says nothing; one that is a path
+/// must be `appimage` (another file's mount is not this one). A folder that is merely named like a mount, or an `APPDIR` somebody exported
+/// into the environment, is not one.
+#[cfg(unix)]
+pub fn is_appimage_mount(
+    mountinfo: &str,
+    appdir: &std::path::Path,
+    appimage: &std::path::Path,
+) -> bool {
+    mountinfo.lines().any(|line| {
+        let Some((before, after)) = line.split_once(" - ") else {
+            return false;
+        };
+        let Some(mount_point) = before.split_whitespace().nth(4) else {
+            return false;
+        };
+        let mut rest = after.split_whitespace();
+        let (Some(kind), source) = (rest.next(), rest.next()) else {
+            return false;
+        };
+        std::path::Path::new(&mountinfo_unescape(mount_point)) == appdir
+            && (kind.starts_with("fuse") || kind == "squashfs")
+            && source.is_none_or(|source| {
+                let source = mountinfo_unescape(source);
+                !source.starts_with('/') || std::path::Path::new(&source) == appimage
+            })
+    })
+}
+
+/// Whether the updater may replace the file `appimage` (the plugin writes over the path of
+/// `APPIMAGE`, whatever it names): the value must be an absolute path to a regular file (`is_file`,
+/// no link), this run must come from `exe` below an `appdir` that is a mount of the AppImage
+/// runtime (see [`is_appimage_mount`]; the runtime does not name the file as the mount's source,
+/// so the mount is not tied to that exact file). An inherited `APPIMAGE` in a program started from a shell that ran an
+/// AppImage would otherwise point the updater at a file that is not this program.
+#[cfg(unix)]
+pub fn appimage_may_update(
+    appimage: Option<&std::path::Path>,
+    is_file: bool,
+    appdir: Option<&std::path::Path>,
+    exe: Option<&std::path::Path>,
+    mountinfo: &str,
+) -> bool {
+    let (Some(appimage), Some(appdir), Some(exe)) = (appimage, appdir, exe) else {
+        return false;
+    };
+    is_file
+        && appimage.is_absolute()
+        && appdir.is_absolute()
+        && exe.starts_with(appdir)
+        && exe != appdir
+        && is_appimage_mount(mountinfo, appdir, appimage)
 }
 
 /// The largest installer the app downloads. The real one is a few MiB; a server that sends more
@@ -761,6 +976,236 @@ mod tests {
         assert_eq!(command.get_envs().count(), 0);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn the_updated_appimage_starts_without_the_old_mount() {
+        use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
+        let appimage = std::path::Path::new("/home/me/Apps/Hangar Note.AppImage");
+        let appdir = "/tmp/.mount_HangarXyz";
+        let mut environment: Vec<(std::ffi::OsString, std::ffi::OsString)> = [
+            ("APPIMAGE", appimage.to_str().unwrap()),
+            ("APPDIR", appdir),
+            ("ARGV0", "hangar-note"),
+            ("OWD", "/home/me"),
+            ("GTK_PATH", "/tmp/.mount_HangarXyz/usr/lib/gtk-3.0"),
+            (
+                "XDG_DATA_DIRS",
+                "/tmp/.mount_HangarXyz/usr/share:/usr/local/share:/usr/share",
+            ),
+            ("LANG", "de_DE.UTF-8"),
+            // A different mount that only starts with the same letters is not this one.
+            ("OTHER", "/tmp/.mount_HangarXyzOther/lib"),
+        ]
+        .map(|(name, value)| (name.into(), value.into()))
+        .into();
+        // A value that is not UTF-8 (std::env::vars would panic on it) is carried along, also
+        // when it holds an entry of the old mount.
+        environment.push((
+            "ODD".into(),
+            std::ffi::OsString::from_vec(b"/x\xff:/tmp/.mount_HangarXyz/lib:/y".to_vec()),
+        ));
+        environment.push((
+            std::ffi::OsString::from_vec(b"BAD\xfeNAME".to_vec()),
+            "value".into(),
+        ));
+        environment.push(("GDK_BACKEND".into(), "x11".into()));
+        let command = appimage_restart_command(
+            appimage,
+            Some(OsStr::new(appdir)),
+            None,
+            true,
+            environment.clone(),
+        );
+        assert_eq!(command.get_program(), "/bin/sh");
+        let args: Vec<_> = command.get_args().collect();
+        // The path is the shell's own argument `$0`, never part of its text.
+        assert_eq!(args[0], "-c");
+        assert_eq!(args[1], "sleep 1; exec \"$0\"");
+        assert_eq!(args[2], appimage.as_os_str());
+        assert_eq!(args.len(), 3);
+        let envs: std::collections::HashMap<_, _> = command
+            .get_envs()
+            .map(|(name, value)| (name.to_owned(), value.map(OsStr::to_owned)))
+            .collect();
+        for name in APPIMAGE_VARIABLES {
+            assert_eq!(envs[OsStr::new(name)], None, "{name}");
+        }
+        assert_eq!(envs[OsStr::new("GTK_PATH")], None);
+        // The backend this run forced itself is not passed on ...
+        assert_eq!(envs[OsStr::new("GDK_BACKEND")], None);
+        // ... a person's own choice is, whatever it is.
+        for chosen in [("GDK_BACKEND", "wayland"), ("GDK_BACKEND", "x11")] {
+            let kept = appimage_restart_command(
+                appimage,
+                Some(OsStr::new(appdir)),
+                None,
+                false,
+                [(chosen.0.into(), chosen.1.into())],
+            );
+            assert!(kept.get_envs().next().is_none(), "{chosen:?}");
+        }
+        assert_eq!(
+            envs[OsStr::new("XDG_DATA_DIRS")].as_deref(),
+            Some(OsStr::new("/usr/local/share:/usr/share"))
+        );
+        assert_eq!(
+            envs[OsStr::new("ODD")].as_deref(),
+            Some(OsStr::from_bytes(b"/x\xff:/y"))
+        );
+        // Variables that do not touch the mount stay inherited, untouched, a bad name included.
+        assert!(!envs.contains_key(OsStr::new("LANG")));
+        assert!(!envs.contains_key(OsStr::from_bytes(b"BAD\xfeNAME")));
+        assert_eq!(
+            envs[OsStr::new("OTHER")].as_deref(),
+            Some(OsStr::new("/tmp/.mount_HangarXyzOther/lib"))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_restart_takes_out_both_forms_of_the_mount() {
+        let appimage = std::path::Path::new("/home/me/Apps/Hangar Note.AppImage");
+        let command = appimage_restart_command(
+            appimage,
+            Some(OsStr::new("/tmp/.mount_HangarXyz")),
+            Some(OsStr::new("/private/tmp/.mount_HangarXyz")),
+            false,
+            [
+                (
+                    "XDG_DATA_DIRS".into(),
+                    "/tmp/.mount_HangarXyz/usr/share:/private/tmp/.mount_HangarXyz/usr/share:/usr/share"
+                        .into(),
+                ),
+                (
+                    "ONLY_REAL".into(),
+                    "/private/tmp/.mount_HangarXyz/lib".into(),
+                ),
+                // A list that names no mount stays as it is, an empty entry included.
+                ("PATH".into(), "/usr/bin::/bin".into()),
+            ],
+        );
+        let envs: std::collections::HashMap<_, _> = command
+            .get_envs()
+            .map(|(name, value)| (name.to_owned(), value.map(OsStr::to_owned)))
+            .collect();
+        assert_eq!(
+            envs[OsStr::new("XDG_DATA_DIRS")].as_deref(),
+            Some(OsStr::new("/usr/share"))
+        );
+        assert_eq!(envs[OsStr::new("ONLY_REAL")], None);
+        assert!(!envs.contains_key(OsStr::new("PATH")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn entries_below_the_mount_point_are_taken_out() {
+        let taken = |value: &str, appdir: &str| {
+            without_appdir_entries(OsStr::new(value), OsStr::new(appdir))
+                .map(|text| text.to_string_lossy().into_owned())
+        };
+        assert_eq!(taken("/a/b", "/a/b"), None);
+        assert_eq!(taken("/x:/a/b/lib:/y", "/a/b/"), Some("/x:/y".into()));
+        assert_eq!(taken("/a/bc/lib", "/a/b"), Some("/a/bc/lib".into()));
+    }
+
+    #[cfg(unix)]
+    const MOUNTINFO: &str = "\
+22 28 0:21 / /sys rw,nosuid,nodev,noexec,relatime shared:7 - sysfs sysfs rw
+310 28 0:55 / /tmp/.mount_HangarXyz ro,nosuid,nodev,relatime - fuse.Hangar_Note.AppImage /home/me/Apps/Hangar\\040Note.AppImage ro,user_id=1000,group_id=1000
+311 28 0:56 / /tmp/.mount_Other ro,nosuid,nodev,relatime - fuse.Other.AppImage /home/me/Apps/Other.AppImage ro,user_id=1000
+312 28 0:57 / /tmp/.mount_Plain rw,relatime - ext4 /dev/sda1 rw
+313 28 0:58 / /tmp/.mount_Runtime ro,nosuid,nodev,relatime - fuse.squashfuse squashfuse ro,user_id=1000
+";
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_runtimes_mount_of_this_appimage_counts() {
+        use std::path::Path;
+        let appimage = Path::new("/home/me/Apps/Hangar Note.AppImage");
+        let appdir = Path::new("/tmp/.mount_HangarXyz");
+        let exe = Path::new("/tmp/.mount_HangarXyz/usr/bin/hangar-note");
+        assert!(is_appimage_mount(MOUNTINFO, appdir, appimage));
+        // The runtime names squashfuse, not a path, as the mount's source.
+        assert!(is_appimage_mount(
+            MOUNTINFO,
+            Path::new("/tmp/.mount_Runtime"),
+            appimage
+        ));
+        assert!(appimage_may_update(
+            Some(appimage),
+            true,
+            Some(appdir),
+            Some(exe),
+            MOUNTINFO
+        ));
+        // Not a mount at all, a mount of something else, or of another AppImage.
+        for other in ["/tmp/.mount_Plain", "/tmp/.mount_Nothing", "/tmp"] {
+            assert!(!is_appimage_mount(MOUNTINFO, Path::new(other), appimage));
+        }
+        assert!(!is_appimage_mount(
+            MOUNTINFO,
+            Path::new("/tmp/.mount_Other"),
+            appimage
+        ));
+        assert!(!is_appimage_mount(
+            "garbage\nno separator here",
+            appdir,
+            appimage
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_inherited_appimage_variable_does_not_make_the_updater_write_a_foreign_file() {
+        use std::path::Path;
+        let appimage = Path::new("/home/me/Apps/Hangar Note.AppImage");
+        let appdir = Path::new("/tmp/.mount_HangarXyz");
+        let exe = Path::new("/tmp/.mount_HangarXyz/usr/bin/hangar-note");
+        let may = |appimage, is_file, appdir, exe| {
+            appimage_may_update(appimage, is_file, appdir, exe, MOUNTINFO)
+        };
+        assert!(may(Some(appimage), true, Some(appdir), Some(exe)));
+        // APPIMAGE names no regular file (a folder, a link, nothing), or is relative.
+        assert!(!may(Some(appimage), false, Some(appdir), Some(exe)));
+        assert!(!may(
+            Some(Path::new("Hangar Note.AppImage")),
+            true,
+            Some(appdir),
+            Some(exe)
+        ));
+        assert!(!may(None, true, Some(appdir), Some(exe)));
+        // This program does not run from that mount: an installed copy, a development build, or a
+        // program started by an AppImage's shell with its variables inherited.
+        assert!(!may(
+            Some(appimage),
+            true,
+            Some(appdir),
+            Some(Path::new("/usr/bin/hangar-note"))
+        ));
+        assert!(!may(
+            Some(appimage),
+            true,
+            Some(Path::new("/tmp")),
+            Some(Path::new("/tmp/hangar-note"))
+        ));
+        assert!(!may(Some(appimage), true, None, Some(exe)));
+        assert!(!may(Some(appimage), true, Some(appdir), None));
+        // A folder that only starts like the mount point.
+        assert!(!may(
+            Some(appimage),
+            true,
+            Some(appdir),
+            Some(Path::new("/tmp/.mount_HangarXyzOther/usr/bin/hangar-note"))
+        ));
+        // The mount belongs to another AppImage than the one APPIMAGE names.
+        assert!(!may(
+            Some(Path::new("/home/me/Apps/Other.AppImage")),
+            true,
+            Some(appdir),
+            Some(exe)
+        ));
+    }
+
     #[test]
     fn a_download_beyond_the_limit_is_cut_off() {
         assert!(!too_large(0, None));
@@ -841,6 +1286,7 @@ mod tests {
     fn the_window_gets_fixed_words() {
         let view = UpdateView {
             enabled: true,
+            manual: false,
             current: "0.4.0-60".into(),
             last_check_ms: last_check_ms(Some(1_800_000_000)),
             phase: UpdatePhase::Available {
@@ -858,6 +1304,7 @@ mod tests {
         assert_eq!(last_check_ms(Some(u64::MAX)), None);
         let failed = UpdateView {
             enabled: true,
+            manual: false,
             current: "0.4.0-60".into(),
             last_check_ms: None,
             phase: UpdatePhase::Failed {

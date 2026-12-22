@@ -2831,6 +2831,34 @@ describe("notes area: small fixes", () => {
     expect(container.textContent).not.toContain(t("settings.newNoteShortcutHint"));
   });
 
+  /** ADR 0035: Wayland delivers global keys unreliably; the clipboard note is off on Linux. */
+  it("says honestly where a combination is unreliable or not available", async () => {
+    stored = {
+      newNoteShortcut: "win-alt-n",
+      newNoteShortcutState: "unreliable",
+      clipboardNoteShortcut: "win-alt-v",
+      clipboardNoteShortcutState: "unavailable",
+    };
+    await render();
+    await click(navItem(t("notes.settings")));
+    const fieldOf = (title: string) => {
+      const label = Array.from(container.querySelectorAll<HTMLLabelElement>("label")).find(
+        (each) => each.querySelector("span")?.textContent === title,
+      );
+      const select = label?.querySelector("select");
+      if (!label || !select) throw new Error(`${title} missing`);
+      return { label, select };
+    };
+    const note = fieldOf(t("settings.newNoteShortcut"));
+    expect(note.label.textContent).toContain(t("settings.shortcutUnreliable"));
+    expect(note.label.textContent).not.toContain(t("settings.newNoteShortcutHint"));
+    // Still registered, so still choosable.
+    expect(note.select.disabled).toBe(false);
+    const clip = fieldOf(t("settings.clipboardNoteShortcut"));
+    expect(clip.label.textContent).toContain(t("settings.clipboardNoteUnavailable"));
+    expect(clip.select.disabled).toBe(true);
+  });
+
   it("leaves the key combination out with a backend that has none", async () => {
     await render();
     await click(navItem(t("notes.settings")));
@@ -3165,6 +3193,30 @@ describe("notes area: Help's Check for updates", () => {
   function updateSection(): HTMLElement | null {
     return container.querySelector<HTMLElement>(".updates");
   }
+
+  /** ADR 0035: a package updated by hand (a Linux .deb) says so and offers nothing to press. */
+  it("tells honestly that a hand-updated installation updates through the download page", async () => {
+    api.getUpdateStatus.mockResolvedValue({
+      enabled: false,
+      manual: true,
+      current: "0.9.0-300",
+      phase: "idle",
+    });
+    await render("hangar");
+    await click(navItem(t("notes.settings")));
+    const section = updateSection();
+    expect(section?.textContent).toContain(t("settings.updates"));
+    expect(section?.textContent).toContain(t("update.current", { version: "0.9.0-300" }));
+    expect(section?.textContent).toContain(t("update.manual"));
+    expect(section?.querySelector("button")).toBeNull();
+  });
+
+  it("leaves the updates out where an installation neither updates nor says so", async () => {
+    api.getUpdateStatus.mockResolvedValue({ enabled: false, current: "0.9.0-300", phase: "idle" });
+    await render("hangar");
+    await click(navItem(t("notes.settings")));
+    expect(updateSection()).toBeNull();
+  });
 
   function helpLabels(): string[] {
     return Array.from(container.querySelectorAll(".menu-panel .menu-panel .menu-label")).map(
@@ -4737,6 +4789,20 @@ describe("notes area: the app menu", () => {
       newNoteShortcutLabel("win-alt-n", currentPlatform(), t),
     );
     expect(term?.querySelector("dd")?.textContent).toContain(t("keys.newAnywhereTaken"));
+    expect(term?.querySelector("kbd")).toBeNull();
+  });
+
+  /** ADR 0035: a combination the desktop may not deliver is named as such in the list too. */
+  it("says the combination for a new note anywhere is unreliable on this desktop", async () => {
+    stored = { newNoteShortcut: "win-alt-n", newNoteShortcutState: "unreliable" };
+    await render();
+    await openAppMenu(t("menu.help"));
+    await click(appMenuItem(t("menu.keys")));
+    const entries = Array.from(container.querySelectorAll(".keys-dialog .keys-list > div"));
+    const term = entries.find((entry) =>
+      entry.querySelector("dd")?.textContent.startsWith(t("keys.newAnywhere")),
+    );
+    expect(term?.querySelector("dd")?.textContent).toContain(t("keys.unreliable"));
     expect(term?.querySelector("kbd")).toBeNull();
   });
 

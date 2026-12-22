@@ -135,3 +135,265 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: python tools/third_party_notices.py --check-locks
+
+  # The Linux bundles (ADR 0035): an AppImage and a .deb, x64, unsigned. Built on the oldest Ubuntu
+  # the bundles should run on, because a binary only runs where glibc is at least as new as on the
+  # build machine. The updater signature is made by tools/release.py on the release machine; no
+  # signing key ever reaches CI, and tauri.conf.json asks for no updater artifacts, so the build
+  # needs none. The release script takes the artifact "linux-bundles" of this job's run for the
+  # release commit (it never starts a run itself).
+  linux-bundle:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    # Only this job may write an attestation: the build provenance of the AppImage and the .deb,
+    # which tools/release.py checks (gh attestation verify) before it signs or publishes them.
+    # The other jobs keep the workflow's read-only permissions.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    # The files the Tauri bundler and its AppImage plugin would download without any check
+    # (tauri-bundler 2.10.6, bundle/linux/appimage/linuxdeploy.rs: AppRun, linuxdeploy, the plugin;
+    # the plugin's appimagetool then fetches the runtime from type2-runtime "continuous"); the
+    # result is signed later, so they are fetched here, checked against these hashes and placed
+    # where the bundler looks first (~/.cache/tauri); the runtime is handed over by path
+    # (LDAI_RUNTIME_FILE) and the finished AppImage must start with that very runtime (checked
+    # by its type2-runtime commit mark in "Check bundles"). The hashes were taken by downloading the files and hashing them
+    # without running them; the plugin's matches the digest GitHub lists for the asset. linuxdeploy
+    # is checked before the build only: the bundler overwrites 3 bytes of it afterwards. The
+    # plugin's URL is a rolling "continuous" release, so a new upstream build fails the job on
+    # purpose until the hash is renewed.
+    env:
+      APPRUN_SHA256: f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f
+      LINUXDEPLOY_SHA256: 36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62
+      LINUXDEPLOY_PLUGIN_APPIMAGE_SHA256: 31e9f25d8f6169cd27cf443facf36232f95a47dd890b007adcda375cacc1b098
+      # The dated release 20251108 of AppImage/type2-runtime, not "continuous".
+      RUNTIME_SHA256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+      # The mark the pinned runtime carries (read from the file); the AppImage must carry it too.
+      RUNTIME_ID: type2-runtime/commit/dd6cebe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      # A fixed compiler version, not "stable": the bundles that may be published must not change
+      # with a toolchain release nobody looked at. Raise it on purpose, with the check suite.
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: 1.100.0
+
+      # No cache, neither crates nor npm packages: cargo checks a crate's checksum only while
+      # downloading it, so a cache someone tampered with would end up in a bundle that may be
+      # published. The same packages as the check job, plus patchelf for the AppImage tooling.
+      - name: Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Pinned AppImage tools
+        run: |
+          set -euo pipefail
+          tools="$HOME/.cache/tauri"
+          rm -rf "$tools"
+          mkdir -p "$tools"
+          fetch() {
+            curl --proto '=https' --tlsv1.2 -sSfL -o "$tools/$1" "$2"
+            echo "$3  $tools/$1" | sha256sum -c -
+            chmod +x "$tools/$1"
+          }
+          fetch AppRun-x86_64 \
+            https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64 \
+            "$APPRUN_SHA256"
+          fetch linuxdeploy-07333c6-x86_64.AppImage \
+            https://github.com/tauri-apps/binary-releases/releases/download/linuxdeploy-07333c6/linuxdeploy-x86_64.AppImage \
+            "$LINUXDEPLOY_SHA256"
+          fetch linuxdeploy-plugin-appimage.AppImage \
+            https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-x86_64.AppImage \
+            "$LINUXDEPLOY_PLUGIN_APPIMAGE_SHA256"
+          fetch runtime-x86_64 \
+            https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 \
+            "$RUNTIME_SHA256"
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          export LDAI_RUNTIME_FILE="$HOME/.cache/tauri/runtime-x86_64"
+          pnpm tauri build --bundles appimage,deb -- --locked
+
+      # The bundler may only have used what was placed above: AppRun, the plugin and the runtime
+      # are unchanged (linuxdeploy is left out, the bundler changes 3 bytes of it on purpose).
+      - name: Check AppImage tools
+        run: |
+          set -euo pipefail
+          tools="$HOME/.cache/tauri"
+          echo "$APPRUN_SHA256  $tools/AppRun-x86_64" | sha256sum -c -
+          echo "$LINUXDEPLOY_PLUGIN_APPIMAGE_SHA256  $tools/linuxdeploy-plugin-appimage.AppImage" | sha256sum -c -
+          echo "$RUNTIME_SHA256  $tools/runtime-x86_64" | sha256sum -c -
+
+      # The highest glibc symbol version is the oldest glibc the bundles run on. The AppRun hooks
+      # show which variables the image sets; Hangar Note does not rely on them for GDK_BACKEND:
+      # only main.rs sets it (ADR 0035). The libraries linuxdeploy copied into the AppImage are
+      # listed with their SHA-256 in the step summary: their licenses (LGPL among them) and
+      # source notices must accompany a published AppImage (ADR 0035).
+      - name: Check bundles
+        run: |
+          set -euo pipefail
+          bundle="$PWD/src-tauri/target/release/bundle"
+          image=$(ls "$bundle"/appimage/*.AppImage)
+          deb=$(ls "$bundle"/deb/*.deb)
+          cd "$RUNNER_TEMP"
+          "$image" --appimage-extract >/dev/null
+          root="$RUNNER_TEMP/squashfs-root"
+          # appimagetool downloads an unchecked runtime when it is not handed one, and the bundler
+          # hides its output below the debug level, so the build log says nothing. The finished
+          # AppImage starts with its runtime: the first bytes, as many as the pinned runtime has,
+          # must carry the same type2-runtime commit mark as the pinned file. The marks are read
+          # into variables, no pipe from head under pipefail.
+          runtime="$HOME/.cache/tauri/runtime-x86_64"
+          head -c "$(stat -c %s "$runtime")" "$image" > "$RUNNER_TEMP/appimage-runtime"
+          pinned_mark=$(grep -a -o 'type2-runtime/commit/[0-9a-f]*' "$runtime" | sort -u || true)
+          built_mark=$(grep -a -o 'type2-runtime/commit/[0-9a-f]*' "$RUNNER_TEMP/appimage-runtime" | sort -u || true)
+          if [ "$pinned_mark" != "$RUNTIME_ID" ] || [ "$built_mark" != "$pinned_mark" ]; then
+            echo "::error::the AppImage does not start with the pinned runtime (pinned: '$pinned_mark', AppImage: '$built_mark', expected: '$RUNTIME_ID')"
+            exit 1
+          fi
+          # The updater picks its entry in latest.json by the bundle type the bundler patches into
+          # the binary (linux-x86_64-appimage, tools/release.py); unpatched, the AppImage gets no
+          # update. Not the _APP string alone: tauri-utils keeps it as a match arm in every
+          # binary. The bundler overwrites the placeholder _UNK, so that one must be gone.
+          if [ ! -x "$root/usr/bin/hangar-note" ]; then
+            echo "::error::hangar-note is missing from the AppImage"
+            exit 1
+          fi
+          if grep -q __TAURI_BUNDLE_TYPE_VAR_UNK "$root/usr/bin/hangar-note"; then
+            echo "::error::the hangar-note binary in the AppImage carries no AppImage bundle type"
+            exit 1
+          fi
+          # Listed into a variable first: `grep -q` in a pipe would end dpkg-deb with SIGPIPE.
+          # The bundler writes its tar paths without a leading "./", dpkg-built packages with one;
+          # either form counts.
+          contents=$(dpkg-deb -c "$deb")
+          # The names may hold a space ("Hangar Note.desktop", usr/lib/Hangar Note/), so these
+          # patterns only forbid a slash; tools/test_ci_workflow.py runs them against dpkg-deb
+          # lines.
+          desktop_pattern='usr/share/applications/[^/]+\.desktop'
+          notices_pattern='usr/lib/[^/]+/THIRD_PARTY_NOTICES\.md'
+          if ! grep -Eq " (\./)?usr/bin/hangar-note\$" <<<"$contents"; then
+            echo "::error::usr/bin/hangar-note is missing from the .deb"
+            exit 1
+          fi
+          if ! grep -Eq " (\./)?$desktop_pattern\$" <<<"$contents"; then
+            echo "::error::the desktop file is missing from the .deb"
+            exit 1
+          fi
+          # The license texts (bundle.resources in tauri.conf.json) ship in both bundles.
+          if [ -z "$(find "$root/usr/lib" -name THIRD_PARTY_NOTICES.md -print -quit)" ]; then
+            echo "::error::THIRD_PARTY_NOTICES.md is missing from the AppImage"
+            exit 1
+          fi
+          if ! grep -Eq " (\./)?$notices_pattern\$" <<<"$contents"; then
+            echo "::error::THIRD_PARTY_NOTICES.md is missing from the .deb"
+            exit 1
+          fi
+          # objdump fails on files that are not ELF; the ELF ones still print their symbols.
+          symbols=$(objdump -T "$root"/usr/bin/* 2>/dev/null || true)
+          glibc=$(grep -o 'GLIBC_[0-9.]*' <<<"$symbols" | sort -uV | tail -n 1)
+          echo "Highest glibc symbol version: $glibc"
+          echo "Depends of the .deb: $(dpkg-deb -f "$deb" Depends)"
+          {
+            echo "### Linux bundles"
+            echo "- Highest glibc symbol version: \`$glibc\`"
+            echo "- .deb Depends: \`$(dpkg-deb -f "$deb" Depends)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          libs=$(cd "$root" && find usr/lib -type f -name '*.so*' -print0 | sort -z | xargs -0 -r sha256sum)
+          echo "Libraries inside the AppImage: $(wc -l <<<"$libs")"
+          {
+            echo "### Libraries inside the AppImage (SHA-256)"
+            echo '```'
+            echo "$libs"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "$libs"
+          ls -la "$root/usr/bin"
+          for hook in "$root"/apprun-hooks/*; do
+            [ -f "$hook" ] || continue
+            echo "--- $hook"
+            cat "$hook"
+          done
+
+      # The window, not just the bundle: the AppImage (unpacked by the step above, so FUSE is not
+      # needed) must start on a virtual X display with its own session bus and stay up for 30 s.
+      # Never a display of a real desktop. Its artifact has its own name; tools/release.py
+      # downloads "linux-bundles" by exact name.
+      - name: Start test
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y xvfb imagemagick dbus
+          shots="$RUNNER_TEMP/linux-start"
+          mkdir -p "$shots"
+          cat > "$RUNNER_TEMP/start-test.sh" <<'EOF'
+          set -u
+          "$RUNNER_TEMP/squashfs-root/AppRun" >"$SHOTS/hangar-note.log" 2>&1 &
+          pid=$!
+          sleep 30
+          alive=yes
+          kill -0 "$pid" 2>/dev/null || alive=no
+          import -window root "$SHOTS/start-x64.png" || echo "::warning::no screenshot"
+          if [ "$alive" = yes ]; then
+            kill "$pid"
+            wait "$pid" 2>/dev/null || true
+          fi
+          echo "$alive" >"$SHOTS/alive"
+          EOF
+          # Xvfb has no GPU: WebKitGTK's DMA-BUF renderer would fail there, so it draws in shared
+          # memory instead.
+          export WEBKIT_DISABLE_DMABUF_RENDERER=1
+          SHOTS="$shots" dbus-run-session -- \
+            xvfb-run --auto-servernum --server-args="-screen 0 2560x1600x24" \
+            bash "$RUNNER_TEMP/start-test.sh"
+          alive=$(cat "$shots/alive")
+          {
+            echo "### Linux start (x64)"
+            echo "- Still running after 30 s: \`$alive\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$shots/hangar-note.log"
+          if [ "$alive" != yes ]; then
+            echo "::error::Hangar Note ended within 30 s of starting"
+            exit 1
+          fi
+
+      - name: Upload start test
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-start-x64
+          path: ${{ runner.temp }}/linux-start/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # The provenance ties both bundles to this workflow, this repository and this commit; the
+      # release script verifies each with the signer workflow and the ref before it is used.
+      - name: Attest the bundles
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/deb/*.deb
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-bundles
+          path: |
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
+          retention-days: 14

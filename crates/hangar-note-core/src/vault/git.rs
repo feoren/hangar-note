@@ -109,6 +109,23 @@ impl Output {
     }
 }
 
+/// The environment git inherits: first what the AppImage or this window's backend setting put into
+/// it is taken out (`scrub`, [`crate::linux_session::scrub_child`]), then every `GIT_*` variable
+/// among `names` is removed. In this order, because the scrub may set a variable it shortened,
+/// `GIT_EXEC_PATH` for one, and that would undo the removal.
+pub(super) fn environment_for_git(
+    command: &mut Command,
+    names: impl IntoIterator<Item = OsString>,
+    scrub: impl FnOnce(&mut Command),
+) {
+    scrub(command);
+    for name in names {
+        if is_git_variable(&name) {
+            command.env_remove(&name);
+        }
+    }
+}
+
 /// The `git` program found on PATH.
 #[derive(Debug, Clone)]
 pub struct Git {
@@ -154,11 +171,11 @@ impl Git {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        for (key, _) in std::env::vars_os() {
-            if is_git_variable(&key) {
-                command.env_remove(&key);
-            }
-        }
+        environment_for_git(
+            &mut command,
+            std::env::vars_os().map(|(name, _)| name),
+            crate::linux_session::scrub_child,
+        );
         command
             .env("GIT_NO_REPLACE_OBJECTS", "1")
             .env("GIT_OPTIONAL_LOCKS", "0")

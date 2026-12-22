@@ -97,6 +97,28 @@ impl Language {
         })
     }
 
+    /// The language of a POSIX locale setting, as Linux and macOS desktops give it: the first
+    /// non-empty of `LC_ALL`, `LC_MESSAGES` and `LANG` decides, by its language part
+    /// (`de_DE.UTF-8`, `pt_BR`, `zh_CN@pinyin`). `None` for `C`, `POSIX` and a language the app
+    /// does not speak; a later variable never overrules the one that decided.
+    pub fn from_posix_locale(
+        lc_all: Option<&str>,
+        lc_messages: Option<&str>,
+        lang: Option<&str>,
+    ) -> Option<Language> {
+        let setting = [lc_all, lc_messages, lang]
+            .into_iter()
+            .flatten()
+            .map(str::trim)
+            .find(|value| !value.is_empty())?;
+        let language = setting
+            .split(['_', '.', '@', '-'])
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        Language::from_code(&language)
+    }
+
     const fn index(self) -> usize {
         self as usize
     }
@@ -306,6 +328,32 @@ mod tests {
                 "{unknown:#06x}"
             );
         }
+    }
+
+    #[test]
+    fn the_posix_locale_picks_the_language_by_its_precedence() {
+        let pick = Language::from_posix_locale;
+        assert_eq!(pick(None, None, Some("de_DE.UTF-8")), Some(Language::De));
+        assert_eq!(pick(None, None, Some("pt_BR")), Some(Language::Pt));
+        assert_eq!(pick(None, None, Some("zh_CN@pinyin")), Some(Language::Zh));
+        assert_eq!(pick(None, None, Some("EL_gr.utf8")), Some(Language::El));
+        // LC_ALL beats LC_MESSAGES beats LANG; empty values are skipped.
+        assert_eq!(
+            pick(Some("fr_FR.UTF-8"), Some("de_DE"), Some("it_IT")),
+            Some(Language::Fr)
+        );
+        assert_eq!(
+            pick(Some(""), Some("es_ES"), Some("it_IT")),
+            Some(Language::Es)
+        );
+        assert_eq!(pick(None, Some("ja_JP"), Some("it_IT")), Some(Language::Ja));
+        // The variable that decides is final, even when it names nothing the app speaks.
+        assert_eq!(pick(Some("C"), None, Some("de_DE")), None);
+        assert_eq!(pick(None, Some("POSIX"), Some("de_DE")), None);
+        assert_eq!(pick(None, None, Some("C.UTF-8")), None);
+        assert_eq!(pick(None, None, Some("nl_NL.UTF-8")), None);
+        assert_eq!(pick(None, None, None), None);
+        assert_eq!(pick(Some("  "), Some(""), None), None);
     }
 
     use std::collections::BTreeSet;

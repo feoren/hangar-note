@@ -9,6 +9,7 @@ use std::sync::Mutex;
 
 use hangar_note_core::fsio::lock;
 use hangar_note_core::hotkey::{GlobalAction, GlobalChoice, ShortcutState};
+use hangar_note_core::linux_session::Delivery;
 use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Manager as _, Runtime};
 use tauri_plugin_global_shortcut::{
@@ -26,6 +27,24 @@ impl ShortcutStatus {
         lock(&self.0)
             .get(&action)
             .map_or(ShortcutState::Off, |(_, state)| *state)
+    }
+}
+
+/// How this session delivers keys grabbed for the whole system (ADR 0035): global-hotkey 0.8.0
+/// grabs on the X server only, so a Wayland session or one without X is unreliable. Elsewhere
+/// the platform's own mechanism is trusted.
+fn delivery_here() -> Delivery {
+    #[cfg(target_os = "linux")]
+    {
+        hangar_note_core::linux_session::delivery(
+            std::env::var_os("XDG_SESSION_TYPE").as_deref(),
+            std::env::var_os("WAYLAND_DISPLAY").as_deref(),
+            std::env::var_os("DISPLAY").as_deref(),
+        )
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Delivery::Reliable
     }
 }
 
@@ -67,9 +86,17 @@ pub fn apply<R: Runtime>(
         return ShortcutState::Off;
     }
     let mut current = lock(&status.0);
-    if let Some((Some(old), ShortcutState::Active)) = current.get(&action) {
-        if let Err(error) = app.global_shortcut().unregister(*old) {
-            eprintln!("hangar-note: the old key combination stays registered: {error}");
+    // The note from the clipboard stays off where the clipboard's privacy mark cannot be read
+    // (ADR 0035); its key is never registered there.
+    if action == GlobalAction::ClipboardNote && !hangar_note_core::clip_note::available() {
+        current.insert(action, (None, ShortcutState::Unavailable));
+        return ShortcutState::Unavailable;
+    }
+    if let Some((Some(old), state)) = current.get(&action) {
+        if state.is_registered() {
+            if let Err(error) = app.global_shortcut().unregister(*old) {
+                eprintln!("hangar-note: the old key combination stays registered: {error}");
+            }
         }
     }
     let accelerator = choice.accelerator();
@@ -87,7 +114,7 @@ pub fn apply<R: Runtime>(
             }
         }
     });
-    let state = ShortcutState::after(choice, registered);
+    let state = ShortcutState::after(choice, registered).with_delivery(delivery_here());
     current.insert(action, (accelerator, state));
     state
 }

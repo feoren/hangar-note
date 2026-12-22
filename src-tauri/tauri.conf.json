@@ -36,6 +36,11 @@
     "macOS": {
       "minimumSystemVersion": "13.0"
     },
+    "linux": {
+      "deb": {
+        "section": "utils"
+      }
+    },
     "windows": {
       "nsis": {
         "installMode": "currentUser",

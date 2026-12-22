@@ -80,6 +80,16 @@ describe("parseUpdateView", () => {
     ]) {
       expect(parseUpdateView(bad), JSON.stringify(bad)).toEqual(NO_UPDATES);
     }
+    // A package that is updated by hand (ADR 0035): no update, but the settings say so.
+    expect(
+      parseUpdateView({ enabled: false, manual: true, current: "0.9.0-300", phase: "idle" }),
+    ).toEqual({ enabled: false, manual: true, current: "0.9.0-300", phase: "idle" });
+    expect(
+      parseUpdateView({ enabled: false, manual: "yes", current: "0.9.0", phase: "idle" }),
+    ).toEqual(NO_UPDATES);
+    expect(parseUpdateView({ enabled: false, current: "0.9.0", phase: "idle" })).toEqual(
+      NO_UPDATES,
+    );
     // A malformed version of this build is left out, the state stays.
     expect(parseUpdateView({ enabled: true, current: "x", phase: "upToDate" })).toEqual({
       enabled: true,

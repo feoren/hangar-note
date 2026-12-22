@@ -6,7 +6,7 @@ superseded_by:
 tags: [cli, windows, taskbar, jump-list, global-shortcut, tray, installer, focus]
 sources: ["[[new-note-measurement]]", "[[onenote-shortcuts]]", "[[windows-shortcuts]]"]
 created: 2026-11-29
-updated: 2026-11-30
+updated: 2026-12-20
 ---
 
 # ADR 0012: A new note in one click
@@ -156,3 +156,6 @@ Hangar starts it only on builds that take it. Contract: [[local-channel]], "Comm
 - [[windows-shortcuts]]: Windows' own documented Win+Alt shortcuts use B, D, H, K, Up, Down,
   Enter and the digits; neither Win+Alt+N nor Win+Shift+Alt+N is one of them.
 - [[new-note-measurement]].
+
+## Amendment 2026-12-20: Wayland
+The consequence above that Wayland "shows as taken" was wrong. In global-hotkey 0.8.0 the Linux manager is X11 only and `register` answers `Ok` even where no X server can be reached; under XWayland the grab sees a key press only while an X11 program has the focus. Such a session now shows the state `unreliable` with its own sentence in the settings; see [[0035-linux-release]], decision 6.

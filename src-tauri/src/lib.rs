@@ -383,7 +383,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             app.manage(Requests::default());
             app.manage(import::Imports::default());
             app.manage(tray::CurrentLabels::default());
-            app.manage(updates::Updates::new(updates::enabled()));
+            app.manage(updates::Updates::new(updates::enabled(), updates::manual()));
             app.manage(windows::NewNoteGate::default());
             app.manage(windows::HubLife::default());
             match windows::start_hub_timer(app.handle()) {

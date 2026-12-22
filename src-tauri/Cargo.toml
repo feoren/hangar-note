@@ -124,3 +124,11 @@ hangar-note-core = { path = "../crates/hangar-note-core", features = ["test-supp
 [[example]]
 name = "verify_update_sig"
 test = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Whether the desktop shows notification area icons (tray.rs, ADR 0035): the property
+# `IsStatusNotifierHostRegistered` of `org.kde.StatusNotifierWatcher`, asked on the session bus.
+# zbus (pure Rust D-Bus, MIT, dbus2 org, maintained) is already in the Linux tree at this version
+# through tauri-plugin-single-instance, so it adds no code. The alternative, `gdbus` as a child
+# process, depends on a program the desktop may lack.
+zbus = "5.19"

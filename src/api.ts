@@ -265,8 +265,12 @@ export type ThemeSetting = "system" | "light" | "dark";
 
 /** The key combination for a new note anywhere in the system (ADR 0012). */
 export type NewNoteShortcut = "off" | "win-alt-n" | "win-shift-alt-n";
-/** Whether that combination is registered; `taken` while another program holds it. */
-export type ShortcutState = "off" | "active" | "taken";
+/**
+ * Whether that combination is registered: `taken` while another program holds it, `unreliable`
+ * where the desktop does not deliver it everywhere (Linux under Wayland), `unavailable` where the
+ * function does not exist (the note from the clipboard on Linux).
+ */
+export type ShortcutState = "off" | "active" | "taken" | "unreliable" | "unavailable";
 
 /** The stored combination and its state, as `set_new_note_shortcut` answers. */
 export interface ShortcutView {
@@ -408,6 +412,8 @@ export type UpdatePhase =
 export type UpdateView = UpdatePhase & {
   /** Whether this build updates itself; the settings show nothing about updates otherwise. */
   enabled: boolean;
+  /** A package the person updates by hand (a Linux .deb): the settings only say so. */
+  manual?: true;
   /** This program's version as shown, `X.Y.Z-B` (`X.Y.Z` in a development build). */
   current: string;
   /** When the last check went through, in ms since the epoch; left out before the first one. */
@@ -444,7 +450,12 @@ export function parseUpdateView(value: unknown): UpdateView {
 }
 
 function parseUpdatePhase(value: unknown): UpdateView {
-  if (!isRecord(value) || value.enabled !== true) return NO_UPDATES;
+  if (!isRecord(value)) return NO_UPDATES;
+  if (value.enabled !== true) {
+    return value.manual === true
+      ? { enabled: false, manual: true, current: shownVersion(value.current) ?? "", phase: "idle" }
+      : NO_UPDATES;
+  }
   const current = shownVersion(value.current) ?? "";
   const version = shownVersion(value.version);
   switch (value.phase) {

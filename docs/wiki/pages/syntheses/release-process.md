@@ -4,7 +4,7 @@ type: synthesis
 tags: [release, version, git-server, github, signing, checksums]
 sources: ["[[linux-ci-dry-run]]", "[[updater-code-reading]]"]
 created: 2026-11-27
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # Release process
@@ -111,6 +111,10 @@ Three separate steps; the script never commits and prints the files to commit.
 To reproduce the Linux job locally, copy the repository into the WSL file system (for example
 with `rsync` to `~/ci/hangar-note`, without `target/` and `node_modules/`, never building under
 `/mnt/`) and run the suite there with `DISPLAY` and `WAYLAND_DISPLAY` unset, as on a runner.
+
+## Linux (ADR 0035)
+
+With Linux the release takes four steps, because the CI run that builds the AppImage and the .deb of a commit exists only after that commit was pushed to GitHub main. `--version` and `--publish forgejo` are Windows only and unchanged; a release without Linux publishes as before. With Linux: `--publish github --draft` (the push starts the CI run, the script never starts one), wait for the job `linux-bundle`, `--linux X.Y.Z` (downloads the artifact of the green push run for the tagged commit, signs the AppImage, adds both bundles to the release folder, `SHA256SUMS.txt` and `latest.json` under `linux-x86_64-appimage`), then `--publish github --release X.Y.Z --complete` (uploads the Linux files and the replaced `SHA256SUMS.txt` and `latest.json` to the draft, checks that the draft holds exactly the expected files with their SHA-256, and publishes it). If Linux fails, `--publish github --release X.Y.Z --complete --windows-only` publishes the existing draft with the Windows files alone (no upload, no push). Tests with dummies: `tools/test_release.py`, `LinuxFilesTest`.
 
 ## README screenshots
 

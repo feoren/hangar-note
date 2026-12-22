@@ -877,3 +877,13 @@ The addendum of 0.9.0 adds `category:`, `is:pinned`, `is:archived` and `has:task
 
 ## [2026-12-22] schema | ADR 0025: has:tasks in the search, filter suggestions
 `has:tasks` with a text is decided inside the store's search (`search_notes(query, has_tasks)`), the channel's search no longer shares its cancel counter, and both search fields suggest filter words. Pages changed: decisions/0025-template-placeholders-and-search-filters.md.
+
+## [2026-12-20] ingest | Linux x64 beta, first stage
+New ADR 0035: X11 for both packages, CI job `linux-bundle`, `--linux` and `--complete` in the release script, AppImage-only updater with restart, tray host check, POSIX locale, global keys unreliable under Wayland (global-hotkey 0.8.0 read), note from the clipboard off on Linux. ADR 0012 gains an addendum. Pages changed:
+decisions/0035-linux-release.md (new), decisions/0012-one-click-note.md (addendum), syntheses/release-process.md, index.md.
+
+## [2026-12-20] lint | ADR 0035 after review
+Rework of the Linux first stage: pinned AppImage tools in CI, package patterns with spaces, `--complete --windows-only` and a hash check of the draft before publishing, headSha and host-qualified repository for gh, AppImage-only updater guarded by the runtime mount, vars_os restart, tray host timeout and re-show, helper environments scrubbed, Linux crates in THIRD_PARTY_NOTICES.md, reworded settings texts. Pages changed: decisions/0035-linux-release.md, syntheses/release-process.md.
+
+## [2026-12-22] lint | ADR 0035 after the manager and security review
+Build provenance for the AppImage and the .deb (attestation in CI, `gh attestation verify` before signing), a fixed compiler version and library hashes in the bundle job, `HostWatch` moved to the core crate and a kept session bus connection, the unreliable shortcut text and list entry, a test for the manual update section. Clippy, fmt and tests of both crates pass on Ubuntu in WSL (scratch copy); the hand checks on a real desktop stay open. Pages changed: decisions/0035-linux-release.md.

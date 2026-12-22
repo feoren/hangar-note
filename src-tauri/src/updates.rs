@@ -12,8 +12,12 @@
 //!   saves as on "Quit" (one that cannot keeps the app and comes to the front), then the NSIS
 //!   installer starts in passive mode and the app ends. The installer starts the new version
 //!   afterwards, without the command line this run had (a `capture` must not run twice).
+//! - **Linux** (ADR 0035): only the AppImage updates itself. The plugin replaces the AppImage
+//!   file; it ends nothing, so the app saves, runs what its end runs and starts the new file
+//!   (`restart_appimage`). A .deb is updated through the downloads page: the settings say so
+//!   (`UpdateView::manual`), nothing is checked.
 //! - **No network in debug builds** unless `HANGAR_NOTE_UPDATES=1` (`update::UPDATES_ENV`), and
-//!   none on platforms without published updates (only Windows has them yet). Every request goes
+//!   none on platforms without published updates (Windows and the Linux AppImage). Every request goes
 //!   over HTTPS only, redirects included (`https_only`), and a download larger than
 //!   `update::MAX_DOWNLOAD_BYTES` is cut off.
 //! - **Leftovers.** The plugin leaves the installer's folder in the temp folder; each start
@@ -50,6 +54,8 @@ pub const RESTART_ARG: &str = "/R";
 /// The update state of this run and the update found last.
 pub struct Updates {
     enabled: bool,
+    /// A package install that the person updates by hand (ADR 0035).
+    manual: bool,
     machine: Mutex<UpdateMachine>,
     /// What the plugin found; downloaded and installed on the person's click.
     found: Mutex<Option<Update>>,
@@ -58,9 +64,10 @@ pub struct Updates {
 }
 
 impl Updates {
-    pub fn new(enabled: bool) -> Self {
+    pub fn new(enabled: bool, manual: bool) -> Self {
         Self {
             enabled,
+            manual,
             machine: Mutex::new(UpdateMachine::default()),
             found: Mutex::new(None),
             torn_down: AtomicBool::new(false),
@@ -72,6 +79,7 @@ impl Updates {
     pub fn view(&self, last_check: Option<u64>) -> UpdateView {
         UpdateView {
             enabled: self.enabled,
+            manual: self.manual,
             current: update::display_version(env!("CARGO_PKG_VERSION")),
             last_check_ms: update::last_check_ms(last_check),
             phase: lock(&self.machine).phase(),
@@ -84,14 +92,78 @@ impl Updates {
     }
 }
 
-/// Whether this build updates itself: only Windows has published updates, and a debug build
-/// reaches the network only with [`update::UPDATES_ENV`] set to `1`.
+/// The bundle this binary was packaged in, as the bundler patched it into the program (the same
+/// answer the plugin uses to choose its entry in `latest.json`).
+#[cfg(target_os = "linux")]
+fn linux_bundle() -> Option<tauri::utils::config::BundleType> {
+    tauri::utils::platform::bundle_type()
+}
+
+/// Whether this run is the AppImage the updater may replace. The plugin writes over the path in
+/// `APPIMAGE`, which any parent process can set, so it counts only when it names a regular file
+/// and this program runs from a mount of the AppImage runtime
+/// (`update::appimage_may_update`). The runtime names its own program (`squashfuse`) as the
+/// source in `/proc/self/mountinfo`, not the file, so this checks the kind of mount and where the
+/// program lies, not that the mount is of exactly that file. `APPDIR` is resolved first (`/tmp`
+/// may be a link), as the executable's path and the mount point in mountinfo already are.
+#[cfg(target_os = "linux")]
+fn running_from_its_appimage() -> bool {
+    let appimage = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from);
+    let is_file = appimage
+        .as_deref()
+        .and_then(|path| std::fs::symlink_metadata(path).ok())
+        .is_some_and(|metadata| metadata.is_file());
+    let appdir = std::env::var_os("APPDIR").and_then(|dir| std::fs::canonicalize(dir).ok());
+    let exe = tauri::utils::platform::current_exe().ok();
+    let mountinfo = std::fs::read("/proc/self/mountinfo")
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .unwrap_or_default();
+    update::appimage_may_update(
+        appimage.as_deref(),
+        is_file,
+        appdir.as_deref(),
+        exe.as_deref(),
+        &mountinfo,
+    )
+}
+
+/// Whether this build updates itself: Windows, and on Linux the AppImage only (the one format the
+/// plugin replaces in place), started the way an AppImage starts. A debug build reaches the
+/// network only with [`update::UPDATES_ENV`] set to `1`.
 pub fn enabled() -> bool {
-    cfg!(windows)
+    #[cfg(target_os = "linux")]
+    let platform = matches!(
+        linux_bundle(),
+        Some(tauri::utils::config::BundleType::AppImage)
+    ) && running_from_its_appimage();
+    #[cfg(not(target_os = "linux"))]
+    let platform = cfg!(windows);
+    platform
         && update::network_allowed(
             std::env::var_os(update::UPDATES_ENV).as_deref(),
             cfg!(debug_assertions),
         )
+}
+
+/// Whether this installation is one the person updates by hand: the .deb (or an .rpm) on Linux,
+/// and an AppImage that cannot replace itself (started without its runtime's mount, or with an
+/// `APPIMAGE` that is not its own file). The settings tell it instead of offering a check that
+/// could not install anything.
+pub fn manual() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        match linux_bundle() {
+            Some(tauri::utils::config::BundleType::Deb | tauri::utils::config::BundleType::Rpm) => {
+                true
+            }
+            Some(tauri::utils::config::BundleType::AppImage) => !running_from_its_appimage(),
+            _ => false,
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
 }
 
 /// The fixed code of a failure of the plugin. Offline is every transport failure (no network, a
@@ -280,9 +352,15 @@ async fn install_found<R: Runtime>(app: &AppHandle<R>) -> Result<(), UpdateCode>
         .map_err(|_| UpdateCode::Failed)?
         .map_err(|_| UpdateCode::NotSaved)?;
 
-    // On Windows this starts the installer and ends the process.
+    // On Windows this starts the installer and ends the process; on Linux it replaces the
+    // AppImage file and returns.
     match found.install(&bytes) {
-        Ok(()) => Ok(()),
+        Ok(()) => {
+            #[cfg(target_os = "linux")]
+            restart_appimage(app);
+            #[cfg(not(target_os = "linux"))]
+            Ok(())
+        }
         Err(error) => {
             eprintln!("hangar-note: update not installed: {error}");
             if updates.torn_down.load(Ordering::SeqCst) {
@@ -344,8 +422,48 @@ async fn until_over<F: Future>(future: F, over: &AtomicBool) -> Option<F::Output
     .await
 }
 
+/// The update replaced the AppImage file: ends this run the way the app's own end does (places,
+/// Hangar Drive client, channel endpoint, Tauri's cleanup; the plugin runs its hook on Windows
+/// only), then starts the new file without this run's arguments and ends. The new file starts
+/// from the AppImage's path, never from this run's mount, which goes away with this process.
+#[cfg(target_os = "linux")]
+fn restart_appimage<R: Runtime>(app: &AppHandle<R>) -> ! {
+    crate::before_exit(app);
+    app.cleanup_before_exit();
+    match std::env::var_os("APPIMAGE").map(std::path::PathBuf::from) {
+        Some(appimage) => {
+            // `vars_os`: `vars` panics on a value that is not UTF-8, and this runs after the app
+            // was ended half way.
+            let appdir = std::env::var_os("APPDIR");
+            let real_appdir = appdir
+                .as_ref()
+                .and_then(|dir| std::fs::canonicalize(dir).ok());
+            let environment = std::env::vars_os();
+            if let Err(error) = update::appimage_restart_command(
+                &appimage,
+                appdir.as_deref(),
+                real_appdir.as_deref().map(std::path::Path::as_os_str),
+                hangar_note_core::linux_session::x11_set_by_app(),
+                environment,
+            )
+            .spawn()
+            {
+                eprintln!("hangar-note: the updated AppImage was not started: {error}");
+            }
+        }
+        // Not started from an AppImage after all: the program's own file.
+        None => start_again(),
+    }
+    std::process::exit(0);
+}
+
 /// Starts this program anew, without arguments, and ends this process.
 fn start_again_and_end() -> ! {
+    start_again();
+    std::process::exit(0);
+}
+
+fn start_again() {
     match std::env::current_exe() {
         Ok(exe) => {
             if let Err(error) = update::plain_start_command(&exe).spawn() {
@@ -354,7 +472,6 @@ fn start_again_and_end() -> ! {
         }
         Err(error) => eprintln!("hangar-note: own program not found: {error}"),
     }
-    std::process::exit(0);
 }
 
 /// Removes the installer folders earlier updates left in the temp folder, in the background.
@@ -427,7 +544,7 @@ mod tests {
         if std::env::var_os(update::UPDATES_ENV).is_none() {
             assert!(!enabled());
         }
-        let updates = Updates::new(false);
+        let updates = Updates::new(false, false);
         let view = updates.view(None);
         assert!(!view.enabled);
         assert_eq!(view.phase, update::UpdatePhase::Idle);

@@ -10,7 +10,16 @@
 //! first window has loaded, the menu shows the English defaults. Where the platform has no
 //! working tray (some Linux desktops), building it fails, closing "All notes" closes it, and
 //! closing the last window quits.
+//!
+//! Linux (ADR 0035): the icon sends no click events there (Tauri's tray documentation), so a left
+//! click opens the menu and "New note" stands first in it. Building the icon succeeds on a
+//! desktop that shows none (GNOME without the AppIndicator extension), so [`present`] also asks
+//! the session bus whether a host for such icons is registered (`look_at_desktop`, Hangar's
+//! solution) and, while none is, closing the notes area really closes it instead of hiding it
+//! out of reach; starting the app again brings it back.
 
+#[cfg(target_os = "linux")]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde::Deserialize;
@@ -22,6 +31,8 @@ use crate::jumplist::JumpList;
 use crate::updates::{self, Updates};
 use crate::windows;
 use hangar_note_core::fsio::lock;
+#[cfg(target_os = "linux")]
+use hangar_note_core::host_watch::HostWatch;
 use hangar_note_core::i18n::{Key, Language, Translator};
 use hangar_note_core::settings::SettingsStore;
 
@@ -150,7 +161,16 @@ fn system_language() -> Option<Language> {
         let langid = unsafe { ::windows::Win32::Globalization::GetUserDefaultUILanguage() };
         Language::from_windows_langid(langid)
     }
-    #[cfg(not(windows))]
+    #[cfg(unix)]
+    {
+        let read = |name: &str| std::env::var(name).ok();
+        Language::from_posix_locale(
+            read("LC_ALL").as_deref(),
+            read("LC_MESSAGES").as_deref(),
+            read("LANG").as_deref(),
+        )
+    }
+    #[cfg(not(any(windows, unix)))]
     {
         None
     }
@@ -191,9 +211,138 @@ pub fn may_set_labels(caller: &str, hub_exists: bool, current: &TrayLabels) -> L
     }
 }
 
+/// Whether a notification area icon exists and the person can reach it: the icon is built and,
+/// on Linux, the desktop has a host that draws it.
 pub fn present<R: Runtime>(app: &AppHandle<R>) -> bool {
-    app.tray_by_id(TRAY_ID).is_some()
+    app.tray_by_id(TRAY_ID).is_some() && icon_reachable()
 }
+
+/// What the watcher last concluded about the notification area host; true until the first look.
+#[cfg(target_os = "linux")]
+static HOST_SHOWN: AtomicBool = AtomicBool::new(true);
+
+#[cfg(target_os = "linux")]
+fn icon_reachable() -> bool {
+    HOST_SHOWN.load(Ordering::Relaxed)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn icon_reachable() -> bool {
+    true
+}
+
+/// How long the desktop may take to answer each question of [`look_at_desktop`]: a service that
+/// hangs counts as no answer instead of holding the watcher thread forever.
+#[cfg(target_os = "linux")]
+const QUESTION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// What the desktop says now: `(a host for notification area icons is registered, the screen is
+/// locked)`. The icon exists for Tauri either way, so only the desktop can tell about the host:
+/// an `org.kde.StatusNotifierWatcher` with a registered host. No bus, no watcher and no answer
+/// within [`QUESTION_TIMEOUT`] all mean no host; no answer about the lock means not locked. The
+/// lock is asked only while the host is missing: a host that answers needs no excuse.
+///
+/// The session bus connection is kept in `bus` between looks and made again only after a
+/// failure of the connection itself (an unknown service on a bare desktop is no such failure).
+#[cfg(target_os = "linux")]
+fn look_at_desktop(bus: &mut Option<zbus::blocking::Connection>) -> (bool, bool) {
+    const WATCHER: &str = "org.kde.StatusNotifierWatcher";
+    if bus.is_none() {
+        *bus = zbus::blocking::connection::Builder::session()
+            .and_then(|builder| builder.method_timeout(QUESTION_TIMEOUT).build())
+            .ok();
+    }
+    let Some(connection) = bus.as_ref() else {
+        return (false, false);
+    };
+    let mut broken = false;
+    let mut note = |error: &zbus::Error| broken |= connection_failed(error);
+    let host = zbus::blocking::Proxy::new(connection, WATCHER, "/StatusNotifierWatcher", WATCHER)
+        .and_then(|proxy| proxy.get_property::<bool>("IsStatusNotifierHostRegistered"))
+        .inspect_err(&mut note)
+        .unwrap_or(false);
+    // GNOME's screen saver answers on its own name, the freedesktop one on the standard name
+    // (KDE and others).
+    let locked = !host
+        && [
+            ("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver"),
+            (
+                "org.freedesktop.ScreenSaver",
+                "/org/freedesktop/ScreenSaver",
+            ),
+        ]
+        .into_iter()
+        .any(|(service, path)| {
+            zbus::blocking::Proxy::new(connection, service, path, service)
+                .and_then(|proxy| proxy.call::<_, _, bool>("GetActive", &()))
+                .inspect_err(&mut note)
+                .unwrap_or(false)
+        });
+    if broken {
+        *bus = None;
+    }
+    (host, locked)
+}
+
+/// Whether an error says the bus connection itself is gone (an I/O failure, a timeout included),
+/// as opposed to a service that is not there or refuses the question.
+#[cfg(target_os = "linux")]
+fn connection_failed(error: &zbus::Error) -> bool {
+    matches!(error, zbus::Error::InputOutput(_))
+}
+
+/// Opens the notes area when the host is gone and no window of the app is visible, so the app
+/// would run on with nothing to see or reach. Runs on the main thread, where windows are built.
+#[cfg(target_os = "linux")]
+fn open_hub_if_nothing_is_visible<R: Runtime>(app: &AppHandle<R>) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let any_visible = handle
+            .webview_windows()
+            .values()
+            .any(|window| window.is_visible().unwrap_or(false));
+        if !any_visible {
+            let _ = windows::open_hub(&handle);
+        }
+    });
+}
+
+/// Looks at the desktop now and every few seconds (an extension or a panel may come and go), off
+/// the main thread: the questions go over D-Bus, and [`present`] is asked from window events.
+#[cfg(target_os = "linux")]
+fn watch_host<R: Runtime>(app: AppHandle<R>) {
+    let started = std::thread::Builder::new()
+        .name("tray-host".into())
+        .spawn(move || {
+            let mut watch = HostWatch::new();
+            let mut bus = None;
+            loop {
+                let (host, locked) = look_at_desktop(&mut bus);
+                let lost = watch.look(host, locked);
+                HOST_SHOWN.store(watch.shown(), Ordering::Relaxed);
+                if lost {
+                    open_hub_if_nothing_is_visible(&app);
+                }
+                std::thread::sleep(std::time::Duration::from_secs(5));
+            }
+        });
+    if let Err(error) = started {
+        eprintln!("hangar-note: the notification area is not watched: {error}");
+    }
+}
+
+/// The menu's items in order. A left click opens a new note only where the platform sends click
+/// events; on Linux it does not, so "New note" stands first in the menu.
+fn item_order(clicks_open_new_note: bool) -> [&'static str; 5] {
+    if clicks_open_new_note {
+        [HUB_ITEM, NEW_ITEM, TODAY_ITEM, SHOW_ALL_ITEM, ARRANGE_ITEM]
+    } else {
+        [NEW_ITEM, HUB_ITEM, TODAY_ITEM, SHOW_ALL_ITEM, ARRANGE_ITEM]
+    }
+}
+
+/// Whether a left click on the icon reaches the app (not on Linux).
+const CLICKS_REACH_APP: bool = !cfg!(target_os = "linux");
 
 /// The update the menu offers now, displayed form.
 fn offered_update<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
@@ -202,43 +351,50 @@ fn offered_update<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
 }
 
 fn menu<R: Runtime>(app: &AppHandle<R>, labels: &TrayLabels) -> tauri::Result<Menu<R>> {
-    let hub = MenuItem::with_id(app, HUB_ITEM, &labels.all_notes, true, None::<&str>)?;
-    let new = MenuItem::with_id(app, NEW_ITEM, &labels.new_note, true, None::<&str>)?;
-    let today = MenuItem::with_id(app, TODAY_ITEM, &labels.today, true, None::<&str>)?;
-    let show_all = MenuItem::with_id(app, SHOW_ALL_ITEM, &labels.show_all, true, None::<&str>)?;
-    let arrange = MenuItem::with_id(app, ARRANGE_ITEM, &labels.arrange, true, None::<&str>)?;
+    let item = |id: &'static str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
+    let hub = item(HUB_ITEM, &labels.all_notes)?;
+    let new = item(NEW_ITEM, &labels.new_note)?;
+    let today = item(TODAY_ITEM, &labels.today)?;
+    let show_all = item(SHOW_ALL_ITEM, &labels.show_all)?;
+    let arrange = item(ARRANGE_ITEM, &labels.arrange)?;
     let separator = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, QUIT_ITEM, &labels.quit, true, None::<&str>)?;
-    match offered_update(app) {
-        Some(version) => {
-            let update = MenuItem::with_id(
-                app,
-                UPDATE_ITEM,
-                labels.install_update_label(&version),
-                true,
-                None::<&str>,
-            )?;
-            let update_separator = PredefinedMenuItem::separator(app)?;
-            Menu::with_items(
-                app,
-                &[
-                    &update,
-                    &update_separator,
-                    &hub,
-                    &new,
-                    &today,
-                    &show_all,
-                    &arrange,
-                    &separator,
-                    &quit,
-                ],
-            )
+    let quit = item(QUIT_ITEM, &labels.quit)?;
+    let ordered = |id: &str| -> &MenuItem<R> {
+        match id {
+            HUB_ITEM => &hub,
+            NEW_ITEM => &new,
+            TODAY_ITEM => &today,
+            SHOW_ALL_ITEM => &show_all,
+            _ => &arrange,
         }
-        None => Menu::with_items(
+    };
+    let main_items: Vec<&MenuItem<R>> = item_order(CLICKS_REACH_APP)
+        .into_iter()
+        .map(ordered)
+        .collect();
+    let update;
+    let update_separator;
+    let mut entries: Vec<&dyn tauri::menu::IsMenuItem<R>> = Vec::new();
+    if let Some(version) = offered_update(app) {
+        update = MenuItem::with_id(
             app,
-            &[&hub, &new, &today, &show_all, &arrange, &separator, &quit],
-        ),
+            UPDATE_ITEM,
+            labels.install_update_label(&version),
+            true,
+            None::<&str>,
+        )?;
+        update_separator = PredefinedMenuItem::separator(app)?;
+        entries.push(&update);
+        entries.push(&update_separator);
     }
+    entries.extend(
+        main_items
+            .iter()
+            .map(|item| *item as &dyn tauri::menu::IsMenuItem<R>),
+    );
+    entries.push(&separator);
+    entries.push(&quit);
+    Menu::with_items(app, &entries)
 }
 
 /// "Install update" from the tray: as in the settings. Should it fail, the notes area opens and
@@ -323,6 +479,8 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         builder = builder.icon(icon.clone());
     }
     builder.build(app)?;
+    #[cfg(target_os = "linux")]
+    watch_host(app.clone());
     Ok(())
 }
 
@@ -425,6 +583,20 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// ADR 0035: Linux sends no click events, so "New note" must be reachable in the menu, first.
+    #[test]
+    fn without_clicks_new_note_leads_the_menu() {
+        assert_eq!(item_order(true)[0], HUB_ITEM);
+        assert_eq!(item_order(false)[0], NEW_ITEM);
+        for clicks in [true, false] {
+            let order = item_order(clicks);
+            for id in [HUB_ITEM, NEW_ITEM, TODAY_ITEM, SHOW_ALL_ITEM, ARRANGE_ITEM] {
+                assert_eq!(order.iter().filter(|each| **each == id).count(), 1, "{id}");
+            }
+        }
+        assert_eq!(CLICKS_REACH_APP, !cfg!(target_os = "linux"));
     }
 
     #[test]

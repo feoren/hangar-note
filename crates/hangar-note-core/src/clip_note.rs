@@ -149,13 +149,28 @@ pub fn clipboard_note(
     Ok(id)
 }
 
-/// The privacy marks of the clipboard now (Windows); elsewhere there are none to honor.
+/// Whether this platform offers the note from the clipboard at all. Not on Linux (ADR 0035): a
+/// password manager marks its clipboard there with the target `x-kde-passwordManagerHint`, which
+/// only the X server's clipboard owner can be asked for, with a selection request of our own, and
+/// that can be checked neither under Wayland (the clipboard is bridged to XWayland only while an
+/// X11 program has the focus) nor without a real desktop. The text is never read unchecked, so
+/// the function stays off there until the check is built and tried.
+pub const fn available() -> bool {
+    !cfg!(target_os = "linux")
+}
+
+/// The privacy marks of the clipboard now (Windows); elsewhere there are none to honor, except
+/// on Linux, where they cannot be read and the clipboard counts as unreadable (see [`available`]).
 pub fn clipboard_privacy() -> ClipPrivacy {
     #[cfg(windows)]
     {
         platform::privacy()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        ClipPrivacy::Unreadable
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         ClipPrivacy::Open
     }
@@ -256,6 +271,27 @@ impl ClipGate {
 
 #[cfg(test)]
 mod tests {
+    /// ADR 0035: on Linux nothing is read, because the password manager mark cannot be checked.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_never_reads_an_unchecked_clipboard() {
+        assert!(!super::available());
+        assert_eq!(super::clipboard_privacy(), super::ClipPrivacy::Unreadable);
+        let mut read = false;
+        let judged = super::judge(super::clipboard_privacy(), || {
+            read = true;
+            Some("text".into())
+        });
+        assert_eq!(judged, Err(super::ClipRefusal::NotText));
+        assert!(!read);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn other_platforms_offer_the_note_from_the_clipboard() {
+        assert!(super::available());
+    }
+
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
 

@@ -84,6 +84,7 @@ fn spawn((program, args): (PathBuf, Vec<OsString>)) -> io::Result<()> {
     }
     #[cfg(not(windows))]
     command.args(args);
+    crate::linux_session::scrub_child(&mut command);
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -118,8 +119,10 @@ pub fn open_web_page(url: &str) -> io::Result<()> {
     #[cfg(not(windows))]
     {
         let (program, args) = web_page_command(url);
-        let mut child = Command::new(program)
-            .args(args)
+        let mut command = Command::new(program);
+        command.args(args);
+        crate::linux_session::scrub_child(&mut command);
+        let mut child = command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

@@ -96,6 +96,7 @@ function GlobalShortcutField<C extends string>({
       {/* Named by the title alone: the hint inside the label is its description. */}
       <select
         value={value}
+        disabled={state === "unavailable"}
         aria-labelledby={labelId}
         aria-describedby={hintId}
         onChange={(event) => {
@@ -109,9 +110,16 @@ function GlobalShortcutField<C extends string>({
           </option>
         ))}
       </select>
-      {/* Taken by another program: said calmly in place of the hint, never as an error. */}
+      {/* Taken by another program, or not delivered everywhere by this desktop: said calmly in
+          place of the hint, never as an error. */}
       <span className="field-hint" id={hintId} role="status">
-        {state === "taken" ? t("settings.newNoteShortcutTaken") : hint}
+        {state === "taken"
+          ? t("settings.newNoteShortcutTaken")
+          : state === "unreliable"
+            ? t("settings.shortcutUnreliable")
+            : state === "unavailable"
+              ? t("settings.clipboardNoteUnavailable")
+              : hint}
       </span>
     </label>
   );

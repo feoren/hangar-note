@@ -99,6 +99,20 @@ export function UpdateSection({
     };
   }, [lastCheck]);
 
+  // A package updated by hand (a Linux .deb): nothing to check or install, only the honest word.
+  if (!view.enabled && view.manual === true) {
+    return (
+      <section ref={section} className="field updates" aria-labelledby={titleId} tabIndex={-1}>
+        <span id={titleId}>{t("settings.updates")}</span>
+        <p className="update-status">
+          {view.current !== "" && (
+            <span className="update-current">{t("update.current", { version: view.current })}</span>
+          )}
+          <span className="update-line">{t("update.manual")}</span>
+        </p>
+      </section>
+    );
+  }
   if (!view.enabled) return null;
 
   const offered = offeredVersion(view);

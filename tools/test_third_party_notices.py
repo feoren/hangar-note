@@ -236,6 +236,17 @@ class TextHelpersTest(unittest.TestCase):
             notices.choose_licenses("ISC OR Zlib", set(), preference)
 
 
+class TargetsTest(unittest.TestCase):
+    def test_cargo_about_looks_at_exactly_the_platforms_the_app_ships_for(self):
+        import tomllib
+
+        config = tomllib.loads(notices.ABOUT_CONFIG.read_text(encoding="utf-8"))
+        self.assertEqual(config["targets"], list(notices.TARGETS))
+        self.assertEqual(
+            notices.TARGETS, ("x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu")
+        )
+
+
 class LockFilesTest(unittest.TestCase):
     def test_production_closure_follows_dependencies_peers_aliases_and_optionals(self):
         self.assertEqual(notices.pnpm_production(PNPM_LOCK), PRODUCTION)

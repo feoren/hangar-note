@@ -34,6 +34,10 @@ enum Made {
 /// of this app comes up; the rest runs on a thread of its own, so a clipboard another program
 /// holds open never stalls the thread that receives the keys.
 pub fn take<R: Runtime>(app: &AppHandle<R>) {
+    // Never reads a clipboard whose privacy mark cannot be checked (ADR 0035).
+    if !clip_note::available() {
+        return;
+    }
     let passed = app
         .try_state::<ClipGate>()
         .is_none_or(|gate| gate.pass(Instant::now()));

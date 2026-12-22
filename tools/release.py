@@ -7,6 +7,9 @@ Usage:
   py -3 tools/release.py --publish forgejo --prerelease  # upload the built state to Forgejo
   py -3 tools/release.py --publish github --release 0.1.0   # later: the same files to GitHub
   py -3 tools/release.py --next 0.2.0                    # after the release: the upcoming version
+  py -3 tools/release.py --linux 0.9.0                   # add the Linux bundles of the CI run (see below)
+  py -3 tools/release.py --publish github --release 0.9.0 --complete   # ... and publish the draft
+  py -3 tools/release.py --publish github --release 0.9.0 --complete --windows-only   # ... Windows only
 
 The three steps are separate on purpose. --version builds and changes files in the repository,
 --publish only uploads what <release folder>/<X.Y.Z-B>/ holds, and the script never commits: it
@@ -95,6 +98,40 @@ undated; it is refused while the current top entry is not released.
   release notes reach gh through standard input, never as a file in the release folder. The
   hashes are checked again right before and after gh reads the files. --release X.Y.Z names the
   release once --next has moved the files on.
+
+Linux (docs/wiki/pages/decisions/0035-linux-release.md): the CI job linux-bundle builds the AppImage
+and the .deb of a pushed commit, unsigned, as the workflow artifact "linux-bundles"; the updater key
+never goes to CI. --version and the Forgejo step stay Windows only and unchanged, and so does a
+GitHub release published in one go. The CI run exists only after the release commit reached GitHub
+main, so a release with Linux takes four steps; the script starts no run and pushes only as before:
+  1. py -3 tools/release.py --publish github --draft    pushes main and the tag as always and
+     leaves a draft release with the Windows files; the push starts the CI run.
+  2. Wait for the run (job linux-bundle) to finish, then
+     py -3 tools/release.py --linux X.Y.Z               needs the tag of the Forgejo step. Downloads
+     the artifact of the push run of ci.yml on main for the tagged commit (`gh run download`; only a
+     finished, green run counts), or takes the files from --linux-bundles <folder>; each file name
+     must carry this version. Signs the AppImage like the installer (same key, password and
+     environment), verifies the copy like an installed app, and adds
+       Hangar-Note_<X.Y.Z-B>_amd64.AppImage (+ .sig) and Hangar-Note_<X.Y.Z-B>_amd64.deb
+     to release/<X.Y.Z-B>/, both to SHA256SUMS.txt, and the AppImage to latest.json under
+     "linux-x86_64-appimage" next to windows-x86_64. The key carries the bundle type: the updater
+     looks for "linux-x86_64-<type>" first, so a .deb is never offered the AppImage.
+  3. py -3 tools/release.py --publish github --release X.Y.Z --complete
+     checks every file again, uploads the Linux files, SHA256SUMS.txt and latest.json (replaced) to
+     the draft, checks that the draft then holds exactly the checked files with their SHA-256
+     (`digest` of gh, else the REST API) and only then publishes it; it pushes nothing and refuses
+     a release that is not a draft. --linux takes --prerelease and --allow-unsigned (the latter:
+     the installer must be signed otherwise) only to print this command with the same flags.
+  If the Linux step cannot be finished (the CI run failed, the job is not green), the draft stays
+  on GitHub, and a second `--publish github` would stop at the existing tag. The way out is
+  py -3 tools/release.py --publish github --release X.Y.Z --complete --windows-only
+     which uploads nothing and pushes nothing: it checks the tag, the draft and that the draft
+     holds exactly the Windows files with their SHA-256, then publishes it. It refuses a folder
+     that holds the Linux files already (latest.json names them then).
+  Without a Linux step the draft is published like that too, or the release is made in one go
+  without --draft, with Windows only.
+  Every gh call names the repository with its host (github.com/OWNER/REPO), and the CI run's own
+  head commit is compared with the release commit, not only gh's --commit filter.
 
 Unsigned builds: --version and --publish refuse an installer without a valid, timestamped
 Authenticode signature unless --allow-unsigned is given, which prints a warning and adds a line to
@@ -1036,10 +1073,11 @@ def release_folder_problem(target, release_root):
 Asset = collections.namedtuple("Asset", "name data sha256")
 
 
-def read_release_files(target, installer, release_root):
-    """([installer, SHA256SUMS.txt] as Assets, problems). SHA256SUMS.txt must list exactly the
-    installer; each file is read once, so the bytes whose hash was checked are the bytes that are
-    uploaded."""
+def read_release_files(target, installer, release_root, extras=()):
+    """([installer, SHA256SUMS.txt, *extras] as Assets, problems). SHA256SUMS.txt must list exactly
+    the installer and, from the Linux step on (ADR 0035), the `extras` (the AppImage and the .deb)
+    in that order; each file is read once, so the bytes whose hash was checked are the bytes that
+    are uploaded."""
     problem = release_folder_problem(target, release_root)
     if problem:
         return [], [problem]
@@ -1057,19 +1095,23 @@ def read_release_files(target, installer, release_root):
             problems.append("%s has an unreadable line: %r" % (CHECKSUMS_NAME, line[:120]))
             continue
         listed.append(match.groups())
-    if [name for _, name in listed] != [installer]:
-        problems.append("%s must list exactly %s" % (CHECKSUMS_NAME, installer))
+    names = [installer, *extras]
+    if [name for _, name in listed] != names:
+        problems.append("%s must list exactly %s" % (CHECKSUMS_NAME, ", ".join(names)))
     if problems:
         return [], problems
-    expected = listed[0][0]
-    try:
-        data = read_plain_file(Path(target) / installer)
-    except (ValueError, OSError) as error:
-        return [], ["%s %s" % (installer, error)]
-    digest = hashlib.sha256(data).hexdigest()
-    if digest != expected:
-        return [], ["%s does not match its SHA-256 in %s" % (installer, CHECKSUMS_NAME)]
-    return [Asset(installer, data, digest), Asset(CHECKSUMS_NAME, sums, hashlib.sha256(sums).hexdigest())], []
+    assets = []
+    for expected, name in listed:
+        try:
+            data = read_plain_file(Path(target) / name)
+        except (ValueError, OSError) as error:
+            return [], ["%s %s" % (name, error)]
+        digest = hashlib.sha256(data).hexdigest()
+        if digest != expected:
+            return [], ["%s does not match its SHA-256 in %s" % (name, CHECKSUMS_NAME)]
+        assets.append(Asset(name, data, digest))
+    sums_asset = Asset(CHECKSUMS_NAME, sums, hashlib.sha256(sums).hexdigest())
+    return [assets[0], sums_asset, *assets[1:]], []
 
 
 def read_build_commit(target):
@@ -1097,6 +1139,10 @@ LATEST_NAME = "latest.json"
 SIGNATURE_SUFFIX = ".sig"
 # The updater looks up `{os}-{arch}-{bundle}` first, then `{os}-{arch}` (tauri-plugin-updater 2.14).
 UPDATER_PLATFORM = "windows-x86_64"
+# The Linux AppImage's entry: tauri-plugin-updater 2.14.1 looks for `linux-x86_64-<bundle type>`
+# first and then `linux-x86_64`; the plain key would offer the AppImage to .deb installations too,
+# which cannot install it (ADR 0035).
+LINUX_PLATFORM = "linux-x86_64-appimage"
 # The first version installed copies update from; older release folders have no updater files.
 FIRST_UPDATER_VERSION = (0, 4, 0)
 CRED_TYPE_GENERIC = 1
@@ -1438,10 +1484,12 @@ def latest_json_bytes(feed):
 PUB_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
 
-def latest_json_problem(data, version, signature, url, notes):
+def latest_json_problem(data, version, signature, url, notes, linux=None):
     """Why latest.json does not announce exactly this build, or None. Every field counts: the notes
     reach every installed copy's update dialog, so they must be the changelog's English items, and
-    no field the script does not write may ride along."""
+    no field the script does not write may ride along. `linux` is (signature, url) of the AppImage
+    once the Linux step ran (ADR 0035): then the feed names exactly the two platforms, Windows
+    first; without it exactly Windows."""
     try:
         feed = json.loads(data.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
@@ -1454,16 +1502,20 @@ def latest_json_problem(data, version, signature, url, notes):
         return "%s carries other notes than the changelog entry" % LATEST_NAME
     if not isinstance(feed.get("pub_date"), str) or not PUB_DATE.fullmatch(feed["pub_date"]):
         return "%s has no pub_date in the form YYYY-MM-DDTHH:MM:SSZ" % LATEST_NAME
+    expected = [(UPDATER_PLATFORM, signature, url)]
+    if linux is not None:
+        expected.append((LINUX_PLATFORM, linux[0], linux[1]))
     platforms = feed.get("platforms")
-    if not isinstance(platforms, dict) or list(platforms) != [UPDATER_PLATFORM]:
-        return "%s must name exactly the platform %s" % (LATEST_NAME, UPDATER_PLATFORM)
-    entry = platforms[UPDATER_PLATFORM]
-    if not isinstance(entry, dict) or set(entry) != {"signature", "url"} or entry.get("url") != url:
-        return "%s names another download than %s" % (LATEST_NAME, url)
-    if not url.startswith("https://"):
-        return "%s must name an https download" % LATEST_NAME
-    if entry.get("signature") != signature:
-        return "%s carries another signature than the .sig beside it" % LATEST_NAME
+    if not isinstance(platforms, dict) or list(platforms) != [name for name, _, _ in expected]:
+        return "%s must name exactly the platform %s" % (LATEST_NAME, ", ".join(name for name, _, _ in expected))
+    for name, expected_signature, expected_url in expected:
+        entry = platforms[name]
+        if not isinstance(entry, dict) or set(entry) != {"signature", "url"} or entry.get("url") != expected_url:
+            return "%s names another download than %s" % (LATEST_NAME, expected_url)
+        if not expected_url.startswith("https://"):
+            return "%s must name an https download" % LATEST_NAME
+        if entry.get("signature") != expected_signature:
+            return "%s carries another signature than the .sig beside it" % LATEST_NAME
     return None
 
 
@@ -1472,12 +1524,19 @@ def needs_updater_files(base_version):
     return tuple(int(part) for part in base_version.split(".")) >= FIRST_UPDATER_VERSION
 
 
-def read_updater_files(target, installer, version, url, pubkey, notes):
-    """([signature, latest.json] as Assets, problems): each read once, the signature from the key the
-    app trusts and bound to `version`, latest.json announcing exactly this build with `notes`."""
+def read_updater_files(target, installer, version, url, pubkey, notes, linux=None):
+    """([signature, latest.json] as Assets, problems), plus the AppImage's signature as a third
+    Asset when `linux` is (AppImage name, its download URL): each read once, the signatures from
+    the key the app trusts and bound to `version`, latest.json announcing exactly this build with
+    `notes`."""
     sig_name = installer + SIGNATURE_SUFFIX
+    names = [sig_name, LATEST_NAME]
+    linux_sig_name = None
+    if linux is not None:
+        linux_sig_name = linux[0] + SIGNATURE_SUFFIX
+        names.append(linux_sig_name)
     read = {}
-    for name in (sig_name, LATEST_NAME):
+    for name in names:
         try:
             read[name] = read_plain_file(Path(target) / name)
         except (ValueError, OSError) as error:
@@ -1485,21 +1544,307 @@ def read_updater_files(target, installer, version, url, pubkey, notes):
     sig_data, feed_data = read[sig_name], read[LATEST_NAME]
     try:
         signature = sig_data.decode("ascii").strip()
+        linux_signature = read[linux_sig_name].decode("ascii").strip() if linux_sig_name else None
     except UnicodeDecodeError:
         return [], ["%s is not a signature" % sig_name]
     problems = []
-    problem = update_signature_problem(signature, pubkey, version)
-    if problem:
-        problems.append(problem)
-    problem = latest_json_problem(feed_data, version, signature, url, notes)
+    for text in (signature, linux_signature):
+        if text is None:
+            continue
+        problem = update_signature_problem(text, pubkey, version)
+        if problem:
+            problems.append(problem)
+    problem = latest_json_problem(
+        feed_data, version, signature, url, notes, None if linux is None else (linux_signature, linux[1])
+    )
     if problem:
         problems.append(problem)
     if problems:
         return [], problems
-    return [
+    assets = [
         Asset(sig_name, sig_data, hashlib.sha256(sig_data).hexdigest()),
         Asset(LATEST_NAME, feed_data, hashlib.sha256(feed_data).hexdigest()),
-    ], []
+    ]
+    if linux_sig_name:
+        data = read[linux_sig_name]
+        assets.append(Asset(linux_sig_name, data, hashlib.sha256(data).hexdigest()))
+    return assets, []
+
+
+# ---------------------------------------------------------------------------------------------
+# Linux (ADR 0035)
+
+# The CI job linux-bundle (ubuntu-22.04) builds the AppImage and the .deb, unsigned, as the workflow
+# artifact "linux-bundles" of the push run of .github/workflows/ci.yml; the updater key never goes
+# to CI. This script never starts a run and never pushes for it: the run exists once the release
+# commit was pushed to GitHub (`--publish github`), and `--linux` only fetches its result.
+LINUX_ARTIFACT = "linux-bundles"
+CI_WORKFLOW = "ci.yml"
+# What Tauri's bundler names the files (productName, version, arch); renamed like the installer.
+LINUX_BUNDLE = re.compile(r"^(?:Hangar[ -]Note|hangar-note)_(.+)_amd64\.(AppImage|deb)$")
+# Where --linux puts the downloaded artifact, inside release/<X.Y.Z-B>/; removed afterwards.
+LINUX_DOWNLOAD_NAME = "linux-download"
+
+
+def linux_bundle_names(version):
+    """Names under release/: the shown version, like the installer (0.9.0+231 -> 0.9.0-231)."""
+    shown = display(version)
+    return "Hangar-Note_%s_amd64.AppImage" % shown, "Hangar-Note_%s_amd64.deb" % shown
+
+
+def linux_names_in(target, version):
+    """(AppImage name, .deb name) when the release folder has the Linux files, None when it has
+    neither (a Windows-only release). One without the other is a broken folder."""
+    names = linux_bundle_names(version)
+    present = [(Path(target) / name).exists() for name in names]
+    if not any(present):
+        return None
+    if not all(present):
+        fail("%s has only one of %s; remove it or run --linux again" % (target, " and ".join(names)))
+    return names
+
+
+# The bundles found for this release, and their SHA-256 at that moment: both must hold until the
+# copies under release/ are made.
+LinuxBundles = collections.namedtuple("LinuxBundles", "appimage deb deb_sha256 appimage_sha256")
+
+
+def find_linux_bundles(folder, version):
+    """The AppImage and the .deb in `folder` (any depth: the artifact keeps the appimage/ and deb/
+    folders), or None when there is neither. Aborts unless there is exactly one of each and both
+    names carry `version`: a bundle of another commit would announce a build that is not this one.
+    Links are skipped, the folder may come from a download."""
+    folder = Path(folder)
+    found = {".AppImage": [], ".deb": []}
+    if folder.is_dir():
+        for path in sorted(folder.rglob("*")):
+            if path.suffix in found and path.is_file() and not path.is_symlink():
+                found[path.suffix].append(path)
+    if not any(found.values()):
+        return None
+    for suffix, paths in found.items():
+        if len(paths) != 1:
+            fail("expected exactly one %s in %s, found: %d" % (suffix, folder, len(paths)))
+        match = LINUX_BUNDLE.match(paths[0].name)
+        if not match or match.group(1) not in (version, display(version)):
+            fail("%s is not a bundle of version %s; take the CI run of the release commit" % (paths[0].name, version))
+    appimage, deb = found[".AppImage"][0], found[".deb"][0]
+    return LinuxBundles(appimage, deb, sha256_hex(deb), sha256_hex(appimage))
+
+
+def pick_ci_run(runs_text, commit):
+    """(run id, None) for the newest finished, successful push run of ci.yml on main for `commit` in
+    `gh run list --json` output, or (None, reason). Only push runs on main: a pull request run
+    builds code that is not on main, and only a finished, green run has a trustworthy artifact.
+    The run's own headSha is compared, not only gh's --commit filter."""
+    try:
+        runs = json.loads(runs_text)
+    except ValueError:
+        return None, "the output of gh run list is not readable"
+    if not isinstance(runs, list):
+        return None, "the output of gh run list is not readable"
+    pushed = [
+        run
+        for run in runs
+        if isinstance(run, dict)
+        and run.get("event") == "push"
+        and run.get("headBranch") == "main"
+        and run.get("headSha") == commit
+    ]
+    if not pushed:
+        return None, "no CI run of %s on main yet; publish on GitHub first (--publish github --draft)" % commit[:12]
+    run = pushed[0]
+    run_id = run.get("databaseId")
+    if not isinstance(run_id, int) or isinstance(run_id, bool):
+        return None, "the output of gh run list is not readable"
+    if run.get("status") != "completed":
+        return None, "CI run %d of %s has not finished yet; wait for the job linux-bundle" % (run_id, commit[:12])
+    conclusion = run.get("conclusion")
+    if conclusion != "success":
+        return None, "CI run %d of %s did not succeed (conclusion: %s); fix it and release again" % (
+            run_id,
+            commit[:12],
+            conclusion if isinstance(conclusion, str) and conclusion else "none",
+        )
+    return run_id, None
+
+
+def gh_repo(repo):
+    """HOST/OWNER/REPO for gh's --repo: with the host named, a GH_HOST in the environment cannot
+    send the call to another server."""
+    return "%s/%s" % (GITHUB_HOST, repo)
+
+
+def download_linux_bundles(commit, folder):
+    """Downloads the artifact linux-bundles of the CI run of `commit` into a fresh `folder`."""
+    _, repo = github_repository()
+    repo = gh_repo(repo)
+    gh = resolve_tool("gh")
+    listed = gh_run(
+        [
+            gh, "run", "list",
+            "--repo", repo,
+            "--workflow", CI_WORKFLOW,
+            "--commit", commit,
+            "--json", "databaseId,status,conclusion,event,headBranch,headSha",
+            "--limit", "20",
+        ]
+    ).stdout
+    run_id, problem = pick_ci_run(listed, commit)
+    if problem:
+        fail(problem)
+    shutil.rmtree(folder, ignore_errors=True)
+    Path(folder).mkdir(parents=True)
+    print("Downloading %s of CI run %d ..." % (LINUX_ARTIFACT, run_id))
+    # The artifact exists only when its job got to its last step, and for 14 days.
+    gh_run([gh, "run", "download", str(run_id), "--repo", repo, "--name", LINUX_ARTIFACT, "--dir", str(folder)])
+
+
+def attestation_argv(gh, appimage, repo, commit):
+    """The argv of `gh attestation verify` for a bundle (AppImage or .deb) the CI job attested:
+    made by this repository's ci.yml (the signer workflow), on refs/heads/main, from the release
+    commit, and not on a self-hosted runner. An argv list, never a shell text."""
+    return [
+        gh, "attestation", "verify", str(appimage),
+        "--repo", repo,
+        "--signer-workflow", "%s/.github/workflows/%s" % (repo, CI_WORKFLOW),
+        "--source-ref", "refs/heads/main",
+        "--source-digest", commit,
+        "--deny-self-hosted-runners",
+    ]
+
+
+def verify_linux_attestation(appimage, commit):
+    """Checks the build provenance of a downloaded bundle (AppImage or .deb) before it is used: the updater key
+    must never sign a file that did not come out of this repository's CI on main (ADR 0035). The
+    verification reads only; it needs `gh` to be logged in."""
+    _, repo = github_repository()
+    gh = resolve_tool("gh")
+    gh_run(attestation_argv(gh, appimage, repo, commit))
+
+
+def read_release_manifest(target, version, repo):
+    """latest.json of the Windows run for `version`, with its installer's name. --linux only adds
+    to a finished release, and the Windows entry must already name the installer's GitHub download
+    URL of `repo` (owner/repository of the remote github): an edited feed does not decide where the
+    Linux entry points."""
+    path = Path(target) / LATEST_NAME
+    try:
+        manifest = read_json(path)
+        url = manifest["platforms"][UPDATER_PLATFORM]["url"]
+    except (OSError, ValueError, KeyError, TypeError):
+        fail("%s is missing or has no %s entry; run --version first" % (path, UPDATER_PLATFORM))
+    if manifest.get("version") != version or not isinstance(url, str) or "/" not in url:
+        fail("%s does not belong to version %s; run --version first" % (path, version))
+    setup_name = url.rsplit("/", 1)[1]
+    parsed = parse_version(version)
+    if parsed is None or url != download_url(repo, dotted(parsed[0]), setup_name):
+        fail("%s names another download than the one of %s on %s" % (LATEST_NAME, version, GITHUB_HOST))
+    if not (Path(target) / setup_name).is_file():
+        fail("%s is missing; run --version first" % (Path(target) / setup_name))
+    return manifest, setup_name
+
+
+def collect_linux(bundles, signature, version, target, verifier, repo):
+    """Copies both bundles under release/ with the AppImage's signature, verifies the copy the way
+    installed copies do, and lists both in SHA256SUMS.txt and the AppImage in latest.json. The
+    copies must have the hashes that held through signing. Returns the installer's name and the
+    Linux names."""
+    manifest, setup_name = read_release_manifest(target, version, repo)
+    appimage_name, deb_name = linux_bundle_names(version)
+    copies = [
+        (bundles.appimage, target / appimage_name, bundles.appimage_sha256),
+        (bundles.deb, target / deb_name, bundles.deb_sha256),
+    ]
+    sig_copy = target / (appimage_name + SIGNATURE_SUFFIX)
+
+    def discard(message):
+        for _, copy, _ in copies:
+            copy.unlink(missing_ok=True)
+        sig_copy.unlink(missing_ok=True)
+        fail(message)
+
+    for source, copy, expected in copies:
+        if sha256_hex(source) != expected:
+            fail("%s changed after it was found; nothing was collected" % source.name)
+    for source, copy, _ in copies:
+        shutil.copy2(source, copy)
+    if any(sha256_hex(copy) != expected for _, copy, expected in copies):
+        discard("a Linux bundle changed after it was signed or found; nothing was collected")
+    sig_copy.write_bytes(signature.encode("ascii"))
+    problem = verification_problem(verifier, target / appimage_name, sig_copy, version)
+    if problem:
+        discard(problem)
+    write_checksums(target, [setup_name, appimage_name, deb_name])
+    manifest["platforms"][LINUX_PLATFORM] = {
+        "signature": signature,
+        "url": download_url(repo, dotted(parse_version(version)[0]), appimage_name),
+    }
+    (target / LATEST_NAME).write_bytes(latest_json_bytes(manifest))
+    return setup_name, [appimage_name, deb_name]
+
+
+def add_linux(base_version, bundles_dir, dry_run, prerelease=False, allow_unsigned=False):
+    """--linux X.Y.Z: adds the signed AppImage and the .deb of the CI run of the release commit to
+    the built release. Needs the tag from the Forgejo step (it names the release commit that was
+    pushed to GitHub, whose CI run built the bundles), and works before or after --next.
+    `prerelease` and `allow_unsigned` only shape the follow-up command it prints, which must carry
+    the flags of the publication; an unsigned installer is refused without --allow-unsigned."""
+    rel = resolve_release(base_version)
+    tag = tag_name(rel.base)
+    commit = local_tag_commit(tag)
+    if commit is None:
+        fail("tag %s is missing; publish on Forgejo first (--publish forgejo)" % tag)
+    problem = build_commit_problem(rel, git("rev-parse", commit + "^1"))
+    if problem:
+        fail(problem)
+    _, repo = github_repository()
+    read_release_manifest(rel.target, rel.full, repo)
+    # The key and its password before anything is downloaded, as --version does.
+    updater = updater_signing(os.environ)
+    updater_pubkey()
+    downloaded = bundles_dir is None
+    folder = rel.target / LINUX_DOWNLOAD_NAME if downloaded else Path(bundles_dir)
+    appimage_name, deb_name = linux_bundle_names(rel.full)
+    if dry_run:
+        print("Dry run, nothing changed. --linux %s would:" % rel.base)
+        if downloaded:
+            print("  download the artifact %s of the CI run of %s (workflow %s)" % (LINUX_ARTIFACT, commit[:12], CI_WORKFLOW))
+        else:
+            print("  take the bundles from %s" % folder)
+        print("  verify the build provenance of the AppImage and the .deb (gh attestation verify, signer workflow %s, ref refs/heads/main)" % CI_WORKFLOW)
+        print("  sign the AppImage: tauri signer sign --app-version %s (key and password found)" % rel.full)
+        print("  write %s, its %s, %s, list both in %s and name the AppImage as %s in %s" % (
+            appimage_name, SIGNATURE_SUFFIX, deb_name, CHECKSUMS_NAME, LINUX_PLATFORM, LATEST_NAME))
+        return
+    signed = require_signature(rel.target / installer_name(rel.full), allow_unsigned)
+    # The verifier is built (and its hash taken) before anything is downloaded, so no build script
+    # runs between finding the bundles and signing them.
+    verifier = build_verifier()
+    if downloaded:
+        download_linux_bundles(commit, folder)
+    bundles = find_linux_bundles(folder, rel.full)
+    if bundles is None:
+        fail("no Linux bundles in %s; the release stays without Linux" % folder)
+    # Only a file the CI job of this repository built on main from the release commit is signed.
+    verify_linux_attestation(bundles.appimage, commit)
+    verify_linux_attestation(bundles.deb, commit)
+    # The hash taken when the AppImage was found is the one that must hold through signing and
+    # copying.
+    signature = sign_update(updater, bundles.appimage, rel.full, bundles.appimage_sha256)
+    del updater
+    setup_name, linux_names = collect_linux(bundles, signature, rel.full, rel.target, verifier, repo)
+    problem = verification_problem(verifier, rel.target / setup_name, rel.target / (setup_name + SIGNATURE_SUFFIX), rel.full)
+    if problem:
+        fail(problem)
+    if downloaded:
+        shutil.rmtree(folder, ignore_errors=True)
+    print()
+    print("Linux added to %s: %s (updater: %s) and %s." % (rel.target, linux_names[0], LINUX_PLATFORM, linux_names[1]))
+    print("Then complete the draft release on GitHub (all files are checked again first):")
+    print("  " + github_publish_hint(rel.base, signed, prerelease) + " --complete")
+    print("or, to publish the draft with Windows only (nothing is uploaded, nothing is pushed):")
+    print("  " + github_publish_hint(rel.base, signed, prerelease) + " --complete --windows-only")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -2137,12 +2482,18 @@ def resolve_release(explicit):
 
 def checked_files(rel):
     """The files to upload as Assets, each read once and checked: the installer first, then (from
-    the first release with the updater on) its signature, SHA256SUMS.txt, and latest.json last, the
-    file that announces the update."""
+    the first release with the updater on) its signature, then the Linux AppImage, its signature
+    and the .deb when the Linux step ran (ADR 0035), SHA256SUMS.txt, and latest.json last, the file
+    that announces the update."""
     installer = installer_name(rel.full)
-    assets, problems = read_release_files(rel.target, installer, RELEASE_DIR)
+    linux_names = linux_names_in(rel.target, rel.full)
+    extras = () if linux_names is None else linux_names
+    assets, problems = read_release_files(rel.target, installer, RELEASE_DIR, extras)
     if not problems and needs_updater_files(rel.base):
         _, repo = github_repository()
+        linux = None
+        if linux_names is not None:
+            linux = (linux_names[0], download_url(repo, rel.base, linux_names[0]))
         updater_assets, problems = read_updater_files(
             rel.target,
             installer,
@@ -2150,15 +2501,28 @@ def checked_files(rel):
             download_url(repo, rel.base, installer),
             updater_pubkey(),
             changelog_notes(released_entry(rel.base)),
+            linux,
         )
         if not problems:
-            assets = [assets[0], updater_assets[0], assets[1], updater_assets[1]]
-            problem = verification_problem(
-                build_verifier(), rel.target / installer, rel.target / updater_assets[0].name, rel.full
-            )
-            if problem:
-                problems = [problem]
-            else:
+            # assets: [installer, SHA256SUMS.txt, AppImage, .deb]; updater_assets: [signature,
+            # latest.json, AppImage signature].
+            ordered = [assets[0], updater_assets[0]]
+            if linux_names is not None:
+                ordered += [assets[2], updater_assets[2], assets[3]]
+            ordered += [assets[1], updater_assets[1]]
+            assets = ordered
+            verifier = build_verifier()
+            checks = [(installer, updater_assets[0].name)]
+            if linux_names is not None:
+                checks.append((linux_names[0], updater_assets[2].name))
+            for signed_name, signature_name in checks:
+                problem = verification_problem(
+                    verifier, rel.target / signed_name, rel.target / signature_name, rel.full
+                )
+                if problem:
+                    problems = [problem]
+                    break
+            if not problems:
                 recheck(rel, assets, "while its updater signature was verified")
     if problems:
         fail("%s is not intact:\n  %s" % (rel.target, "\n  ".join(problems)))
@@ -2344,6 +2708,29 @@ def github_release_commands(gh, tag, repo, files, title, prerelease, draft):
     return commands
 
 
+def complete_names(files):
+    """The names `--complete` uploads to the draft release: the Linux files and the two files that
+    list or announce them. The installer and its signature are on the draft already."""
+    linux = [asset.name for asset in files if asset.name.endswith((".AppImage", ".AppImage" + SIGNATURE_SUFFIX, ".deb"))]
+    return linux + [CHECKSUMS_NAME, LATEST_NAME]
+
+
+def github_complete_commands(gh, tag, repo, files, prerelease, draft):
+    """The gh commands that complete a draft release with the Linux files, as argv lists. The
+    draft is invisible, so replacing SHA256SUMS.txt and latest.json (`--clobber`) is never seen
+    half done; publishing comes last, as for a first publication. Without `files` (Windows only)
+    there is nothing to upload and only the publication remains."""
+    commands = []
+    if files:
+        commands.append([gh, "release", "upload", tag, *[str(path) for path in files], "--repo", repo, "--clobber"])
+    if not draft:
+        edit = [gh, "release", "edit", tag, "--repo", repo, "--draft=false"]
+        if not prerelease:
+            edit.append("--latest")
+        commands.append(edit)
+    return commands
+
+
 def quoted(argv):
     """Readable form of an argv list for printing only."""
     return " ".join('"%s"' % arg if (" " in arg or not arg) else arg for arg in argv)
@@ -2367,8 +2754,19 @@ def gh_run(argv, allowed=(0,), input_text=None):
     return result
 
 
-def publish_github(rel, prerelease, draft, allow_unsigned, dry_run):
+def publish_github(rel, prerelease, draft, allow_unsigned, dry_run, complete=False, windows_only=False):
     files = checked_files(rel)
+    if complete and windows_only:
+        if linux_names_in(rel.target, rel.full) is not None:
+            fail(
+                "--windows-only: %s holds the Linux files already, and latest.json names them; "
+                "complete with them (without --windows-only)" % rel.target
+            )
+    elif complete and linux_names_in(rel.target, rel.full) is None:
+        fail(
+            "--complete needs the Linux files in %s; run --linux %s first, or publish the draft "
+            "with Windows only (--complete --windows-only)" % (rel.target, rel.base)
+        )
     signed = signed_and_unchanged(rel, files, allow_unsigned)
     notes = release_notes(released_entry(rel.base), signed)
     tag = tag_name(rel.base)
@@ -2389,6 +2787,10 @@ def publish_github(rel, prerelease, draft, allow_unsigned, dry_run):
     urls = [push_url]
     check_push_config(GITHUB_HOST, urls[0])
     gh = resolve_tool("gh")
+    repo = gh_repo(repo)
+    if complete:
+        complete_github(rel, files, gh, push_url, repo, tag, commit, prerelease, draft, dry_run, windows_only)
+        return
     paths = [rel.target / asset.name for asset in files]
     commands = github_release_commands(gh, tag, repo, paths, release_title(rel.full), prerelease, draft)
 
@@ -2422,6 +2824,119 @@ def publish_github(rel, prerelease, draft, allow_unsigned, dry_run):
     print("GitHub release %s %s." % (tag, "saved as a draft" if draft else "published"))
 
 
+def complete_github(rel, files, gh, push_url, repo, tag, commit, prerelease, draft, dry_run, windows_only=False):
+    """--complete: adds the Linux files to the draft release `--publish github --draft` made, then
+    publishes it; with `windows_only` nothing is added and the draft with the Windows files is
+    published (the way out when the Linux step cannot be finished). The release commit was pushed
+    by that step (its CI run built the bundles), so nothing is pushed here; the tag and the draft
+    must exist. Before the release is published every expected file must be in the draft with the
+    SHA-256 of the checked local file, and nothing else."""
+    names = [] if windows_only else complete_names(files)
+    paths = [rel.target / name for name in names]
+    commands = github_complete_commands(gh, tag, repo, paths, prerelease, draft)
+    print("Completing the draft %s on %s from %s with:" % (release_title(rel.full), repo, commit[:12]))
+    for name in names or ["(no upload: Windows only)"]:
+        print("  %s" % name)
+    if dry_run:
+        print("Dry run, nothing changed. Completing would:")
+        print("  check that GitHub has the tag %s and a draft release %s" % (tag, tag))
+        for argv in commands:
+            print("  %s" % quoted(argv))
+        print("  check that the draft holds exactly %s with their SHA-256 before it is published" % ", ".join(
+            asset.name for asset in files))
+        return
+    if not remote_tag_exists(push_url, tag):
+        fail("GitHub has no tag %s; run --publish github --draft first" % tag)
+    view = draft_view(gh, repo, tag)
+    if windows_only:
+        problem = draft_problem(view, files)
+    else:
+        problem = complete_problem(view, linux_bundle_names(rel.full)[0])
+    if problem:
+        fail(problem)
+    # gh reads the files from disk itself, so their hashes are checked right before and after.
+    recheck(rel, files, "before gh read it")
+    for argv in commands[: 1 if names else 0]:
+        gh_run(argv)
+    recheck(rel, files, "while gh uploaded it; the draft release on GitHub holds files that were not checked")
+    # What is published is what was checked: every file in the draft, by its hash, nothing extra.
+    problem = draft_problem(draft_view(gh, repo, tag), files)
+    if problem:
+        fail("%s; the release stays a draft" % problem)
+    for argv in commands[1 if names else 0 :]:
+        gh_run(argv)
+    print()
+    if windows_only:
+        print("GitHub release %s %s with Windows only." % (tag, "left as a draft" if draft else "published"))
+    else:
+        print("GitHub release %s %s." % (tag, "left as a draft with the Linux files" if draft else "published with the Linux files"))
+
+
+def draft_view(gh, repo, tag):
+    """The GitHub release as a dict {"isDraft": bool, "assets": [{"name", "digest"}]} from gh. An
+    asset without a digest in gh's output gets it from the REST API (its apiUrl); one that still
+    has none keeps None, which draft_problem refuses."""
+    text = gh_run([gh, "release", "view", tag, "--repo", repo, "--json", "isDraft,assets"]).stdout
+    try:
+        view = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(view, dict) or not isinstance(view.get("assets"), list):
+        return None
+    for asset in view["assets"]:
+        if not isinstance(asset, dict) or asset.get("digest"):
+            continue
+        api_url = asset.get("apiUrl")
+        prefix = "https://api.%s/repos/%s/releases/assets/" % (GITHUB_HOST, repo.split("/", 1)[1])
+        if isinstance(api_url, str) and api_url.startswith(prefix) and api_url[len(prefix):].isdigit():
+            answer = gh_run([gh, "api", "--hostname", GITHUB_HOST, api_url[len("https://api.%s/" % GITHUB_HOST):]], allowed=(0, 1))
+            try:
+                asset["digest"] = json.loads(answer.stdout).get("digest") if answer.returncode == 0 else None
+            except (ValueError, AttributeError):
+                asset["digest"] = None
+    return view
+
+
+def draft_problem(view, files):
+    """Why the release in `view` (draft_view) is not a draft holding exactly `files` (Assets) with
+    their SHA-256, or None. A release that is published already is never changed."""
+    if not isinstance(view, dict) or not isinstance(view.get("assets"), list):
+        return "the output of gh release view is not readable"
+    if view.get("isDraft") is not True:
+        return "the GitHub release is published already; a published release is never changed"
+    found = {}
+    for asset in view["assets"]:
+        name = asset.get("name") if isinstance(asset, dict) else None
+        if not isinstance(name, str) or name in found:
+            return "the draft release lists a file twice or without a name"
+        found[name] = asset.get("digest")
+    expected = {asset.name: asset.sha256 for asset in files}
+    if set(found) != set(expected):
+        missing = sorted(set(expected) - set(found))
+        extra = sorted(set(found) - set(expected))
+        return "the draft release does not hold exactly the checked files (missing: %s; unexpected: %s)" % (
+            ", ".join(missing) or "none",
+            ", ".join(extra) or "none",
+        )
+    for name, sha256 in expected.items():
+        if found[name] != "sha256:" + sha256:
+            return "%s in the draft release does not have the checked SHA-256 (or GitHub reports none)" % name
+    return None
+
+
+def complete_problem(view, appimage_name):
+    """Why the GitHub release in `view` (draft_view) cannot be completed with the Linux files, or
+    None: it must be a draft (a published release is never changed) that does not hold the
+    AppImage yet."""
+    if not isinstance(view, dict) or not isinstance(view.get("assets"), list):
+        return "the output of gh release view is not readable"
+    if view.get("isDraft") is not True:
+        return "the GitHub release is published already; a published release is never changed"
+    if any(isinstance(asset, dict) and asset.get("name") == appimage_name for asset in view["assets"]):
+        return "the draft release has the Linux files already; delete them there first"
+    return None
+
+
 # ---------------------------------------------------------------------------------------------
 
 
@@ -2431,6 +2946,24 @@ def main():
     mode.add_argument("--version", metavar="X.Y.Z", help="date the changelog, set X.Y.Z+B and build")
     mode.add_argument("--publish", choices=("forgejo", "github"), help="upload the built release")
     mode.add_argument("--next", metavar="X.Y.Z", help="after a release: start the upcoming version")
+    mode.add_argument(
+        "--linux",
+        metavar="X.Y.Z",
+        help="after --publish github --draft: sign and add the Linux bundles of the CI run of the release commit",
+    )
+    parser.add_argument(
+        "--linux-bundles", metavar="FOLDER", help="with --linux: take the AppImage and the .deb from this folder"
+    )
+    parser.add_argument(
+        "--complete",
+        action="store_true",
+        help="with --publish github: add the Linux files to the draft release and publish it",
+    )
+    parser.add_argument(
+        "--windows-only",
+        action="store_true",
+        help="with --complete: publish the draft with the Windows files only (no upload, no push)",
+    )
     parser.add_argument("--release", metavar="X.Y.Z", help="with --publish: the built release to upload")
     parser.add_argument("--prerelease", action="store_true", help="with --publish: mark it as a pre-release")
     parser.add_argument("--draft", action="store_true", help="with --publish: leave the release as a draft")
@@ -2443,8 +2976,14 @@ def main():
     # child process.
     os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
 
-    if args.publish is None and (args.release or args.prerelease or args.draft):
-        fail("--release, --prerelease and --draft work only with --publish")
+    if args.publish is None and (args.release or args.draft or (args.prerelease and args.linux is None)):
+        fail("--release, --prerelease and --draft work only with --publish (--prerelease also with --linux)")
+    if args.complete and args.publish != "github":
+        fail("--complete works only with --publish github")
+    if args.windows_only and not args.complete:
+        fail("--windows-only works only with --complete")
+    if args.linux_bundles is not None and args.linux is None:
+        fail("--linux-bundles works only with --linux")
     # Every mode reads or writes the release folder (--next and --version compare with the
     # released versions in it), so it is settled first, also for a dry run.
     global RELEASE_DIR
@@ -2458,10 +2997,22 @@ def main():
         prepare_next(args.next, args.dry_run)
     elif args.version is not None:
         release(args.version, args.allow_unsigned, args.dry_run)
+    elif args.linux is not None:
+        add_linux(args.linux, args.linux_bundles, args.dry_run, args.prerelease, args.allow_unsigned)
+    elif args.publish == "forgejo":
+        if args.complete:
+            fail("--complete works only with --publish github")
+        publish_forgejo(resolve_release(args.release), args.prerelease, args.draft, args.allow_unsigned, args.dry_run)
     else:
-        rel = resolve_release(args.release)
-        publish = publish_forgejo if args.publish == "forgejo" else publish_github
-        publish(rel, args.prerelease, args.draft, args.allow_unsigned, args.dry_run)
+        publish_github(
+            resolve_release(args.release),
+            args.prerelease,
+            args.draft,
+            args.allow_unsigned,
+            args.dry_run,
+            args.complete,
+            args.windows_only,
+        )
 
 
 if __name__ == "__main__":

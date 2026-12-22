@@ -132,9 +132,14 @@ pub enum ShortcutState {
     Off,
     /// Registered: the combination opens a new note.
     Active,
-    /// The system refused it: another program holds it (or the desktop has no global shortcuts,
-    /// as Wayland). A calm hint, never an error dialog.
+    /// The system refused it: another program holds it. A calm hint, never an error dialog.
     Taken,
+    /// Registered, but this desktop does not deliver it reliably: on Linux in a Wayland session or
+    /// without an X server (ADR 0035, amending ADR 0012). The settings say so.
+    Unreliable,
+    /// Never registered: this platform lacks what the function needs (the note from the
+    /// clipboard on Linux, ADR 0035). The settings say so.
+    Unavailable,
 }
 
 impl ShortcutState {
@@ -146,6 +151,20 @@ impl ShortcutState {
             (_, Some(true)) => Self::Active,
             (_, Some(false)) => Self::Taken,
         }
+    }
+
+    /// An active combination on a desktop that delivers it unreliably says so; every other state
+    /// stays as it is.
+    pub fn with_delivery(self, delivery: crate::linux_session::Delivery) -> Self {
+        match (self, delivery) {
+            (Self::Active, crate::linux_session::Delivery::Unreliable) => Self::Unreliable,
+            _ => self,
+        }
+    }
+
+    /// Whether the combination is registered with the system (it fires, at least sometimes).
+    pub fn is_registered(self) -> bool {
+        matches!(self, Self::Active | Self::Unreliable)
     }
 }
 
@@ -319,6 +338,36 @@ mod tests {
         assert_eq!(
             ShortcutState::after(ClipboardNoteShortcut::Off, Some(true)),
             ShortcutState::Off
+        );
+    }
+
+    #[test]
+    fn an_unreliable_desktop_changes_only_an_active_state() {
+        use crate::linux_session::Delivery::{Reliable, Unreliable};
+        assert_eq!(
+            ShortcutState::Active.with_delivery(Reliable),
+            ShortcutState::Active
+        );
+        assert_eq!(
+            ShortcutState::Active.with_delivery(Unreliable),
+            ShortcutState::Unreliable
+        );
+        for state in [
+            ShortcutState::Off,
+            ShortcutState::Taken,
+            ShortcutState::Unavailable,
+        ] {
+            assert_eq!(state.with_delivery(Unreliable), state);
+        }
+        assert!(ShortcutState::Unreliable.is_registered());
+        assert!(!ShortcutState::Taken.is_registered());
+        assert_eq!(
+            serde_json::to_string(&ShortcutState::Unreliable).unwrap(),
+            "\"unreliable\""
+        );
+        assert_eq!(
+            serde_json::to_string(&ShortcutState::Unavailable).unwrap(),
+            "\"unavailable\""
         );
     }
 

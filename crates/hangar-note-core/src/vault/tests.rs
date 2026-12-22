@@ -1149,6 +1149,37 @@ fn a_linked_notes_folder_is_refused() {
         .is_none());
 }
 
+/// The AppImage scrub may set a variable it shortened (`GIT_EXEC_PATH` without the mount's
+/// entries); git must still not inherit any `GIT_*` variable of the app's own environment.
+#[test]
+fn a_git_variable_the_scrub_sets_does_not_survive() {
+    let mut command = Command::new("git");
+    git::environment_for_git(
+        &mut command,
+        [
+            std::ffi::OsString::from("GIT_EXEC_PATH"),
+            std::ffi::OsString::from("PATH"),
+        ],
+        |command| {
+            command.env("GIT_EXEC_PATH", "/usr/lib/git-core");
+            command.env("PATH", "/usr/bin");
+        },
+    );
+    let value = |name: &str| {
+        command
+            .get_envs()
+            .find(|(key, _)| *key == std::ffi::OsStr::new(name))
+            .map(|(_, value)| value.map(std::ffi::OsStr::to_owned))
+    };
+    // Removed, not set to the shortened value.
+    assert_eq!(value("GIT_EXEC_PATH"), Some(None));
+    // Other variables keep what the scrub made of them.
+    assert_eq!(
+        value("PATH"),
+        Some(Some(std::ffi::OsString::from("/usr/bin")))
+    );
+}
+
 #[test]
 fn the_recovery_code_is_never_saved_inside_a_repository() {
     if system_git().is_none() {
@@ -1166,9 +1197,15 @@ fn the_recovery_code_is_never_saved_inside_a_repository() {
         SaveCode::InsideRepository
     );
     assert!(!inside.exists());
-    // Test data lies inside this project's own checkout, which counts as a work tree too.
-    let outside = dir.path().join(CODE_FILE_NAME);
+    // A folder inside another Git work tree is refused as well. The test makes that work tree
+    // itself: relying on the project's own checkout around the test data fails wherever the
+    // sources lie outside a repository (a copy, a source archive).
+    let other = dir.path().join("other");
+    fs::create_dir_all(&other).unwrap();
+    git_ok(&other, &["init", "--quiet", "--initial-branch=main"]);
+    let outside = other.join(CODE_FILE_NAME);
     assert!(!code_path_allowed(&repo, &outside));
+    assert!(!code_path_allowed(&repo, &repo.join(CODE_FILE_NAME)));
     assert!(matches!(
         notes.save_code_file(&repo, &outside, "a\nb"),
         Err(VaultError::InvalidLabel)

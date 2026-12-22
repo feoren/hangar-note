@@ -21,7 +21,8 @@ import { PLATFORM, type NotesModel } from "./useNotesArea";
 
 /**
  * The keys and what they do. `keys` is `null` for a combination that is off; `state` says why a
- * combination does not work here (another program holds it), so it is not shown as a key to press.
+ * combination does not work here (another program holds it, the desktop has no such function or
+ * delivers it unreliably), so it is not shown as a key to press.
  */
 export interface KeyEntry {
   keys: string | null;
@@ -31,22 +32,37 @@ export interface KeyEntry {
 
 /**
  * A combination for the whole system as the settings have it: none where the backend has none,
- * "Off" while off, and why it does not work while another program holds it.
+ * "Off" while off, and why it does not work (or not reliably) where another program holds it or
+ * the desktop cannot deliver it.
  */
 function anywhereEntry(
   keys: string | null | undefined,
   state: ShortcutState | undefined,
   label: string,
-  taken: string,
+  hints: { taken: string; unavailable: string; unreliable: string },
 ): KeyEntry[] {
   if (keys === undefined) return [];
-  return [{ keys, label, state: keys !== null && state === "taken" ? taken : undefined }];
+  const shown =
+    keys === null
+      ? undefined
+      : state === "taken"
+        ? hints.taken
+        : state === "unavailable"
+          ? hints.unavailable
+          : state === "unreliable"
+            ? hints.unreliable
+            : undefined;
+  return [{ keys, label, state: shown }];
 }
 
 /** The keys and what they do, in the order they matter to someone new. */
 export function keyList(m: NotesModel): KeyEntry[] {
   const { t } = m;
-  const taken = t("keys.newAnywhereTaken");
+  const hints = {
+    taken: t("keys.newAnywhereTaken"),
+    unavailable: t("keys.notAvailable"),
+    unreliable: t("keys.unreliable"),
+  };
   // The new note, the quick search and the note from the clipboard anywhere (ADR 0012, ADR 0017).
   const anywhere: KeyEntry[] = [
     ...anywhereEntry(
@@ -55,7 +71,7 @@ export function keyList(m: NotesModel): KeyEntry[] {
         : newNoteShortcutLabel(m.newNoteShortcut, PLATFORM, t),
       m.newNoteShortcutState,
       t("keys.newAnywhere"),
-      taken,
+      hints,
     ),
     ...anywhereEntry(
       m.quickSearchShortcut === undefined
@@ -63,7 +79,7 @@ export function keyList(m: NotesModel): KeyEntry[] {
         : quickSearchShortcutLabel(m.quickSearchShortcut, PLATFORM, t),
       m.quickSearchShortcutState,
       t("keys.quickSearch"),
-      taken,
+      hints,
     ),
     ...anywhereEntry(
       m.clipboardNoteShortcut === undefined
@@ -71,7 +87,7 @@ export function keyList(m: NotesModel): KeyEntry[] {
         : clipboardNoteShortcutLabel(m.clipboardNoteShortcut, PLATFORM, t),
       m.clipboardNoteShortcutState,
       t("keys.clipboardNote"),
-      taken,
+      hints,
     ),
   ];
   const fixed = (keys: string, label: string): KeyEntry => ({ keys, label });
@@ -113,7 +129,7 @@ export function KeysList({ m }: { m: NotesModel }) {
     <dl className="keys-list">
       {keyList(m).map(({ keys, label, state }) => (
         <div key={label}>
-          {/* Off, or held by another program: a state, not a key to press. */}
+          {/* Off, taken, unavailable or unreliable: a state, not a key to press. */}
           <dt>
             {keys === null ? (
               m.t("settings.newNoteShortcutOff")

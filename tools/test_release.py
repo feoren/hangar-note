@@ -1209,6 +1209,476 @@ class VerifierTest(unittest.TestCase):
         self.assertEqual(len(seen), 1)
 
 
+class LinuxFilesTest(unittest.TestCase):
+    """ADR 0035: the Linux step with dummies. No network, no gh, no signer, no real bundle."""
+
+    VERSION = "0.9.0+231"
+    REPO = "owner-x/hangar-note"
+    INSTALLER = "Hangar-Note_0.9.0-231_x64-setup.exe"
+    APPIMAGE = "Hangar-Note_0.9.0-231_amd64.AppImage"
+    DEB = "Hangar-Note_0.9.0-231_amd64.deb"
+    NOTES = "- Linux beta."
+
+    def setUp(self):
+        self.root = fresh_folder("linux")
+        self.folder = self.root / "0.9.0-231"
+        self.folder.mkdir()
+        (self.folder / self.INSTALLER).write_bytes(b"installer")
+        self.url = release.download_url(self.REPO, "0.9.0", self.INSTALLER)
+        feed = release.latest_json("0.9.0+231", self.NOTES, "2026-12-20T10:00:00Z", THROWAWAY_SIGNATURE, self.url)
+        (self.folder / "latest.json").write_bytes(release.latest_json_bytes(feed))
+        (self.folder / (self.INSTALLER + ".sig")).write_bytes(THROWAWAY_SIGNATURE.encode("ascii"))
+        release.write_checksums(self.folder, [self.INSTALLER])
+
+    def bundles(self, name="Hangar Note_0.9.0+231_amd64"):
+        download = fresh_folder("linux-download")
+        (download / "appimage").mkdir()
+        (download / "deb").mkdir()
+        (download / "appimage" / (name + ".AppImage")).write_bytes(b"appimage-bytes")
+        (download / "deb" / (name + ".deb")).write_bytes(b"deb-bytes")
+        return download
+
+    def test_the_names_carry_the_shown_version(self):
+        self.assertEqual(release.linux_bundle_names(self.VERSION), (self.APPIMAGE, self.DEB))
+        self.assertEqual(release.LINUX_PLATFORM, "linux-x86_64-appimage")
+
+    def test_a_folder_has_both_linux_files_or_neither(self):
+        self.assertIsNone(release.linux_names_in(self.folder, self.VERSION))
+        (self.folder / self.APPIMAGE).write_bytes(b"x")
+        self.assertIn("only one", quiet_fail(self, release.linux_names_in, self.folder, self.VERSION))
+        (self.folder / self.DEB).write_bytes(b"y")
+        self.assertEqual(release.linux_names_in(self.folder, self.VERSION), (self.APPIMAGE, self.DEB))
+
+    def test_the_bundles_are_found_in_the_artifact_by_version(self):
+        found = release.find_linux_bundles(self.bundles(), self.VERSION)
+        self.assertEqual(found.appimage.name, "Hangar Note_0.9.0+231_amd64.AppImage")
+        self.assertEqual(found.deb_sha256, release.sha256_hex(found.deb))
+        self.assertIsNone(release.find_linux_bundles(self.root / "nothing-here", self.VERSION))
+        # A bundle of another build is refused: it would announce what the release is not.
+        other = self.bundles("Hangar Note_0.9.0+230_amd64")
+        self.assertIn("not a bundle of version", quiet_fail(self, release.find_linux_bundles, other, self.VERSION))
+        # Two of a kind are refused too.
+        twice = self.bundles()
+        (twice / "deb" / "Hangar Note_0.9.0+231_amd64-copy.deb").write_bytes(b"z")
+        self.assertIn("exactly one", quiet_fail(self, release.find_linux_bundles, twice, self.VERSION))
+
+    def test_only_a_finished_green_push_run_on_main_counts(self):
+        def runs(**changes):
+            run = {
+                "databaseId": 7,
+                "status": "completed",
+                "conclusion": "success",
+                "event": "push",
+                "headBranch": "main",
+                "headSha": COMMIT,
+            }
+            run.update(changes)
+            return json.dumps([run])
+
+        self.assertEqual(release.pick_ci_run(runs(), COMMIT), (7, None))
+        for changes, expected in [
+            ({"status": "in_progress"}, "not finished"),
+            ({"conclusion": "failure"}, "did not succeed"),
+            ({"conclusion": None}, "did not succeed"),
+            ({"event": "pull_request"}, "no CI run"),
+            ({"headBranch": "feature"}, "no CI run"),
+            # gh's --commit filter is not trusted: the run's own head commit must be the release commit.
+            ({"headSha": "f" * 40}, "no CI run"),
+            ({"headSha": None}, "no CI run"),
+            ({"databaseId": "7"}, "not readable"),
+            ({"databaseId": True}, "not readable"),
+        ]:
+            run_id, problem = release.pick_ci_run(runs(**changes), COMMIT)
+            self.assertIsNone(run_id)
+            self.assertIn(expected, problem, changes)
+        self.assertIn("not readable", release.pick_ci_run("not json", COMMIT)[1])
+        self.assertIn("not readable", release.pick_ci_run("{}", COMMIT)[1])
+        self.assertIn("no CI run", release.pick_ci_run("[]", COMMIT)[1])
+
+    def test_the_download_only_lists_and_downloads_runs_and_starts_none(self):
+        seen = []
+
+        def gh(argv, allowed=(0,), input_text=None):
+            seen.append(argv)
+            if argv[1:3] == ["run", "list"]:
+                run = {
+                    "databaseId": 42,
+                    "status": "completed",
+                    "conclusion": "success",
+                    "event": "push",
+                    "headBranch": "main",
+                    "headSha": COMMIT,
+                }
+                return mock.Mock(stdout=json.dumps([run]))
+            return mock.Mock(stdout="")
+
+        target = self.root / "download"
+        with mock.patch.object(release, "gh_run", gh), \
+                mock.patch.object(release, "resolve_tool", lambda name: "gh"), \
+                mock.patch.object(release, "github_repository", lambda: ("url", self.REPO)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            release.download_linux_bundles(COMMIT, target)
+        self.assertEqual([argv[1:3] for argv in seen], [["run", "list"], ["run", "download"]])
+        self.assertIn(COMMIT, seen[0])
+        # The repository is named with its host, so a GH_HOST in the environment changes nothing.
+        for argv in seen:
+            self.assertEqual(argv[argv.index("--repo") + 1], "github.com/" + self.REPO)
+        self.assertIn("linux-bundles", seen[1])
+        self.assertIn("42", seen[1])
+        # Nothing that would start, restart or dispatch a run.
+        for argv in seen:
+            self.assertNotIn(argv[1], {"workflow", "api"})
+            self.assertNotIn("rerun", argv)
+        self.assertTrue(target.is_dir())
+
+    def test_the_attestation_is_checked_as_an_argv_for_the_workflow_ref_and_commit(self):
+        seen = []
+
+        def gh(argv, allowed=(0,), input_text=None):
+            seen.append(argv)
+            return mock.Mock(stdout="[]")
+
+        appimage = self.root / "Some App.AppImage"
+        with mock.patch.object(release, "gh_run", gh), \
+                mock.patch.object(release, "resolve_tool", lambda name: "gh"), \
+                mock.patch.object(release, "github_repository", lambda: ("url", self.REPO)):
+            release.verify_linux_attestation(appimage, COMMIT)
+        self.assertEqual(len(seen), 1)
+        argv = seen[0]
+        self.assertEqual(argv[:3], ["gh", "attestation", "verify"])
+        # A path with a space stays one argument; nothing is a shell text.
+        self.assertEqual(argv[3], str(appimage))
+        self.assertEqual(argv[argv.index("--repo") + 1], self.REPO)
+        self.assertEqual(
+            argv[argv.index("--signer-workflow") + 1], self.REPO + "/.github/workflows/ci.yml"
+        )
+        self.assertEqual(argv[argv.index("--source-ref") + 1], "refs/heads/main")
+        self.assertEqual(argv[argv.index("--source-digest") + 1], COMMIT)
+        self.assertIn("--deny-self-hosted-runners", argv)
+
+    def test_a_failed_attestation_stops_before_anything_is_signed(self):
+        def gh(argv, allowed=(0,), input_text=None):
+            release.fail("gh attestation verify failed: no matching attestation")
+
+        with mock.patch.object(release, "gh_run", gh), \
+                mock.patch.object(release, "resolve_tool", lambda name: "gh"), \
+                mock.patch.object(release, "github_repository", lambda: ("url", self.REPO)):
+            self.assertIn(
+                "attestation", quiet_fail(self, release.verify_linux_attestation, self.root / "x.AppImage", COMMIT)
+            )
+
+    def test_a_run_that_is_not_ready_downloads_nothing(self):
+        def gh(argv, allowed=(0,), input_text=None):
+            return mock.Mock(stdout="[]")
+
+        with mock.patch.object(release, "gh_run", gh), \
+                mock.patch.object(release, "resolve_tool", lambda name: "gh"), \
+                mock.patch.object(release, "github_repository", lambda: ("url", self.REPO)):
+            self.assertIn("no CI run", quiet_fail(self, release.download_linux_bundles, COMMIT, self.root / "never"))
+        self.assertFalse((self.root / "never").exists())
+
+    def collect(self, verified=None, bundles=None):
+        bundles = bundles or release.find_linux_bundles(self.bundles(), self.VERSION)
+        with mock.patch.object(release, "verification_problem", return_value=verified):
+            return release.collect_linux(
+                bundles, THROWAWAY_SIGNATURE, self.VERSION, self.folder, release.Verifier(Path("v"), "0"), self.REPO
+            )
+
+    def test_a_bundle_that_changes_after_it_was_found_is_not_collected(self):
+        bundles = release.find_linux_bundles(self.bundles(), self.VERSION)
+        before = (self.folder / "latest.json").read_bytes()
+        bundles.appimage.write_bytes(b"swapped after the find")
+        self.assertIn("changed after it was found", quiet_fail(self, self.collect, None, bundles))
+        for name in (self.APPIMAGE, self.DEB, self.APPIMAGE + ".sig"):
+            self.assertFalse((self.folder / name).exists(), name)
+        self.assertEqual((self.folder / "latest.json").read_bytes(), before)
+
+    def test_signing_refuses_a_bundle_that_changed_after_it_was_found(self):
+        bundles = release.find_linux_bundles(self.bundles(), self.VERSION)
+        bundles.appimage.write_bytes(b"swapped after the find")
+        message = quiet_fail(
+            self, release.sign_update, release.UpdaterSigning(Path("key"), "x"), bundles.appimage, self.VERSION,
+            bundles.appimage_sha256,
+        )
+        self.assertIn("changed after it was checked", message)
+
+    def test_the_feed_must_name_the_installer_download_of_the_github_repository(self):
+        data = json.loads((self.folder / "latest.json").read_text(encoding="utf-8"))
+        data["platforms"]["windows-x86_64"]["url"] = "https://example.invalid/%s" % self.INSTALLER
+        (self.folder / "latest.json").write_bytes(release.latest_json_bytes(data))
+        self.assertIn("another download", quiet_fail(self, self.collect))
+        self.assertFalse((self.folder / self.APPIMAGE).exists())
+
+    def test_collecting_lists_both_files_and_names_the_appimage_for_the_updater(self):
+        setup, names = self.collect()
+        self.assertEqual((setup, names), (self.INSTALLER, [self.APPIMAGE, self.DEB]))
+        sums = (self.folder / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines()
+        self.assertEqual([line.split("  ")[1] for line in sums], [self.INSTALLER, self.APPIMAGE, self.DEB])
+        feed = json.loads((self.folder / "latest.json").read_text(encoding="utf-8"))
+        self.assertEqual(list(feed["platforms"]), ["windows-x86_64", "linux-x86_64-appimage"])
+        self.assertEqual(
+            feed["platforms"]["linux-x86_64-appimage"],
+            {"signature": THROWAWAY_SIGNATURE, "url": release.download_url(self.REPO, "0.9.0", self.APPIMAGE)},
+        )
+        # The Windows entry stays as the Windows run wrote it.
+        self.assertEqual(feed["platforms"]["windows-x86_64"]["url"], self.url)
+        self.assertEqual((self.folder / (self.APPIMAGE + ".sig")).read_bytes(), THROWAWAY_SIGNATURE.encode("ascii"))
+
+    def test_a_signature_that_does_not_verify_leaves_nothing_behind(self):
+        before = (self.folder / "latest.json").read_bytes()
+        self.assertIn("failed", quiet_fail(self, self.collect, "the updater signature failed"))
+        for name in (self.APPIMAGE, self.DEB, self.APPIMAGE + ".sig"):
+            self.assertFalse((self.folder / name).exists(), name)
+        self.assertEqual((self.folder / "latest.json").read_bytes(), before)
+
+    def test_collecting_needs_the_windows_release_first(self):
+        (self.folder / "latest.json").unlink()
+        self.assertIn("run --version first", quiet_fail(self, self.collect))
+
+    def test_the_checked_release_reads_with_and_without_linux(self):
+        pubkey = THROWAWAY_PUBKEY
+        # Without Linux: as always.
+        assets, problems = release.read_release_files(self.folder, self.INSTALLER, self.root)
+        self.assertEqual((problems, [asset.name for asset in assets]), ([], [self.INSTALLER, "SHA256SUMS.txt"]))
+        self.collect()
+        # The Windows-only reading now refuses the longer list, and the Linux one accepts it.
+        _, problems = release.read_release_files(self.folder, self.INSTALLER, self.root)
+        self.assertTrue(any("exactly" in problem for problem in problems), problems)
+        assets, problems = release.read_release_files(self.folder, self.INSTALLER, self.root, (self.APPIMAGE, self.DEB))
+        self.assertEqual(problems, [])
+        self.assertEqual([asset.name for asset in assets], [self.INSTALLER, "SHA256SUMS.txt", self.APPIMAGE, self.DEB])
+        linux = (self.APPIMAGE, release.download_url(self.REPO, "0.9.0", self.APPIMAGE))
+        # The throwaway signature belongs to another version; its binding is tested elsewhere.
+        with mock.patch.object(release, "update_signature_problem", return_value=None):
+            updater, problems = release.read_updater_files(
+                self.folder, self.INSTALLER, self.VERSION, self.url, pubkey, self.NOTES, linux
+            )
+        self.assertEqual(problems, [])
+        self.assertEqual([asset.name for asset in updater], [self.INSTALLER + ".sig", "latest.json", self.APPIMAGE + ".sig"])
+        # A feed without the Linux entry no longer matches a folder that has the Linux files.
+        with mock.patch.object(release, "update_signature_problem", return_value=None):
+            _, problems = release.read_updater_files(self.folder, self.INSTALLER, self.VERSION, self.url, pubkey, self.NOTES)
+        self.assertTrue(any("exactly the platform" in problem for problem in problems), problems)
+        # A changed bundle is caught by its hash.
+        (self.folder / self.DEB).write_bytes(b"swapped")
+        _, problems = release.read_release_files(self.folder, self.INSTALLER, self.root, (self.APPIMAGE, self.DEB))
+        self.assertTrue(any("does not match" in problem for problem in problems), problems)
+
+    def test_the_linux_entry_must_match_the_files_beside_it(self):
+        self.collect()
+        linux_url = release.download_url(self.REPO, "0.9.0", self.APPIMAGE)
+        data = (self.folder / "latest.json").read_bytes()
+        ok = release.latest_json_problem(data, self.VERSION, THROWAWAY_SIGNATURE, self.url, self.NOTES, (THROWAWAY_SIGNATURE, linux_url))
+        self.assertIsNone(ok)
+        for change, expected in [
+            (lambda feed: feed["platforms"]["linux-x86_64-appimage"].update(url=linux_url.replace(".AppImage", ".deb")), "another download"),
+            (lambda feed: feed["platforms"]["linux-x86_64-appimage"].update(signature="x"), "another signature"),
+            (lambda feed: feed["platforms"].update({"linux-x86_64": feed["platforms"]["linux-x86_64-appimage"]}), "exactly the platform"),
+            (lambda feed: feed["platforms"].pop("linux-x86_64-appimage"), "exactly the platform"),
+        ]:
+            feed = json.loads(data)
+            change(feed)
+            problem = release.latest_json_problem(
+                release.latest_json_bytes(feed), self.VERSION, THROWAWAY_SIGNATURE, self.url, self.NOTES, (THROWAWAY_SIGNATURE, linux_url)
+            )
+            self.assertIn(expected, problem)
+
+    def test_completing_uploads_the_linux_files_and_the_two_that_announce_them(self):
+        files = [
+            release.Asset(name, b"", "0")
+            for name in (self.INSTALLER, self.INSTALLER + ".sig", self.APPIMAGE, self.APPIMAGE + ".sig", self.DEB, "SHA256SUMS.txt", "latest.json")
+        ]
+        names = release.complete_names(files)
+        self.assertEqual(names, [self.APPIMAGE, self.APPIMAGE + ".sig", self.DEB, "SHA256SUMS.txt", "latest.json"])
+        paths = [Path("release") / name for name in names]
+        upload, publish = release.github_complete_commands("gh", "v0.9.0", "o/r", paths, False, False)
+        self.assertEqual(upload[:4], ["gh", "release", "upload", "v0.9.0"])
+        self.assertIn("--clobber", upload)
+        self.assertEqual(publish, ["gh", "release", "edit", "v0.9.0", "--repo", "o/r", "--draft=false", "--latest"])
+        self.assertNotIn("--latest", release.github_complete_commands("gh", "v0.9.0", "o/r", paths, True, False)[1])
+        # A draft stays a draft; nothing in these commands pushes or creates anything.
+        self.assertEqual(len(release.github_complete_commands("gh", "v0.9.0", "o/r", paths, False, True)), 1)
+        for argv in (upload, publish):
+            self.assertNotIn("create", argv)
+            self.assertNotIn("push", argv)
+
+    def test_only_a_draft_without_the_linux_files_is_completed(self):
+        def view(draft, *names):
+            return {"isDraft": draft, "assets": [{"name": name} for name in names]}
+
+        self.assertIsNone(release.complete_problem(view(True, self.INSTALLER), self.APPIMAGE))
+        self.assertIn("published already", release.complete_problem(view(False, self.INSTALLER), self.APPIMAGE))
+        self.assertIn("already", release.complete_problem(view(True, self.APPIMAGE), self.APPIMAGE))
+        self.assertIn("not readable", release.complete_problem(None, self.APPIMAGE))
+        self.assertIn("not readable", release.complete_problem({}, self.APPIMAGE))
+
+    def assets(self, *names):
+        return [release.Asset(name, name.encode(), release.hashlib.sha256(name.encode()).hexdigest()) for name in names]
+
+    def draft(self, assets, draft=True, wrong=None, missing_digest=None):
+        listed = []
+        for asset in assets:
+            digest = "sha256:" + asset.sha256
+            if asset.name == wrong:
+                digest = "sha256:" + "0" * 64
+            listed.append({"name": asset.name, "digest": None if asset.name == missing_digest else digest})
+        return {"isDraft": draft, "assets": listed}
+
+    def test_a_draft_is_published_only_with_every_file_and_its_hash(self):
+        names = (self.INSTALLER, self.INSTALLER + ".sig", self.APPIMAGE, self.APPIMAGE + ".sig", self.DEB, "SHA256SUMS.txt", "latest.json")
+        files = self.assets(*names)
+        self.assertIsNone(release.draft_problem(self.draft(files), files))
+        self.assertIn("published already", release.draft_problem(self.draft(files, draft=False), files))
+        # A missing file, an extra file, a changed file, and a file GitHub reports no hash for.
+        self.assertIn("missing: %s.sig" % self.INSTALLER, release.draft_problem(self.draft(files[:1] + files[2:]), files))
+        extra = self.draft(files)
+        extra["assets"].append({"name": "foreign.txt", "digest": "sha256:" + "1" * 64})
+        self.assertIn("unexpected: foreign.txt", release.draft_problem(extra, files))
+        self.assertIn("SHA-256", release.draft_problem(self.draft(files, wrong=self.DEB), files))
+        self.assertIn("SHA-256", release.draft_problem(self.draft(files, missing_digest="latest.json"), files))
+        self.assertIn("not readable", release.draft_problem(None, files))
+
+    def test_a_missing_digest_comes_from_the_rest_api(self):
+        files = self.assets(self.INSTALLER)
+        api = "https://api.github.com/repos/%s/releases/assets/55" % self.REPO
+        listed = {"isDraft": True, "assets": [{"name": self.INSTALLER, "apiUrl": api}]}
+        seen = []
+
+        def gh(argv, allowed=(0,), input_text=None):
+            seen.append(argv)
+            if argv[1] == "api":
+                return mock.Mock(returncode=0, stdout=json.dumps({"digest": "sha256:" + files[0].sha256}))
+            return mock.Mock(returncode=0, stdout=json.dumps(listed))
+
+        with mock.patch.object(release, "gh_run", gh):
+            view = release.draft_view("gh", "github.com/" + self.REPO, "v0.9.0")
+        self.assertEqual(seen[1], ["gh", "api", "--hostname", "github.com", "repos/%s/releases/assets/55" % self.REPO])
+        self.assertIsNone(release.draft_problem(view, files))
+        # An apiUrl that does not belong to this repository is never called.
+        listed["assets"][0]["apiUrl"] = "https://api.github.com/repos/other/repo/releases/assets/55"
+        seen.clear()
+        with mock.patch.object(release, "gh_run", gh):
+            view = release.draft_view("gh", "github.com/" + self.REPO, "v0.9.0")
+        self.assertEqual(len(seen), 1)
+        self.assertIn("SHA-256", release.draft_problem(view, files))
+
+    def complete_flow(self, files, windows_only, views, tag_exists=True):
+        """Runs complete_github with gh and the tag check mocked; returns the gh commands run."""
+        self.folder.mkdir(exist_ok=True)
+        for asset in files:
+            (self.folder / asset.name).write_bytes(asset.data)
+        rel = release.Release("0.9.0", self.VERSION, self.folder)
+        ran = []
+        queue = list(views)
+
+        def gh(argv, allowed=(0,), input_text=None):
+            ran.append(argv)
+            if argv[1:3] == ["release", "view"]:
+                return mock.Mock(returncode=0, stdout=json.dumps(queue.pop(0)))
+            return mock.Mock(returncode=0, stdout="")
+
+        with mock.patch.object(release, "gh_run", gh), \
+                mock.patch.object(release, "remote_tag_exists", return_value=tag_exists), \
+                contextlib.redirect_stdout(io.StringIO()):
+            release.complete_github(
+                rel, files, "gh", "push-url", "github.com/" + self.REPO, "v0.9.0", COMMIT, False, False, False, windows_only
+            )
+        return ran
+
+    def test_a_windows_only_draft_is_published_without_upload_or_push(self):
+        files = self.assets(self.INSTALLER, self.INSTALLER + ".sig", "SHA256SUMS.txt", "latest.json")
+        view = self.draft(files)
+        ran = self.complete_flow(files, True, [view, view])
+        verbs = [argv[1:3] for argv in ran]
+        self.assertEqual(verbs, [["release", "view"], ["release", "view"], ["release", "edit"]])
+        self.assertIn("--draft=false", ran[-1])
+        for argv in ran:
+            self.assertNotIn(argv[1], {"push", "upload", "create"})
+
+    def test_a_windows_only_draft_with_a_foreign_file_is_not_published(self):
+        files = self.assets(self.INSTALLER, self.INSTALLER + ".sig", "SHA256SUMS.txt", "latest.json")
+        view = self.draft(files)
+        view["assets"].append({"name": "foreign.txt", "digest": "sha256:" + "1" * 64})
+        self.assertIn("unexpected: foreign.txt", quiet_fail(self, self.complete_flow, files, True, [view]))
+
+    def test_the_linux_draft_is_checked_after_the_upload_and_before_it_is_published(self):
+        names = (self.INSTALLER, self.INSTALLER + ".sig", self.APPIMAGE, self.APPIMAGE + ".sig", self.DEB, "SHA256SUMS.txt", "latest.json")
+        files = self.assets(*names)
+        before = self.draft([a for a in files if a.name in (self.INSTALLER, self.INSTALLER + ".sig", "SHA256SUMS.txt", "latest.json")])
+        ran = self.complete_flow(files, False, [before, self.draft(files)])
+        self.assertEqual(
+            [argv[1:3] for argv in ran], [["release", "view"], ["release", "upload"], ["release", "view"], ["release", "edit"]]
+        )
+        # The upload landed wrong: the release stays a draft.
+        stderr = quiet_fail(self, self.complete_flow, files, False, [before, self.draft(files, wrong=self.APPIMAGE)])
+        self.assertIn("stays a draft", stderr)
+
+    def test_windows_only_needs_complete_and_a_folder_without_linux(self):
+        with mock.patch.object(release.sys, "argv", ["release.py", "--publish", "github", "--windows-only"]), \
+                contextlib.redirect_stderr(io.StringIO()):
+            with mock.patch.object(release, "release_dir", return_value=self.root), self.assertRaises(SystemExit):
+                release.main()
+        self.collect()
+        rel = release.Release("0.9.0", self.VERSION, self.folder)
+        with mock.patch.object(release, "checked_files", return_value=[]):
+            self.assertIn("holds the Linux files already", quiet_fail(self, release.publish_github, rel, False, False, False, False, True, True))
+
+    def test_the_follow_up_command_carries_the_flags_of_the_publication(self):
+        rel = release.Release("0.9.0", self.VERSION, self.folder)
+        order = []
+
+        def download(commit, folder):
+            order.append("download")
+            Path(folder).mkdir(parents=True)
+            shutil.copytree(self.bundles(), folder, dirs_exist_ok=True)
+
+        def verifier():
+            order.append("verifier")
+            return release.Verifier(Path("v"), "0")
+
+        def run(prerelease, unsigned):
+            out = io.StringIO()
+            with mock.patch.object(release, "resolve_release", return_value=rel), \
+                    mock.patch.object(release, "local_tag_commit", return_value=COMMIT), \
+                    mock.patch.object(release, "git", return_value="parent"), \
+                    mock.patch.object(release, "build_commit_problem", return_value=None), \
+                    mock.patch.object(release, "github_repository", return_value=("url", self.REPO)), \
+                    mock.patch.object(release, "updater_signing", return_value=release.UpdaterSigning(Path("key"), "x")), \
+                    mock.patch.object(release, "updater_pubkey", return_value=THROWAWAY_PUBKEY), \
+                    mock.patch.object(release, "require_signature", return_value=not unsigned), \
+                    mock.patch.object(release, "build_verifier", verifier), \
+                    mock.patch.object(release, "download_linux_bundles", download), \
+                    mock.patch.object(release, "verify_linux_attestation", lambda path, commit: order.append("attest " + Path(path).suffix)), \
+                    mock.patch.object(release, "sign_update", lambda *args: order.append("sign") or THROWAWAY_SIGNATURE), \
+                    mock.patch.object(release, "verification_problem", return_value=None), \
+                    contextlib.redirect_stdout(out):
+                release.add_linux("0.9.0", None, False, prerelease, unsigned)
+            return out.getvalue()
+
+        plain = run(False, False)
+        self.assertIn("--publish github --release 0.9.0 --complete\n", plain)
+        self.assertNotIn("--prerelease", plain)
+        # The verifier is built before the artifact is downloaded, and its provenance is checked
+        # before the updater key signs it.
+        self.assertEqual(order, ["verifier", "download", "attest .AppImage", "attest .deb", "sign"])
+        for name in (self.APPIMAGE, self.DEB, self.APPIMAGE + ".sig"):
+            (self.folder / name).unlink()
+        flagged = run(True, True)
+        self.assertIn("--publish github --release 0.9.0 --prerelease --allow-unsigned --complete", flagged)
+        self.assertIn("--complete --windows-only", flagged)
+
+    def test_the_windows_publication_does_not_change_without_linux(self):
+        # The command line without the new options still parses as before, and the new modes are
+        # separate from --version and --publish.
+        with mock.patch.object(release.sys, "argv", ["release.py", "--complete", "--linux", "0.9.0"]), \
+                contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            release.main()
+        with mock.patch.object(release.sys, "argv", ["release.py", "--next", "0.9.0", "--complete"]), \
+                mock.patch.object(release, "release_dir", return_value=self.root), \
+                contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            release.main()
+
+
 class NoticesProblemTest(unittest.TestCase):
     """--version refuses to build while THIRD_PARTY_NOTICES.md does not match the lock files, on
     copies of the repository's files under tests/.tmp."""

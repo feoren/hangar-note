@@ -20,8 +20,10 @@ accepted = [
   "CC0-1.0",
 ]
 
-# The installer is built for 64-bit Windows; crates only other platforms need are not shipped.
-targets = ["x86_64-pc-windows-msvc"]
+# The installer is built for 64-bit Windows, the AppImage and the .deb for 64-bit Linux (ADR 0035);
+# crates only other platforms need (macOS) are not shipped. The same list as TARGETS in
+# tools/third_party_notices.py.
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
 # Build scripts, their helpers and the test crates run on the build machine, never in the app.
 ignore-build-dependencies = true
 ignore-dev-dependencies = true

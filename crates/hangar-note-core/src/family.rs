@@ -400,6 +400,44 @@ pub fn own_variables(names: impl IntoIterator<Item = OsString>) -> Vec<OsString>
 /// The prefix of every variable Hangar Note reads.
 pub const OWN_PREFIX: &str = "HANGAR_NOTE_";
 
+/// Gives `command` the environment of a sister app: `environment` when there is one (the kept
+/// variables only, what an AppImage put into them is then taken out by `scrub`, which runs after
+/// it so it sees the variables that stay), otherwise this process's environment (`names`) without
+/// Hangar Note's own variables. Then `scrub` runs first, before the removals: it may set a
+/// variable it shortened, and that would bring back one that was just removed.
+fn sister_command_environment(
+    command: &mut Command,
+    environment: Option<Vec<(OsString, OsString)>>,
+    names: impl IntoIterator<Item = OsString>,
+    scrub: impl FnOnce(&mut Command),
+) {
+    match environment {
+        Some(environment) => {
+            let allowed: Vec<OsString> = environment.iter().map(|(name, _)| name.clone()).collect();
+            command.env_clear().envs(environment);
+            scrub(command);
+            // The scrub reads this whole process's environment and may set a shortened variable
+            // that is not on the list (`LD_LIBRARY_PATH`): nothing the list does not name stays.
+            let stray: Vec<OsString> = command
+                .get_envs()
+                .filter(|(name, value)| value.is_some() && !allowed.iter().any(|ok| ok == name))
+                .map(|(name, _)| name.to_owned())
+                .collect();
+            for name in stray {
+                command.env_remove(name);
+            }
+        }
+        None => {
+            // Windows could not build the block: this process's environment without any of
+            // Hangar Note's own variables.
+            scrub(command);
+            for name in own_variables(names) {
+                command.env_remove(name);
+            }
+        }
+    }
+}
+
 /// The process that starts `exe`: no arguments, no shell, no streams, in its own folder, with the
 /// person's own environment ([`sister_environment`], so none of Hangar Note's variables),
 /// detached from Hangar Note (Windows: no console and its own process group, and with
@@ -411,18 +449,12 @@ pub fn launch_command(exe: &Path, breakaway: bool) -> Command {
     if let Some(folder) = exe.parent() {
         command.current_dir(folder);
     }
-    match sister_environment() {
-        Some(environment) => {
-            command.env_clear().envs(environment);
-        }
-        None => {
-            // Windows could not build the block: this process's environment without any of
-            // Hangar Note's own variables.
-            for name in own_variables(std::env::vars_os().map(|(name, _)| name)) {
-                command.env_remove(name);
-            }
-        }
-    }
+    sister_command_environment(
+        &mut command,
+        sister_environment(),
+        std::env::vars_os().map(|(name, _)| name),
+        crate::linux_session::scrub_child,
+    );
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -932,6 +964,59 @@ mod tests {
             start(app, Some(local.path().to_path_buf())),
             Err(FamilyError::NotInstalled)
         ));
+    }
+
+    #[test]
+    fn the_scrub_runs_before_own_variables_are_removed_and_after_the_kept_ones_are_set() {
+        let set = |name: &'static str, value: &'static str| {
+            move |command: &mut Command| {
+                command.env(name, value);
+            }
+        };
+        let value_of = |command: &Command, name: &str| {
+            command
+                .get_envs()
+                .find(|(key, _)| *key == OsStr::new(name))
+                .map(|(_, value)| value.map(OsStr::to_owned))
+        };
+        // No environment built: a scrub that sets one of Hangar Note's variables does not win.
+        let mut command = Command::new("x");
+        sister_command_environment(
+            &mut command,
+            None,
+            vec![OsString::from("HANGAR_NOTE_DEBUG")],
+            set("HANGAR_NOTE_DEBUG", "short"),
+        );
+        assert_eq!(value_of(&command, "HANGAR_NOTE_DEBUG"), Some(None));
+        // An environment built: the scrub sees it and what it sets stays.
+        let mut command = Command::new("x");
+        sister_command_environment(
+            &mut command,
+            Some(vec![("XDG_DATA_DIRS".into(), "/m/share:/usr/share".into())]),
+            Vec::new(),
+            set("XDG_DATA_DIRS", "/usr/share"),
+        );
+        assert_eq!(
+            value_of(&command, "XDG_DATA_DIRS"),
+            Some(Some(OsString::from("/usr/share")))
+        );
+        // A variable the list does not name does not come back through the scrub.
+        let mut command = Command::new("x");
+        sister_command_environment(
+            &mut command,
+            Some(vec![("HOME".into(), "/home/me".into())]),
+            Vec::new(),
+            |command: &mut Command| {
+                command.env("LD_LIBRARY_PATH", "/usr/lib");
+                command.env("HOME", "/home/me");
+            },
+        );
+        // Removed after `env_clear`: listed as removed (Windows) or not listed at all (Unix).
+        assert_eq!(value_of(&command, "LD_LIBRARY_PATH").flatten(), None);
+        assert_eq!(
+            value_of(&command, "HOME"),
+            Some(Some(OsString::from("/home/me")))
+        );
     }
 
     #[test]
