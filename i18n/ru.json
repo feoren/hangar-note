@@ -211,8 +211,6 @@
   "nav.close": "Закрыть разделы",
   "nav.projects": "Папки проектов",
   "nav.colorsClear": "Сбросить фильтр",
-  "nav.colorsShowAll": "Показать все цвета",
-  "nav.colorsShowFewer": "Показать меньше",
   "nav.colorNotes": "{name}, заметок: {count}",
   "nav.colorFilterOn": "фильтр включён",
   "nav.colorRenameHint": "Двойной щелчок или F2, чтобы переименовать",

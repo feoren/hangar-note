@@ -211,8 +211,6 @@
   "nav.close": "关闭区域",
   "nav.projects": "项目文件夹",
   "nav.colorsClear": "清除筛选",
-  "nav.colorsShowAll": "显示所有颜色",
-  "nav.colorsShowFewer": "收起",
   "nav.colorNotes": "{name}，笔记：{count}",
   "nav.colorFilterOn": "筛选已开启",
   "nav.colorRenameHint": "双击或按 F2 重命名",

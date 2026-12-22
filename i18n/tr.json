@@ -211,8 +211,6 @@
   "nav.close": "Alanları kapat",
   "nav.projects": "Proje klasörleri",
   "nav.colorsClear": "Filtreyi kaldır",
-  "nav.colorsShowAll": "Tüm renkleri göster",
-  "nav.colorsShowFewer": "Daha az göster",
   "nav.colorNotes": "{name}, not: {count}",
   "nav.colorFilterOn": "filtre açık",
   "nav.colorRenameHint": "Yeniden adlandırmak için çift tıkla veya F2’ye bas",

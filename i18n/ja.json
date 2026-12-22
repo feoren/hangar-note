@@ -211,8 +211,6 @@
   "nav.close": "エリアを閉じる",
   "nav.projects": "プロジェクトフォルダー",
   "nav.colorsClear": "フィルターを解除",
-  "nav.colorsShowAll": "すべての色を表示",
-  "nav.colorsShowFewer": "表示を減らす",
   "nav.colorNotes": "{name}、メモ: {count}",
   "nav.colorFilterOn": "フィルター適用中",
   "nav.colorRenameHint": "ダブルクリックまたは F2 で名前を変更",

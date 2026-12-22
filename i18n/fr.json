@@ -211,8 +211,6 @@
   "nav.close": "Fermer les espaces",
   "nav.projects": "Dossiers de projet",
   "nav.colorsClear": "Retirer le filtre",
-  "nav.colorsShowAll": "Afficher toutes les couleurs",
-  "nav.colorsShowFewer": "Afficher moins",
   "nav.colorNotes": "{name}, notes : {count}",
   "nav.colorFilterOn": "filtre actif",
   "nav.colorRenameHint": "Double-clic ou F2 pour renommer",

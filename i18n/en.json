@@ -211,8 +211,6 @@
   "nav.close": "Close areas",
   "nav.projects": "Project folders",
   "nav.colorsClear": "Clear filter",
-  "nav.colorsShowAll": "Show all colors",
-  "nav.colorsShowFewer": "Show fewer",
   "nav.colorNotes": "{name}, notes: {count}",
   "nav.colorFilterOn": "filter on",
   "nav.colorRenameHint": "Double-click or F2 to rename",

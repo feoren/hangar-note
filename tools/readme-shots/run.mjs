@@ -628,6 +628,34 @@ const SCENES = [
     ],
   },
   {
+    // Check only (ADR 0040): the colors as one row of dots, two of them chosen, the unused small.
+    name: "color-dots",
+    file: "hangar-note-color-dots",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".nav-color", 8) },
+      { run: click('[data-nav="color:mint"]'), ready: count('.nav-color[aria-pressed="true"]', 1) },
+      { run: click('[data-nav="color:sky"]'), ready: count('.nav-color[aria-pressed="true"]', 2) },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Check only (ADR 0040): the same in the narrowest sidebar, two rows of four.
+    name: "color-dots-slim",
+    file: "hangar-note-color-dots-slim",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".nav-color", 8) },
+      { run: click('[data-nav="color:mint"]'), ready: count('.nav-color[aria-pressed="true"]', 1) },
+      { run: click('[data-nav="color:sky"]'), ready: count('.nav-color[aria-pressed="true"]', 2) },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
     // Help > "Third-party licenses" (ADR 0026): the real THIRD_PARTY_NOTICES.md (mock.ts reads it)
     // in its dialog, scrolled to the summary table, the MPL-2.0 sources and the first crates, with
     // the header that stays.

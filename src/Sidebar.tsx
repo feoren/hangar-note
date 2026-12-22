@@ -6,7 +6,8 @@
 // called "Project folders" so it never reads as a second "Project", and Hangar's small logo beside
 // its heading says they are Hangar's projects, ADR 0013), the person's own categories as
 // pills (ADR 0011: a click filters, a note row dropped on one files it there, "+" adds one), the
-// colors as a category list (sidebarColors.ts), and fixed at the bottom, behind a line, one row of icon buttons
+// colors as one row of dots that filter (sidebarColors.ts, ADR 0040), and fixed at the bottom, behind
+// a line, one row of icon buttons
 // without text (the name is their label and tooltip): "Recently deleted", "Settings" and the switch
 // between light and dark (on is dark; it saves the opposite of the shown theme outright, the
 // settings page keeps "Same as system"). The current place is marked (`aria-current`). The arrow
@@ -24,14 +25,13 @@ import {
   colorLabelKey,
   colorName,
   MAX_COLOR_NAME_LENGTH,
-  noteTone,
-  swatchColor,
   swatchVariables,
   type NoteColor,
 } from "./colors";
 import {
   AppLogo,
   ArchiveIcon,
+  CheckIcon,
   ChevronDownIcon,
   FolderIcon,
   GearIcon,
@@ -49,13 +49,7 @@ import {
   sidebarShortcutLabel,
   sidebarTarget,
 } from "./shortcuts";
-import {
-  colorRows,
-  hasHiddenColors,
-  rememberColorSection,
-  rememberedColorSection,
-  type ColorSection,
-} from "./sidebarColors";
+import { colorDots, type ColorDot } from "./sidebarColors";
 import { UpdatePillButton } from "./UpdatePillButton";
 import { PLATFORM, type NotesModel, type ScopeEntry } from "./useNotesArea";
 import { APP_VERSION, versionParts } from "./version";
@@ -134,7 +128,7 @@ export function Sidebar({
   const currentKey = m.place ?? m.scopeEntries.find((entry) => m.isShownScope(entry))?.key ?? "all";
   /** The entry that takes the sidebar's one Tab stop: the last focused, else the current one. */
   const [tabKey, setTabKey] = useState<string | null>(null);
-  const colors = useColorSection(m);
+  const dots = useColorDots(m);
   const categoriesShown = !m.emptyMode;
   const categoryKeys = categoriesShown
     ? ["categories-new", ...m.categories.map((category) => `category:${category.id}`)]
@@ -142,7 +136,7 @@ export function Sidebar({
   const keys = [
     ...m.scopeEntries.map((entry) => entry.key),
     ...categoryKeys,
-    ...colors.keys,
+    ...dots.map((dot) => `color:${dot.color}`),
     "tasks",
     "archive",
     "trash",
@@ -280,7 +274,7 @@ export function Sidebar({
 
         {categoriesShown && <CategoryList m={m} entryProps={entryProps} list={list} />}
 
-        {colors.shown && <ColorList m={m} colors={colors} entryProps={entryProps} list={list} />}
+        {dots.length > 0 && <ColorDots m={m} dots={dots} entryProps={entryProps} list={list} />}
       </div>
 
       {/* Outside the scrolling list: it stays at the bottom and its line runs edge to edge. */}
@@ -365,25 +359,12 @@ export function Sidebar({
   );
 }
 
-interface ColorSectionState {
-  /** Whether the section is there at all: only while the shown notes have colors to filter. */
-  shown: boolean;
-  section: ColorSection;
-  setSection: (next: ColorSection) => void;
-  rows: ReturnType<typeof colorRows>;
-  /** Whether "Show all colors" has something to add. */
-  more: boolean;
-  /** The section's entries in the roving focus, in their order. */
-  keys: string[];
-}
-
 /**
- * The color section's state. The counts are those of the shown list (what the filter filters);
- * while a list or a search is still on its way, the last known counts stay, so rows never flicker
- * away and back.
+ * The colors' dots. The counts are those of the shown list (what the filter filters); while a list
+ * or a search is still on its way, the last known counts stay, so the row never flickers away and
+ * back.
  */
-function useColorSection(m: NotesModel): ColorSectionState {
-  const [section, setSectionState] = useState(rememberedColorSection);
+function useColorDots(m: NotesModel): ColorDot[] {
   const known = m.list !== null && (!m.searching || m.shownHits !== null);
   const countsKey = known ? JSON.stringify(Array.from(m.counts)) : null;
   const [last, setLast] = useState<{ key: string | null; counts: ReadonlyMap<NoteColor, number> }>(
@@ -391,53 +372,31 @@ function useColorSection(m: NotesModel): ColorSectionState {
   );
   // Taken over while rendering (React's pattern for state that follows a prop), not in an effect.
   if (countsKey !== null && countsKey !== last.key) setLast({ key: countsKey, counts: m.counts });
-  const counts = countsKey !== null ? m.counts : last.counts;
-
-  const setSection = (next: ColorSection) => {
-    setSectionState(next);
-    rememberColorSection(next);
-  };
-  const short = colorRows(counts, m.colors, false);
-  const shown = !m.emptyMode && short.length > 0;
-  const more = hasHiddenColors(counts, m.colors);
-  const rows = colorRows(counts, m.colors, section.all && more);
-  const keys = !shown
-    ? []
-    : [
-        "colors",
-        ...(section.open
-          ? [...rows.map((row) => `color:${row.color}`), ...(more ? ["colors-all"] : [])]
-          : []),
-      ];
-  return { shown, section, setSection, rows, more, keys };
+  return m.emptyMode ? [] : colorDots(countsKey !== null ? m.counts : last.counts, m.colors);
 }
 
-/** The color as a small rounded square: its note tone inside, its stronger edge tone around. */
-function swatchStyle(color: NoteColor, m: NotesModel): Record<string, string> {
-  return { "--dot": swatchColor(color), "--edge": noteTone(color, m.theme).edge };
-}
-
-function ColorList({
+/**
+ * The colors (ADR 0040): one row of dots, each a filter; several can be chosen. The name and the
+ * count are its tooltip and its accessible name. A chosen dot has a ring and a check mark, one no
+ * shown note uses is smaller. A double click or F2 renames a color in a field below the row, a right
+ * click or the menu keys open its menu.
+ */
+function ColorDots({
   m,
-  colors,
+  dots,
   entryProps,
   list,
 }: {
   m: NotesModel;
-  colors: ColorSectionState;
-  entryProps: (key: string) => {
-    "data-nav": string;
-    tabIndex: number;
-    onFocus: () => void;
-  };
+  dots: readonly ColorDot[];
+  entryProps: EntryProps;
   list: React.RefObject<HTMLElement | null>;
 }) {
   const { t } = m;
-  const { section, setSection, rows, more } = colors;
-  const chosen = rows.filter((row) => m.colors.has(row.color));
+  const renaming = m.renamingColor;
 
-  /** Back onto the color's row after renaming it with the keyboard. */
-  const focusRow = (color: NoteColor) => {
+  /** Back onto the color's dot after renaming it with the keyboard. */
+  const focusDot = (color: NoteColor) => {
     requestAnimationFrame(() => {
       list.current?.querySelector<HTMLElement>(`[data-nav="color:${color}"]`)?.focus();
     });
@@ -446,74 +405,34 @@ function ColorList({
   return (
     <>
       <div className="nav-section-row">
-        <button
-          type="button"
-          className="nav-section nav-section-toggle"
-          aria-expanded={section.open}
-          aria-controls="nav-color-list"
-          {...entryProps("colors")}
-          onClick={() => {
-            setSection({ ...section, open: !section.open });
-          }}
-        >
-          <span className="nav-section-label" id="nav-colors">
-            {t("notes.colors")}
-          </span>
-          <ChevronDownIcon size={12} />
-          {/* Folded with a filter on: the chosen colors stay in sight. */}
-          {!section.open &&
-            chosen.map((row) => (
-              <span
-                key={row.color}
-                className="nav-swatch"
-                style={swatchStyle(row.color, m)}
-                aria-hidden="true"
-              />
-            ))}
-        </button>
+        <p className="nav-section" id="nav-colors">
+          <span className="nav-section-label">{t("notes.colors")}</span>
+        </p>
         {/* Kept in place while nothing is chosen, so choosing moves nothing. */}
         <button
           type="button"
           className="link-button nav-clear"
+          aria-describedby="nav-colors"
           hidden={m.colors.size === 0}
+          title={t("nav.colorsClear")}
           onClick={m.clearColors}
         >
           {t("nav.colorsClear")}
         </button>
       </div>
-      {section.open && (
-        <ul className="nav-colors" id="nav-color-list" aria-labelledby="nav-colors">
-          {rows.map(({ color, count }) => {
-            const name = colorName(color, m.colorNames, t);
+      <div className="nav-colors-room">
+        <ul className="nav-colors" aria-labelledby="nav-colors">
+          {dots.map(({ color, count }) => {
             const on = m.colors.has(color);
-            if (m.renamingColor === color) {
-              return (
-                <li key={color}>
-                  <ColorRename
-                    m={m}
-                    color={color}
-                    name={name}
-                    swatch={swatchStyle(color, m)}
-                    onDone={(refocus) => {
-                      m.setRenamingColor(null);
-                      if (refocus) focusRow(color);
-                    }}
-                  />
-                </li>
-              );
-            }
-            const label = [
-              t("nav.colorNotes", { name, count }),
-              ...(on ? [t("nav.colorFilterOn")] : []),
-            ].join(", ");
+            const named = t("nav.colorNotes", { name: colorName(color, m.colorNames, t), count });
             return (
               <li key={color}>
                 <button
                   type="button"
-                  className={count === 0 ? "nav-item nav-color unused" : "nav-item nav-color"}
+                  className={count === 0 ? "nav-color unused" : "nav-color"}
                   aria-pressed={on}
-                  aria-label={label}
-                  title={`${name}\n${t("nav.colorRenameHint")}`}
+                  aria-label={on ? `${named}, ${t("nav.colorFilterOn")}` : named}
+                  title={`${named}\n${t("nav.colorRenameHint")}`}
                   {...entryProps(`color:${color}`)}
                   onClick={() => {
                     m.toggleColor(color);
@@ -538,32 +457,26 @@ function ColorList({
                     else m.openColorMenu(color, event.currentTarget);
                   }}
                 >
-                  <span className="nav-swatch" style={swatchStyle(color, m)} aria-hidden="true" />
-                  <span className="nav-label">{name}</span>
-                  {count > 0 && <span className="nav-count">{count}</span>}
+                  <span className="nav-color-dot" style={swatchVariables(color, m.theme)}>
+                    {on && <CheckIcon size={12} />}
+                  </span>
                 </button>
               </li>
             );
           })}
-          {more && (
-            <li>
-              <button
-                type="button"
-                className="nav-item nav-more"
-                aria-expanded={section.all}
-                {...entryProps("colors-all")}
-                onClick={() => {
-                  setSection({ ...section, all: !section.all });
-                }}
-              >
-                <ChevronDownIcon size={16} />
-                <span className="nav-label">
-                  {t(section.all ? "nav.colorsShowFewer" : "nav.colorsShowAll")}
-                </span>
-              </button>
-            </li>
-          )}
         </ul>
+      </div>
+      {renaming !== null && (
+        <ColorRename
+          key={renaming}
+          m={m}
+          color={renaming}
+          name={colorName(renaming, m.colorNames, t)}
+          onDone={(refocus) => {
+            m.setRenamingColor(null);
+            if (refocus) focusDot(renaming);
+          }}
+        />
       )}
     </>
   );
@@ -577,14 +490,12 @@ function ColorRename({
   m,
   color,
   name,
-  swatch,
   onDone,
 }: {
   m: NotesModel;
   color: NoteColor;
   name: string;
-  swatch: Record<string, string>;
-  /** `refocus`: finished with the keyboard, the row takes the focus back. */
+  /** `refocus`: finished with the keyboard, the dot takes the focus back. */
   onDone: (refocus: boolean) => void;
 }) {
   const { t } = m;
@@ -599,8 +510,8 @@ function ColorRename({
   };
 
   return (
-    <div className="nav-item nav-color renaming">
-      <span className="nav-swatch" style={swatch} aria-hidden="true" />
+    <div className="nav-color-rename">
+      <span className="nav-color-dot" style={swatchVariables(color, m.theme)} aria-hidden="true" />
       <input
         className="nav-rename"
         type="text"
@@ -610,7 +521,7 @@ function ColorRename({
         maxLength={MAX_COLOR_NAME_LENGTH}
         autoComplete="off"
         spellCheck={false}
-        // The field replaces the row the person just chose to rename.
+        // The person just chose to rename the color.
         autoFocus
         onFocus={(event) => {
           event.currentTarget.select();

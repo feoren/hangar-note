@@ -58,6 +58,20 @@
         "ru": "Кнопка «Обновить» теперь вверху боковой панели рядом с названием, как в Hangar. Если панель свёрнута, кнопка находится справа вверху.",
         "tr": "“Güncelle” artık Hangar’daki gibi kenar çubuğunun üstünde, adın yanında. Kenar çubuğu kapalıyken sağ üstte durur.",
         "zh": "“更新”按钮现在位于侧边栏顶部的应用名称旁，与 Hangar 一致。侧边栏收起时，它显示在右上角。"
+      },
+      {
+        "de": "Die Farben in der Seitenleiste sind jetzt eine Reihe Punkte. Ein Klick filtert, Name und Anzahl stehen im Tooltip, mit F2 benennst du um.",
+        "en": "The colors in the sidebar are now one row of dots. A click filters, the tooltip shows name and count, and F2 renames a color.",
+        "el": "Τα χρώματα στην πλαϊνή στήλη είναι τώρα μια σειρά από κουκκίδες. Ένα κλικ φιλτράρει, όνομα και πλήθος φαίνονται στην υπόδειξη, το F2 μετονομάζει.",
+        "es": "Los colores de la barra lateral son ahora una fila de puntos. Un clic filtra, el nombre y el número salen al señalarlos y F2 cambia el nombre.",
+        "fr": "Les couleurs de la barre latérale forment une rangée de points. Un clic filtre, le nom et le nombre s’affichent au survol, F2 renomme.",
+        "it": "I colori nella barra laterale sono ora una fila di punti. Un clic filtra, nome e numero appaiono al passaggio del mouse, F2 rinomina.",
+        "ja": "サイドバーの色が一列の点になりました。クリックで絞り込み、ポイントすると名前と件数を表示、F2 で名前を変更できます。",
+        "pl": "Kolory na pasku bocznym to teraz jeden rząd kropek. Kliknięcie filtruje, nazwę i liczbę widać po najechaniu, F2 zmienia nazwę.",
+        "pt": "As cores na barra lateral agora são uma fileira de pontos. Um clique filtra, nome e quantidade aparecem na dica e F2 renomeia.",
+        "ru": "Цвета на боковой панели теперь один ряд точек. Щелчок фильтрует, название и число видны в подсказке, F2 переименовывает.",
+        "tr": "Kenar çubuğundaki renkler artık tek sıra nokta. Tıklama filtreler, ad ve sayı ipucunda görünür, F2 yeniden adlandırır.",
+        "zh": "侧边栏中的颜色现在是一排圆点。点击即可筛选，悬停显示名称和数量，按 F2 可重命名。"
       }
     ]
   },

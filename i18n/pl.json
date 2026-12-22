@@ -211,8 +211,6 @@
   "nav.close": "Zamknij obszary",
   "nav.projects": "Foldery projektów",
   "nav.colorsClear": "Wyczyść filtr",
-  "nav.colorsShowAll": "Pokaż wszystkie kolory",
-  "nav.colorsShowFewer": "Pokaż mniej",
   "nav.colorNotes": "{name}, notatki: {count}",
   "nav.colorFilterOn": "filtr włączony",
   "nav.colorRenameHint": "Kliknij dwukrotnie lub naciśnij F2, aby zmienić nazwę",

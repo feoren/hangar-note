@@ -768,7 +768,7 @@ const settings: SettingsView = {
   hubOnTop: false,
   sidebarOpen: SCENE !== "update-button-folded",
   // A little wider than the default, so "Project folders" and the version stand whole.
-  sidebarWidth: SCENE === "update-button-slim" ? 180 : 248,
+  sidebarWidth: SCENE.endsWith("-slim") ? 180 : 248,
   listWidth: null,
   lastProject: null,
   newNoteShortcut: "win-alt-n",

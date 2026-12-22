@@ -211,8 +211,6 @@
   "nav.close": "Κλείσιμο περιοχών",
   "nav.projects": "Φάκελοι έργων",
   "nav.colorsClear": "Κατάργηση φίλτρου",
-  "nav.colorsShowAll": "Εμφάνιση όλων των χρωμάτων",
-  "nav.colorsShowFewer": "Εμφάνιση λιγότερων",
   "nav.colorNotes": "{name}, σημειώσεις: {count}",
   "nav.colorFilterOn": "φίλτρο ενεργό",
   "nav.colorRenameHint": "Διπλό κλικ ή F2 για μετονομασία",

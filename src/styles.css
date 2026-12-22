@@ -1251,8 +1251,7 @@ kbd {
   overflow: auto;
 }
 
-.nav-list,
-.nav-colors {
+.nav-list {
   display: flex;
   flex-direction: column;
   gap: var(--row-gap);
@@ -1347,47 +1346,23 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
   min-height: 28px;
 }
 
 .nav-section-row .nav-section {
   margin: 0;
+  padding-inline-end: 0;
 }
 
-/* The colors' heading folds them away; it looks like the other headings, the chevron says it
-   folds. Folded with a filter on, the chosen colors sit beside it. */
-.nav-section-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-}
-
-.nav-section-toggle:hover {
-  color: var(--text);
-}
-
-.nav-section-toggle:focus-visible {
-  outline-offset: -2px;
-}
-
-.nav-section-toggle > svg {
-  flex: none;
-  transition: transform 150ms var(--ease-out);
-}
-
-.nav-section-toggle[aria-expanded="false"] > svg {
-  transform: rotate(-90deg);
-}
-
+/* Beside "Colors" also in the narrowest sidebar, in every language. */
 .nav-clear {
+  min-width: 0;
   min-height: 28px;
-  padding: 2px 10px;
+  padding: 2px 10px 2px 6px;
+  overflow: hidden;
   font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Kept in place while nothing is chosen, so choosing a color moves nothing. */
@@ -1396,30 +1371,86 @@ kbd {
   visibility: hidden;
 }
 
-/* A color: a small rounded square in its note tone, ringed in its stronger edge tone, so it
-   reads on the panel in both themes. */
-.nav-swatch {
+/* The colors (ADR 0040): one row of dots, each with a target of its own around it. In a sidebar too
+   narrow for eight they stand in two rows of four. The first dot lines up with the heading. */
+.nav-colors-room {
+  container-type: inline-size;
+}
+
+.nav-colors {
+  display: grid;
+  grid-template-columns: repeat(8, 26px);
+  margin: 0;
+  padding: 0 0 0 5px;
+  list-style: none;
+}
+
+@container (max-width: 212px) {
+  .nav-colors {
+    grid-template-columns: repeat(4, 32px);
+    padding-left: 2px;
+  }
+}
+
+.nav-color {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.nav-color:focus-visible {
+  outline-offset: -1px;
+  border-radius: 8px;
+}
+
+/* The note tone inside, its stronger edge tone around, so a dot reads on the panel in both
+   themes. The tone is the light one in both, so the check mark is the dark text color. */
+.nav-color-dot {
+  display: inline-flex;
   flex: none;
-  width: 12px;
-  height: 12px;
-  margin-inline: 2px;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
   border: 1.5px solid var(--edge);
-  border-radius: 4px;
+  border-radius: 50%;
   background: var(--dot);
+  color: #1f2328;
+  transition: transform 120ms var(--ease-out);
 }
 
-.nav-color.unused .nav-label,
-.nav-color.unused .nav-swatch {
-  opacity: 0.55;
+.nav-color:hover .nav-color-dot {
+  transform: scale(1.12);
 }
 
-.nav-color.unused:hover .nav-label,
-.nav-color.unused:focus-visible .nav-label {
-  opacity: 1;
+/* Quieter by its size, not by paling, so its edge keeps its contrast. */
+.nav-color.unused .nav-color-dot {
+  width: 8px;
+  height: 8px;
 }
 
-.nav-color.renaming {
-  padding-inline-end: 4px;
+/* Chosen: a ring and a check mark, never the color alone. */
+.nav-color[aria-pressed="true"] .nav-color-dot {
+  width: 16px;
+  height: 16px;
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 0 4px var(--text);
+}
+
+.nav-color-rename {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 4px 4px 4px 10px;
+  border-radius: var(--row-radius);
   background: var(--hover);
 }
 
@@ -1644,23 +1675,6 @@ kbd {
 :root.row-dragging * {
   cursor: grabbing !important;
   user-select: none;
-}
-
-/* "Show all colors": a row like the others, a little quieter, its chevron in the icon place. */
-.nav-more {
-  color: var(--muted);
-}
-
-.nav-more:hover {
-  color: var(--text);
-}
-
-.nav-more > svg {
-  transition: transform 150ms var(--ease-out);
-}
-
-.nav-more[aria-expanded="true"] > svg {
-  transform: rotate(180deg);
 }
 
 /* One row of icon buttons fixed below the list, behind a line across the whole sidebar (as below

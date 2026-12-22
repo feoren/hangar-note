@@ -211,8 +211,6 @@
   "nav.close": "Fechar áreas",
   "nav.projects": "Pastas de projeto",
   "nav.colorsClear": "Limpar filtro",
-  "nav.colorsShowAll": "Mostrar todas as cores",
-  "nav.colorsShowFewer": "Mostrar menos",
   "nav.colorNotes": "{name}, notas: {count}",
   "nav.colorFilterOn": "filtro ativo",
   "nav.colorRenameHint": "Clique duas vezes ou F2 para renomear",

@@ -190,7 +190,6 @@ import {
   type FilterRow,
   type SearchFilters,
 } from "./searchFilters";
-import { forgetColorSection } from "./sidebarColors";
 import { sharedSearch } from "./sharedApi";
 import {
   filterShared,
@@ -263,7 +262,6 @@ const previewNotes = session.previews;
  */
 export function forgetSession(): void {
   resetSession();
-  forgetColorSection();
 }
 
 /** The note in the editor. `id === null`: a new quick note that exists only once you type. */

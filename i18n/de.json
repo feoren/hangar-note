@@ -211,8 +211,6 @@
   "nav.close": "Bereiche schließen",
   "nav.projects": "Projektordner",
   "nav.colorsClear": "Filter aufheben",
-  "nav.colorsShowAll": "Alle Farben zeigen",
-  "nav.colorsShowFewer": "Weniger zeigen",
   "nav.colorNotes": "{name}, Notizen: {count}",
   "nav.colorFilterOn": "Filter aktiv",
   "nav.colorRenameHint": "Doppelklick oder F2 zum Umbenennen",

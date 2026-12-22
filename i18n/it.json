@@ -211,8 +211,6 @@
   "nav.close": "Chiudi aree",
   "nav.projects": "Cartelle di progetto",
   "nav.colorsClear": "Rimuovi filtro",
-  "nav.colorsShowAll": "Mostra tutti i colori",
-  "nav.colorsShowFewer": "Mostra meno",
   "nav.colorNotes": "{name}, note: {count}",
   "nav.colorFilterOn": "filtro attivo",
   "nav.colorRenameHint": "Doppio clic o F2 per rinominare",

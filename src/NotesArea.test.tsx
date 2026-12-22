@@ -518,10 +518,15 @@ function navItem(label: string): HTMLButtonElement {
   return found;
 }
 
-/** A color of the sidebar's color list by its shown name. */
+/** A color's name and count as its dot tells them, without the filter's state. */
+function colorTold(dot: Element): string {
+  return (dot.getAttribute("title") ?? "").split("\n")[0] ?? "";
+}
+
+/** A color of the sidebar's row of dots by its name. */
 function navColor(name: string): HTMLButtonElement {
   const found = Array.from(container.querySelectorAll<HTMLButtonElement>(".nav-color")).find(
-    (element) => element.querySelector(".nav-label")?.textContent === name,
+    (element) => colorTold(element).startsWith(`${name},`),
   );
   if (!found) throw new Error(`color ${name} missing`);
   return found;
@@ -550,12 +555,13 @@ async function openAppMenu(group?: string) {
   if (group !== undefined) await click(appMenuItem(group));
 }
 
-/** The sidebar's color rows as [name, count or null], in their order. */
-function colorRowsShown(): [string, string | null][] {
-  return Array.from(container.querySelectorAll(".nav-color")).map((element) => [
-    element.querySelector(".nav-label")?.textContent ?? "",
-    element.querySelector(".nav-count")?.textContent ?? null,
-  ]);
+/** The sidebar's colors that shown notes use as [name, count], in their order. */
+function usedColors(): [string, string][] {
+  return Array.from(container.querySelectorAll(".nav-color:not(.unused)")).map((element) => {
+    const told = colorTold(element);
+    const name = told.slice(0, told.lastIndexOf(","));
+    return [name, told.replace(/^.*\D/, "")];
+  });
 }
 
 /** The area heading of the notes (the shown area's name). */
@@ -776,8 +782,8 @@ describe("notes area", () => {
 
   it("filters by one or more colors and names a color by its own name", async () => {
     await render();
-    // One row per color the notes use, by its own name, with how many notes have it.
-    expect(colorRowsShown()).toEqual([
+    // The colors the notes use, each by its own name, with how many notes have it.
+    expect(usedColors()).toEqual([
       [t("color.mint"), "1"],
       ["Arbeit", "1"],
     ]);
@@ -4940,50 +4946,33 @@ async function renameTo(text: string, key: string) {
 }
 
 describe("notes area: the sidebar's colors", () => {
-  it("lists the used colors, shows all on request (the unused dimmed) and folds away", async () => {
+  it("shows all eight as dots, the unused quieter, each with its name and count", async () => {
     await render();
-    expect(colorRowsShown()).toEqual([
+    const dots = Array.from(container.querySelectorAll<HTMLElement>(".nav-color"));
+    const told = (name: string, count: number) => t("nav.colorNotes", { name, count });
+    const expected = [
+      told(t("color.lemon"), 0),
+      told(t("color.peach"), 0),
+      told(t("color.mint"), 1),
+      told("Arbeit", 1),
+      told(t("color.lilac"), 0),
+      told(t("color.rose"), 0),
+      told(t("color.sand"), 0),
+      told(t("color.slate"), 0),
+    ];
+    expect(dots.map((dot) => dot.getAttribute("aria-label"))).toEqual(expected);
+    // The tooltip says the same, and how to rename.
+    expect(dots.map((dot) => dot.title)).toEqual(
+      expected.map((each) => `${each}\n${t("nav.colorRenameHint")}`),
+    );
+    expect(usedColors()).toEqual([
       [t("color.mint"), "1"],
       ["Arbeit", "1"],
     ]);
-    const more = button(t("nav.colorsShowAll"));
-    expect(more.getAttribute("aria-expanded")).toBe("false");
-    await click(more);
-    expect(colorRowsShown().map(([name]) => name)).toEqual([
-      t("color.lemon"),
-      t("color.peach"),
-      t("color.mint"),
-      "Arbeit",
-      t("color.lilac"),
-      t("color.rose"),
-      t("color.sand"),
-      t("color.slate"),
-    ]);
-    // An unused color is dimmed and counts nothing, rather than a "0".
-    expect(navColor(t("color.rose")).classList.contains("unused")).toBe(true);
-    expect(navColor(t("color.rose")).querySelector(".nav-count")).toBeNull();
-    expect(navColor(t("color.rose")).getAttribute("aria-label")).toBe(
-      t("nav.colorNotes", { name: t("color.rose"), count: 0 }),
-    );
-    await click(button(t("nav.colorsShowFewer")));
-    expect(colorRowsShown()).toHaveLength(2);
-    // The heading folds the list away; a chosen color stays in sight beside it.
+    // Chosen it carries a check mark, so it never depends on seeing the color.
+    expect(navColor("Arbeit").querySelector("svg")).toBeNull();
     await click(navColor("Arbeit"));
-    const heading = container.querySelector<HTMLButtonElement>(".nav-section-toggle");
-    if (!heading) throw new Error("colors heading missing");
-    expect(heading.getAttribute("aria-expanded")).toBe("true");
-    await click(heading);
-    expect(heading.getAttribute("aria-expanded")).toBe("false");
-    expect(colorRowsShown()).toEqual([]);
-    expect(heading.querySelectorAll(".nav-swatch")).toHaveLength(1);
-    expect(button(t("nav.colorsClear")).hidden).toBe(false);
-    // Remembered while the app runs: a new window finds it folded.
-    act(() => {
-      root.unmount();
-    });
-    container.remove();
-    await render();
-    expect(colorRowsShown()).toEqual([]);
+    expect(navColor("Arbeit").querySelector("svg")).not.toBeNull();
     await click(button(t("nav.colorsClear")));
   });
 
@@ -4994,13 +4983,13 @@ describe("notes area: the sidebar's colors", () => {
       row("c0000000-0000-4000-8000-000000000003", "Drei", "sky"),
     ]);
     await render();
-    expect(colorRowsShown()).toEqual([
+    expect(usedColors()).toEqual([
       [t("color.mint"), "2"],
       ["Arbeit", "1"],
     ]);
     // The team level lists no notes: no colors to filter there.
     await click(tab("team"));
-    expect(container.querySelector(".nav-section-toggle")).toBeNull();
+    expect(container.querySelector(".nav-color")).toBeNull();
   });
 
   it("renames a color in place: double click or F2, Enter saves, Escape keeps the name", async () => {
@@ -5063,7 +5052,7 @@ describe("notes area: the sidebar's colors", () => {
     expect(container.querySelector(".nav-rename")).not.toBeNull();
   });
 
-  it("puts the heading, the colors and Show all into the sidebar's arrow-key order", async () => {
+  it("puts the colors into the sidebar's arrow-key order", async () => {
     await render();
     await click(navItem(t("note.allNotes")));
     const order = () =>
@@ -5074,10 +5063,14 @@ describe("notes area: the sidebar's colors", () => {
       "all",
       "tasks",
       "categories-new",
-      "colors",
+      "color:lemon",
+      "color:peach",
       "color:mint",
       "color:sky",
-      "colors-all",
+      "color:lilac",
+      "color:rose",
+      "color:sand",
+      "color:slate",
       "archive",
       "trash",
       "settings",
@@ -5090,11 +5083,12 @@ describe("notes area: the sidebar's colors", () => {
     expect(document.activeElement).toBe(add);
     if (!add) throw new Error("new category button missing");
     await press(add, "ArrowDown");
-    const heading = container.querySelector(".nav-section-toggle");
-    expect(document.activeElement).toBe(heading);
-    if (!heading) throw new Error("colors heading missing");
-    await press(heading, "ArrowDown");
+    expect(document.activeElement).toBe(navColor(t("color.lemon")));
+    await press(navColor(t("color.lemon")), "ArrowRight");
+    await press(navColor(t("color.peach")), "ArrowRight");
     expect(document.activeElement).toBe(navColor(t("color.mint")));
+    await press(navColor(t("color.mint")), "ArrowLeft");
+    expect(document.activeElement).toBe(navColor(t("color.peach")));
     // Space or Enter on a color is its click: the filter toggles.
     await click(navColor(t("color.mint")));
     expect(navColor(t("color.mint")).getAttribute("aria-pressed")).toBe("true");
