@@ -989,3 +989,6 @@ A new note under the ID of a locked one keeps what is its own, a lock wins again
 
 ## [2026-12-24] update | ADR 0053: connected to the app
 Commands, permissions per window, the start, the end of Windows and quitting are built; the interface is not. One vault is open at a time, and the notes lock at the certain end of Windows, not at the question before it. Pages changed: decisions/0053-locked-notes.md.
+
+## [2026-12-24] update | ADR 0053: starting over
+Whoever has lost both the code and Hello can set up a new place on request; the old one stays the home until that is finished and is read only afterwards. Pages changed: decisions/0053-locked-notes.md.

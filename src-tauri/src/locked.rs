@@ -611,17 +611,19 @@ pub async fn locked_reinstate(
     hub(&window, &locked, move |notes| notes.reinstate(session)).await
 }
 
-/// The new recovery code. The one answer that carries it.
+/// The new recovery code. The one answer that carries it. `start_over` only after a question: a new
+/// place takes the one of notes nobody can open any more.
 #[tauri::command]
 pub async fn locked_begin_set_up(
     window: WebviewWindow,
     locked: Locked<'_>,
+    start_over: bool,
 ) -> Result<SetUp, AppError> {
     only(&window, &locked, Place::Hub)?;
     let locked = Arc::clone(locked.inner());
     worker(move || {
         locked_windows::enter(&window);
-        let set_up = locked.begin_set_up()?;
+        let set_up = locked.begin_set_up(start_over)?;
         // A lock in between ended it: the window must not show a code that opens nothing.
         locked.set_up_code()?;
         Ok(set_up)

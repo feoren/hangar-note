@@ -87,7 +87,8 @@ The number of locked notes, their IDs, times and sizes (in steps of 256 bytes) s
   key's ID is public and could be copied). Only solo mode, only
   with a folder name equal to the vault ID, never a vault known as a project's or team's. A vault
   opened by its code is read only until the person says "put new notes here"; one never opened is
-  not counted. A missing home vault is reported, never replaced.
+  not counted. A missing home vault is reported, never replaced unless the person
+  starts over (step 6).
 - The sealed metadata line carries `v`, `kind`, `rev`, `state`, title, times, original scope and
   path, and color, in a type of its own that keeps unknown fields (up to 48 KiB):
   - `kind: "locked"` is required. The shared crate stays unchanged, so a project's vault has the
@@ -436,8 +437,15 @@ Linux. The code works everywhere. Lock events of each platform feed the same sta
 - The recovery code goes to the notes area once, in the answer to `locked_begin_set_up`, and into the
   file the person chose; never into an event, an error or a log. A set-up ends with a lock and with
   the page that showed the code.
-- Known limit: whoever has lost both the code and Hello cannot set up a new place on this computer
-  while the old one is its home.
+- **Starting over**, for whoever has lost both the code and Hello: `locked_begin_set_up` with
+  `startOver`, only after a question. The old folder is not touched. Until the two groups are typed back
+  the old place stays the home: a cancel, a lock or a crash changes nothing but, at worst, leaves an
+  empty new folder. The last step is one write of `locked-vaults.json` that names the new home and makes
+  the old vault read only; it is refused with `exists` if the home is no longer the one the person was
+  asked about. With its code, or Hello after all, the old place can still be read, and only "put new
+  notes here" lets it be written to again. Moves of the old place stay recorded and go on then; those
+  that need no key and no write there end by themselves. A list nobody can read or a missing folder
+  can be started over as well.
 
 ## Evidence
 Read on 2026-12-24.

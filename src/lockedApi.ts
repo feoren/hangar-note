@@ -103,8 +103,12 @@ export const lockedCancelPrompt = () => tell("locked_cancel_prompt");
 export const lockedAllowWriting = (session: number) => tell("locked_allow_writing", { session });
 /** "Put my file back" after `vaultFileChanged`. */
 export const lockedReinstate = (session: number) => tell("locked_reinstate", { session });
-/** The new recovery code; shown once and kept nowhere else. */
-export const lockedBeginSetUp = () => ask(parseSetUp, "locked_begin_set_up");
+/**
+ * The new recovery code; shown once and kept nowhere else. `startOver` only after the person said yes
+ * to the question: the new place then takes the one of notes neither code nor Hello opens any more.
+ */
+export const lockedBeginSetUp = (startOver: boolean) =>
+  ask(parseSetUp, "locked_begin_set_up", { startOver });
 export const lockedCancelSetUp = () => tell("locked_cancel_set_up");
 export const lockedCopyCode = () => tell("locked_copy_code");
 /** "Save as file": the backend's own dialog; `heading` is the file's first line. */

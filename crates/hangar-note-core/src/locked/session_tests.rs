@@ -240,7 +240,7 @@ impl World {
     fn with(name: &str, shell: FakeShell) -> Self {
         let dir = TempDir::new(name);
         let app = start(&dir, shell);
-        let set_up = app.notes.begin_set_up().unwrap();
+        let set_up = app.notes.begin_set_up(false).unwrap();
         let open = app.notes.finish_set_up(typed(&groups(&set_up))).unwrap();
         app.shell.take();
         Self {
@@ -369,16 +369,16 @@ fn a_set_up_ends_open_and_the_code_opens_the_notes_again() {
     assert_ne!(w.session, before);
     assert_eq!(w.text(&id), TEXT);
     w.assert_no_plaintext();
-    assert_eq!(code(w.notes().begin_set_up()), BUSY_CODE);
+    assert_eq!(code(w.notes().begin_set_up(false)), BUSY_CODE);
     w.lock();
-    assert_eq!(code(w.notes().begin_set_up()), EXISTS_CODE);
+    assert_eq!(code(w.notes().begin_set_up(false)), EXISTS_CODE);
 }
 
 #[test]
 fn a_wrong_group_keeps_the_set_up_and_a_lock_ends_it() {
     let dir = TempDir::new("session-set-up-lock");
     let app = start(&dir, FakeShell::default());
-    let set_up = app.notes.begin_set_up().unwrap();
+    let set_up = app.notes.begin_set_up(false).unwrap();
     let wrong = app.notes.finish_set_up(["0000", "0000"]);
     assert_eq!(code(wrong), slots::GROUPS_DIFFER);
     assert_eq!(*app.notes.set_up_code().unwrap(), *set_up.code);
@@ -398,7 +398,7 @@ fn nothing_unlocks_while_windows_does_not_say_when_the_screen_is_locked() {
     w.app.shell.unwatched.store(true, Ordering::SeqCst);
     let answer = w.notes().unlock_with_code(None, &w.code);
     assert_eq!(code(answer), NOT_WATCHED_CODE);
-    assert_eq!(code(w.notes().begin_set_up()), NOT_WATCHED_CODE);
+    assert_eq!(code(w.notes().begin_set_up(false)), NOT_WATCHED_CODE);
     assert_eq!(w.status().phase, Phase::Locked);
     assert!(!w.status().watched);
 }
@@ -511,7 +511,7 @@ fn a_lock_while_a_set_up_uncovers_wins() {
         code: Zeroizing::default(),
     };
     let locking = hold_uncover(&w);
-    let answer = w.notes().begin_set_up();
+    let answer = w.notes().begin_set_up(false);
     locking.lock().unwrap().take().unwrap().join().unwrap();
     assert!(!w.status().setting_up);
     if let Ok(set_up) = answer {
@@ -538,7 +538,7 @@ fn an_unlock_between_the_cover_and_the_lock_is_covered_again() {
     let app = start(&dir, FakeShell::default());
     let notes = app.notes.clone();
     *lock(&app.shell.covering) = Some(Box::new(move || {
-        notes.begin_set_up().unwrap();
+        notes.begin_set_up(false).unwrap();
     }));
     app.notes.lock(LockReason::Session);
     assert_eq!(app.shell.take().last().unwrap(), "cover");
@@ -1019,6 +1019,223 @@ fn deleting_a_note_takes_its_window_away() {
     assert!(w.app.shell.take().contains(&destroyed));
 }
 
+// ----- Starting over ----------------------------------------------------------------------------
+
+/// The person has neither the code nor the device's sign-in any more.
+impl World {
+    fn old_folder(&self) -> std::path::PathBuf {
+        let locked = self.dir.path().join("notes").join(LOCKED_DIR);
+        locked.join(self.vault.to_hex())
+    }
+
+    fn start_over(&self) -> (SetUp, Unlocked) {
+        let set_up = self.notes().begin_set_up(true).unwrap();
+        let open = self.notes().finish_set_up(typed(&groups(&set_up)));
+        (set_up, open.unwrap())
+    }
+
+    fn trust(&self, vault: &str) -> Trust {
+        let status = self.status();
+        let row = status.vaults.iter().find(|row| row.vault == vault);
+        row.unwrap().trust
+    }
+}
+
+fn home_of(notes: &LockedNotes) -> Home {
+    notes.status().unwrap().home
+}
+
+fn ready(vault: &VaultId) -> Home {
+    Home::Ready {
+        vault: vault.to_hex(),
+    }
+}
+
+#[test]
+fn starting_over_leaves_the_old_notes_where_they_are_for_their_code() {
+    let w = World::new("session-over");
+    w.note();
+    assert_eq!(code(w.notes().begin_set_up(true)), BUSY_CODE);
+    w.lock();
+    let old = w.vault.to_hex();
+    let before = snapshot(&w.old_folder());
+    assert_eq!(code(w.notes().begin_set_up(false)), EXISTS_CODE);
+
+    let (set_up, open) = w.start_over();
+    assert_ne!(open.vault, old);
+    let new = VaultId::from_hex(&open.vault).unwrap();
+    assert_eq!(home_of(w.notes()), ready(&new));
+    assert_eq!((w.trust(&old), w.status().notes), (Trust::ReadOnly, 0));
+    w.notes().create(open.session, "new", "new", COLOR).unwrap();
+    assert!(w.notes().lock_and_wait(LockReason::Quit));
+
+    // The old code turns up: its notes can be read, and new ones still go to the new place.
+    let old_open = w.notes().unlock_with_code(Some(&old), &w.code).unwrap();
+    let list = w.notes().list(old_open.session).unwrap();
+    assert_eq!(list.rows.len(), 1);
+    let id = &list.rows[0].id;
+    let note = w.notes().open(old_open.session, HUB, id).unwrap();
+    assert_eq!(*note.text, *TEXT);
+    let refused = w.notes().create(old_open.session, "no", "no", COLOR);
+    assert_eq!(code(refused), LockedError::Unconfirmed.code());
+    assert_eq!(home_of(w.notes()), ready(&new));
+    assert_eq!(snapshot(&w.old_folder()), before);
+    // Only the person's word makes the old place the one for new notes again; the new one stays.
+    w.notes().allow_writing(old_open.session).unwrap();
+    assert_eq!(home_of(w.notes()), ready(&w.vault));
+    assert_eq!(w.trust(&open.vault), Trust::Writable);
+    w.notes().close(old_open.session, HUB, None).unwrap();
+    w.notes().lock(LockReason::Quit);
+    w.notes().handed_over(old_open.session, HUB, None).unwrap();
+    assert!(w.notes().lock_and_wait(LockReason::Quit));
+    let vault = Some(open.vault.as_str());
+    let new_open = w.notes().unlock_with_code(vault, &set_up.code).unwrap();
+    assert_eq!(w.notes().list(new_open.session).unwrap().rows.len(), 1);
+}
+
+#[test]
+fn starting_over_without_finishing_changes_nothing() {
+    let mut w = World::new("session-over-cancel");
+    let id = w.note();
+    w.lock();
+    let before = snapshot(w.dir.path());
+    for cancel in [true, false] {
+        w.notes().begin_set_up(true).unwrap();
+        let wrong = w.notes().finish_set_up(["0000", "0000"]);
+        assert_eq!(code(wrong), slots::GROUPS_DIFFER);
+        assert_eq!(home_of(w.notes()), ready(&w.vault));
+        if cancel {
+            w.notes().cancel_set_up();
+        } else {
+            w.notes().lock(LockReason::Session);
+        }
+        assert!(!w.status().setting_up);
+        assert_eq!(snapshot(w.dir.path()), before);
+    }
+    w.unlock();
+    assert_eq!(w.text(&id), TEXT);
+}
+
+#[test]
+fn a_crash_while_starting_over_keeps_the_old_place() {
+    let mut crashes = 0;
+    loop {
+        let w = World::new("session-over-crash");
+        w.note();
+        w.lock();
+        let before = snapshot(&w.old_folder());
+        let set_up = w.notes().begin_set_up(true).unwrap();
+        let mut left = crashes;
+        let hook = move |_: &'static str, _: &std::path::Path| {
+            assert!(left > 0, "crash");
+            left -= 1;
+            Ok(())
+        };
+        let finish = || w.notes().finish_set_up(typed(&groups(&set_up)));
+        let run = std::panic::AssertUnwindSafe(|| with_hook(hook, finish));
+        let ended = std::panic::catch_unwind(run).is_ok();
+        // Started again: nothing in memory is left.
+        let app = start(&w.dir, FakeShell::default());
+        assert_eq!(snapshot(&w.old_folder()), before);
+        if ended {
+            assert_ne!(home_of(&app.notes), ready(&w.vault));
+            break;
+        }
+        assert_eq!(home_of(&app.notes), ready(&w.vault), "{crashes}");
+        let open = app.notes.unlock_with_code(None, &w.code).unwrap();
+        assert_eq!(open.vault, w.vault.to_hex());
+        app.notes.create(open.session, "a", "b", COLOR).unwrap();
+        assert!(app.notes.lock_and_wait(LockReason::Quit));
+        // And it can be started anew.
+        let set_up = app.notes.begin_set_up(true).unwrap();
+        app.notes.finish_set_up(typed(&groups(&set_up))).unwrap();
+        assert_ne!(home_of(&app.notes), ready(&w.vault));
+        crashes += 1;
+    }
+    // Before the file, before the trust and before the entry.
+    assert_eq!(crashes, 3);
+}
+
+#[test]
+fn a_place_that_is_gone_or_a_list_nobody_can_read_can_be_started_over() {
+    for damage in ["folder", "vault.json", "list"] {
+        let w = World::new("session-over-damaged");
+        w.note();
+        w.lock();
+        match damage {
+            "folder" => fs::remove_dir_all(w.old_folder()).unwrap(),
+            "vault.json" => fs::write(w.old_folder().join("vault.json"), b"{").unwrap(),
+            _ => fs::write(w.data().join("locked-vaults.json"), b"{").unwrap(),
+        }
+        assert!(matches!(home_of(w.notes()), Home::Trouble { .. }));
+        assert_ne!(code(w.notes().begin_set_up(false)), "ok", "{damage}");
+        let (_, open) = w.start_over();
+        let new = VaultId::from_hex(&open.vault).unwrap();
+        assert_eq!(home_of(w.notes()), ready(&new), "{damage}");
+    }
+}
+
+/// Wherever a move stopped, there is one note in the end, and none is out of reach on the way.
+#[test]
+fn moves_under_way_wait_for_the_old_place() {
+    for removing in [false, true] {
+        let mut waited = 0;
+        for crash in 0.. {
+            let w = World::new("session-over-moves");
+            let general = NoteFolder::general();
+            let id = w
+                .app
+                .service
+                .create_with_text(&general, TITLE, TEXT, COLOR)
+                .unwrap();
+            let mut left = crash;
+            let hook = move |_: &'static str, _: &std::path::Path| {
+                assert!(left > 0, "crash");
+                left -= 1;
+                Ok(())
+            };
+            let run = std::panic::AssertUnwindSafe(|| {
+                if removing {
+                    let done = w.notes().lock_note(w.session, &general, &id).unwrap();
+                    let locked = done.moved.unwrap().locked;
+                    with_hook(hook, || w.notes().remove_lock(w.session, &locked))
+                } else {
+                    with_hook(hook, || w.notes().lock_note(w.session, &general, &id))
+                }
+            });
+            if std::panic::catch_unwind(run).is_ok() {
+                break;
+            }
+
+            let app = start(&w.dir, FakeShell::default());
+            let before = snapshot(&w.old_folder());
+            let set_up = app.notes.begin_set_up(true).unwrap();
+            let open = app.notes.finish_set_up(typed(&groups(&set_up))).unwrap();
+            let waiting = open.news.moves.open;
+            assert!(waiting
+                .iter()
+                .all(|moved| moved.outcome == Outcome::Waiting));
+            waited += waiting.len();
+            assert_eq!(snapshot(&w.old_folder()), before);
+            assert!(app.notes.lock_and_wait(LockReason::Quit));
+
+            let old = w.vault.to_hex();
+            let open = app.notes.unlock_with_code(Some(&old), &w.code).unwrap();
+            let count = || {
+                let plain = app.service.list_notes(&general).unwrap().len();
+                let sealed = app.notes.list(open.session).unwrap().rows.len();
+                plain + sealed
+            };
+            assert!(count() >= 1, "{removing} {crash}");
+            app.notes.allow_writing(open.session).unwrap();
+            let moves = app.notes.resume_moves();
+            assert!(moves.open.is_empty(), "{removing} {crash}: {moves:?}");
+            assert_eq!(count(), 1, "{removing} {crash}");
+        }
+        assert!(waited > 0, "{removing}");
+    }
+}
+
 // ----- Moves -----------------------------------------------------------------------------------------------------
 
 #[test]
@@ -1182,7 +1399,7 @@ fn the_code_is_written_only_during_a_set_up_and_only_where_it_may_lie() {
         code(app.notes.save_code_file(&file, "Marker")),
         NO_SET_UP_CODE
     );
-    let set_up = app.notes.begin_set_up().unwrap();
+    let set_up = app.notes.begin_set_up(false).unwrap();
     let beside = dir.path().join("notes").join("code.txt");
     fs::create_dir_all(beside.parent().unwrap()).unwrap();
     let refused = app.notes.save_code_file(&beside, "Marker").unwrap();

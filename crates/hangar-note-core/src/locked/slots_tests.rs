@@ -894,3 +894,23 @@ fn locking_while_the_device_is_added_leaves_no_new_slot_and_keeps_the_old_one() 
         assert!(slots.unlock(&s.store, &device, &s.vault).is_ok());
     }
 }
+
+/// The person is asked about one place; another program may put a third one there meanwhile.
+#[test]
+fn a_vault_takes_only_the_place_it_was_made_for() {
+    let s = Setup::new("slots-instead");
+    let none = HashSet::new();
+    let news = [(); 2].map(|()| NewVault::instead_of_home(&s.store).unwrap());
+    let typed = news.each_ref().map(groups);
+    let finish = |at: usize| news[at].finish(&s.store, &none, [&typed[at][0], &typed[at][1]]);
+    finish(0).unwrap();
+    assert!(matches!(
+        finish(1),
+        Err(SlotError::Notes(LockedError::Exists))
+    ));
+    assert_eq!(s.store.home().unwrap(), Some(*news[0].vault()));
+    let vaults = s.store.vaults().unwrap();
+    assert_eq!(vaults.len(), 2);
+    let old = vaults.iter().find(|found| found.vault == s.vault).unwrap();
+    assert_eq!(old.trust, Trust::ReadOnly);
+}

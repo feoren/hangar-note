@@ -147,6 +147,15 @@ describe("the commands", () => {
     ]);
   });
 
+  it("start over only when told to", async () => {
+    const setUp = { code: "marker", asked: [1, 6] };
+    backend.answer = setUp;
+    for (const startOver of [false, true]) {
+      await expect(api.lockedBeginSetUp(startOver)).resolves.toEqual(setUp);
+      expect(backend.calls.at(-1)).toEqual({ command: "locked_begin_set_up", args: { startOver } });
+    }
+  });
+
   it("reject an answer that is not one, without repeating it", async () => {
     backend.answer = { ...note, freshness: "marker" };
     const refused = await api.lockedOpen(3, ID).catch((error: unknown) => error);

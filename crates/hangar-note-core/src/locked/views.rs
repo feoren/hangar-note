@@ -260,7 +260,7 @@ pub struct Unlocked {
     pub news: News,
 }
 
-/// The recovery code of a new set-up: to be shown, copied, saved or printed, and typed back.
+/// The recovery code of a new set-up: to be shown, copied or saved, and typed back.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SetUp {

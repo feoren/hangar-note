@@ -709,16 +709,33 @@ impl LockedStore {
         Ok(Some(vault))
     }
 
+    /// What this computer remembers as the home, whatever state that vault is in; `None` also if
+    /// the list cannot be read.
+    pub(super) fn home_entry(&self) -> Result<Option<String>, LockedError> {
+        match self.known.load() {
+            Ok(known) => Ok(known.home),
+            Err(LockedError::Damaged) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     /// The files of a new, empty vault; [`Self::confirm`] makes it count. Refused while this
     /// computer has a home vault, even a missing one. `code_slot` is the key ring sealed under
     /// the recovery code (`hangar_team_crypto::notes::seal_code_slot`).
+    #[cfg(test)]
     pub fn create_vault(&self, vault: &VaultId, code_slot: &str) -> Result<(), LockedError> {
+        self.check_writable()?;
+        if self.home()?.is_some() {
+            return Err(LockedError::Exists);
+        }
+        self.make_vault(vault, code_slot)
+    }
+
+    /// [`Self::create_vault`] beside whatever home there is; [`Self::take_home`] asks about it.
+    pub(super) fn make_vault(&self, vault: &VaultId, code_slot: &str) -> Result<(), LockedError> {
         self.check_writable()?;
         if code_slot.is_empty() {
             return Err(LockedError::Damaged);
-        }
-        if self.home()?.is_some() {
-            return Err(LockedError::Exists);
         }
         self.write_vault_file(vault, code_slot, false)
     }
@@ -847,6 +864,7 @@ impl LockedStore {
         ring: KeyRing,
     ) -> Result<Opened, LockedError> {
         let slot = slot_hash(&code_slot);
+        step("vault-trust", &self.root())?;
         self.known.change(|known| {
             let old = known.vault(vault);
             let new = KnownVault::new(
@@ -901,6 +919,32 @@ impl LockedStore {
     /// one opened with its code before.
     pub fn allow_writing(&self, vault: &VaultId) -> Result<(), LockedError> {
         self.known.change(|known| {
+            known
+                .vaults
+                .get_mut(&vault.to_hex())
+                .ok_or(LockedError::Unconfirmed)?
+                .writable = true;
+            known.home = Some(vault.to_hex());
+            Ok(())
+        })
+    }
+
+    /// The last step of a set-up: the new vault becomes the home and the one before is read only
+    /// from now on, both in one write. [`LockedError::Exists`] if the home is no longer the one the
+    /// person was asked about.
+    pub(super) fn take_home(
+        &self,
+        vault: &VaultId,
+        before: Option<&str>,
+    ) -> Result<(), LockedError> {
+        step("vault-home", &self.root())?;
+        self.known.change(|known| {
+            if known.home.as_deref() != before {
+                return Err(LockedError::Exists);
+            }
+            if let Some(old) = before.and_then(|old| known.vaults.get_mut(old)) {
+                old.writable = false;
+            }
             known
                 .vaults
                 .get_mut(&vault.to_hex())

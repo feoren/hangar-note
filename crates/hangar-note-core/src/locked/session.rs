@@ -676,18 +676,23 @@ impl LockedNotes {
     // ----- Set-up -----------------------------------------------------------------------------
 
     /// A new set-up with its recovery code. Refused while there is a place for locked notes, even
-    /// a missing or damaged one: nothing silently takes its place.
-    pub fn begin_set_up(&self) -> Answer<SetUp> {
+    /// a missing or damaged one: nothing silently takes its place. `start_over`: the person said
+    /// that a new place takes it, because neither the code nor the device opens the old one. That
+    /// one stays as it is, for its code, and counts until the new set-up is finished.
+    pub fn begin_set_up(&self, start_over: bool) -> Answer<SetUp> {
         if !self.shell.may_unlock() {
             return Err(SessionError::NotWatched);
         }
         if lock(&self.state).phase() != Phase::Locked {
             return Err(SessionError::Busy);
         }
-        if self.store.home()?.is_some() {
+        let new = if start_over {
+            NewVault::instead_of_home(&self.store)?
+        } else if self.store.home()?.is_some() {
             return Err(LockedError::Exists.into());
-        }
-        let new = NewVault::generate()?;
+        } else {
+            NewVault::generate()?
+        };
         let answer = SetUp {
             code: new.code(),
             asked: new.asked_groups(),
@@ -718,7 +723,7 @@ impl LockedNotes {
         self.shell.changed();
     }
 
-    /// The code of the set-up under way, for the clipboard, a file or a printer.
+    /// The code of the set-up under way, for the clipboard or a file.
     pub fn set_up_code(&self) -> Answer<Zeroizing<String>> {
         lock(&self.set_ups)
             .now

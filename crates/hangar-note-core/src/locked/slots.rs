@@ -158,12 +158,21 @@ fn random<const N: usize>() -> Result<[u8; N], SlotError> {
 
 // ----- Recovery code -------------------------------------------------------------------------
 
-/// The first set-up: a ring and its code, both only in memory until [`Self::finish`].
+/// A set-up: a ring and its code, both only in memory until [`Self::finish`].
 pub struct NewVault {
     vault: VaultId,
     ring: KeyRing,
     code: NotesRecoveryCode,
     asked: [usize; 2],
+    takes: Takes,
+}
+
+/// What a new vault may take the place of.
+enum Takes {
+    /// Nothing: refused while there is a home.
+    FreePlace,
+    /// The home the list named at the beginning; `None` if it named none or could not be read.
+    PlaceOf(Option<String>),
 }
 
 impl std::fmt::Debug for NewVault {
@@ -173,7 +182,18 @@ impl std::fmt::Debug for NewVault {
 }
 
 impl NewVault {
+    /// The first vault of this computer.
     pub fn generate() -> Result<Self, SlotError> {
+        Self::taking(Takes::FreePlace)
+    }
+
+    /// A vault that takes the place of the home once it is finished, whatever state that one is
+    /// in: only when the person asked for it.
+    pub fn instead_of_home(store: &LockedStore) -> Result<Self, SlotError> {
+        Self::taking(Takes::PlaceOf(store.home_entry()?))
+    }
+
+    fn taking(takes: Takes) -> Result<Self, SlotError> {
         let failed = |error: EntropyError| LockedError::Crypto(error.into());
         let [first, step] = random::<2>()?;
         let first = usize::from(first) % CODE_GROUPS;
@@ -183,6 +203,7 @@ impl NewVault {
             ring: KeyRing::generate(&mut OsEntropy).map_err(failed)?,
             code: NotesRecoveryCode::generate(&mut OsEntropy).map_err(failed)?,
             asked: [first.min(second), first.max(second)],
+            takes,
         })
     }
 
@@ -190,7 +211,7 @@ impl NewVault {
         &self.vault
     }
 
-    /// The code to save or print, shown once.
+    /// The code to save or write down, shown once.
     pub fn code(&self) -> Zeroizing<String> {
         self.code.reveal()
     }
@@ -218,12 +239,16 @@ impl NewVault {
         if !right {
             return Err(SlotError::GroupsDiffer);
         }
-        if store.home()?.is_some() {
+        let (free, before) = match &self.takes {
+            Takes::FreePlace => (store.home()?.is_none(), None),
+            Takes::PlaceOf(home) => (store.home_entry()? == *home, home.as_deref()),
+        };
+        if !free {
             return Err(LockedError::Exists.into());
         }
         let slot = crypto::seal_code_slot(&self.ring, &self.vault, &self.code, &mut OsEntropy)
             .map_err(LockedError::Crypto)?;
-        match store.create_vault(&self.vault, &slot) {
+        match store.make_vault(&self.vault, &slot) {
             // An earlier try of this very vault got this far.
             Ok(()) | Err(LockedError::Exists) => {}
             Err(error) => return Err(error.into()),
@@ -240,7 +265,7 @@ impl NewVault {
         if opened.vault_file_changed {
             return Err(LockedError::AccessChanged.into());
         }
-        store.allow_writing(&self.vault)?;
+        store.take_home(&self.vault, before)?;
         Ok(opened.ring)
     }
 }
