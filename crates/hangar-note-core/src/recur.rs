@@ -204,37 +204,50 @@ pub fn bare(text: &str) -> String {
     left.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Whether the ticked task on `lines[at]` is a finished turn of a series: above it, at its own
-/// indentation, stands the same task with a repeat word, past finished turns in between. Unticking
-/// every box leaves such a line ticked, so it cannot turn into a second open task.
-pub fn is_past_turn(lines: &[&str], at: usize) -> bool {
-    let Some(text) = lines.get(at).and_then(|line| body(line)) else {
-        return false;
-    };
-    let Some(own) = schedule(text) else {
-        return false;
-    };
-    if own.repeat.is_some() {
-        return false;
-    }
-    let (level, name) = (indent(lines[at]), bare(text));
-    for line in lines[..at].iter().rev() {
-        if line.trim().is_empty() || indent(line) < level {
-            return false;
-        }
-        if indent(line) > level {
-            continue;
-        }
-        let Some(other) = body(line).filter(|other| bare(other) == name) else {
-            return false;
-        };
-        match schedule(other) {
-            Some(found) if found.repeat.is_some() => return true,
-            Some(_) if task_mark(line).is_some_and(|mark| mark.done) => {}
-            _ => return false,
-        }
-    }
-    false
+/// The last task-level line of one indentation, as a later line of the same one sees it.
+struct Above {
+    level: usize,
+    /// The words of a task line, `None` for any other line.
+    name: Option<String>,
+    /// A later task of these words at this level belongs to a series.
+    series: bool,
+}
+
+/// For each of `lines`, whether it holds a finished turn of a series: a ticked task above which,
+/// at its own indentation, stands the same task with a repeat word, past finished turns in
+/// between. Unticking every box leaves such a line ticked, so it cannot turn into a second open
+/// task. One pass, since a note holds many thousands of lines.
+pub(crate) fn past_turns(lines: &[&str]) -> Vec<bool> {
+    // By rising indentation: a blank or less indented line ends what a later one can reach.
+    let mut open: Vec<Above> = Vec::new();
+    lines
+        .iter()
+        .map(|line| {
+            if line.trim().is_empty() {
+                open.clear();
+                return false;
+            }
+            let level = indent(line);
+            while open.last().is_some_and(|above| above.level > level) {
+                open.pop();
+            }
+            let same = open.pop_if(|above| above.level == level);
+            let text = body(line);
+            let name = text.map(bare);
+            let due = text.and_then(schedule);
+            let repeats = due.as_ref().is_some_and(|due| due.repeat.is_some());
+            let continues =
+                name.is_some() && same.is_some_and(|above| above.series && above.name == name);
+            let ticked = due.is_some() && task_mark(line).is_some_and(|mark| mark.done);
+            let past = continues && due.is_some() && !repeats;
+            open.push(Above {
+                level,
+                name,
+                series: repeats || (ticked && continues),
+            });
+            past
+        })
+        .collect()
 }
 
 /// Moves the date of the task whose words start at `offset` by `days`.
@@ -343,13 +356,18 @@ pub fn roll(text: &str, at: usize, today: &str) -> Option<Rolled> {
     out.extend(raw[..at].iter().copied());
     out.push_str(&fresh);
     out.push_str(eol);
+    // In the order of their lines.
     let subtasks = crate::tasks::tasks(text);
+    let past = past_turns(&lines);
     let day = |date: &str| parts(date).map(|(y, m, d)| day_number(y, m, d));
     let moved = day(&next)? - day(&found.date)?;
     for i in at + 1..end {
         let mut child = lines[i].to_owned();
-        let subtask = subtasks.iter().find(|task| task.line == i);
-        if let Some(subtask) = subtask.filter(|_| !is_past_turn(&lines, i)) {
+        let subtask = subtasks
+            .binary_search_by_key(&i, |task| task.line)
+            .ok()
+            .map(|found| &subtasks[found]);
+        if let Some(subtask) = subtask.filter(|_| !past[i]) {
             if let Some(mark) = task_mark(&child) {
                 if subtask.done {
                     child.replace_range(mark.inside..=mark.inside, " ");
@@ -471,10 +489,87 @@ mod tests {
     fn finished_turns_follow_the_shared_cases() {
         for case in cases().past_turns {
             let lines: Vec<&str> = case.text.split('\n').collect();
-            let kept: Vec<usize> = (0..lines.len())
-                .filter(|at| is_past_turn(&lines, *at))
-                .collect();
+            let past = past_turns(&lines);
+            let kept: Vec<usize> = (0..lines.len()).filter(|at| past[*at]).collect();
             assert_eq!(kept, case.kept, "{}", case.text);
+        }
+    }
+
+    /// The definition, read back line by line: too slow for a large note.
+    fn walk(lines: &[&str], at: usize) -> bool {
+        let Some(text) = body(lines[at]) else {
+            return false;
+        };
+        if schedule(text).is_none_or(|own| own.repeat.is_some()) {
+            return false;
+        }
+        let (level, name) = (indent(lines[at]), bare(text));
+        for line in lines[..at].iter().rev() {
+            if line.trim().is_empty() || indent(line) < level {
+                return false;
+            }
+            if indent(line) > level {
+                continue;
+            }
+            let Some(other) = body(line).filter(|other| bare(other) == name) else {
+                return false;
+            };
+            match schedule(other) {
+                Some(found) if found.repeat.is_some() => return true,
+                Some(_) if task_mark(line).is_some_and(|mark| mark.done) => {}
+                _ => return false,
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn finished_turns_are_those_the_walk_back_finds() {
+        let pool = [
+            "- [ ] a @2026-12-24 @weekly",
+            "- [x] a @2026-12-17",
+            "- [x] a @2026-12-10",
+            "- [ ] a @2026-12-03",
+            "- [x] a",
+            "- [x] b @2026-12-17",
+            "  - [x] a @2026-12-17",
+            "  - [ ] a @2026-12-24 @daily",
+            "    text",
+            "a @2026-12-17 @daily",
+            "text",
+            "",
+        ];
+        let mut seed = 7_u64;
+        let mut any = 0;
+        for _ in 0..2000 {
+            let lines: Vec<&str> = (0..14)
+                .map(|_| {
+                    seed = seed * 48_271 % 2_147_483_647;
+                    pool[usize::try_from(seed).unwrap() % pool.len()]
+                })
+                .collect();
+            let walked: Vec<bool> = (0..lines.len()).map(|at| walk(&lines, at)).collect();
+            any += walked.iter().filter(|past| **past).count();
+            assert_eq!(past_turns(&lines), walked, "{lines:?}");
+        }
+        assert!(any > 100);
+    }
+
+    #[test]
+    fn ticking_above_a_large_block_takes_one_pass() {
+        for child in ["  - [x] a\n", "  - [x] a @2026-12-24\n"] {
+            let text = format!(
+                "- [ ] r @2026-12-24 @daily\n{}",
+                child.repeat(512 * 1024 / child.len())
+            );
+            let started = std::time::Instant::now();
+            assert!(roll(&text, 0, "2026-12-24").is_some());
+            // Far beyond one pass; a walk back per line takes minutes here.
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(10),
+                "{child:?} {:?}",
+                started.elapsed()
+            );
         }
     }
 
