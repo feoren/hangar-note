@@ -82,7 +82,16 @@ export interface LockedNotice {
   /** Why, as a code of the backend. */
   reason?: string;
   actions: NoticeAction[];
+  /** Only says that what was asked for is done: no warning, and no sign in the sidebar. */
+  done?: true;
 }
+
+/** Whether one of them is more than a plain success. */
+export const needsLook = (notices: readonly LockedNotice[]): boolean =>
+  notices.some((notice) => notice.done !== true);
+
+const DONE: readonly MessageKey[] = ["locked.moveLocked", "locked.moveUnlocked"];
+const isDone = (line: Line): boolean => "key" in line && DONE.includes(line.key);
 
 const counted = (plural: PluralKey, count: number): Line[] =>
   count > 0 ? [{ plural, count }] : [];
@@ -222,6 +231,7 @@ export function lockedNotices({ status, open, outcome, remains }: NoticeInput): 
           {
             key: "news",
             lines,
+            ...(lines.every(isDone) ? { done: true as const } : {}),
             actions: [
               ...(trash ? [{ is: "openTrash" as const }] : []),
               { is: "newsRead" as const },

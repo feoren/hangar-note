@@ -27,6 +27,7 @@ import {
 import type { LockedStatus } from "./lockedNotes";
 import { LockedPage } from "./LockedPage";
 import { LockedSection } from "./LockedSection";
+import { LockedEntry } from "./Sidebar";
 
 vi.mock("./api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api")>()),
@@ -219,6 +220,37 @@ it("names the editor of a locked note a note, not a shared one", async () => {
   await settle();
   const label = document.querySelector(".cm-content")?.getAttribute("aria-label");
   expect(label).toBe(t("note.editorLabel"));
+});
+
+it("shows a plain success without a warning, on the page and in the sidebar", async () => {
+  const left = { links: 0, images: 0, unclearTrash: 0, setAside: 0, versions: 0 };
+  const show = async (versions: number) => {
+    const ended = {
+      journal: "journal",
+      way: "lock" as const,
+      scope: "general",
+      note: "plain",
+      locked: "locked",
+      vault: HOME,
+      outcome: { is: "done" as const, left: { ...left, versions } },
+    };
+    const status = opened({ news: news({ moves: { ...news().moves, ended: [ended] } }) });
+    const { area } = await page(status);
+    const label = document.querySelector(".locked-notices")?.getAttribute("aria-label");
+    act(() => {
+      root.render(
+        <LockedEntry
+          m={{ t, locked: area, place: "locked", openPlace: vi.fn() }}
+          entryProps={{ "data-nav": "locked", tabIndex: 0, onFocus: vi.fn() }}
+          onOpened={vi.fn()}
+        />,
+      );
+    });
+    expect(document.querySelector(".nav-item")).not.toBeNull();
+    return { label, sign: document.querySelector(".nav-look") !== null };
+  };
+  expect(await show(0)).toEqual({ label: t("locked.title"), sign: false });
+  expect(await show(1)).toEqual({ label: t("locked.look"), sign: true });
 });
 
 it("locks at once from the earlier versions too", async () => {

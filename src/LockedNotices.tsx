@@ -2,9 +2,15 @@
 // happened, what waits, and one clear step for each. Without anything to say it is not there.
 
 import { pluralKey, useT, type Language, type MessageKey } from "./i18n";
-import { AlertIcon } from "./icons";
+import { AlertIcon, CheckIcon } from "./icons";
 import type { LockedTold } from "./lockedArea";
-import { codeText, type Line, type LockedNotice, type NoticeAction } from "./lockedTexts";
+import {
+  codeText,
+  needsLook,
+  type Line,
+  type LockedNotice,
+  type NoticeAction,
+} from "./lockedTexts";
 
 const LABELS: Readonly<Record<NoticeAction["is"], MessageKey>> = {
   newsRead: "locked.ok",
@@ -82,14 +88,15 @@ export function LockedNotices({ notices, language, busy, can, onAction }: Props)
   const t = useT();
   const say = useLine(language);
   if (notices.length === 0) return null;
+  const look = needsLook(notices);
   return (
-    <ul className="locked-notices" aria-label={t("locked.look")}>
+    <ul className="locked-notices" aria-label={t(look ? "locked.look" : "locked.title")}>
       {notices.map((notice) => {
         const reason = notice.reason === undefined ? null : codeText(notice.reason);
         const actions = notice.actions.filter(can);
         return (
           <li key={notice.key} className="locked-notice">
-            <AlertIcon size={16} />
+            {notice.done === true ? <CheckIcon size={16} /> : <AlertIcon size={16} />}
             <div className="locked-notice-text">
               {notice.lines.map((line, index) => (
                 <p key={index}>{say(line)}</p>

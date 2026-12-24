@@ -11,6 +11,7 @@ import {
   KNOWN_CODES,
   listLines,
   lockedNotices,
+  needsLook,
   type Line,
 } from "./lockedTexts";
 
@@ -134,6 +135,37 @@ describe("the notices", () => {
   it("are none while nothing needs a look", () => {
     expect(notices(closed())).toEqual([]);
     expect(notices(opened())).toEqual([]);
+  });
+
+  it("call only a plain success done", () => {
+    const left = { links: 0, images: 0, unclearTrash: 0, setAside: 0, versions: 0 };
+    const done = (outcome: MoveOutcome, patch: Partial<Move> = {}) =>
+      notices(opened(), move(outcome, patch)).map((notice) => notice.done);
+    expect(done({ is: "done", left })).toEqual([true]);
+    expect(done({ is: "done", left }, { way: "unlock" })).toEqual([true]);
+    expect(done({ is: "done", left: { ...left, versions: 1 } })).toEqual([undefined]);
+    expect(done({ is: "both-kept" })).toEqual([undefined]);
+  });
+
+  it("keep a warning that comes together with a plain success", () => {
+    const left = { links: 0, images: 0, unclearTrash: 0, setAside: 0, versions: 0 };
+    const locked = move({ is: "done", left }, { journal: "a" });
+    const looks = (more: Move[], rest: Partial<LockedNews> = {}, open: Move[] = []) =>
+      needsLook(
+        notices(
+          opened({
+            news: news({ moves: { ...news().moves, ended: [locked, ...more], open }, ...rest }),
+          }),
+        ),
+      );
+    expect(looks([move({ is: "done", left }, { journal: "b", way: "unlock" })])).toBe(false);
+    expect(looks([move({ is: "done", left: { ...left, images: 1 } }, { journal: "b" })])).toBe(
+      true,
+    );
+    expect(looks([move({ is: "both-kept" }, { journal: "b" })])).toBe(true);
+    expect(looks([], { textsLost: 1 })).toBe(true);
+    const stopped = move({ is: "stopped", code: "unreadable" }, { journal: "b" });
+    expect(looks([], {}, [stopped])).toBe(true);
   });
 
   it("say every state of a move, with a way on", () => {

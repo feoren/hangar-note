@@ -47,7 +47,7 @@ import {
   LockIcon,
 } from "./icons";
 import { useLockedView } from "./LockedPage";
-import { lockedNotices } from "./lockedTexts";
+import { lockedNotices, needsLook } from "./lockedTexts";
 import { LevelBar } from "./LevelBar";
 import {
   matchCategoryShortcut,
@@ -822,12 +822,12 @@ function CategoryField({
 }
 
 /** "Locked notes" with how many there are, and a mark while something there needs a look. */
-function LockedEntry({
+export function LockedEntry({
   m,
   entryProps,
   onOpened,
 }: {
-  m: NotesModel;
+  m: Pick<NotesModel, "t" | "locked" | "place" | "openPlace">;
   entryProps: { "data-nav": string; tabIndex: number; onFocus: () => void };
   onOpened: () => void;
 }) {
@@ -835,7 +835,7 @@ function LockedEntry({
   const { status, session, outcome, remains } = useLockedView(m.locked);
   const look =
     status !== null &&
-    lockedNotices({ status, open: session !== null, outcome, remains }).length > 0;
+    needsLook(lockedNotices({ status, open: session !== null, outcome, remains }));
   return (
     <button
       type="button"
