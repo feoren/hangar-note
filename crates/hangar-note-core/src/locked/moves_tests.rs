@@ -1181,3 +1181,101 @@ fn an_error_at_any_step_loses_nothing_and_is_made_up_for() {
         );
     }
 }
+
+// ----- What a move must leave alone (security review of step 4, S1 to S3) ----------------------
+
+/// A file from outside, as the list shows it: its id comes from the file's name.
+fn drop_in(app: &App, w: &World, text: &str) -> String {
+    // The young leftover of the world's own note would keep every other move from its end.
+    let _ = fs::remove_file(w.scope().join(format!(".{FILE}.123.4.tmp")));
+    fs::write(w.scope().join("Ideas.md"), text).unwrap();
+    app.service
+        .list_notes(&NoteFolder::general())
+        .unwrap()
+        .iter()
+        .find(|row| row.title == "Ideas")
+        .unwrap()
+        .id
+        .clone()
+}
+
+/// How many files hold `text`.
+fn holding(w: &World, text: &str) -> usize {
+    snapshot(w.dir.path())
+        .values()
+        .filter(|bytes| String::from_utf8_lossy(bytes).contains(text))
+        .count()
+}
+
+#[test]
+fn another_deleted_note_with_the_same_id_stays_in_the_trash() {
+    for renamed in ["none", "the deleted one", "the locked one"] {
+        let (mut w, app) = World::new("moves-same-id");
+        let general = NoteFolder::general();
+        let rename = |id: &str| {
+            app.service.rename(&general, id, "Other", true).unwrap();
+        };
+        let older = drop_in(&app, &w, "the older note of that name");
+        if renamed == "the deleted one" {
+            rename(&older);
+        }
+        app.service.delete(&general, &older).unwrap();
+        w.id = drop_in(&app, &w, "quite another note");
+        assert_eq!(w.id, older);
+        if renamed == "the locked one" {
+            rename(&w.id);
+        }
+        let Outcome::Done { left } = app.lock(&w).unwrap().outcome else {
+            panic!("not done");
+        };
+        assert_eq!(left.unclear_trash, 1, "{renamed}");
+        assert_eq!(holding(&w, "the older note of that name"), 1, "{renamed}");
+        assert_eq!(holding(&w, "quite another note"), 0, "{renamed}");
+    }
+}
+
+#[test]
+fn a_deleted_copy_with_the_text_or_an_earlier_one_goes_whatever_its_id() {
+    let (mut w, app) = World::new("moves-same-text");
+    let general = NoteFolder::general();
+    for edited in [false, true] {
+        let id = drop_in(&app, &w, "ideas, first text");
+        app.service.delete(&general, &id).unwrap();
+        w.id = drop_in(&app, &w, "ideas, first text");
+        assert_eq!(w.id, id);
+        if edited {
+            // The id was locked in the round before; versions are kept again.
+            app.moves()
+                .accept_plain(&NotesService::key(&general, &w.id).unwrap())
+                .unwrap();
+            app.service
+                .write(Editor::Hub, &general, &w.id, "ideas, second text", None)
+                .unwrap();
+        }
+        assert_eq!(app.versions(&w), usize::from(edited));
+        let Outcome::Done { left } = app.lock(&w).unwrap().outcome else {
+            panic!("not done");
+        };
+        assert_eq!(left.unclear_trash, 0);
+        assert_eq!(holding(&w, "ideas, "), 0);
+    }
+}
+
+#[test]
+fn a_note_deleted_under_the_id_after_the_move_began_stays_in_the_trash() {
+    let (mut w, app) = World::new("moves-later-id");
+    let general = NoteFolder::general();
+    w.id = drop_in(&app, &w, "the note that is locked");
+    app.places.refuse.store(true, Ordering::SeqCst);
+    assert_eq!(app.lock(&w).unwrap().outcome, Outcome::NotFinished);
+    let later = drop_in(&app, &w, "written long after");
+    assert_eq!(later, w.id);
+    app.service.delete(&general, &later).unwrap();
+    app.places.refuse.store(false, Ordering::SeqCst);
+    let resumed = app.moves().resume(None).unwrap();
+    let Outcome::Done { left } = resumed.moves[0].outcome else {
+        panic!("not done");
+    };
+    assert_eq!(left.unclear_trash, 1);
+    assert_eq!(holding(&w, "written long after"), 1);
+}

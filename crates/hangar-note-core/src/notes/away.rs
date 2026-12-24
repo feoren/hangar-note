@@ -8,15 +8,17 @@ use std::time::SystemTime;
 
 use super::{
     check_id, content_version, folder_key, has_set_aside, io_error, is_link, is_plain_dir, lock,
-    plain_markdown_name, present, shown_title, sweep_temps_in, validate_title, Folder, Hold,
-    NoteEntry, NoteFolder, NotesError, NotesStore, MAX_DIR_ENTRIES, MAX_NOTE_BYTES, META_FILE,
-    TRASH_DIR, TRASH_META_FILE,
+    plain_markdown_name, present, shown_title, stable_id, sweep_temps_in, validate_title, Folder,
+    Hold, NoteEntry, NoteFolder, NotesError, NotesStore, MAX_DIR_ENTRIES, MAX_NOTE_BYTES,
+    META_FILE, TRASH_DIR, TRASH_META_FILE,
 };
 use crate::fsio::{
     self, is_atomic_temp_name, is_link_meta, read_capped, rename_no_replace, write_atomic_new,
     TEMP_NAME_PREFIX_BYTES,
 };
 use crate::locked::steps::io_step;
+
+const MAX_FOLLOWING_IDS: u32 = 32;
 
 /// How the removal of a file ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,12 +60,23 @@ pub(crate) struct PlainFile<'a> {
     pub version: &'a str,
 }
 
+/// A deleted copy of the note in its scope's trash, told while its texts were still there.
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct DeletedCopy {
+    /// The file's name inside the trash.
+    pub file: String,
+    pub version: String,
+}
+
+/// Its bytes are only for this run; the journal holds the copy without them.
+pub(crate) type CopyWithText = (DeletedCopy, zeroize::Zeroizing<Vec<u8>>);
+
 /// What a clean up left in the scope. Named, never deleted on a guess.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct ScopeRest {
     /// Temporary files that may hold the text and are too young to tell: look again later.
     pub young_temps: usize,
-    /// Deleted notes under another id with the same file name.
+    /// Deleted notes with the same id or file name that are not known to be this one.
     pub unclear_trash: usize,
     /// Index files set aside as unreadable, which hold titles.
     pub set_aside: usize,
@@ -76,6 +89,21 @@ pub(crate) struct NewPlain<'a> {
     pub title: &'a str,
     pub file: &'a str,
     pub text: &'a str,
+}
+
+/// The name a deleted file had in the list, before the trash put the time in front of it.
+fn name_before(file: &str) -> &str {
+    match file.split_once('-') {
+        Some((time, name)) if time.bytes().all(|b| b.is_ascii_digit()) => name,
+        _ => file,
+    }
+}
+
+/// Whether `id` may be the one [`stable_id`] gives a file called `file`, also as one of the first
+/// that follow it when it was taken ([`super::free_stable_id`]).
+fn may_come_from(scope: &str, id: &str, file: &str) -> bool {
+    stable_id(scope, file) == id
+        || (1..=MAX_FOLLOWING_IDS).any(|n| stable_id(scope, &format!("{file}\n{n}")) == id)
 }
 
 fn stopped(path: &Path) -> impl FnOnce(io::Error) -> NotesError + '_ {
@@ -291,33 +319,50 @@ impl NotesStore {
         Ok(())
     }
 
-    /// The texts of the note's copies in the trash, for the reminder keys made from them.
-    pub(crate) fn deleted_texts(
+    /// The note's copies in the trash with their texts. The id alone does not tell: that of a file
+    /// found in the folder comes from its name, so another note that had the name before is in the
+    /// trash under the same one. Such a copy counts only with a text the note has or had
+    /// (`versions`, their content versions).
+    pub(crate) fn deleted_copies(
         &self,
-        folder: &NoteFolder,
-        id: &str,
-    ) -> Result<Vec<String>, NotesError> {
-        let trash = self.root.join(folder_key(folder)?).join(TRASH_DIR);
+        note: &PlainNote,
+        versions: &[String],
+    ) -> Result<Vec<CopyWithText>, NotesError> {
+        let trash = self.root.join(&note.scope).join(TRASH_DIR);
         let _guard = lock(&self.guard);
         if !is_plain_dir(&trash) {
             return Ok(Vec::new());
         }
-        Ok(Self::read_trash(&trash)
-            .items
-            .iter()
-            .filter(|item| item.id == id)
-            .filter_map(|item| read_capped(&trash.join(&item.file), MAX_NOTE_BYTES).ok()?)
-            .filter_map(|bytes| String::from_utf8(bytes).ok())
+        let items = Self::read_trash(&trash).items;
+        let same_id = || items.iter().filter(|item| item.id == note.id);
+        let from_a_name = may_come_from(&note.scope, &note.id, &note.file)
+            || same_id().any(|item| {
+                may_come_from(&note.scope, &note.id, name_before(&item.file))
+                    || may_come_from(&format!("{}/{TRASH_DIR}", note.scope), &note.id, &item.file)
+            });
+        Ok(same_id()
+            .filter_map(|item| {
+                let bytes = read_capped(&trash.join(&item.file), MAX_NOTE_BYTES).ok()??;
+                let copy = DeletedCopy {
+                    file: item.file.clone(),
+                    version: content_version(&bytes),
+                };
+                Some((copy, zeroize::Zeroizing::new(bytes)))
+            })
+            .filter(|(copy, _)| {
+                !from_a_name || copy.version == note.version || versions.contains(&copy.version)
+            })
             .collect())
     }
 
-    /// Removes what is left of the note in its scope: its copies in the trash with their
-    /// records, and the temporary files of writes to it. No write runs while the lock is held, so
+    /// Removes what is left of the note in its scope: its `deleted` copies in the trash with
+    /// their records (no other file there, whatever its id), and the temporary files of writes to it. No write runs while the lock is held, so
     /// a temporary file is a leftover whatever its age; one that names another file may hold an
     /// earlier title of the note and is waited for until the sweep's limit has passed.
     pub(crate) fn clean_scope(
         &self,
         note: PlainFile<'_>,
+        deleted: &[DeletedCopy],
         now: SystemTime,
     ) -> Result<ScopeRest, NotesError> {
         let folder = self.folder_for_key(note.scope);
@@ -336,25 +381,23 @@ impl NotesStore {
         if is_plain_dir(&trash) {
             folders.push(trash.clone());
             rest.set_aside += usize::from(has_set_aside(&trash, TRASH_META_FILE));
-            let (mut index, mut changed) = self.synced_trash(&opened.key, &trash, true)?;
-            let mut kept = Vec::new();
-            for item in std::mem::take(&mut index.items) {
-                if item.id == note.id {
-                    let path = trash.join(&item.file);
+            for copy in deleted {
+                let path = trash.join(&copy.file);
+                if matches!(holds(&path, &copy.version), Ok(true)) {
                     io_step("trash-file", &path).map_err(stopped(&path))?;
                     remove(&path)?;
-                    names.push(item.file);
-                    changed = true;
-                } else {
-                    let same_name = item
-                        .file
-                        .split_once('-')
-                        .is_some_and(|(_, file)| file.eq_ignore_ascii_case(note.file));
-                    rest.unclear_trash += usize::from(same_name);
-                    kept.push(item);
                 }
+                names.push(copy.file.clone());
             }
-            index.items = kept;
+            // Drops the records of the files that are gone.
+            let (index, changed) = self.synced_trash(&opened.key, &trash, true)?;
+            rest.unclear_trash = index
+                .items
+                .iter()
+                .filter(|item| {
+                    item.id == note.id || name_before(&item.file).eq_ignore_ascii_case(note.file)
+                })
+                .count();
             if index.broken {
                 // Its records name titles, and nobody can tell which are the note's.
                 rest.set_aside += 1;
@@ -460,5 +503,27 @@ impl NotesStore {
         opened.save()?;
         self.own(&[&path, &opened.dir.join(META_FILE)]);
         Ok(Some(id))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_id_from_a_file_name_is_told_also_when_the_first_was_taken() {
+        let first = stable_id("general", "Ideas.md");
+        let taken = std::iter::once(first.clone()).collect();
+        let second = super::super::free_stable_id("general", "Ideas.md", &taken);
+        assert_ne!(first, second);
+        for id in [&first, &second] {
+            assert!(may_come_from("general", id, "ideas.md"));
+            assert!(!may_come_from("general", id, "Other.md"));
+        }
+        assert_eq!(
+            name_before("1700000000000-Ideas - old.md"),
+            "Ideas - old.md"
+        );
+        assert_eq!(name_before("Ideas-old.md"), "Ideas-old.md");
     }
 }

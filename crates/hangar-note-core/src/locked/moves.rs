@@ -32,7 +32,7 @@ use crate::docfile::DocIo;
 use crate::fsio;
 use crate::history::HistoryError;
 use crate::images;
-use crate::notes::away::{Gone, NewPlain, PlainFile, PlainNote, ScopeRest};
+use crate::notes::away::{DeletedCopy, Gone, NewPlain, PlainFile, PlainNote, ScopeRest};
 use crate::notes::{content_version, folder_key, is_folder_key, NoteFolder, NotesError};
 use crate::reminders::{self, StateStore};
 use crate::service::{NoteKey, NotesService, ServiceError};
@@ -40,7 +40,8 @@ use crate::sets::{SetError, SetStore};
 
 const MOVES_DIR: &str = "locked-moves";
 const FORMAT: u32 = 1;
-const MAX_JOURNAL_BYTES: usize = 256 * 1024;
+/// A note with very many dates has a long list of reminders in its journal.
+const MAX_JOURNAL_BYTES: usize = 4 * 1024 * 1024;
 const MAX_JOURNALS: usize = 1000;
 const RUN_WAIT: Duration = Duration::from_secs(2);
 const RUN_RETRY: Duration = Duration::from_millis(10);
@@ -105,7 +106,7 @@ pub struct Left {
     pub links: usize,
     /// Images only earlier versions of the note named; their files stay in the scope.
     pub images: usize,
-    /// Deleted notes with the same file name but another id.
+    /// Deleted notes with the same id or file name that may be other ones; they stay.
     pub unclear_trash: usize,
     /// Index files set aside as unreadable, which hold titles.
     pub set_aside: usize,
@@ -191,6 +192,9 @@ struct Journal {
     key: String,
     /// The name the file that goes gets right before.
     hidden: String,
+    /// The note's copies in the trash; no other file there is deleted.
+    #[serde(default)]
+    trash: Vec<DeletedCopy>,
     /// What `reminders.json` knows the note's dates by.
     #[serde(default)]
     reminders: Vec<String>,
@@ -224,6 +228,10 @@ impl Journal {
             && uuid(&self.note)
             && uuid(&self.locked)
             && crate::notes::plain_markdown_name(&self.file)
+            && self
+                .trash
+                .iter()
+                .all(|copy| crate::notes::plain_markdown_name(&copy.file))
             && self.hidden.strip_prefix(HIDDEN_PREFIX).is_some_and(uuid)
             && self.vault().is_ok()
     }
@@ -343,6 +351,10 @@ impl Moves<'_> {
         let path = self.file_of(journal);
         step("journal-write", &path)?;
         let bytes = serde_json::to_vec(journal).map_err(|_| LockedError::Damaged)?;
+        if bytes.len() > MAX_JOURNAL_BYTES {
+            // It could not be read again. True from the first record on, before anything is written.
+            return Err(LockedError::TooLarge);
+        }
         fsio::write_atomic_owner_only(&path, &bytes)
             .and_then(|()| fsio::sync_dir(&self.dir()))
             .map_err(LockedError::io("the record of a move"))?;
@@ -449,6 +461,7 @@ impl Moves<'_> {
                 sealed: prepared.hash().to_owned(),
                 key: prepared.key.clone(),
                 hidden: hidden_name(),
+                trash: traces.trash.clone(),
                 reminders: traces.reminders.clone(),
                 links: traces.links,
                 images: traces.images,
@@ -490,13 +503,17 @@ impl Moves<'_> {
             .flat_map(|text| images::named_in(text))
             .map(|image| image.hash().to_owned())
             .collect();
-        texts.extend(
-            self.service
-                .store()
-                .deleted_texts(folder, &note.id)?
-                .into_iter()
-                .map(Zeroizing::new),
-        );
+        let versions: Vec<String> = texts
+            .iter()
+            .map(|text| content_version(text.as_bytes()))
+            .collect();
+        let mut trash = Vec::new();
+        for (copy, bytes) in self.service.store().deleted_copies(note, &versions)? {
+            if let Ok(text) = std::str::from_utf8(&bytes) {
+                texts.push(Zeroizing::new(text.to_owned()));
+            }
+            trash.push(copy);
+        }
         let mut reminders: Vec<String> = texts
             .iter()
             .flat_map(|text| reminders::terms_in(&note.scope, &note.id, text))
@@ -504,6 +521,7 @@ impl Moves<'_> {
         reminders.sort();
         reminders.dedup();
         Ok(Traces {
+            trash,
             reminders,
             links: self.service.backlinks(folder, &note.id)?.len(),
             images: images.len(),
@@ -597,10 +615,11 @@ impl Moves<'_> {
             &journal.sealed,
             || -> Result<ScopeRest, MoveError> {
                 forget_versions()?;
-                let rest = self
-                    .service
-                    .store()
-                    .clean_scope(journal.plain(), SystemTime::now())?;
+                let rest = self.service.store().clean_scope(
+                    journal.plain(),
+                    &journal.trash,
+                    SystemTime::now(),
+                )?;
                 step("reminders", &self.dir())?;
                 reminders::forget(self.reminders, &journal.reminders)?;
                 step("looks", &self.dir())?;
@@ -676,6 +695,7 @@ impl Moves<'_> {
             sealed: note.version.clone(),
             key: writing_print(&vault, ring),
             hidden: hidden_name(),
+            trash: Vec::new(),
             reminders: Vec::new(),
             links: 0,
             images: 0,
@@ -916,6 +936,7 @@ impl Moves<'_> {
 }
 
 struct Traces {
+    trash: Vec<DeletedCopy>,
     reminders: Vec<String>,
     links: usize,
     images: usize,
