@@ -816,6 +816,7 @@
   "reminder.settings.enabled": "Zamanı gelen görevleri hatırlat",
   "reminder.settings.time": "Saati olmayan görevler için saat",
   "reminder.settings.hint": "Hatırlatmalar yalnızca Hangar Note çalışırken gelir, bildirim alanında da. Kaçırdıkların bir sonraki açılışta görünür. Paylaşılan notlar hatırlatmaz.",
+  "reminder.settings.lockScreen": "Windows, görev metnini bildirimde, Windows ayarlarına bağlı olarak kilit ekranında da gösterebilir.",
   "reminder.settings.unsupported": "Hatırlatmalar bu sistemde henüz desteklenmiyor.",
   "reminder.done": "Tamamlandı",
   "reminder.later": "Sonra",

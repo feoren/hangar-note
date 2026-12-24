@@ -816,6 +816,7 @@
   "reminder.settings.enabled": "Przypominaj o zadaniach z terminem",
   "reminder.settings.time": "Godzina dla zadań bez godziny",
   "reminder.settings.hint": "Przypomnienia pojawiają się tylko, gdy działa Hangar Note, także w obszarze powiadomień. Pominięte zobaczysz przy następnym starcie. Notatki współdzielone nie przypominają.",
+  "reminder.settings.lockScreen": "Windows może pokazać treść zadania w powiadomieniu, a zależnie od ustawień systemu także na ekranie blokady.",
   "reminder.settings.unsupported": "Przypomnienia nie są jeszcze obsługiwane w tym systemie.",
   "reminder.done": "Zrobione",
   "reminder.later": "Później",

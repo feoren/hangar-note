@@ -816,6 +816,7 @@
   "reminder.settings.enabled": "Recordarme las tareas que vencen",
   "reminder.settings.time": "Hora para tareas sin hora",
   "reminder.settings.hint": "Los recordatorios solo llegan mientras Hangar Note está en marcha, también solo en el área de notificación. Los perdidos aparecen al iniciar de nuevo. Las notas compartidas no avisan.",
+  "reminder.settings.lockScreen": "Windows puede mostrar el texto de la tarea en la notificación y, según tu configuración de Windows, también en la pantalla de bloqueo.",
   "reminder.settings.unsupported": "Los recordatorios aún no son compatibles con este sistema.",
   "reminder.done": "Hecho",
   "reminder.later": "Más tarde",

@@ -816,6 +816,7 @@
   "reminder.settings.enabled": "期限のタスクを通知する",
   "reminder.settings.time": "時刻のないタスクの通知時刻",
   "reminder.settings.hint": "通知は Hangar Note の起動中のみ届きます (通知領域だけでも可)。見逃した分は次回起動時に表示されます。共有ノートは通知しません。",
+  "reminder.settings.lockScreen": "Windows の設定によっては、タスクの本文が通知に表示され、ロック画面にも表示されることがあります。",
   "reminder.settings.unsupported": "このシステムではまだ通知に対応していません。",
   "reminder.done": "完了",
   "reminder.later": "後で",

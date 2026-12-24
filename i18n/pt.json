@@ -816,6 +816,7 @@
   "reminder.settings.enabled": "Lembrar-me das tarefas com prazo",
   "reminder.settings.time": "Hora para tarefas sem hora",
   "reminder.settings.hint": "Os lembretes só chegam enquanto o Hangar Note está a correr, mesmo só na área de notificação. Os perdidos aparecem no arranque seguinte. As notas partilhadas não lembram.",
+  "reminder.settings.lockScreen": "O Windows pode mostrar o texto da tarefa na notificação e, consoante as tuas definições do Windows, também no ecrã de bloqueio.",
   "reminder.settings.unsupported": "Os lembretes ainda não são suportados neste sistema.",
   "reminder.done": "Concluído",
   "reminder.later": "Mais tarde",

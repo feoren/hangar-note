@@ -69,6 +69,8 @@ the previous text only if nothing changed the note since.
   note to the front. Done writes through the versioned write and says so when the line changed
   meanwhile. Reminders need the running app (tray is enough); other systems report "not
   supported". Task texts are never logged.
+- The toast shows the task's text, which Windows may also show on the lock screen, depending on the
+  person's notification settings; the settings page says so, and there is no switch of its own.
 
 ## Consequences
 - No new dependency: three more features of the `windows` crate (`Data_Xml_Dom`, `Foundation`,

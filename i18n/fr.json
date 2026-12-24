@@ -816,6 +816,7 @@
   "reminder.settings.enabled": "Me rappeler les tâches à échéance",
   "reminder.settings.time": "Heure des tâches sans horaire",
   "reminder.settings.hint": "Les rappels n’arrivent que tant que Hangar Note est ouvert, même seulement dans la zone de notification. Les rappels manqués s’affichent au prochain démarrage. Les notes partagées ne rappellent pas.",
+  "reminder.settings.lockScreen": "Windows peut afficher le texte de la tâche dans la notification et, selon tes réglages Windows, aussi sur l’écran de verrouillage.",
   "reminder.settings.unsupported": "Les rappels ne sont pas encore pris en charge sur ce système.",
   "reminder.done": "Terminé",
   "reminder.later": "Plus tard",

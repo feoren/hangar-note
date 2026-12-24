@@ -816,6 +816,7 @@
   "reminder.settings.enabled": "An fällige Aufgaben erinnern",
   "reminder.settings.time": "Uhrzeit für Aufgaben ohne Zeit",
   "reminder.settings.hint": "Erinnerungen kommen nur, solange Hangar Note läuft, auch nur im Infobereich. Verpasste siehst du beim nächsten Start. Geteilte Notizen erinnern nicht.",
+  "reminder.settings.lockScreen": "Windows kann den Aufgabentext in der Meldung zeigen, je nach deinen Windows-Einstellungen auch auf dem Sperrbildschirm.",
   "reminder.settings.unsupported": "Erinnerungen werden auf diesem System noch nicht unterstützt.",
   "reminder.done": "Erledigt",
   "reminder.later": "Später",

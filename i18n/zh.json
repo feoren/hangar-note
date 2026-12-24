@@ -816,6 +816,7 @@
   "reminder.settings.enabled": "提醒到期任务",
   "reminder.settings.time": "未设时间任务的提醒时间",
   "reminder.settings.hint": "仅在 Hangar Note 运行时提醒,最小化到通知区域也可以。错过的提醒会在下次启动时显示。共享笔记不提醒。",
+  "reminder.settings.lockScreen": "Windows 可能会在通知中显示任务内容,视 Windows 设置而定,锁屏界面上也可能显示。",
   "reminder.settings.unsupported": "此系统尚不支持提醒。",
   "reminder.done": "完成",
   "reminder.later": "稍后",

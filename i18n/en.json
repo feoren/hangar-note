@@ -816,6 +816,7 @@
   "reminder.settings.enabled": "Remind me of due tasks",
   "reminder.settings.time": "Time for tasks without one",
   "reminder.settings.hint": "Reminders only come while Hangar Note is running, the notification area included. Missed ones show at the next start. Shared notes do not remind.",
+  "reminder.settings.lockScreen": "Windows may show the task's text in the notification, depending on your Windows settings also on the lock screen.",
   "reminder.settings.unsupported": "Reminders are not supported on this system yet.",
   "reminder.done": "Done",
   "reminder.later": "Later",

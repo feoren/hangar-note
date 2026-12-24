@@ -816,6 +816,7 @@
   "reminder.settings.enabled": "Ricordami le attività in scadenza",
   "reminder.settings.time": "Ora per le attività senza orario",
   "reminder.settings.hint": "I promemoria arrivano solo mentre Hangar Note è in esecuzione, anche solo nell’area di notifica. Quelli persi compaiono al prossimo avvio. Le note condivise non avvisano.",
+  "reminder.settings.lockScreen": "Windows può mostrare il testo dell’attività nella notifica e, secondo le tue impostazioni di Windows, anche nella schermata di blocco.",
   "reminder.settings.unsupported": "I promemoria non sono ancora supportati su questo sistema.",
   "reminder.done": "Fatto",
   "reminder.later": "Più tardi",

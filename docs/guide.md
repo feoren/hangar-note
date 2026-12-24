@@ -32,7 +32,8 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 - **Reminders (Windows).** A due task sends a notification with _Done_ and _Later_ (one hour), at
   its time or, with only a date, at the time you set under _Settings_, _General_. Hangar Note has to
   be running, the tray is enough; what you missed comes as one summary at the next start. Shared and
-  team notes do not remind.
+  team notes do not remind. Windows may show the task's text in the notification, depending on your
+  Windows settings also on the lock screen.
 - **Images.** Copy a picture or take a screenshot and press `Ctrl+V`: it shows up below its line, in
   private notes and their sticky notes. PNG, JPEG, GIF and WebP work. A very large picture is scaled
   down as you paste it; one that moves has to stay within 10 MiB and 50 megapixels. Drag an

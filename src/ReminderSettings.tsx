@@ -43,6 +43,7 @@ export function ReminderSettings({ enabled, time, supported, onChange }: Props) 
         />
       </label>
       <p className="field-hint">{t("reminder.settings.hint")}</p>
+      <p className="field-hint">{t("reminder.settings.lockScreen")}</p>
     </fieldset>
   );
 }
