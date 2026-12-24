@@ -1279,3 +1279,155 @@ fn a_note_deleted_under_the_id_after_the_move_began_stays_in_the_trash() {
     assert_eq!(left.unclear_trash, 1);
     assert_eq!(holding(&w, "written long after"), 1);
 }
+
+/// The program dies at the first step called `at`.
+fn crash_before(at: &'static str, work: impl FnOnce()) {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        with_hook(
+            move |name, _| {
+                assert!(name != at, "crash");
+                Ok(())
+            },
+            work,
+        );
+    }));
+    assert!(result.is_err(), "no step {at}");
+}
+
+/// Locking died right before `at`; the program is started again.
+fn crashed_before(at: &'static str, name: &str) -> (World, App) {
+    let (w, app) = World::new(name);
+    // With a copy in the trash the list knows the id anyway.
+    fs::remove_dir_all(w.scope().join(".trash")).unwrap();
+    crash_before(at, || {
+        let _ = app.lock(&w);
+    });
+    let app = App::open(w.dir.path());
+    (w, app)
+}
+
+fn remove_sealed(w: &World, id: &str) {
+    let vault = w.dir.path().join("notes/locked").join(w.vault.to_hex());
+    fs::remove_file(vault.join(format!("{id}.note"))).unwrap();
+}
+
+fn journal_files(w: &World) -> Vec<PathBuf> {
+    fs::read_dir(w.dir.path().join("data/locked-moves"))
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "json"))
+        .collect()
+}
+
+#[test]
+fn a_look_at_the_list_takes_nothing_from_a_note_on_its_way() {
+    let general = NoteFolder::general();
+    for (at, damaged) in [
+        ("plain-delete", false),
+        ("versions", false),
+        ("plain-delete", true),
+    ] {
+        let (w, app) = crashed_before(at, "moves-prune");
+        let sealed = app.locked_note(&w).id;
+        let journal = journal_files(&w).remove(0);
+        let good = fs::read(&journal).unwrap();
+        if damaged {
+            fs::write(&journal, "{").unwrap();
+        }
+        assert!(app.plain_texts().is_empty());
+        assert_eq!(app.versions(&w), 1, "{at}");
+        fs::write(&journal, good).unwrap();
+        remove_sealed(&w, &sealed);
+        let outcome = app.moves().resume(None).unwrap().moves[0].outcome;
+        assert_eq!(app.versions(&w), 1, "{at}");
+        if at == "versions" {
+            // The earlier version is the last text there is.
+            assert!(matches!(outcome, Outcome::Stopped { code: "not-found" }));
+            continue;
+        }
+        assert_eq!(outcome, Outcome::CalledOff);
+        assert_eq!(app.plain_texts(), [TEXT]);
+        let rows = app.service.list_notes(&general).unwrap();
+        assert!(rows[0].pinned && rows[0].categories.len() == 1, "{at}");
+    }
+}
+
+#[test]
+fn a_note_that_is_put_back_keeps_its_title_and_its_place() {
+    let (mut w, app) = World::new("moves-put-back");
+    let general = NoteFolder::general();
+    let title = "Plan: Q4/2026";
+    w.id = app
+        .service
+        .create_with_text(&general, title, "the plan", COLOR)
+        .unwrap();
+    app.service
+        .create_with_text(&general, "After it", "text", COLOR)
+        .unwrap();
+    let index = w.scope().join("folder.json");
+    let known = fs::read_to_string(&index).unwrap();
+    // A field of a newer version of either app.
+    let known = known.replacen(
+        &format!("\"id\": \"{}\",", w.id),
+        &format!("\"id\": \"{}\", \"newer\": 7,", w.id),
+        1,
+    );
+    assert!(known.contains("newer"));
+    fs::write(&index, &known).unwrap();
+    let place = |app: &App| {
+        let rows = app.service.list_notes(&general).unwrap();
+        let row = rows.iter().find(|row| row.id == w.id).unwrap();
+        (row.title.clone(), row.order, row.color)
+    };
+    let before = place(&app);
+    assert_eq!(before.0, title);
+    crash_before("plain-delete", || {
+        let _ = app.lock(&w);
+    });
+    let sealed = app.locked_note(&w).id;
+    let app = App::open(w.dir.path());
+    // The entry goes with this look.
+    assert_eq!(app.service.list_notes(&general).unwrap().len(), 2);
+    remove_sealed(&w, &sealed);
+    let resumed = app.moves().resume(None).unwrap();
+    assert_eq!(resumed.moves[0].outcome, Outcome::CalledOff);
+    assert_eq!(place(&app), before);
+    assert!(fs::read_to_string(&index).unwrap().contains("newer"));
+}
+
+#[test]
+fn a_crash_while_a_note_is_put_back_is_made_up_for() {
+    let general = NoteFolder::general();
+    let ready = || {
+        let (w, app) = crashed_before("plain-delete", "moves-put-back-crash");
+        let sealed = app.locked_note(&w).id;
+        remove_sealed(&w, &sealed);
+        assert!(app.plain_texts().is_empty());
+        (w, app)
+    };
+    let (_w, app) = ready();
+    let steps = steps_of(|| {
+        app.moves().resume(None).unwrap();
+    });
+    for step in ["plain-back", "plain-back-index", "unmark"] {
+        assert!(steps.contains(&step), "{step} in {steps:?}");
+    }
+    for (n, name) in steps.iter().enumerate() {
+        let (w, app) = ready();
+        assert!(crash_at(n, || {
+            let _ = app.moves().resume(None);
+        }));
+        let app = App::open(w.dir.path());
+        // Takes a file that is back without its record for a new note.
+        app.service.list_notes(&general).unwrap();
+        app.moves().resume(None).unwrap();
+        assert_eq!(w.journals(), 0, "{name}");
+        assert_eq!(app.plain_texts(), [TEXT], "{name}");
+        let rows = app.service.list_notes(&general).unwrap();
+        assert_eq!(rows[0].id, w.id, "{name}");
+        assert!(rows[0].pinned, "{name}");
+        assert_eq!(app.versions(&w), 1, "{name}");
+        assert!(app.moves().reappeared().unwrap().is_empty(), "{name}");
+    }
+}

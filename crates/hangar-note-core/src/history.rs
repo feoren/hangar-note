@@ -655,6 +655,8 @@ impl Tree {
 #[derive(Debug)]
 pub struct HistoryStore {
     tree: Option<Arc<Tree>>,
+    /// The folder `root` lies in, Hangar Note's data folder, also when `root` cannot be used.
+    data_dir: Option<PathBuf>,
     /// The person's setting (on by default); a store without a folder is off whatever it says.
     enabled: AtomicBool,
     /// The content version this app last read or wrote for each note in this run: a read that
@@ -695,7 +697,10 @@ impl HistoryStore {
                 false
             }
         };
-        Self::with_root(usable.then(|| root.to_path_buf()), MAX_TOTAL_BYTES)
+        Self {
+            data_dir: root.parent().map(Path::to_path_buf),
+            ..Self::with_root(usable.then(|| root.to_path_buf()), MAX_TOTAL_BYTES)
+        }
     }
 
     /// A store that keeps nothing.
@@ -713,11 +718,17 @@ impl HistoryStore {
                     sweeping: AtomicBool::new(false),
                 })
             }),
+            data_dir: None,
             enabled: AtomicBool::new(true),
             seen: Mutex::default(),
             pruned: Mutex::default(),
             kept: AtomicUsize::new(0),
         }
+    }
+
+    /// Hangar Note's data folder; `None` for a store that was never given a place.
+    pub(crate) fn data_dir(&self) -> Option<&Path> {
+        self.data_dir.as_deref()
     }
 
     /// The person's setting.

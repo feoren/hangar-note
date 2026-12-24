@@ -37,6 +37,7 @@ use crate::fsio::{lock, now_ms};
 use crate::history::{HistoryError, HistoryStore, HistorySummary, VersionKind, VersionRow};
 use crate::images::without_images_cut;
 use crate::links::{self, Candidate};
+use crate::locked::moves::under_way;
 use crate::marks::{valid_day, MarkError, MarkStore, Marks};
 use crate::meta::{CardPlace, MetaError, MetaStore, NoteColor, NoteLook};
 use crate::notes::away::{Gone, PlainFile};
@@ -785,7 +786,7 @@ impl NotesService {
                     .entry(scope.clone())
                     .or_insert_with(|| {
                         let folder = self.store.folder_for_key(scope)?;
-                        self.store.indexed_ids(&folder).ok().flatten()
+                        self.kept_ids(&folder, scope).ok().flatten()
                     })
                     .as_ref()
                     .is_none_or(|kept| kept.contains(id))
@@ -793,6 +794,27 @@ impl NotesService {
             .map(|(_, _, program)| program)
             .collect();
         Some(used)
+    }
+
+    /// The notes of a scope and its trash, and those on their way into the locked ones or back
+    /// (ADR 0053), whose file may be missing for a moment or after a crash. `None`: not to be told,
+    /// so nothing may be cleaned up.
+    fn kept_ids(
+        &self,
+        folder: &NoteFolder,
+        scope: &str,
+    ) -> Result<Option<std::collections::BTreeSet<String>>, NotesError> {
+        let Some(mut kept) = self.store.indexed_ids(folder)? else {
+            return Ok(None);
+        };
+        // After the index: a move that begins in between has its note in there.
+        let Some(data_dir) = self.history.data_dir() else {
+            return Ok(Some(kept));
+        };
+        Ok(under_way(data_dir, scope).map(|moving| {
+            kept.extend(moving);
+            kept
+        }))
     }
 
     /// Drops the memberships (ADR 0011), marks (ADR 0015) and earlier versions (ADR 0019, at most
@@ -818,7 +840,7 @@ impl NotesService {
         if !categories && !marks && !history {
             return;
         }
-        let kept = match self.store.indexed_ids(folder) {
+        let kept = match self.kept_ids(folder, scope) {
             Ok(Some(kept)) => kept,
             Ok(None) => return,
             Err(error) => {

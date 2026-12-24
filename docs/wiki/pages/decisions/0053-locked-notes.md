@@ -220,6 +220,9 @@ hash of the sealed file and the hidden name of step 4.
   `trash.json.broken-*`, unclear trash copies, images that only earlier versions named (with their
   recognized text in `image-text.json`). `[[Title]]` in other notes stays plaintext; the app says
   how many.
+- **A note on its way counts as present** when the list tidies up versions, marks and categories; with a
+  journal that cannot be read nothing is tidied up at all. The journal also holds the note's index
+  record until the plaintext is gone, so that a note put back has its title and place again.
 - **Copies in the trash** go by file name and hash, written into the journal before anything is deleted;
   a note that gets the ID later is safe. The ID alone does not tell: one that comes from a file name
   belongs to every note that had the name. With such an ID a copy counts only if its text is the

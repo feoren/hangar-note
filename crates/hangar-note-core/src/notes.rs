@@ -315,7 +315,7 @@ struct FolderHead {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct NoteEntry {
+pub(crate) struct NoteEntry {
     id: String,
     title: String,
     /// Only the file name, without folder.

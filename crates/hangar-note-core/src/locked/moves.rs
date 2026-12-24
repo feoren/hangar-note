@@ -33,7 +33,7 @@ use crate::fsio;
 use crate::history::HistoryError;
 use crate::images;
 use crate::notes::away::{DeletedCopy, Gone, NewPlain, PlainFile, PlainNote, ScopeRest};
-use crate::notes::{content_version, folder_key, is_folder_key, NoteFolder, NotesError};
+use crate::notes::{content_version, folder_key, is_folder_key, NoteEntry, NoteFolder, NotesError};
 use crate::reminders::{self, StateStore};
 use crate::service::{NoteKey, NotesService, ServiceError};
 use crate::sets::{SetError, SetStore};
@@ -192,6 +192,9 @@ struct Journal {
     key: String,
     /// The name the file that goes gets right before.
     hidden: String,
+    /// Its record in the index, title and place, while it may still be put back.
+    #[serde(default)]
+    entry: Option<NoteEntry>,
     /// The note's copies in the trash; no other file there is deleted.
     #[serde(default)]
     trash: Vec<DeletedCopy>,
@@ -211,6 +214,7 @@ impl Journal {
             id: &self.note,
             file: &self.file,
             version: &self.version,
+            entry: self.entry.as_ref(),
         }
     }
 
@@ -228,6 +232,10 @@ impl Journal {
             && uuid(&self.note)
             && uuid(&self.locked)
             && crate::notes::plain_markdown_name(&self.file)
+            && self
+                .entry
+                .as_ref()
+                .is_none_or(|entry| entry.is_of(&self.note, &self.file))
             && self
                 .trash
                 .iter()
@@ -261,6 +269,59 @@ pub trait Places {
     /// Forgets the note; called without the vault's lock, possibly more than once. The move is
     /// finished only when this answers `Ok`. `reminders` are its keys in `reminders.json`.
     fn forget(&self, note: &NoteKey, reminders: &[String]) -> io::Result<()>;
+}
+
+/// Every journal that can be read, and how many cannot.
+fn journals_in(data_dir: &Path) -> Result<(Vec<Journal>, usize), LockedError> {
+    let entries = match fs::read_dir(data_dir.join(MOVES_DIR)) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((Vec::new(), 0)),
+        Err(error) => return Err(LockedError::io("the record of a move")(error)),
+    };
+    let mut found = Vec::new();
+    let mut damaged = 0;
+    for entry in entries.flatten().take(MAX_JOURNALS) {
+        let Some(name) = entry
+            .file_name()
+            .to_str()
+            .and_then(|file| file.strip_suffix(".json"))
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        let journal = match fsio::read_capped(&entry.path(), MAX_JOURNAL_BYTES) {
+            // Its move ended since the folder was read.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            read => read.ok().flatten(),
+        }
+        .and_then(|bytes| serde_json::from_slice::<Journal>(&bytes).ok())
+        .filter(Journal::is_sound);
+        match journal {
+            Some(mut journal) => {
+                journal.name = name;
+                found.push(journal);
+            }
+            None => damaged += 1,
+        }
+    }
+    found.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok((found, damaged))
+}
+
+/// The plain notes of a scope with a move under way: their file may be missing from the list, but
+/// what Hangar Note keeps about them must stay. `None` when a journal cannot be read, so any note
+/// may be one of them. Needs no lock; a journal is there before its note leaves the list.
+pub(crate) fn under_way(data_dir: &Path, scope: &str) -> Option<Vec<String>> {
+    match journals_in(data_dir) {
+        Ok((journals, 0)) => Some(
+            journals
+                .into_iter()
+                .filter(|journal| journal.scope == scope)
+                .map(|journal| journal.note)
+                .collect(),
+        ),
+        _ => None,
+    }
 }
 
 /// Everything a move touches.
@@ -309,38 +370,7 @@ impl Moves<'_> {
     }
 
     fn journals(&self) -> Result<(Vec<Journal>, usize), LockedError> {
-        let dir = self.dir();
-        let entries = match fs::read_dir(&dir) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((Vec::new(), 0)),
-            Err(error) => return Err(LockedError::io("the record of a move")(error)),
-        };
-        let mut found = Vec::new();
-        let mut damaged = 0;
-        for entry in entries.flatten().take(MAX_JOURNALS) {
-            let Some(name) = entry
-                .file_name()
-                .to_str()
-                .and_then(|file| file.strip_suffix(".json"))
-                .map(str::to_owned)
-            else {
-                continue;
-            };
-            let journal = fsio::read_capped(&entry.path(), MAX_JOURNAL_BYTES)
-                .ok()
-                .flatten()
-                .and_then(|bytes| serde_json::from_slice::<Journal>(&bytes).ok())
-                .filter(Journal::is_sound);
-            match journal {
-                Some(mut journal) => {
-                    journal.name = name;
-                    found.push(journal);
-                }
-                None => damaged += 1,
-            }
-        }
-        found.sort_by(|a, b| a.name.cmp(&b.name));
-        Ok((found, damaged))
+        journals_in(self.data_dir)
     }
 
     fn file_of(&self, journal: &Journal) -> PathBuf {
@@ -461,6 +491,7 @@ impl Moves<'_> {
                 sealed: prepared.hash().to_owned(),
                 key: prepared.key.clone(),
                 hidden: hidden_name(),
+                entry: Some(note.entry.clone()),
                 trash: traces.trash.clone(),
                 reminders: traces.reminders.clone(),
                 links: traces.links,
@@ -574,15 +605,15 @@ impl Moves<'_> {
                 Ok(Gone::NotYet) => return Ok(journal.moved(Outcome::NotFinished)),
                 Err(MoveError::Locked(error)) => {
                     // The plaintext is the only copy that counts now: back where it was.
-                    self.service
-                        .store()
-                        .put_plain_back(journal.plain(), &journal.hidden)?;
+                    let store = self.service.store();
+                    let back = store.put_plain_back(journal.plain(), &journal.hidden)?
+                        || store.is_unchanged(journal.plain())?;
                     let lost = matches!(error, LockedError::UnknownNote | LockedError::NoVault);
-                    if lost && self.service.store().is_unchanged(journal.plain())? {
+                    if lost && back {
                         return self.call_off(&journal, Outcome::CalledOff);
                     }
                     // Its versions are kept as before until the move can go on.
-                    if self.service.store().is_unchanged(journal.plain())? {
+                    if back {
                         self.unmark(&journal)?;
                     }
                     return Ok(journal.moved(Outcome::Stopped { code: error.code() }));
@@ -590,6 +621,7 @@ impl Moves<'_> {
                 Err(error) => return Err(error),
             }
             journal.phase = Phase::Removed;
+            journal.entry = None;
             self.record(&journal)?;
         }
         self.clean(&journal)
@@ -695,6 +727,7 @@ impl Moves<'_> {
             sealed: note.version.clone(),
             key: writing_print(&vault, ring),
             hidden: hidden_name(),
+            entry: None,
             trash: Vec::new(),
             reminders: Vec::new(),
             links: 0,

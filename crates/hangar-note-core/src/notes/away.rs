@@ -40,6 +40,8 @@ pub(crate) struct PlainNote {
     pub text: zeroize::Zeroizing<String>,
     pub version: String,
     pub updated: Option<u64>,
+    /// Its record in the index, to put it back as it was.
+    pub entry: NoteEntry,
 }
 
 impl std::fmt::Debug for PlainNote {
@@ -58,6 +60,8 @@ pub(crate) struct PlainFile<'a> {
     pub id: &'a str,
     pub file: &'a str,
     pub version: &'a str,
+    /// The record the note had in the index, while the move may still put it back.
+    pub entry: Option<&'a NoteEntry>,
 }
 
 /// A deleted copy of the note in its scope's trash, told while its texts were still there.
@@ -152,6 +156,15 @@ fn remove(path: &Path) -> Result<(), NotesError> {
     }
 }
 
+impl NoteEntry {
+    /// Whether this is a usable record of the note `id` with the file `file`.
+    pub(crate) fn is_of(&self, id: &str, file: &str) -> bool {
+        self.id == id
+            && self.file == file
+            && validate_title(&self.title).is_ok_and(|title| title == self.title)
+    }
+}
+
 impl NotesStore {
     /// The scope under its lock, for a change of its index; `None` when its folder is gone. Whoever
     /// calls this holds `guard`.
@@ -198,6 +211,7 @@ impl NotesStore {
             text: zeroize::Zeroizing::new(text),
             version,
             updated: super::modified(&path),
+            entry: entry.clone(),
         })
     }
 
@@ -265,20 +279,59 @@ impl NotesStore {
     }
 
     /// Puts a file back that [`Self::remove_plain`] gave its hidden name and did not delete: the
-    /// sealed copy cannot be relied on after all. Nothing to do when there is none.
+    /// sealed copy cannot be relied on after all. Returns whether it did. Without one, a file that
+    /// went back right before a crash gets its record again: a look at the folder has taken it for
+    /// a new one since.
     pub(crate) fn put_plain_back(
         &self,
         note: PlainFile<'_>,
         hidden: &str,
-    ) -> Result<(), NotesError> {
+    ) -> Result<bool, NotesError> {
         let folder = self.folder_for_key(note.scope);
         let _guard = lock(&self.guard);
-        match self.away_scope(note.scope, folder.as_ref())? {
-            Some(mut opened) if present(&opened.dir.join(hidden)) => {
-                self.unhide(&mut opened, note, hidden)
-            }
-            _ => Ok(()),
+        let Some(mut opened) = self.away_scope(note.scope, folder.as_ref())? else {
+            return Ok(false);
+        };
+        if present(&opened.dir.join(hidden)) {
+            self.unhide(&mut opened, note, hidden)?;
+            return Ok(true);
         }
+        let path = opened.dir.join(note.file);
+        let adopted = opened.entry(note.id).is_err()
+            && opened.meta.notes.iter().any(|entry| {
+                entry.file == note.file && may_come_from(note.scope, &entry.id, note.file)
+            })
+            && matches!(holds(&path, note.version), Ok(true));
+        if adopted {
+            opened.meta.notes.retain(|entry| entry.file != note.file);
+            let entry = Self::record_of(&opened, note);
+            opened.meta.notes.push(entry);
+            self.save_put_back(&opened, note.file)?;
+        }
+        Ok(adopted)
+    }
+
+    /// The note's record in the index, or the one it had, or one made from the file's name.
+    fn record_of(opened: &Folder, note: PlainFile<'_>) -> NoteEntry {
+        opened.entry(note.id).ok().or(note.entry).map_or_else(
+            || {
+                NoteEntry::new(
+                    note.id.to_owned(),
+                    shown_title("", note.file),
+                    note.file.to_owned(),
+                    opened.next_order(),
+                )
+            },
+            Clone::clone,
+        )
+    }
+
+    fn save_put_back(&self, opened: &Folder, file: &str) -> Result<(), NotesError> {
+        let path = opened.dir.join(file);
+        io_step("plain-back-index", &path).map_err(stopped(&path))?;
+        opened.save()?;
+        self.own(&[&path, &opened.dir.join(META_FILE)]);
+        Ok(())
     }
 
     /// The hidden file back into the list, under its id; under a free name if its own is taken.
@@ -289,34 +342,24 @@ impl NotesStore {
         hidden: &str,
     ) -> Result<(), NotesError> {
         let aside = opened.dir.join(hidden);
-        let title = opened
-            .entry(note.id)
-            .map_or_else(|_| shown_title("", note.file), |entry| entry.title.clone());
-        let mut file = note.file.to_owned();
+        let mut entry = Self::record_of(opened, note);
+        note.file.clone_into(&mut entry.file);
         loop {
             io_step("plain-back", &aside).map_err(stopped(&aside))?;
-            match rename_no_replace(&aside, &opened.dir.join(&file)) {
+            match rename_no_replace(&aside, &opened.dir.join(&entry.file)) {
                 Ok(()) => break,
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                    file = opened.free_file_name(&title, None);
+                    entry.file = opened.free_file_name(&entry.title, None);
                 }
                 Err(error) => return Err(io_error(&aside)(error)),
             }
         }
-        if let Some(entry) = opened.meta.notes.iter_mut().find(|n| n.id == note.id) {
-            entry.file.clone_from(&file);
-        } else {
-            let order = opened.next_order();
-            opened.meta.notes.push(NoteEntry::new(
-                note.id.to_owned(),
-                title,
-                file.clone(),
-                order,
-            ));
+        let file = entry.file.clone();
+        match opened.meta.notes.iter_mut().find(|n| n.id == note.id) {
+            Some(there) => *there = entry,
+            None => opened.meta.notes.push(entry),
         }
-        opened.save()?;
-        self.own(&[&opened.dir.join(&file), &opened.dir.join(META_FILE)]);
-        Ok(())
+        self.save_put_back(opened, &file)
     }
 
     /// The note's copies in the trash with their texts. The id alone does not tell: that of a file
