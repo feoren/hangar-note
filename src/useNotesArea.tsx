@@ -5090,7 +5090,34 @@ export function useNotesArea(app: AppSettings) {
   /** The open note while it is edited here (not on the desktop): its save state and preview. */
   const openText = note !== null && !note.onDesktop ? note : null;
 
+  // The chat at the foot of the note (ADR 0050); the preview has no editor to write into.
+  const [chatOpen, setChatOpen] = useState(false);
+  const chatOffered = hangar.installed && writable && openText !== null && openText.id !== null;
+  const setChat = (open: boolean) => {
+    if (open && preview) togglePreview();
+    setChatOpen(open);
+  };
+  const chat = {
+    offered: chatOffered,
+    open: chatOpen,
+    // The preview has no editor to write into: the chat waits out of sight.
+    hidden: preview,
+    setOpen: setChat,
+    toggle: () => {
+      setChat(!(chatOpen && !preview));
+    },
+    host: {
+      editor: () => editor.current,
+      flush,
+      note: () => {
+        const open = noteRef.current;
+        return open?.id == null ? null : { folder: open.folder, id: open.id };
+      },
+    },
+  };
+
   return {
+    chat,
     t,
     theme,
     language,

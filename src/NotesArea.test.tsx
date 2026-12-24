@@ -368,6 +368,7 @@ const editor = vi.hoisted(
   }),
 );
 
+vi.mock("./chatApi", async () => (await import("./chatTesting")).waitingChat);
 vi.mock("./editor", () => ({
   createNoteEditor: (parent: HTMLElement, options: EditorOptions) => {
     editor.options = options;
@@ -376,6 +377,7 @@ vi.mock("./editor", () => ({
     content.tabIndex = 0;
     parent.append(content);
     return {
+      ...chatStandIn,
       focus: () => {
         content.focus();
       },
@@ -419,6 +421,7 @@ vi.mock("./editor", () => ({
   },
 }));
 
+const { askChat, chatStandIn } = await import("./chatTesting");
 const { NotesArea } = await import("./NotesArea");
 const { forgetDictation, heard, speak } = await import("./dictationTesting");
 const { dictation } = await import("./useDictation");
@@ -9596,5 +9599,24 @@ describe("notes area and dictation", () => {
     await heard(words);
     expect(editor.spoken).toHaveLength(1);
     expect(dictation.get().kept).toBeNull();
+  });
+});
+
+describe("notes area: a question of the chat that waits", () => {
+  it("stays in sight when the notes become read only", async () => {
+    api.hangarInstalled.mockResolvedValue(true);
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    await click(button(t("chat.title")));
+    await askChat(container, act);
+    expect(container.querySelector(".note-chat .chat-consent")).not.toBeNull();
+    api.getStatus.mockResolvedValue(readOnly);
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await Promise.resolve();
+    });
+    await settle();
+    expect(container.querySelector(".ro-chip")).not.toBeNull();
+    expect(container.querySelector(".note-chat .chat-consent")).not.toBeNull();
   });
 });

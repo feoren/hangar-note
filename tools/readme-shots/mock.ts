@@ -1879,6 +1879,20 @@ const handlers: Record<string, (args: Args) => unknown> = {
   // them. In its scenes "API ideas" and the sticky note wait in Hangar already; a send is taken
   // and changes nothing.
   hangar_installed: () => true,
+  // The chat in a note (ADR 0050), in the check scenes named `chat-...`: made-up models and an
+  // answer built from the text the window sends.
+  chat_models: () =>
+    SCENE.startsWith("chat-off")
+      ? { status: "unavailable", reason: "unreachable" }
+      : { status: "ok", models: CHAT_MODELS, complete: true, chosen: null, consents: [] },
+  chat_start: (args) => {
+    chatText = String(field(args.ask, "text") ?? "");
+    return SCENE.startsWith("chat-consent")
+      ? { status: "consent", key: "cloud:OpenRouter", source: "OpenRouter", network: false }
+      : { status: "started" };
+  },
+  chat_next: () => chatNext(),
+  chat_cancel: () => null,
   hangar_sessions: () => ({
     status: "ok",
     sessions: [
@@ -1967,6 +1981,81 @@ const handlers: Record<string, (args: Args) => unknown> = {
   },
   ...sharedHandlers,
 };
+
+const CHAT_MODELS = [
+  {
+    id: "a",
+    name: "qwen3:8b",
+    source: "Ollama",
+    place: "local",
+    network: false,
+    fit: "good",
+    target: "t",
+  },
+  {
+    id: "b",
+    name: "gemma3:12b",
+    source: "Ollama",
+    place: "local",
+    network: false,
+    fit: "slower",
+    target: "t",
+  },
+  { id: "c", name: "llama3.3:70b", source: "Ollama", place: "local", network: true, target: "t" },
+  {
+    id: "d",
+    name: "Claude Haiku",
+    source: "Claude Code",
+    place: "cloud",
+    network: false,
+    target: "t",
+  },
+  {
+    id: "e",
+    name: "gpt-5-nano",
+    source: "OpenRouter",
+    place: "cloud",
+    network: false,
+    target: "t",
+  },
+];
+
+let chatText = "";
+let chatPolls = 0;
+
+/** The last two lines of the note rewritten as tasks; in "writing" scenes the answer stays open. */
+function chatNext(): unknown {
+  const lines = chatText.trimEnd().split("\n");
+  const kept = lines.slice(0, -2);
+  const added = ["- [ ] Send the offer to the team", "- [ ] Book the meeting room for Thursday"];
+  const next = [...kept, ...added].join("\n");
+  if (SCENE.startsWith("chat-writing")) {
+    chatPolls += 1;
+    if (chatPolls > 1) return new Promise<never>(() => undefined);
+    return { state: "writing", reply: "", thinking: false, text: [...kept, added[0]].join("\n") };
+  }
+  const failed = SCENE.startsWith("chat-error");
+  const lossy = SCENE.startsWith("chat-lost");
+  return {
+    state: "done",
+    end: failed ? "failed" : "finished",
+    code: failed ? "rate-limited" : null,
+    reply: failed ? "" : "Done: turned the last points into two tasks.",
+    text: failed ? null : next,
+    incomplete: false,
+    unchanged: false,
+    nothing: null,
+    lost: {
+      images: lossy ? 1 : 0,
+      links: lossy ? 2 : 0,
+      tasks: 0,
+      ticks: 0,
+      code: 0,
+      shrunk: lossy,
+      added: lossy ? ["https://example.org/plan"] : [],
+    },
+  };
+}
 
 const callbacks = new Map<number, (value: unknown) => void>();
 let nextCallback = 1;

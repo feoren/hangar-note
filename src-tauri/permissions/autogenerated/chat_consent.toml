@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-chat-consent"
+description = "Enables the chat_consent command without any pre-configured scope."
+commands.allow = ["chat_consent"]
+
+[[permission]]
+identifier = "deny-chat-consent"
+description = "Denies the chat_consent command without any pre-configured scope."
+commands.deny = ["chat_consent"]

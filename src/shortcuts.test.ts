@@ -20,6 +20,7 @@ import {
   matchMoveTabShortcut,
   matchTabShortcut,
   moveShortcutLabel,
+  matchChatShortcut,
   matchPrintShortcut,
   matchRowShortcut,
   matchSidebarShortcut,
@@ -908,5 +909,20 @@ describe("matchTabShortcut", () => {
     ]) {
       expect(matchTabShortcut(key(other))).toBeNull();
     }
+  });
+});
+
+describe("the chat shortcut", () => {
+  it("opens the chat with Ctrl+Shift+A, Shift+Cmd+A on macOS", () => {
+    const chord = { key: "A", code: "KeyA", ctrl: true, shift: true };
+    expect(matchChatShortcut(press(chord), "windows")).toBe(true);
+    expect(matchChatShortcut(press({ ...chord, ctrl: false, meta: true }), "mac")).toBe(true);
+  });
+
+  it("leaves Ctrl+A and the note keys alone", () => {
+    expect(matchChatShortcut(press({ key: "a", code: "KeyA", ctrl: true }), "windows")).toBe(false);
+    expect(
+      matchNoteShortcut(press({ key: "A", code: "KeyA", ctrl: true, shift: true }), "windows"),
+    ).toBeNull();
   });
 });

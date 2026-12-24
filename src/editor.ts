@@ -81,6 +81,14 @@ import {
 import { roll, setRepeat, setTime, untickOffsets, type LineEdit } from "./recur";
 import { calculations, takeCalculation, type EditorCalc } from "./editorCalc";
 import { dictationInsert } from "./dictation";
+import {
+  chatPreview,
+  followCaret,
+  lastChange,
+  setChatPreview,
+  watchScrolling,
+  type ChatLabels,
+} from "./editorChat";
 import { formatChange, type Format } from "./editorFormat";
 import { closeFormatBar, formatBar, type EditorFormatBar } from "./editorFormatBar";
 import { cancelImageSize } from "./editorImageSize";
@@ -168,6 +176,27 @@ export interface NoteEditor {
    * `false` while read only.
    */
   dictate: (text: string) => boolean;
+  /**
+   * Opens a proposal of the AI (ADR 0050): the editor locks and the document stays as it is.
+   * `dropped` runs once if the document changes or goes before the proposal is kept or ended.
+   * `null` while read only.
+   */
+  chatBegin: (
+    dropped: () => void,
+    labels?: ChatLabels,
+  ) => { text: string; selection: [number, number] | null } | null;
+  /** Says how long the note is and whether a part of it is selected, now and on each change. */
+  chatWatch: (listener: (note: { length: number; selected: boolean }) => void) => () => void;
+  /** Drops the selection, so a question is about the whole note. */
+  chatUnselect: () => void;
+  /** Shows the whole note as proposed; `done`: the answer is complete. */
+  chatShow: (next: string, done: boolean) => void;
+  /** `false` while the window keeps the note read only, also under an open proposal. */
+  chatWritable: () => boolean;
+  /** Puts the finished proposal into the note as one step of the history. */
+  chatKeep: () => boolean;
+  /** Takes the proposal away; the note is as it was. */
+  chatEnd: () => void;
   destroy: () => void;
 }
 
@@ -1443,7 +1472,26 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     const text = options.images.text?.bind() ?? null;
     return [shownImages(scope, options.images.words, text), imagePaste(scope, options.images)];
   };
+  /** Set while a proposal of the AI is open. */
+  let chatDropped: (() => void) | null = null;
+  let chatLabels: ChatLabels | undefined;
+  const chatWatchers = new Set<(note: { length: number; selected: boolean }) => void>();
+  const chatNote = () => ({
+    length: view.state.doc.length,
+    selected: !view.state.selection.main.empty,
+  });
+  const tellChatWatchers = () => {
+    for (const listener of chatWatchers) listener(chatNote());
+  };
+  // The preview follows the writing until the person scrolls or types for themselves.
+  let chatFollows = true;
+  const dropChat = () => {
+    const tell = chatDropped;
+    chatDropped = null;
+    tell?.();
+  };
   const format = (view: EditorView, wanted: Format) => {
+    if (view.state.readOnly) return;
     // Without links, brackets are plain text here: nothing to put around the words.
     if (wanted === "link" && options.links === undefined) return;
     applyFormat(view, wanted, options.links?.suggest);
@@ -1456,6 +1504,7 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
       selection: EditorSelection.cursor(text.length),
       extensions: [
         lock.of(readOnlyLock(readOnly)),
+        chatPreview,
         nonce,
         history(),
         keymap.of([
@@ -1496,12 +1545,17 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
           if (update.docChanged && !outside) options.onChange(update.state.doc.toString());
           if (update.docChanged || update.selectionSet) cursor.report(update.view);
           if (update.focusChanged) options.onFocus(update.view.hasFocus);
+          if (update.docChanged && update.state.field(chatPreview) === null) dropChat();
+          if (update.docChanged || update.selectionSet) tellChatWatchers();
         }),
       ],
     });
   };
   const view = new EditorView({ parent, state: state(options.text) });
   cursor.report(view, true);
+  const unwatchScrolling = watchScrolling(view, () => {
+    chatFollows = false;
+  });
   return {
     focus: () => {
       view.focus();
@@ -1510,8 +1564,10 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
       format(view, wanted);
     },
     load: (text) => {
+      dropChat();
       view.setState(state(text));
       cursor.report(view, true);
+      tellChatWatchers();
     },
     update: (text) => {
       const change = changedRange(view.state.doc.toString(), editorText(text));
@@ -1590,7 +1646,68 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     },
     closeFormatBar: () => closeFormatBar(view),
     cancelImageSize: () => cancelImageSize(view),
+    chatWatch: (listener) => {
+      chatWatchers.add(listener);
+      listener(chatNote());
+      return () => {
+        chatWatchers.delete(listener);
+      };
+    },
+    chatUnselect: () => {
+      view.dispatch({ selection: { anchor: view.state.selection.main.head } });
+      view.focus();
+    },
+    chatBegin: (dropped, labels) => {
+      chatLabels = labels;
+      chatFollows = true;
+      if (view.state.readOnly && view.state.field(chatPreview) === null) return null;
+      const base = view.state.doc.toString();
+      const { from, to } = view.state.selection.main;
+      chatDropped = dropped;
+      view.dispatch({ effects: setChatPreview.of({ base, next: base, done: false, labels }) });
+      return { text: base, selection: from < to ? [from, to] : null };
+    },
+    chatShow: (next, done) => {
+      const open = view.state.field(chatPreview);
+      if (open === null) return;
+      const preview = { base: open.base, next, done, labels: chatLabels };
+      // A new run begins to write over a finished proposal: follow again.
+      if (open.done && !done) chatFollows = true;
+      view.dispatch({ effects: setChatPreview.of(preview) });
+      if (!chatFollows) return;
+      // Far outside the view the mark is not drawn yet: the editor goes there first.
+      const at = lastChange(view.state.doc, preview);
+      if (at !== null && view.dom.querySelector(".cm-ai-caret") === null) {
+        view.dispatch({ effects: EditorView.scrollIntoView(at, { y: "nearest", yMargin: 48 }) });
+      }
+      followCaret(view);
+    },
+    chatWritable: () => !readOnly,
+    chatKeep: () => {
+      const open = view.state.field(chatPreview);
+      // The window's own lock still counts: a note that became read only keeps its text.
+      if (open === null || !open.done || readOnly || view.state.doc.toString() !== open.base) {
+        return false;
+      }
+      const change = changedRange(open.base, editorText(open.next));
+      chatDropped = null;
+      view.dispatch({
+        effects: setChatPreview.of(null),
+        ...(change === null ? {} : { changes: change }),
+        annotations: isolateHistory.of("full"),
+        userEvent: "input.ai",
+      });
+      return true;
+    },
+    chatEnd: () => {
+      chatDropped = null;
+      if (view.state.field(chatPreview) !== null) {
+        view.dispatch({ effects: setChatPreview.of(null) });
+      }
+    },
     destroy: () => {
+      dropChat();
+      unwatchScrolling();
       cursor.stop();
       view.destroy();
     },

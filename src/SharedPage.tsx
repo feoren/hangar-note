@@ -41,6 +41,7 @@ import {
   type SharedSession,
 } from "./sharedNotes";
 import { matchHubShortcut, matchNoteShortcut } from "./shortcuts";
+import { ChatButton, NoteChat } from "./NoteChat";
 import { useHangarInstalled } from "./useHangar";
 import { PLATFORM } from "./useNotesArea";
 import type { NotesModel } from "./useNotesArea";
@@ -64,6 +65,8 @@ export function SharedPage({ m }: { m: NotesModel }) {
   /** "Send to Hangar": its dialog is open; `confirmed` once the person answered the question. */
   const [sending, setSending] = useState<{ id: string; confirmed: boolean } | null>(null);
   const hangar = useHangarInstalled();
+  /** The chat at the foot of the note (ADR 0050). */
+  const [chatOpen, setChatOpen] = useState(false);
   const askId = useId();
   const askCancel = useRef<HTMLButtonElement>(null);
   const host = useRef<HTMLDivElement>(null);
@@ -225,6 +228,7 @@ export function SharedPage({ m }: { m: NotesModel }) {
   }, [ready]);
 
   const title = editing?.title ?? "";
+  const chatOffered = ready && hangar.installed && m.writable;
   const stateText =
     saveState === "failed"
       ? t("notes.unsaved")
@@ -330,6 +334,14 @@ export function SharedPage({ m }: { m: NotesModel }) {
               {stateText}
             </span>
             <DictationButton className="icon-button" />
+            {chatOffered && (
+              <ChatButton
+                open={chatOpen}
+                onToggle={() => {
+                  setChatOpen((open) => !open);
+                }}
+              />
+            )}
             {editing !== null && (
               <button
                 type="button"
@@ -474,6 +486,23 @@ export function SharedPage({ m }: { m: NotesModel }) {
             />
           </div>
         </div>
+        {id !== null && (
+          <NoteChat
+            key={id}
+            host={{
+              editor: () => editor.current,
+              flush: () => session.current?.flush() ?? Promise.resolve(false),
+              note: () => {
+                const folderKey = m.shared.folderKey;
+                return folderKey === null ? null : { folderKey, id };
+              },
+            }}
+            shared
+            offered={chatOffered}
+            open={chatOpen}
+            onOpenChange={setChatOpen}
+          />
+        )}
       </section>
       {menu !== null && (
         <PopupMenu

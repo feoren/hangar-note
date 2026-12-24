@@ -164,6 +164,7 @@ const editor = vi.hoisted(() => {
   return state;
 });
 
+vi.mock("./chatApi", async () => (await import("./chatTesting")).waitingChat);
 vi.mock("./editor", () => ({
   createNoteEditor: (parent: HTMLElement, options: EditorOptions) => {
     editor.options = options;
@@ -174,6 +175,7 @@ vi.mock("./editor", () => ({
     content.tabIndex = 0;
     parent.append(content);
     return {
+      ...chatStandIn,
       focus: () => {
         content.focus();
       },
@@ -209,6 +211,7 @@ vi.mock("./editor", () => ({
   },
 }));
 
+const { askChat, chatStandIn } = await import("./chatTesting");
 const { NoteWindow } = await import("./NoteWindow");
 const { forgetDictation, heard, speak } = await import("./dictationTesting");
 const { STICKY_LINE_NUMBERS_KEY } = await import("./stickyLineNumbers");
@@ -2154,5 +2157,40 @@ describe("note window and dictation", () => {
     await heard(words);
     expect(api.writeSticky).toHaveBeenCalledWith("Einkaufen und Brot", "v1");
     expect(api.deleteNote).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a question of the chat that waits", () => {
+  const open = () =>
+    container.querySelector<HTMLButtonElement>(`button[aria-label="${t("chat.title")}"]`);
+  const openMenu = () =>
+    press(get(`.note-head button[aria-label="${t("note.menu")}"]`, HTMLButtonElement));
+  const waiting = () => container.querySelector(".note-chat .chat-consent");
+
+  it.each([
+    [
+      "Hangar is not installed any more",
+      async () => {
+        api.hangarInstalled.mockResolvedValue(false);
+        await openMenu();
+      },
+    ],
+    [
+      "the question whether Hangar is there fails",
+      async () => {
+        api.hangarInstalled.mockRejectedValue(new Error("busy"));
+        await openMenu();
+      },
+    ],
+  ])("stays in sight when %s", async (_name, change) => {
+    api.hangarInstalled.mockResolvedValue(true);
+    await render();
+    const button = open();
+    if (!button) throw new Error("chat button missing");
+    await press(button);
+    await askChat(container, act);
+    expect(waiting()).not.toBeNull();
+    await change();
+    expect(waiting()).not.toBeNull();
   });
 });

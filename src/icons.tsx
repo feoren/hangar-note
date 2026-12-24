@@ -495,3 +495,12 @@ export function MoonIcon(props: IconProps) {
     </Svg>
   );
 }
+
+/** The chat with an AI (ADR 0050). */
+export function SparkleIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M7 2.5l1.3 3.7L12 7.5 8.3 8.8 7 12.5 5.7 8.8 2 7.5l3.7-1.3zM12.5 10.5v3M11 12h3" />
+    </Svg>
+  );
+}

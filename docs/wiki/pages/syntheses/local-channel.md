@@ -427,6 +427,24 @@ was its draft). Code: `crates/hangar-note-core/src/to_hangar/team.rs`.
   `team-changed` to the notes area, which asks `shared_status` again.
 - Bodies, plaintexts and answers are held in `Zeroizing` buffers; nothing of them is logged.
 
+## Hangar Note's client of the chat routes
+Decision: [[0050-ai-chat-in-a-note]]; contract: Hangar's ADR 0052 (binding). Code:
+`crates/hangar-note-core/src/to_hangar/chat.rs`.
+- `POST /chat/models`, `/chat/start`, `/chat/next`, `/chat/cancel`, each with `version: 1`, one
+  proven exchange with `token` like `sessions`. `models` is read anew before every `start`.
+- `next` is a long poll: the cursor goes back as text; the text of an answer with `done: true` is
+  appended before its `reason`. A failed poll is repeated with the same cursor, which reads the
+  same text again.
+- Errors: `unknown-route` (an older Hangar), `unknown-model`, `unknown-run` (404),
+  `target-changed` (409, nothing was sent), `invalid` (400), `too-large` (413), `busy` (503, with
+  or without `retryMs`).
+- Every model of `models` has an opaque `target`, which `start` must name as the list showed it; a
+  list without it counts as an older Hangar.
+- Answers are checked whole; unknown added fields are ignored. `truncated` (the list is shortened:
+  only local models are left out) and `lengthChecked` per model (`false` or absent: the server may
+  cut a long prompt unnoticed, which the panel says for a long note) are read tolerantly.
+  `unsupported-version` counts as an older or newer Hangar.
+
 ## Verified
 - Tests in `crates/hangar-note-core/src/channel/` (2026-11-26, Windows 11): RFC 4231 vectors and the known
   answer above; the server's checks (wrong or missing token, foreign host, browser origin, 415,

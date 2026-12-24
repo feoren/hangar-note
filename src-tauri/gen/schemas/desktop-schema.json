@@ -213,6 +213,48 @@
           "markdownDescription": "Enables the attach_tab command without any pre-configured scope."
         },
         {
+          "description": "Enables the chat_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-chat-cancel",
+          "markdownDescription": "Enables the chat_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the chat_consent command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-chat-consent",
+          "markdownDescription": "Enables the chat_consent command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the chat_models command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-chat-models",
+          "markdownDescription": "Enables the chat_models command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the chat_next command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-chat-next",
+          "markdownDescription": "Enables the chat_next command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the chat_reset_consents command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-chat-reset-consents",
+          "markdownDescription": "Enables the chat_reset_consents command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the chat_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-chat-start",
+          "markdownDescription": "Enables the chat_start command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the chat_start_hangar command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-chat-start-hangar",
+          "markdownDescription": "Enables the chat_start_hangar command without any pre-configured scope."
+        },
+        {
           "description": "Enables the check_update command without any pre-configured scope.",
           "type": "string",
           "const": "allow-check-update",
@@ -1285,6 +1327,48 @@
           "type": "string",
           "const": "deny-attach-tab",
           "markdownDescription": "Denies the attach_tab command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the chat_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-chat-cancel",
+          "markdownDescription": "Denies the chat_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the chat_consent command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-chat-consent",
+          "markdownDescription": "Denies the chat_consent command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the chat_models command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-chat-models",
+          "markdownDescription": "Denies the chat_models command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the chat_next command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-chat-next",
+          "markdownDescription": "Denies the chat_next command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the chat_reset_consents command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-chat-reset-consents",
+          "markdownDescription": "Denies the chat_reset_consents command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the chat_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-chat-start",
+          "markdownDescription": "Denies the chat_start command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the chat_start_hangar command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-chat-start-hangar",
+          "markdownDescription": "Denies the chat_start_hangar command without any pre-configured scope."
         },
         {
           "description": "Denies the check_update command without any pre-configured scope.",

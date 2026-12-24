@@ -1,6 +1,7 @@
 //! Hangar Note: Hangar's notes area as an app of its own, with sticky notes on the desktop
 //! (ADR 0001, ADR 0002 in `docs/wiki/pages/decisions/`).
 
+pub mod chat;
 pub mod clip_note;
 pub mod commands;
 pub mod desk_sets;
@@ -335,6 +336,12 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(shortcut::plugin())
         .plugin(updates::plugin())
+        .on_page_load(|webview, payload| {
+            // A page loaded again asks anew; the run of the one before it has no reader.
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                chat::window_gone(webview.app_handle(), webview.label());
+            }
+        })
         .on_window_event(|window, event| {
             dictation::on_window_event(window, event);
             windows::on_window_event(window, event);
@@ -473,6 +480,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             app.manage(stickies);
             // Sending a note to Hangar (ADR 0020): Hangar's events are read only while needed.
             app.manage(hangar::start(app.handle()));
+            chat::manage(app, &data_dir);
 
             let actions = Arc::new(AppActions {
                 app: app.handle().clone(),
@@ -677,6 +685,13 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::send_note_to_hangar,
             commands::send_sticky_to_hangar,
             commands::hangar_waiting,
+            chat::chat_models,
+            chat::chat_start,
+            chat::chat_next,
+            chat::chat_cancel,
+            chat::chat_consent,
+            chat::chat_reset_consents,
+            chat::chat_start_hangar,
             shared::shared_status,
             shared::shared_team_overview,
             shared::shared_team_level,

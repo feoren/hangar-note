@@ -2286,6 +2286,7 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
             }
         }
         WindowEvent::Destroyed => {
+            crate::chat::window_gone(window.app_handle(), label);
             if let Some(presences) = window.try_state::<Presences>() {
                 presences.forget(label);
             }

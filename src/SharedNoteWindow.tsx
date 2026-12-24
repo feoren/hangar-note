@@ -101,6 +101,8 @@ import {
 import { fadeVariables, isFaded } from "./stickyFade";
 import { currentPlatform, matchNoteShortcut, shortcutLabel, type NoteAction } from "./shortcuts";
 import { dictation, useDictationTarget, useDictationView } from "./useDictation";
+import { ChatButton, NoteChat } from "./NoteChat";
+import { inChat } from "./chatRules";
 import { useHangarInstalled, useHangarWaiting } from "./useHangar";
 import { useImageNotice } from "./useImageNotice";
 import { DictationButton } from "./DictationButton";
@@ -166,6 +168,8 @@ export function SharedNoteWindow({
   const [sending, setSending] = useState<{ confirmed: boolean } | null>(null);
   const hangar = useHangarInstalled();
   const hangarNotes = useHangarWaiting();
+  /** The chat at the foot of the note (ADR 0050). */
+  const [chatOpen, setChatOpen] = useState(false);
   const refreshHangar = hangar.refresh;
   useEffect(() => {
     if (menuOpen) refreshHangar();
@@ -434,7 +438,7 @@ export function SharedNoteWindow({
   // The note's keys (shortcuts.ts) before the editor sees them; no new note from here.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (sending !== null || asking || picking) return;
+      if (sending !== null || asking || picking || inChat(event.target)) return;
       const action = matchNoteShortcut(event, PLATFORM);
       if (action === null || action === "newNote") return;
       if (action === "leave") {
@@ -565,6 +569,7 @@ export function SharedNoteWindow({
   const withKeys = (text: string, action: (typeof FORMATS)[number]) =>
     t("common.withShortcut", { label: text, keys: shortcutLabel(action, PLATFORM, t) });
   const toolsShown = (focused || hovered) && open;
+  const chatOffered = hangar.installed && textShown && editing !== null;
   const savedText =
     saveState === "failed"
       ? t("notes.unsaved")
@@ -639,22 +644,32 @@ export function SharedNoteWindow({
             <ChevronDownIcon />
           </button>
         ) : (
-          <button
-            ref={menuButton}
-            type="button"
-            className="icon-button"
-            title={t("note.menu")}
-            aria-label={t("note.menu")}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => {
-              // Read now, not while drawing: whether "Untick all" has anything to do (ADR 0024).
-              setCanUntick(checklistProgress(session.current?.text() ?? "").done > 0);
-              setMenuOpen((value) => !value);
-            }}
-          >
-            <MoreIcon />
-          </button>
+          <>
+            {chatOffered && (
+              <ChatButton
+                open={chatOpen}
+                onToggle={() => {
+                  setChatOpen((shown) => !shown);
+                }}
+              />
+            )}
+            <button
+              ref={menuButton}
+              type="button"
+              className="icon-button"
+              title={t("note.menu")}
+              aria-label={t("note.menu")}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => {
+                // Read now, not while drawing: whether "Untick all" has anything to do (ADR 0024).
+                setCanUntick(checklistProgress(session.current?.text() ?? "").done > 0);
+                setMenuOpen((value) => !value);
+              }}
+            >
+              <MoreIcon />
+            </button>
+          </>
         )}
         <button
           type="button"
@@ -864,6 +879,22 @@ export function SharedNoteWindow({
       <div key="body" className="note-body" ref={host} hidden={!textShown}>
         {body.kind === "loading" && <p className="note-message muted">{t("note.loading")}</p>}
       </div>
+
+      {editing !== null && (
+        <NoteChat
+          key="chat"
+          host={{
+            editor: () => editor.current,
+            flush: flushText,
+            note: () => null,
+          }}
+          shared
+          offered={chatOffered}
+          hidden={rolledUp}
+          open={chatOpen}
+          onOpenChange={setChatOpen}
+        />
+      )}
 
       {copied !== null && (
         <p key="copied" className="note-message" role="status">

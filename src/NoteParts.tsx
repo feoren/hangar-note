@@ -2,6 +2,7 @@
 // list row with its menu, the open note as a page, the note on the desktop, the held draft and
 // the footer's save state. They render what useNotesArea.tsx offers and hold no logic of their own.
 
+import { ChatButton, NoteChat } from "./NoteChat";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 
 import { rowCategories, rowDots } from "./categories";
@@ -897,15 +898,29 @@ export function NoteFooter({ m }: { m: NotesModel }) {
   const { note } = m;
   const synced = useNoteSynced(note?.folderKey ?? null, note?.id ?? null);
   if (note === null || note.onDesktop) return null;
+  const tone = toneVariables(noteTone(note.color, m.theme));
   return (
-    <CursorFooter
-      store={m.cursor}
-      language={m.language}
-      position={!m.preview}
-      dictation={!m.preview && m.writable}
-      synced={synced}
-      style={toneVariables(noteTone(note.color, m.theme))}
-    />
+    <>
+      <div className="note-chat-tone" style={tone}>
+        <NoteChat
+          key={note.id}
+          host={m.chat.host}
+          shared={false}
+          offered={m.chat.offered}
+          open={m.chat.open}
+          hidden={m.chat.hidden}
+          onOpenChange={m.chat.setOpen}
+        />
+      </div>
+      <CursorFooter
+        store={m.cursor}
+        language={m.language}
+        position={!m.preview}
+        dictation={!m.preview && m.writable}
+        synced={synced}
+        style={tone}
+      />
+    </>
   );
 }
 
@@ -975,20 +990,23 @@ export function UnsavedMark({ m }: { m: NotesModel }) {
 }
 
 export function PreviewToggle({ m }: { m: NotesModel }) {
-  const { t, openText } = m;
+  const { t, openText, chat } = m;
   if (openText === null) return null;
   return (
-    <button
-      type="button"
-      className={m.preview ? "icon-button toggle on" : "icon-button toggle"}
-      aria-pressed={m.preview}
-      aria-label={t("notes.preview")}
-      title={t("notes.preview")}
-      disabled={openText.id === null}
-      onClick={m.togglePreview}
-    >
-      <EyeIcon />
-    </button>
+    <>
+      {chat.offered && <ChatButton open={chat.open && !chat.hidden} onToggle={chat.toggle} />}
+      <button
+        type="button"
+        className={m.preview ? "icon-button toggle on" : "icon-button toggle"}
+        aria-pressed={m.preview}
+        aria-label={t("notes.preview")}
+        title={t("notes.preview")}
+        disabled={openText.id === null}
+        onClick={m.togglePreview}
+      >
+        <EyeIcon />
+      </button>
+    </>
   );
 }
 

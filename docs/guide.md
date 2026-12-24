@@ -431,6 +431,25 @@ Hangar Note is built to work next to the Hangar desktop app.
 > [ADR 0005](wiki/pages/decisions/0005-shared-notes-folder.md) and
 > [ADR 0021](wiki/pages/decisions/0021-solo-vaults.md).
 
+### Chat with an AI in a note
+
+While Hangar is installed, the sparkle button of a note (or `Ctrl+Shift+A`) opens a chat at its
+foot. Ask for a change ("make tasks out of this") or ask a question about the note. Hangar runs
+the model, so it has to be running; if it is not, the chat offers to start it.
+
+- **You keep or discard.** The AI writes into the note while you watch: old lines struck
+  through, new ones marked. The note is locked meanwhile and its file stays as it is until you
+  choose _Keep_; one undo brings the old text back. _Stop_ ends it at any time. With text selected,
+  only that part is changed.
+- **Where your text goes.** The model menu sorts into _On this computer_, _On another computer_ and
+  _Cloud_ (only the smallest model of each provider). Before a note first leaves your computer,
+  Hangar Note asks. Shared and team notes go to models on this computer only. A server on this
+  computer (`127.0.0.1`) counts as this computer, although it can pass your text on; Hangar Note
+  cannot see that.
+- Your questions and the answers are not stored.
+
+Models on a cloud provider can cost money or quota there.
+
 ## Keyboard shortcuts
 
 On macOS (planned) `Cmd` takes the place of `Ctrl`. No shortcut takes a `Ctrl+letter` that the
@@ -449,6 +468,7 @@ editor needs for typing.
 - `Alt` and an arrow key on a card in the Paper look: move the card, also several selected ones; the
   arrow keys alone go to the nearest card
 - `Ctrl+P`: print the open note or save it as a PDF
+- `Ctrl+Shift+A`: open or close the AI chat of the note
 - `Shift+F10` or the menu key: open the menu of a note, a color or a category
 - `Ctrl+1` to `Ctrl+3`: show the level Private, Project or Team
 - `Ctrl+Shift+S`: show or hide the sidebar

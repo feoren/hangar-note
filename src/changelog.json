@@ -74,6 +74,20 @@
         "zh": "将便签绑定到程序：仅当该程序位于前台时显示（Windows）。"
       },
       {
+        "de": "KI-Chat in der Notiz (mit Hangar): Die KI schreibt live mit, du behältst oder verwirfst. Strg+Umschalt+A öffnet ihn.",
+        "en": "AI chat in a note (with Hangar): the AI writes live into it, you keep or discard it. Ctrl+Shift+A opens it.",
+        "el": "Συνομιλία AI στη σημείωση (με Hangar): το AI γράφει ζωντανά, εσύ το κρατάς ή το απορρίπτεις. Ανοίγει με Ctrl+Shift+A.",
+        "es": "Chat con IA en la nota (con Hangar): la IA escribe en directo y tú la conservas o la descartas. Se abre con Ctrl+Shift+A.",
+        "fr": "Chat IA dans la note (avec Hangar) : l’IA écrit en direct, tu gardes ou rejettes. Ctrl+Maj+A l’ouvre.",
+        "it": "Chat IA nella nota (con Hangar): l’IA scrive dal vivo, tu mantieni o scarti. Si apre con Ctrl+Maiusc+A.",
+        "ja": "ノート内のAIチャット（Hangar使用）：AIがその場で書き込み、採用するか破棄するかを選べます。Ctrl+Shift+Aで開きます。",
+        "pl": "Czat z AI w notatce (z Hangarem): AI pisze na żywo, a ty zachowujesz lub odrzucasz. Otwiera go Ctrl+Shift+A.",
+        "pt": "Conversa com IA na nota (com o Hangar): a IA escreve ao vivo e tu manténs ou descartas. Ctrl+Shift+A abre.",
+        "ru": "Чат с ИИ в заметке (через Hangar): ИИ пишет прямо в неё, а ты оставляешь или отклоняешь. Открывается Ctrl+Shift+A.",
+        "tr": "Notta yapay zekâ sohbeti (Hangar ile): yapay zekâ canlı yazar, sen tutar veya atarsın. Ctrl+Shift+A ile açılır.",
+        "zh": "笔记内的 AI 聊天（需要 Hangar）：AI 实时写入，你决定保留或舍弃。按 Ctrl+Shift+A 打开。"
+      },
+      {
         "de": "Haftnotizen als Tabs: hefte Notizen in einem Fenster an, wechsle mit Strg+Tab und wähle in den Einstellungen, ob neue als Tab öffnen.",
         "en": "Sticky notes as tabs: attach notes to one window, switch with Ctrl+Tab and choose in the settings whether new ones open as tabs.",
         "el": "Σημειώσεις ως καρτέλες: πρόσθεσέ τες σε ένα παράθυρο, άλλαξε με Ctrl+Tab και διάλεξε στις ρυθμίσεις αν οι νέες ανοίγουν ως καρτέλες.",

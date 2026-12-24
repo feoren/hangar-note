@@ -9,6 +9,7 @@
 //! - `team.rs`: the client of Hangar's team routes (`team/status`, `team/open`, `team/seal`, ADR
 //!   0022), which the shared notes of a team vault go through.
 
+pub mod chat;
 pub mod client;
 pub mod link;
 pub mod team;

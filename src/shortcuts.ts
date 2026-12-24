@@ -3,6 +3,7 @@
 // italic, so the note claims them on purpose; everything else needs Shift, so no Ctrl+letter the
 // editor uses is taken: Ctrl+Shift+X strikethrough (as in Google Docs and Word Online),
 // Ctrl+Shift+8 bullet list and Ctrl+Shift+9 checklist (as in Google Docs), Ctrl+Shift+H heading.
+// Ctrl+Shift+A opens the chat with an AI (ADR 0050).
 // Ctrl+K makes a link, as in every editor; CodeMirror binds it on no platform (its Ctrl+K on macOS
 // is the Control key, not Cmd). Escape closes the bar over a selection first (editorFormatBar.ts),
 // then leaves the editor, which hides the formatting bar. A sticky window with tabs (ADR 0043)
@@ -157,6 +158,18 @@ const QUICK_NOTE: Chord = { shift: true, key: "N" };
 const SIDEBAR: Chord = { shift: true, key: "S" };
 
 const PRINT: Chord = { shift: false, key: "P" };
+
+/** The chat with an AI in the open note (ADR 0050): Shift, so Ctrl+A still selects all. */
+const CHAT: Chord = { shift: true, key: "A" };
+
+/** Ctrl+Shift+A (Shift+Cmd+A on macOS): open or close the chat of the note. */
+export function matchChatShortcut(event: KeyInfo, platform: Platform): boolean {
+  return pressed(event, CHAT, platform);
+}
+
+export function chatShortcutLabel(platform: Platform, t: Translate): string {
+  return chordLabel(CHAT, platform, t);
+}
 
 export type TextSizeKey = "larger" | "smaller" | "reset";
 

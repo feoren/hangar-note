@@ -17,6 +17,7 @@ import {
   printShortcutLabel,
   quickSearchShortcutLabel,
   selectionKeyLabels,
+  chatShortcutLabel,
   shortcutLabel,
   textSizeShortcutLabel,
   sidebarShortcutLabel,
@@ -135,6 +136,7 @@ export function keyList(m: KeyListModel, dictation: DictationKey | null = null):
     fixed(shortcutLabel("task", PLATFORM, t), t("format.task")),
     // A link `[[Title]]` to another note (ADR 0016).
     fixed(shortcutLabel("link", PLATFORM, t), t("format.link")),
+    fixed(chatShortcutLabel(PLATFORM, t), t("chat.title")),
     fixed(t("links.keys", follow), t("keys.followLink")),
     fixed(
       t("links.keys", { click: choose.toggleClick, key: choose.toggleKey }),

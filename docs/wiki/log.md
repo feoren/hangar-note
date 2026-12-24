@@ -962,3 +962,6 @@ Decided how a sticky note follows the program in front, and that the rule is the
 
 ## [2026-12-24] schema | ADR 0052: security review follow-ups
 Unused program names are removed, and a watch that cannot start hides nothing. Pages changed: decisions/0052-pinned-to-a-program.md.
+
+## [2026-12-24] schema | ADR 0050: a chat with an AI in the open note
+Decided how the chat writes into a note without losing text, what may leave the computer and how Hangar's chat routes are used. Pages changed: decisions/0050-ai-chat-in-a-note.md (new), syntheses/local-channel.md, index.md.

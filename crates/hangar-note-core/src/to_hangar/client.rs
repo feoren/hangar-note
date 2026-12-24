@@ -460,6 +460,23 @@ impl HangarClient {
         })
     }
 
+    /// One proven exchange, the answer as it came; the chat routes read their own refusals and
+    /// have their own body limit (`super::chat`).
+    pub(super) fn exchange(
+        &self,
+        path: &str,
+        body: &[u8],
+        time: Duration,
+        slot: Option<&StreamSlot>,
+    ) -> Result<channel::Answer, LinkError> {
+        let peer = Peer {
+            port: self.port,
+            token: &self.token,
+            key: &self.key,
+        };
+        Ok(exchange(&peer, path, body, time, slot)?)
+    }
+
     /// One proven exchange; a proven answer other than 200 is [`LinkError::Refused`].
     fn call(
         &self,
@@ -471,12 +488,7 @@ impl HangarClient {
         if body.len() > MAX_BODY_BYTES {
             return Err(LinkError::Refused(ErrorCode::TooLarge));
         }
-        let peer = Peer {
-            port: self.port,
-            token: &self.token,
-            key: &self.key,
-        };
-        let answer = exchange(&peer, path, body, time, slot)?;
+        let answer = self.exchange(path, body, time, slot)?;
         if answer.status == 200 {
             Ok(answer.body)
         } else {

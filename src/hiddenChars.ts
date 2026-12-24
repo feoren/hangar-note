@@ -140,6 +140,24 @@ function previewHiddenChars(text: string): number[] {
   return contextual.length === 0 ? fixed : [...fixed, ...contextual].sort((a, b) => a - b);
 }
 
+/**
+ * `text` with a dot in place of every hidden character, the object replacement character
+ * included: for places that show a text without its marks (the AI's proposal and answer, ADR
+ * 0050). The same characters as the editor marks.
+ */
+export function visible(text: string): string {
+  const plain = text.replaceAll("\ufffc", "\u2022");
+  const starts = previewHiddenChars(plain);
+  if (starts.length === 0) return plain;
+  let out = "";
+  let done = 0;
+  for (const at of starts) {
+    out += `${plain.slice(done, at)}\u2022`;
+    done = at + ((plain.codePointAt(at) ?? 0) > 0xffff ? 2 : 1);
+  }
+  return out + plain.slice(done);
+}
+
 /** A code point as Unicode writes it: `U+202E`, `U+E0041`. */
 export function codePointName(code: number): string {
   return `U+${code.toString(16).toUpperCase().padStart(4, "0")}`;

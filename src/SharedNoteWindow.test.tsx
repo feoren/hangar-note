@@ -117,6 +117,7 @@ const editor = vi.hoisted(() => {
   return state;
 });
 
+vi.mock("./chatApi", async () => (await import("./chatTesting")).waitingChat);
 vi.mock("./editor", () => ({
   createNoteEditor: (parent: HTMLElement, options: EditorOptions) => {
     editor.options = options;
@@ -125,6 +126,7 @@ vi.mock("./editor", () => ({
     content.className = "cm-content";
     parent.append(content);
     return {
+      ...chatStandIn,
       focus: vi.fn(),
       format: vi.fn(),
       load: (text: string) => {
@@ -147,6 +149,7 @@ vi.mock("./editor", () => ({
   },
 }));
 
+const { askChat, chatStandIn } = await import("./chatTesting");
 const { SharedNoteWindow } = await import("./SharedNoteWindow");
 const { forgetDictation, heard, speak } = await import("./dictationTesting");
 
@@ -607,5 +610,49 @@ describe("a shared note and dictation", () => {
     await speak();
     const button = container.querySelector(".dictation-button");
     expect(button?.closest(".cursor-footer")).not.toBeNull();
+  });
+});
+
+describe("a run of the chat in a shared note", () => {
+  const open = () =>
+    container.querySelector<HTMLButtonElement>(`button[aria-label="${t("chat.title")}"]`);
+  const waiting = () => container.querySelector(".note-chat .chat-working");
+
+  it.each([
+    [
+      "Hangar is not installed any more",
+      async () => {
+        api.hangarInstalled.mockResolvedValue(false);
+        await openMenu();
+      },
+    ],
+    [
+      "the question whether Hangar is there fails",
+      async () => {
+        api.hangarInstalled.mockRejectedValue(new Error("busy"));
+        await openMenu();
+      },
+    ],
+  ])("stays in sight when %s", async (_name, change) => {
+    // A shared note takes models on this computer only, which ask for no consent: a run waits.
+    const { chatBackend } = (await import("./chatTesting")).waitingChat;
+    const here = { id: "here", name: "m", source: "Ollama", place: "local", network: false };
+    chatBackend.models.mockResolvedValue({
+      status: "ok",
+      models: [{ ...here, target: "t" }],
+      complete: true,
+      chosen: "here",
+      consents: [],
+    });
+    chatBackend.start.mockResolvedValue({ status: "started" });
+    chatBackend.next.mockReturnValue(new Promise(() => undefined));
+    await render();
+    const button = open();
+    if (!button) throw new Error("chat button missing");
+    await press(button);
+    await askChat(container, act);
+    expect(waiting()).not.toBeNull();
+    await change();
+    expect(waiting()).not.toBeNull();
   });
 });

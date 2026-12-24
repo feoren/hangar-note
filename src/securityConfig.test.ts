@@ -393,6 +393,28 @@ describe("shared notes on the desktop", () => {
     "allow-send-shared-sticky-to-hangar",
   ];
 
+  const chat = ["models", "start", "next", "cancel", "consent", "start-hangar"].map(
+    (name) => `allow-chat-${name}`,
+  );
+
+  it("gives the chat's commands to the windows with a note, never to the quick search", () => {
+    for (const name of ["hub", "note", "shared-note"]) {
+      expect(permissionsOf(`capabilities/${name}.json`), name).toEqual(
+        expect.arrayContaining(chat),
+      );
+    }
+    for (const permission of chat) {
+      expect(permissionsOf("capabilities/search.json")).not.toContain(permission);
+    }
+    // Withdrawing agreements belongs to the settings of the notes area.
+    expect(permissionsOf("capabilities/hub.json")).toContain("allow-chat-reset-consents");
+    for (const name of ["note", "shared-note", "search"]) {
+      expect(permissionsOf(`capabilities/${name}.json`), name).not.toContain(
+        "allow-chat-reset-consents",
+      );
+    }
+  });
+
   it("grants exactly what a shared sticky note needs, to its windows only", () => {
     const capability = readConfig("capabilities/shared-note.json");
     expect(field(capability, "windows")).toEqual(["shared-note-*"]);
@@ -412,6 +434,8 @@ describe("shared notes on the desktop", () => {
       "allow-hangar-installed",
       "allow-hangar-sessions",
       "allow-hangar-waiting",
+      // The chat in the note (ADR 0050): the backend takes the note from the window.
+      ...chat,
     ]);
   });
 

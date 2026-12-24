@@ -103,7 +103,11 @@ const BLUR = `(() => {
 
 /** Opens the note titled `title` from the list and waits for its text in the editor. */
 const openNote = (title) => [
-  { run: click(".note-row", title), ready: shows(".hangar-title", title) },
+  {
+    run: click(".note-row, .card-open", title),
+    // The Paper look has no title of its own above the text: there the editor is waited for.
+    ready: `(${DOC}.querySelector(".hangar-title") ? ${shows(".hangar-title", title)} : ${shows(".note-body .cm-content", title)})`,
+  },
   { ready: shows(".note-body .cm-content", title) },
   { run: BLUR, ready: "true" },
 ];
@@ -211,6 +215,96 @@ const helpOpen = () => [
   },
 ];
 
+/** Opens the chat of the open note and asks for two tasks (ADR 0050). */
+const askChat = (ready) => [
+  { run: click(`button[aria-label="${uiText("chat.title")}"]`), ready: shows(".chat-input") },
+  { ready: shows(".chat-model-name", "qwen3:8b") },
+  {
+    run: `(() => {
+      const input = ${DOC}.querySelector(".chat-input");
+      const win = input.ownerDocument.defaultView;
+      const set = Object.getOwnPropertyDescriptor(win.HTMLTextAreaElement.prototype, "value").set;
+      set.call(input, "Make tasks of the last points");
+      input.dispatchEvent(new win.Event("input", { bubbles: true }));
+      return true;
+    })()`,
+    ready: `(!${DOC}.querySelector(${JSON.stringify(`.chat-foot button[aria-label="${uiText("chat.send")}"]`)}).disabled)`,
+  },
+  { run: click(`.chat-foot button[aria-label="${uiText("chat.send")}"]`), ready },
+];
+
+/** Sticky note sizes the chat has to fit, from the smallest (bounds.rs). */
+const CHAT_STICKY_SIZES = [
+  [200, 160],
+  [240, 260],
+  [320, 320],
+];
+
+const resizeSticky = (width, height) => ({
+  run: `(() => {
+    const frame = document.querySelector(".window");
+    frame.style.width = "${width}px";
+    frame.style.height = "${height}px";
+    return true;
+  })()`,
+  ready: `(${DOC}.documentElement.clientWidth === ${width})`,
+});
+
+/** Check scenes of the chat: its states, in the main window and in sticky notes. */
+function chatScenes() {
+  const states = {
+    writing: () => askChat(shows(".cm-ai-added")),
+    proposal: () => askChat(shows(".chat-decide")),
+    lost: () => askChat(shows(".chat-decide")),
+    consent: () => askChat(shows(".chat-consent")),
+    error: () => askChat(shows(".chat-turn .chat-status")),
+    menu: () => [
+      {
+        run: click(`button[aria-label="${uiText("chat.title")}"]`),
+        ready: shows(".chat-model-name", "qwen3:8b"),
+      },
+      { run: click(".chat-model"), ready: shows(".popup-menu .chat-menu-note") },
+    ],
+    off: () => [
+      { run: click(`button[aria-label="${uiText("chat.title")}"]`), ready: shows(".chat-box") },
+    ],
+  };
+  return Object.entries(states).flatMap(([state, steps]) => [
+    {
+      name: `chat-${state}`,
+      file: `hangar-note-chat-${state}`,
+      maxBytes: 600 * KB,
+      look: "hangar",
+      check: true,
+      steps: [
+        { ready: count(".note-row, .card-open", 7) },
+        ...openNote("Release checklist"),
+        ...steps(),
+      ],
+    },
+    {
+      name: `chat-${state}-sticky`,
+      file: `hangar-note-chat-${state}-sticky`,
+      maxBytes: 600 * KB,
+      page: "sticky.html",
+      look: "hangar",
+      boot: STICKY_BOOT,
+      check: true,
+      steps: steps(),
+    },
+    ...CHAT_STICKY_SIZES.map(([width, height]) => ({
+      name: `chat-${state}-sticky-${width}`,
+      file: `hangar-note-chat-${state}-sticky-${width}x${height}`,
+      maxBytes: 600 * KB,
+      page: "sticky.html",
+      look: "hangar",
+      boot: STICKY_BOOT,
+      check: true,
+      steps: [resizeSticky(width, height), ...steps()],
+    })),
+  ]);
+}
+
 /**
  * The scenes: the README's first, in the order its images appear, then the check scenes. `file`:
  * the image name without scheme; `maxBytes`: the size limit of one image; `page`: the harness page to load (default index.html, the main window); `look`:
@@ -230,6 +324,7 @@ const helpOpen = () => [
  * `SCENE`).
  */
 const SCENES = [
+  ...chatScenes(),
   {
     // The hero: the Hangar look with the sidebar (levels, All notes, the project folders, the
     // colors), the dense list in the "Private" level and the release checklist open beside it in

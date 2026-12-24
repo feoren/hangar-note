@@ -128,6 +128,8 @@ import {
   shortcutLabel,
   type NoteAction,
 } from "./shortcuts";
+import { ChatButton, NoteChat } from "./NoteChat";
+import { inChat } from "./chatRules";
 import { useHangarInstalled, useHangarWaiting } from "./useHangar";
 import { createImageCache } from "./noteImages";
 import { useImageNotice } from "./useImageNotice";
@@ -214,6 +216,8 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
   const [hangarOpen, setHangarOpen] = useState(false);
   const hangar = useHangarInstalled();
   const hangarNotes = useHangarWaiting();
+  /** The chat at the foot of the note (ADR 0050). */
+  const [chatOpen, setChatOpen] = useState(false);
   // Opening the menu asks again, so the item follows an installation of Hangar.
   const refreshHangar = hangar.refresh;
   useEffect(() => {
@@ -765,7 +769,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // The dialog has the keys while it is open; its Escape closes only it.
-      if (hangarOpen || picking) return;
+      if (hangarOpen || picking || inChat(event.target)) return;
       if (matchPrintShortcut(event, PLATFORM)) {
         // Never the WebView's print of this small window, also in development where the guard
         // lets the key through (browserGuard.ts).
@@ -1061,6 +1065,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
   const formatLabel = (format: Format) => t(`format.${format}`);
 
   const toolsShown = focused || hovered;
+  const chatOffered = hangar.installed && writable && note !== null;
   const savedText =
     saveState === "failed" || tooLarge
       ? t("notes.unsaved")
@@ -1176,22 +1181,32 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
             <ChevronDownIcon />
           </button>
         ) : (
-          <button
-            ref={menuButton}
-            type="button"
-            className="icon-button"
-            title={t("note.menu")}
-            aria-label={t("note.menu")}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => {
-              // Read now, not while drawing: whether "Untick all" has anything to do (ADR 0024).
-              setCanUntick(checklistProgress(textRef.current).done > 0);
-              setMenuOpen((open) => !open);
-            }}
-          >
-            <MoreIcon />
-          </button>
+          <>
+            {chatOffered && (
+              <ChatButton
+                open={chatOpen}
+                onToggle={() => {
+                  setChatOpen((open) => !open);
+                }}
+              />
+            )}
+            <button
+              ref={menuButton}
+              type="button"
+              className="icon-button"
+              title={t("note.menu")}
+              aria-label={t("note.menu")}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => {
+                // Read now, not while drawing: whether "Untick all" has anything to do (ADR 0024).
+                setCanUntick(checklistProgress(textRef.current).done > 0);
+                setMenuOpen((open) => !open);
+              }}
+            >
+              <MoreIcon />
+            </button>
+          </>
         )}
         <button
           type="button"
@@ -1441,6 +1456,22 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
         {loadFailed && <p className="note-message">{t("note.loadFailed")}</p>}
         {!note && !loadFailed && <p className="note-message muted">{t("note.loading")}</p>}
       </div>
+
+      {note !== null && (
+        <NoteChat
+          key="chat"
+          host={{
+            editor: () => editor.current,
+            flush: () => saver.flush(),
+            note: () => null,
+          }}
+          shared={false}
+          offered={chatOffered}
+          hidden={rolledUp}
+          open={chatOpen}
+          onOpenChange={setChatOpen}
+        />
+      )}
 
       {note !== null && isWaiting(hangarNotes.waiting, note.folderKey, note.id) && (
         <p key="hangarWaiting" className="note-message note-waiting" role="status">

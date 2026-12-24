@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-chat-start-hangar"
+description = "Enables the chat_start_hangar command without any pre-configured scope."
+commands.allow = ["chat_start_hangar"]
+
+[[permission]]
+identifier = "deny-chat-start-hangar"
+description = "Denies the chat_start_hangar command without any pre-configured scope."
+commands.deny = ["chat_start_hangar"]

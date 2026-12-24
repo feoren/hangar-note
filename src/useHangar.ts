@@ -19,7 +19,8 @@ import { withWaiting } from "./hangarSend";
 
 /**
  * Whether Hangar is installed. `refresh` asks again; the answer before it stays shown meanwhile,
- * so an open menu does not flicker. A backend without the command answers an error: not installed.
+ * so an open menu does not flicker. A failed question keeps the last answer (at first: not
+ * installed): it says nothing about Hangar, and what hangs on it must not vanish.
  */
 export function useHangarInstalled(): { installed: boolean; refresh: () => void } {
   const [installed, setInstalled] = useState(false);
@@ -27,11 +28,11 @@ export function useHangarInstalled(): { installed: boolean; refresh: () => void 
   const refresh = useCallback(() => {
     const ask = ++asked.current;
     void hangarInstalled()
-      .catch(() => false)
       .then((answer) => {
         // Only the latest question counts: an older, slower answer may be out of date.
         if (ask === asked.current) setInstalled(answer);
-      });
+      })
+      .catch(() => null);
   }, []);
   useEffect(() => {
     refresh();

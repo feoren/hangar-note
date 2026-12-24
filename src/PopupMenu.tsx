@@ -30,6 +30,8 @@ export type MenuItem =
        */
       ariaLabel?: string | undefined;
       danger?: boolean | undefined;
+      /** A second, quieter line under the label. */
+      hint?: string | undefined;
       disabled?: boolean | undefined;
       /**
        * A state: shown with a check mark and announced as checked or not. `radio` makes it one
@@ -156,7 +158,10 @@ export function PopupMenu({ items: given, label, anchor, align = "end", at, onCl
               {item.checked === true ? <CheckIcon size={14} /> : item.icon}
             </span>
             {item.leading}
-            <span className="menu-label">{item.label}</span>
+            <span className="menu-label">
+              {item.label}
+              {item.hint !== undefined && <span className="menu-item-hint">{item.hint}</span>}
+            </span>
             {item.count !== undefined && <span className="menu-count">{item.count}</span>}
             {item.shortcut !== undefined && <kbd className="menu-shortcut">{item.shortcut}</kbd>}
           </button>

@@ -30,6 +30,7 @@ import {
   type StickyOpen,
 } from "./api";
 import { AppearanceFields } from "./AppearanceFields";
+import { resetChatConsents } from "./chatApi";
 import { NoteFontField, TextSizeField } from "./NoteFontFields";
 import { shippedFont } from "./noteFonts";
 import { TEXT_SIZE_DEFAULT } from "./textSize";
@@ -723,12 +724,46 @@ export function NotesSettings({
                 <DriveSyncSection language={app.language} />
 
                 <FamilySection />
+
+                <ChatSection />
               </>
             )}
           </div>
         </div>
       </div>
     </>
+  );
+}
+
+/** Withdraws every agreement to send notes elsewhere (ADR 0050). */
+function ChatSection() {
+  const t = useT();
+  const titleId = useId();
+  const [said, setSaid] = useState<"chat.resetDone" | "error.failed" | null>(null);
+  return (
+    <section className="field" aria-labelledby={titleId}>
+      <span id={titleId}>{t("chat.title")}</span>
+      <p className="field-hint">{t("chat.resetConsentsHint")}</p>
+      <button
+        type="button"
+        className="secondary-button"
+        onClick={() => {
+          resetChatConsents().then(
+            () => {
+              setSaid("chat.resetDone");
+            },
+            () => {
+              setSaid("error.failed");
+            },
+          );
+        }}
+      >
+        {t("chat.resetConsents")}
+      </button>
+      <p className="field-hint" role="status">
+        {said === null ? "" : t(said)}
+      </p>
+    </section>
   );
 }
 

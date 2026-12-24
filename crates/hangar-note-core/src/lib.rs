@@ -35,6 +35,7 @@ pub mod linux_session;
 pub mod marks;
 pub mod meta;
 pub mod naming;
+pub mod note_chat;
 pub mod notes;
 pub mod notices;
 pub mod ocr_child;
