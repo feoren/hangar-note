@@ -204,8 +204,11 @@ for good.
    reminder keys (from the present text **and** the earlier versions, before those go), earlier
    versions, set entries, marks, categories, `meta.json` and everything held in memory go. Reminder
    keys are unsalted hashes of a task's words (`reminders.rs:93-125`) and confirm a guess.
-6. `cleaned`: only once every place has reported is the journal deleted. Until then the app says
-   "not finished yet". Every step can be repeated.
+   What goes by the ID (versions, reminder keys, set entries, marks, categories, `meta.json`) stays
+   if another note in the list has that ID by now, and its versions are counted in the result.
+6. `cleaned`: from here on the ID may be another note's, so only temporary files and what is held in
+   memory are looked at again. The journal is deleted once every place has reported. Until then the
+   app says "not finished yet". Every step can be repeated.
 - If the note cannot be hidden yet or went to the desktop in between, it stays in the list and its
   versions are kept as before until the move goes on.
 
@@ -220,6 +223,7 @@ for good.
 | `sealed`, `.md` gone, sealed file right | go on with step 5 |
 | `removed`, sealed file missing or changed | delete nothing more, say so |
 | `removed`, sealed file right | repeat step 5 |
+| `cleaned` | step 6: temporary files and places only |
 
 - What cannot be assigned for sure is named, not deleted: `folder.json.broken-*`,
   `trash.json.broken-*`, unclear trash copies, images that only earlier versions named (with their
@@ -245,12 +249,14 @@ for good.
   share their earlier versions. Limit: if both the note and the deleted one were renamed after they got
   such an ID, that is not recognized, and a deleted note goes if its text is among those versions.
   Any other is counted, reported and stays, whatever its ID: the ID of a file found in the folder
-  comes from its name and belongs to every note that had it. **Earlier versions** are kept by ID and cannot be told
+  comes from its name and belongs to every note that had it.
+  **Earlier versions** are kept by ID and cannot be told
   apart: those of a deleted note with the same ID go too, and the dialog has to say so.
 - A temporary file of a write to the note goes at once. One of an index may hold the title and may
   belong to another program: the move stays "not finished yet" until the sweep's ten minutes are over.
 - The mark of a locked note stays in the data folder. If a plaintext file with it comes back
-  (another PC, Hangar Drive, an open Hangar window), the app says so and never deletes it; no version
+  (another PC, Hangar Drive, an open Hangar window), the app says so, also while the move is not
+  finished yet, and never deletes it; no version
   of it is kept until the person keeps the note as a plain one. Limits: a file that comes back
   without its index entry gets the ID of its file name and is then not recognized; and the mark of
   such an ID confirms a guessed name to somebody who reads the data folder.

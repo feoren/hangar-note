@@ -111,6 +111,9 @@ pub struct Left {
     pub unclear_trash: usize,
     /// Index files set aside as unreadable, which hold titles.
     pub set_aside: usize,
+    /// Earlier versions under the id of the note, which another note in the list has by now:
+    /// nobody can tell whose they are, so they stay.
+    pub versions: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -191,6 +194,9 @@ enum Phase {
     Prepared,
     Checked,
     Removed,
+    /// Every trace that goes by the note's id is gone. The id may belong to another note from
+    /// here on, so only temporary files and the app's own places are looked at again.
+    Cleaned,
 }
 
 /// The state of one move. Holds the plain file's name, which is mostly its title, only as long as
@@ -228,6 +234,9 @@ struct Journal {
     links: usize,
     #[serde(default)]
     images: usize,
+    /// See [`Left::versions`].
+    #[serde(default)]
+    versions: usize,
 }
 
 impl Journal {
@@ -557,6 +566,7 @@ impl Moves<'_> {
                 reminders: traces.reminders.clone(),
                 links: traces.links,
                 images: traces.images,
+                versions: 0,
             };
             self.record(&journal)?;
             match self.locked.write_prepared(&prepared) {
@@ -695,21 +705,35 @@ impl Moves<'_> {
             journal.entry = None;
             self.record(&journal)?;
         }
-        self.clean(&journal)
+        self.clean(journal)
     }
 
-    /// Removes the note's traces. Each step can be run again; the journal goes last.
-    fn clean(&self, journal: &Journal) -> Result<Moved, MoveError> {
+    /// Whether a note with the id is in the list: another one, or this one from outside.
+    fn is_listed(&self, key: &NoteKey) -> Result<bool, MoveError> {
+        let listed = self.service.store().listed_ids()?;
+        // Without the notes folder nobody knows: the move stops and is tried again.
+        let listed = listed.ok_or(LockedError::NoVault)?;
+        Ok(listed.contains(&(key.scope.clone(), key.id.clone())))
+    }
+
+    /// Removes the note's traces. Each step can be run again; the journal goes last. What goes by
+    /// the id goes only once, and only while no note in the list has it: the id of a file found in
+    /// the folder comes from its name.
+    fn clean(&self, mut journal: Journal) -> Result<Moved, MoveError> {
         let vault = journal.vault()?;
         let key = NoteKey {
             scope: journal.scope.clone(),
             id: journal.note.clone(),
         };
         let history = self.service.history();
-        let forget_versions = || -> Result<(), MoveError> {
+        let first = journal.phase == Phase::Removed;
+        let forget_versions = || -> Result<usize, MoveError> {
             step("versions", &self.dir())?;
+            if self.is_listed(&key)? {
+                return Ok(history.count(&key.scope, &key.id)?);
+            }
             history.forget(&key.scope, &key.id)?;
-            Ok(())
+            Ok(0)
         };
         let cleaned = self.locked.with_confirmed_access(
             &vault,
@@ -717,18 +741,24 @@ impl Moves<'_> {
             &journal.locked,
             &journal.sealed,
             || -> Result<ScopeRest, MoveError> {
-                forget_versions()?;
+                if first {
+                    forget_versions()?;
+                }
                 let rest = self.service.store().clean_scope(
                     journal.plain(),
                     &journal.trash,
                     SystemTime::now(),
                 )?;
-                step("reminders", &self.dir())?;
-                reminders::forget(self.reminders, &journal.reminders)?;
-                step("looks", &self.dir())?;
-                self.service.forget_locked(&key)?;
-                step("sets", &self.dir())?;
-                self.sets.forget_note(&key)?;
+                if first {
+                    step("reminders", &self.dir())?;
+                    reminders::forget(self.reminders, &journal.reminders)?;
+                    step("looks", &self.dir())?;
+                    if !self.is_listed(&key)? {
+                        self.service.forget_locked(&key)?;
+                        step("sets", &self.dir())?;
+                        self.sets.forget_note(&key)?;
+                    }
+                }
                 Ok(rest)
             },
         );
@@ -741,14 +771,19 @@ impl Moves<'_> {
         };
         step("places", &self.dir())?;
         let places = self.places.forget(&key, &journal.reminders);
-        // Again: an older Hangar Note running beside this one does not know the marks.
-        forget_versions()?;
+        if first {
+            // Again: an older Hangar Note running beside this one does not know the marks.
+            journal.versions = forget_versions()?;
+            journal.phase = Phase::Cleaned;
+            self.record(&journal)?;
+        }
         if places.is_err() || rest.young_temps > 0 {
             return Ok(journal.moved(Outcome::NotFinished));
         }
-        self.drop_record(journal)?;
+        self.drop_record(&journal)?;
         Ok(journal.moved(Outcome::Done {
             left: Left {
+                versions: journal.versions,
                 links: journal.links,
                 images: journal.images,
                 unclear_trash: rest.unclear_trash,
@@ -807,6 +842,7 @@ impl Moves<'_> {
             reminders: Vec::new(),
             links: 0,
             images: 0,
+            versions: 0,
         };
         self.record(&journal)?;
         self.write_back(journal, note)
@@ -1058,7 +1094,7 @@ impl Moves<'_> {
             .ok_or(LockedError::UnknownNote)?;
         let mut remains = Remains::default();
         match (journal.way, journal.phase) {
-            (Way::Lock, Phase::Removed) => {
+            (Way::Lock, Phase::Removed | Phase::Cleaned) => {
                 let (trash, temps) = self
                     .service
                     .store()
@@ -1074,7 +1110,7 @@ impl Moves<'_> {
                 };
             }
             // A plain note again; only sealed versions of the locked one are left.
-            (Way::Unlock, Phase::Removed) => {
+            (Way::Unlock, Phase::Removed | Phase::Cleaned) => {
                 remains.versions = self
                     .service
                     .history()
@@ -1116,9 +1152,12 @@ impl Moves<'_> {
             .into_iter()
             .filter(|(scope, id)| {
                 away.is_marked(scope, id)
-                    && !running
-                        .iter()
-                        .any(|journal| journal.scope == *scope && journal.note == *id)
+                    && !running.iter().any(|journal| {
+                        // The plaintext of these is still where it was.
+                        journal.phase < Phase::Removed
+                            && journal.scope == *scope
+                            && journal.note == *id
+                    })
             })
             .map(|(scope, id)| NoteKey { scope, id })
             .collect();

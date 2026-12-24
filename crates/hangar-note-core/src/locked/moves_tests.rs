@@ -693,7 +693,8 @@ fn what_cannot_be_told_is_counted_and_stays() {
             links: 1,
             images: 0,
             unclear_trash: 1,
-            set_aside: 1
+            set_aside: 1,
+            versions: 0,
         }
     );
     let telling = w.telling();
@@ -1932,4 +1933,89 @@ fn a_file_changed_after_it_was_put_back_is_not_taken_for_the_note() {
         fs::read_to_string(w.file()).unwrap(),
         "marker-body of another"
     );
+}
+
+/// T1: until the move ends, another note may get the ID, which comes from the name.
+#[test]
+fn a_new_note_under_the_id_keeps_what_is_its_own() {
+    let general = NoteFolder::general();
+    // Before the first full clean-up, and after it.
+    for (cleaned, accepted) in [(false, false), (true, false), (true, true)] {
+        let (mut w, app) = World::new("moves-new-note");
+        w.id = drop_in(&app, &w, "the locked note");
+        if cleaned {
+            app.places.refuse.store(true, Ordering::SeqCst);
+            assert_eq!(app.lock(&w).unwrap().outcome, Outcome::NotFinished);
+            app.places.refuse.store(false, Ordering::SeqCst);
+        } else {
+            crash_before("versions", || {
+                let _ = app.lock(&w);
+            });
+        }
+        let app = App::open(w.dir.path());
+        let new = drop_in(&app, &w, "a new note");
+        assert_eq!(new, w.id);
+        let key = NotesService::key(&general, &new).unwrap();
+        // It is told although the move is still under way.
+        assert_eq!(
+            app.moves().reappeared().unwrap(),
+            std::slice::from_ref(&key)
+        );
+        if accepted {
+            app.moves().accept_plain(&key).unwrap();
+        }
+        app.service.set_color(&general, &new, COLOR).unwrap();
+        app.service.set_pinned(&general, &new, true).unwrap();
+        app.service
+            .write(Editor::Hub, &general, &new, "a new note, longer", None)
+            .unwrap();
+        let versions = app.versions(&w);
+        let resumed = app.moves().resume(None).unwrap();
+        let Outcome::Done { left } = resumed.moves[0].outcome else {
+            panic!("not done: {:?}", resumed.moves[0].outcome);
+        };
+        let row = app
+            .service
+            .list_notes(&general)
+            .unwrap()
+            .into_iter()
+            .find(|row| row.id == new)
+            .unwrap();
+        assert_eq!((row.color, row.pinned), (COLOR, true));
+        assert_eq!(app.versions(&w), versions);
+        assert_eq!(versions, usize::from(accepted));
+        assert_eq!(left.versions, 0);
+        assert_eq!(
+            app.moves().reappeared().unwrap().len(),
+            usize::from(!accepted)
+        );
+    }
+}
+
+/// The locked note's own earlier versions cannot be told from the new note's then: counted.
+#[test]
+fn versions_that_stay_for_a_new_note_are_counted() {
+    let (mut w, app) = World::new("moves-versions-stay");
+    let general = NoteFolder::general();
+    w.id = drop_in(&app, &w, "the locked note");
+    app.service
+        .write(
+            Editor::Hub,
+            &general,
+            &w.id,
+            "the locked note, longer",
+            None,
+        )
+        .unwrap();
+    assert_eq!(app.versions(&w), 1);
+    crash_before("versions", || {
+        let _ = app.lock(&w);
+    });
+    let app = App::open(w.dir.path());
+    drop_in(&app, &w, "a new note");
+    let resumed = app.moves().resume(None).unwrap();
+    let Outcome::Done { left } = resumed.moves[0].outcome else {
+        panic!("not done");
+    };
+    assert_eq!((left.versions, app.versions(&w)), (1, 1));
 }
