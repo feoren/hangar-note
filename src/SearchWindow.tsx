@@ -15,6 +15,7 @@ import {
   windowReady,
   type QuickHit,
 } from "./api";
+import { applyAppearance } from "./appearance";
 import { swatchColor } from "./colors";
 import { createTranslator, I18nContext, loadDictionary, useT, type Language } from "./i18n";
 import { ArchiveIcon, DesktopIcon, SearchIcon } from "./icons";
@@ -62,7 +63,7 @@ export function SearchRoot() {
           systemDark(),
           typeof navigator === "undefined" ? undefined : navigator.language,
         );
-        document.documentElement.dataset.theme = resolved.theme;
+        applyAppearance(resolved.appearance, resolved.accent);
         document.documentElement.lang = resolved.language;
         // A chunk that failed to load leaves the texts English rather than the window empty.
         await loadDictionary(resolved.language).catch(() => null);

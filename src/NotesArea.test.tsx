@@ -13,6 +13,7 @@ import type {
   Status,
   UpdateView,
 } from "./api";
+import type { SettingsSection } from "./settingsSections";
 import type { AppSettings } from "./appSettings";
 import type { CardPlace } from "./cardLayout";
 import { NOTE_TONES } from "./colors";
@@ -85,6 +86,7 @@ const api = vi.hoisted(() => ({
   deleteNote: vi.fn(),
   fromDesktop: vi.fn(),
   toDesktop: vi.fn(),
+  attachTab: vi.fn(),
   noteFlushed: vi.fn(),
   setHubOnTop: vi.fn(),
   arrangeStickies: vi.fn(),
@@ -195,6 +197,7 @@ vi.mock("./api", async (importOriginal) => ({
   removeOwnColor: api.removeOwnColor,
   setNoteTextSize: api.setNoteTextSize,
   toDesktop: api.toDesktop,
+  attachTab: api.attachTab,
   fromDesktop: api.fromDesktop,
   copyNote: vi.fn(),
   exportNote: api.exportNote,
@@ -492,6 +495,18 @@ async function rerender(look: Look) {
   await settle();
 }
 
+/** The settings, opened from the sidebar, with one of their sections chosen. */
+async function openSettings(section: SettingsSection) {
+  await click(navItem(t("notes.settings")));
+  await click(settingsTab(section));
+}
+
+function settingsTab(section: SettingsSection): HTMLButtonElement {
+  const tab = container.querySelector<HTMLButtonElement>(`[data-section="${section}"]`);
+  if (!tab) throw new Error(`no section ${section}`);
+  return tab;
+}
+
 /** Waits for the frame callbacks (focus moves) to run. */
 async function frames() {
   await act(async () => {
@@ -663,6 +678,7 @@ beforeEach(() => {
   api.deleteNote.mockResolvedValue(null);
   api.fromDesktop.mockResolvedValue(null);
   api.toDesktop.mockResolvedValue(null);
+  api.attachTab.mockResolvedValue(null);
   api.noteFlushed.mockResolvedValue(null);
   api.setHubOnTop.mockImplementation((onTop: boolean) => Promise.resolve(onTop));
   api.arrangeStickies.mockResolvedValue(null);
@@ -2303,7 +2319,7 @@ describe("notes area: switching the look", () => {
 
   it("offers the two looks as a radio group and saves the choice at once", async () => {
     await render();
-    await click(navItem(t("notes.settings")));
+    await openSettings("appearance");
     const radios = Array.from(
       container.querySelectorAll<HTMLInputElement>('input[type="radio"][name="look"]'),
     );
@@ -3460,7 +3476,7 @@ describe("notes area: small fixes", () => {
       newNoteShortcutState: "taken",
     });
     await render("hangarNarrow", { applyShortcut });
-    await click(navItem(t("notes.settings")));
+    await openSettings("shortcuts");
     const field = Array.from(container.querySelectorAll<HTMLLabelElement>("label")).find((label) =>
       label.textContent.includes(t("settings.newNoteShortcut")),
     );
@@ -3496,7 +3512,7 @@ describe("notes area: small fixes", () => {
   it("shows the hint for a taken combination in place of the usual one", async () => {
     stored = { newNoteShortcut: "win-alt-n", newNoteShortcutState: "taken" };
     await render();
-    await click(navItem(t("notes.settings")));
+    await openSettings("shortcuts");
     expect(container.textContent).toContain(t("settings.newNoteShortcutTaken"));
     expect(container.textContent).not.toContain(t("settings.newNoteShortcutHint"));
   });
@@ -3510,7 +3526,7 @@ describe("notes area: small fixes", () => {
       clipboardNoteShortcutState: "unavailable",
     };
     await render();
-    await click(navItem(t("notes.settings")));
+    await openSettings("shortcuts");
     const fieldOf = (title: string) => {
       const label = Array.from(container.querySelectorAll<HTMLLabelElement>("label")).find(
         (each) => each.querySelector("span")?.textContent === title,
@@ -3532,6 +3548,7 @@ describe("notes area: small fixes", () => {
   it("leaves the key combination out with a backend that has none", async () => {
     await render();
     await click(navItem(t("notes.settings")));
+    expect(container.querySelector('[data-section="shortcuts"]')).toBeNull();
     expect(container.textContent).not.toContain(t("settings.newNoteShortcut"));
     expect(container.textContent).not.toContain(t("settings.quickSearchShortcut"));
     expect(container.textContent).not.toContain(t("settings.clipboardNoteShortcut"));
@@ -3555,7 +3572,7 @@ describe("notes area: small fixes", () => {
       clipboardNoteShortcutState: "active",
     });
     await render("hangarNarrow", { applyShortcut });
-    await click(navItem(t("notes.settings")));
+    await openSettings("shortcuts");
     const fieldOf = (title: string) => {
       const label = Array.from(container.querySelectorAll<HTMLLabelElement>("label")).find(
         (each) => each.querySelector("span")?.textContent === title,
@@ -3686,7 +3703,7 @@ describe("notes area: the Hangar family in the settings", () => {
 
   it("lists every sister app with one button each: open or learn more", async () => {
     await render("hangar");
-    await click(navItem(t("notes.settings")));
+    await openSettings("connections");
     const section = container.querySelector(".family");
     expect(section?.textContent).toContain(t("family.title"));
     const rows = familyRows();
@@ -3713,7 +3730,7 @@ describe("notes area: the Hangar family in the settings", () => {
 
   it("says calmly when an app is gone and offers its page instead", async () => {
     await render("hangar");
-    await click(navItem(t("notes.settings")));
+    await openSettings("connections");
     api.openFamilyApp.mockRejectedValueOnce("not-installed");
     api.getFamilyApps.mockResolvedValue([
       { app: "hangar", installed: false },
@@ -3730,7 +3747,7 @@ describe("notes area: the Hangar family in the settings", () => {
   it("leaves the section away without a backend that knows the family", async () => {
     api.getFamilyApps.mockRejectedValue("unknown command");
     await render("hangar");
-    await click(navItem(t("notes.settings")));
+    await openSettings("connections");
     expect(container.querySelector(".family")).toBeNull();
   });
 });
@@ -4174,6 +4191,40 @@ describe.each(ALL_LOOKS)("notes area, the sidebar in the look %s", (look) => {
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     await click(toggle);
     expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ theme: "dark" }));
+  });
+
+  /** A radio button of the settings, by its group and value. */
+  function radio(name: string, value: string): HTMLInputElement {
+    const found = container.querySelector<HTMLInputElement>(
+      `input[name="${name}"][value="${value}"]`,
+    );
+    if (!found) throw new Error(`no ${name} ${value}`);
+    return found;
+  }
+
+  it("chooses a color set for its mode, and the accent", async () => {
+    await render(look);
+    await openSettings("appearance");
+    expect(radio("appearance", "light").checked).toBe(true);
+    await click(radio("appearance", "ocean"));
+    expect(api.setSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({ theme: "dark", darkAppearance: "ocean" }),
+    );
+    await click(radio("accent", "pink"));
+    expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ accent: "pink" }));
+    expect(container.textContent).not.toContain(t("settings.systemDark"));
+  });
+
+  it("offers the color set of each mode while it follows the system", async () => {
+    const settings =
+      baseApp.settings === null
+        ? null
+        : { ...baseApp.settings, theme: "system" as const, darkAppearance: "plum" as const };
+    await render(look, { settings });
+    await openSettings("appearance");
+    expect(radio("appearance", "system").checked).toBe(true);
+    const chosen = Array.from(container.querySelectorAll("select"), (each) => each.value);
+    expect(chosen).toEqual(["light", "plum"]);
   });
 
   it("switches a dark window to light, also over the system setting", async () => {
@@ -5388,9 +5439,7 @@ describe("notes area: the focus after the color picker (ADR 0041)", () => {
       ownColors: colors.map((color) => ({ color, name: "" })),
     });
     await render("hangar", { applySaved });
-    const nav = container.querySelector<HTMLElement>('[data-focus-id="settings"]');
-    if (!nav) throw new Error("settings entry missing");
-    await click(nav);
+    await openSettings("colors");
     const field = (color: string) =>
       container.querySelector<HTMLButtonElement>(`.own-color [data-own-color="${color}"]`);
 
@@ -5425,12 +5474,6 @@ describe("notes area: the focus after the color picker (ADR 0041)", () => {
 });
 
 describe("notes area: the notes' font and size in the settings (ADR 0042)", () => {
-  async function openSettings() {
-    const nav = container.querySelector<HTMLElement>('[data-focus-id="settings"]');
-    if (!nav) throw new Error("settings entry missing");
-    await click(nav);
-  }
-
   function byLabel(label: string): HTMLButtonElement {
     const found = container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
     if (!found) throw new Error(`${label} missing`);
@@ -5439,7 +5482,7 @@ describe("notes area: the notes' font and size in the settings (ADR 0042)", () =
 
   it("offers each font as a radio button and saves the choice", async () => {
     await render("hangar");
-    await openSettings();
+    await openSettings("appearance");
     const fonts = Array.from(
       container.querySelectorAll<HTMLInputElement>(".font-choice input[type='radio']"),
     );
@@ -5460,7 +5503,7 @@ describe("notes area: the notes' font and size in the settings (ADR 0042)", () =
   ] as const)("keeps the focus on the button with nothing to do at %i", async (size, name) => {
     stored = { textSize: size };
     await render("hangar");
-    await openSettings();
+    await openSettings("appearance");
     const stuck = name === "reset" ? button(t("textSize.reset")) : byLabel(t(`textSize.${name}`));
     api.setNoteTextSize.mockClear();
     stuck.focus();
@@ -5475,7 +5518,7 @@ describe("notes area: the notes' font and size in the settings (ADR 0042)", () =
     api.setNoteTextSize.mockImplementation((size: number) => Promise.resolve(size));
     stored = { textSize: 150 };
     await render("hangar");
-    await openSettings();
+    await openSettings("appearance");
     expect(container.querySelector(".text-size output")?.textContent).toBe("150\u00a0%");
     await click(byLabel(t("textSize.larger")));
     expect(api.setNoteTextSize).toHaveBeenLastCalledWith(175);
@@ -5893,7 +5936,7 @@ describe("notes area: notes synced through Hangar Drive", () => {
   it("shows where the sync stands in the settings, without any control", async () => {
     api.getDriveSyncStatus.mockResolvedValue(syncedA);
     await render("hangar");
-    await click(navItem(t("notes.settings")));
+    await openSettings("connections");
     const section = container.querySelector(".drive-sync");
     expect(section?.getAttribute("role")).toBe("group");
     expect(section?.textContent).toContain(t("drive.title"));
@@ -6092,7 +6135,7 @@ describe("notes area: notes synced through Hangar Drive", () => {
 
   it("leaves the settings without the section when there is no Hangar Drive", async () => {
     await render("hangar");
-    await click(navItem(t("notes.settings")));
+    await openSettings("connections");
     expect(container.querySelector(".drive-sync")).toBeNull();
     await act(async () => {
       drive.handler?.({ phase: "asked", synced: {}, pending: 0, paused: 0, conflicts: 0 });
@@ -9247,5 +9290,92 @@ describe("notes area: images (ADR 0038)", () => {
       editor.options?.images?.onFailed("image-type");
     });
     expect(container.textContent).toContain(t("image.type"));
+  });
+});
+
+describe("notes area: the menu of the settings", () => {
+  const panel = () => container.querySelector('[role="tabpanel"]');
+
+  it("shows one section at a time, named by its tab", async () => {
+    await render("hangar");
+    await click(navItem(t("notes.settings")));
+    expect(settingsTab("general").getAttribute("aria-selected")).toBe("true");
+    expect(panel()?.textContent).toContain(t("settings.language"));
+    await click(settingsTab("colors"));
+    expect(panel()?.textContent).toContain(t("settings.newNoteColor"));
+    expect(panel()?.textContent).not.toContain(t("settings.language"));
+    expect(panel()?.getAttribute("aria-labelledby")).toBe(settingsTab("colors").id);
+    expect(settingsTab("colors").getAttribute("aria-controls")).toBe(panel()?.id);
+  });
+
+  it("moves with the arrow keys, the focus with the choice", async () => {
+    await render("hangar");
+    await click(navItem(t("notes.settings")));
+    settingsTab("general").focus();
+    await press(settingsTab("general"), "ArrowDown");
+    expect(document.activeElement).toBe(settingsTab("appearance"));
+    expect(settingsTab("appearance").tabIndex).toBe(0);
+    expect(settingsTab("general").tabIndex).toBe(-1);
+    expect(panel()?.textContent).toContain(t("settings.theme"));
+  });
+
+  it("saves the lines of a note in the list", async () => {
+    await render("hangar");
+    await openSettings("appearance");
+    const three = container.querySelector<HTMLInputElement>('input[name="listLines"][value="3"]');
+    await click(three ?? container);
+    expect(api.setSettings).toHaveBeenCalledWith(expect.objectContaining({ listLines: 3 }));
+  });
+});
+
+describe("notes area: the lines of a note in the list", () => {
+  const TEXT = "Einkaufen\n- [ ] Milch\n- [ ] Brot\n- [ ] Eier";
+  const shown = () =>
+    [...rowButton("Einkaufen").querySelectorAll(".note-row-excerpt")].map((el) => el.textContent);
+
+  it.each([
+    [undefined, ["Milch · Brot · Eier"]],
+    [1, []],
+    [3, ["Milch", "Brot"]],
+  ] as const)("shows %s", async (listLines, lines) => {
+    stored = listLines === undefined ? {} : { listLines };
+    api.listNotes.mockResolvedValue([row("a", "Einkaufen", "lemon", { preview: TEXT })]);
+    await render("hangar");
+    expect(shown()).toEqual(lines);
+    expect(rowButton("Einkaufen").querySelector(".note-row-time")).not.toBeNull();
+  });
+});
+
+describe("notes area: sticky notes as tabs (ADR 0043)", () => {
+  it("offers where sticky notes open, a window each unless chosen", async () => {
+    await render("hangar");
+    await openSettings("notes");
+    const radios = Array.from(
+      container.querySelectorAll<HTMLInputElement>("input[name='openStickies']"),
+    );
+    expect(radios.map((radio) => [radio.value, radio.checked])).toEqual([
+      ["window", true],
+      ["tabs", false],
+    ]);
+    const [, asTabs] = radios;
+    if (!asTabs) throw new Error("no radio for tabs");
+    await click(asTabs);
+    expect(api.setSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({ openStickies: "tabs" }),
+    );
+  });
+
+  it("attaches a note as a tab from its row's menu", async () => {
+    await render();
+    const item = container.querySelector<HTMLElement>(".note-row");
+    if (!item) throw new Error("no note row");
+    await act(async () => {
+      item.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    await settle();
+    await click(menuItem(t("notes.attachAsTab")));
+    expect(api.attachTab).toHaveBeenCalledTimes(1);
+    expect(api.toDesktop).not.toHaveBeenCalled();
   });
 });

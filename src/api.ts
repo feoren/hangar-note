@@ -2,6 +2,7 @@
 // file system access: every note goes through these. Each window may only call the commands its
 // capability grants (src-tauri/capabilities), and a sticky note only for its own note.
 
+import type { Accent, Appearance } from "./appearance";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
@@ -305,6 +306,10 @@ export interface ClipboardNoteShortcutView {
 export interface SearchLook {
   language: Language | null;
   theme: ThemeSetting;
+  /** The color set of each mode and the accent (ADR 0045); left out by an older backend. */
+  lightAppearance?: Appearance;
+  darkAppearance?: Appearance;
+  accent?: Accent;
   look: Look;
 }
 
@@ -329,6 +334,10 @@ export interface Settings {
   /** `null` follows the system language. */
   language: Language | null;
   theme: ThemeSetting;
+  /** The color set of each mode and the accent (ADR 0045); left out by an older backend. */
+  lightAppearance?: Appearance;
+  darkAppearance?: Appearance;
+  accent?: Accent;
   newNoteColor: NoteColor;
   /** The person's own names of the colors. */
   colorNames: Partial<Record<NoteColor, string>>;
@@ -344,6 +353,10 @@ export interface Settings {
    * starts it blank.
    */
   todayTemplate?: TodayTemplate;
+  /** Where a sticky note opens (ADR 0043); left out by an older backend: its own window. */
+  openStickies?: StickyOpen;
+  /** The lines of a note in the list; left out by an older backend: 2. */
+  listLines?: ListLines;
   /** The font of the notes' text (ADR 0042); left out, the system's. */
   noteFont?: NoteFont;
   /** The size of the notes' text in percent; changed only through `setNoteTextSize`. */
@@ -362,6 +375,12 @@ export type NoteFont =
   | "fira-code"
   | "caveat"
   | "kalam";
+
+/** A window per note, or a tab of the sticky window used last; the core's `StickyOpen`. */
+export type StickyOpen = "window" | "tabs";
+
+/** 1: the title alone; 2 and 3: the start of the text below it. */
+export type ListLines = 1 | 2 | 3;
 
 /** The start of a new note of the day: nothing, or the built-in day plan. */
 export type TodayTemplate = "blank" | "day-plan";
@@ -795,6 +814,7 @@ export const CLOSE_REQUESTED_EVENT = "note-close-requested";
 export const DELETE_REQUESTED_EVENT = "note-delete-requested";
 export const FLUSH_REQUESTED_EVENT = "note-flush-requested";
 export const LOOK_CHANGED_EVENT = "note-look-changed";
+export const TABS_CHANGED_EVENT = "note-tabs-changed";
 /** To one sticky note: its file was changed outside (Hangar, another program). */
 export const CHANGED_OUTSIDE_EVENT = "note-changed-outside";
 /** To every window: the state of the sync through Hangar Drive changed (`DriveSyncView`). */
@@ -812,6 +832,8 @@ export const STICKY_HIDDEN_CHANGED_EVENT = "sticky-hidden-changed";
 
 /** Fixed error codes of the backend (windows.rs, notes.rs). */
 export const NOT_SAVED_ERROR = "not-saved";
+/** A tab to be closed did not answer (ADR 0043): closing again within 10 s drops its text. */
+export const NO_ANSWER_ERROR = "no-answer";
 export const READ_ONLY_ERROR = "read-only";
 export const ON_DESKTOP_ERROR = "on-desktop";
 /** The file was changed outside since it was read (`expected` no longer matches). */
@@ -998,6 +1020,36 @@ export const toDesktop = (folder: NoteFolder, id: string) =>
 export const fromDesktop = (folder: NoteFolder, id: string) =>
   invoke<null>("from_desktop", { folder, id });
 export const closeNote = () => invoke<null>("close_note");
+
+/** One tab of the calling sticky window (ADR 0043): never which note it is. */
+export interface TabRow {
+  /** The number the window names the tab by. */
+  tab: number;
+  title: string;
+  color: NoteColor;
+  active: boolean;
+  /** The calling window's own note. */
+  own: boolean;
+}
+
+/** The tabs of the calling window; none for an ordinary sticky note. */
+export interface TabsView {
+  tabs: TabRow[];
+  onTop: boolean;
+}
+
+export const noteTabs = () => invoke<TabsView | null>("note_tabs");
+export const activateTab = (tab: number) => invoke<null>("activate_tab", { tab });
+/** Puts that tab at the place `to` of the strip, counted from 0. */
+export const moveTab = (tab: number, to: number) => invoke<null>("move_tab", { tab, to });
+/** That tab's note goes back into the list; another tab that cannot save refuses. */
+export const closeTab = (tab: number) => invoke<null>("close_tab", { tab });
+/** Every tab of the calling window goes back into the list. */
+export const closeTabs = () => invoke<null>("close_tabs");
+export const detachTab = (tab: number) => invoke<null>("detach_tab", { tab });
+/** A note of the notes area as a tab of the sticky window used last. */
+export const attachTab = (folder: NoteFolder, id: string) =>
+  invoke<null>("attach_tab", { folder, id });
 /** What an export wrote. */
 export interface ExportedNote {
   path: string;
@@ -1334,6 +1386,17 @@ export const onFlushRequested = (label: string, handler: () => void) =>
   listenTo(FLUSH_REQUESTED_EVENT, label, handler);
 export const onChangedOutside = (label: string, handler: () => void) =>
   listenTo(CHANGED_OUTSIDE_EVENT, label, handler);
+
+/** The calling window's tabs, their titles or colors, or its "keep on top" changed. */
+export function onTabsChanged(label: string, handler: () => void): Promise<UnlistenFn> {
+  return listen(
+    TABS_CHANGED_EVENT,
+    () => {
+      handler();
+    },
+    { target: label },
+  );
+}
 
 export function onLookChanged(
   label: string,

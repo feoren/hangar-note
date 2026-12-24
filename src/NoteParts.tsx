@@ -497,6 +497,9 @@ export function NoteRowItem({
   const active = key === m.activeKey;
   const tabStop = key === m.rovingKey ? 0 : -1;
   const selected = m.selection.isSelected(row);
+  // Two lines run the text on in one; three show its first two lines as they are.
+  const [first = "", second = ""] = row.lines;
+  const below = m.listLines === 3 ? first : row.excerpt;
   return (
     <li
       className={[
@@ -512,7 +515,11 @@ export function NoteRowItem({
     >
       <button
         type="button"
-        className={active ? "note-row active" : "note-row"}
+        className={[
+          "note-row",
+          ...(active ? ["active"] : []),
+          ...(m.listLines === 1 ? ["one-line"] : []),
+        ].join(" ")}
         aria-current={active ? "true" : undefined}
         tabIndex={tabStop}
         ref={m.registerRow(key)}
@@ -535,19 +542,20 @@ export function NoteRowItem({
           </span>
         </span>
         {/* In All, the second line starts with the project, small, so the title keeps its room. */}
-        {(row.excerpt !== "" || m.showProject) && (
+        {m.listLines > 1 && (below !== "" || m.showProject) && (
           <span className="note-row-excerpt">
             {m.showProject && (
               <>
                 <span className="note-row-project" title={row.folder.path ?? undefined}>
                   {m.projectLabel(row.folder)}
                 </span>
-                {row.excerpt !== "" && <span aria-hidden="true"> · </span>}
+                {below !== "" && <span aria-hidden="true"> · </span>}
               </>
             )}
-            {row.excerpt}
+            {below}
           </span>
         )}
+        {m.listLines === 3 && second !== "" && <span className="note-row-excerpt">{second}</span>}
       </button>
       {tools && (
         <div className="row-tools">

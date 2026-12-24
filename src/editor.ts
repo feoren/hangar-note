@@ -48,6 +48,8 @@ import {
   type Range,
   type RangeSet,
   type Text,
+  Annotation,
+  Transaction,
 } from "@codemirror/state";
 import {
   BlockWrapper,
@@ -117,6 +119,11 @@ export interface NoteEditor {
   format: (format: Format) => void;
   /** New content with an empty undo history (another note); cursor at the end. */
   load: (text: string) => void;
+  /**
+   * The same note as it was changed elsewhere: only what differs is replaced, so the cursor, the
+   * scroll position and the undo history stay. It is no edit of the person: `onChange` is silent.
+   */
+  update: (text: string) => void;
   /** Ticks or unticks the task on line `index` (0-based); from the preview. */
   toggleTask: (index: number) => void;
   /** Read only: the text can be read, selected and copied, but not changed. */
@@ -1199,6 +1206,27 @@ function cursorReporter(onCursor: ((stats: CursorStats) => void) | undefined) {
   };
 }
 
+/** Marks a change that came from outside and is therefore not to be saved. */
+const fromOutside = Annotation.define<boolean>();
+
+/** Whether `at` lies between the two halves of a surrogate pair. */
+function splitsPair(text: string, at: number): boolean {
+  return /[\uD800-\uDBFF]/.test(text.charAt(at - 1)) && /[\uDC00-\uDFFF]/.test(text.charAt(at));
+}
+
+/** The one range in which `next` differs from `old`, never cutting a surrogate pair. */
+function changedRange(old: string, next: string) {
+  if (old === next) return null;
+  const most = Math.min(old.length, next.length);
+  let start = 0;
+  while (start < most && old[start] === next[start]) start += 1;
+  if (splitsPair(old, start) || splitsPair(next, start)) start -= 1;
+  let end = 0;
+  while (end < most - start && old[old.length - 1 - end] === next[next.length - 1 - end]) end += 1;
+  if (splitsPair(old, old.length - end) || splitsPair(next, next.length - end)) end -= 1;
+  return { from: start, to: old.length - end, insert: next.slice(start, next.length - end) };
+}
+
 export function createNoteEditor(parent: HTMLElement, options: EditorOptions): NoteEditor {
   let readOnly = options.readOnly === true;
   let numbered = options.lineNumbers === true;
@@ -1260,7 +1288,8 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
         EditorView.contentAttributes.of({ "aria-label": options.label, spellcheck: "true" }),
         theme,
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) options.onChange(update.state.doc.toString());
+          const outside = update.transactions.some((tr) => tr.annotation(fromOutside) === true);
+          if (update.docChanged && !outside) options.onChange(update.state.doc.toString());
           if (update.docChanged || update.selectionSet) cursor.report(update.view);
           if (update.focusChanged) options.onFocus(update.view.hasFocus);
         }),
@@ -1279,6 +1308,14 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     load: (text) => {
       view.setState(state(text));
       cursor.report(view, true);
+    },
+    update: (text) => {
+      const change = changedRange(view.state.doc.toString(), editorText(text));
+      if (change === null) return;
+      view.dispatch({
+        changes: change,
+        annotations: [fromOutside.of(true), Transaction.addToHistory.of(false)],
+      });
     },
     toggleTask: (index) => {
       const number = index + 1;

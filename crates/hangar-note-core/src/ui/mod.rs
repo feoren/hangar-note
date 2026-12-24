@@ -7,4 +7,5 @@ pub mod new_note;
 pub mod peek;
 pub mod presence;
 pub mod quick_search;
+pub mod tabs;
 pub mod titles;

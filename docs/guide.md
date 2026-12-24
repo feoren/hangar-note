@@ -211,6 +211,10 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 
 - **Any note on the desktop.** One click puts a note into its own small, frameless window that
   stays visible next to any program. The header in the note's color moves the window.
+- **Several notes in one window.** The plus beside the last tab adds a new note as a tab, and
+  _Attach as tab_ in a note's menu in the list adds an existing one. Each tab has its note's color.
+  Drag a tab to move it, or give it back a window with _Move to its own window_ in the menu. Choose
+  in the settings whether new sticky notes open as tabs or in their own window.
 - **Keep on top.** A sticky note can stay above all other windows.
 - **Docks into place.** While you drag a sticky note, it snaps to the edges of the screen and to
   other sticky notes. Hold `Alt` to move it freely.
@@ -296,7 +300,12 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
   It applies to the text of all notes, also in sticky notes, on cards and in print; code keeps its
   fixed-width font. The fonts come with the app and work offline. Without a choice, notes use the
   system's font.
+- **Lines in the list.** Choose in the settings, under Appearance, whether a note takes one line
+  (title and time), two (with the start of its text) or three (with its first two lines).
 - **Light or dark.** Follow the system or switch with one click at the bottom of the sidebar.
+- **Color themes.** Pick one of twelve in the settings, under Appearance, from Paper to Ocean to
+  High contrast, and the accent color for buttons, selection and links. The app remembers one light
+  and one dark theme, and the switch in the sidebar changes between them.
 - **A sidebar that gets out of the way.** Resize it by dragging, fold it away with the round button
   on its edge or with `Ctrl+Shift+S`.
 - **In the notification area.** A click on the tray icon opens a new sticky note. Its menu offers
@@ -381,6 +390,8 @@ editor needs for typing.
 
 - `Ctrl+Shift+N` in the notes area: quick note, titled by its first line
 - `Ctrl+N` in a sticky note: a new sticky note
+- `Ctrl+Tab`, `Ctrl+Shift+Tab` in a sticky note with tabs: next or previous tab; `Ctrl+Shift+PageUp`
+  and `Ctrl+Shift+PageDown` move the focused tab
 - `Win+Alt+N` anywhere in Windows: a new sticky note, ready to type in (change it or switch it off
   in the settings; `Win+Shift+Alt+N` is the other choice)
 - `F2`: rename the open note, or a color or category in the sidebar

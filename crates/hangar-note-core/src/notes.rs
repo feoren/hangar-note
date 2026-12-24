@@ -2113,6 +2113,18 @@ impl NotesStore {
         Ok(notes)
     }
 
+    /// Every title of a scope by note ID, from one read of its index.
+    pub fn titles(&self, folder: &NoteFolder) -> Result<HashMap<String, String>, NotesError> {
+        let _guard = lock(&self.guard);
+        let opened = self.opened(folder)?;
+        Ok(opened
+            .meta
+            .notes
+            .iter()
+            .map(|note| (note.id.clone(), note.title.clone()))
+            .collect())
+    }
+
     /// The title of a note.
     pub fn title(&self, folder: &NoteFolder, id: &str) -> Result<String, NotesError> {
         let _guard = lock(&self.guard);

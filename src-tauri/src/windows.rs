@@ -14,6 +14,8 @@
 //!   A note can be rolled up to its title bar (ADR 0034): the window is then [`bounds::ROLLED_HEIGHT`]
 //!   high with its height fixed, [`RolledNotes`] knows it, and the place written for it keeps the
 //!   full height. While it is dragged it docks to edges (`snap`).
+//!   Several notes can be tabs of one sticky window (ADR 0043, `sticky_tabs`): one window per
+//!   note still, of which only the active tab's is visible.
 //! - `search`: the quick search over every program (ADR 0017), small, frameless and always on
 //!   top. Built when its key combination is pressed, destroyed when it closes (Escape, the focus
 //!   elsewhere, a note opened), so no hidden WebView keeps WebView2 alive (ADR 0010).
@@ -38,6 +40,7 @@ use tauri::{
     WebviewWindowBuilder, Window, WindowEvent,
 };
 
+use crate::sticky_tabs::{self, TabState};
 use crate::tray::untitled_label;
 use hangar_note_core::bounds::{self, Area, Frame, Note, Screen};
 use hangar_note_core::export::ExportError;
@@ -69,6 +72,7 @@ pub use hangar_note_core::ui::presence::Presences;
 use hangar_note_core::ui::presence::{sighting_of, Sighting};
 pub use hangar_note_core::ui::quick_search::SearchLife;
 use hangar_note_core::ui::quick_search::SearchStep;
+use hangar_note_core::ui::tabs;
 use hangar_note_core::update::UpdateCode;
 use hangar_note_core::vault::desk::{self, Desk};
 
@@ -124,6 +128,8 @@ pub const HUB_CLOSE_AFTER_ENV: &str = "HANGAR_NOTE_HUB_CLOSE_AFTER_SECS";
 
 /// What the frontend receives for [`AppError::NotSaved`].
 pub const NOT_SAVED_CODE: &str = "not-saved";
+/// A tab to be closed did not answer (ADR 0043); asking again closes it.
+pub const NO_ANSWER_CODE: &str = "no-answer";
 pub use hangar_note_core::service::{NOT_OPEN_CODE, ON_DESKTOP_CODE};
 /// A window asked for something only another window may do.
 pub const NOT_ALLOWED_CODE: &str = "not-allowed";
@@ -144,6 +150,8 @@ pub enum AppError {
     LabelsKept,
     #[error("The open note could not save its text")]
     NotSaved,
+    #[error("The view of a tab did not answer")]
+    NoAnswer,
     #[error(transparent)]
     Service(#[from] ServiceError),
     #[error(transparent)]
@@ -241,6 +249,7 @@ impl AppError {
         match self {
             Self::NotAllowed | Self::LabelsKept => NOT_ALLOWED_CODE,
             Self::NotSaved => NOT_SAVED_CODE,
+            Self::NoAnswer => NO_ANSWER_CODE,
             Self::Service(error) => error.code(),
             Self::Settings(error) => error.code(),
             Self::Export(ExportError::NotAPath) => NOT_A_PATH_CODE,
@@ -732,6 +741,30 @@ fn screens<R: Runtime>(app: &AppHandle<R>) -> (Vec<Screen>, Option<Screen>) {
     (all, primary)
 }
 
+/// The work areas of all monitors in logical pixels.
+pub(crate) fn areas<R: Runtime>(app: &AppHandle<R>) -> Vec<Area> {
+    monitors(app).0
+}
+
+/// Puts an existing sticky window where and how `look` says: place, size, "keep on top" and
+/// rolled up, as `build_sticky` does for a new one. For a tab that takes over (ADR 0043).
+pub(crate) fn place_sticky<R: Runtime>(
+    window: &WebviewWindow<R>,
+    look: &NoteLook,
+) -> Result<(), AppError> {
+    let app = window.app_handle();
+    let (all, primary) = monitors(app);
+    let placement = bounds::place(look.bounds, &all, primary);
+    set_rolled(app, window.label(), look.rolled_up);
+    fit_window(window, placement.width, placement.height, look.rolled_up)?;
+    if let Some((x, y)) = placement.position {
+        window.set_position(tauri::LogicalPosition::new(x, y))?;
+    }
+    window.set_always_on_top(look.on_top)?;
+    bring_back(window);
+    Ok(())
+}
+
 /// A sticky window as the tidying up sees it: its outer frame in physical pixels and its size in
 /// logical ones. `None` while minimized or maximized, or when the system does not answer.
 fn tidy_note<R: Runtime>(window: &WebviewWindow<R>) -> Option<Note> {
@@ -767,7 +800,7 @@ fn move_to<R: Runtime>(window: &WebviewWindow<R>, (x, y): (f64, f64)) {
 
 /// A sticky window whose header no monitor shows (a monitor was unplugged, the resolution or the
 /// scaling changed) comes back onto the primary monitor at its size (`bounds::rescue`).
-fn bring_back<R: Runtime>(window: &WebviewWindow<R>) {
+pub(crate) fn bring_back<R: Runtime>(window: &WebviewWindow<R>) {
     let Some(note) = tidy_note(window) else {
         return;
     };
@@ -789,7 +822,11 @@ pub fn arrange_stickies<R: Runtime>(app: &AppHandle<R>) {
     let mut notes: Vec<(String, WebviewWindow<R>, Note)> = app
         .webview_windows()
         .into_iter()
-        .filter(|(label, _)| is_sticky(label) && !crate::project_sticky::is_hidden(app, label))
+        .filter(|(label, _)| {
+            is_sticky(label)
+                && !crate::project_sticky::is_hidden(app, label)
+                && !sticky_tabs::is_behind(app, label)
+        })
         .filter_map(|(label, window)| {
             if window.is_minimized().unwrap_or(false) {
                 let _ = window.unminimize();
@@ -958,7 +995,7 @@ pub fn roll_sticky<R: Runtime>(
 
 /// The current place of a window in logical pixels; `None` while minimized or maximized, whose
 /// coordinates are no place to remember (Windows moves minimized windows to -32000).
-fn window_bounds<R: Runtime>(window: &Window<R>) -> Option<Bounds> {
+pub(crate) fn window_bounds<R: Runtime>(window: &Window<R>) -> Option<Bounds> {
     if window.is_minimized().unwrap_or(true) || window.is_maximized().unwrap_or(false) {
         return None;
     }
@@ -1044,17 +1081,25 @@ pub(crate) fn show_quietly<R: Runtime>(window: &WebviewWindow<R>) {
 /// The window's view has rendered (`window_ready`): it shows, in front with the focus, or
 /// quietly while it peeks; not a sticky note its project hides (ADR 0028).
 pub fn show_ready<R: Runtime>(window: &WebviewWindow<R>) {
-    if crate::project_sticky::is_hidden(window.app_handle(), window.label()) {
+    let app = window.app_handle();
+    sticky_tabs::set_loading(app, window.label(), false);
+    // A hidden tab stays hidden (ADR 0043).
+    if crate::project_sticky::is_hidden(app, window.label())
+        || sticky_tabs::is_behind(app, window.label())
+    {
         return;
     }
+    let quiet = sticky_tabs::take_quiet(app, window.label());
     let peeking = window
         .try_state::<Peeks>()
         .is_some_and(|peeks| peeks.is_peeking(window.label()));
-    if peeking {
+    if peeking || quiet {
         show_quietly(window);
     } else {
         show_focused(window);
     }
+    // The tab the window showed until now goes only once this one is there.
+    sticky_tabs::conceal_others(app, window.label());
 }
 
 /// Shows a hidden window after [`SHOW_FALLBACK`] in case its view never reported ready; not a
@@ -1062,6 +1107,8 @@ pub fn show_ready<R: Runtime>(window: &WebviewWindow<R>) {
 fn show_later<R: Runtime>(window: WebviewWindow<R>) {
     std::thread::spawn(move || {
         std::thread::sleep(SHOW_FALLBACK);
+        // Ready or not, it is waited for no longer.
+        sticky_tabs::set_loading(window.app_handle(), window.label(), false);
         let closed_meanwhile = window.label() == HUB_LABEL
             && window
                 .try_state::<HubLife>()
@@ -1069,6 +1116,7 @@ fn show_later<R: Runtime>(window: WebviewWindow<R>) {
         if closed_meanwhile
             || window.is_visible().unwrap_or(true)
             || crate::project_sticky::is_hidden(window.app_handle(), window.label())
+            || sticky_tabs::is_behind(window.app_handle(), window.label())
         {
             return;
         }
@@ -1081,6 +1129,7 @@ fn show_later<R: Runtime>(window: WebviewWindow<R>) {
             sight(&window, Sighting::Shown);
             let _ = window.show();
         }
+        sticky_tabs::conceal_others(window.app_handle(), window.label());
     });
 }
 
@@ -1186,12 +1235,14 @@ pub fn notify_outside<R: Runtime>(
         return;
     }
     notify_hub(app);
+    sticky_tabs::outside_changed(app, service, scopes);
     for label in app.webview_windows().keys() {
         let Some(key) = sticky_of(label) else {
             continue;
         };
         if scopes.contains(&key.scope) {
-            retitle_sticky(app, service, &key);
+            // The tab strips were told above, once each.
+            retitle_window(app, service, &key);
             let _ = app.emit_to(label.as_str(), NOTE_CHANGED_OUTSIDE_EVENT, ());
         }
     }
@@ -1213,6 +1264,10 @@ pub fn notify_sticky<R: Runtime>(app: &AppHandle<R>, key: &NoteKey, look: &NoteL
     let label = sticky_label(key);
     if app.get_webview_window(&label).is_some() {
         let _ = app.emit_to(&label, LOOK_CHANGED_EVENT, look_payload(look));
+    }
+    // The tab strips show the color too, also of a tab without a window yet.
+    if let Some(service) = app.try_state::<Arc<NotesService>>() {
+        sticky_tabs::notify(app, &service, key);
     }
 }
 
@@ -1239,6 +1294,11 @@ pub fn sticky_title(title: &str, untitled: &str) -> String {
 
 /// Sets the title of the sticky window of `key`, if it is open, from the note's current title.
 pub fn retitle_sticky<R: Runtime>(app: &AppHandle<R>, service: &NotesService, key: &NoteKey) {
+    sticky_tabs::notify(app, service, key);
+    retitle_window(app, service, key);
+}
+
+fn retitle_window<R: Runtime>(app: &AppHandle<R>, service: &NotesService, key: &NoteKey) {
     let Some(window) = app.get_webview_window(&sticky_label(key)) else {
         return;
     };
@@ -1312,11 +1372,20 @@ pub(crate) fn build_sticky<R: Runtime>(
     if let Some((x, y)) = placement.position {
         builder = builder.position(x, y);
     }
+    // Before the build: the view may report ready while it still runs.
+    let existed = app.get_webview_window(label).is_some();
+    if !existed {
+        sticky_tabs::set_loading(app, label, true);
+    }
     match builder.build() {
         Ok(window) => {
             // Measured where the system really put it, in physical pixels (ADR 0018).
             bring_back(&window);
             crate::snap::attach(&window);
+            without_transitions(&window);
+            if let Some(tabs) = app.try_state::<TabState>() {
+                tabs.recent.built(label);
+            }
             show_later(window);
             Ok(())
         }
@@ -1328,11 +1397,39 @@ pub(crate) fn build_sticky<R: Runtime>(
             }
             None => {
                 set_rolled(app, label, false);
+                sticky_tabs::set_loading(app, label, false);
                 Err(error.into())
             }
         },
     }
 }
+
+/// A sticky note appears and goes at once: Windows' fade on show and hide would blend the two
+/// windows of a tab switch (ADR 0043). Only a matter of looks, so a refusal is ignored.
+#[cfg(windows)]
+fn without_transitions<R: Runtime>(window: &WebviewWindow<R>) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED};
+
+    let Ok(handle) = window.hwnd() else {
+        return;
+    };
+    let disabled = windows::core::BOOL::from(true);
+    // SAFETY: the handle is that of this app's own window (a stale one only makes the call fail).
+    // The pointer is to a live local `BOOL`, its size is passed with it, and DWM copies the value
+    // before the call returns.
+    let _ = unsafe {
+        DwmSetWindowAttribute(
+            HWND(handle.0),
+            DWMWA_TRANSITIONS_FORCEDISABLED,
+            std::ptr::from_ref(&disabled).cast(),
+            std::mem::size_of_val(&disabled) as u32,
+        )
+    };
+}
+
+#[cfg(not(windows))]
+fn without_transitions<R: Runtime>(_window: &WebviewWindow<R>) {}
 
 /// Puts a note on the desktop or brings its sticky note to the front.
 pub fn open_sticky<R: Runtime>(
@@ -1356,6 +1453,10 @@ fn open_sticky_with<R: Runtime>(
     // Only a note that exists goes onto the desktop.
     let title = service.store().title(folder, &key.id)?;
     let label = sticky_label(&key);
+    // A tab is switched to, also one that has no window yet (ADR 0043).
+    if focus && tabs::group_of(service.meta(), &key).is_some() {
+        return sticky_tabs::switch_to(app, service, &key, None);
+    }
     if let Some(window) = app.get_webview_window(&label) {
         if focus {
             show_and_focus(&window);
@@ -1369,7 +1470,26 @@ fn open_sticky_with<R: Runtime>(
     // On the desktop before the window exists (B2): from here on the notes area's writes are
     // refused, so none lands after the sticky note read the text. Undone if the window fails.
     let was_open = service.meta().get(&key.scope, &key.id).open;
+    // Never for a note that peeks (ADR 0017), and never for one that is on the desktop already.
+    let into = (focus && !was_open && sticky_tabs::as_tabs(app))
+        .then(|| sticky_tabs::target(app, service, Some(&key)))
+        .flatten();
+    if let Some(front) = &into {
+        sticky_tabs::save_front(app, front)?;
+    }
     let look = service.set_open(&key, true)?;
+    if let Some(front) = into {
+        if let Err(error) = sticky_tabs::attach(app, service, &front, &key) {
+            if app.get_webview_window(&label).is_none() {
+                if let Err(undo) = service.set_open(&key, false) {
+                    eprintln!("hangar-note: note left on the desktop: {undo}");
+                }
+            }
+            return Err(error);
+        }
+        notify_hub(app);
+        return Ok(());
+    }
     if let Err(error) = build_sticky(app, &look, &label, &title, focus) {
         // Only while no window carries the label: a second call may have built it meanwhile,
         // and that sticky note is then the note's editor. Not covered by a test: it needs a
@@ -1404,6 +1524,18 @@ pub fn create_sticky<R: Runtime>(
         Some(key) => folder_of(service, key)?,
         None => NoteFolder::general(),
     };
+    // A window that has tabs takes another one whatever the setting says; with tabs chosen the
+    // calling window, else the one used last, takes it (ADR 0043).
+    let into = match &source {
+        Some(key) => (sticky_tabs::as_tabs(app) || tabs::group_of(service.meta(), key).is_some())
+            .then(|| tabs::front_of(service.meta(), key)),
+        None if sticky_tabs::as_tabs(app) => sticky_tabs::target(app, service, None),
+        None => None,
+    };
+    if let Some(front) = &into {
+        // Before the note exists: a window that cannot save gets no new tab.
+        sticky_tabs::save_front(app, front)?;
+    }
     let near = from
         .filter(|_| source.is_some())
         .and_then(|label| app.get_webview_window(label))
@@ -1417,7 +1549,21 @@ pub fn create_sticky<R: Runtime>(
         |look| look.bounds = near.map(|b| bounds::cascade(b, &all)),
     )?;
     let key = NotesService::key(&folder, &note.id)?;
-    build_sticky(app, &look, &sticky_label(&key), &note.title, true)?;
+    let shown = match into {
+        Some(front) => sticky_tabs::attach(app, service, &front, &key),
+        None => build_sticky(app, &look, &sticky_label(&key), &note.title, true),
+    };
+    if let Err(error) = shown {
+        // No note stays on the desktop without a window: the empty one just made goes.
+        if app.get_webview_window(&sticky_label(&key)).is_none()
+            && !service.remove_if_empty_new(&key)
+        {
+            if let Err(undo) = service.set_open(&key, false) {
+                eprintln!("hangar-note: note left on the desktop: {undo}");
+            }
+        }
+        return Err(error);
+    }
     notify_hub(app);
     Ok(note)
 }
@@ -1437,15 +1583,39 @@ pub fn new_sticky<R: Runtime>(app: &AppHandle<R>) -> Result<(), AppError> {
     let passed = app
         .try_state::<NewNoteGate>()
         .is_none_or(|gate| gate.pass(Instant::now()));
-    match new_note_step(passed, service.blank_on_desktop()) {
+    let step = new_note_step(passed, service.blank_on_desktop());
+    let tabbed = match &step {
         NewNoteStep::Ignore => return Ok(()),
-        NewNoteStep::Show(key) => {
-            if let Some(window) = app.get_webview_window(&sticky_label(&key)) {
-                show_and_focus(&window);
-                return Ok(());
+        NewNoteStep::Show(key) => tabs::group_of(service.meta(), key).is_some(),
+        NewNoteStep::Create => sticky_tabs::as_tabs(app),
+    };
+    if !tabbed {
+        return open_new_sticky(app, step);
+    }
+    // Tabs ask a view to save, which answers through the main thread; this may be it.
+    let app = app.clone();
+    std::thread::Builder::new()
+        .name("note-tab".into())
+        .spawn(move || {
+            if let Err(error) = open_new_sticky(&app, step) {
+                eprintln!("hangar-note: new note not opened: {error}");
             }
+        })
+        .map(|_| ())
+        .map_err(|error| AppError::Task(error.to_string()))
+}
+
+/// The rest of [`new_sticky`] once its request passed the gate.
+fn open_new_sticky<R: Runtime>(app: &AppHandle<R>, step: NewNoteStep) -> Result<(), AppError> {
+    if let NewNoteStep::Show(key) = &step {
+        let service = app.state::<Arc<NotesService>>();
+        if tabs::group_of(service.meta(), key).is_some() {
+            return sticky_tabs::switch_to(app, &service, key, None);
         }
-        NewNoteStep::Create => {}
+        if let Some(window) = app.get_webview_window(&sticky_label(key)) {
+            show_and_focus(&window);
+            return Ok(());
+        }
     }
     let base = untitled_label(app);
     let made = create_sticky(
@@ -1456,7 +1626,12 @@ pub fn new_sticky<R: Runtime>(app: &AppHandle<R>) -> Result<(), AppError> {
         &base,
     )
     .map(|_| ());
-    if made.is_err() {
+    // A window that could not save is in front and says why; anything else shows in the notes
+    // area.
+    if made
+        .as_ref()
+        .is_err_and(|error| !matches!(error, AppError::NotSaved))
+    {
         if let Err(error) = open_hub(app) {
             eprintln!("hangar-note: All notes not opened: {error}");
         }
@@ -1661,11 +1836,12 @@ pub fn close_sticky<R: Runtime>(
 ) -> Result<(), AppError> {
     let label = sticky_label(key);
     saver.flush(Some(&label));
-    // Off the desktop first (B2): the sticky note's writes are refused from here on.
-    service.set_open(key, false)?;
-    if let Some(window) = app.get_webview_window(&label) {
-        window.destroy()?;
-    }
+    // Off the desktop first (B2): the sticky note's writes are refused from here on. A tab that
+    // takes the window's place shows before it goes (ADR 0043).
+    sticky_tabs::close_and_hand_on(app, service, key, || {
+        service.set_open(key, false)?;
+        Ok(())
+    })?;
     notify_hub(app);
     Ok(())
 }
@@ -1718,19 +1894,23 @@ pub fn flush_window<R: Runtime>(
     replies: &Replies,
     label: &str,
 ) -> Result<(), AppError> {
-    let asked = replies.ask(
+    if send_after_flush(&ask_to_save(app, replies, label)) {
+        Ok(())
+    } else {
+        Err(AppError::NotSaved)
+    }
+}
+
+/// Asks the sticky window `label` to save and waits for its answer. Not on the main thread.
+pub(crate) fn ask_to_save<R: Runtime>(app: &AppHandle<R>, replies: &Replies, label: &str) -> Asked {
+    replies.ask(
         label,
         |_| {
             app.get_webview_window(label).is_some()
                 && app.emit_to(label, FLUSH_REQUESTED_EVENT, ()).is_ok()
         },
         NOTE_REPLY_TIMEOUT,
-    );
-    if send_after_flush(&asked) {
-        Ok(())
-    } else {
-        Err(AppError::NotSaved)
-    }
+    )
 }
 
 /// Moves a note into the trash and removes its sticky window. Asked by any window but the note's
@@ -1763,16 +1943,16 @@ pub fn delete_note<R: Runtime>(
         }
     }
     saver.flush(Some(&label));
-    match service.delete(folder, &key.id) {
-        Ok(()) => {}
-        // The sticky note deleted itself right after the wait gave up.
-        Err(ServiceError::Notes(NotesError::UnknownNote)) if caller != label => {}
-        Err(error) => return Err(error.into()),
-    }
-    replies.answer(&label, NoteReply::Deleted);
-    if let Some(window) = app.get_webview_window(&label) {
-        window.destroy()?;
-    }
+    sticky_tabs::close_and_hand_on(app, service, &key, || {
+        match service.delete(folder, &key.id) {
+            Ok(()) => {}
+            // The sticky note deleted itself right after the wait gave up.
+            Err(ServiceError::Notes(NotesError::UnknownNote)) if caller != label => {}
+            Err(error) => return Err(error.into()),
+        }
+        replies.answer(&label, NoteReply::Deleted);
+        Ok(())
+    })?;
     notify_hub(app);
     Ok(())
 }
@@ -1817,7 +1997,11 @@ fn settle_before_exit<R: Runtime>(app: &AppHandle<R>) {
 
 fn show_unsaved<R: Runtime>(app: &AppHandle<R>, unsaved: Vec<String>) {
     for label in unsaved {
-        if let Some(window) = app.get_webview_window(&label) {
+        if sticky_tabs::is_behind(app, &label) {
+            if let Some(key) = sticky_of(&label) {
+                sticky_tabs::front_now(app, &app.state::<Arc<NotesService>>(), &key);
+            }
+        } else if let Some(window) = app.get_webview_window(&label) {
             show_and_focus(&window);
         }
     }
@@ -1919,7 +2103,7 @@ pub fn open_today<R: Runtime>(app: &AppHandle<R>) {
 /// Brings every sticky note to the front; one no monitor shows comes back first (ADR 0018).
 pub fn show_all_stickies<R: Runtime>(app: &AppHandle<R>) {
     for (label, window) in app.webview_windows() {
-        if is_sticky(&label) {
+        if is_sticky(&label) && !sticky_tabs::is_behind(app, &label) {
             bring_back(&window);
             show_and_focus(&window);
         }
@@ -1959,6 +2143,24 @@ pub fn restore<R: Runtime>(
     service: &NotesService,
     hub: HubAtStart,
 ) -> Result<(), AppError> {
+    // Notes gone meanwhile leave the desktop, and their tabs, before anything is built.
+    let mut gone = Vec::new();
+    for (scope, id, _) in service.meta().open_notes() {
+        if desk::is_shared_scope(&scope) {
+            continue;
+        }
+        let key = NoteKey { scope, id };
+        let there = service
+            .store()
+            .folder_for_key(&key.scope)
+            .is_some_and(|folder| service.store().title(&folder, &key.id).is_ok());
+        if !there {
+            gone.push(key);
+        }
+    }
+    if let Err(error) = service.drop_gone_stickies(&gone) {
+        eprintln!("hangar-note: notes that are gone stay on the desktop: {error}");
+    }
     let mut opened = 0usize;
     for (scope, id, look) in service.meta().open_notes() {
         // A shared note comes back once its vault opens in this run, never at the start, which
@@ -1972,12 +2174,14 @@ pub fn restore<R: Runtime>(
             .folder_for_key(&key.scope)
             .and_then(|folder| service.store().title(&folder, &key.id).ok());
         let Some(title) = title else {
-            // Deleted or moved from outside meanwhile: it is no longer on the desktop.
-            let _ = service.set_open(&key, false);
             continue;
         };
         // An empty new note from before a crash stays one: closed empty, it goes (ADR 0012).
         service.readopt_blank(&key);
+        // A hidden tab gets its window when it is first switched to (ADR 0043).
+        if tabs::is_behind(service.meta(), &key) {
+            continue;
+        }
         match build_sticky(app, &look, &sticky_label(&key), &title, true) {
             Ok(()) => {
                 opened += 1;
@@ -2036,6 +2240,9 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
             }
             // A note with the keyboard focus is not hidden by its project (ADR 0028).
             if sticky_of(label).is_some() {
+                if let Some(tabs) = window.try_state::<TabState>() {
+                    tabs.recent.used(label);
+                }
                 if let Some(webview) = window.app_handle().get_webview_window(label) {
                     crate::project_sticky::focus_changed(&webview, true);
                 }
@@ -2059,6 +2266,11 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
                 presences.forget(label);
             }
             set_rolled(window.app_handle(), label, false);
+            sticky_tabs::set_loading(window.app_handle(), label, false);
+            if let Some(tabs) = window.try_state::<TabState>() {
+                tabs.recent.forget(label);
+                tabs.unanswered.forget(label);
+            }
             if sticky_of(label).is_some() {
                 crate::project_sticky::closed(window.app_handle(), label);
             }
@@ -2455,6 +2667,7 @@ mod tests {
             AppError::NotAllowed,
             AppError::LabelsKept,
             AppError::NotSaved,
+            AppError::NoAnswer,
             notes(NotesError::InvalidTitle("must not be empty")),
             notes(NotesError::InvalidId),
             notes(NotesError::UnknownNote),
@@ -2611,6 +2824,7 @@ mod tests {
             AppError::NotAllowed
             | AppError::LabelsKept
             | AppError::NotSaved
+            | AppError::NoAnswer
             | AppError::Settings(
                 SettingsError::UnknownLanguage
                 | SettingsError::InvalidColorName
@@ -2762,6 +2976,7 @@ mod tests {
             "not-allowed",
             "not-allowed",
             "not-saved",
+            "no-answer",
             "invalid-title",
             "invalid-id",
             "not-found",

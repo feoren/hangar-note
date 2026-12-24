@@ -58,7 +58,6 @@ describe("note colors", () => {
         ["text on header", tone.text, tone.header],
         ["muted on body", tone.muted, tone.background],
         ["muted on header", tone.muted, tone.header],
-        ["link on body", tone.accent, tone.background],
       ] as const) {
         expect(
           contrastRatio(foreground, background),
@@ -113,7 +112,6 @@ describe("note colors", () => {
         for (const [name, foreground, background, minimum] of [
           ["title", v("--row-text"), v("--row-bg"), 4.5],
           ["meta and excerpt", v("--row-muted"), v("--row-bg"), 4.5],
-          ["finished checklist count", v("--row-accent"), v("--row-bg"), 4.5],
           ["color edge", v("--note-edge"), v("--row-bg"), 3],
           ["tool icon on its hover surface", v("--row-text"), v("--row-head"), 4.5],
           ["tool icon at rest", v("--row-muted"), v("--row-bg"), 3],
@@ -307,13 +305,6 @@ describe.each(["light", "dark"] as const)("the surfaces of the three looks, %s",
     }
   });
 
-  // Ticked checkboxes and links inside a note use the app's accent, the logo's orange.
-  it("give links and check marks in every note the app's accent", () => {
-    for (const color of NOTE_COLORS) {
-      expect(NOTE_TONES[theme][color].accent, `${theme} ${color}`).toBe(token("--accent"));
-    }
-  });
-
   it("keep a card's color strip, its focus ring and the sheet's links visible on the note", () => {
     for (const color of NOTE_COLORS) {
       const tone = NOTE_TONES[theme][color];
@@ -401,7 +392,6 @@ describe.each(["light", "dark"] as const)("own colors, %s", (theme) => {
       need("text on header", tone.text, tone.header, 4.5);
       need("muted on body", tone.muted, tone.background, 4.5);
       need("muted on header", tone.muted, tone.header, 4.5);
-      need("link on body", tone.accent, tone.background, 4.5);
       need("line numbers", tone.muted, darker(tone.background), 4.5);
       need("edge on its note", tone.edge, tone.background, 3);
       for (const surface of SURFACES) need(`edge on ${surface}`, tone.edge, token(surface), 3);

@@ -1,12 +1,15 @@
-// The settings of the notes area: language, theme, the look (ADR 0004), the color of new notes,
-// the person's own names of the fixed colors (ADR 0002, "Color categories"), the key combinations
-// for a new note, the quick search and a note from the clipboard anywhere in the system (ADR 0012,
-// ADR 0017), the templates (TemplatesSection.tsx, ADR 0015), earlier versions of the notes
-// (VersionsSection.tsx, ADR 0019) and "Start with the system". A change is saved
-// at once and takes effect at once in every window. Then the app's own updates (UpdateSection.tsx,
-// ADR 0014; Help's "Check for updates" leads there), and where syncing through Hangar Drive
-// stands: shown only, since it is confirmed and turned off in Hangar Drive. At the end the Hangar
-// family, Hangar and Hangar Drive (FamilySection.tsx, ADR 0013).
+// The settings of the notes area: a menu of sections beside their content (SettingsTabs.tsx), as in
+// Hangar, on the page itself. A change is saved at once and takes effect at once in every window.
+//
+// - General: language, "Start with the system", the app's own updates (UpdateSection.tsx, ADR 0014;
+//   Help's "Check for updates" leads there).
+// - Appearance: color set and accent (AppearanceFields.tsx, ADR 0045), look (ADR 0004), lines per note in the list, font and text size (ADR 0042).
+// - Notes: where sticky notes open (ADR 0043), templates (TemplatesSection.tsx, ADR 0015), earlier
+//   versions (VersionsSection.tsx, ADR 0019).
+// - Colors: the color of new notes, own colors (ADR 0041), names of the fixed ones (ADR 0002).
+// - Shortcuts: the combinations for the whole system (ADR 0012, ADR 0017).
+// - Sync and apps: where syncing through Hangar Drive stands (shown only, since it is confirmed and
+//   turned off in Hangar Drive) and the Hangar family (FamilySection.tsx, ADR 0013).
 
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -22,8 +25,10 @@ import {
   updateOwnColor,
   type Settings,
   type ShortcutState,
-  type ThemeSetting,
+  type ListLines,
+  type StickyOpen,
 } from "./api";
+import { AppearanceFields } from "./AppearanceFields";
 import { NoteFontField, TextSizeField } from "./NoteFontFields";
 import { shippedFont } from "./noteFonts";
 import { TEXT_SIZE_DEFAULT } from "./textSize";
@@ -74,17 +79,20 @@ import {
   quickSearchShortcutLabel,
   type Platform,
 } from "./shortcuts";
+import { SettingsTabs } from "./SettingsTabs";
+import { SECTION_NAMES, settingsSections, type SettingsSection } from "./settingsSections";
 import { TemplatesSection } from "./TemplatesSection";
 import { UpdateSection } from "./UpdateSection";
 import { VersionsSection } from "./VersionsSection";
 
 const PLATFORM = currentPlatform();
 
-const THEMES: readonly { value: ThemeSetting; label: MessageKey }[] = [
-  { value: "system", label: "settings.themeSystem" },
-  { value: "light", label: "settings.themeLight" },
-  { value: "dark", label: "settings.themeDark" },
+const STICKY_OPEN: readonly { value: StickyOpen; label: MessageKey }[] = [
+  { value: "window", label: "settings.openStickiesWindow" },
+  { value: "tabs", label: "settings.openStickiesTabs" },
 ];
+
+const LIST_LINES: readonly ListLines[] = [1, 2, 3];
 
 /**
  * One key combination for the whole system: a choice of fixed combinations and "Off", its hint
@@ -166,14 +174,30 @@ export function NotesSettings({
   const t = useT();
   /** The sentence of the last failed change, `null` while everything worked. */
   const [failed, setFailed] = useState<MessageKey | null>(null);
+  const id = useId();
   const hintId = useId();
+  const [chosen, setChosen] = useState<SettingsSection>("general");
   /** The picker: a new color (`null`), or the own color being changed. */
   const [picking, setPicking] = useState<{ color: CustomColor | null } | null>(null);
   /** Where the focus goes when the picker closes: an own color's swatch, `null` the plus. */
   const backTo = useRef<CustomColor | null>(null);
   const { settings, applySaved, applyAutostart, applyShortcut, applyUpdateChecks } = app;
   const { applyKeepVersions } = app;
+  // The updates are in the first section; it stays open once they are shown.
+  if (revealUpdates && chosen !== "general") setChosen("general");
   if (!settings) return null;
+
+  const sections = settingsSections(
+    settings.newNoteShortcut !== undefined ||
+      settings.quickSearchShortcut !== undefined ||
+      settings.clipboardNoteShortcut !== undefined,
+  );
+  const section = sections.includes(chosen) ? chosen : "general";
+  const choose = (next: SettingsSection) => {
+    setChosen(next);
+    // What failed belongs to the section it was changed in.
+    setFailed(null);
+  };
 
   const save = (change: Partial<Settings>) => {
     setSettings(settingsWith(settings, app.look, change))
@@ -261,7 +285,7 @@ export function NotesSettings({
 
   return (
     <>
-      <header className="pane-head">
+      <header className="pane-head full-width">
         <button
           type="button"
           className="icon-button"
@@ -273,351 +297,423 @@ export function NotesSettings({
         </button>
         <h1>{t("notes.settings")}</h1>
       </header>
-      <div className="list-wrap single-wrap settings">
-        <label className="field">
-          <span>{t("settings.language")}</span>
-          <select
-            value={settings.language ?? ""}
-            onChange={(event) => {
-              const value = LANGUAGES.find((code) => code === event.target.value) ?? null;
-              save({ language: value });
-            }}
+      <div className="settings-page">
+        <div className="settings-body">
+          <SettingsTabs id={id} sections={sections} section={section} onSection={choose} />
+          <div
+            // A new element per section, so each starts at its top.
+            key={section}
+            className="settings-panel"
+            role="tabpanel"
+            id={`${id}-panel`}
+            aria-labelledby={`${id}-tab-${section}`}
+            tabIndex={0}
           >
-            <option value="">{t("settings.languageSystem")}</option>
-            {LANGUAGES.map((code) => (
-              <option key={code} value={code}>
-                {LANGUAGE_NAMES[code]}
-              </option>
-            ))}
-          </select>
-        </label>
+            <h2>{t(SECTION_NAMES[section])}</h2>
+            {failed !== null && (
+              <p className="settings-failed error-text" role="alert">
+                {t(failed)}
+              </p>
+            )}
+            {section === "general" && (
+              <>
+                <label className="field">
+                  <span>{t("settings.language")}</span>
+                  <select
+                    value={settings.language ?? ""}
+                    onChange={(event) => {
+                      const value = LANGUAGES.find((code) => code === event.target.value) ?? null;
+                      save({ language: value });
+                    }}
+                  >
+                    <option value="">{t("settings.languageSystem")}</option>
+                    {LANGUAGES.map((code) => (
+                      <option key={code} value={code}>
+                        {LANGUAGE_NAMES[code]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
 
-        <fieldset className="field">
-          <legend>{t("settings.theme")}</legend>
-          <div className="segmented">
-            {THEMES.map(({ value, label }) => (
-              <label key={value} className={settings.theme === value ? "selected" : ""}>
-                <input
-                  type="radio"
-                  name="theme"
-                  value={value}
-                  checked={settings.theme === value}
-                  onChange={() => {
-                    save({ theme: value });
+                <label className="check-field">
+                  <input
+                    type="checkbox"
+                    checked={settings.autostart}
+                    onChange={(event) => {
+                      const enabled = event.target.checked;
+                      setAutostart(enabled)
+                        .then((now) => {
+                          applyAutostart(now);
+                          setFailed(null);
+                        })
+                        .catch((e: unknown) => {
+                          setFailed(settingsError(e));
+                        });
+                    }}
+                  />
+                  {t("settings.autostart")}
+                </label>
+
+                <UpdateSection
+                  settings={settings}
+                  language={app.language}
+                  onUpdateChecks={(enabled) => {
+                    applyUpdateChecks(enabled);
+                    setFailed(null);
+                  }}
+                  onFailed={(e: unknown) => {
+                    setFailed(settingsError(e));
+                  }}
+                  reveal={revealUpdates}
+                  onRevealed={onUpdatesRevealed}
+                />
+              </>
+            )}
+            {section === "appearance" && (
+              <>
+                <AppearanceFields settings={settings} theme={app.theme} onChange={save} />
+
+                {/* The paper look has cards, not a list. */}
+                {app.look === "hangar" && (
+                  <fieldset className="field">
+                    <legend>{t("settings.listLines")}</legend>
+                    <div className="segmented">
+                      {LIST_LINES.map((lines) => (
+                        <label
+                          key={lines}
+                          className={(settings.listLines ?? 2) === lines ? "selected" : ""}
+                        >
+                          <input
+                            type="radio"
+                            name="listLines"
+                            value={lines}
+                            checked={(settings.listLines ?? 2) === lines}
+                            onChange={() => {
+                              save({ listLines: lines });
+                            }}
+                          />
+                          {lines}
+                        </label>
+                      ))}
+                    </div>
+                    <p className="field-hint">{t("settings.listLinesHint")}</p>
+                  </fieldset>
+                )}
+
+                <fieldset className="field">
+                  <legend>{t("settings.look")}</legend>
+                  {/* Native radios: the arrow keys move between the two, and each choice applies at once. */}
+                  <div className="look-cards">
+                    {LOOKS.map((look) => (
+                      <label
+                        key={look}
+                        className={app.look === look ? "look-card selected" : "look-card"}
+                      >
+                        <input
+                          type="radio"
+                          name="look"
+                          value={look}
+                          checked={app.look === look}
+                          aria-label={t(LOOK_NAMES[look])}
+                          aria-describedby={`${hintId}-${look}`}
+                          onChange={() => {
+                            save({ look });
+                          }}
+                        />
+                        <LookPreview look={look} />
+                        <span className="look-name">
+                          {t(LOOK_NAMES[look])}
+                          {app.look === look && <CheckIcon size={14} />}
+                        </span>
+                        <span className="look-hint" id={`${hintId}-${look}`}>
+                          {t(LOOK_HINTS[look])}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+
+                <NoteFontField
+                  font={shippedFont(settings.noteFont) ?? "system"}
+                  onFont={(noteFont) => {
+                    save({ noteFont });
                   }}
                 />
-                {t(label)}
-              </label>
-            ))}
-          </div>
-        </fieldset>
 
-        <fieldset className="field">
-          <legend>{t("settings.look")}</legend>
-          {/* Native radios: the arrow keys move between the two, and each choice applies at once. */}
-          <div className="look-cards">
-            {LOOKS.map((look) => (
-              <label key={look} className={app.look === look ? "look-card selected" : "look-card"}>
-                <input
-                  type="radio"
-                  name="look"
-                  value={look}
-                  checked={app.look === look}
-                  aria-label={t(LOOK_NAMES[look])}
-                  aria-describedby={`${hintId}-${look}`}
-                  onChange={() => {
-                    save({ look });
+                <TextSizeField
+                  size={settings.textSize ?? TEXT_SIZE_DEFAULT}
+                  language={app.language}
+                  onSize={(size) => {
+                    setNoteTextSize(size).then(app.applyTextSize, (e: unknown) => {
+                      setFailed(settingsError(e));
+                    });
                   }}
                 />
-                <LookPreview look={look} />
-                <span className="look-name">
-                  {t(LOOK_NAMES[look])}
-                  {app.look === look && <CheckIcon size={14} />}
-                </span>
-                <span className="look-hint" id={`${hintId}-${look}`}>
-                  {t(LOOK_HINTS[look])}
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
+              </>
+            )}
+            {section === "notes" && (
+              <>
+                <fieldset className="field">
+                  <legend>{t("settings.openStickies")}</legend>
+                  <div className="segmented">
+                    {STICKY_OPEN.map(({ value, label }) => (
+                      <label
+                        key={value}
+                        className={(settings.openStickies ?? "window") === value ? "selected" : ""}
+                      >
+                        <input
+                          type="radio"
+                          name="openStickies"
+                          value={value}
+                          checked={(settings.openStickies ?? "window") === value}
+                          onChange={() => {
+                            save({ openStickies: value });
+                          }}
+                        />
+                        {t(label)}
+                      </label>
+                    ))}
+                  </div>
+                  <p className="field-hint">{t("settings.openStickiesHint")}</p>
+                </fieldset>
 
-        <NoteFontField
-          font={shippedFont(settings.noteFont) ?? "system"}
-          onFont={(noteFont) => {
-            save({ noteFont });
-          }}
-        />
-
-        <TextSizeField
-          size={settings.textSize ?? TEXT_SIZE_DEFAULT}
-          language={app.language}
-          onSize={(size) => {
-            setNoteTextSize(size).then(app.applyTextSize, (e: unknown) => {
-              setFailed(settingsError(e));
-            });
-          }}
-        />
-
-        <fieldset className="field">
-          <legend>{t("settings.newNoteColor")}</legend>
-          <div className="swatches">
-            {/* The radio group alone; the tile beside it is a button of its own. */}
-            <div className="swatch-choices" role="radiogroup">
-              {paletteColors(own, [settings.newNoteColor]).map((color) => (
-                <button
-                  key={color}
-                  type="button"
-                  role="radio"
-                  aria-checked={settings.newNoteColor === color}
-                  className="swatch"
-                  title={colorName(color, names, t)}
-                  aria-label={colorName(color, names, t)}
-                  style={{ background: swatchColor(color) }}
-                  onClick={() => {
-                    save({ newNoteColor: color });
+                <TemplatesSection
+                  todayTemplate={settings.todayTemplate ?? "blank"}
+                  onTodayTemplate={(todayTemplate) => {
+                    save({ todayTemplate });
                   }}
-                >
-                  {settings.newNoteColor === color && <CheckIcon size={14} />}
-                </button>
-              ))}
-            </div>
-            {own.length < MAX_OWN_COLORS && (
-              <button
-                type="button"
-                className="swatch add"
-                title={t("colorPicker.new")}
-                aria-label={t("colorPicker.new")}
-                aria-haspopup="dialog"
-                onClick={() => {
-                  openPicker(null);
-                }}
-              >
-                <PlusIcon size={14} />
-              </button>
+                />
+
+                <VersionsSection
+                  keepVersions={settings.keepVersions}
+                  language={app.language}
+                  onKeepVersions={(enabled) => {
+                    applyKeepVersions(enabled);
+                    setFailed(null);
+                  }}
+                  onFailed={(e: unknown) => {
+                    setFailed(settingsError(e));
+                  }}
+                />
+              </>
+            )}
+            {section === "colors" && (
+              <>
+                <fieldset className="field">
+                  <legend>{t("settings.newNoteColor")}</legend>
+                  <div className="swatches">
+                    {/* The radio group alone; the tile beside it is a button of its own. */}
+                    <div className="swatch-choices" role="radiogroup">
+                      {paletteColors(own, [settings.newNoteColor]).map((color) => (
+                        <button
+                          key={color}
+                          type="button"
+                          role="radio"
+                          aria-checked={settings.newNoteColor === color}
+                          className="swatch"
+                          title={colorName(color, names, t)}
+                          aria-label={colorName(color, names, t)}
+                          style={{ background: swatchColor(color) }}
+                          onClick={() => {
+                            save({ newNoteColor: color });
+                          }}
+                        >
+                          {settings.newNoteColor === color && <CheckIcon size={14} />}
+                        </button>
+                      ))}
+                    </div>
+                    {own.length < MAX_OWN_COLORS && (
+                      <button
+                        type="button"
+                        className="swatch add"
+                        title={t("colorPicker.new")}
+                        aria-label={t("colorPicker.new")}
+                        aria-haspopup="dialog"
+                        onClick={() => {
+                          openPicker(null);
+                        }}
+                      >
+                        <PlusIcon size={14} />
+                      </button>
+                    )}
+                  </div>
+                </fieldset>
+
+                {own.length > 0 && (
+                  <fieldset className="field">
+                    <legend>{t("settings.ownColors")}</legend>
+                    <p className="field-hint">{t("settings.ownColorsHint")}</p>
+                    <div className="own-colors">
+                      {own.map(({ color, name }) => {
+                        const label = colorName(color, names, t);
+                        return (
+                          <div key={color} className="own-color">
+                            <button
+                              type="button"
+                              className="swatch"
+                              data-own-color={color}
+                              title={t("settings.ownColorChange", { color: label })}
+                              aria-label={t("settings.ownColorChange", { color: label })}
+                              aria-haspopup="dialog"
+                              style={{ background: swatchColor(color) }}
+                              onClick={() => {
+                                openPicker(color);
+                              }}
+                            />
+                            <input
+                              // A new key after each save, so the field shows what was stored.
+                              key={name}
+                              type="text"
+                              defaultValue={name}
+                              placeholder={color}
+                              aria-label={t("settings.colorNameOf", { color })}
+                              maxLength={MAX_COLOR_NAME_LENGTH}
+                              onBlur={(event) => {
+                                saveOwnName(color, name, event.currentTarget.value);
+                              }}
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter") event.currentTarget.blur();
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="icon-button"
+                              title={t("settings.ownColorRemove", { color: label })}
+                              aria-label={t("settings.ownColorRemove", { color: label })}
+                              onClick={() => {
+                                removeOwn(color);
+                              }}
+                            >
+                              <CloseIcon size={14} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                )}
+                {picking !== null && (
+                  <ColorPicker
+                    initial={picking.color ?? undefined}
+                    taken={own.map((each) => each.color)}
+                    onSave={savePicked}
+                    returnFocus={() => paletteTarget(backTo.current)}
+                    onClose={() => {
+                      setPicking(null);
+                    }}
+                  />
+                )}
+
+                <fieldset className="field">
+                  <legend>{t("settings.colorNames")}</legend>
+                  <p className="field-hint">{t("settings.colorNamesHint")}</p>
+                  <div className="color-names">
+                    {NOTE_COLORS.map((color) => (
+                      <label key={color} className="color-name">
+                        <span
+                          className="swatch small"
+                          aria-hidden="true"
+                          style={{ background: swatchColor(color) }}
+                        />
+                        <input
+                          // A new key after each save, so the field shows what was stored.
+                          key={settings.colorNames[color] ?? ""}
+                          type="text"
+                          defaultValue={settings.colorNames[color] ?? ""}
+                          placeholder={t(colorLabelKey(color))}
+                          aria-label={t("settings.colorNameOf", { color: t(colorLabelKey(color)) })}
+                          maxLength={MAX_COLOR_NAME_LENGTH}
+                          onBlur={(event) => {
+                            saveName(color, event.currentTarget.value);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              saveName(color, event.currentTarget.value);
+                            }
+                          }}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              </>
+            )}
+            {section === "shortcuts" && (
+              <>
+                {settings.newNoteShortcut !== undefined && (
+                  <GlobalShortcutField
+                    title={t("settings.newNoteShortcut")}
+                    hint={t("settings.newNoteShortcutHint")}
+                    choices={NEW_NOTE_SHORTCUTS}
+                    value={settings.newNoteShortcut}
+                    state={settings.newNoteShortcutState}
+                    labelOf={newNoteShortcutLabel}
+                    onChoose={(choice) => {
+                      setNewNoteShortcut(choice)
+                        .then((view) => {
+                          applyShortcut(view);
+                          setFailed(null);
+                        })
+                        .catch((e: unknown) => {
+                          setFailed(settingsError(e));
+                        });
+                    }}
+                  />
+                )}
+
+                {settings.quickSearchShortcut !== undefined && (
+                  <GlobalShortcutField
+                    title={t("settings.quickSearchShortcut")}
+                    hint={t("settings.quickSearchShortcutHint")}
+                    choices={QUICK_SEARCH_SHORTCUTS}
+                    value={settings.quickSearchShortcut}
+                    state={settings.quickSearchShortcutState}
+                    labelOf={quickSearchShortcutLabel}
+                    onChoose={(choice) => {
+                      setQuickSearchShortcut(choice)
+                        .then((view) => {
+                          applyShortcut(view);
+                          setFailed(null);
+                        })
+                        .catch((e: unknown) => {
+                          setFailed(settingsError(e));
+                        });
+                    }}
+                  />
+                )}
+
+                {settings.clipboardNoteShortcut !== undefined && (
+                  <GlobalShortcutField
+                    title={t("settings.clipboardNoteShortcut")}
+                    hint={t("settings.clipboardNoteShortcutHint")}
+                    choices={CLIPBOARD_NOTE_SHORTCUTS}
+                    value={settings.clipboardNoteShortcut}
+                    state={settings.clipboardNoteShortcutState}
+                    labelOf={clipboardNoteShortcutLabel}
+                    onChoose={(choice) => {
+                      setClipboardNoteShortcut(choice)
+                        .then((view) => {
+                          applyShortcut(view);
+                          setFailed(null);
+                        })
+                        .catch((e: unknown) => {
+                          setFailed(settingsError(e));
+                        });
+                    }}
+                  />
+                )}
+              </>
+            )}
+            {section === "connections" && (
+              <>
+                <DriveSyncSection language={app.language} />
+
+                <FamilySection />
+              </>
             )}
           </div>
-        </fieldset>
-
-        {own.length > 0 && (
-          <fieldset className="field">
-            <legend>{t("settings.ownColors")}</legend>
-            <p className="field-hint">{t("settings.ownColorsHint")}</p>
-            <div className="own-colors">
-              {own.map(({ color, name }) => {
-                const label = colorName(color, names, t);
-                return (
-                  <div key={color} className="own-color">
-                    <button
-                      type="button"
-                      className="swatch"
-                      data-own-color={color}
-                      title={t("settings.ownColorChange", { color: label })}
-                      aria-label={t("settings.ownColorChange", { color: label })}
-                      aria-haspopup="dialog"
-                      style={{ background: swatchColor(color) }}
-                      onClick={() => {
-                        openPicker(color);
-                      }}
-                    />
-                    <input
-                      // A new key after each save, so the field shows what was stored.
-                      key={name}
-                      type="text"
-                      defaultValue={name}
-                      placeholder={color}
-                      aria-label={t("settings.colorNameOf", { color })}
-                      maxLength={MAX_COLOR_NAME_LENGTH}
-                      onBlur={(event) => {
-                        saveOwnName(color, name, event.currentTarget.value);
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") event.currentTarget.blur();
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="icon-button"
-                      title={t("settings.ownColorRemove", { color: label })}
-                      aria-label={t("settings.ownColorRemove", { color: label })}
-                      onClick={() => {
-                        removeOwn(color);
-                      }}
-                    >
-                      <CloseIcon size={14} />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </fieldset>
-        )}
-        {picking !== null && (
-          <ColorPicker
-            initial={picking.color ?? undefined}
-            taken={own.map((each) => each.color)}
-            onSave={savePicked}
-            returnFocus={() => paletteTarget(backTo.current)}
-            onClose={() => {
-              setPicking(null);
-            }}
-          />
-        )}
-
-        <fieldset className="field">
-          <legend>{t("settings.colorNames")}</legend>
-          <p className="field-hint">{t("settings.colorNamesHint")}</p>
-          <div className="color-names">
-            {NOTE_COLORS.map((color) => (
-              <label key={color} className="color-name">
-                <span
-                  className="swatch small"
-                  aria-hidden="true"
-                  style={{ background: swatchColor(color) }}
-                />
-                <input
-                  // A new key after each save, so the field shows what was stored.
-                  key={settings.colorNames[color] ?? ""}
-                  type="text"
-                  defaultValue={settings.colorNames[color] ?? ""}
-                  placeholder={t(colorLabelKey(color))}
-                  aria-label={t("settings.colorNameOf", { color: t(colorLabelKey(color)) })}
-                  maxLength={MAX_COLOR_NAME_LENGTH}
-                  onBlur={(event) => {
-                    saveName(color, event.currentTarget.value);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      saveName(color, event.currentTarget.value);
-                    }
-                  }}
-                />
-              </label>
-            ))}
-          </div>
-        </fieldset>
-
-        {settings.newNoteShortcut !== undefined && (
-          <GlobalShortcutField
-            title={t("settings.newNoteShortcut")}
-            hint={t("settings.newNoteShortcutHint")}
-            choices={NEW_NOTE_SHORTCUTS}
-            value={settings.newNoteShortcut}
-            state={settings.newNoteShortcutState}
-            labelOf={newNoteShortcutLabel}
-            onChoose={(choice) => {
-              setNewNoteShortcut(choice)
-                .then((view) => {
-                  applyShortcut(view);
-                  setFailed(null);
-                })
-                .catch((e: unknown) => {
-                  setFailed(settingsError(e));
-                });
-            }}
-          />
-        )}
-
-        {settings.quickSearchShortcut !== undefined && (
-          <GlobalShortcutField
-            title={t("settings.quickSearchShortcut")}
-            hint={t("settings.quickSearchShortcutHint")}
-            choices={QUICK_SEARCH_SHORTCUTS}
-            value={settings.quickSearchShortcut}
-            state={settings.quickSearchShortcutState}
-            labelOf={quickSearchShortcutLabel}
-            onChoose={(choice) => {
-              setQuickSearchShortcut(choice)
-                .then((view) => {
-                  applyShortcut(view);
-                  setFailed(null);
-                })
-                .catch((e: unknown) => {
-                  setFailed(settingsError(e));
-                });
-            }}
-          />
-        )}
-
-        {settings.clipboardNoteShortcut !== undefined && (
-          <GlobalShortcutField
-            title={t("settings.clipboardNoteShortcut")}
-            hint={t("settings.clipboardNoteShortcutHint")}
-            choices={CLIPBOARD_NOTE_SHORTCUTS}
-            value={settings.clipboardNoteShortcut}
-            state={settings.clipboardNoteShortcutState}
-            labelOf={clipboardNoteShortcutLabel}
-            onChoose={(choice) => {
-              setClipboardNoteShortcut(choice)
-                .then((view) => {
-                  applyShortcut(view);
-                  setFailed(null);
-                })
-                .catch((e: unknown) => {
-                  setFailed(settingsError(e));
-                });
-            }}
-          />
-        )}
-
-        <TemplatesSection
-          todayTemplate={settings.todayTemplate ?? "blank"}
-          onTodayTemplate={(todayTemplate) => {
-            save({ todayTemplate });
-          }}
-        />
-
-        <VersionsSection
-          keepVersions={settings.keepVersions}
-          language={app.language}
-          onKeepVersions={(enabled) => {
-            applyKeepVersions(enabled);
-            setFailed(null);
-          }}
-          onFailed={(e: unknown) => {
-            setFailed(settingsError(e));
-          }}
-        />
-
-        <label className="check-field">
-          <input
-            type="checkbox"
-            checked={settings.autostart}
-            onChange={(event) => {
-              const enabled = event.target.checked;
-              setAutostart(enabled)
-                .then((now) => {
-                  applyAutostart(now);
-                  setFailed(null);
-                })
-                .catch((e: unknown) => {
-                  setFailed(settingsError(e));
-                });
-            }}
-          />
-          {t("settings.autostart")}
-        </label>
-
-        <UpdateSection
-          settings={settings}
-          language={app.language}
-          onUpdateChecks={(enabled) => {
-            applyUpdateChecks(enabled);
-            setFailed(null);
-          }}
-          onFailed={(e: unknown) => {
-            setFailed(settingsError(e));
-          }}
-          reveal={revealUpdates}
-          onRevealed={onUpdatesRevealed}
-        />
-
-        <DriveSyncSection language={app.language} />
-
-        <FamilySection />
-
-        {failed !== null && <p className="notes-message error-text">{t(failed)}</p>}
+        </div>
       </div>
     </>
   );

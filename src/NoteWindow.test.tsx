@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { OpenedNote, Status } from "./api";
+import { noteTone } from "./colors";
 import type { EditorOptions } from "./editor";
 import type { Look } from "./looks";
 import { createTranslator, I18nContext } from "./i18n";
@@ -56,6 +57,15 @@ const api = vi.hoisted(() => {
     hangarSessions: vi.fn(),
     sendStickyToHangar: vi.fn(),
     hangarWaiting: vi.fn(),
+    noteTabs: vi.fn(),
+    activateTab: vi.fn(),
+    moveTab: vi.fn(),
+    closeTab: vi.fn(),
+    closeTabs: vi.fn(),
+    detachTab: vi.fn(),
+    newSticky: vi.fn(),
+    windowReady: vi.fn(),
+    onTabsChanged: listener("tabs"),
     onCloseRequested: listener("close"),
     onDeleteRequested: listener("delete"),
     onFlushRequested: listener("flush"),
@@ -74,6 +84,14 @@ vi.mock("./api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api")>()),
   MAX_NOTE_BYTES: 1024 * 1024,
   utf8Bytes: (text: string) => new TextEncoder().encode(text).length,
+  noteTabs: api.noteTabs,
+  activateTab: api.activateTab,
+  moveTab: api.moveTab,
+  closeTab: api.closeTab,
+  closeTabs: api.closeTabs,
+  detachTab: api.detachTab,
+  newSticky: api.newSticky,
+  onTabsChanged: api.onTabsChanged,
   getSticky: api.getSticky,
   getStatus: api.getStatus,
   getDriveSyncStatus: api.getDriveSyncStatus,
@@ -88,7 +106,6 @@ vi.mock("./api", async (importOriginal) => ({
   onFlushRequested: api.onFlushRequested,
   onChangedOutside: api.onChangedOutside,
   onLookChanged: api.onLookChanged,
-  newSticky: vi.fn(() => Promise.resolve()),
   openHub: vi.fn(() => Promise.resolve(null)),
   setNoteColor: vi.fn(),
   setNoteOnTop: vi.fn(),
@@ -107,7 +124,7 @@ vi.mock("./api", async (importOriginal) => ({
     api.handlers.set("hangar-waiting-changed", handler);
     return Promise.resolve(() => undefined);
   }),
-  windowReady: vi.fn(() => Promise.resolve(null)),
+  windowReady: api.windowReady,
 }));
 
 vi.mock("./clipboard", () => ({ copyText: api.copyText }));
@@ -117,12 +134,24 @@ const editor = vi.hoisted(() => {
   const state: {
     options: EditorOptions | null;
     loads: string[];
+    updates: string[];
+    /** Every `setReadOnly`, in order. */
+    locks: boolean[];
     created: number;
     numbers: boolean[];
     unticked: number;
     /** The pasted image on its way, as the real editor answers it. */
     pending: Promise<void> | null;
-  } = { options: null, loads: [], created: 0, numbers: [], unticked: 0, pending: null };
+  } = {
+    options: null,
+    loads: [],
+    updates: [],
+    locks: [],
+    created: 0,
+    numbers: [],
+    unticked: 0,
+    pending: null,
+  };
   return state;
 });
 
@@ -143,12 +172,17 @@ vi.mock("./editor", () => ({
       load: (text: string) => {
         editor.loads.push(text);
       },
+      update: (text: string) => {
+        editor.updates.push(text);
+      },
       toggleTask: vi.fn(),
       untickAll: () => {
         editor.unticked += 1;
         return 1;
       },
-      setReadOnly: vi.fn(),
+      setReadOnly: (locked: boolean) => {
+        editor.locks.push(locked);
+      },
       pendingImages: () => editor.pending,
       setLineNumbers: (on: boolean) => {
         editor.numbers.push(on);
@@ -227,7 +261,7 @@ async function type(text: string) {
   });
 }
 
-async function request(event: "delete" | "flush" | "close" | "look" | "outside") {
+async function request(event: "delete" | "flush" | "close" | "look" | "outside" | "tabs") {
   const handler = api.handlers.get(`${event}:${LABEL}`);
   expect(handler, event).toBeDefined();
   await act(async () => {
@@ -264,6 +298,14 @@ beforeEach(() => {
   api.hangarSessions.mockResolvedValue({ status: "ok", sessions: [] });
   api.sendStickyToHangar.mockResolvedValue({ result: "waiting" });
   api.hangarWaiting.mockResolvedValue([]);
+  api.windowReady.mockResolvedValue(null);
+  api.noteTabs.mockResolvedValue({ tabs: [], onTop: false });
+  api.activateTab.mockResolvedValue(null);
+  api.moveTab.mockResolvedValue(null);
+  api.closeTab.mockResolvedValue(null);
+  api.closeTabs.mockResolvedValue(null);
+  api.detachTab.mockResolvedValue(null);
+  api.newSticky.mockResolvedValue(null);
 });
 
 afterEach(() => {
@@ -274,6 +316,8 @@ afterEach(() => {
   outside.remove();
   api.handlers.clear();
   editor.loads = [];
+  editor.updates = [];
+  editor.locks = [];
   editor.created = 0;
   editor.numbers = [];
   localStorage.clear();
@@ -755,7 +799,9 @@ describe("note window: a change outside without a click", () => {
     await render();
     api.getSticky.mockResolvedValue({ ...note, text: "Von Hangar", version: "v9" });
     await request("outside");
-    expect(editor.loads).toEqual(["Von Hangar"]);
+    // In place (cursor and scroll stay), not as another note.
+    expect(editor.updates).toEqual(["Von Hangar"]);
+    expect(editor.loads).toEqual([]);
     await type("Von Hangar, weiter");
     await request("flush");
     expect(api.writeSticky).toHaveBeenLastCalledWith("Von Hangar, weiter", "v9");
@@ -766,13 +812,21 @@ describe("note window: a change outside without a click", () => {
     await type("Meins");
     api.getSticky.mockResolvedValue({ ...note, text: "Von Hangar", version: "v9" });
     await request("outside");
-    expect(editor.loads).toEqual([]);
+    expect(editor.updates).toEqual([]);
+  });
+
+  it("keeps a text over the limit, which was never sent and exists only here", async () => {
+    await render();
+    await type("x".repeat(1024 * 1024 + 1));
+    api.getSticky.mockResolvedValue({ ...note, text: "Von Hangar", version: "v9" });
+    await request("outside");
+    expect(editor.updates).toEqual([]);
   });
 
   it("ignores its own save (the version did not change)", async () => {
     await render();
     await request("outside");
-    expect(editor.loads).toEqual([]);
+    expect(editor.updates).toEqual([]);
   });
 
   it("says plainly that the note was deleted outside and keeps its text to copy", async () => {
@@ -1444,5 +1498,548 @@ describe("sticky note: untick all (ADR 0024)", () => {
     });
     expect(editor.unticked).toBe(1);
     expect(container.querySelector(".note-menu")).toBeNull();
+  });
+});
+
+describe("note window with tabs", () => {
+  const two = {
+    onTop: false,
+    tabs: [
+      { tab: 1, title: "Einkaufen", color: "lemon", active: true, own: true },
+      { tab: 2, title: "Reise", color: "mint", active: false, own: false },
+    ],
+  };
+
+  beforeEach(() => {
+    api.noteTabs.mockResolvedValue(two);
+  });
+
+  function must<T>(value: T | undefined): T {
+    if (value === undefined) throw new Error("missing");
+    return value;
+  }
+
+  const tabs = () => [...container.querySelectorAll<HTMLButtonElement>("[role=tab]")];
+
+  function labelled(label: string): HTMLButtonElement {
+    return get(`[aria-label="${label}"]`, HTMLButtonElement);
+  }
+
+  async function click(element: HTMLElement) {
+    await act(async () => {
+      element.click();
+      await Promise.resolve();
+    });
+    await settle();
+  }
+
+  async function press(target: EventTarget, key: string, more: KeyboardEventInit = {}) {
+    await act(async () => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, ...more }));
+      await Promise.resolve();
+    });
+    await settle();
+  }
+
+  it("shows no strip for an ordinary sticky note", async () => {
+    api.noteTabs.mockResolvedValue({ tabs: [], onTop: false });
+    await render();
+    expect(container.querySelector("[role=tablist]")).toBeNull();
+    await press(window, "Tab", { ctrlKey: true });
+    expect(api.activateTab).not.toHaveBeenCalled();
+  });
+
+  it.each(["hangar", "paper"] as const)("names its tabs in the look %s", async (look) => {
+    await render(look);
+    expect(get("[role=tablist]", HTMLDivElement).getAttribute("aria-label")).toBe(t("note.tabs"));
+    expect(tabs().map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([
+      ["Einkaufen", "true"],
+      ["Reise", "false"],
+    ]);
+    expect(tabs().map((tab) => tab.tabIndex)).toEqual([0, -1]);
+  });
+
+  it.each(["hangar", "paper"] as const)("puts the plus after the last tab in %s", async (look) => {
+    api.noteTabs.mockResolvedValueOnce({ tabs: [], onTop: false });
+    await render(look);
+    const plus = () => [...container.querySelectorAll(`[aria-label="${t("note.new")}"]`)];
+    expect(plus()).toHaveLength(1);
+    expect(must(plus()[0]).closest(".note-head")).not.toBeNull();
+    await request("tabs");
+    expect(plus()).toHaveLength(1);
+    // Beside the list, not in it: a tablist holds tabs only.
+    expect(must(plus()[0]).previousElementSibling).toBe(get("[role=tablist]", HTMLDivElement));
+  });
+
+  it("gives each tab the color of its own note", async () => {
+    await render();
+    const heads = tabs().map((tab) =>
+      must(tab.parentElement ?? undefined).style.getPropertyValue("--note-head"),
+    );
+    expect([noteTone("lemon", "light").header, noteTone("lemon", "dark").header]).toContain(
+      heads[0],
+    );
+    expect([noteTone("mint", "light").header, noteTone("mint", "dark").header]).toContain(heads[1]);
+  });
+
+  const titles = () => tabs().map((tab) => tab.textContent);
+
+  /** Two tabs of 100 px side by side, which jsdom does not lay out. */
+  async function drag(tab: HTMLElement, by: number) {
+    const list = get("[role=tablist]", HTMLDivElement);
+    list.setPointerCapture = () => undefined;
+    list.getBoundingClientRect = () => new DOMRect(0, 0, 400, 30);
+    [...container.querySelectorAll<HTMLElement>(".note-tab")].forEach((each, at) => {
+      Object.defineProperty(each, "offsetLeft", { configurable: true, value: at * 102 });
+      Object.defineProperty(each, "offsetWidth", { configurable: true, value: 100 });
+    });
+    const send = (type: string, clientX: number, buttons: number) => {
+      act(() => {
+        tab.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, buttons, clientX }));
+      });
+    };
+    send("pointerdown", 150, 1);
+    send("pointermove", 150 + by, 1);
+    send("pointerup", 150 + by, 0);
+    await click(tab);
+  }
+
+  it("moves a dragged tab and does not switch to it", async () => {
+    await render();
+    await drag(must(tabs()[1]), -80);
+    expect(api.moveTab).toHaveBeenCalledWith(2, 0);
+    expect(titles()).toEqual(["Reise", "Einkaufen"]);
+    expect(api.activateTab).not.toHaveBeenCalled();
+  });
+
+  it("takes a press that hardly moves as a click", async () => {
+    await render();
+    await drag(must(tabs()[1]), 3);
+    expect(api.moveTab).not.toHaveBeenCalled();
+    expect(api.activateTab).toHaveBeenCalledWith(2);
+  });
+
+  it("brings the order back when the move is refused", async () => {
+    api.moveTab.mockRejectedValue(new Error("refused"));
+    await render();
+    await drag(must(tabs()[1]), -80);
+    expect(titles()).toEqual(["Einkaufen", "Reise"]);
+  });
+
+  it("moves the focused tab by the keys and keeps its focus", async () => {
+    await render();
+    const first = must(tabs()[0]);
+    first.focus();
+    await press(first, "PageUp", { ctrlKey: true, shiftKey: true });
+    expect(api.moveTab).not.toHaveBeenCalled();
+    await press(first, "PageDown", { ctrlKey: true, shiftKey: true });
+    expect(api.moveTab).toHaveBeenCalledWith(1, 1);
+    expect(titles()).toEqual(["Reise", "Einkaufen"]);
+    expect(document.activeElement).toBe(tabs()[1]);
+  });
+
+  it("follows the backend when the tabs change", async () => {
+    api.noteTabs.mockResolvedValueOnce({ tabs: [], onTop: false });
+    await render();
+    expect(tabs()).toHaveLength(0);
+    await request("tabs");
+    expect(tabs()).toHaveLength(2);
+  });
+
+  it("saves before it switches, by click and by Ctrl+Tab", async () => {
+    await render();
+    await type("Milch");
+    await click(must(tabs()[1]));
+    expect(api.writeSticky).toHaveBeenCalledWith("Milch", "v1");
+    expect(api.activateTab).toHaveBeenCalledWith(2);
+    api.activateTab.mockClear();
+    await press(window, "Tab", { ctrlKey: true, shiftKey: true });
+    expect(api.activateTab).toHaveBeenCalledWith(2);
+  });
+
+  it("stays on its tab and says why when it cannot save", async () => {
+    api.writeSticky.mockRejectedValue("disk-full");
+    await render();
+    await type("Milch");
+    await click(must(tabs()[1]));
+    await press(window, "Tab", { ctrlKey: true });
+    expect(api.activateTab).not.toHaveBeenCalled();
+    expect(container.querySelector(".note-error")).not.toBeNull();
+  });
+
+  it("moves the focus with the arrow keys without switching, and closes with Delete", async () => {
+    await render();
+    await focus(must(tabs()[0]));
+    await press(must(tabs()[0]), "ArrowRight");
+    expect(document.activeElement).toBe(tabs()[1]);
+    expect(api.activateTab).not.toHaveBeenCalled();
+    await press(must(tabs()[1]), "Delete");
+    expect(api.closeTab).toHaveBeenCalledWith(2);
+  });
+
+  const rowsOf = (...numbers: number[]) =>
+    numbers.map((tab) => ({
+      tab,
+      title: `Notiz ${String(tab)}`,
+      color: "lemon",
+      active: tab === 1,
+      own: tab === 1,
+    }));
+
+  it.each([
+    { closed: 2, takes: 3 },
+    { closed: 3, takes: 2 },
+  ])("gives the focus of tab $closed, closed by key, to tab $takes", async (row) => {
+    api.noteTabs.mockResolvedValue({ tabs: rowsOf(1, 2, 3), onTop: false });
+    await render();
+    const tab = must(document.getElementById(`note-tab-${String(row.closed)}`) ?? undefined);
+    await focus(tab);
+    await press(tab, "Delete");
+    api.noteTabs.mockResolvedValue({ tabs: rowsOf(1, row.takes), onTop: false });
+    await request("tabs");
+    expect(document.activeElement?.id).toBe(`note-tab-${String(row.takes)}`);
+  });
+
+  it.each(["key", "cross"] as const)(
+    "goes on in the text once the strip is gone (%s)",
+    async (by) => {
+      await render();
+      const cross = labelled(t("note.closeTab", { title: "Reise" }));
+      if (by === "key") {
+        await focus(must(tabs()[1]));
+        await press(must(tabs()[1]), "Delete");
+      } else {
+        cross.focus();
+        await click(cross);
+      }
+      api.noteTabs.mockResolvedValue({ tabs: [], onTop: false });
+      await request("tabs");
+      expect(document.activeElement).toBe(get(".cm-content", HTMLDivElement));
+    },
+  );
+
+  it("leaves the focus alone when the tab could not be closed", async () => {
+    api.closeTab.mockRejectedValueOnce("not-saved");
+    await render();
+    const tab = must(tabs()[1]);
+    await focus(tab);
+    await press(tab, "Delete");
+    await request("tabs");
+    expect(document.activeElement).toBe(tab);
+  });
+
+  it("closes all tabs with the window's cross, an empty new note left to the backend", async () => {
+    api.getSticky.mockResolvedValue({ ...note, text: "", autoTitled: true });
+    await render();
+    await click(labelled(t("note.closeAll")));
+    expect(api.closeTabs).toHaveBeenCalledTimes(1);
+    expect(api.closeNote).not.toHaveBeenCalled();
+    expect(api.deleteNote).not.toHaveBeenCalled();
+  });
+
+  it("takes no more text while the other tabs are asked, and again when they refuse", async () => {
+    let refuse: (reason: string) => void = () => undefined;
+    api.closeTabs.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      }),
+    );
+    await render();
+    await click(labelled(t("note.closeAll")));
+    expect(editor.locks.at(-1)).toBe(true);
+    await act(async () => {
+      refuse("not-saved");
+      await Promise.resolve();
+    });
+    await settle();
+    expect(editor.locks.at(-1)).toBe(false);
+  });
+
+  it("closes all tabs only on a second try when this one cannot save", async () => {
+    api.writeSticky.mockRejectedValue("disk-full");
+    await render();
+    await type("Milch");
+    await request("close");
+    expect(api.closeTabs).not.toHaveBeenCalled();
+    await request("close");
+    expect(api.closeTabs).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts back its own note with the cross on its tab, saved first", async () => {
+    await render();
+    await type("Milch");
+    await click(labelled(t("note.closeTab", { title: "Einkaufen" })));
+    expect(api.writeSticky).toHaveBeenCalledWith("Milch", "v1");
+    expect(api.closeTab).toHaveBeenCalledWith(1);
+    expect(api.closeNote).not.toHaveBeenCalled();
+  });
+
+  it("moves its note to its own window from the menu", async () => {
+    await render();
+    await click(labelled(t("note.menu")));
+    const item = [...container.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find(
+      (each) => each.textContent === t("note.toOwnWindow"),
+    );
+    expect(item).toBeDefined();
+    await click(must(item));
+    expect(api.detachTab).toHaveBeenCalledWith(1);
+  });
+
+  it("answers a flush request with not saved while the text is over the limit", async () => {
+    await render();
+    await type("x".repeat(1024 * 1024 + 1));
+    await request("flush");
+    expect(api.noteFlushed).toHaveBeenCalledWith(false);
+  });
+
+  it("keeps the strip and Ctrl+Tab when its note cannot be loaded", async () => {
+    api.getSticky.mockRejectedValue("not-found");
+    await render();
+    expect(tabs()).toHaveLength(2);
+    await press(window, "Tab", { ctrlKey: true });
+    expect(api.activateTab).toHaveBeenCalledWith(2);
+  });
+
+  it("takes the focus to the text only after a switch", async () => {
+    await render();
+    const text = get(".cm-content", HTMLDivElement);
+    const elsewhere = () => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    };
+    elsewhere();
+    await request("tabs");
+    expect(document.activeElement).not.toBe(text);
+    const [own, other] = two.tabs;
+    api.noteTabs.mockResolvedValue({
+      onTop: false,
+      tabs: [
+        { ...own, active: false },
+        { ...other, active: true },
+      ],
+    });
+    await request("tabs");
+    api.noteTabs.mockResolvedValue(two);
+    elsewhere();
+    await request("tabs");
+    expect(document.activeElement).toBe(text);
+  });
+
+  // This window is only in sight while its own tab is the shown one, so rows from before the
+  // last switch must not mark another tab (ADR 0043).
+  it("marks its own tab although its rows still name another one", async () => {
+    const [own, other] = two.tabs;
+    api.noteTabs.mockResolvedValue({
+      onTop: false,
+      tabs: [
+        { ...own, active: false },
+        { ...other, active: true },
+      ],
+    });
+    await render();
+    expect(tabs().map((tab) => tab.getAttribute("aria-selected"))).toEqual(["true", "false"]);
+    const panel = get("[role=tabpanel]", HTMLDivElement);
+    expect(panel.getAttribute("aria-labelledby")).toBe(tabs()[0]?.id);
+    await click(must(tabs()[1]));
+    expect(api.activateTab).toHaveBeenLastCalledWith(2);
+    api.activateTab.mockClear();
+    await press(window, "Tab", { ctrlKey: true });
+    expect(api.activateTab).toHaveBeenCalledWith(2);
+  });
+
+  it("names the text as the panel of the shown tab", async () => {
+    await render();
+    const panel = get("[role=tabpanel]", HTMLDivElement);
+    const [shown, other] = tabs();
+    expect(shown?.getAttribute("aria-controls")).toBe(panel.id);
+    expect(other?.hasAttribute("aria-controls")).toBe(false);
+    expect(panel.getAttribute("aria-labelledby")).toBe(shown?.id);
+  });
+
+  it("asks for one switch at a time", async () => {
+    let done: (value: null) => void = () => undefined;
+    api.activateTab.mockReturnValue(
+      new Promise((resolve) => {
+        done = resolve;
+      }),
+    );
+    await render();
+    await press(window, "Tab", { ctrlKey: true });
+    await press(window, "Tab", { ctrlKey: true });
+    expect(api.activateTab).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      done(null);
+      await Promise.resolve();
+    });
+    await settle();
+    await press(window, "Tab", { ctrlKey: true });
+    expect(api.activateTab).toHaveBeenCalledTimes(2);
+  });
+
+  it("has one request for its tabs under way and at most one waiting", async () => {
+    await render();
+    api.noteTabs.mockClear();
+    let answer: (value: unknown) => void = () => undefined;
+    api.noteTabs.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await request("tabs");
+    await request("tabs");
+    await request("tabs");
+    expect(api.noteTabs).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      answer(two);
+      await Promise.resolve();
+    });
+    await settle();
+    expect(api.noteTabs).toHaveBeenCalledTimes(2);
+  });
+
+  it("deletes nothing while the text is over the limit", async () => {
+    await render();
+    await type("x".repeat(1024 * 1024 + 1));
+    await request("delete");
+    expect(api.deleteNote).not.toHaveBeenCalled();
+    expect(api.noteFlushed).toHaveBeenCalledWith(false);
+  });
+
+  it("says when a tab to close did not answer, and what closing again costs", async () => {
+    api.closeTab.mockRejectedValueOnce("no-answer");
+    await render();
+    const cross = () => labelled(t("note.closeTab", { title: "Reise" }));
+    await click(cross());
+    expect(container.textContent).toContain(t("note.tabUnanswered"));
+    await click(cross());
+    expect(api.closeTab).toHaveBeenCalledTimes(2);
+    expect(container.textContent).not.toContain(t("note.tabUnanswered"));
+  });
+
+  it("says the same when the window's cross meets a tab that does not answer", async () => {
+    api.closeTabs.mockRejectedValueOnce("no-answer");
+    await render();
+    await click(labelled(t("note.closeAll")));
+    expect(container.textContent).toContain(t("note.tabUnanswered"));
+    await click(labelled(t("note.closeAll")));
+    expect(api.closeTabs).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows no such notice for a tab that came to the front instead", async () => {
+    api.closeTab.mockRejectedValueOnce("not-saved");
+    await render();
+    await click(labelled(t("note.closeTab", { title: "Reise" })));
+    expect(container.textContent).not.toContain(t("note.tabUnanswered"));
+  });
+
+  it("asks again for its tabs while the backend is still busy with the last request", async () => {
+    api.noteTabs.mockResolvedValueOnce(null);
+    await render();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    });
+    expect(api.noteTabs).toHaveBeenCalledTimes(2);
+    expect(tabs()).toHaveLength(2);
+  });
+
+  it("scrolls the whole tab into sight when the arrow keys reach it, its cross too", async () => {
+    await render();
+    const scrolled: Element[] = [];
+    const spy = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      scrolled.push(this);
+    });
+    await focus(must(tabs()[0]));
+    await press(must(tabs()[0]), "End");
+    spy.mockRestore();
+    expect(scrolled.at(-1)).toBe(must(tabs()[1]).parentElement);
+  });
+});
+
+describe("sticky note: ready to be shown", () => {
+  const strip = {
+    onTop: false,
+    tabs: [
+      { tab: 1, title: "Einkaufen", color: "lemon", active: true, own: true },
+      { tab: 2, title: "Reise", color: "mint", active: false, own: false },
+    ],
+  };
+
+  function deferred<T>() {
+    let resolve: (value: T) => void = () => undefined;
+    const promise = new Promise<T>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    delete document.documentElement.dataset.noteFont;
+    Reflect.deleteProperty(document, "fonts");
+  });
+
+  it("waits for the tabs and reports with the strip drawn", async () => {
+    const answer = deferred<typeof strip>();
+    api.noteTabs.mockReturnValue(answer.promise);
+    const strips: boolean[] = [];
+    api.windowReady.mockImplementation(() => {
+      strips.push(container.querySelector("[role=tablist]") !== null);
+      return Promise.resolve(null);
+    });
+    await render();
+    expect(strips).toEqual([]);
+    await act(async () => {
+      answer.resolve(strip);
+      await Promise.resolve();
+    });
+    await settle();
+    expect(strips).toEqual([true]);
+  });
+
+  it("is shown although its tabs cannot be read", async () => {
+    api.noteTabs.mockRejectedValue("not-allowed");
+    await render();
+    expect(api.windowReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits while the backend is still busy with the tabs", async () => {
+    vi.useFakeTimers();
+    api.noteTabs.mockResolvedValueOnce(null).mockResolvedValue(strip);
+    await render();
+    expect(api.windowReady).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(api.windowReady).toHaveBeenCalledTimes(1);
+  });
+
+  function slowFont(load: () => Promise<unknown>) {
+    document.documentElement.dataset.noteFont = "inter";
+    Object.defineProperty(document, "fonts", { configurable: true, value: { load } });
+  }
+
+  it("waits for the chosen font of the notes", async () => {
+    const font = deferred<null>();
+    slowFont(() => font.promise);
+    await render();
+    expect(api.windowReady).not.toHaveBeenCalled();
+    await act(async () => {
+      font.resolve(null);
+      await Promise.resolve();
+    });
+    await settle();
+    expect(api.windowReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not wait long for a font that does not come", async () => {
+    vi.useFakeTimers();
+    slowFont(() => new Promise(() => undefined));
+    await render();
+    expect(api.windowReady).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    expect(api.windowReady).toHaveBeenCalledTimes(1);
   });
 });

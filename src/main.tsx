@@ -19,9 +19,6 @@ import { NoteTextControls } from "./NoteTextControls";
 const NotesArea = lazy(() =>
   import("./NotesArea").then((module) => ({ default: module.NotesArea })),
 );
-const NoteWindow = lazy(() =>
-  import("./NoteWindow").then((module) => ({ default: module.NoteWindow })),
-);
 const SharedNoteWindow = lazy(() =>
   import("./SharedNoteWindow").then((module) => ({ default: module.SharedNoteWindow })),
 );
@@ -47,6 +44,12 @@ const sharedSticky = label.startsWith(SHARED_NOTE_PREFIX);
 const sticky = label.startsWith(NOTE_PREFIX) || sharedSticky;
 const search = label === SEARCH_LABEL;
 document.documentElement.dataset.window = sticky ? "note" : search ? "search" : "hub";
+
+// A sticky note asks for its view at once, not only after the settings and their texts.
+const noteView = label.startsWith(NOTE_PREFIX) ? import("./NoteWindow") : null;
+const NoteWindow = lazy(() =>
+  (noteView ?? import("./NoteWindow")).then((module) => ({ default: module.NoteWindow })),
+);
 
 function Root() {
   const app = useAppSettings();

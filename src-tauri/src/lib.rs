@@ -12,6 +12,7 @@ pub mod shared;
 pub mod shared_desk;
 pub mod shortcut;
 pub mod snap;
+pub mod sticky_tabs;
 pub mod tray;
 pub mod updates;
 pub mod windows;
@@ -408,6 +409,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             app.manage(jumplist::JumpList::default());
             app.manage(BoundsSaver::start(service.clone()));
             app.manage(windows::RolledNotes::default());
+            app.manage(sticky_tabs::TabState::default());
             let handle = app.handle().clone();
             app.manage(TextSizeSaver::start(TEXT_SIZE_SAVE_AFTER, move || {
                 if let Err(error) = handle.state::<SettingsStore>().save_text_size() {
@@ -546,6 +548,13 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::to_desktop,
             commands::from_desktop,
             commands::close_note,
+            commands::note_tabs,
+            commands::activate_tab,
+            commands::move_tab,
+            commands::close_tab,
+            commands::close_tabs,
+            commands::detach_tab,
+            commands::attach_tab,
             commands::export_note,
             commands::reveal_note,
             commands::reveal_notes_folder,

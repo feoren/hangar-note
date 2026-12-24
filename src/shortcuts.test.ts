@@ -17,6 +17,8 @@ import {
   matchLevelShortcut,
   matchMoveShortcut,
   matchNoteShortcut,
+  matchMoveTabShortcut,
+  matchTabShortcut,
   moveShortcutLabel,
   matchPrintShortcut,
   matchRowShortcut,
@@ -855,5 +857,56 @@ describe("the text size keys (ADR 0042)", () => {
     expect(textSizeShortcutLabel("windows", createTranslator("de"))).toBe(
       "Strg+Plus, Strg+Minus, Strg+0, Strg+Mausrad",
     );
+  });
+});
+
+describe("matchMoveTabShortcut", () => {
+  const key = (more: Partial<KeyboardEvent>) => ({
+    key: "PageDown",
+    code: "PageDown",
+    ctrlKey: true,
+    shiftKey: true,
+    altKey: false,
+    metaKey: false,
+    ...more,
+  });
+
+  it("moves on with PageDown and back with PageUp, and leaves every other key alone", () => {
+    expect(matchMoveTabShortcut(key({}))).toBe(1);
+    expect(matchMoveTabShortcut(key({ key: "PageUp", code: "PageUp" }))).toBe(-1);
+    for (const other of [
+      { ctrlKey: false },
+      { shiftKey: false },
+      { altKey: true },
+      { metaKey: true },
+      { key: "Home", code: "Home" },
+    ]) {
+      expect(matchMoveTabShortcut(key(other))).toBeNull();
+    }
+  });
+});
+
+describe("matchTabShortcut", () => {
+  const key = (more: Partial<KeyboardEvent>) => ({
+    key: "Tab",
+    code: "Tab",
+    ctrlKey: true,
+    shiftKey: false,
+    altKey: false,
+    metaKey: false,
+    ...more,
+  });
+
+  it("steps forward with Ctrl+Tab and back with Shift, and leaves every other key alone", () => {
+    expect(matchTabShortcut(key({}))).toBe(1);
+    expect(matchTabShortcut(key({ shiftKey: true }))).toBe(-1);
+    for (const other of [
+      { ctrlKey: false },
+      { altKey: true },
+      { metaKey: true },
+      { key: "n", code: "KeyN" },
+    ]) {
+      expect(matchTabShortcut(key(other))).toBeNull();
+    }
   });
 });

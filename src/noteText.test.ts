@@ -5,12 +5,14 @@ import {
   appendCapture,
   cardLines,
   checklistProgress,
+  EXCERPT_LENGTH,
   editorText,
   fencedBody,
   isListLine,
   isTaskLine,
   EXCERPT_ITEM_SEPARATOR,
   noteExcerpt,
+  noteLines,
   plainExcerpt,
   taskMarkOffset,
   toggleLinePrefix,
@@ -188,6 +190,16 @@ describe("links to other notes in the list and on cards (ADR 0016)", () => {
     expect(lines.map((line) => line.text)).toEqual(["ask Anna", "see Notes"]);
     // Brackets that are no link stay.
     expect(noteExcerpt("a [b] c", "x")).toBe("a [b] c");
+  });
+});
+
+describe("noteLines", () => {
+  it("gives the first lines with text below the title, plain", () => {
+    const text = "# Plan\n\n- [ ] write **tests**\n\n> quote\nthird";
+    expect(noteLines(text, "Plan", 2)).toEqual(["write tests", "quote"]);
+    expect(noteLines("Plan\none", "Plan", 2)).toEqual(["one"]);
+    expect(noteLines("Plan", "Plan", 2)).toEqual([]);
+    expect(noteLines("x\n" + "word ".repeat(80), "x", 2)[0]).toHaveLength(EXCERPT_LENGTH);
   });
 });
 

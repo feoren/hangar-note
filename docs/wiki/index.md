@@ -7,6 +7,9 @@ Catalog of all wiki pages. Updated on every ingest.
 
 ## Decisions
 - [[0040-simpler-writing]]: accepted: simpler writing and a calmer sidebar: Markdown marks hidden outside the line being edited, a small format bar at a selection, the colors as one row of dots, and the update button beside the app's name in the sidebar's head (top right only while the sidebar is folded) (sources: 0, updated: 2026-12-22)
+- [[0045-color-sets]]: accepted: Hangar's twelve color sets and five accents, one set per mode, stored beside the mode (sources: 0, updated: 2026-12-24)
+- [[0044-settings-menu-and-list-lines]]: accepted: the settings as a menu of six sections beside their content, and 1, 2 or 3 lines per note in the list (sources: 0, updated: 2026-12-24)
+- [[0043-sticky-note-tabs]]: accepted: sticky notes as tabs of one window by choice: a group of ordinary sticky windows at one place with only the active one visible, a setting for new and opened notes (sources: 0, updated: 2026-12-24)
 - [[0042-note-fonts-and-text-size]]: a short list of shipped fonts for notes, one text size changed with Ctrl+wheel and Ctrl+Plus, Minus and 0 (sources: 0, updated: 2026-12-22)
 - [[0041-more-and-own-colors]]: sixteen fixed note colors and own ones made from one picked color, readable by construction, one palette everywhere (sources: 0, updated: 2026-12-22)
 - [[0039-free-cards-in-paper]]: accepted: in the Paper look a card lies where it was dropped, kept per note as `card: {x, y, z}` in `meta.json` through the hub command `set_note_cards`; cards without a place fill columns around the placed ones, one column in narrow rooms without touching the places; Alt+arrows move a card, "Tidy up cards" forgets the places with Undo; one choice for the board, Fixed, Snap (grid with an outline) or Free, as `cardMode` in `settings.json`; an older build drops all places on its next change of the file (sources: 0, updated: 2026-12-22)

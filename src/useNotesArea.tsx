@@ -71,6 +71,7 @@ import {
   setTaskDone,
   takeHubRequests,
   toDesktop,
+  attachTab,
   updateCategory,
   utf8Bytes,
   windowReady,
@@ -82,6 +83,7 @@ import {
   type LinkTarget,
   type NoteFolder,
   type NoteRow,
+  type ListLines,
   type OpenedNote,
   type ProjectBranch,
   type Status,
@@ -178,6 +180,7 @@ import {
   appendCapture,
   checklistProgress,
   noteExcerpt,
+  noteLines,
   plainExcerpt,
   toggleTaskAtLine,
   type ChecklistProgress,
@@ -330,6 +333,8 @@ export interface Row extends NoteRef {
   /** In the archive (ADR 0032): only a search hit or the archive's own list has such rows. */
   archived: boolean;
   excerpt: string;
+  /** The first two lines of the text, for a list with three lines a note. */
+  lines: string[];
   progress: ChecklistProgress | null;
   /** Where its card lies on the free board (ADR 0039); `null` for a card in the columns. */
   card: CardPlace | null;
@@ -353,6 +358,7 @@ function listedRows(listed: readonly NoteRow[]): Row[] {
         pinned: row.pinned ?? false,
         archived: row.archived ?? false,
         excerpt: noteExcerpt(row.preview, row.title),
+        lines: noteLines(row.preview, row.title, 2),
         progress: checklistProgress(row.preview),
         card: row.card ?? null,
         preview: row.preview,
@@ -1072,6 +1078,7 @@ export function useNotesArea(app: AppSettings) {
                 ? {
                     ...row,
                     excerpt: noteExcerpt(job.text, row.title),
+                    lines: noteLines(job.text, row.title, 2),
                     progress: checklistProgress(job.text),
                     preview: job.text,
                     updatedAt: Date.now(),
@@ -1661,6 +1668,8 @@ export function useNotesArea(app: AppSettings) {
                 pinned: hit.pinned ?? false,
                 archived: hit.archived ?? false,
                 excerpt: plainExcerpt(hit.excerpt, hit.title),
+                // A hit comes as one line, cut around what was found.
+                lines: [plainExcerpt(hit.excerpt, hit.title)].filter((line) => line !== ""),
                 progress: null,
                 card: hit.card ?? null,
                 preview: null,
@@ -2358,14 +2367,15 @@ export function useNotesArea(app: AppSettings) {
     void deleteRef({ folder: open.folder, id: open.id }, open.title);
   };
 
-  const putOnDesktop = async () => {
+  /** `place`: onto the desktop as its own window or as the settings say, or as a tab (ADR 0043). */
+  const putOnDesktop = async (place = toDesktop) => {
     const open = noteRef.current;
     if (open?.id == null) return;
     const id = open.id;
     try {
       // Saved and titled first: the sticky note reads the note from disk.
       if (!(await leave())) return;
-      await toDesktop(open.folder, id);
+      await place(open.folder, id);
       const placed = { ...(noteRef.current ?? open), onDesktop: true, archived: false };
       show(placed, "", false);
       void reloadRef.current();
@@ -2550,6 +2560,7 @@ export function useNotesArea(app: AppSettings) {
                       preview: next,
                       progress: checklistProgress(next),
                       excerpt: noteExcerpt(next, item.title),
+                      lines: noteLines(next, item.title, 2),
                       updatedAt: Date.now(),
                     }
                   : item,
@@ -2867,6 +2878,7 @@ export function useNotesArea(app: AppSettings) {
     [...shownCategories].sort(),
   ]);
   /** Rows name their project only where notes of several projects meet: All, and the search. */
+  const listLines: ListLines = settings?.listLines ?? 2;
   const showProject = shownScope.kind === "all" || searching;
 
   /** How many notes a scope holds, once the folders are known. */
@@ -3364,14 +3376,14 @@ export function useNotesArea(app: AppSettings) {
     setOutsideChanges((n) => n + 1);
   };
 
-  const rowToDesktop = (row: Row) => {
+  const rowToDesktop = (row: Row, place = toDesktop) => {
     if (isOpen(row) && !row.onDesktop) {
-      void putOnDesktop();
+      void putOnDesktop(place);
       return;
     }
     // A tick on its card is written first; the sticky note then reads the note with it.
     void taskQueue.current
-      .then(() => toDesktop(row.folder, row.id))
+      .then(() => place(row.folder, row.id))
       .then(() => reloadRef.current())
       .then(afterDesktop)
       .catch(fail);
@@ -3762,6 +3774,17 @@ export function useNotesArea(app: AppSettings) {
             ? [...openColorItems(), { type: "separator" as const, key: "sep-colors" }]
             : []),
           ...(withColors ? categoryItems(openRow()) : []),
+          {
+            type: "action",
+            key: "attach",
+            label: t("notes.attachAsTab"),
+            run: () => {
+              const open = noteRef.current;
+              if (open?.id == null) return;
+              if (open.onDesktop) void attachTab(open.folder, open.id).catch(fail);
+              else void putOnDesktop(attachTab);
+            },
+          },
           ...pinItem(openRow()),
           ...archiveItem({ folder: note.folder, id: note.id }, note.title, note.archived ?? false),
           ...(writable && !note.onDesktop
@@ -3806,6 +3829,14 @@ export function useNotesArea(app: AppSettings) {
       icon: <DesktopIcon size={14} />,
       run: () => {
         rowToDesktop(row);
+      },
+    },
+    {
+      type: "action",
+      key: "attach",
+      label: t("notes.attachAsTab"),
+      run: () => {
+        rowToDesktop(row, attachTab);
       },
     },
     ...pinItem(row),
@@ -4977,6 +5008,7 @@ export function useNotesArea(app: AppSettings) {
     fullFolders,
     changeArchive,
     showProject,
+    listLines,
     projectLabel,
     colors,
     counts,

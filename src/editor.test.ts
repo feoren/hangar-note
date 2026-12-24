@@ -25,6 +25,78 @@ const options = {
   onFocus: () => undefined,
 };
 
+describe("an update from outside", () => {
+  function open(text: string) {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const onChange = vi.fn();
+    const editor = createNoteEditor(parent, { ...options, text, onChange });
+    const content = parent.querySelector(".cm-content");
+    if (!(content instanceof HTMLElement)) throw new Error("no editor");
+    const view = EditorView.findFromDOM(content);
+    if (view === null) throw new Error("no view");
+    const changed: { from: number; to: number; insert: string }[] = [];
+    const apply = view.update.bind(view);
+    vi.spyOn(view, "update").mockImplementation((transactions) => {
+      for (const transaction of transactions) {
+        transaction.changes.iterChanges((from, to, _a, _b, inserted) => {
+          changed.push({ from, to, insert: inserted.toString() });
+        });
+      }
+      apply(transactions);
+    });
+    const close = () => {
+      editor.destroy();
+      parent.remove();
+    };
+    return { editor, view, onChange, changed, close };
+  }
+
+  it("keeps the cursor and reports no change to save", () => {
+    const { editor, view, onChange, changed, close } = open("eins\nzwei\ndrei");
+    view.dispatch({ selection: EditorSelection.cursor(2) });
+    editor.update("eins\nzwei\nvier");
+    expect(view.state.doc.toString()).toBe("eins\nzwei\nvier");
+    expect(view.state.selection.main.head).toBe(2);
+    expect(changed).toEqual([{ from: 10, to: 14, insert: "vier" }]);
+    expect(onChange).not.toHaveBeenCalled();
+    close();
+  });
+
+  it("is no step of the undo history, and typed steps stay", () => {
+    const { editor, view, close } = open("eins");
+    view.dispatch({ changes: { from: 0, insert: "null " }, userEvent: "input.type" });
+    editor.update("null eins zwei");
+    undo(view);
+    expect(view.state.doc.toString()).toBe("eins zwei");
+    close();
+  });
+
+  it("never cuts a surrogate pair apart", () => {
+    // Both pairs share their first half; the second two share their last half.
+    for (const [before, after] of [
+      ["a \u{1F600} b", "a \u{1F601} b"],
+      ["a \u{1F200} b", "a \u{1F600} b"],
+    ] as const) {
+      const { editor, view, changed, close } = open(before);
+      editor.update(after);
+      expect(view.state.doc.toString()).toBe(after);
+      expect(changed).toEqual([{ from: 2, to: 4, insert: after.slice(2, 4) }]);
+      close();
+    }
+  });
+
+  it("takes CRLF line ends as the editor's own, also at the edge of what changed", () => {
+    const { editor, view, changed, close } = open("eins\r\nzwei\r\ndrei");
+    editor.update("eins\r\nzwei\r\ndrei");
+    expect(changed).toEqual([]);
+    editor.update("eins\r\nneu\r\nzwei\r\ndrei");
+    expect(view.state.doc.toString()).toBe("eins\nneu\nzwei\ndrei");
+    expect(changed).toEqual([{ from: 5, to: 5, insert: "neu\n" }]);
+    close();
+  });
+});
+
 describe("createNoteEditor", () => {
   it("shows a note saved with CRLF line ends instead of an empty editor", () => {
     const parent = document.createElement("div");

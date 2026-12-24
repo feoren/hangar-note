@@ -79,3 +79,23 @@ describe("saved settings", () => {
     expect(withSaved(view, { ...saved, ownColors }).ownColors).toEqual(ownColors);
   });
 });
+
+describe("settingsWith and where sticky notes open (ADR 0043)", () => {
+  const view = {
+    language: null,
+    theme: "system" as const,
+    newNoteColor: "lemon" as const,
+    colorNames: {},
+    look: "hangar" as const,
+  };
+
+  it("keeps the choice through another change, and sends none an older backend lacks", () => {
+    expect(settingsWith({ ...view, openStickies: "tabs" }, "paper", {}).openStickies).toBe("tabs");
+    expect(settingsWith(view, "paper", {})).not.toHaveProperty("openStickies");
+    expect(settingsWith({ ...view, listLines: 3 }, "paper", {}).listLines).toBe(3);
+    expect(settingsWith(view, "paper", {})).not.toHaveProperty("listLines");
+    const colors = { lightAppearance: "sage", darkAppearance: "ocean", accent: "pink" } as const;
+    expect(settingsWith({ ...view, ...colors }, "paper", {})).toMatchObject(colors);
+    expect(settingsWith(view, "paper", {})).not.toHaveProperty("accent");
+  });
+});

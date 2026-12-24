@@ -56,6 +56,49 @@ pub fn delete_step(asked: Asked) -> DeleteStep {
     }
 }
 
+/// Whether nothing typed in the asked window can be lost with it.
+pub fn is_saved(asked: &Asked) -> bool {
+    matches!(asked, Asked::NoWindow | Asked::Answered(NoteReply::Saved))
+}
+
+/// Which windows of tabs to be closed did not answer lately (ADR 0043). Before a window the backend
+/// destroys, only a saved text counts; one whose view hangs for good may still be closed by
+/// asking a second time within [`QUIT_ANYWAY_WITHIN`], as the note's own cross allows.
+#[derive(Debug, Default)]
+pub struct Unanswered(Mutex<HashMap<String, Instant>>);
+
+impl Unanswered {
+    /// Whether the window `id` may go after it was asked to save and answered `asked`.
+    pub fn may_discard(&self, id: &str, asked: &Asked, now: Instant) -> bool {
+        let mut seen = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if is_saved(asked) {
+            seen.remove(id);
+            return true;
+        }
+        if *asked != Asked::NoAnswer {
+            seen.remove(id);
+            return false;
+        }
+        // Kept while it counts: closing a whole window may stop at another tab, and the next try
+        // must not ask for this one's second again.
+        let again = seen
+            .get(id)
+            .is_some_and(|at| now.saturating_duration_since(*at) <= QUIT_ANYWAY_WITHIN);
+        if !again {
+            seen.insert(id.to_owned(), now);
+        }
+        again
+    }
+
+    /// The window `id` is gone: one built for the same note later has its first try again.
+    pub fn forget(&self, id: &str) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+    }
+}
+
 /// What "Quit" does after asking every open note.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QuitStep {
@@ -394,6 +437,16 @@ mod tests {
     }
 
     #[test]
+    fn a_window_built_anew_gets_its_first_try_again() {
+        let unanswered = Unanswered::default();
+        let now = Instant::now();
+        assert!(!unanswered.may_discard("a", &Asked::NoAnswer, now));
+        assert!(unanswered.may_discard("a", &Asked::NoAnswer, now));
+        unanswered.forget("a");
+        assert!(!unanswered.may_discard("a", &Asked::NoAnswer, now));
+    }
+
+    #[test]
     fn quitting_again_soon_after_staying_open_quits_anyway() {
         let refused = Instant::now();
         let soon = refused + QUIT_ANYWAY_WITHIN - Duration::from_millis(1);
@@ -415,5 +468,24 @@ mod tests {
         let second = first + Duration::from_secs(20);
         memory.refused(second);
         assert_eq!(memory.refused_at(), Some(second));
+    }
+    #[test]
+    fn a_window_is_destroyed_only_after_saving_or_a_second_unanswered_try() {
+        let unanswered = Unanswered::default();
+        let now = Instant::now();
+        let ask = |id: &str, asked: Asked, at| unanswered.may_discard(id, &asked, at);
+        assert!(ask("a", Asked::NoWindow, now));
+        assert!(ask("a", Asked::Answered(NoteReply::Saved), now));
+        assert!(!ask("a", Asked::Answered(NoteReply::NotSaved), now));
+        assert!(!ask("a", Asked::Answered(NoteReply::NotSaved), now));
+        assert!(!ask("a", Asked::NoAnswer, now));
+        assert!(!ask("b", Asked::NoAnswer, now), "each window for itself");
+        assert!(ask("a", Asked::NoAnswer, now + QUIT_ANYWAY_WITHIN));
+        assert!(
+            ask("a", Asked::NoAnswer, now + QUIT_ANYWAY_WITHIN),
+            "a third try, another tab having stopped the second"
+        );
+        let late = now + QUIT_ANYWAY_WITHIN * 3;
+        assert!(!ask("b", Asked::NoAnswer, late), "too long ago");
     }
 }

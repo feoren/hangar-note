@@ -923,3 +923,15 @@ Brought the list of README scenes to 0.10.0: images, format bar and colors are n
 
 ## [2026-12-22] ingest | Fonts and text size of notes (ADR 0042)
 Recorded the decision for shipped fonts and one text size, with what was built: steps, keys, storage, font list and file sizes. Pages changed: decisions/0042-note-fonts-and-text-size.md.
+
+## [2026-12-24] schema | ADR 0043: sticky notes as tabs
+Decided how several sticky notes share one window as tabs without giving a view access to other notes. Pages changed: decisions/0043-sticky-note-tabs.md (new), index.md.
+
+## [2026-12-24] schema | ADR 0044: settings menu and lines per note
+Decided how the settings are split into sections and what one, two and three lines of a note show in the list. Pages changed: decisions/0044-settings-menu-and-list-lines.md (new), index.md.
+
+## [2026-12-24] schema | ADR 0045: color sets
+Decided how Hangar's color sets and accents are taken over, how they are stored and which contrasts they keep. Pages changed: decisions/0045-color-sets.md (new), index.md.
+
+## [2026-12-24] schema | ADR 0043: windows without a jump
+Added when a sticky note's window is shown and how a change from outside is taken over. Pages changed: decisions/0043-sticky-note-tabs.md.

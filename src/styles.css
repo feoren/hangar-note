@@ -1,6 +1,7 @@
 /* Tokens taken from Hangar's src/styles.css (only what this app uses), with this app's own accent:
    the orange of its logo (src-tauri/app-icon.svg), as Hangar Drive uses the green of its own. Dark
-   is the default; the light values follow below. appSettings.ts sets data-theme. The note colors
+   is the default; the light values follow below. appearance.ts sets data-theme
+   and, for the color sets (ADR 0045), their own values on the root element. The note colors
    themselves come from colors.ts as --note-* on each note and card.
 
    Accent contrast (WCAG 2.x), measured against every surface it sits on:
@@ -49,6 +50,9 @@
   --note-selection: rgb(90 169 255 / 30%);
   /* How much black the column of line numbers takes on over the note's color. */
   --number-shade: 35%;
+  /* How much black a note color's edge takes on, for the color sets whose tinted surfaces it would
+     not stand out from (appearance.ts). */
+  --edge-shade: 0%;
   /* Ring around color dots and swatches; they are pale, so the light theme needs a firm one. */
   --swatch-border: rgb(255 255 255 / 22%);
   /* The logo's two tones (the folded N of the app icon and its bar). */
@@ -105,7 +109,7 @@
   --on-primary: #ffffff;
   --error: #cf222e;
   --danger: #cf222e;
-  --selected: #f3efe7;
+  --selected: #f3eee6;
   --table: #f3f5f8;
   --ok: #1a7f37;
   --drive: #0b7a5a;
@@ -549,7 +553,7 @@ kbd {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--note-edge);
+  border: 1px solid color-mix(in srgb, #000 var(--edge-shade), var(--note-edge));
   border-radius: 8px;
   background: var(--note-bg);
   color: var(--note-text);
@@ -697,6 +701,127 @@ kbd {
 .note-head-fill {
   flex: 1;
   align-self: stretch;
+}
+
+/* The tabs of one window (ADR 0043), under the header on its color, the plus right after the last
+   one; full, they scroll and the plus stays. Each tab has the tone of its own note, with the
+   strong edge tone on top: the dark tones alone are too close to each other. */
+.note-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  align-items: center;
+  padding: 2px 4px 0;
+  background: var(--note-head);
+  color: var(--note-muted);
+  user-select: none;
+}
+
+.note-tabs > .icon-button {
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+
+.note-tabs > .icon-button:hover {
+  color: var(--note-text);
+}
+
+.note-tab-list {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.note-tab {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  width: 180px;
+  min-width: 88px;
+  border-top: 3px solid color-mix(in srgb, #000 var(--edge-shade), var(--note-edge));
+  border-radius: 7px 7px 0 0;
+  background: var(--note-head);
+  color: var(--note-muted);
+}
+
+.note-tab:hover {
+  color: var(--note-text);
+}
+
+/* A tab being dragged follows the pointer over the others, which move aside. */
+.note-tab-list.dragging .note-tab {
+  transition: transform 120ms ease-out;
+}
+
+.note-tab-list.dragging .note-tab.dragged {
+  z-index: 1;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 35%);
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .note-tab-list.dragging .note-tab {
+    transition: none;
+  }
+}
+
+.note-tab.on {
+  color: var(--note-text);
+  background: var(--note-bg);
+  font-weight: 600;
+}
+
+.note-tab-name,
+.note-tab-close {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.note-tab-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  height: 26px;
+  padding: 0 2px 0 9px;
+  font-size: 12px;
+}
+
+.note-tab-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-tab-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 3px;
+  padding: 0;
+  border-radius: 5px;
+  opacity: 0.7;
+}
+
+.note-tab-close:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--note-text) 12%, transparent);
+}
+
+.note-tab-name:focus-visible,
+.note-tab-close:focus-visible {
+  outline: 2px solid var(--note-text);
+  outline-offset: -2px;
+  border-radius: 6px;
 }
 
 .note-menu {
@@ -1721,7 +1846,7 @@ kbd {
   justify-content: center;
   width: 16px;
   height: 16px;
-  border: 1.5px solid var(--edge);
+  border: 1.5px solid color-mix(in srgb, #000 var(--edge-shade), var(--edge));
   border-radius: 50%;
   background: var(--dot);
   color: #1f2328;
@@ -1860,7 +1985,7 @@ kbd {
 .note-row-cat,
 .drag-ghost-dot {
   flex: none;
-  border: 1.5px solid var(--edge);
+  border: 1.5px solid color-mix(in srgb, #000 var(--edge-shade), var(--edge));
   border-radius: 50%;
   background: var(--dot);
 }
@@ -3067,7 +3192,7 @@ kbd {
   left: 6px;
   width: 3px;
   border-radius: 2px;
-  background: var(--note-edge);
+  background: color-mix(in srgb, #000 var(--edge-shade), var(--note-edge));
   content: "";
   pointer-events: none;
 }
@@ -3084,6 +3209,11 @@ kbd {
   background: transparent;
   text-align: start;
   transition: background-color 120ms var(--ease-out);
+}
+
+.note-row.one-line,
+.layout-hangar .note-row.one-line {
+  min-height: 34px;
 }
 
 .note-row:focus-visible {
@@ -3355,7 +3485,7 @@ kbd {
   position: absolute;
   inset: 0 0 auto;
   height: 3px;
-  background: var(--note-edge);
+  background: color-mix(in srgb, #000 var(--edge-shade), var(--note-edge));
   content: "";
 }
 
@@ -4559,7 +4689,7 @@ p.to-hangar-line {
   left: 6px;
   width: 3px;
   border-radius: 2px;
-  background: var(--note-edge);
+  background: color-mix(in srgb, #000 var(--edge-shade), var(--note-edge));
   content: "";
 }
 
@@ -4630,7 +4760,7 @@ p.to-hangar-line {
   left: 6px;
   width: 3px;
   border-radius: 2px;
-  background: var(--note-edge);
+  background: color-mix(in srgb, #000 var(--edge-shade), var(--note-edge));
   content: "";
 }
 
@@ -4958,20 +5088,217 @@ pre.versions-text {
   }
 }
 
-.settings {
+/* The settings use the whole width: the menu of sections beside the content, as in Hangar's
+   settings; only the content scrolls. */
+.settings-page {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
+  flex: 1;
+  min-height: 0;
+  container-type: inline-size;
 }
 
-/* The trash and the settings use the room up to a column of 880 px, centered beyond it, heading
+.settings-body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 184px minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  padding-inline-start: 16px;
+}
+
+.settings-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  padding: 12px 12px 16px 0;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+}
+
+.settings-tab {
+  flex: none;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted);
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.settings-tab:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+/* Said by fill, edge and weight, not by color alone. */
+.settings-tab[aria-selected="true"] {
+  color: var(--text);
+  background: var(--hover);
+  box-shadow: inset 2px 0 0 var(--accent);
+  font-weight: 600;
+}
+
+.settings-tab:focus-visible,
+.settings-panel:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Small settings stand two in a row where both fit; one left alone takes the whole row. */
+.settings-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px 20px var(--space-3);
+  overflow-y: auto;
+}
+
+.settings-panel > * {
+  flex: 0 0 100%;
+}
+
+.settings-panel > .check-field,
+.settings-panel > .field:has(> select, > .segmented) {
+  flex: 1 1 340px;
+}
+
+.settings-panel > h2 {
+  margin: 4px 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.settings-failed {
+  margin: 0;
+  color: var(--error);
+}
+
+/* One card per setting: its name, what it does, its control. */
+.settings-panel > .field,
+.settings-panel > .check-field {
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-raised);
+}
+
+/* Floated, a legend is an ordinary child: inside the card instead of on its edge. */
+.settings-panel > .field > legend {
+  float: left;
+}
+
+.settings-panel > .field > span:first-child,
+.settings-panel > .field > legend {
+  margin-bottom: 2px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.settings-panel > .field > .field-hint {
+  margin-bottom: 2px;
+}
+
+.settings-panel .segmented {
+  align-self: flex-start;
+  width: min(100%, 360px);
+}
+
+/* The rows reach the end of their card, like the switches above them. */
+.settings-panel .family-list {
+  max-width: none;
+}
+
+/* A switch at the end of its line; the whole line is the target. */
+.settings-panel .check-field {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.settings-panel > .check-field {
+  font-weight: 600;
+}
+
+@media not (forced-colors: active) {
+  .settings-panel .check-field input {
+    position: relative;
+    flex: none;
+    width: 36px;
+    height: 20px;
+    border: 1px solid var(--muted);
+    border-radius: 10px;
+    background: var(--panel);
+    appearance: none;
+    transition: background-color 120ms ease-out;
+  }
+
+  .settings-panel .check-field input::before {
+    position: absolute;
+    inset: 3px auto auto 3px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--muted);
+    content: "";
+    transition: transform 120ms ease-out;
+  }
+
+  .settings-panel .check-field input:checked {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+
+  .settings-panel .check-field input:checked::before {
+    background: var(--panel);
+    transform: translateX(16px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-panel .check-field input,
+  .settings-panel .check-field input::before {
+    transition: none;
+  }
+}
+
+/* A narrow page: the menu in rows above the content. */
+@container (max-width: 600px) {
+  .settings-body {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-tabs {
+    flex-flow: row wrap;
+    padding: 8px 16px 8px 0;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .settings-tab[aria-selected="true"] {
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+
+  .settings-panel {
+    padding-inline-start: 0;
+  }
+}
+
+/* The trash and its like use the room up to a column of 880 px, centered beyond it, heading
    included; their scrollbar stays at the window's edge. */
-.single-main .pane-head,
+.single-main .pane-head:not(.full-width),
 .single-main .single-wrap {
   padding-inline: max(16px, calc((100% - 880px) / 2));
 }
 
-.notes-shell[data-side="closed"] .single-main .pane-head {
+.notes-shell[data-side="closed"] .single-main .pane-head:not(.full-width) {
   padding-inline-start: max(var(--edge-room), calc((100% - 880px) / 2));
 }
 
@@ -5034,6 +5361,134 @@ pre.versions-text {
 .color-hex input:focus {
   border-color: var(--accent);
   outline: none;
+}
+
+/* The color sets (AppearanceFields.tsx, ADR 0045), as Hangar's: each tile is a small window in the
+   set's own colors. The chosen one is framed and checked, never told by color alone. */
+.appearance-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--space-1);
+}
+
+.appearance-option {
+  position: relative;
+  display: grid;
+  overflow: hidden;
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.appearance-option:hover {
+  border-color: var(--muted);
+}
+
+.appearance-option:has(input:checked) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.appearance-option:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.appearance-option input,
+.accent-choices input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.appearance-preview {
+  display: flex;
+  gap: 4px;
+  height: 62px;
+  padding: 8px 8px 0;
+}
+
+.appearance-window {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid;
+  border-bottom: 0;
+  border-radius: 5px 5px 0 0;
+}
+
+.appearance-side,
+.appearance-lines,
+.appearance-note {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+  padding: 7px 5px;
+}
+
+.appearance-side {
+  flex: 0 0 24%;
+  border-right: 1px solid;
+}
+
+.appearance-note {
+  border-top: 2px solid;
+}
+
+.appearance-window > span > span {
+  height: 3px;
+  border-radius: 2px;
+}
+
+.appearance-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 500;
+  border-top: 1px solid var(--border);
+}
+
+.appearance-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accent-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 4px;
+}
+
+.accent-choices label {
+  position: relative;
+  cursor: pointer;
+}
+
+.accent-choices span {
+  display: block;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+
+.accent-choices input:checked + span {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.accent-choices input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
 }
 
 .segmented {
@@ -5592,7 +6047,7 @@ pre.versions-text {
   position: absolute;
   inset: 0 0 auto;
   height: 3px;
-  background: var(--note-edge);
+  background: color-mix(in srgb, #000 var(--edge-shade), var(--note-edge));
   content: "";
 }
 

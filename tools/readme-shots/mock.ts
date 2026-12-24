@@ -23,6 +23,7 @@ import type {
   Status,
   Template,
 } from "../../src/api";
+import type { AppearancePrefs } from "../../src/appearance";
 import { drawRouteMap } from "./routeMap";
 import type { CardPlace } from "../../src/cardLayout";
 import { lineDue } from "../../src/dueDates";
@@ -831,9 +832,21 @@ function folderInfo(path: string | null): FolderInfo {
 
 // ---- Settings and status -----------------------------------------------------------------------
 
+/** The color sets of `settings`, as the backend hands them on. */
+function appearanceSettings(): Required<AppearancePrefs> {
+  return {
+    lightAppearance: settings.lightAppearance ?? "light",
+    darkAppearance: settings.darkAppearance ?? "dark",
+    accent: settings.accent ?? "orange",
+  };
+}
+
 const settings: SettingsView = {
   language: LANGUAGE,
   theme: "system",
+  lightAppearance: "light",
+  darkAppearance: "dark",
+  accent: "orange",
   newNoteColor: "lemon",
   colorNames: {},
   look: LOOK,
@@ -1511,6 +1524,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
     const saved: Settings = {
       language: settings.language,
       theme: settings.theme,
+      ...appearanceSettings(),
       newNoteColor: settings.newNoteColor,
       colorNames: settings.colorNames,
       look: settings.look,
@@ -1550,6 +1564,18 @@ const handlers: Record<string, (args: Args) => unknown> = {
   set_tray_labels: () => null,
   set_note_on_top: (args) => args.onTop === true,
   set_note_see_through: (args) => args.seeThrough === true,
+  // The check scenes of a window with tabs (ADR 0043): the sticky note is the first of them.
+  note_tabs: () => ({
+    onTop: false,
+    tabs: SCENE.startsWith("tabs-")
+      ? [
+          { tab: 1, title: STICKY_NOTE?.title ?? "", color: STICKY_NOTE?.color ?? "lemon" },
+          { tab: 2, title: "Release checklist", color: "mint" },
+          { tab: 3, title: "Ideas", color: "sky" },
+        ].map((each, at) => ({ ...each, active: at === 0, own: at === 0 }))
+      : [],
+  }),
+  move_tab: () => null,
   note_rolled_up: () => false,
   set_note_rolled_up: (args) => ({ rolledUp: args.rolledUp === true, saved: true }),
   set_note_project_only: (args) => args.projectOnly === true,
@@ -1563,6 +1589,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
     const look: SearchLook = {
       language: settings.language,
       theme: settings.theme,
+      ...appearanceSettings(),
       look: settings.look,
     };
     return look;

@@ -2,7 +2,92 @@
   {
     "version": "0.11.0",
     "date": null,
-    "items": []
+    "items": [
+      {
+        "de": "Haftnotizen als Tabs: hefte Notizen in einem Fenster an, wechsle mit Strg+Tab und wähle in den Einstellungen, ob neue als Tab öffnen.",
+        "en": "Sticky notes as tabs: attach notes to one window, switch with Ctrl+Tab and choose in the settings whether new ones open as tabs.",
+        "el": "Σημειώσεις ως καρτέλες: πρόσθεσέ τες σε ένα παράθυρο, άλλαξε με Ctrl+Tab και διάλεξε στις ρυθμίσεις αν οι νέες ανοίγουν ως καρτέλες.",
+        "es": "Notas como pestañas: añade notas a una ventana, cambia con Ctrl+Tab y elige en los ajustes si las nuevas se abren como pestañas.",
+        "fr": "Des notes en onglets : ajoute-les à une fenêtre, change avec Ctrl+Tab et choisis dans les réglages si les nouvelles s’ouvrent en onglet.",
+        "it": "Note adesive a schede: aggiungile a una finestra, cambia con Ctrl+Tab e scegli nelle impostazioni se le nuove si aprono come schede.",
+        "ja": "付箋を1つのウィンドウのタブにできます。Ctrl+Tab で切り替え、新しいノートをタブで開くかは設定で選べます。",
+        "pl": "Karteczki jako karty: dołączaj notatki do jednego okna, przełączaj Ctrl+Tab i wybierz w ustawieniach, czy nowe to karty.",
+        "pt": "Notas em separadores: junta-as numa janela, muda com Ctrl+Tab e escolhe nas definições se as novas abrem como separadores.",
+        "ru": "Стикеры вкладками: прикрепляй заметки к одному окну, переключайся по Ctrl+Tab и выбери в настройках, открывать ли новые вкладками.",
+        "tr": "Notlar sekmelerde: tek pencereye not ekle, Ctrl+Tab ile geçiş yap ve yenilerin sekme olarak açılmasını ayarlardan seç.",
+        "zh": "便签可以作为同一窗口的标签页：添加笔记，用 Ctrl+Tab 切换，并在设置中选择新笔记是否以标签页打开。"
+      },
+      {
+        "de": "Die Einstellungen haben jetzt links ein Menü wie in Hangar: Du findest alles schneller, ohne langes Scrollen.",
+        "en": "The settings now have a menu on the left, as in Hangar: find everything faster, without long scrolling.",
+        "el": "Οι ρυθμίσεις έχουν πια μενού αριστερά, όπως στο Hangar: τα βρίσκεις όλα πιο γρήγορα, χωρίς πολλή κύλιση.",
+        "es": "Los ajustes tienen ahora un menú a la izquierda, como en Hangar: lo encuentras todo antes, sin tanto desplazarte.",
+        "fr": "Les réglages ont maintenant un menu à gauche, comme dans Hangar : tu trouves tout plus vite, sans longs défilements.",
+        "it": "Le impostazioni hanno ora un menu a sinistra, come in Hangar: trovi tutto prima, senza scorrere a lungo.",
+        "ja": "設定の左側に Hangar と同じメニューが付きました。長くスクロールせずに、すぐ見つかります。",
+        "pl": "Ustawienia mają teraz menu po lewej, jak w Hangarze: wszystko znajdziesz szybciej, bez długiego przewijania.",
+        "pt": "As definições têm agora um menu à esquerda, como no Hangar: encontras tudo mais depressa, sem tanto deslizar.",
+        "ru": "В настройках теперь есть меню слева, как в Hangar: всё находится быстрее, без долгой прокрутки.",
+        "tr": "Ayarların solunda artık Hangar’daki gibi bir menü var: uzun uzun kaydırmadan her şeyi daha hızlı bul.",
+        "zh": "设置左侧现在有了和 Hangar 一样的菜单：无需长时间滚动，更快找到所需。"
+      },
+      {
+        "de": "Wähle in den Einstellungen, ob eine Notiz in der Liste 1, 2 oder 3 Zeilen zeigt.",
+        "en": "Choose in the settings whether a note takes 1, 2 or 3 lines in the list.",
+        "el": "Διάλεξε στις ρυθμίσεις αν μια σημείωση δείχνει 1, 2 ή 3 γραμμές στη λίστα.",
+        "es": "Elige en los ajustes si una nota ocupa 1, 2 o 3 líneas en la lista.",
+        "fr": "Choisis dans les réglages si une note prend 1, 2 ou 3 lignes dans la liste.",
+        "it": "Scegli nelle impostazioni se una nota occupa 1, 2 o 3 righe nell’elenco.",
+        "ja": "リストでノートを1行、2行、3行のどれで表示するかを設定で選べます。",
+        "pl": "Wybierz w ustawieniach, czy notatka zajmuje na liście 1, 2 czy 3 wiersze.",
+        "pt": "Escolhe nas definições se uma nota ocupa 1, 2 ou 3 linhas na lista.",
+        "ru": "Выбери в настройках, сколько строк занимает заметка в списке: 1, 2 или 3.",
+        "tr": "Bir notun listede 1, 2 ya da 3 satır göstermesini ayarlardan seç.",
+        "zh": "在设置中选择每条笔记在列表中显示 1、2 或 3 行。"
+      },
+      {
+        "de": "Zwölf Farbthemen wie in Hangar, etwa Papier, Ozean oder Hoher Kontrast, und eine Akzentfarbe nach deiner Wahl.",
+        "en": "Twelve color themes as in Hangar, such as Paper, Ocean or High contrast, and an accent color of your choice.",
+        "el": "Δώδεκα χρωματικά θέματα όπως στο Hangar, από χαρτί και ωκεανό έως υψηλή αντίθεση, και χρώμα έμφασης της επιλογής σου.",
+        "es": "Doce temas de color como en Hangar, desde papel y océano hasta alto contraste, y un color de acento a tu gusto.",
+        "fr": "Douze thèmes de couleurs comme dans Hangar, du papier à l’océan en passant par le contraste élevé, et la couleur d’accent de ton choix.",
+        "it": "Dodici temi di colore come in Hangar, dalla carta all’oceano fino al contrasto elevato, e un colore d’accento a tua scelta.",
+        "ja": "Hangar と同じ12種類の配色テーマ（紙、海、ハイコントラストなど）と、好きなアクセントカラーを選べます。",
+        "pl": "Dwanaście motywów kolorystycznych jak w Hangarze, od papieru i oceanu po wysoki kontrast, oraz wybrany przez ciebie kolor akcentu.",
+        "pt": "Doze temas de cores como no Hangar, do papel e do oceano ao alto contraste, e uma cor de destaque à tua escolha.",
+        "ru": "Двенадцать цветовых тем, как в Hangar: от бумаги и океана до высокой контрастности, и акцентный цвет на твой выбор.",
+        "tr": "Hangar’daki gibi on iki renk teması: kâğıttan okyanusa ve yüksek kontrasta kadar, ayrıca seçeceğin bir vurgu rengi.",
+        "zh": "与 Hangar 相同的十二种配色主题，从纸张、海洋到高对比度，还可自选强调色。"
+      },
+      {
+        "de": "Notizfenster erscheinen ruhiger: Inhalt, Tabs und Schrift stehen sofort, und eine Änderung von außen lässt den Cursor, wo er ist.",
+        "en": "Note windows appear more calmly: text, tabs and font are there at once, and a change from outside leaves the cursor in place.",
+        "el": "Τα παράθυρα σημειώσεων ανοίγουν πιο ήρεμα: κείμενο, καρτέλες και γραμματοσειρά είναι αμέσως εκεί, και μια εξωτερική αλλαγή δεν μετακινεί τον δρομέα.",
+        "es": "Las ventanas de notas aparecen sin saltos: texto, pestañas y fuente están al instante, y un cambio externo no mueve el cursor.",
+        "fr": "Les fenêtres de notes s’affichent sans à-coups : texte, onglets et police sont là aussitôt, et un changement externe ne déplace pas le curseur.",
+        "it": "Le finestre delle note appaiono senza scatti: testo, schede e carattere ci sono subito, e una modifica esterna non sposta il cursore.",
+        "ja": "ノートのウィンドウがなめらかに表示されます。本文、タブ、フォントが最初からそろい、外部で変更されてもカーソルは動きません。",
+        "pl": "Okna notatek pojawiają się płynniej: tekst, karty i czcionka są od razu, a zmiana z zewnątrz nie przesuwa kursora.",
+        "pt": "As janelas de notas aparecem sem saltos: texto, separadores e letra estão logo lá, e uma alteração externa não move o cursor.",
+        "ru": "Окна заметок появляются плавнее: текст, вкладки и шрифт видны сразу, а внешнее изменение не сдвигает курсор.",
+        "tr": "Not pencereleri daha sakin açılır: metin, sekmeler ve yazı tipi hemen hazırdır, dışarıdan gelen bir değişiklik imleci oynatmaz.",
+        "zh": "笔记窗口的显示更平稳：文字、标签页和字体立即就位，外部更改也不会移动光标。"
+      },
+      {
+        "de": "Zu langer Text geht beim Beenden nicht mehr still verloren: Die Haftnotiz bleibt offen und sagt warum.",
+        "en": "Text that is too long is no longer lost silently on quit: the sticky note stays open and says why.",
+        "el": "Το πολύ μεγάλο κείμενο δεν χάνεται πια σιωπηλά στην έξοδο: η σημείωση μένει ανοιχτή και λέει γιατί.",
+        "es": "Un texto demasiado largo ya no se pierde sin aviso al salir: la nota sigue abierta y dice por qué.",
+        "fr": "Un texte trop long n’est plus perdu en silence à la fermeture : la note reste ouverte et dit pourquoi.",
+        "it": "Un testo troppo lungo non si perde più in silenzio all’uscita: la nota resta aperta e spiega perché.",
+        "ja": "長すぎる本文が終了時に黙って失われることはなくなりました。付箋は開いたまま理由を表示します。",
+        "pl": "Zbyt długi tekst nie ginie już po cichu przy zamykaniu: karteczka zostaje otwarta i mówi dlaczego.",
+        "pt": "Um texto demasiado longo já não se perde sem aviso ao sair: a nota fica aberta e diz porquê.",
+        "ru": "Слишком длинный текст больше не пропадает при выходе молча: стикер остаётся открытым и объясняет почему.",
+        "tr": "Çok uzun metin artık çıkışta sessizce kaybolmuyor: yapışkan not açık kalır ve nedenini söyler.",
+        "zh": "过长的文本在退出时不再悄悄丢失：便签保持打开并说明原因。"
+      }
+    ]
   },
   {
     "version": "0.10.0",

@@ -51,10 +51,21 @@ describe("the quick search (ADR 0017)", () => {
   it("starts in the stored look, theme and language, the system's where none is chosen", () => {
     expect(
       resolveSearchLook({ language: null, theme: "system", look: "paper" }, true, "pl-PL"),
-    ).toEqual({ theme: "dark", language: "pl", look: "paper" });
+    ).toEqual({ appearance: "dark", accent: "orange", language: "pl", look: "paper" });
     expect(
-      resolveSearchLook({ language: "de", theme: "light", look: "hangar" }, true, "en"),
-    ).toEqual({ theme: "light", language: "de", look: "hangar" });
+      resolveSearchLook(
+        {
+          language: "de",
+          theme: "light",
+          lightAppearance: "sage",
+          darkAppearance: "plum",
+          accent: "green",
+          look: "hangar",
+        },
+        true,
+        "en",
+      ),
+    ).toEqual({ appearance: "sage", accent: "green", language: "de", look: "hangar" });
   });
 
   it("keeps only the known fields of a row and drops rows that lack one", () => {

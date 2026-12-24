@@ -10,7 +10,8 @@
 //! `"seeThrough": true` is added only for a sticky note that turns see-through (ADR 0018), and
 //! `"projectOnly": true` only for one that shows only while its project is active in Hangar
 //! (ADR 0028). `"card": { "x": 40.0, "y": 12.5, "z": 3 }` is added only for a note whose card was
-//! placed by hand in the paper look (ADR 0039).
+//! placed by hand in the paper look (ADR 0039), and `"tabs": { "group": 1, "order": 0, "tab": 1,
+//! "active": true }` only while the note is one tab of a sticky window (ADR 0043).
 //!
 //! `color` is always one of the eight colors of ADR 0001; a newer color of the note lies beside it
 //! as `"shade": "teal"` or `"shade": "#1188aa"` (ADR 0041, `color.rs`).
@@ -102,6 +103,23 @@ impl CardPlace {
     }
 }
 
+/// A note's place among the tabs of one sticky window (ADR 0043): the window's `group`, the
+/// position in it, the number the window's view names the tab by, and whether it is the shown one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TabPlace {
+    pub group: u32,
+    pub order: u32,
+    pub tab: u32,
+    pub active: bool,
+}
+
+/// A stored tab place, `None` for whatever is none, as for a card: the note then simply opens as
+/// its own window.
+fn lenient_tabs<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<TabPlace>, D::Error> {
+    let raw = Box::<RawValue>::deserialize(deserializer)?;
+    Ok(serde_json::from_str(raw.get()).unwrap_or_default())
+}
+
 /// A stored card place, `None` for whatever is none: read apart from the rest of the entry, so a
 /// broken one (even a number no float holds) never costs the note's color or window.
 fn lenient_card<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<CardPlace>, D::Error> {
@@ -135,6 +153,9 @@ pub struct NoteLook {
     /// Where the note's card lies in the paper look (ADR 0039). Written only when set; an older
     /// build drops it on its next change of the file, and the card then lies in the columns.
     pub card: Option<CardPlace>,
+    /// The note is one tab of a sticky window (ADR 0043). Written only while it is; an older
+    /// build drops it, and the notes open as separate windows.
+    pub tabs: Option<TabPlace>,
 }
 
 /// [`NoteLook`] as the file holds it; used by [`MetaFile`] alone.
@@ -168,6 +189,12 @@ struct StoredLook {
         skip_serializing_if = "Option::is_none"
     )]
     card: Option<CardPlace>,
+    #[serde(
+        default,
+        deserialize_with = "lenient_tabs",
+        skip_serializing_if = "Option::is_none"
+    )]
+    tabs: Option<TabPlace>,
 }
 
 impl From<StoredLook> for NoteLook {
@@ -181,6 +208,7 @@ impl From<StoredLook> for NoteLook {
             project_only: stored.project_only,
             rolled_up: stored.rolled_up,
             card: stored.card,
+            tabs: stored.tabs,
         }
     }
 }
@@ -198,6 +226,7 @@ impl From<NoteLook> for StoredLook {
             project_only: look.project_only,
             rolled_up: look.rolled_up,
             card: look.card,
+            tabs: look.tabs,
         }
     }
 }
@@ -485,6 +514,23 @@ impl MetaStore {
             }
             Ok((look, changed))
         })
+    }
+
+    /// Reads the entries in memory as a whole, for what spans several notes (ADR 0043).
+    pub(crate) fn with_looks<T>(
+        &self,
+        read: impl FnOnce(&BTreeMap<String, BTreeMap<String, NoteLook>>) -> T,
+    ) -> T {
+        read(&lock(&self.entries).notes)
+    }
+
+    /// One read, modify, write over all entries, for a change that spans several notes (ADR 0043);
+    /// `change` answers whether it changed anything.
+    pub(crate) fn edit_looks(
+        &self,
+        change: impl FnOnce(&mut BTreeMap<String, BTreeMap<String, NoteLook>>) -> bool,
+    ) -> Result<(), MetaError> {
+        self.edit(|file| Ok(((), change(&mut file.notes))))
     }
 
     /// The one read, modify, write of the file, as [`MetaStore::update`] describes it. `change`
@@ -883,6 +929,42 @@ mod tests {
             (look.color, look.open, look.on_top),
             (NoteColor::Peach, true, true)
         );
+    }
+
+    /// ADR 0043: a tab place is written only while there is one, and a broken or unknown one
+    /// costs only the grouping.
+    #[test]
+    fn a_tab_place_is_optional_and_a_broken_one_keeps_the_note() {
+        let dir = TempDir::new("meta-tabs");
+        let path = dir.path().join(META_FILE);
+        for broken in [r#""later""#, r#"{"group":-1}"#, "null", "[1,2]"] {
+            fs::write(
+                &path,
+                format!(
+                    r#"{{"version":1,"notes":{{"general":{{"{ID}":{{"color":"mint","open":true,"tabs":{broken}}}}}}}}}"#
+                ),
+            )
+            .unwrap();
+            let look = MetaStore::open(&path, MetaWrites::Allowed).get("general", ID);
+            assert_eq!(
+                (look.color, look.open, look.tabs),
+                (NoteColor::Mint, true, None),
+                "{broken}"
+            );
+        }
+        let meta = MetaStore::open(&path, MetaWrites::Allowed);
+        let place = TabPlace {
+            group: 1,
+            order: 0,
+            tab: 1,
+            active: true,
+        };
+        meta.update("general", ID, |look| look.tabs = Some(place))
+            .unwrap();
+        let again = MetaStore::open(&path, MetaWrites::Allowed);
+        assert_eq!(again.get("general", ID).tabs, Some(place));
+        meta.update("general", ID, |look| look.tabs = None).unwrap();
+        assert!(!fs::read_to_string(&path).unwrap().contains("tabs"));
     }
 
     /// ADR 0018: "see-through" is kept per note, written only when on, and an entry written by an

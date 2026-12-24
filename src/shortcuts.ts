@@ -5,7 +5,8 @@
 // Ctrl+Shift+8 bullet list and Ctrl+Shift+9 checklist (as in Google Docs), Ctrl+Shift+H heading.
 // Ctrl+K makes a link, as in every editor; CodeMirror binds it on no platform (its Ctrl+K on macOS
 // is the Control key, not Cmd). Escape closes the bar over a selection first (editorFormatBar.ts),
-// then leaves the editor, which hides the formatting bar.
+// then leaves the editor, which hides the formatting bar. A sticky window with tabs (ADR 0043)
+// switches them with Ctrl+Tab and Ctrl+Shift+Tab; without tabs the keys stay the editor's.
 //
 // Letters match by `event.key` when it is a Latin letter, so Ctrl+B is bold on Dvorak too, where
 // the B is elsewhere; layouts without Latin letters (Cyrillic, Greek) fall back to the key's
@@ -195,6 +196,25 @@ export function matchNoteShortcut(event: KeyInfo, platform: Platform): NoteActio
   const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
   if (event.key === "Escape" && plain) return "leave";
   return CHORD_ACTIONS.find((action) => pressed(event, NOTE_KEYS[action], platform)) ?? null;
+}
+
+/**
+ * Ctrl+Tab and Ctrl+Shift+Tab switch the tabs of a sticky window (ADR 0043), on macOS too, as in
+ * browsers: the step to the next (1) or the former (-1) tab, `null` for any other key.
+ */
+export function matchTabShortcut(event: KeyInfo): 1 | -1 | null {
+  if (event.key !== "Tab" || !event.ctrlKey || event.altKey || event.metaKey) return null;
+  return event.shiftKey ? -1 : 1;
+}
+
+/**
+ * Ctrl+Shift+PageUp and PageDown move the focused tab of a sticky window (ADR 0043), as in
+ * browsers: one place back (-1) or on (1), `null` for any other key.
+ */
+export function matchMoveTabShortcut(event: KeyInfo): 1 | -1 | null {
+  if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return null;
+  if (event.key === "PageUp") return -1;
+  return event.key === "PageDown" ? 1 : null;
 }
 
 export type HubAction = "quickNote" | "rename";

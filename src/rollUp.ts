@@ -177,5 +177,15 @@ export function useRollUp({ ask, query, flush, trouble, onRolled }: Options) {
   useEffect(() => {
     if (trouble && (rolledUp || knowledge === "unknown")) void latest.current.roll(false);
   }, [rolledUp, trouble, knowledge]);
-  return { rolledUp, notice, roll };
+  /** Asks the window's state again, which the backend changed (another tab's, ADR 0043). */
+  const refresh = useCallback(() => {
+    query()
+      .then((rolled) => {
+        answered.current = true;
+        setRolledUp(rolled);
+        setKnowledge("known");
+      })
+      .catch(() => null);
+  }, [query]);
+  return { rolledUp, notice, roll, refresh };
 }

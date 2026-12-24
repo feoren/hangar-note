@@ -4,8 +4,8 @@
 // with. The window learns only its look from the settings (`search_settings`), nothing else.
 
 import type { QuickHit, SearchLook } from "./api";
+import { accentOf, appearancePair, type Accent, type Appearance } from "./appearance";
 import { resolveLanguage, resolveTheme } from "./appSettings";
-import type { Theme } from "./colors";
 import type { Language, Translate } from "./i18n";
 import { lookOf, type Look } from "./looks";
 import type { SearchKey } from "./shortcuts";
@@ -60,14 +60,15 @@ export function viewOf(query: string, rows: QuickHit[]): SearchView {
   return rows.length === 0 ? { kind: "empty", searched } : { kind: "rows", rows, searched };
 }
 
-/** The theme, language and look the window starts with. */
+/** The colors, language and look the window starts with. */
 export function resolveSearchLook(
   look: SearchLook,
   systemDark: boolean,
   systemTag: string | undefined,
-): { theme: Theme; language: Language; look: Look } {
+): { appearance: Appearance; accent: Accent; language: Language; look: Look } {
   return {
-    theme: resolveTheme(look.theme, systemDark),
+    appearance: appearancePair(look)[resolveTheme(look.theme, systemDark)],
+    accent: accentOf(look),
     language: resolveLanguage(look.language, systemTag),
     look: lookOf(look.look),
   };

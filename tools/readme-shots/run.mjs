@@ -333,7 +333,11 @@ const SCENES = [
     zoom: 1.35,
     steps: [
       { ready: count(".note-row", 7) },
-      { run: click('.nav-foot-button[data-focus-id="settings"]'), ready: count(".own-color", 6) },
+      {
+        run: click('.nav-foot-button[data-focus-id="settings"]'),
+        ready: count(".settings-tab", 6),
+      },
+      { run: click('[data-section="colors"]'), ready: count(".own-color", 6) },
       {
         run: click("[data-own-color]"),
         ready: count(".color-picker[open] .color-sample", 2),
@@ -687,8 +691,8 @@ const SCENES = [
     ],
   },
   {
-    // The settings with the key combination for a new note (Win+Alt+N chosen, its hint below) and,
-    // under it, the Hangar Drive section with its status sentence and when it last synced.
+    // The settings, their section on syncing and apps: the menu beside the Hangar Drive card with
+    // its status sentence and when it last synced, and the Hangar family.
     name: "settings",
     file: "hangar-note-settings",
     check: true,
@@ -698,8 +702,12 @@ const SCENES = [
       { ready: count(".note-row", 7) },
       {
         run: click('.nav-foot-button[data-focus-id="settings"]'),
+        ready: count(".settings-tab", 6),
+      },
+      {
+        run: click('[data-section="connections"]'),
         // Language neutral, so the scene runs with --lang as well.
-        ready: `(${shows(".drive-status-text .drive-status-when")} && ${shows("option", "+N")})`,
+        ready: shows(".drive-status-text .drive-status-when"),
       },
       {
         // To the very end of the settings, their padding below the Hangar Drive section included.
@@ -1168,6 +1176,249 @@ const SCENES = [
         run: click('.note-menu [data-menu-key="hangar"]'),
         ready: count(".to-hangar-session", 4),
       },
+    ],
+  },
+  {
+    // Check only (ADR 0043): a sticky window with three tabs.
+    name: "tabs-hangar",
+    file: "hangar-note-tabs-hangar",
+    check: true,
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    look: "hangar",
+    boot: STICKY_BOOT,
+    steps: [{ ready: count(".note-tab", 3) }],
+  },
+  {
+    // Check only (ADR 0043): the same 200 px narrow, the keyboard focus on a tab of the full,
+    // scrolled strip.
+    name: "tabs-hangar-narrow",
+    file: "hangar-note-tabs-hangar-narrow",
+    check: true,
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    look: "hangar",
+    boot: STICKY_BOOT,
+    steps: [
+      {
+        run: `(() => {
+          const frame = document.querySelector(".window");
+          frame.style.width = "200px";
+          frame.style.height = "220px";
+          return true;
+        })()`,
+        ready: `(${DOC}.documentElement.clientWidth === 200 && ${count(".note-tab", 3)})`,
+      },
+      {
+        run: `(() => {
+          // By the keys, so the strip scrolls as it does for a person.
+          const tab = ${DOC}.querySelector('[role="tab"]');
+          tab.focus({ focusVisible: true });
+          const view = tab.ownerDocument.defaultView;
+          tab.dispatchEvent(new view.KeyboardEvent("keydown", { key: "End", bubbles: true }));
+          return true;
+        })()`,
+        ready: "true",
+      },
+    ],
+  },
+  {
+    // Check only (ADR 0043): a sticky window with three tabs.
+    name: "tabs-paper",
+    file: "hangar-note-tabs-paper",
+    check: true,
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    look: "paper",
+    boot: STICKY_BOOT,
+    steps: [{ ready: count(".note-tab", 3) }],
+  },
+  {
+    // Check only (ADR 0043): the same 200 px narrow, the keyboard focus on a tab of the full,
+    // scrolled strip.
+    name: "tabs-paper-narrow",
+    file: "hangar-note-tabs-paper-narrow",
+    check: true,
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    look: "paper",
+    boot: STICKY_BOOT,
+    steps: [
+      {
+        run: `(() => {
+          const frame = document.querySelector(".window");
+          frame.style.width = "200px";
+          frame.style.height = "220px";
+          return true;
+        })()`,
+        ready: `(${DOC}.documentElement.clientWidth === 200 && ${count(".note-tab", 3)})`,
+      },
+      {
+        run: `(() => {
+          // By the keys, so the strip scrolls as it does for a person.
+          const tab = ${DOC}.querySelector('[role="tab"]');
+          tab.focus({ focusVisible: true });
+          const view = tab.ownerDocument.defaultView;
+          tab.dispatchEvent(new view.KeyboardEvent("keydown", { key: "End", bubbles: true }));
+          return true;
+        })()`,
+        ready: "true",
+      },
+    ],
+  },
+  {
+    // Check only (ADR 0043, ADR 0034): a window with tabs rolled up shows its header alone.
+    name: "tabs-rolled",
+    file: "hangar-note-tabs-rolled",
+    check: true,
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    look: "hangar",
+    boot: STICKY_BOOT,
+    steps: [
+      { ready: count(".note-tab", 3) },
+      {
+        run: `(() => {
+          const title = ${DOC}.querySelector(".note-head [data-tauri-drag-region]");
+          title.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, detail: 2 }));
+          document.querySelector(".window").style.height = "36px";
+          return true;
+        })()`,
+        ready: `(${DOC}.querySelector(".note.rolled") !== null && ${DOC}.querySelector(".note-tabs").offsetHeight === 0)`,
+      },
+    ],
+  },
+  {
+    // Check only: the settings' first section, with the switch and the updates.
+    name: "settings-general",
+    file: "hangar-note-settings-general",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      {
+        run: click('.nav-foot-button[data-focus-id="settings"]'),
+        ready: count(".settings-tab", 6),
+      },
+      {
+        run: click('[data-section="general"]'),
+        ready: count("[data-section='general'][aria-selected='true']", 1),
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Check only: the settings' section on the look of the app.
+    name: "settings-appearance",
+    file: "hangar-note-settings-appearance",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      {
+        run: click('.nav-foot-button[data-focus-id="settings"]'),
+        ready: count(".settings-tab", 6),
+      },
+      { run: click('[data-section="appearance"]'), ready: count(".look-cards", 1) },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  // Check only: the notes in each color set, chosen in the settings.
+  ...["paper", "sage", "blossom", "fog", "twilight", "ocean", "plum", "espresso", "midnight"]
+    .concat("contrast")
+    .map((name) => ({
+      name: `theme-${name}`,
+      file: `hangar-note-theme-${name}`,
+      check: true,
+      maxBytes: 300 * KB,
+      look: "hangar",
+      steps: [
+        { ready: count(".note-row", 7) },
+        {
+          run: click('.nav-foot-button[data-focus-id="settings"]'),
+          ready: count(".settings-tab", 6),
+        },
+        { run: click('[data-section="appearance"]'), ready: count("input[name='appearance']", 13) },
+        {
+          run: click(`input[name='appearance'][value='${name}']`),
+          ready: count(`html[data-appearance='${name}']`, 1),
+        },
+        { run: click(".pane-head .icon-button"), ready: count(".note-row", 7) },
+        { run: BLUR, ready: "true" },
+      ],
+    })),
+  {
+    // Check only: the notes list with 1 line a note, chosen in the settings.
+    name: "list-lines-1",
+    file: "hangar-note-list-lines-1",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      {
+        run: click('.nav-foot-button[data-focus-id="settings"]'),
+        ready: count(".settings-tab", 6),
+      },
+      { run: click('[data-section="appearance"]'), ready: count("input[name='listLines']", 3) },
+      {
+        run: click("input[name='listLines'][value='1']"),
+        ready: count("input[name='listLines'][value='1']:checked", 1),
+      },
+      { run: click(".pane-head .icon-button"), ready: count(".note-row", 7) },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Check only: the notes list with 3 lines a note, chosen in the settings.
+    name: "list-lines-3",
+    file: "hangar-note-list-lines-3",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      {
+        run: click('.nav-foot-button[data-focus-id="settings"]'),
+        ready: count(".settings-tab", 6),
+      },
+      { run: click('[data-section="appearance"]'), ready: count("input[name='listLines']", 3) },
+      {
+        run: click("input[name='listLines'][value='3']"),
+        ready: count("input[name='listLines'][value='3']:checked", 1),
+      },
+      { run: click(".pane-head .icon-button"), ready: count(".note-row", 7) },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Check only (ADR 0043): where sticky notes open, in the settings.
+    name: "tabs-settings",
+    file: "hangar-note-tabs-settings",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      {
+        run: click('.nav-foot-button[data-focus-id="settings"]'),
+        ready: count(".settings-tab", 6),
+      },
+      {
+        run: click('[data-section="notes"]'),
+        ready: count("input[name='openStickies']", 2),
+      },
+      {
+        run: `(() => {
+          ${DOC}.querySelector("input[name='openStickies']").closest("fieldset")
+            .scrollIntoView({ block: "center" });
+          return true;
+        })()`,
+        ready: "true",
+      },
+      { run: BLUR, ready: "true" },
     ],
   },
   {

@@ -2,7 +2,7 @@
 // the backend once and follows the `settings-changed` event; "All notes" is the only window that
 // changes them.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 
 import {
   getSettings,
@@ -16,6 +16,7 @@ import {
   type ThemeSetting,
   type TrayLabels,
 } from "./api";
+import { accentOf, appearancePair, applyAppearance } from "./appearance";
 import type { Theme } from "./colors";
 import { DEFAULT_LOOK, lookOf, type Look } from "./looks";
 import {
@@ -73,6 +74,11 @@ export function settingsWith(view: Settings, look: Look, change: Partial<Setting
     // Left out while the backend sent none, so an older one is not handed a field it lacks.
     ...(view.todayTemplate === undefined ? {} : { todayTemplate: view.todayTemplate }),
     ...(view.noteFont === undefined ? {} : { noteFont: view.noteFont }),
+    ...(view.openStickies === undefined ? {} : { openStickies: view.openStickies }),
+    ...(view.listLines === undefined ? {} : { listLines: view.listLines }),
+    ...(view.lightAppearance === undefined ? {} : { lightAppearance: view.lightAppearance }),
+    ...(view.darkAppearance === undefined ? {} : { darkAppearance: view.darkAppearance }),
+    ...(view.accent === undefined ? {} : { accent: view.accent }),
     ...change,
   };
 }
@@ -180,9 +186,12 @@ export function useAppSettings(): AppSettings {
   const t = useMemo(() => createTranslator(language), [language]);
   const look = lookOf(settings?.look);
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
+  const appearance = appearancePair(settings ?? {})[theme];
+  const accent = accentOf(settings ?? {});
+  // Before the paint, so no window ever shows a frame in the colors it had before.
+  useLayoutEffect(() => {
+    applyAppearance(appearance, accent);
+  }, [appearance, accent]);
 
   useEffect(() => {
     document.documentElement.lang = language;

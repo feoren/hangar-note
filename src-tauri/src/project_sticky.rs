@@ -143,7 +143,8 @@ pub fn track<R: Runtime>(
     look: &NoteLook,
     held: bool,
 ) {
-    if !look.project_only || key.scope == GENERAL_KEY {
+    // The option rests while the note is a tab of a window (ADR 0043).
+    if !look.project_only || look.tabs.is_some() || key.scope == GENERAL_KEY {
         return;
     }
     let Some(stickies) = stickies(app) else {

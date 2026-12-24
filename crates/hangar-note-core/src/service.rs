@@ -47,6 +47,7 @@ use crate::templates::{
     name_from_title, DeletedTemplate, DeletedTemplateRef, TemplateError, TemplateStore,
     TemplateView, MAX_TEMPLATE_BYTES,
 };
+use crate::ui::tabs;
 
 /// Deleted templates kept for "Undo" in memory; older ones can no longer be undone.
 const MAX_DELETED_TEMPLATES: usize = 20;
@@ -1014,7 +1015,15 @@ impl NotesService {
         change: impl FnOnce(&mut NoteLook),
     ) -> Result<NoteLook, ServiceError> {
         let _editors = lock(&self.editors);
+        // A note leaves its sticky window's tabs as it leaves the desktop (ADR 0043).
+        if !open {
+            tabs::leave(&self.meta, key, None)?;
+        }
         let look = self.meta.update(&key.scope, &key.id, |look| {
+            // A note that comes onto the desktop is no tab yet, whatever an old entry says.
+            if open && !look.open {
+                look.tabs = None;
+            }
             change(look);
             look.open = open;
         })?;
@@ -1267,6 +1276,7 @@ impl NotesService {
         lock(&self.auto_titled).remove(key);
         lock(&self.new_marked).remove(key);
         if self.meta.get(&key.scope, &key.id).open {
+            tabs::leave(&self.meta, key, None)?;
             self.meta
                 .update(&key.scope, &key.id, |look| look.open = false)?;
         }
@@ -1340,6 +1350,71 @@ impl NotesService {
             }
         }
         removed
+    }
+
+    /// The cross on a tab (`tabs::close_member`); an empty new note goes then. `false`: not a
+    /// tab of the caller's window.
+    pub fn close_tab(
+        &self,
+        caller: &NoteKey,
+        tab: u32,
+        key: &NoteKey,
+    ) -> Result<bool, ServiceError> {
+        let closed = {
+            let _editors = lock(&self.editors);
+            tabs::close_member(&self.meta, caller, tab, key)?
+        };
+        if closed {
+            self.remove_if_empty_new(key);
+        }
+        Ok(closed)
+    }
+
+    /// The cross of a window with tabs (`tabs::close_group`); empty new notes go then.
+    pub fn close_tabs(&self, caller: &NoteKey, others: &[NoteKey]) -> Result<bool, ServiceError> {
+        let closed = {
+            let _editors = lock(&self.editors);
+            tabs::close_group(&self.meta, caller, others)?
+        };
+        if closed {
+            for key in others.iter().chain([caller]) {
+                self.remove_if_empty_new(key);
+            }
+        }
+        Ok(closed)
+    }
+
+    /// Takes notes that no longer exist off the desktop and out of their windows, in one write.
+    pub fn drop_gone_stickies(&self, gone: &[NoteKey]) -> Result<(), ServiceError> {
+        let _editors = lock(&self.editors);
+        tabs::drop_gone(&self.meta, gone)?;
+        Ok(())
+    }
+
+    /// Closing one new note nobody wrote into removes it, as closing it in its window does
+    /// (ADR 0012); for a tab the backend closes without its view (ADR 0043). Returns whether it
+    /// went.
+    pub fn remove_if_empty_new(&self, key: &NoteKey) -> bool {
+        let new = lock(&self.auto_titled).contains(key) || lock(&self.new_marked).contains(key);
+        let Some(folder) = self.store.folder_for_key(&key.scope) else {
+            return false;
+        };
+        if !new {
+            return false;
+        }
+        let _editors = lock(&self.editors);
+        let empty = self
+            .store
+            .read_note_versioned(&folder, &key.id)
+            .is_ok_and(|(text, _)| text.trim().is_empty());
+        empty
+            && match self.delete_held(&folder, key) {
+                Ok(()) => true,
+                Err(error) => {
+                    eprintln!("hangar-note: empty new note kept: {error}");
+                    false
+                }
+            }
     }
 
     pub fn list_trash(&self, folder: &NoteFolder) -> Result<Vec<TrashRow>, ServiceError> {
@@ -2303,6 +2378,91 @@ mod tests {
             CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Allowed);
         let (marks, templates) = crate::test_support::own_stores(dir.path());
         NotesService::new(store, meta, categories, marks, templates)
+    }
+
+    /// Two new notes as tabs of one window, the second shown.
+    fn two_tabs(service: &NotesService) -> (NoteKey, NoteKey) {
+        let folder = NoteFolder::general();
+        let [a, b] = ["A", "B"].map(|title| {
+            let id = service
+                .create_with_text(&folder, title, "text", NoteColor::Lemon)
+                .unwrap();
+            let key = NotesService::key(&folder, &id).unwrap();
+            service.set_open(&key, true).unwrap();
+            key
+        });
+        assert!(tabs::join(service.meta(), &a, &b, None).unwrap());
+        (a, b)
+    }
+
+    #[test]
+    fn a_tab_that_leaves_the_desktop_or_is_deleted_hands_the_window_on() {
+        let dir = TempDir::new("service-leave-tab");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let (a, b) = two_tabs(&service);
+        service.set_open(&b, false).unwrap();
+        assert_eq!(service.meta().get(&a.scope, &a.id).tabs, None);
+        assert_eq!(service.meta().get(&b.scope, &b.id).tabs, None);
+        let (a, b) = two_tabs(&service);
+        service.delete(&folder, &b.id).unwrap();
+        let shown = service.meta().get(&a.scope, &a.id);
+        assert_eq!((shown.open, shown.tabs), (true, None));
+        let gone = service.meta().get(&b.scope, &b.id);
+        assert_eq!((gone.open, gone.tabs), (false, None));
+    }
+
+    #[test]
+    fn only_a_new_note_left_empty_is_removed_behind_its_view() {
+        let dir = TempDir::new("service-empty-tab");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let new = |service: &NotesService| {
+            let note = service
+                .create_untitled(&folder, "New note", NoteColor::Lemon)
+                .unwrap();
+            NotesService::key(&folder, &note.id).unwrap()
+        };
+        let empty = new(&service);
+        assert!(service.remove_if_empty_new(&empty));
+        assert!(service.store().title(&folder, &empty.id).is_err());
+        let written = new(&service);
+        service
+            .store()
+            .write_note(&folder, &written.id, "milk")
+            .unwrap();
+        assert!(!service.remove_if_empty_new(&written));
+        let old = service
+            .create_with_text(&folder, "Old", "", NoteColor::Lemon)
+            .unwrap();
+        let old = NotesService::key(&folder, &old).unwrap();
+        // `create_with_text` is no new note a person has yet to write in.
+        assert!(!service.remove_if_empty_new(&old));
+        assert!(service.store().title(&folder, &old.id).is_ok());
+    }
+
+    #[test]
+    fn a_note_put_back_onto_the_desktop_is_no_longer_a_tab() {
+        let dir = TempDir::new("service-reopen-tab");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let a = service
+            .create_with_text(&folder, "A", "a", NoteColor::Lemon)
+            .unwrap();
+        let key = NotesService::key(&folder, &a).unwrap();
+        // Left behind by a crash or an older build: closed, but still marked as a tab.
+        service
+            .meta()
+            .update(&key.scope, &key.id, |look| {
+                look.tabs = Some(crate::meta::TabPlace {
+                    group: 1,
+                    order: 0,
+                    tab: 1,
+                    active: false,
+                });
+            })
+            .unwrap();
+        assert_eq!(service.set_open(&key, true).unwrap().tabs, None);
     }
 
     /// ADR 0015: a pinned note says so in its row, keeps the pin through a rename, the trash and

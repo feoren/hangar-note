@@ -63,6 +63,91 @@ pub enum Theme {
     Dark,
 }
 
+/// A color set of the app (ADR 0045), the same twelve as in Hangar; its colors live in the
+/// frontend (`appearance.ts`). Each belongs to the light or the dark mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    Light,
+    Paper,
+    Sage,
+    Blossom,
+    Fog,
+    Twilight,
+    Ocean,
+    Plum,
+    Espresso,
+    Dark,
+    Midnight,
+    Contrast,
+}
+
+impl Appearance {
+    pub fn is_light(self) -> bool {
+        matches!(
+            self,
+            Self::Light | Self::Paper | Self::Sage | Self::Blossom | Self::Fog
+        )
+    }
+}
+
+fn default_light_appearance() -> Appearance {
+    Appearance::Light
+}
+
+fn default_dark_appearance() -> Appearance {
+    Appearance::Dark
+}
+
+/// A name this version does not know reads as none, so it never throws away the other settings.
+fn tolerant_appearance<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Appearance>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
+}
+
+fn tolerant_light_appearance<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Appearance, D::Error> {
+    Ok(tolerant_appearance(deserializer)?
+        .filter(|appearance| appearance.is_light())
+        .unwrap_or_else(default_light_appearance))
+}
+
+fn tolerant_dark_appearance<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Appearance, D::Error> {
+    Ok(tolerant_appearance(deserializer)?
+        .filter(|appearance| !appearance.is_light())
+        .unwrap_or_else(default_dark_appearance))
+}
+
+/// The color of buttons, focus, selection and links; orange, the logo's, unless chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Accent {
+    Blue,
+    Green,
+    Violet,
+    #[default]
+    Orange,
+    Pink,
+}
+
+impl<'de> Deserialize<'de> for Accent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            Some("blue") => Self::Blue,
+            Some("green") => Self::Green,
+            Some("violet") => Self::Violet,
+            Some("pink") => Self::Pink,
+            _ => Self::Orange,
+        })
+    }
+}
+
 /// How the notes area and the sticky notes look (ADR 0004). A value this version does not know
 /// (written by a newer one, or by hand) reads as [`Look::Hangar`] instead of throwing away the
 /// whole file, as an unknown theme would. That includes `"calm"`, a look of earlier builds that
@@ -106,6 +191,45 @@ impl<'de> Deserialize<'de> for CardMode {
             Some("fixed") => Self::Fixed,
             Some("snap") => Self::Snap,
             _ => Self::Free,
+        })
+    }
+}
+
+/// Where a sticky note opens (ADR 0043). A value this version does not know reads as
+/// [`StickyOpen::Window`], so it never throws away the other settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StickyOpen {
+    /// One window per note.
+    #[default]
+    Window,
+    /// As a tab of the sticky window used last.
+    Tabs,
+}
+
+/// The lines of a note in the list when none were chosen: the title and one line of text.
+pub const LIST_LINES_DEFAULT: u8 = 2;
+
+fn default_list_lines() -> u8 {
+    LIST_LINES_DEFAULT
+}
+
+/// 1 to 3; anything else reads as the default, so it never throws away the other settings.
+fn tolerant_list_lines<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u8, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(match value.as_u64() {
+        Some(1) => 1,
+        Some(3) => 3,
+        _ => LIST_LINES_DEFAULT,
+    })
+}
+
+impl<'de> Deserialize<'de> for StickyOpen {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            Some("tabs") => Self::Tabs,
+            _ => Self::Window,
         })
     }
 }
@@ -165,6 +289,22 @@ pub struct Settings {
     pub language: Option<String>,
     #[serde(default)]
     pub theme: Theme,
+    /// The color set the light mode shows (ADR 0045), under a fixed theme as under the system's.
+    /// `theme` keeps the mode alone, since a build without color sets would lose the whole file
+    /// over a name it does not know. Such a build drops this and the next two when it writes.
+    #[serde(
+        default = "default_light_appearance",
+        deserialize_with = "tolerant_light_appearance"
+    )]
+    pub light_appearance: Appearance,
+    /// The same for the dark mode.
+    #[serde(
+        default = "default_dark_appearance",
+        deserialize_with = "tolerant_dark_appearance"
+    )]
+    pub dark_appearance: Appearance,
+    #[serde(default)]
+    pub accent: Accent,
     /// The exact color. The file keeps its classic base here and the rest in `newNoteShade`
     /// (`color.rs`), so builds up to 0.9 still read the settings.
     #[serde(default)]
@@ -247,6 +387,17 @@ pub struct Settings {
     /// `set_card_mode`, kept by [`SettingsStore::set`].
     #[serde(default)]
     pub card_mode: CardMode,
+    /// Where a sticky note opens; set by the settings page like the color of new notes. An older
+    /// build drops it when it writes the file, and the default applies.
+    #[serde(default)]
+    pub open_stickies: StickyOpen,
+    /// How many lines a note takes in the list: its title, then the start of its text; set by the
+    /// settings page. An older build drops it when it writes the file, and the default applies.
+    #[serde(
+        default = "default_list_lines",
+        deserialize_with = "tolerant_list_lines"
+    )]
+    pub list_lines: u8,
     /// The font of the notes' text; set by the settings page like the color of new notes. An
     /// older build drops it when it writes the file, and the default applies.
     #[serde(default)]
@@ -328,6 +479,9 @@ impl Default for Settings {
         Self {
             language: None,
             theme: Theme::default(),
+            light_appearance: Appearance::Light,
+            dark_appearance: Appearance::Dark,
+            accent: Accent::default(),
             new_note_color: NoteColor::default(),
             color_names: BTreeMap::new(),
             own_colors: Vec::new(),
@@ -345,6 +499,8 @@ impl Default for Settings {
             today_template: TodayTemplate::Blank,
             keep_versions: true,
             card_mode: CardMode::default(),
+            open_stickies: StickyOpen::default(),
+            list_lines: LIST_LINES_DEFAULT,
             note_font: NoteFont::default(),
             text_size: TEXT_SIZE_DEFAULT,
         }
@@ -627,6 +783,9 @@ impl SettingsStore {
         let Settings {
             language,
             theme,
+            light_appearance,
+            dark_appearance,
+            accent,
             new_note_color,
             mut color_names,
             own_colors: _,
@@ -644,6 +803,8 @@ impl SettingsStore {
             today_template,
             keep_versions: _,
             card_mode: _,
+            open_stickies,
+            list_lines,
             note_font,
             text_size: _,
         } = tidy(settings);
@@ -652,11 +813,16 @@ impl SettingsStore {
         self.update(|stored| {
             stored.language = language;
             stored.theme = theme;
+            stored.light_appearance = light_appearance;
+            stored.dark_appearance = dark_appearance;
+            stored.accent = accent;
             stored.new_note_color = new_note_color;
             stored.color_names = color_names;
             stored.look = look;
             stored.today_template = today_template;
             stored.note_font = note_font;
+            stored.open_stickies = open_stickies;
+            stored.list_lines = list_lines;
         })
     }
 
@@ -910,6 +1076,9 @@ mod tests {
         let changed = Settings {
             language: Some("pl".into()),
             theme: Theme::Dark,
+            light_appearance: Appearance::Paper,
+            dark_appearance: Appearance::Plum,
+            accent: Accent::Blue,
             new_note_color: NoteColor::Mint,
             color_names: BTreeMap::from([(NoteColor::Sky, "Arbeit".to_owned())]),
             own_colors: Vec::new(),
@@ -927,6 +1096,8 @@ mod tests {
             today_template: TodayTemplate::DayPlan,
             keep_versions: true,
             card_mode: CardMode::Free,
+            open_stickies: StickyOpen::Window,
+            list_lines: 3,
             note_font: NoteFont::JetbrainsMono,
             text_size: TEXT_SIZE_DEFAULT,
         };
@@ -937,14 +1108,16 @@ mod tests {
         assert_eq!(
             json,
             serde_json::json!({
-                "version": 1, "language": "pl", "theme": "dark", "newNoteColor": "mint",
+                "version": 1, "language": "pl", "theme": "dark",
+                "lightAppearance": "paper", "darkAppearance": "plum", "accent": "blue",
+                "newNoteColor": "mint",
                 "colorNames": { "sky": "Arbeit" }, "hubOnTop": false, "look": "paper",
                 "sidebarOpen": true, "sidebarWidth": 248, "listWidth": null,
                 "lastProject": null, "newNoteShortcut": "win-alt-n",
                 "quickSearchShortcut": "win-alt-f", "clipboardNoteShortcut": "win-alt-v",
                 "updateChecks": true,
                 "lastUpdateCheck": null, "todayTemplate": "day-plan",
-                "keepVersions": true, "cardMode": "free",
+                "keepVersions": true, "cardMode": "free", "openStickies": "window", "listLines": 3,
                 "noteFont": "jetbrains-mono", "textSize": 100
             })
         );
@@ -1032,6 +1205,65 @@ mod tests {
             .unwrap();
         assert!(!saved.keep_versions);
         assert!(!SettingsStore::open(dir.path()).get().keep_versions);
+    }
+
+    /// ADR 0043: one window per note unless the person chose tabs; an unknown value and a file
+    /// of an older build read as that default.
+    #[test]
+    fn sticky_notes_open_in_their_own_window_unless_tabs_are_chosen() {
+        let dir = TempDir::new("settings-open-stickies");
+        let store = SettingsStore::open(dir.path());
+        assert_eq!(store.get().open_stickies, StickyOpen::Window);
+        let mut sent = store.get();
+        sent.open_stickies = StickyOpen::Tabs;
+        assert_eq!(store.set(sent).unwrap().open_stickies, StickyOpen::Tabs);
+        assert_eq!(load(store.path()).open_stickies, StickyOpen::Tabs);
+        for text in [
+            r#"{"version":1,"theme":"dark"}"#,
+            r#"{"version":1,"theme":"dark","openStickies":"pages"}"#,
+            r#"{"version":1,"theme":"dark","openStickies":7}"#,
+        ] {
+            fs::write(store.path(), text).unwrap();
+            let loaded = load(store.path());
+            assert_eq!(loaded.open_stickies, StickyOpen::Window, "{text}");
+            assert_eq!(loaded.theme, Theme::Dark, "{text}");
+        }
+    }
+
+    /// ADR 0045: an unknown or misplaced color set never costs the other settings.
+    #[test]
+    fn color_sets_read_tolerantly_and_keep_to_their_mode() {
+        let dir = TempDir::new("settings-appearance");
+        let store = SettingsStore::open(dir.path());
+        for value in [r#""fog""#, r#""neon""#, "7", "null"] {
+            let text = format!(
+                r#"{{"version":1,"theme":"dark","lightAppearance":"plum","darkAppearance":{value},"accent":{value}}}"#
+            );
+            fs::write(store.path(), &text).unwrap();
+            let loaded = load(store.path());
+            assert_eq!(loaded.theme, Theme::Dark, "{text}");
+            assert_eq!(loaded.light_appearance, Appearance::Light, "{text}");
+            assert_eq!(loaded.dark_appearance, Appearance::Dark, "{text}");
+            assert_eq!(loaded.accent, Accent::Orange, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_note_takes_one_to_three_lines_in_the_list_two_unless_chosen() {
+        let dir = TempDir::new("settings-list-lines");
+        let store = SettingsStore::open(dir.path());
+        assert_eq!(store.get().list_lines, 2);
+        let mut sent = store.get();
+        sent.list_lines = 1;
+        assert_eq!(store.set(sent).unwrap().list_lines, 1);
+        assert_eq!(load(store.path()).list_lines, 1);
+        for value in ["0", "4", "-1", r#""three""#, "null"] {
+            let text = format!(r#"{{"version":1,"theme":"dark","listLines":{value}}}"#);
+            fs::write(store.path(), &text).unwrap();
+            let loaded = load(store.path());
+            assert_eq!(loaded.list_lines, 2, "{text}");
+            assert_eq!(loaded.theme, Theme::Dark, "{text}");
+        }
     }
 
     /// ADR 0039: cards are free unless the person chose otherwise, only the board's own switch

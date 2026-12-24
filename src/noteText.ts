@@ -151,13 +151,18 @@ export const EXCERPT_LENGTH = 120;
 /** Between two lines of the excerpt when one of them is a list item or a checklist entry. */
 export const EXCERPT_ITEM_SEPARATOR = " · ";
 
-/**
- * Preview text for the list: the content without the first line that names the note, without
- * Markdown characters, whitespace collapsed, at most EXCERPT_LENGTH characters. List items and
- * checklist entries are set apart by EXCERPT_ITEM_SEPARATOR, so a checklist does not read as one
- * long sentence; lines of prose run on with a space.
- */
-export function noteExcerpt(text: string, title: string): string {
+function cutExcerpt(text: string): string {
+  const chars = Array.from(text);
+  return chars.length > EXCERPT_LENGTH
+    ? `${chars
+        .slice(0, EXCERPT_LENGTH - 1)
+        .join("")
+        .trimEnd()}…`
+    : text;
+}
+
+/** The lines with text as the list shows them: plain, without the one that names the note. */
+function plainLines(text: string, title: string): { item: boolean; text: string }[] {
   const lines = text
     .split(/\r?\n/)
     .map((raw) => ({
@@ -175,6 +180,24 @@ export function noteExcerpt(text: string, title: string): string {
   if (lines[0] !== undefined && lines[0].text.toLowerCase() === title.trim().toLowerCase()) {
     lines.shift();
   }
+  return lines;
+}
+
+/** The first `count` lines of the content for a list with room for them, each plain and cut. */
+export function noteLines(text: string, title: string, count: number): string[] {
+  return plainLines(text, title)
+    .slice(0, count)
+    .map((line) => cutExcerpt(line.text));
+}
+
+/**
+ * Preview text for the list: the content without the first line that names the note, without
+ * Markdown characters, whitespace collapsed, at most EXCERPT_LENGTH characters. List items and
+ * checklist entries are set apart by EXCERPT_ITEM_SEPARATOR, so a checklist does not read as one
+ * long sentence; lines of prose run on with a space.
+ */
+export function noteExcerpt(text: string, title: string): string {
+  const lines = plainLines(text, title);
   const joined = lines
     .map((line, index) => {
       const before = lines[index - 1];
@@ -182,13 +205,7 @@ export function noteExcerpt(text: string, title: string): string {
       return (line.item || before.item ? EXCERPT_ITEM_SEPARATOR : " ") + line.text;
     })
     .join("");
-  const chars = Array.from(joined);
-  return chars.length > EXCERPT_LENGTH
-    ? `${chars
-        .slice(0, EXCERPT_LENGTH - 1)
-        .join("")
-        .trimEnd()}…`
-    : joined;
+  return cutExcerpt(joined);
 }
 
 /**

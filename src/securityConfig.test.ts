@@ -600,3 +600,37 @@ describe("importing notes from a Markdown folder", () => {
     }
   });
 });
+
+/** ADR 0043: tabs are the windows' own affair; a sticky note names only its own group's tabs. */
+describe("sticky notes as tabs", () => {
+  const permissionsOf = (name: string): unknown[] => {
+    const permissions = field(readConfig(name), "permissions");
+    if (!Array.isArray(permissions)) throw new Error(`${name} has no permissions`);
+    return permissions;
+  };
+  const sticky = [
+    "allow-note-tabs",
+    "allow-activate-tab",
+    "allow-move-tab",
+    "allow-close-tab",
+    "allow-close-tabs",
+    "allow-detach-tab",
+  ];
+  const all = ["hub", "note", "search", "shared-note", "shared-notes"];
+
+  it("gives the tab commands to private sticky notes only", () => {
+    for (const permission of sticky) {
+      for (const name of all) {
+        const permissions = permissionsOf(`capabilities/${name}.json`);
+        expect(permissions.includes(permission), name).toBe(name === "note");
+      }
+    }
+  });
+
+  it("lets only the notes area attach a note as a tab", () => {
+    for (const name of all) {
+      const permissions = permissionsOf(`capabilities/${name}.json`);
+      expect(permissions.includes("allow-attach-tab"), name).toBe(name === "hub");
+    }
+  });
+});

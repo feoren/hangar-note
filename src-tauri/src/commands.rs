@@ -15,6 +15,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt as _;
 use crate::image_gate::ImageGate;
 use crate::project_sticky::{self, ProjectStickies};
 use crate::shortcut::{self, ShortcutStatus};
+use crate::sticky_tabs;
 use crate::tray::{self, TrayLabels};
 use crate::updates;
 use crate::windows::{
@@ -41,7 +42,9 @@ use hangar_note_core::service::{
     NoteVersions, NotesService, OpenTasks, OpenedNote, ProjectBranch, Renamed, TaskNotes,
     TodayCreated, TodayNote, TrashRow,
 };
-use hangar_note_core::settings::{CardMode, Look, Settings, SettingsStore, Theme};
+use hangar_note_core::settings::{
+    Accent, Appearance, CardMode, Look, Settings, SettingsStore, Theme,
+};
 use hangar_note_core::templates::{DeletedTemplateRef, TemplateView};
 use hangar_note_core::to_hangar::{HangarLink, SendView, SessionsView, WaitingNote};
 use hangar_note_core::update::UpdateView;
@@ -84,6 +87,9 @@ pub struct ClipboardNoteShortcutView {
 pub struct SearchLookView {
     pub language: Option<String>,
     pub theme: Theme,
+    pub light_appearance: Appearance,
+    pub dark_appearance: Appearance,
+    pub accent: Accent,
     pub look: Look,
 }
 
@@ -141,12 +147,18 @@ pub async fn search_settings(
     let Settings {
         language,
         theme,
+        light_appearance,
+        dark_appearance,
+        accent,
         look,
         ..
     } = settings.get();
     Ok(SearchLookView {
         language,
         theme,
+        light_appearance,
+        dark_appearance,
+        accent,
         look,
     })
 }
@@ -456,11 +468,14 @@ pub async fn new_sticky(
     app: AppHandle,
     window: WebviewWindow,
     service: Service<'_>,
-    settings: State<'_, SettingsStore>,
     base: String,
 ) -> Result<OpenedNote, AppError> {
     let from = windows::sticky_of(window.label()).map(|_| window.label().to_owned());
-    windows::create_sticky(&app, &service, &settings, from.as_deref(), &base)
+    tab_action(app, service, window.label(), move |app, service| {
+        let settings = app.state::<SettingsStore>();
+        windows::create_sticky(app, service, &settings, from.as_deref(), &base)
+    })
+    .await
 }
 
 /// `byPerson`: the person chose the title (F2), else it follows the first line. A title the
@@ -712,7 +727,10 @@ pub async fn to_desktop(
     id: String,
 ) -> Result<(), AppError> {
     hub_only(&window)?;
-    windows::open_sticky(&app, &service, &folder, &id)
+    let worker = Arc::clone(service.inner());
+    tauri::async_runtime::spawn_blocking(move || windows::open_sticky(&app, &worker, &folder, &id))
+        .await
+        .map_err(|error| AppError::Task(error.to_string()))?
 }
 
 /// "Back into the list": the sticky note saves and closes, the notes area edits it again.
@@ -741,6 +759,137 @@ pub async fn close_note(
 ) -> Result<(), AppError> {
     let key = windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
     windows::close_sticky(&app, &service, &saver, &key)
+}
+
+/// The tabs of the calling sticky window (ADR 0043): only titles and colors of its own group,
+/// empty for an ordinary sticky note.
+#[tauri::command]
+pub async fn note_tabs(
+    window: WebviewWindow,
+    service: Service<'_>,
+) -> Result<Option<sticky_tabs::TabsView>, AppError> {
+    let key = windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
+    // One reading per window at a time; `null` tells the view to ask again.
+    let reading = format!("reading:{}", window.label());
+    let Ok(turn) = sticky_tabs::begin(window.app_handle(), &reading) else {
+        return Ok(None);
+    };
+    let service = Arc::clone(service.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let _turn = turn;
+        Some(sticky_tabs::view(&service, &key))
+    })
+    .await
+    .map_err(|error| AppError::Task(error.to_string()))
+}
+
+/// A tab action of the window `label`: they wait for views to save, so they run off the async
+/// runtime, and one window has one at a time.
+async fn tab_action<T: Send + 'static>(
+    app: AppHandle,
+    service: Service<'_>,
+    label: &str,
+    action: impl FnOnce(&AppHandle, &NotesService) -> Result<T, AppError> + Send + 'static,
+) -> Result<T, AppError> {
+    let turn = sticky_tabs::begin(&app, label)?;
+    let service = Arc::clone(service.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let _turn = turn;
+        action(&app, &service)
+    })
+    .await
+    .map_err(|error| AppError::Task(error.to_string()))?
+}
+
+/// Switches the calling sticky window to another of its tabs.
+#[tauri::command]
+pub async fn activate_tab(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    tab: u32,
+) -> Result<(), AppError> {
+    let key = windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
+    tab_action(app, service, window.label(), move |app, service| {
+        sticky_tabs::activate(app, service, &key, tab)
+    })
+    .await
+}
+
+/// Puts a tab of the calling window at the place `to` of its strip, counted from 0.
+#[tauri::command]
+pub async fn move_tab(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    tab: u32,
+    to: usize,
+) -> Result<(), AppError> {
+    let key = windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
+    tab_action(app, service, window.label(), move |app, service| {
+        sticky_tabs::move_tab(app, service, &key, tab, to)
+    })
+    .await
+}
+
+/// The cross on a tab of the calling window: that note goes back into the list.
+#[tauri::command]
+pub async fn close_tab(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    tab: u32,
+) -> Result<(), AppError> {
+    let key = windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
+    tab_action(app, service, window.label(), move |app, service| {
+        sticky_tabs::close_tab(app, service, &key, tab)
+    })
+    .await
+}
+
+/// The cross of a window with tabs: all of its notes go back into the list.
+#[tauri::command]
+pub async fn close_tabs(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+) -> Result<(), AppError> {
+    let key = windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
+    tab_action(app, service, window.label(), move |app, service| {
+        sticky_tabs::close_all(app, service, &key)
+    })
+    .await
+}
+
+/// "Move to its own window" for a tab of the calling window.
+#[tauri::command]
+pub async fn detach_tab(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    tab: u32,
+) -> Result<(), AppError> {
+    let key = windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
+    tab_action(app, service, window.label(), move |app, service| {
+        sticky_tabs::detach(app, service, &key, tab)
+    })
+    .await
+}
+
+/// "Attach as tab" in the notes area's note menu (ADR 0043).
+#[tauri::command]
+pub async fn attach_tab(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    folder: NoteFolder,
+    id: String,
+) -> Result<(), AppError> {
+    hub_only(&window)?;
+    tab_action(app, service, window.label(), move |app, service| {
+        sticky_tabs::attach_by_hand(app, service, &folder, &id)
+    })
+    .await
 }
 
 /// What an export wrote.
