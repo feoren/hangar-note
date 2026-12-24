@@ -4,8 +4,9 @@
   src/main.tsx) as it sits on a calm desktop. The window keeps its real size and is drawn a little
   larger, so its text reads like the main window's in the other screenshots.
 
-  The README's scene (`sticky`) adds a desktop around it: a drawn program window, a drawn taskbar
-  and a second sticky note docked to the first. The check scenes keep the plain desktop.
+  The README's scenes add a desktop around it, with a drawn program window and a drawn taskbar:
+  `sticky` with a second sticky note docked to the first, `tabs` with one window over the program.
+  The check scenes keep the plain desktop.
 -->
 <html lang="en">
   <head>
@@ -110,10 +111,16 @@
         top: 417px;
         height: 233px;
       }
+      body.tabs .window {
+        top: 118px;
+        right: 48px;
+        width: 420px;
+        height: 370px;
+      }
       #second-window {
         display: none;
       }
-      body.full #second-window {
+      body.full:not(.tabs) #second-window {
         display: block;
       }
       .desktop svg {
@@ -210,8 +217,10 @@
       document.getElementById("logo").src = logo;
     </script>
     <script>
-      // The README's scene alone gets the desktop (run.mjs stores the scene's name before the load).
-      if (localStorage.getItem("readmeShots.scene") === '"sticky"') {
+      // The README's scenes alone get the desktop (run.mjs stores the scene's name before the load).
+      const scene = localStorage.getItem("readmeShots.scene");
+      if (scene === '"tabs"') document.body.classList.add("full", "tabs");
+      if (scene === '"sticky"') {
         document.body.classList.add("full");
         // Called by run.mjs once the first note is up: on a cold start Vite reloads its bundled
         // packages, and two frames starting at once would lose a module to that.

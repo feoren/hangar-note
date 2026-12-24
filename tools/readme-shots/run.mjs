@@ -5,8 +5,8 @@
 //
 // Usage: pnpm readme:shots [--scene <name>]... [--look hangar|paper] [--width <px>]
 //                          [--lang <code>] [--out <dir>]
-//   --scene  only these scenes (default: every scene of the README; the check scenes, such as
-//            drive, settings and projects, run only when named and only with --out)
+//   --scene  only these scenes (default: every scene of the README and the user guide; the check
+//            scenes, such as drive, settings and projects, run only when named and only with --out)
 //   --look   every chosen scene in this look instead of its own
 //   --width  the window's width in px, 760 to 2560 (default 1296; the height stays). Below 760
 //            the sidebar opens over the notes and is folded at the start (src/looks.ts
@@ -480,7 +480,8 @@ function lockedScenes() {
 }
 
 /**
- * The scenes: the README's first, in the order its images appear, then the check scenes. `file`:
+ * The scenes: the README's first, in the order its images appear, then the ones only the user
+ * guide shows, then the check scenes. `file`:
  * the image name without scheme; `maxBytes`: the size limit of one image; `page`: the harness page to load (default index.html, the main window); `look`:
  * the look the settings name (mock.ts reads it); `width`: a check scene's own window width in px,
  * also below --width's range (a phone); `storage`: more localStorage entries before the
@@ -498,8 +499,6 @@ function lockedScenes() {
  * `SCENE`).
  */
 const SCENES = [
-  ...chatScenes(),
-  ...lockedScenes(),
   {
     // The hero: the Hangar look with the sidebar (levels, All notes, the project folders, the
     // colors), the dense list in the "Private" level and the release checklist open beside it in
@@ -543,6 +542,101 @@ const SCENES = [
     ready: `(${DOC}.querySelector(".cm-activeLineGutter")?.textContent.trim() === "4")`,
   },
   {
+    // Locked notes (ADR 0053): the place of the locked notes while it is locked. Nothing of them
+    // shows but their number; Windows Hello or the code opens them.
+    name: "locked",
+    file: "hangar-note-locked",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    zoom: 1.28,
+    steps: [
+      { ready: count(".note-row", 7) },
+      {
+        run: click('[data-focus-id="locked"]'),
+        ready: shows(".locked-card", uiText("locked.closed")),
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // The chat with an AI in a note (ADR 0050): the last two lines of the weekly sync became tasks,
+    // the old ones struck through above the new ones, with "Keep" and "Discard" under them. The
+    // model is one on this computer.
+    name: "chat",
+    file: "hangar-note-chat",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    zoom: 1.3,
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("Weekly sync"),
+      ...askChat(shows(".chat-decide")),
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Sticky notes as tabs (ADR 0043): three notes in one window, each tab in its note's color, on
+    // the drawn desktop of the scene "sticky" (sticky.html).
+    name: "tabs",
+    file: "hangar-note-tabs",
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    look: "hangar",
+    boot: STICKY_BOOT,
+    steps: [{ ready: count(".note-tab", 3) }],
+  },
+  {
+    // Open tasks (ADR 0016) by due date (ADR 0036): the open tasks of "All notes" under Overdue,
+    // Today, This week, Later and No date, each note in its color, each date as a badge (the
+    // overdue one in red with its words). The dates stand in the notes of the mock.
+    name: "tasks",
+    file: "hangar-note-tasks",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    zoom: 1.2,
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click('.nav-item[data-nav="all"]'), ready: count(".note-row", 12) },
+      {
+        run: click('[data-focus-id="tasks"]'),
+        ready: `(${count(".due-section", 5)} && ${shows(".due-badge.is-overdue")})`,
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // The color themes (ADR 0045) in the settings with their menu on the left (ADR 0044): Paper chosen for a
+    // light system and Ocean for a dark one (mock.ts), so each image wears its theme.
+    name: "themes",
+    file: "hangar-note-themes",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    zoom: 1.2,
+    steps: [
+      { ready: count(".note-row", 7) },
+      {
+        run: click('.nav-foot-button[data-focus-id="settings"]'),
+        ready: count(".settings-tab", 6),
+      },
+      { run: click('[data-section="appearance"]'), ready: count("input[name='appearance']", 13) },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Calculations in a note (ADR 0047), enlarged to the open note: results pale behind their "=",
+    // and one already written into the text.
+    name: "sums",
+    file: "hangar-note-sums",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 8) },
+      ...openNote("Trip budget"),
+      { ready: count(".cm-calc", 4) },
+    ],
+    closeUp: ".hangar-head",
+  },
+  {
     // The Paper look: the notes as cards on a table, each in its color with its first lines.
     name: "paper",
     file: "hangar-note-paper",
@@ -551,6 +645,23 @@ const SCENES = [
     zoom: 1.2,
     steps: [{ ready: count(".note-row, .paper-card, .card", 7) }, { run: BLUR, ready: "true" }],
   },
+  {
+    // Shared project notes (ADR 0021): the shared notes of atlas-web open, as rows under its
+    // private notes, with the quiet line of what is not committed yet; a private note open beside
+    // them (the bug triage, as the deploy steps show in the links scene already).
+    name: "shared-open",
+    file: "hangar-note-shared",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    zoom: 1.2,
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click(".nav-item", "atlas-web"), ready: count(".shared-list .note-row", 3) },
+      { ready: shows(".shared-hints") },
+      ...openNote("Bug triage"),
+    ],
+  },
+  // The user guide's alone, in the order it shows them.
   {
     // Images in notes (ADR 0038): the trip with a route map pasted into it, enlarged to the open
     // note, with the pointer on the handle in the map's lower right corner.
@@ -594,100 +705,6 @@ const SCENES = [
     closeUp: ".hangar-head",
   },
   {
-    // Colors of one's own (ADR 0041): the settings with the sixteen fixed colors and six own
-    // ones, the picker open on one of them with its preview in light and dark.
-    name: "colors",
-    file: "hangar-note-colors",
-    maxBytes: 300 * KB,
-    look: "hangar",
-    zoom: 1.35,
-    steps: [
-      { ready: count(".note-row", 7) },
-      {
-        run: click('.nav-foot-button[data-focus-id="settings"]'),
-        ready: count(".settings-tab", 6),
-      },
-      { run: click('[data-section="colors"]'), ready: count(".own-color", 6) },
-      {
-        run: click("[data-own-color]"),
-        ready: count(".color-picker[open] .color-sample", 2),
-      },
-      {
-        // The row of colors to the top, clear of the picker, whatever settings stand above it.
-        run: `(() => {
-          const row = ${DOC}.querySelector(".swatch.add");
-          let box = row;
-          while (box && box.scrollHeight <= box.clientHeight) box = box.parentElement;
-          if (!row || !box) return false;
-          box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - 44;
-          return true;
-        })()`,
-        ready: "true",
-      },
-      { run: BLUR, ready: "true" },
-    ],
-  },
-  {
-    // Open tasks (ADR 0016) by due date (ADR 0036): the open tasks of "All notes" under Overdue,
-    // Today, This week, Later and No date, each note in its color, each date as a badge (the
-    // overdue one in red with its words). The dates stand in the notes of the mock.
-    name: "tasks",
-    file: "hangar-note-tasks",
-    maxBytes: 300 * KB,
-    look: "hangar",
-    zoom: 1.2,
-    steps: [
-      { ready: count(".note-row", 7) },
-      { run: click('.nav-item[data-nav="all"]'), ready: count(".note-row", 12) },
-      {
-        run: click('[data-focus-id="tasks"]'),
-        ready: `(${count(".due-section", 5)} && ${shows(".due-badge.is-overdue")})`,
-      },
-      { run: BLUR, ready: "true" },
-    ],
-  },
-  {
-    // The quick search (ADR 0017) over a calm desktop, first with the notes changed last, then with
-    // "deploy" typed: the hits of every place, the first one chosen, so Enter opens it.
-    name: "search",
-    file: "hangar-note-search",
-    maxBytes: 300 * KB,
-    page: "search.html",
-    look: "hangar",
-    boot: SEARCH_BOOT,
-    steps: [
-      // Language neutral (the note titles are the mock's), so the scene runs with --lang as well.
-      { ready: `(${shows(".quick-search-heading")} && ${shows(".quick-search-row")})` },
-      {
-        run: `(() => {
-          window.__firstHeading = ${DOC}.querySelector(".quick-search-heading").textContent;
-          const input = ${DOC}.querySelector(".quick-search-field input");
-          input.focus();
-          ${DOC}.execCommand("insertText", false, "deploy");
-          return true;
-        })()`,
-        ready: `(${DOC}.querySelector(".quick-search-heading")?.textContent !== window.__firstHeading && ${shows(".quick-search-title", "Deploy steps")})`,
-      },
-    ],
-    ready: `(${DOC}.querySelector('.quick-search-row[aria-selected="true"]')?.textContent.includes("Deploy steps") === true)`,
-  },
-  {
-    // Shared project notes (ADR 0021): the shared notes of atlas-web open, as rows under its
-    // private notes, with the quiet line of what is not committed yet; a private note open beside
-    // them (the bug triage, as the deploy steps show in the links scene already).
-    name: "shared-open",
-    file: "hangar-note-shared",
-    maxBytes: 300 * KB,
-    look: "hangar",
-    zoom: 1.2,
-    steps: [
-      { ready: count(".note-row", 7) },
-      { run: click(".nav-item", "atlas-web"), ready: count(".shared-list .note-row", 3) },
-      { ready: shows(".shared-hints") },
-      ...openNote("Bug triage"),
-    ],
-  },
-  {
     // Links between notes (ADR 0016 and 0024): atlas-web's deploy steps with links to two notes of
     // its project, and under the text "Links to this note" with the release checklist in "Private"
     // and the bug triage of the same project.
@@ -724,6 +741,31 @@ const SCENES = [
     ],
   },
   {
+    // The quick search (ADR 0017) over a calm desktop, first with the notes changed last, then with
+    // "deploy" typed: the hits of every place, the first one chosen, so Enter opens it.
+    name: "search",
+    file: "hangar-note-search",
+    maxBytes: 300 * KB,
+    page: "search.html",
+    look: "hangar",
+    boot: SEARCH_BOOT,
+    steps: [
+      // Language neutral (the note titles are the mock's), so the scene runs with --lang as well.
+      { ready: `(${shows(".quick-search-heading")} && ${shows(".quick-search-row")})` },
+      {
+        run: `(() => {
+          window.__firstHeading = ${DOC}.querySelector(".quick-search-heading").textContent;
+          const input = ${DOC}.querySelector(".quick-search-field input");
+          input.focus();
+          ${DOC}.execCommand("insertText", false, "deploy");
+          return true;
+        })()`,
+        ready: `(${DOC}.querySelector(".quick-search-heading")?.textContent !== window.__firstHeading && ${shows(".quick-search-title", "Deploy steps")})`,
+      },
+    ],
+    ready: `(${DOC}.querySelector('.quick-search-row[aria-selected="true"]')?.textContent.includes("Deploy steps") === true)`,
+  },
+  {
     // Search filters (ADR 0025): "has:tasks" typed into the notes area's search lists the notes
     // with open tasks of every place, each with its project or "Private" and its count of ticked
     // items; the deploy steps open beside them. No suggestion list: it would cover the first hits
@@ -747,6 +789,40 @@ const SCENES = [
       {
         run: click(".note-row", "Deploy steps"),
         ready: shows(".note-body .cm-content", "Promote staging"),
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Colors of one's own (ADR 0041): the settings with the sixteen fixed colors and six own
+    // ones, the picker open on one of them with its preview in light and dark.
+    name: "colors",
+    file: "hangar-note-colors",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    zoom: 1.35,
+    steps: [
+      { ready: count(".note-row", 7) },
+      {
+        run: click('.nav-foot-button[data-focus-id="settings"]'),
+        ready: count(".settings-tab", 6),
+      },
+      { run: click('[data-section="colors"]'), ready: count(".own-color", 6) },
+      {
+        run: click("[data-own-color]"),
+        ready: count(".color-picker[open] .color-sample", 2),
+      },
+      {
+        // The row of colors to the top, clear of the picker, whatever settings stand above it.
+        run: `(() => {
+          const row = ${DOC}.querySelector(".swatch.add");
+          let box = row;
+          while (box && box.scrollHeight <= box.clientHeight) box = box.parentElement;
+          if (!row || !box) return false;
+          box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - 44;
+          return true;
+        })()`,
+        ready: "true",
       },
       { run: BLUR, ready: "true" },
     ],
@@ -792,6 +868,9 @@ const SCENES = [
       },
     ],
   },
+  // From here on check scenes.
+  ...chatScenes(),
+  ...lockedScenes(),
   {
     // Check only (ADR 0039): a card of the free board under the pointer, over the others, which
     // stay where they are; no category lit and no label at the pointer while it is on the board.

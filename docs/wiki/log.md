@@ -1016,3 +1016,6 @@ Which vault belongs to a repository is remembered and another one opens only aft
 
 ## [2026-12-24] update | ADR 0021: follow-up of the security check
 A yes to other shared notes replaces the earlier confirmation, the first vault is taken over only if it opens the notes beside it, and the window says who can read along before the yes. Pages changed: decisions/0021-solo-vaults.md, decisions/0012-one-click-note.md.
+
+## [2026-12-25] update | release-process: README scenes of 0.11.0
+The README shows ten scenes, new are locked, chat, tabs, themes and sums; tasks has times and a repeat; images, format-bar, colors and search are the guide's alone. Pages changed: syntheses/release-process.md, index.md.

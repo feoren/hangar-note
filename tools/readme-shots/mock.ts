@@ -151,6 +151,13 @@ const lines = (...rows: string[]) => rows.join("\n");
 /** The archive's scene (ADR 0032): a few more finished notes, in the archive from the start. */
 const ARCHIVE_SCENE = SCENE === "archive";
 
+/** The README's scene of the open tasks: fewer of them, so every group stands whole in the window. */
+const TASKS_SCENE = SCENE === "tasks";
+/** A task ticked only in the README's scene of the open tasks. */
+const tickedForTasks = (text: string) => `- [${TASKS_SCENE ? "x" : " "}] ${text}`;
+/** A time or a repeat (ADR 0046) that only the README's scene of the open tasks shows. */
+const forTasks = (words: string) => (TASKS_SCENE ? ` ${words}` : "");
+
 const RELEASE_CHECKLIST = lines(
   "# Release checklist",
   "",
@@ -161,8 +168,8 @@ const RELEASE_CHECKLIST = lines(
   "- [x] Freeze the main branch",
   "- [x] Update the changelog",
   "- [x] Run the full test suite",
-  "- [ ] Test the [[Deploy steps]] @2026-12-10",
-  "- [ ] Tag the release @2026-12-11",
+  `- [ ] Test the [[Deploy steps]] @2026-12-10${forTasks("16:30")}`,
+  `- [ ] Tag the release @2026-12-11${forTasks("09:00")}`,
   "",
   "## After the release",
   "",
@@ -183,12 +190,11 @@ const MORE_OWN_COLORS: { color: CustomColor; name: string }[] = [
   { color: "#3d6fd1", name: "Cobalt" },
 ];
 
-/** The README's scene of the images: a route map in the note of the trip, which is off the desktop. */
+/** The README's scene of the chat: a weekly sync whose last two lines the answer makes tasks of. */
+const CHAT_SCENE = SCENE === "chat";
+
+/** The user guide's scene of the images: a route map in the note of the trip, which is off the desktop. */
 const ROUTE_SCENE = SCENE === "images";
-/** The README's scene of the open tasks: fewer of them, so every group stands whole in the window. */
-const TASKS_SCENE = SCENE === "tasks";
-/** A task ticked only in the README's scene of the open tasks. */
-const tickedForTasks = (text: string) => `- [${TASKS_SCENE ? "x" : " "}] ${text}`;
 
 /** Scenes for images in notes (ADR 0038): what `read_note_image` draws, and one that is gone. */
 const IMAGE_SCENE = SCENE.startsWith("images-");
@@ -229,6 +235,47 @@ function mockImage(args: Record<string, unknown>): unknown {
     draw.fillRect(x, y, width, height);
   }
   return { mime: "image/png", data: canvas.toDataURL("image/png").split(",")[1] ?? "" };
+}
+
+/** The weekly sync below its title; three scenes have a text of their own. */
+function weeklySync(): string[] {
+  if (CHAT_SCENE) {
+    return [
+      "The new search goes live on Friday.",
+      "",
+      "## Decisions",
+      "",
+      "- Keep the old index for two more weeks",
+      "",
+      "## Next steps",
+      "",
+      "- Somebody has to send the offer to the team",
+      "- We still need the meeting room for Thursday",
+    ];
+  }
+  const start =
+    SCENE === "format-bar"
+      ? [
+          "The new search goes live on Friday, **first for our own team**.",
+          "",
+          "## Decisions",
+          "",
+          "- Keep the old index for two more weeks",
+          "- Show the load test results in the next demo",
+          "- One owner per open question",
+          "",
+          "## Next steps",
+          "",
+        ]
+      : ["Search is twice as fast since the new index.", ""];
+  return [
+    ...start,
+    "- [x] Share the load test results",
+    TASKS_SCENE
+      ? "- [ ] Send the agenda @2026-12-14 08:30 @weekly"
+      : "- [ ] Plan the onboarding flow @2026-12-21",
+    tickedForTasks("Walk the team through the [[Release checklist]]"),
+  ];
 }
 
 const PRIVATE: MockNote[] = [
@@ -275,23 +322,7 @@ const PRIVATE: MockNote[] = [
     text: lines(
       "# Weekly sync",
       "",
-      ...(SCENE === "format-bar"
-        ? [
-            "The new search goes live on Friday, **first for our own team**.",
-            "",
-            "## Decisions",
-            "",
-            "- Keep the old index for two more weeks",
-            "- Show the load test results in the next demo",
-            "- One owner per open question",
-            "",
-            "## Next steps",
-            "",
-          ]
-        : ["Search is twice as fast since the new index.", ""]),
-      "- [x] Share the load test results",
-      "- [ ] Plan the onboarding flow @2026-12-21",
-      tickedForTasks("Walk the team through the [[Release checklist]]"),
+      ...weeklySync(),
       ...(IMAGE_SCENE
         ? [
             "",
@@ -362,6 +393,32 @@ const PRIVATE: MockNote[] = [
     updatedAt: ago(9 * DAY),
     text: lines("# Gift ideas", "", "- A good notebook", "- Concert tickets", "- A plant"),
   },
+  // The note that calculates (ADR 0047), only in its scene.
+  ...(SCENE === "sums"
+    ? [
+        {
+          id: "c0a1b2c3d4e4",
+          title: "Trip budget",
+          color: "mint" as const,
+          updatedAt: ago(2 * MINUTE),
+          text: lines(
+            "# Trip budget",
+            "",
+            "Three nights, four people.",
+            "",
+            "Train: 4 * 38.50 = 154",
+            "House: 3 * 145 =",
+            "Bikes: 4 * 12 * 2 =",
+            "Food: 4 * 3 * 25 + 10 % =",
+            "",
+            "Per person: (154 + 435 + 96 + 330) / 4 =",
+            "",
+            "- [x] Book the house",
+            "- [ ] Reserve the bikes",
+          ),
+        },
+      ]
+    : []),
   // More cards for the README's picture of the board, each in one of the newer colors.
   ...(SCENE === "paper"
     ? [
@@ -856,8 +913,9 @@ function appearanceSettings(): Required<AppearancePrefs> {
 const settings: SettingsView = {
   language: LANGUAGE,
   theme: "system",
-  lightAppearance: "light",
-  darkAppearance: "dark",
+  // The README's scene of the themes wears two of them.
+  lightAppearance: SCENE === "themes" ? "paper" : "light",
+  darkAppearance: SCENE === "themes" ? "ocean" : "dark",
   accent: "orange",
   newNoteColor: "lemon",
   colorNames: {},
@@ -867,8 +925,8 @@ const settings: SettingsView = {
   reminders: true,
   reminderTime: "09:00",
   hubOnTop: false,
-  // The board of the README's picture takes the whole window.
-  sidebarOpen: !["update-button-folded", "paper", "colors"].includes(SCENE),
+  // The scenes whose subject takes the whole window.
+  sidebarOpen: !["update-button-folded", "paper", "colors", "themes", "chat"].includes(SCENE),
   cardMode: SCENE === "paper-snap" ? "snap" : "free",
   // A little wider than the default, so "Project folders" and the version stand whole.
   sidebarWidth: SCENE.endsWith("-slim") ? 180 : 248,
@@ -1594,14 +1652,14 @@ const handlers: Record<string, (args: Args) => unknown> = {
   set_tray_labels: () => null,
   set_note_on_top: (args) => args.onTop === true,
   set_note_see_through: (args) => args.seeThrough === true,
-  // The check scenes of a window with tabs (ADR 0043): the sticky note is the first of them.
+  // The scenes of a window with tabs (ADR 0043): the sticky note is the first of them.
   note_tabs: () => ({
     onTop: false,
-    tabs: SCENE.startsWith("tabs-")
+    tabs: SCENE.startsWith("tabs")
       ? [
           { tab: 1, title: STICKY_NOTE?.title ?? "", color: STICKY_NOTE?.color ?? "lemon" },
-          { tab: 2, title: "Release checklist", color: "mint" },
-          { tab: 3, title: "Ideas", color: "sky" },
+          { tab: 2, title: "Release checklist", color: "lemon" },
+          { tab: 3, title: "API ideas", color: "sky" },
         ].map((each, at) => ({ ...each, active: at === 0, own: at === 0 }))
       : [],
   }),

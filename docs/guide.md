@@ -109,9 +109,9 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-images-light.png">
-        <img alt="The note Trip to the coast in peach with a map of the route below its text: a dotted line from the station to the stops Harbor, Lighthouse and Sandy Bay; the handle for resizing sits in the map's lower right corner" src="images/hangar-note-images-dark.png">
+        <img alt="The note Trip to the coast in peach with a map of the route below its text: a dotted line from the station to the stops Harbor, Lighthouse and Sandy Bay; the pointer is on the map, so its upper left corner offers Copy text and Put text into the note, and the handle for resizing sits in its lower right corner" src="images/hangar-note-images-dark.png">
       </picture>
-      <br><sub>An image pasted with Ctrl+V; its lower right corner changes the size.</sub>
+      <br><sub>An image pasted with Ctrl+V: copy the text in it, or drag the lower right corner to change its size.</sub>
     </td>
     <td width="50%" valign="top">
       <picture>
@@ -131,6 +131,18 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
         <img alt="The note Deploy steps of the project atlas-web in mint, with links to Bug triage and Performance budget in its text and, under the text, Links to this note naming Release checklist from Private and Bug triage from the same project" src="images/hangar-note-links-dark.png">
       </picture>
       <br><sub>[[Title]] links notes, and under each note the notes that link to it.</sub>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-sums-light.png">
+        <img alt="The note Trip budget in mint: Train: 4 * 38.50 = 154 written out, and pale results behind House: 3 * 145 =, Bikes: 4 * 12 * 2 =, Food: 4 * 3 * 25 + 10 % = and the sum per person, 253.75" src="images/hangar-note-sums-dark.png">
+      </picture>
+      <br><sub>Results stand pale behind the =; Tab or a click writes them, as in the line Train.</sub>
     </td>
   </tr>
 </table>
@@ -190,9 +202,9 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-tasks-light.png">
-        <img alt="Open tasks in All notes, grouped by due date: under Overdue the task Date picker jumps a month of Bug triage with the red badge Overdue: Tue, Dec 8; under Today one task each of Release checklist and Deploy steps; under This week Tag the release, due Tomorrow; under Later Plan the onboarding flow, due Mon, Dec 21; under No date Find a place for dinner of Trip to the coast; each note in its color and naming its place" src="images/hangar-note-tasks-dark.png">
+        <img alt="Open tasks in All notes, grouped by due date: under Overdue the task Date picker jumps a month of Bug triage with the red badge Overdue: Tue, Dec 8; under Today one task each of Release checklist, due 4:30 PM, and Deploy steps; under This week Tag the release, due Tomorrow, 9:00 AM; under Later Send the agenda, due Mon, Dec 14, 8:30 AM, with the badge Weekly; under No date Find a place for dinner of Trip to the coast; each note in its color and naming its place" src="images/hangar-note-tasks-dark.png">
       </picture>
-      <br><sub>Open tasks by due date: overdue, today, this week, later.</sub>
+      <br><sub>Open tasks by due date, some with a time or a repeat.</sub>
     </td>
   </tr>
   <tr>
@@ -278,6 +290,18 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
   </tr>
 </table>
 
+<table>
+  <tr>
+    <td valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-tabs-light.png">
+        <img alt="A sticky note window over a program window with three tabs, each in the color of its note: Trip to the coast in peach, open with its checklist, Release checklist in lemon and API ideas in sky; the plus beside the last tab adds another" src="images/hangar-note-tabs-dark.png">
+      </picture>
+      <br><sub>Several notes in one window; Ctrl+Tab goes to the next one.</sub>
+    </td>
+  </tr>
+</table>
+
 ## Shared project notes and team notes
 
 - **Encrypted notes in the repository.** A project folder that is a Git repository can hold shared
@@ -330,6 +354,18 @@ your recovery code or Windows Hello opens it.
   lock and _Unlock_, never its title.
 - **Search, trash and earlier versions** work inside _Locked notes_ while they are open. The search
   over all notes never finds a locked one.
+
+<table>
+  <tr>
+    <td valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-locked-light.png">
+        <img alt="The page Locked notes while it is locked: a lock, the words Your notes are locked, the button Unlock with Windows Hello, below it Type the code and Lost your code?; in the sidebar Locked notes with the number 4" src="images/hangar-note-locked-dark.png">
+      </picture>
+      <br><sub>While they are locked, the app shows nothing of them but their number.</sub>
+    </td>
+  </tr>
+</table>
 
 Good to know before you lock something:
 
@@ -415,6 +451,18 @@ Good to know before you lock something:
   </tr>
 </table>
 
+<table>
+  <tr>
+    <td valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-themes-light.png">
+        <img alt="The settings with their menu on the left, from General to Sync and apps, and Appearance open: Same as system chosen, the twelve themes as small previews from Light to High contrast, Paper for a light system and Ocean for a dark one, and five accent colors" src="images/hangar-note-themes-dark.png">
+      </picture>
+      <br><sub>The settings with the color themes: one for a light system, one for a dark one.</sub>
+    </td>
+  </tr>
+</table>
+
 ## Dictation
 
 Speak instead of typing. Recognition runs on your PC only; no audio and no text leaves it. On
@@ -496,6 +544,18 @@ the model, so it has to be running; if it is not, the chat offers to start it.
 - Your questions and the answers are not stored.
 
 Models on a cloud provider can cost money or quota there.
+
+<table>
+  <tr>
+    <td valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-chat-light.png">
+        <img alt="The note Weekly sync in mint with the chat at its foot: under Next steps two bullets struck through and below them the new tasks Send the offer to the team and Book the meeting room for Thursday; in the chat the request Make tasks of the last points, the answer, the buttons Keep and Discard, and the model qwen3:8b on this computer" src="images/hangar-note-chat-dark.png">
+      </picture>
+      <br><sub>The change stands in the note, and the file stays as it is until you choose Keep.</sub>
+    </td>
+  </tr>
+</table>
 
 ## Keyboard shortcuts
 
