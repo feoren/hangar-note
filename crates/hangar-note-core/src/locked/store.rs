@@ -1588,6 +1588,41 @@ impl LockedStore {
         Ok(())
     }
 
+    /// Removes a note for good that is still as [`Self::create`] made it, without a text; `false`,
+    /// and nothing happened, for any other. Looked at and removed under the vault's lock: a text
+    /// another computer wrote into it meanwhile stays.
+    pub(super) fn discard_blank(
+        &self,
+        keys: &dyn RingAccess,
+        vault: &VaultId,
+        id: &str,
+    ) -> Result<bool, LockedError> {
+        let id = check_id(id)?;
+        let key = with_ring(keys, |ring| writing_print(vault, ring))?;
+        self.locked(vault, Some(&key), |dir| {
+            if super::moves::is_moving(&self.data_dir, vault, &id)? {
+                return Err(LockedError::Moving);
+            }
+            let path = note_file(dir, &id);
+            let bytes = read_file(&path)?.ok_or(LockedError::UnknownNote)?;
+            let plain = with_ring(keys, |ring| open(ring, vault, &id, &bytes, ""))??;
+            let version = content_version(&bytes);
+            let seen = seen_note(&plain, &version);
+            if plain.meta.rev != 1
+                || !plain.body.is_empty()
+                || self.seen().freshness(vault, &id, &seen) != Freshness::Current
+            {
+                return Ok(false);
+            }
+            step("discard", &path)?;
+            // The programs of a sync do not ask for the lock: only these very bytes go.
+            fsio::delete_checked(&path, MAX_FILE_LEN, |now| {
+                Ok(content_version(now) == version)
+            })
+            .map_err(LockedError::io("locked note"))
+        })
+    }
+
     /// The deleted notes that open, the last deleted first.
     pub fn list_trash(
         &self,

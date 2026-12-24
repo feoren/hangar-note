@@ -13,15 +13,24 @@ use super::{CopyNames, LockedError, SealedDraft};
 use crate::fsio::lock;
 use crate::notes::MAX_NOTE_BYTES;
 
+/// How many earlier openings of a view are kept. Far more than a page can have answers under way,
+/// also with a slow disk; one that is dropped too early is told as missing, never saved over a note.
+const KEPT_OPENINGS: usize = 32;
+
 /// What a view holds of a locked note.
 #[derive(Clone)]
 pub struct OpenNote {
+    /// The number the page was given with this note's text.
+    opening: u64,
     note: LockedNote,
     /// The latest text the view passed on, while it is not known to be saved.
     draft: Option<Zeroizing<String>>,
     /// The text a save is writing: until that ends, neither it nor the note's old text is known
     /// to be the one on disk.
     writing: Option<Writing>,
+    /// What the view held before it was opened again, the oldest first, until the page says which
+    /// of them its text was typed into. They have no unsaved text.
+    before: Vec<OpenNote>,
 }
 
 #[derive(Clone)]
@@ -40,16 +49,67 @@ impl std::fmt::Debug for OpenNote {
 }
 
 impl OpenNote {
-    pub fn new(note: LockedNote) -> Self {
+    pub fn new(opening: u64, note: LockedNote) -> Self {
         Self {
+            opening,
             note,
             draft: None,
             writing: None,
+            before: Vec::new(),
         }
     }
 
     pub fn note(&self) -> &LockedNote {
         &self.note
+    }
+
+    pub fn opening(&self) -> u64 {
+        self.opening
+    }
+
+    /// The view was opened again. What it held so far stays beside the new note, since its page may
+    /// go on with the text it has. `false`, and nothing changed, while a text is not saved.
+    pub fn reopen(&mut self, opening: u64, note: LockedNote) -> bool {
+        if self.writing.is_some() || self.draft().is_some() {
+            return false;
+        }
+        self.draft = None;
+        let mut held = std::mem::replace(self, Self::new(opening, note));
+        self.before = std::mem::take(&mut held.before);
+        self.before.push(held);
+        let old = self.before.len().saturating_sub(KEPT_OPENINGS);
+        self.before.drain(..old);
+        true
+    }
+
+    /// A word of the page, whose text was typed into `opening`; `text` as in [`Self::set_draft`].
+    /// `None` when nothing is known of that number any more: then nothing is taken.
+    ///
+    /// A changed text of an earlier opening belongs to the note as it was then: saved, it must not
+    /// pass for one typed into what was read since. So that note counts again. An unchanged one
+    /// says nothing, and nothing is saved.
+    pub fn take(&mut self, opening: u64, text: Option<&str>) -> Option<Result<bool, LockedError>> {
+        if opening == self.opening {
+            self.before.clear();
+        } else {
+            let at = self.before.iter().position(|old| old.opening == opening)?;
+            self.before.drain(..at);
+            let base = &self.before[0].note;
+            let Some(text) = text.filter(|text| *text != base.plain.body.as_str()) else {
+                return Some(Ok(false));
+            };
+            if text.len() > MAX_NOTE_BYTES {
+                return Some(Err(LockedError::TooLarge));
+            }
+            // The same note with the same text, only read again, goes on as it is now.
+            if base.id == self.note.id && base.plain.body == self.note.plain.body {
+                self.opening = opening;
+            } else {
+                *self = self.before.swap_remove(0);
+            }
+            self.before.clear();
+        }
+        Some(text.map_or(Ok(false), |text| self.set_draft(text)))
     }
 
     /// Takes the view's text. One that is too large is refused here, while the person types, so
@@ -137,6 +197,15 @@ impl OpenNote {
         self.note = note;
         if self.draft().is_none() {
             self.draft = None;
+        }
+    }
+
+    /// The note's file changed, but not from this view's text. Only with the same text it is what
+    /// the view's own was typed into; another one stays apart, and the next save makes a second
+    /// note.
+    pub fn follow(&mut self, note: &LockedNote) {
+        if note.plain.body == self.note.plain.body {
+            self.saved(note.clone());
         }
     }
 

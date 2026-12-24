@@ -30,9 +30,9 @@ function sticky(first = OPEN) {
       return Promise.resolve(OPEN);
     }),
     lockedStickyOpen: vi.fn(() => Promise.resolve(note())),
-    lockedStickyClose: vi.fn<(session: number | null, text: string | null) => Promise<null>>(() =>
-      Promise.resolve(null),
-    ),
+    lockedStickyClose: vi.fn<
+      (session: number | null, opening: number | null, text: string | null) => Promise<null>
+    >(() => Promise.resolve(null)),
   };
   const openHub = vi.fn();
   const made = new LockedSticky(backend, {
@@ -82,8 +82,8 @@ describe("a locked note on the desktop", () => {
     made.cover();
     expect(backend.lockedDrawn).toHaveBeenCalledTimes(2);
     expect(backend.lockedHandedOver.mock.calls).toEqual([
-      [7, "typed last"],
-      [7, null],
+      [7, 1, "typed last"],
+      [7, 1, null],
     ]);
     await settle();
     holdsNothing(made);
@@ -144,6 +144,60 @@ describe("a locked note on the desktop", () => {
     expect(made.text()).toBe("mine");
   });
 
+  it("goes on with the earlier text's number while it keeps the editor", async () => {
+    const { backend, sticky: made } = sticky();
+    await made.start();
+    const read = later<LockedNote>();
+    backend.lockedStickyOpen.mockReturnValueOnce(read.promise);
+    void made.refresh();
+    await settle();
+    // Typed and saved before the answer comes: it is late all the same.
+    made.change("mine");
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    read.resolve(note({ opening: 2, text: "theirs", version: "b".repeat(64) }));
+    await settle();
+    expect(made.text()).toBe("mine");
+    made.change("mine, more");
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    expect(backend.lockedSave.mock.calls).toEqual([
+      [7, 1, "mine"],
+      [7, 1, "mine, more"],
+    ]);
+    expect(backend.lockedDraft.mock.calls.every(([, opening]) => opening === 1)).toBe(true);
+    made.change("last");
+    await made.close();
+    expect(backend.lockedStickyClose).toHaveBeenCalledWith(7, 1, "last");
+  });
+
+  it("hands over the earlier text with its number when a lock comes before the answer", async () => {
+    const { backend, sticky: made, now } = sticky();
+    await made.start();
+    const read = later<LockedNote>();
+    backend.lockedStickyOpen.mockReturnValueOnce(read.promise);
+    void made.refresh();
+    await settle();
+    now.status = state();
+    made.cover();
+    read.resolve(note({ opening: 2, text: "theirs", version: "b".repeat(64) }));
+    await settle();
+    expect(backend.lockedHandedOver.mock.calls).toEqual([[7, 1, TEXT]]);
+    holdsNothing(made);
+  });
+
+  it.each([
+    { text: "theirs", version: "b".repeat(64) },
+    { text: TEXT, version: "b".repeat(64) },
+    { text: TEXT },
+  ])("takes the new number with the text that was read: %o", async (patch) => {
+    const { backend, sticky: made } = sticky();
+    await made.start();
+    backend.lockedStickyOpen.mockResolvedValueOnce(note({ opening: 2, ...patch }));
+    await made.refresh();
+    made.change("mine");
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    expect(backend.lockedSave.mock.calls).toEqual([[7, 2, "mine"]]);
+  });
+
   it("keeps the editor when a save from here changed the version only", async () => {
     const { backend, sticky: made } = sticky();
     await made.start();
@@ -191,10 +245,10 @@ describe("a locked note on the desktop", () => {
     backend.lockedStickyClose.mockRejectedValueOnce("late");
     await made.close();
     expect(backend.lockedStickyClose.mock.calls).toEqual([
-      [7, "typed last"],
-      [null, null],
+      [7, 1, "typed last"],
+      [null, null, null],
     ]);
-    expect(backend.lockedHandedOver).toHaveBeenCalledWith(7, "typed last");
+    expect(backend.lockedHandedOver).toHaveBeenCalledWith(7, 1, "typed last");
     holdsNothing(made);
   });
 });

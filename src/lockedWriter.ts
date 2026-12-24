@@ -14,8 +14,7 @@ export const RETRY_DELAY_MS = 5_000;
 export interface WriterOptions {
   text: string;
   draft: (text: string) => Promise<unknown>;
-  /** `null`: the text the backend has already, tried once more. */
-  save: (text: string | null) => Promise<LockedSaved>;
+  save: (text: string) => Promise<LockedSaved>;
   /** `error` only with "failed". */
   onState: (state: SaveState, error?: unknown) => void;
   onSaved: (saved: LockedSaved, text: string) => void;
@@ -38,8 +37,6 @@ export const isLate = (error: unknown): boolean => error === "late";
 export function createLockedWriter(options: WriterOptions): LockedWriter {
   let text = options.text;
   let saved = options.text;
-  /** What the backend was given last by a save, which counts as somebody writing. */
-  let given: string | null = null;
   let stopped = false;
   let draftTimer: ReturnType<typeof setTimeout> | null = null;
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -53,7 +50,6 @@ export function createLockedWriter(options: WriterOptions): LockedWriter {
     saveTimer = null;
     text = "";
     saved = "";
-    given = null;
   };
   const late = () => {
     // The cover takes the text first; only then is it gone.
@@ -73,13 +69,11 @@ export function createLockedWriter(options: WriterOptions): LockedWriter {
     const sent = text;
     options.onState("saving");
     try {
-      // The same text again would hold the time limit open for as long as a disk refuses.
-      const again = given === sent;
-      given = sent;
-      const answer = await options.save(again ? null : sent);
+      // Always the text itself, also after a failure: the backend may not have taken it. The same
+      // one again is no input to it and does not hold the time limit open.
+      const answer = await options.save(sent);
       if (stopped) return true;
       saved = sent;
-      given = null;
       options.onSaved(answer, sent);
     } catch (error) {
       if (stopped) return false;

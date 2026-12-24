@@ -71,6 +71,7 @@ const status = {
 };
 const note = {
   session: 3,
+  opening: 4,
   id: ID,
   title: "marker-title",
   text: "marker-body",

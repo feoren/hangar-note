@@ -192,6 +192,13 @@ export class LockedArea {
   /** What was typed last on a page that was left, until the backend has it. */
   private parting: string | null = null;
   private copiedTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * The number of the answer whose text the editor started from. It goes along with every text of
+   * it, so that the backend never takes one for typed into a version that was only read since.
+   */
+  private standing: number | null = null;
+  /** One more with every change in the editor. */
+  private typed = 0;
   /** `updated` of the open note as the list last had it, `null` after a save from here. */
   private seenUpdated: number | null = null;
   private plain: PlainSide = {
@@ -283,11 +290,13 @@ export class LockedArea {
   readonly cover = (): void => {
     const session = this.view.session ?? this.lastSession;
     const text = this.writer?.text() ?? this.parting;
+    const { standing } = this;
     this.parting = null;
     this.leftBlank = this.blank ?? this.leftBlank;
     this.empty({});
     void this.backend.lockedDrawn().catch(() => null);
-    if (session !== null) void this.backend.lockedHandedOver(session, text).catch(() => null);
+    if (session !== null)
+      void this.backend.lockedHandedOver(session, standing, text).catch(() => null);
     void this.refresh();
   };
 
@@ -330,7 +339,7 @@ export class LockedArea {
   hide(): void {
     const { session, busy, setUp, hello, opened } = this.view;
     if (!this.view.shown) return;
-    const { blank } = this;
+    const { blank, standing } = this;
     const text = opened === null ? null : (this.writer?.text() ?? null);
     const { status } = this.view;
     // The page is off the screen already: nothing has to be drawn at once.
@@ -345,8 +354,8 @@ export class LockedArea {
       if (busy === "device") await this.backend.lockedCancelPrompt().catch(() => null);
       if (hello === "unconfirmed") await this.backend.lockedCancelDevice().catch(() => null);
       if (setUp !== null) await this.backend.lockedCancelSetUp().catch(() => null);
-      if (session !== null && text !== null) {
-        await this.backend.lockedClose(session, text).catch(() => null);
+      if (session !== null && standing !== null && text !== null) {
+        await this.backend.lockedClose(session, standing, text).catch(() => null);
       }
       this.parting = null;
       if (session !== null && blank !== null) await this.throwAway(session, blank);
@@ -600,34 +609,32 @@ export class LockedArea {
     const seen = this.seenUpdated;
     this.seenUpdated = row.updated;
     if (seen === null || seen === row.updated || busy !== null) return;
-    const { writer, openTurn } = this;
+    const { writer, openTurn, typed } = this;
     if (writer === null || writer.pending()) return;
-    const before = writer.text();
     const answer = await this.call(() => this.backend.lockedOpen(session, opened.note.id));
     if (!answer.ok) {
       if (!answer.stale) this.set({ problem: answer.code });
       return;
     }
-    // Typed, closed or opened anew meanwhile: what is here now goes on.
-    if (writer !== this.writer || openTurn !== this.openTurn) return;
-    if (writer.pending() || writer.text() !== before) return;
+    // Typed, closed or opened anew meanwhile: what is here now goes on, under its own number.
+    if (writer !== this.writer || openTurn !== this.openTurn || typed !== this.typed) return;
     // The same words, only another version: the editor keeps its cursor and its undo history.
-    if (answer.value.text === before) this.patchNote(answer.value);
-    else this.showNote(session, answer.value);
+    if (answer.value.text === writer.text()) {
+      this.standing = answer.value.opening;
+      this.patchNote(answer.value);
+    } else this.showNote(session, answer.value);
   }
 
   /**
-   * A new note a lock came over while it was still empty. It goes only as it was made, untouched
-   * here and on every other PC, and only into the trash: a text that comes this very moment from
-   * elsewhere is not lost.
+   * A new note a lock came over while it was still empty. The backend looks whether it is still as
+   * it was made, untouched here and on every other PC.
    */
   private async clearLeftBlank(session: number, list: LockedList): Promise<void> {
     const row = list.rows.find((each) => each.id === this.leftBlank);
     this.leftBlank = null;
-    if (row === undefined || row.updated !== row.created || row.onDesktop) return;
-    if (this.view.opened?.note.id === row.id) return;
-    const gone = await this.call(() => this.backend.lockedDelete(session, row.id));
-    if (gone.ok) await this.loadList();
+    if (row === undefined || row.onDesktop || this.view.opened?.note.id === row.id) return;
+    const gone = await this.call(() => this.backend.lockedDiscardBlank(session, row.id));
+    if (gone.ok && gone.value) await this.loadList();
   }
 
   search(query: string): void {
@@ -656,6 +663,7 @@ export class LockedArea {
   readonly text = (): string => this.writer?.text() ?? "";
   readonly change = (text: string): void => {
     this.blank = null;
+    if (text !== this.text()) this.typed += 1;
     this.writer?.change(text);
   };
 
@@ -681,10 +689,14 @@ export class LockedArea {
 
   private showNote(session: number, note: LockedNote): void {
     this.writer?.stop();
+    const standing = () => this.standing ?? note.opening;
+    this.standing = note.opening;
+    // Another PC wrote in it: it is no empty new note any more.
+    if (note.text !== "") this.blank = null;
     this.writer = createLockedWriter({
       text: note.text,
-      draft: (text) => this.backend.lockedDraft(session, text),
-      save: (text) => this.backend.lockedSave(session, text),
+      draft: (text) => this.backend.lockedDraft(session, standing(), text),
+      save: (text) => this.backend.lockedSave(session, standing(), text),
       onState: (save, error) => {
         this.set({ save, saveProblem: save === "failed" ? codeOf(error) : null });
       },
@@ -735,13 +747,14 @@ export class LockedArea {
     if (session === null) return false;
     this.openTurn += 1;
     if (opened === null) return true;
+    const standing = this.standing ?? opened.note.opening;
     // Read only before the text is taken: nothing typed after it could be lost.
     this.options.commit(() => {
       this.set({ closing: true });
     });
     const { writer, blank } = this;
     const text = writer?.pending() === true ? writer.text() : null;
-    const answer = await this.act("note", () => this.backend.lockedClose(session, text));
+    const answer = await this.act("note", () => this.backend.lockedClose(session, standing, text));
     if (!answer.ok) {
       if (!answer.stale) this.set({ closing: false });
       return false;
@@ -754,11 +767,10 @@ export class LockedArea {
     return this.view.session === session;
   }
 
-  /** Nothing was ever written in it: no empty note stays, not in the trash either. */
+  /** Nothing was written in it here: no empty note stays, unless another PC did write. */
   private async throwAway(session: number, id: string): Promise<void> {
     try {
-      await this.backend.lockedDelete(session, id);
-      await this.backend.lockedPurge(session, id);
+      await this.backend.lockedDiscardBlank(session, id);
     } catch {
       // It stays as an empty note then; nothing is lost.
     }
@@ -771,7 +783,7 @@ export class LockedArea {
     if (!made.ok) return;
     this.set({ query: "", hits: null });
     await this.read(made.value);
-    if (this.view.opened?.note.id === made.value) this.blank = made.value;
+    if (this.view.opened?.note.id === made.value && this.text() === "") this.blank = made.value;
     await this.loadList();
   }
 

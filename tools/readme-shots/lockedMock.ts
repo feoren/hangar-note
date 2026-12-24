@@ -187,6 +187,7 @@ export function lockedHandlers(
     if (!row) throw new Error("not-found");
     return {
       session: 1,
+      opening: 1,
       id: row.id,
       title: row.title,
       text:
@@ -254,6 +255,7 @@ export function lockedHandlers(
     locked_draft: nothing,
     locked_save: state === "failed" ? refuse("disk-full") : () => ({ is: "saved" }),
     locked_close: nothing,
+    locked_discard_blank: () => true,
     locked_copy: nothing,
     locked_sticky_status: () => ({
       phase: session === null ? "locked" : "unlocked",

@@ -11,7 +11,9 @@
 //!
 //! No call here may run on the app's main thread: covering the windows needs its next turn.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
@@ -141,6 +143,10 @@ pub struct LockedNotes {
     woken: Condvar,
     outbox: Outbox,
     desk: Desk,
+    /// The last number an opened note got ([`NoteView::opening`]).
+    openings: AtomicU64,
+    /// The opening each view's page closed last: what still comes for it is on disk already.
+    left: Mutex<BTreeMap<String, u64>>,
     /// Held around everything that reads a note, changes it and hands it back to its views, so
     /// two windows never work on two states of one note. Locking never waits for it.
     work: Mutex<()>,
@@ -193,6 +199,8 @@ impl LockedNotes {
             state: Mutex::new(LockState::new(limit)),
             woken: Condvar::new(),
             outbox: Outbox::default(),
+            openings: AtomicU64::new(0),
+            left: Mutex::default(),
             desk: Desk::open(data_dir),
             work: Mutex::default(),
             settling: Mutex::default(),
@@ -431,8 +439,17 @@ impl LockedNotes {
     }
 
     /// A covered window has handed over what was typed last, or had nothing.
-    pub fn handed_over(&self, session: u64, view: &str, text: Option<&str>) -> Answer<()> {
-        let taken = text.map_or(Ok(()), |text| self.take_in(session, view, text).map(drop));
+    pub fn handed_over(
+        &self,
+        session: u64,
+        view: &str,
+        opening: Option<u64>,
+        text: Option<&str>,
+    ) -> Answer<()> {
+        let taken = text.map_or(Ok(()), |text| {
+            self.take_in(session, view, opening.unwrap_or_default(), text)
+                .map(drop)
+        });
         let _step = lock(&self.state).answered(session, view, (self.clock)());
         self.woken.notify_all();
         taken
@@ -929,29 +946,75 @@ impl LockedNotes {
     }
 
     /// Opens a note in the window `view`, which closes the one it showed. A note is open in one
-    /// window only: two would each save over the other's text.
+    /// window only: two would each save over the other's text. What the window held is saved
+    /// first, and stays until the note was read.
     pub fn open(&self, session: u64, view: &str, id: &str) -> Answer<NoteView> {
         let vault = self.active(session)?;
         let _work = lock(&self.work);
-        let elsewhere = self
-            .desk
-            .label_of(&vault, id)
-            .is_some_and(|label| label != view)
-            || self.views_of(&vault, id).iter().any(|other| other != view);
-        if elsewhere {
-            return Err(SessionError::Elsewhere);
-        }
-        self.close_view(session, view)?;
-        if self.outbox.holds(&vault, id) {
-            self.flush();
-            if self.outbox.holds(&vault, id) {
-                return Err(SessionError::Unsaved);
+        self.open_in(session, &vault, view, || Ok(id.to_owned()))
+    }
+
+    /// `id` is asked again after a save, which may have made a second note.
+    fn open_in(
+        &self,
+        session: u64,
+        vault: &VaultId,
+        view: &str,
+        id: impl Fn() -> Answer<String>,
+    ) -> Answer<NoteView> {
+        for _ in 0..CLOSE_TRIES {
+            let mut wanted = id()?;
+            let views = self.views_of(vault, &wanted);
+            let elsewhere = self
+                .desk
+                .label_of(vault, &wanted)
+                .is_some_and(|label| label != view)
+                || views.iter().any(|other| other != view);
+            if elsewhere {
+                return Err(SessionError::Elsewhere);
+            }
+            if views.is_empty() {
+                self.put_away(session, view)?;
+            } else {
+                self.save_view(session, view)?;
+                wanted = id()?;
+            }
+            if self.outbox.holds(vault, &wanted) {
+                self.flush();
+                if self.outbox.holds(vault, &wanted) {
+                    return Err(SessionError::Unsaved);
+                }
+            }
+            step("reopen-read", &self.data_dir)?;
+            let note = self.read(session, vault, &wanted)?;
+            let opening = self.next_opening();
+            let answer = NoteView::new(session, opening, &note);
+            let opened = self.with_state(|state, now| {
+                if state.has_view(view) {
+                    state.seal_view(session, now, view, |_, open| open.reopen(opening, note))
+                } else {
+                    let open = OpenNote::new(opening, note);
+                    state.open_view(session, now, view, open).map(|()| true)
+                }
+            })?;
+            // Otherwise somebody typed while the file was read.
+            if opened {
+                return Ok(answer);
             }
         }
-        let note = self.read(session, &vault, id)?;
-        let answer = NoteView::new(session, &note);
-        self.with_state(|state, now| state.open_view(session, now, view, OpenNote::new(note)))?;
-        Ok(answer)
+        Err(SessionError::Unsaved)
+    }
+
+    fn next_opening(&self) -> u64 {
+        self.openings.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    #[cfg(test)]
+    pub(super) fn opening_of(&self, view: &str) -> u64 {
+        lock(&self.state)
+            .views()
+            .find(|(name, _)| *name == view)
+            .map_or(0, |(_, open)| open.opening())
     }
 
     fn views_of(&self, vault: &VaultId, id: &str) -> Vec<String> {
@@ -962,9 +1025,10 @@ impl LockedNotes {
 
     /// What the window holds now, passed on at least twice a second. Only another text than before
     /// is the person's doing: a page repeats what a disk refused for as long as it takes.
-    pub fn draft(&self, session: u64, view: &str, text: &str) -> Answer<()> {
+    /// `opening` is the number of the answer the text was typed into ([`NoteView::opening`]).
+    pub fn draft(&self, session: u64, view: &str, opening: u64, text: &str) -> Answer<()> {
         // First the text: the time limit may have passed before it came.
-        if self.take_in(session, view, text)? {
+        if self.take_in(session, view, opening, text)? {
             self.input(session)
         } else {
             self.vault_of(session).map(drop)
@@ -973,12 +1037,16 @@ impl LockedNotes {
 
     /// Also while the session's notes are being locked. Whether the text is another one than the
     /// view had.
-    fn take_in(&self, session: u64, view: &str, text: &str) -> Answer<bool> {
-        let set = lock(&self.state).update_view(session, view, |open| open.set_draft(text));
+    fn take_in(&self, session: u64, view: &str, opening: u64, text: &str) -> Answer<bool> {
+        let set = lock(&self.state)
+            .update_view(session, view, |open| open.take(opening, Some(text)))
+            .and_then(|set| set.ok_or(Refused::UnknownView));
         match set {
             Ok(set) => Ok(set?),
             Err(refused) => {
-                if refused != Refused::UnknownView {
+                let closed =
+                    refused == Refused::UnknownView && lock(&self.left).get(view) == Some(&opening);
+                if !closed {
                     lock(&self.news).characters_missing = true;
                 }
                 Err(refused.into())
@@ -987,9 +1055,15 @@ impl LockedNotes {
     }
 
     /// Saves the window's text over its note. An error keeps it in the window: tried again.
-    pub fn save(&self, session: u64, view: &str, text: Option<&str>) -> Answer<SaveView> {
+    pub fn save(
+        &self,
+        session: u64,
+        view: &str,
+        opening: u64,
+        text: Option<&str>,
+    ) -> Answer<SaveView> {
         if let Some(text) = text {
-            self.draft(session, view, text)?;
+            self.draft(session, view, opening, text)?;
         }
         let _work = lock(&self.work);
         self.save_view(session, view)
@@ -1037,35 +1111,54 @@ impl LockedNotes {
 
     /// The window shows another note or none. Its text is written, or rescued, or waits: closing
     /// never fails for a disk.
-    pub fn close(&self, session: u64, view: &str, text: Option<&str>) -> Answer<()> {
+    pub fn close(&self, session: u64, view: &str, opening: u64, text: Option<&str>) -> Answer<()> {
         if let Some(text) = text {
-            self.draft(session, view, text)?;
+            self.draft(session, view, opening, text)?;
+        } else {
+            let known =
+                lock(&self.state).update_view(session, view, |open| open.take(opening, None));
+            match known {
+                Ok(Some(_)) => {}
+                // The page's note is not here any more.
+                Ok(None) | Err(Refused::UnknownView) => return Ok(()),
+                Err(refused) => return Err(refused.into()),
+            }
         }
         let _work = lock(&self.work);
-        self.close_view(session, view)
+        self.close_view(session, view)?;
+        lock(&self.left).insert(view.to_owned(), opening);
+        Ok(())
+    }
+
+    /// The view's text is written, or rescued, or waits. `false` when it holds no note.
+    fn put_away(&self, session: u64, view: &str) -> Answer<bool> {
+        let sealed = match self.begin_save(session, view) {
+            Err(SessionError::Slot(SlotError::Notes(LockedError::Refused(
+                Refused::UnknownView,
+            )))) => return Ok(false),
+            sealed => sealed?,
+        };
+        if let Some(sealed) = sealed {
+            match self.store.keep(&sealed) {
+                Ok(Kept::Saved(saved)) => self.saved(session, view, &saved),
+                kept => {
+                    let _ = lock(&self.state).update_view(session, view, OpenNote::given_away);
+                    if kept.is_err() {
+                        self.outbox.add(vec![sealed]);
+                    } else {
+                        lock(&self.chores).rescued = true;
+                    }
+                    self.shell.changed();
+                }
+            }
+        }
+        Ok(true)
     }
 
     fn close_view(&self, session: u64, view: &str) -> Answer<()> {
         for _ in 0..CLOSE_TRIES {
-            let sealed = match self.begin_save(session, view) {
-                Err(SessionError::Slot(SlotError::Notes(LockedError::Refused(
-                    Refused::UnknownView,
-                )))) => return Ok(()),
-                sealed => sealed?,
-            };
-            if let Some(sealed) = sealed {
-                match self.store.keep(&sealed) {
-                    Ok(Kept::Saved(saved)) => self.saved(session, view, &saved),
-                    kept => {
-                        let _ = lock(&self.state).update_view(session, view, OpenNote::given_away);
-                        if kept.is_err() {
-                            self.outbox.add(vec![sealed]);
-                        } else {
-                            lock(&self.chores).rescued = true;
-                        }
-                        self.shell.changed();
-                    }
-                }
+            if !self.put_away(session, view)? {
+                return Ok(());
             }
             let closed = self.with_state(|state, now| {
                 state.close_view(session, now, view, |_, open| {
@@ -1079,13 +1172,19 @@ impl LockedNotes {
         Err(SessionError::Unsaved)
     }
 
+    /// The window shows no note any more, whichever it was. What it passed on is saved.
+    pub fn leave(&self, session: u64, view: &str) -> Answer<()> {
+        let _work = lock(&self.work);
+        self.close_view(session, view)
+    }
+
     /// The window is gone. What it passed on is saved; locked, there is nothing left of it.
     pub fn window_gone(&self, view: &str) {
         let session = lock(&self.state).open_session();
         let Some(session) = session else {
             return;
         };
-        if let Err(error) = self.close(session, view, None) {
+        if let Err(error) = self.leave(session, view) {
             eprintln!("hangar-note: a locked note's window is gone, its note not closed: {error}");
         }
     }
@@ -1137,11 +1236,12 @@ impl LockedNotes {
         self.reload(session, &vault, id)
     }
 
-    /// The views of the note go on with the file as it is now; what was typed since stays.
+    /// The views of the note go on with the file as it is now, as far as it has the text they were
+    /// opened with ([`OpenNote::follow`]); what was typed since stays.
     fn reload(&self, session: u64, vault: &VaultId, id: &str) -> Answer<()> {
         let note = self.read(session, vault, id)?;
         for view in self.views_of(vault, id) {
-            let _ = lock(&self.state).update_view(session, &view, |open| open.saved(note.clone()));
+            let _ = lock(&self.state).update_view(session, &view, |open| open.follow(&note));
         }
         self.shell.changed();
         Ok(())
@@ -1179,6 +1279,24 @@ impl LockedNotes {
         self.store.delete(&self.lease(session), &note)?;
         self.shell.changed();
         Ok(())
+    }
+
+    /// Takes a new note away again that nobody wrote in, for good and not into the trash. Whether
+    /// it is gone: one that has a text, was changed or is open anywhere stays as it is.
+    pub fn discard_blank(&self, session: u64, id: &str) -> Answer<bool> {
+        let vault = self.active(session)?;
+        let _work = lock(&self.work);
+        if self.desk.entry_of(&vault, id).is_some()
+            || !self.views_of(&vault, id).is_empty()
+            || self.outbox.holds(&vault, id)
+        {
+            return Ok(false);
+        }
+        let gone = self.store.discard_blank(&self.lease(session), &vault, id)?;
+        if gone {
+            self.shell.changed();
+        }
+        Ok(gone)
     }
 
     // ----- Trash and earlier versions ---------------------------------------------------------------
@@ -1272,7 +1390,7 @@ impl LockedNotes {
         if !self.store.keep_version(&vault, id)? {
             return Err(SessionError::VersionsOff);
         }
-        let mut open = OpenNote::new(note);
+        let mut open = OpenNote::new(self.next_opening(), note);
         open.set_draft(&old.body)?;
         let sealed = {
             let names = lock(&self.names);
@@ -1344,7 +1462,12 @@ impl LockedNotes {
         if self.vault_of(session)? != sticky.vault {
             return Err(LockedError::NoVault.into());
         }
-        self.open(session, label, &sticky.id)
+        let vault = self.active(session)?;
+        let _work = lock(&self.work);
+        self.open_in(session, &vault, label, || {
+            let sticky = self.desk.of(label).ok_or(LockedError::UnknownNote)?;
+            Ok(sticky.id)
+        })
     }
 
     /// The window goes from the desktop. Locked, it holds no text; unlocked, its text is saved.
@@ -1352,13 +1475,16 @@ impl LockedNotes {
         &self,
         session: Option<u64>,
         label: &str,
+        opening: Option<u64>,
         text: Option<&str>,
     ) -> Answer<()> {
         if let Some(session) = session {
-            match self.close(session, label, text) {
+            match self.close(session, label, opening.unwrap_or_default(), text) {
                 Err(error) if error.code() == NO_VIEW_CODE => {}
                 closed => closed?,
             }
+            // Also a note the page has not got yet, and so cannot name.
+            self.leave(session, label)?;
         } else if lock(&self.state).has_view(label) {
             return Err(SessionError::Unsaved);
         }

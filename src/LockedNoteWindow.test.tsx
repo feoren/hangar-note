@@ -19,6 +19,7 @@ const COVERED: LockedStickyStatus = {
 const OPEN: LockedStickyStatus = { ...COVERED, phase: "unlocked", session: 7 };
 const NOTE: LockedNote = {
   session: 7,
+  opening: 1,
   id: "1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5",
   title: "Lantern plan",
   text: "Lantern plan\nsecret words",

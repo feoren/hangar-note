@@ -12,6 +12,7 @@ import type { NoteColor } from "./colors";
 import {
   parseCodeFile,
   parseCount,
+  parseGone,
   parseHardware,
   parseId,
   parseIds,
@@ -87,8 +88,8 @@ export const lockedInput = (session: number) => tell("locked_input", { session }
 /** Both: the cover is drawn, no text is left on screen. */
 export const lockedDrawn = () => tell("locked_drawn");
 /** Both: after the cover event, what was typed last or `null`. */
-export const lockedHandedOver = (session: number, text: string | null) =>
-  tell("locked_handed_over", { session, text });
+export const lockedHandedOver = (session: number, opening: number | null, text: string | null) =>
+  tell("locked_handed_over", { session, opening, text });
 
 // ----- Unlocking and set-up -------------------------------------------------------------------------
 
@@ -143,6 +144,9 @@ export const lockedSetColor = (session: number, id: string, color: NoteColor) =>
 export const lockedAccept = (session: number, id: string, version: string) =>
   tell("locked_accept", { session, id, version });
 export const lockedDelete = (session: number, id: string) => tell("locked_delete", { session, id });
+/** For good, a new note nobody wrote in; `false` when it is no such one and stays. */
+export const lockedDiscardBlank = (session: number, id: string) =>
+  ask(parseGone, "locked_discard_blank", { session, id });
 export const lockedTrash = (session: number) => ask(parseLockedTrash, "locked_trash", { session });
 /** The id the note has now. */
 export const lockedRestore = (session: number, id: string) =>
@@ -158,13 +162,13 @@ export const lockedRestoreVersion = (session: number, id: string, version: strin
 // ----- Texts ------------------------------------------------------------------------------------------
 
 /** Both: at least twice a second while somebody types. */
-export const lockedDraft = (session: number, text: string) =>
-  tell("locked_draft", { session, text });
+export const lockedDraft = (session: number, opening: number, text: string) =>
+  tell("locked_draft", { session, opening, text });
 /** Both. After `saved-as-copy` the window goes on with that note. */
-export const lockedSave = (session: number, text: string | null) =>
-  ask(parseLockedSaved, "locked_save", { session, text });
-export const lockedClose = (session: number, text: string | null) =>
-  tell("locked_close", { session, text });
+export const lockedSave = (session: number, opening: number, text: string) =>
+  ask(parseLockedSaved, "locked_save", { session, opening, text });
+export const lockedClose = (session: number, opening: number, text: string | null) =>
+  tell("locked_close", { session, opening, text });
 /** Both: the only way of a locked text onto the clipboard. */
 export const lockedCopy = (session: number, text: string) => tell("locked_copy", { session, text });
 
@@ -178,8 +182,11 @@ export const lockedStickyUnlock = () => ask(parseStickyStatus, "locked_sticky_un
 export const lockedStickyOpen = (session: number) =>
   ask(parseLockedNote, "locked_sticky_open", { session });
 /** Saves, leaves the desktop and closes the window. */
-export const lockedStickyClose = (session: number | null, text: string | null) =>
-  tell("locked_sticky_close", { session, text });
+export const lockedStickyClose = (
+  session: number | null,
+  opening: number | null,
+  text: string | null,
+) => tell("locked_sticky_close", { session, opening, text });
 
 // ----- "Lock note" and "Remove lock" ----------------------------------------------------------------------
 

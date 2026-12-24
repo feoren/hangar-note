@@ -14,7 +14,7 @@ import { SAVE_DELAY_MS } from "./saver";
 const saved: LockedSaved = { is: "saved" };
 
 function writer(
-  save = vi.fn<(text: string | null) => Promise<LockedSaved>>(() => Promise.resolve(saved)),
+  save = vi.fn<(text: string) => Promise<LockedSaved>>(() => Promise.resolve(saved)),
 ) {
   const draft = vi.fn<(text: string) => Promise<null>>(() => Promise.resolve(null));
   const onState = vi.fn();
@@ -48,11 +48,12 @@ describe("a locked note's writer", () => {
     expect(draft).toHaveBeenCalledTimes(1);
   });
 
-  it("tries a failed save again without the text, so that the time limit goes on", async () => {
+  // "no-view": the backend has not taken the text. Tried again without it, it would say "saved".
+  it("tries a failed save again with the text", async () => {
     const save = vi
-      .fn<(text: string | null) => Promise<LockedSaved>>(() => Promise.resolve(saved))
+      .fn<(text: string) => Promise<LockedSaved>>(() => Promise.resolve(saved))
       .mockRejectedValueOnce("disk-full")
-      .mockRejectedValueOnce("disk-full");
+      .mockRejectedValueOnce("no-view");
     const { writer: made, onState } = writer(save);
     made.change("two");
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
@@ -60,14 +61,14 @@ describe("a locked note's writer", () => {
     expect(made.pending()).toBe(true);
     await vi.advanceTimersByTimeAsync(RETRY_DELAY_MS);
     await vi.advanceTimersByTimeAsync(RETRY_DELAY_MS);
-    expect(save.mock.calls).toEqual([["two"], [null], [null]]);
+    expect(save.mock.calls).toEqual([["two"], ["two"], ["two"]]);
     expect(made.pending()).toBe(false);
     expect(onState).toHaveBeenLastCalledWith("saved");
   });
 
   it("sends a text that changed after a failed save", async () => {
     const save = vi
-      .fn<(text: string | null) => Promise<LockedSaved>>(() => Promise.resolve(saved))
+      .fn<(text: string) => Promise<LockedSaved>>(() => Promise.resolve(saved))
       .mockRejectedValueOnce("disk-full");
     const { writer: made } = writer(save);
     made.change("two");

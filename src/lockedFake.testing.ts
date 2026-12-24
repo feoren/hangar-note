@@ -74,6 +74,7 @@ export const row = (patch: Partial<LockedRow> = {}): LockedRow => ({
 
 export const note = (patch: Partial<LockedNote> = {}): LockedNote => ({
   session: 7,
+  opening: 1,
   id: NOTE_ID,
   title: TITLE,
   text: TEXT,
@@ -98,7 +99,7 @@ export function later<T>() {
 
 const tells = () => vi.fn(() => Promise.resolve(null));
 
-type TextCommand = (session: number, text: string | null) => Promise<null>;
+type Handover = (session: number, opening: number | null, text: string | null) => Promise<null>;
 
 export function fakeBackend() {
   /** What `lockedStatus` answers from now on. */
@@ -114,7 +115,7 @@ export function fakeBackend() {
     lockedLock: tells(),
     lockedInput: tells(),
     lockedDrawn: tells(),
-    lockedHandedOver: vi.fn<TextCommand>(() => Promise.resolve(null)),
+    lockedHandedOver: vi.fn<Handover>(() => Promise.resolve(null)),
     lockedUnlockCode: vi.fn<(vault: string | null, code: string) => Promise<typeof unlocked>>(() =>
       Promise.resolve(unlocked),
     ),
@@ -145,17 +146,22 @@ export function fakeBackend() {
     lockedSetColor: tells(),
     lockedAccept: tells(),
     lockedDelete: tells(),
+    lockedDiscardBlank: vi.fn<(session: number, id: string) => Promise<boolean>>(() =>
+      Promise.resolve(true),
+    ),
     lockedTrash: vi.fn(() => Promise.resolve([])),
     lockedRestore: vi.fn(() => Promise.resolve(NOTE_ID)),
     lockedPurge: tells(),
     lockedVersions: vi.fn(() => Promise.resolve({ enabled: true, versions: [] })),
     lockedReadVersion: vi.fn(() => Promise.resolve("earlier")),
     lockedRestoreVersion: vi.fn(() => Promise.resolve({ is: "saved" as const })),
-    lockedDraft: tells(),
-    lockedSave: vi.fn<(session: number, text: string | null) => Promise<LockedSaved>>(() =>
-      Promise.resolve({ is: "saved" }),
+    lockedDraft: vi.fn<(session: number, opening: number, text: string) => Promise<null>>(() =>
+      Promise.resolve(null),
     ),
-    lockedClose: vi.fn<TextCommand>(() => Promise.resolve(null)),
+    lockedSave: vi.fn<(session: number, opening: number, text: string) => Promise<LockedSaved>>(
+      () => Promise.resolve({ is: "saved" }),
+    ),
+    lockedClose: vi.fn<Handover>(() => Promise.resolve(null)),
     lockedCopy: tells(),
     lockedToDesktop: tells(),
     lockedLockNote: vi.fn(() => Promise.resolve({ moved: null, error: null, moves: news().moves })),

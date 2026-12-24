@@ -356,6 +356,8 @@ impl ListView {
 #[serde(rename_all = "camelCase")]
 pub struct NoteView {
     pub session: u64,
+    /// Names the text of this answer. The page sends it with every text that was typed into it.
+    pub opening: u64,
     pub id: String,
     #[serde(serialize_with = "secret")]
     pub title: Zeroizing<String>,
@@ -371,9 +373,10 @@ pub struct NoteView {
 }
 
 impl NoteView {
-    pub(super) fn new(session: u64, note: &LockedNote) -> Self {
+    pub(super) fn new(session: u64, opening: u64, note: &LockedNote) -> Self {
         Self {
             session,
+            opening,
             id: note.id.clone(),
             title: Zeroizing::new(note.plain.meta.title.clone()),
             text: note.plain.body.clone(),

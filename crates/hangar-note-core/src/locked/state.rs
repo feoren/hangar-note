@@ -365,6 +365,17 @@ impl<K, V> LockState<K, V> {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn views(&self) -> impl Iterator<Item = (&String, &V)> {
+        match &self.state {
+            State::Unlocked { views, .. } | State::Locking { views, .. } => Some(views),
+            State::Locked | State::Unlocking => None,
+        }
+        .into_iter()
+        .flatten()
+        .map(|(name, view)| (name, &view.content))
+    }
+
     /// Whether the view still holds a note, also while the notes are being locked.
     pub fn has_view(&self, view: &str) -> bool {
         match &self.state {

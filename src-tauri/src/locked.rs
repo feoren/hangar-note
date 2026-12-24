@@ -491,7 +491,7 @@ pub async fn locked_leave(
     let locked = Arc::clone(locked.inner());
     worker(move || {
         if let Some(session) = session.filter(|session| locked.is_open(*session)) {
-            locked.close(session, HUB_LABEL, None)?;
+            locked.leave(session, HUB_LABEL)?;
         }
         if locked.set_up_code().is_ok() {
             locked.cancel_set_up();
@@ -542,11 +542,17 @@ pub async fn locked_handed_over(
     window: WebviewWindow,
     locked: Locked<'_>,
     session: u64,
+    opening: Option<u64>,
     text: Option<String>,
 ) -> Result<(), AppError> {
     let text = text.map(Zeroizing::new);
     view(&window, &locked, move |notes, label| {
-        notes.handed_over(session, label, text.as_ref().map(|text| text.as_str()))
+        notes.handed_over(
+            session,
+            label,
+            opening,
+            text.as_ref().map(|text| text.as_str()),
+        )
     })
     .await
 }
@@ -855,6 +861,21 @@ pub async fn locked_delete(
     hub(&window, &locked, move |notes| notes.delete(session, &id)).await
 }
 
+/// Takes a new note away for good while nobody wrote in it, here or on another computer. `false`: it
+/// stays as it is.
+#[tauri::command]
+pub async fn locked_discard_blank(
+    window: WebviewWindow,
+    locked: Locked<'_>,
+    session: u64,
+    id: String,
+) -> Result<bool, AppError> {
+    hub(&window, &locked, move |notes| {
+        notes.discard_blank(session, &id)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn locked_trash(
     window: WebviewWindow,
@@ -930,17 +951,19 @@ pub async fn locked_restore_version(
 
 // ----- Texts, in both kinds of windows -----------------------------------------------------------------
 
-/// What the window holds now, at least twice a second while somebody types.
+/// What the window holds now, at least twice a second while somebody types. `opening` names the
+/// answer whose text the window shows, here and in the calls below.
 #[tauri::command]
 pub async fn locked_draft(
     window: WebviewWindow,
     locked: Locked<'_>,
     session: u64,
+    opening: u64,
     text: String,
 ) -> Result<(), AppError> {
     let text = Zeroizing::new(text);
     view(&window, &locked, move |notes, label| {
-        notes.draft(session, label, &text)
+        notes.draft(session, label, opening, &text)
     })
     .await
 }
@@ -950,11 +973,17 @@ pub async fn locked_save(
     window: WebviewWindow,
     locked: Locked<'_>,
     session: u64,
+    opening: u64,
     text: Option<String>,
 ) -> Result<SaveView, AppError> {
     let text = text.map(Zeroizing::new);
     view(&window, &locked, move |notes, label| {
-        notes.save(session, label, text.as_ref().map(|text| text.as_str()))
+        notes.save(
+            session,
+            label,
+            opening,
+            text.as_ref().map(|text| text.as_str()),
+        )
     })
     .await
 }
@@ -965,11 +994,17 @@ pub async fn locked_close(
     window: WebviewWindow,
     locked: Locked<'_>,
     session: u64,
+    opening: u64,
     text: Option<String>,
 ) -> Result<(), AppError> {
     let text = text.map(Zeroizing::new);
     hub(&window, &locked, move |notes| {
-        notes.close(session, HUB_LABEL, text.as_ref().map(|text| text.as_str()))
+        notes.close(
+            session,
+            HUB_LABEL,
+            opening,
+            text.as_ref().map(|text| text.as_str()),
+        )
     })
     .await
 }
@@ -1029,7 +1064,7 @@ pub async fn locked_to_desktop(
         let sticky = locked.to_desktop(session, &id)?;
         let opened = open_window(&app, &sticky, true);
         if opened.is_err() && app.get_webview_window(&sticky.label).is_none() {
-            locked.close_sticky(None, &sticky.label, None)?;
+            locked.close_sticky(None, &sticky.label, None, None)?;
         }
         opened
     })
@@ -1084,6 +1119,7 @@ pub async fn locked_sticky_close(
     window: WebviewWindow,
     locked: Locked<'_>,
     session: Option<u64>,
+    opening: Option<u64>,
     text: Option<String>,
 ) -> Result<(), AppError> {
     let text = text.map(Zeroizing::new);
@@ -1092,7 +1128,7 @@ pub async fn locked_sticky_close(
     worker(move || {
         write_places(&app);
         let text = text.as_ref().map(|text| text.as_str());
-        locked.close_sticky(session, window.label(), text)?;
+        locked.close_sticky(session, window.label(), opening, text)?;
         Ok(window.destroy()?)
     })
     .await

@@ -304,7 +304,7 @@ fn open_store(s: &Setup) -> (LockState<KeyRing, OpenNote>, u64) {
     let session = state.begin_unlock().unwrap();
     state.unlocked(session, s.ring.clone(), at(0)).unwrap();
     state
-        .open_view(session, at(0), "note", OpenNote::new(s.note()))
+        .open_view(session, at(0), "note", OpenNote::new(1, s.note()))
         .unwrap();
     (state, session)
 }
@@ -327,7 +327,7 @@ fn locking_saves_the_draft_without_the_key() {
     let (mut state, session) = open_store(&s);
     // Two views of one note with the same text save it once.
     state
-        .open_view(session, at(0), "area", OpenNote::new(s.note()))
+        .open_view(session, at(0), "area", OpenNote::new(1, s.note()))
         .unwrap();
     for view in ["note", "area"] {
         state
@@ -396,7 +396,7 @@ fn when_saving_and_rescue_fail_it_is_locked_and_the_text_comes_back() {
 fn a_draft_is_limited_while_typing_and_survives_a_save_of_an_earlier_one() {
     let s = Setup::new("lock-draft");
     s.create();
-    let mut open = OpenNote::new(s.note());
+    let mut open = OpenNote::new(1, s.note());
     open.set_draft("first").unwrap();
     let big = "x".repeat(crate::notes::MAX_NOTE_BYTES + 1);
     assert!(matches!(open.set_draft(&big), Err(LockedError::TooLarge)));
@@ -492,7 +492,7 @@ fn a_view_with_a_text_is_not_opened_over() {
 fn a_text_undone_during_a_save_is_still_a_text_to_save() {
     let s = Setup::new("lock-undo");
     s.create();
-    let mut open = OpenNote::new(s.note());
+    let mut open = OpenNote::new(1, s.note());
     open.set_draft("typed").unwrap();
     let saving = open.begin_save(&s.ring, NAMES).unwrap().unwrap();
     // Already on its way: locking does not seal it a second time.

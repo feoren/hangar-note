@@ -1001,3 +1001,6 @@ Trash copies go only with the note's present text, repeated saves do not hold of
 
 ## [2026-12-24] update | ADR 0053: giving up "remove lock", empty places
 "Remove lock" in an old vault can be given up after the plain note was edited, and an empty unknown vault is hidden only once there is a home. Pages changed: decisions/0053-locked-notes.md.
+
+## [2026-12-24] update | ADR 0053: a text belongs to the version it was typed into
+Every answer with a locked note's text has a number that goes along with each text typed into it, a view survives a failed read, and an empty new note is discarded only while nobody wrote in it anywhere. Pages changed: decisions/0053-locked-notes.md.

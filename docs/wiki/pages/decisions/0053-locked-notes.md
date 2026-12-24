@@ -292,7 +292,21 @@ for good.
 - The state's mutex is never held over a disk access: files are read before the key is used and
   written after it, long lists in batches, and the session is checked again each time.
 - **Input** is what the person does: a draft or a save counts only if its text is another one than the
-  view had. The page repeats a save the disk refuses, and that must not keep the notes open.
+  view had. The page repeats a save the disk refuses, always with its text since the backend may not
+  have taken it, and that must not keep the notes open.
+- **A text belongs to the version it was typed into.** Every answer with a note's text has a number
+  (`NoteView.opening`), and the page sends it with every draft, save, close and handover. A window that
+  reads its note again may keep its editor, because somebody types or a lock comes first; it then keeps the
+  old number too. The backend holds the earlier openings of a view until the page uses a newer number. A
+  changed text under an old number makes that opening count again, so the save finds another file and
+  makes a second note; an unchanged one writes nothing. A rename, `accept` or an earlier version that
+  comes back moves a view on only if the text is still the same.
+- Reading a note again saves first and replaces the view only once the file was read. A text for an
+  opening the backend does not know is refused with `no-view` and counts as "The last characters may be
+  missing", except what still arrives for one the page closed itself.
+- **An empty new note** nobody wrote in goes for good when it is closed, through
+  `locked_discard_blank` (notes area only): under the vault's lock, and only with revision 1, no text and
+  the very bytes that were looked at. Written, renamed, open or on the desktop, it stays.
 - The limit is checked in every backend command, not only by a timer, by the monotonic and the
   system clock; the earlier one wins. On wake-up too.
 - If Windows cannot report session changes yet (`RPC_S_INVALID_BINDING`), the registration is tried

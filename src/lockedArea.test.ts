@@ -96,7 +96,7 @@ describe("a cover", () => {
     });
     locks();
     expect(backend.lockedDrawn).toHaveBeenCalledTimes(1);
-    expect(backend.lockedHandedOver).toHaveBeenCalledWith(7, `${TEXT} and more`);
+    expect(backend.lockedHandedOver).toHaveBeenCalledWith(7, 1, `${TEXT} and more`);
     expect(forget).toHaveBeenCalled();
     await settle();
     expect(lockedScreen(made.get())).toBe("unlock");
@@ -110,8 +110,8 @@ describe("a cover", () => {
     made.cover();
     expect(backend.lockedDrawn).toHaveBeenCalledTimes(2);
     expect(backend.lockedHandedOver.mock.calls).toEqual([
-      [7, TEXT],
-      [7, null],
+      [7, 1, TEXT],
+      [7, 1, null],
     ]);
   });
 
@@ -178,7 +178,7 @@ describe("a cover", () => {
     await made.rename(NOTE_ID, "Other");
     holdsNothing(made);
     expect(made.get().problem).toBe("late");
-    expect(backend.lockedHandedOver).toHaveBeenCalledWith(7, TEXT);
+    expect(backend.lockedHandedOver).toHaveBeenCalledWith(7, 1, TEXT);
   });
 });
 
@@ -190,7 +190,7 @@ describe("leaving the page", () => {
     made.hide();
     holdsNothing(made);
     await settle();
-    expect(backend.lockedClose).toHaveBeenCalledWith(7, "changed");
+    expect(backend.lockedClose).toHaveBeenCalledWith(7, 1, "changed");
     expect(backend.lockedLeave).toHaveBeenCalledWith(7);
   });
 
@@ -226,12 +226,12 @@ describe("leaving the page", () => {
     made.hide();
     await settle();
     locks();
-    expect(backend.lockedHandedOver).toHaveBeenLastCalledWith(7, "typed last");
+    expect(backend.lockedHandedOver).toHaveBeenLastCalledWith(7, 1, "typed last");
     holdsNothing(made);
     closing.reject("late");
     await settle();
     made.cover();
-    expect(backend.lockedHandedOver).toHaveBeenLastCalledWith(7, null);
+    expect(backend.lockedHandedOver).toHaveBeenLastCalledWith(7, 1, null);
   });
 
   it("forgets the last text once it is saved", async () => {
@@ -241,7 +241,7 @@ describe("leaving the page", () => {
     made.hide();
     await settle();
     locks();
-    expect(backend.lockedHandedOver).toHaveBeenLastCalledWith(7, null);
+    expect(backend.lockedHandedOver).toHaveBeenLastCalledWith(7, 1, null);
   });
 
   it("ends a set-up nobody finished", async () => {
@@ -460,36 +460,103 @@ describe("the open note", () => {
     expect(made.text()).toBe("theirs");
   });
 
-  it("puts an empty new note into the trash after the lock that came over it", async () => {
+  it("goes on with the earlier text's number while it keeps the editor", async () => {
+    const { backend, area: made } = await shown();
+    await made.open(NOTE_ID);
+    const read = later<ReturnType<typeof note>>();
+    backend.lockedOpen.mockReturnValueOnce(read.promise);
+    backend.lockedList.mockResolvedValue(listOf(row({ updated: 9 })));
+    void made.refresh();
+    await settle();
+    // Typed, saved and taken back again before the answer comes: it is late all the same.
+    made.change("mine");
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    made.change(TEXT);
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    read.resolve(note({ opening: 2, text: "theirs", version: "b".repeat(64) }));
+    await settle();
+    expect(made.text()).toBe(TEXT);
+    made.change("mine again");
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    expect(backend.lockedSave.mock.calls).toEqual([
+      [7, 1, "mine"],
+      [7, 1, TEXT],
+      [7, 1, "mine again"],
+    ]);
+    expect(backend.lockedDraft.mock.calls.every(([, opening]) => opening === 1)).toBe(true);
+    await made.closeNote();
+    expect(backend.lockedClose).toHaveBeenLastCalledWith(7, 1, null);
+  });
+
+  it("hands over the earlier text with its number when a lock comes before the answer", async () => {
+    const { backend, area: made, locks } = await shown();
+    await made.open(NOTE_ID);
+    const read = later<ReturnType<typeof note>>();
+    backend.lockedOpen.mockReturnValueOnce(read.promise);
+    backend.lockedList.mockResolvedValue(listOf(row({ updated: 9 })));
+    void made.refresh();
+    await settle();
+    locks();
+    read.resolve(note({ opening: 2, text: "theirs", version: "b".repeat(64) }));
+    await settle();
+    expect(backend.lockedHandedOver.mock.calls).toEqual([[7, 1, TEXT]]);
+    holdsNothing(made);
+  });
+
+  it.each(["theirs", TEXT])(
+    "takes the new number with the text that was read: %s",
+    async (text) => {
+      const { backend, area: made } = await shown();
+      await made.open(NOTE_ID);
+      backend.lockedOpen.mockResolvedValueOnce(note({ opening: 2, text, version: "b".repeat(64) }));
+      backend.lockedList.mockResolvedValue(listOf(row({ updated: 9 })));
+      await made.refresh();
+      made.change("mine");
+      await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+      expect(backend.lockedSave.mock.calls).toEqual([[7, 2, "mine"]]);
+    },
+  );
+
+  it("discards an empty new note after the lock that came over it", async () => {
     const { backend, area: made, locks } = await shown();
     backend.lockedOpen.mockResolvedValue(note({ id: COPY_ID, title: "Untitled", text: "" }));
     await made.create("Untitled", "mint");
     locks();
     await settle();
-    expect(backend.lockedDelete).not.toHaveBeenCalled();
+    expect(backend.lockedDiscardBlank).not.toHaveBeenCalled();
     backend.now.status = opened({ session: 8 });
-    backend.lockedList.mockResolvedValueOnce(listOf(row({ id: COPY_ID, created: 5, updated: 5 })));
+    // The times say nothing: another PC's clock may be slow. The backend looks at the note itself.
+    backend.lockedList.mockResolvedValueOnce(listOf(row({ id: COPY_ID, created: 5, updated: 6 })));
     await made.refresh();
     await settle();
-    expect(backend.lockedDelete.mock.calls).toEqual([[8, COPY_ID]]);
-    // Not for good: whatever another PC may write into it at this moment stays in the trash.
+    expect(backend.lockedDiscardBlank.mock.calls).toEqual([[8, COPY_ID]]);
+    expect(backend.lockedDelete).not.toHaveBeenCalled();
     expect(backend.lockedPurge).not.toHaveBeenCalled();
   });
 
   it("keeps a note that was written in, here or on another PC", async () => {
-    for (const typed of [true, false]) {
+    for (const how of ["typed", "read", "read at once"]) {
       const { backend, area: made, locks } = await shown();
-      backend.lockedOpen.mockResolvedValue(note({ id: COPY_ID, title: "Untitled", text: "" }));
+      const fresh = note({ id: COPY_ID, title: "Untitled", text: "" });
+      const theirs = note({ ...fresh, opening: 2, text: "theirs", version: "b".repeat(64) });
+      backend.lockedOpen.mockResolvedValue(how === "read at once" ? theirs : fresh);
+      backend.lockedList.mockResolvedValue(listOf(row({ id: COPY_ID, created: 5, updated: 5 })));
       await made.create("Untitled", "mint");
-      if (typed) made.change("words");
+      if (how === "typed") made.change("words");
+      if (how === "read") {
+        backend.lockedOpen.mockResolvedValue(theirs);
+        backend.lockedList.mockResolvedValue(listOf(row({ id: COPY_ID, created: 5, updated: 6 })));
+        await made.refresh();
+        expect(made.text()).toBe("theirs");
+      }
       locks();
       await settle();
       backend.now.status = opened({ session: 8 });
-      const updated = typed ? 5 : 6;
-      backend.lockedList.mockResolvedValue(listOf(row({ id: COPY_ID, created: 5, updated })));
+      backend.lockedList.mockResolvedValue(listOf(row({ id: COPY_ID, created: 5, updated: 5 })));
       await made.refresh();
       await made.refresh();
       await settle();
+      expect(backend.lockedDiscardBlank).not.toHaveBeenCalled();
       expect(backend.lockedDelete).not.toHaveBeenCalled();
     }
   });
@@ -515,8 +582,32 @@ describe("the open note", () => {
     backend.lockedOpen.mockResolvedValue(note({ id: COPY_ID, title: "Untitled", text: "" }));
     await made.create("Untitled", "mint");
     await made.closeNote();
-    expect(backend.lockedDelete).toHaveBeenCalledWith(7, COPY_ID);
-    expect(backend.lockedPurge).toHaveBeenCalledWith(7, COPY_ID);
+    expect(backend.lockedDiscardBlank.mock.calls).toEqual([[7, COPY_ID]]);
+    // Leaving the page does the same.
+    await made.create("Untitled", "mint");
+    made.hide();
+    await settle();
+    expect(backend.lockedDiscardBlank).toHaveBeenCalledTimes(2);
+    expect(backend.lockedDelete).not.toHaveBeenCalled();
+    expect(backend.lockedPurge).not.toHaveBeenCalled();
+  });
+
+  it.each(["close", "leave"])("removes nothing with another PC's text in it: %s", async (how) => {
+    const { backend, area: made } = await shown();
+    const fresh = note({ id: COPY_ID, title: "Untitled", text: "" });
+    backend.lockedOpen.mockResolvedValueOnce(fresh);
+    backend.lockedList.mockResolvedValue(listOf(row({ id: COPY_ID, updated: 5 })));
+    await made.create("Untitled", "mint");
+    backend.lockedOpen.mockResolvedValueOnce({ ...fresh, opening: 2, text: "theirs" });
+    backend.lockedList.mockResolvedValue(listOf(row({ id: COPY_ID, updated: 6 })));
+    await made.refresh();
+    expect(made.text()).toBe("theirs");
+    if (how === "close") await made.closeNote();
+    else made.hide();
+    await settle();
+    expect(backend.lockedDiscardBlank).not.toHaveBeenCalled();
+    expect(backend.lockedDelete).not.toHaveBeenCalled();
+    expect(backend.lockedPurge).not.toHaveBeenCalled();
   });
 });
 

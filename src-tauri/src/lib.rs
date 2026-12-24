@@ -804,6 +804,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             locked::locked_set_color,
             locked::locked_accept,
             locked::locked_delete,
+            locked::locked_discard_blank,
             locked::locked_trash,
             locked::locked_restore,
             locked::locked_purge,

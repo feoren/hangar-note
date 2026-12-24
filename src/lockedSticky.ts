@@ -70,6 +70,10 @@ export class LockedSticky {
   private readonly listeners = new Set<() => void>();
   private writer: LockedWriter | null = null;
   private lastSession: number | null = null;
+  /** The number of the answer whose text the editor started from (lockedArea.ts). */
+  private standing: number | null = null;
+  /** One more with every change in the editor. */
+  private typed = 0;
   private turn = 0;
   private copiedTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly pulse = createInputPulse(() => {
@@ -99,6 +103,7 @@ export class LockedSticky {
   readonly cover = (): void => {
     const session = this.view.note?.session ?? this.lastSession;
     const text = this.writer?.text() ?? null;
+    const { standing } = this;
     this.writer?.stop();
     this.writer = null;
     this.turn += 1;
@@ -106,7 +111,8 @@ export class LockedSticky {
       this.set({ ...COVERED, epoch: this.view.epoch + 1, status: null });
     });
     void this.backend.lockedDrawn().catch(() => null);
-    if (session !== null) void this.backend.lockedHandedOver(session, text).catch(() => null);
+    if (session !== null)
+      void this.backend.lockedHandedOver(session, standing, text).catch(() => null);
     void this.refresh();
   };
 
@@ -144,12 +150,14 @@ export class LockedSticky {
       if (status.session === null || status.otherVault) return;
       // What was typed here goes first; its save tells about a change elsewhere.
       if (this.writer?.pending() === true) return;
+      const { typed } = this;
       const read = await this.backend.lockedStickyOpen(status.session);
-      if (turn !== this.turn || this.writer?.pending() === true) return;
+      // Typed meanwhile, also if it is saved by now: the editor goes on under its own number.
+      if (turn !== this.turn || typed !== this.typed) return;
       const { note: shown } = this.view;
-      if (shown?.version === read.version) return;
       if (shown?.id === read.id && this.writer?.text() === read.text) {
         // Saved from here: the editor keeps its cursor and its undo history.
+        this.standing = read.opening;
         this.set({ note: read });
         return;
       }
@@ -161,10 +169,12 @@ export class LockedSticky {
 
   private show(note: LockedNote): void {
     this.writer?.stop();
+    const standing = () => this.standing ?? note.opening;
+    this.standing = note.opening;
     this.writer = createLockedWriter({
       text: note.text,
-      draft: (text) => this.backend.lockedDraft(note.session, text),
-      save: (text) => this.backend.lockedSave(note.session, text),
+      draft: (text) => this.backend.lockedDraft(note.session, standing(), text),
+      save: (text) => this.backend.lockedSave(note.session, standing(), text),
       onState: (save, error) => {
         this.set({ save, problem: save === "failed" ? codeOf(error) : null });
       },
@@ -204,6 +214,7 @@ export class LockedSticky {
 
   readonly text = (): string => this.writer?.text() ?? "";
   readonly change = (text: string): void => {
+    if (text !== this.text()) this.typed += 1;
     this.writer?.change(text);
   };
   readonly input = (): void => {
@@ -248,7 +259,7 @@ export class LockedSticky {
     });
     const text = this.writer?.pending() === true ? this.writer.text() : null;
     try {
-      await this.backend.lockedStickyClose(note?.session ?? null, text);
+      await this.backend.lockedStickyClose(note?.session ?? null, this.standing, text);
     } catch (error) {
       if (!isLate(error)) {
         this.set({ closing: false, problem: codeOf(error) });
@@ -256,7 +267,7 @@ export class LockedSticky {
       }
       // Locked meanwhile: covered it closes without a text, which the cover handed over.
       this.cover();
-      await this.backend.lockedStickyClose(null, null).catch((again: unknown) => {
+      await this.backend.lockedStickyClose(null, null, null).catch((again: unknown) => {
         this.set({ closing: false, problem: codeOf(again) });
       });
     }

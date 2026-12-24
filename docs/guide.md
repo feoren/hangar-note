@@ -326,8 +326,9 @@ your recovery code or Windows Hello opens it.
 Good to know before you lock something:
 
 - **Who can open them.** Anyone with your code, and with Windows Hello anyone who knows your Windows
-  PIN. Confirm Hello only right after you chose _Unlock_: another program that gets you to confirm
-  it can keep access to all your locked notes.
+  PIN, which can be guessed from a stolen disk if the PC has no TPM. Confirm Hello only right after
+  you chose _Unlock_: another program that gets you to confirm it can keep access to all your locked
+  notes.
 - **While they are open**, other programs running under your account can read them. A lock protects
   closed notes, not a PC with malware on it.
 - **What stays visible.** The number, times and approximate sizes of locked notes stay visible, and

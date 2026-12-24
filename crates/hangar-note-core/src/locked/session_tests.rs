@@ -188,7 +188,12 @@ struct World {
 }
 
 fn start(dir: &TempDir, shell: FakeShell) -> App {
-    let (root, data) = (dir.path().join("notes"), dir.path().join("data"));
+    start_with(dir, "data", shell)
+}
+
+/// Another data folder is another computer.
+fn start_with(dir: &TempDir, data: &str, shell: FakeShell) -> App {
+    let (root, data) = (dir.path().join("notes"), dir.path().join(data));
     fs::create_dir_all(&root).unwrap();
     fs::create_dir_all(&data).unwrap();
     let writes = MetaWrites::Allowed;
@@ -296,9 +301,33 @@ impl World {
         let stickies = self.notes().stickies();
         let labels = stickies.iter().map(|sticky| sticky.label.as_str());
         for label in labels.chain([HUB]) {
-            self.notes().handed_over(self.session, label, None).unwrap();
+            self.notes()
+                .handed_over(
+                    self.session,
+                    label,
+                    Some(self.notes().opening_of(label)),
+                    None,
+                )
+                .unwrap();
         }
         self.notes().lock_and_wait(reason)
+    }
+
+    fn file(&self, id: &str) -> std::path::PathBuf {
+        let vault = self.dir.path().join("notes").join(LOCKED_DIR);
+        vault.join(self.vault.to_hex()).join(format!("{id}.note"))
+    }
+
+    /// Another computer on the same folder, its notes open.
+    fn other_pc(&self) -> (App, u64) {
+        let app = start_with(&self.dir, "other-data", FakeShell::default());
+        let vault = self.vault.to_hex();
+        let open = app
+            .notes
+            .unlock_with_code(Some(&vault), &self.code)
+            .unwrap();
+        app.notes.allow_writing(open.session).unwrap();
+        (app, open.session)
     }
 
     fn status(&self) -> Status {
@@ -600,7 +629,9 @@ fn covering(w: &World) -> Vec<String> {
 fn locking_covers_first_and_writes_what_was_typed() {
     let mut w = World::new("session-lock-order");
     let id = w.note();
-    w.notes().draft(w.session, HUB, "typed").unwrap();
+    w.notes()
+        .draft(w.session, HUB, w.notes().opening_of(HUB), "typed")
+        .unwrap();
     w.app.shell.take();
     w.notes().lock(LockReason::Person);
     assert_eq!(
@@ -611,7 +642,12 @@ fn locking_covers_first_and_writes_what_was_typed() {
     assert_eq!(code(w.notes().list(w.session)), LATE_CODE);
     // The page hands over what was typed since.
     w.notes()
-        .handed_over(w.session, HUB, Some("typed last"))
+        .handed_over(
+            w.session,
+            HUB,
+            Some(w.notes().opening_of(HUB)),
+            Some("typed last"),
+        )
         .unwrap();
     w.notes().tick();
     assert_eq!(w.status().phase, Phase::Locked);
@@ -625,14 +661,18 @@ fn locking_covers_first_and_writes_what_was_typed() {
 fn a_window_that_does_not_answer_is_destroyed_and_it_is_told() {
     let mut w = World::new("session-unanswered");
     let id = w.note();
-    w.notes().draft(w.session, HUB, "typed").unwrap();
+    w.notes()
+        .draft(w.session, HUB, w.notes().opening_of(HUB), "typed")
+        .unwrap();
     w.notes().lock(LockReason::Person);
     w.at(2_100);
     w.notes().tick();
     assert_eq!(w.status().phase, Phase::Locked);
     assert_eq!(w.app.shell.take().last().unwrap(), "destroy hub");
     assert!(w.status().news.characters_missing);
-    let late = w.notes().draft(w.session, HUB, "too late");
+    let late = w
+        .notes()
+        .draft(w.session, HUB, w.notes().opening_of(HUB), "too late");
     assert_eq!(code(late), LATE_CODE);
     w.unlock();
     assert_eq!(w.text(&id), "typed");
@@ -645,16 +685,25 @@ fn the_time_limit_loses_no_text_and_only_the_person_moves_it() {
     let mut w = World::new("session-idle");
     let id = w.note();
     w.at(4 * MINUTE);
-    w.notes().draft(w.session, HUB, "still here").unwrap();
+    w.notes()
+        .draft(w.session, HUB, w.notes().opening_of(HUB), "still here")
+        .unwrap();
     w.at(8 * MINUTE);
     // Neither the list, which the app may ask for itself, nor the state counts as the person.
     w.notes().list(w.session).unwrap();
     w.status();
     w.at(9 * MINUTE + 1);
-    let late = w.notes().draft(w.session, HUB, "right after the limit");
+    let late = w.notes().draft(
+        w.session,
+        HUB,
+        w.notes().opening_of(HUB),
+        "right after the limit",
+    );
     assert_eq!(code(late), LATE_CODE);
     assert_eq!(w.app.shell.take()[0], "cover");
-    w.notes().handed_over(w.session, HUB, None).unwrap();
+    w.notes()
+        .handed_over(w.session, HUB, Some(w.notes().opening_of(HUB)), None)
+        .unwrap();
     w.notes().tick();
     assert_eq!(w.status().phase, Phase::Locked);
     w.unlock();
@@ -666,7 +715,9 @@ fn the_time_limit_loses_no_text_and_only_the_person_moves_it() {
 fn whoever_waits_for_a_lock_also_waits_for_the_disk() {
     let mut w = World::new("session-wait");
     let id = w.note();
-    w.notes().draft(w.session, HUB, "typed").unwrap();
+    w.notes()
+        .draft(w.session, HUB, w.notes().opening_of(HUB), "typed")
+        .unwrap();
     std::thread::scope(|scope| {
         let notes = w.notes();
         let session = w.session;
@@ -679,7 +730,7 @@ fn whoever_waits_for_a_lock_also_waits_for_the_disk() {
                 time.fetch_add(100, Ordering::SeqCst);
             }
             // Too late, or just in time: both are fine.
-            let _ = notes.handed_over(session, HUB, None);
+            let _ = notes.handed_over(session, HUB, Some(notes.opening_of(HUB)), None);
         });
         assert!(notes.lock_and_wait(LockReason::Standby));
         ticker.join().unwrap();
@@ -695,7 +746,9 @@ fn whoever_waits_for_a_lock_also_waits_for_the_disk() {
 fn a_text_no_disk_takes_waits_sealed_and_comes_back() {
     let mut w = World::new("session-no-disk");
     let id = w.note();
-    w.notes().draft(w.session, HUB, "marker typed").unwrap();
+    w.notes()
+        .draft(w.session, HUB, w.notes().opening_of(HUB), "marker typed")
+        .unwrap();
     w.no_disk();
     assert!(!w.lock_for(LockReason::Person));
     assert!(w.status().news.waiting_for_disk);
@@ -723,7 +776,12 @@ fn a_note_whose_text_still_waits_does_not_open_or_leave() {
     let id = w.note();
     w.no_disk();
     w.notes()
-        .close(w.session, HUB, Some("marker typed"))
+        .close(
+            w.session,
+            HUB,
+            w.notes().opening_of(HUB),
+            Some("marker typed"),
+        )
         .unwrap();
     assert!(w.status().news.waiting_for_disk);
     assert_eq!(code(w.notes().open(w.session, HUB, &id)), UNSAVED_CODE);
@@ -737,11 +795,16 @@ fn a_save_that_fails_keeps_the_text_in_the_window() {
     let w = World::new("session-save-fails");
     let id = w.note();
     w.app.writable.store(false, Ordering::SeqCst);
-    let failed = w.notes().save(w.session, HUB, Some("typed"));
+    let failed = w
+        .notes()
+        .save(w.session, HUB, w.notes().opening_of(HUB), Some("typed"));
     assert_eq!(code(failed), crate::notes::READ_ONLY_CODE);
     assert!(!w.rescue_dir().exists());
     w.app.writable.store(true, Ordering::SeqCst);
-    let saved = w.notes().save(w.session, HUB, None).unwrap();
+    let saved = w
+        .notes()
+        .save(w.session, HUB, w.notes().opening_of(HUB), None)
+        .unwrap();
     assert_eq!(saved, SaveView::Saved);
     assert_eq!(w.text(&id), "typed");
 }
@@ -757,7 +820,9 @@ fn a_lock_while_a_save_writes_loses_no_text() {
         let hook = move |name: &'static str, _: &std::path::Path| {
             if name == "over-write" && std::mem::take(&mut first) {
                 notes.lock(LockReason::Session);
-                notes.handed_over(session, HUB, None).unwrap();
+                notes
+                    .handed_over(session, HUB, Some(notes.opening_of(HUB)), None)
+                    .unwrap();
                 notes.tick();
                 if fails {
                     return Err(LockedError::Busy);
@@ -765,7 +830,10 @@ fn a_lock_while_a_save_writes_loses_no_text() {
             }
             Ok(())
         };
-        let answer = with_hook(hook, || w.notes().save(session, HUB, Some("typed")));
+        let answer = with_hook(hook, || {
+            w.notes()
+                .save(session, HUB, w.notes().opening_of(HUB), Some("typed"))
+        });
         assert_eq!(answer.is_err(), fails);
         assert_eq!(w.status().phase, Phase::Locked);
         assert!(!w.status().news.waiting_for_disk);
@@ -782,7 +850,10 @@ fn saving_goes_on_with_the_newest_file() {
     let w = World::new("session-saves");
     let id = w.note();
     for text in ["one", "two", "three"] {
-        let saved = w.notes().save(w.session, HUB, Some(text)).unwrap();
+        let saved = w
+            .notes()
+            .save(w.session, HUB, w.notes().opening_of(HUB), Some(text))
+            .unwrap();
         assert_eq!(saved, SaveView::Saved);
     }
     w.notes().rename(w.session, &id, "Other").unwrap();
@@ -790,7 +861,10 @@ fn saving_goes_on_with_the_newest_file() {
         .set_color(w.session, &id, NoteColor::default())
         .unwrap();
     // The same view goes on without a second note.
-    let saved = w.notes().save(w.session, HUB, Some("four")).unwrap();
+    let saved = w
+        .notes()
+        .save(w.session, HUB, w.notes().opening_of(HUB), Some("four"))
+        .unwrap();
     assert_eq!(saved, SaveView::Saved);
     assert_eq!(w.all(), [("Other".to_owned(), "four".to_owned())]);
 }
@@ -799,7 +873,9 @@ fn saving_goes_on_with_the_newest_file() {
 fn a_rename_keeps_what_was_typed_meanwhile() {
     let w = World::new("session-rename");
     let id = w.note();
-    w.notes().draft(w.session, HUB, "typed").unwrap();
+    w.notes()
+        .draft(w.session, HUB, w.notes().opening_of(HUB), "typed")
+        .unwrap();
     w.notes().rename(w.session, &id, "Other").unwrap();
     assert_eq!(w.all(), [("Other".to_owned(), "typed".to_owned())]);
 }
@@ -816,15 +892,23 @@ fn after_a_change_from_outside_the_window_goes_on_with_the_second_note() {
         .join(w.vault.to_hex())
         .join(format!("{id}.note"));
     let first = fs::read(&file).unwrap();
-    w.notes().save(w.session, HUB, Some("newer")).unwrap();
+    w.notes()
+        .save(w.session, HUB, w.notes().opening_of(HUB), Some("newer"))
+        .unwrap();
     // A sync brings the older file back.
     fs::write(&file, first).unwrap();
-    let saved = w.notes().save(w.session, HUB, Some("typed")).unwrap();
+    let saved = w
+        .notes()
+        .save(w.session, HUB, w.notes().opening_of(HUB), Some("typed"))
+        .unwrap();
     let SaveView::SavedAsCopy { id: copy } = saved else {
         panic!("saved over the other text");
     };
     assert_ne!(copy, id);
-    let saved = w.notes().save(w.session, HUB, Some("typed on")).unwrap();
+    let saved = w
+        .notes()
+        .save(w.session, HUB, w.notes().opening_of(HUB), Some("typed on"))
+        .unwrap();
     assert_eq!(saved, SaveView::Saved);
     assert_eq!(w.text(&copy), "typed on");
     let old = w.notes().open(w.session, HUB, &id).unwrap();
@@ -856,7 +940,9 @@ fn a_search_finds_titles_and_texts_and_nothing_once_locked() {
 fn earlier_versions_are_listed_read_and_brought_back() {
     let w = World::new("session-versions");
     let id = w.note();
-    w.notes().save(w.session, HUB, Some("second")).unwrap();
+    w.notes()
+        .save(w.session, HUB, w.notes().opening_of(HUB), Some("second"))
+        .unwrap();
     let view = w.notes().versions(w.session, &id).unwrap();
     assert!(view.enabled);
     assert_eq!(view.versions.len(), 1);
@@ -883,7 +969,9 @@ fn earlier_versions_are_listed_read_and_brought_back() {
 fn the_trash_takes_gives_back_and_deletes() {
     let w = World::new("session-trash");
     let id = w.note();
-    w.notes().draft(w.session, HUB, "typed").unwrap();
+    w.notes()
+        .draft(w.session, HUB, w.notes().opening_of(HUB), "typed")
+        .unwrap();
     w.notes().delete(w.session, &id).unwrap();
     assert!(w.all().is_empty());
     let trash = w.notes().trash(w.session).unwrap();
@@ -910,9 +998,9 @@ fn a_call_from_another_session_is_refused() {
             code(n.list(session)),
             code(n.search(session, "x")),
             code(n.open(session, HUB, &id)),
-            code(n.draft(session, HUB, "x")),
-            code(n.save(session, HUB, Some("x"))),
-            code(n.close(session, HUB, Some("x"))),
+            code(n.draft(session, HUB, n.opening_of(HUB), "x")),
+            code(n.save(session, HUB, n.opening_of(HUB), Some("x"))),
+            code(n.close(session, HUB, n.opening_of(HUB), Some("x"))),
             code(n.create(session, "x", "x", COLOR)),
             code(n.rename(session, &id, "x")),
             code(n.set_color(session, &id, COLOR)),
@@ -965,7 +1053,9 @@ fn a_sticky_note_opens_its_own_note_only_and_comes_back_covered() {
     let mut w = World::new("session-sticky");
     let id = w.note();
     let other = w.notes().create(w.session, "Other", "else", COLOR).unwrap();
-    w.notes().draft(w.session, HUB, "typed").unwrap();
+    w.notes()
+        .draft(w.session, HUB, w.notes().opening_of(HUB), "typed")
+        .unwrap();
     let sticky = w.notes().to_desktop(w.session, &id).unwrap();
     assert_eq!(w.notes().to_desktop(w.session, &id).unwrap(), sticky);
     let note = w.notes().open_sticky(w.session, &sticky.label).unwrap();
@@ -989,7 +1079,12 @@ fn a_sticky_note_opens_its_own_note_only_and_comes_back_covered() {
     };
     w.notes().place_stickies(&[(sticky.label.clone(), bounds)]);
     w.notes()
-        .save(w.session, &sticky.label, Some("on the desktop"))
+        .save(
+            w.session,
+            &sticky.label,
+            w.notes().opening_of(&sticky.label),
+            Some("on the desktop"),
+        )
         .unwrap();
     w.lock();
     w.assert_no_plaintext();
@@ -1012,7 +1107,12 @@ fn a_sticky_note_opens_its_own_note_only_and_comes_back_covered() {
     let note = w.notes().open_sticky(w.session, &label).unwrap();
     assert_eq!(note.text.as_str(), "on the desktop");
     w.notes()
-        .close_sticky(Some(w.session), &label, Some("closed"))
+        .close_sticky(
+            Some(w.session),
+            &label,
+            Some(w.notes().opening_of(&label)),
+            Some("closed"),
+        )
         .unwrap();
     assert!(w.notes().stickies().is_empty());
     assert_eq!(w.text(&id), "closed");
@@ -1110,9 +1210,13 @@ fn starting_over_leaves_the_old_notes_where_they_are_for_their_code() {
     w.notes().allow_writing(old_open.session).unwrap();
     assert_eq!(home_of(w.notes()), ready(&w.vault));
     assert_eq!(w.trust(&open.vault), Trust::Writable);
-    w.notes().close(old_open.session, HUB, None).unwrap();
+    w.notes()
+        .close(old_open.session, HUB, w.notes().opening_of(HUB), None)
+        .unwrap();
     w.notes().lock(LockReason::Quit);
-    w.notes().handed_over(old_open.session, HUB, None).unwrap();
+    w.notes()
+        .handed_over(old_open.session, HUB, Some(w.notes().opening_of(HUB)), None)
+        .unwrap();
     assert!(w.notes().lock_and_wait(LockReason::Quit));
     let vault = Some(open.vault.as_str());
     let new_open = w.notes().unlock_with_code(vault, &set_up.code).unwrap();
@@ -1270,24 +1374,42 @@ fn repeated_saves_of_the_same_text_do_not_keep_the_notes_open() {
     for again in [Some("typed"), None] {
         let w = World::new("session-idle-save");
         w.note();
-        w.notes().draft(w.session, HUB, "typed").unwrap();
+        w.notes()
+            .draft(w.session, HUB, w.notes().opening_of(HUB), "typed")
+            .unwrap();
         w.app.writable.store(false, Ordering::SeqCst);
         for minute in 1..5 {
             w.at(minute * MINUTE);
-            let refused = w.notes().save(w.session, HUB, again);
+            let refused = w
+                .notes()
+                .save(w.session, HUB, w.notes().opening_of(HUB), again);
             assert_eq!(code(refused), crate::notes::READ_ONLY_CODE);
         }
         w.at(5 * MINUTE);
-        assert_eq!(code(w.notes().save(w.session, HUB, again)), LATE_CODE);
+        assert_eq!(
+            code(
+                w.notes()
+                    .save(w.session, HUB, w.notes().opening_of(HUB), again)
+            ),
+            LATE_CODE
+        );
         assert_eq!(w.status().phase, Phase::Locking);
     }
     // The text the note had when it was opened is no input either.
     let w = World::new("session-idle-same");
     w.note();
     w.at(4 * MINUTE);
-    w.notes().draft(w.session, HUB, TEXT).unwrap();
+    w.notes()
+        .draft(w.session, HUB, w.notes().opening_of(HUB), TEXT)
+        .unwrap();
     w.at(5 * MINUTE);
-    assert_eq!(code(w.notes().draft(w.session, HUB, TEXT)), LATE_CODE);
+    assert_eq!(
+        code(
+            w.notes()
+                .draft(w.session, HUB, w.notes().opening_of(HUB), TEXT)
+        ),
+        LATE_CODE
+    );
     assert!(!w.notes().is_unlocked());
 }
 
@@ -1487,7 +1609,9 @@ fn a_sticky_note_whose_window_never_answered_lies_there_again_after_a_start() {
     let id = w.note();
     let label = w.notes().to_desktop(w.session, &id).unwrap().label;
     w.notes().open_sticky(w.session, &label).unwrap();
-    w.notes().draft(w.session, &label, "typed").unwrap();
+    w.notes()
+        .draft(w.session, &label, w.notes().opening_of(&label), "typed")
+        .unwrap();
     w.notes().lock(LockReason::Ending);
     w.at(2_100);
     w.notes().tick();
@@ -1529,7 +1653,9 @@ fn deleting_a_note_whose_window_is_gone_takes_it_off_the_desktop() {
 fn rescued_text_of_an_old_vault_comes_back_with_the_yes_to_writing() {
     let w = World::new("session-over-rescued");
     let id = w.note();
-    w.notes().draft(w.session, HUB, "marker typed").unwrap();
+    w.notes()
+        .draft(w.session, HUB, w.notes().opening_of(HUB), "marker typed")
+        .unwrap();
     w.app.writable.store(false, Ordering::SeqCst);
     assert!(w.lock_for(LockReason::Person));
     w.app.writable.store(true, Ordering::SeqCst);
@@ -1617,7 +1743,14 @@ fn saving_everything_says_whether_every_text_is_on_a_disk() {
     let other = w.notes().create(w.session, "Other", "else", COLOR).unwrap();
     let label = w.notes().to_desktop(w.session, &other).unwrap().label;
     w.notes().open_sticky(w.session, &label).unwrap();
-    w.notes().draft(w.session, &label, "sticky typed").unwrap();
+    w.notes()
+        .draft(
+            w.session,
+            &label,
+            w.notes().opening_of(&label),
+            "sticky typed",
+        )
+        .unwrap();
     w.no_disk();
     assert!(!w.notes().save_all());
     // The outbox alone, with nothing open.
@@ -1628,10 +1761,18 @@ fn saving_everything_says_whether_every_text_is_on_a_disk() {
     w.unlock();
     w.notes().open(w.session, HUB, &id).unwrap();
     w.at(4 * MINUTE);
-    w.notes().draft(w.session, HUB, "typed").unwrap();
+    w.notes()
+        .draft(w.session, HUB, w.notes().opening_of(HUB), "typed")
+        .unwrap();
     w.at(8 * MINUTE);
     assert!(w.notes().save_all());
-    assert_eq!(code(w.notes().draft(w.session, HUB, "typed")), "ok");
+    assert_eq!(
+        code(
+            w.notes()
+                .draft(w.session, HUB, w.notes().opening_of(HUB), "typed")
+        ),
+        "ok"
+    );
     // Another program asked, not the person.
     w.at(9 * MINUTE);
     assert!(!w.notes().is_unlocked());
@@ -1660,13 +1801,18 @@ fn quitting_waits_for_a_save_that_still_writes() {
                 }
                 Ok(())
             };
-            let save = || w.notes().save(w.session, HUB, Some("typed"));
+            let save = || {
+                w.notes()
+                    .save(w.session, HUB, w.notes().opening_of(HUB), Some("typed"))
+            };
             with_hook(hook, save).unwrap();
             written.store(true, Ordering::SeqCst);
         });
         told.recv().unwrap();
         w.notes().lock(LockReason::Quit);
-        w.notes().handed_over(w.session, HUB, None).unwrap();
+        w.notes()
+            .handed_over(w.session, HUB, Some(w.notes().opening_of(HUB)), None)
+            .unwrap();
         assert!(w.notes().lock_and_wait(LockReason::Quit));
         // The save lets go of its work right before it ends.
         std::thread::sleep(Duration::from_millis(50));
@@ -1749,12 +1895,17 @@ fn a_sticky_note_stays_while_its_text_is_not_handed_over() {
     w.notes().open_sticky(w.session, &label).unwrap();
     w.notes().lock(LockReason::Person);
     assert_eq!(
-        code(w.notes().close_sticky(None, &label, None)),
+        code(
+            w.notes()
+                .close_sticky(None, &label, Some(w.notes().opening_of(&label)), None)
+        ),
         UNSAVED_CODE
     );
     assert!(w.notes().is_sticky(&label));
     w.lock();
-    w.notes().close_sticky(None, &label, None).unwrap();
+    w.notes()
+        .close_sticky(None, &label, Some(w.notes().opening_of(&label)), None)
+        .unwrap();
     assert!(!w.notes().is_sticky(&label));
 }
 
@@ -1762,7 +1913,9 @@ fn a_sticky_note_stays_while_its_text_is_not_handed_over() {
 fn nothing_read_goes_out_once_the_notes_are_locked() {
     let mut w = World::new("session-read-late");
     let id = w.note();
-    w.notes().save(w.session, HUB, Some("newer")).unwrap();
+    w.notes()
+        .save(w.session, HUB, w.notes().opening_of(HUB), Some("newer"))
+        .unwrap();
     let gone = w.notes().create(w.session, "Other", "else", COLOR).unwrap();
     w.notes().delete(w.session, &gone).unwrap();
     let version = w.notes().versions(w.session, &id).unwrap().versions[0]
@@ -1803,7 +1956,9 @@ fn a_note_is_locked_and_the_lock_removed_again() {
     assert_eq!(w.text(&locked), TEXT);
     w.assert_no_plaintext();
     // What was typed last goes along.
-    w.notes().draft(w.session, HUB, "typed").unwrap();
+    w.notes()
+        .draft(w.session, HUB, w.notes().opening_of(HUB), "typed")
+        .unwrap();
     let done = w.notes().remove_lock(w.session, &locked).unwrap();
     assert!(matches!(done.moved.unwrap().outcome, Outcome::Done { .. }));
     assert!(w.all().is_empty());
@@ -1930,9 +2085,17 @@ fn a_sticky_note_unlocks_with_the_device() {
 fn a_window_that_goes_leaves_its_text_on_disk() {
     let w = World::new("session-gone");
     let id = w.note();
-    w.notes().draft(w.session, HUB, "marker typed").unwrap();
+    w.notes()
+        .draft(w.session, HUB, w.notes().opening_of(HUB), "marker typed")
+        .unwrap();
     w.notes().window_gone(HUB);
-    assert_eq!(code(w.notes().save(w.session, HUB, None)), NO_VIEW_CODE);
+    assert_eq!(
+        code(
+            w.notes()
+                .save(w.session, HUB, w.notes().opening_of(HUB), None)
+        ),
+        NO_VIEW_CODE
+    );
     assert_eq!(w.text(&id), "marker typed");
     w.notes().window_gone("locked-note-99");
     w.lock();
@@ -2006,4 +2169,348 @@ fn the_plain_notes_side_never_sees_a_locked_note() {
         assert!(w.app.service.list_trash(&general).unwrap().is_empty());
     }
     w.unlock();
+}
+
+// ----- The text a page shows and the one it was opened with --------------------------------------------
+
+/// Writes the note on the other computer.
+fn write_there((app, session): &(App, u64), id: &str, text: &str) {
+    let opening = app.notes.open(*session, HUB, id).unwrap().opening;
+    let saved = app.notes.save(*session, HUB, opening, Some(text)).unwrap();
+    assert_eq!(saved, SaveView::Saved);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Hands {
+    Save,
+    Close,
+    Lock,
+    Draft,
+}
+
+/// The page still has the editor of an earlier opening, whatever was read since.
+#[test]
+fn a_text_typed_into_an_earlier_opening_never_replaces_what_was_read_since() {
+    let every = [Hands::Save, Hands::Close, Hands::Lock, Hands::Draft];
+    for (versions, times) in [("on", 1), ("off", 1), ("thinned", 1), ("off", 3)] {
+        for hands in every {
+            for typed in [true, false] {
+                let name = format!("{versions} {times} {hands:?} {typed}");
+                let mut w = World::new("session-openings");
+                let there = w.other_pc();
+                w.app.service.history().set_enabled(versions != "off");
+                let id = w.note();
+                let mut base = TEXT;
+                if versions == "thinned" {
+                    // The earlier version of right now is there already.
+                    let opening = w.notes().opening_of(HUB);
+                    w.notes()
+                        .save(w.session, HUB, opening, Some("mine"))
+                        .unwrap();
+                    base = "mine";
+                }
+                let page = w.notes().opening_of(HUB);
+                for time in 0..times {
+                    write_there(&there, &id, &format!("theirs {time}"));
+                    let read = w.notes().open(w.session, HUB, &id).unwrap();
+                    assert_eq!(*read.text, format!("theirs {time}"));
+                    assert_ne!(read.opening, page);
+                }
+                let theirs = fs::read(w.file(&id)).unwrap();
+                let text = if typed { "typed here" } else { base };
+                match hands {
+                    Hands::Save => {
+                        let saved = w.notes().save(w.session, HUB, page, Some(text)).unwrap();
+                        assert_eq!(saved != SaveView::Saved, typed, "{name}");
+                    }
+                    Hands::Close => w.notes().close(w.session, HUB, page, Some(text)).unwrap(),
+                    Hands::Lock => {
+                        w.notes().lock(LockReason::Person);
+                        w.notes()
+                            .handed_over(w.session, HUB, Some(page), Some(text))
+                            .unwrap();
+                        assert!(w.notes().lock_and_wait(LockReason::Person));
+                        w.unlock();
+                    }
+                    Hands::Draft => {
+                        w.notes().draft(w.session, HUB, page, text).unwrap();
+                        assert!(w.notes().save_all());
+                    }
+                }
+                assert_eq!(fs::read(w.file(&id)).unwrap(), theirs, "{name}");
+                let mut texts: Vec<_> = w.all().into_iter().map(|(_, text)| text).collect();
+                texts.sort();
+                let mut wanted = vec![format!("theirs {}", times - 1)];
+                if typed {
+                    wanted.push(text.to_owned());
+                }
+                assert_eq!(texts, wanted, "{name}");
+                assert!(!w.status().news.characters_missing, "{name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_sticky_note_with_an_earlier_text_goes_on_with_its_copy() {
+    let w = World::new("session-openings-sticky");
+    let there = w.other_pc();
+    let id = w.note();
+    let label = w.notes().to_desktop(w.session, &id).unwrap().label;
+    let page = w.notes().open_sticky(w.session, &label).unwrap().opening;
+    write_there(&there, &id, "theirs");
+    w.notes().open_sticky(w.session, &label).unwrap();
+    w.notes().draft(w.session, &label, page, "typed").unwrap();
+    // Read once more while the text is not saved yet: it is, and the window keeps its second note.
+    let read = w.notes().open_sticky(w.session, &label).unwrap();
+    assert_eq!(*read.text, "typed");
+    assert_ne!(read.id, id);
+    let (session, opening) = (Some(w.session), Some(read.opening));
+    w.notes()
+        .close_sticky(session, &label, opening, Some("typed on"))
+        .unwrap();
+    let texts: Vec<_> = w.all().into_iter().map(|(_, text)| text).collect();
+    assert_eq!(texts, ["theirs", "typed on"]);
+}
+
+/// The first word under a new number says which text the page has: from then on that counts.
+#[test]
+fn a_page_that_took_the_new_text_writes_over_it() {
+    let w = World::new("session-openings-new");
+    let there = w.other_pc();
+    let id = w.note();
+    let before = w.notes().opening_of(HUB);
+    write_there(&there, &id, "theirs");
+    let read = w.notes().open(w.session, HUB, &id).unwrap();
+    // On its way when the answer came: the text as it was opened says nothing.
+    w.notes().draft(w.session, HUB, before, TEXT).unwrap();
+    let saved = w
+        .notes()
+        .save(w.session, HUB, read.opening, Some("theirs and mine"))
+        .unwrap();
+    assert_eq!(saved, SaveView::Saved);
+    // Nothing of the earlier opening is left, and a text for it is told as missing.
+    let late = w.notes().draft(w.session, HUB, before, "other");
+    assert_eq!(code(late), NO_VIEW_CODE);
+    assert!(w.status().news.characters_missing);
+    assert_eq!(w.all(), [(TITLE.to_owned(), "theirs and mine".to_owned())]);
+}
+
+#[test]
+fn a_rename_does_not_make_the_text_of_another_computer_the_base() {
+    let w = World::new("session-openings-rename");
+    let there = w.other_pc();
+    let id = w.note();
+    let page = w.notes().opening_of(HUB);
+    write_there(&there, &id, "theirs");
+    w.notes().rename(w.session, &id, "Other").unwrap();
+    let saved = w.notes().save(w.session, HUB, page, Some("typed")).unwrap();
+    assert!(matches!(saved, SaveView::SavedAsCopy { .. }));
+    let texts: Vec<_> = w.all().into_iter().map(|(_, text)| text).collect();
+    assert_eq!(texts, ["typed", "theirs"]);
+}
+
+#[test]
+fn a_lock_right_after_an_earlier_version_came_back_leaves_it_there() {
+    let mut w = World::new("session-openings-version");
+    let id = w.note();
+    let page = w.notes().opening_of(HUB);
+    w.notes()
+        .save(w.session, HUB, page, Some("second"))
+        .unwrap();
+    let old = w.notes().versions(w.session, &id).unwrap().versions[0]
+        .id
+        .clone();
+    w.notes().restore_version(w.session, &id, &old).unwrap();
+    // The page still shows the text from before, and hands it over as it is.
+    w.notes().lock(LockReason::Person);
+    w.notes()
+        .handed_over(w.session, HUB, Some(page), Some("second"))
+        .unwrap();
+    assert!(w.notes().lock_and_wait(LockReason::Person));
+    w.unlock();
+    assert_eq!(w.all(), [(TITLE.to_owned(), TEXT.to_owned())]);
+}
+
+// ----- A note that cannot be read again --------------------------------------------------------------------
+
+#[test]
+fn a_note_that_cannot_be_read_again_keeps_its_window() {
+    let w = World::new("session-reopen-fails");
+    let id = w.note();
+    let page = w.notes().opening_of(HUB);
+    w.notes().draft(w.session, HUB, page, "typed").unwrap();
+    let whole = Arc::new(Mutex::new(Vec::new()));
+    // The text is saved first; then a sync has brought only half of the file.
+    let file = w.file(&id);
+    let (broken, kept) = (file.clone(), whole.clone());
+    let hook = move |name: &'static str, _: &std::path::Path| {
+        if name == "reopen-read" {
+            let bytes = fs::read(&broken).unwrap();
+            fs::write(&broken, &bytes[..bytes.len() / 2]).unwrap();
+            *lock(&kept) = bytes;
+        }
+        Ok(())
+    };
+    let failed = with_hook(hook, || w.notes().open(w.session, HUB, &id));
+    assert_ne!(code(failed), "ok");
+    fs::write(&file, &*lock(&whole)).unwrap();
+    let saved = w
+        .notes()
+        .save(w.session, HUB, page, Some("typed on"))
+        .unwrap();
+    assert_eq!(saved, SaveView::Saved);
+    assert_eq!(w.all(), [(TITLE.to_owned(), "typed on".to_owned())]);
+}
+
+#[test]
+fn a_text_for_a_window_without_its_note_is_told_as_missing() {
+    let w = World::new("session-no-view");
+    let id = w.note();
+    let page = w.notes().opening_of(HUB);
+    // The page closed the note itself: what still comes of it is on disk already.
+    w.notes()
+        .close(w.session, HUB, page, Some("typed"))
+        .unwrap();
+    for text in ["typ", "typed"] {
+        let late = w
+            .notes()
+            .handed_over(w.session, HUB, Some(page), Some(text));
+        assert_eq!(code(late), NO_VIEW_CODE);
+    }
+    assert!(!w.status().news.characters_missing);
+    let page = w.notes().open(w.session, HUB, &id).unwrap().opening;
+    w.notes().window_gone(HUB);
+    let late = w
+        .notes()
+        .handed_over(w.session, HUB, Some(page), Some("lost"));
+    assert_eq!(code(late), NO_VIEW_CODE);
+    assert!(w.status().news.characters_missing);
+}
+
+// ----- A new note nobody wrote in ------------------------------------------------------------------------------
+
+#[test]
+fn only_a_new_note_nobody_wrote_in_is_discarded() {
+    let w = World::new("session-discard");
+    let there = w.other_pc();
+    let blank = || w.notes().create(w.session, TITLE, "", COLOR).unwrap();
+    let discard = |id: &str| w.notes().discard_blank(w.session, id).unwrap();
+    let gone = blank();
+    assert!(discard(&gone));
+    assert!(!w.file(&gone).exists());
+    assert!(w.notes().trash(w.session).unwrap().is_empty());
+
+    // Written on another computer, there and back again to nothing too.
+    let written = blank();
+    write_there(&there, &written, "theirs");
+    let emptied = blank();
+    write_there(&there, &emptied, "theirs");
+    write_there(&there, &emptied, "");
+    let renamed = blank();
+    w.notes().rename(w.session, &renamed, "Other").unwrap();
+    // Never written over, but with a text from the start.
+    let full = w.notes().create(w.session, TITLE, TEXT, COLOR).unwrap();
+    let open = blank();
+    w.notes().open(w.session, HUB, &open).unwrap();
+    let on_desktop = blank();
+    w.notes().to_desktop(w.session, &on_desktop).unwrap();
+    // Half of a file says nothing about its text.
+    let broken = blank();
+    let bytes = fs::read(w.file(&broken)).unwrap();
+    fs::write(w.file(&broken), &bytes[..bytes.len() / 2]).unwrap();
+    let kept = [written, emptied, renamed, full, open, on_desktop];
+    let before = kept.each_ref().map(|id| fs::read(w.file(id)).unwrap());
+    for id in &kept {
+        assert!(!discard(id));
+    }
+    assert_ne!(code(w.notes().discard_blank(w.session, &broken)), "ok");
+    assert!(w.file(&broken).exists());
+    assert_eq!(
+        kept.each_ref().map(|id| fs::read(w.file(id)).unwrap()),
+        before
+    );
+    assert!(w.notes().trash(w.session).unwrap().is_empty());
+}
+
+/// Another program does not ask for the lock: what it writes in the last moment stays too.
+#[test]
+fn a_text_that_comes_while_a_blank_note_is_discarded_stays() {
+    let w = World::new("session-discard-late");
+    let there = w.other_pc();
+    let id = w.notes().create(w.session, TITLE, "", COLOR).unwrap();
+    let file = w.file(&id);
+    let empty = fs::read(&file).unwrap();
+    write_there(&there, &id, "theirs");
+    let theirs = fs::read(&file).unwrap();
+    fs::write(&file, empty).unwrap();
+    let (at, late) = (file.clone(), theirs.clone());
+    let hook = move |name: &'static str, _: &std::path::Path| {
+        if name == "discard" {
+            fs::write(&at, &late).unwrap();
+        }
+        Ok(())
+    };
+    let gone = with_hook(hook, || w.notes().discard_blank(w.session, &id));
+    assert!(!gone.unwrap());
+    assert_eq!(fs::read(&file).unwrap(), theirs);
+    // Locked, nothing goes.
+    let id = w.notes().create(w.session, TITLE, "", COLOR).unwrap();
+    w.lock();
+    let late = w.notes().discard_blank(w.session, &id);
+    assert_eq!(code(late), LATE_CODE);
+    assert!(w.file(&id).exists());
+}
+
+/// Only the color changed there: the text is the one the page has, so nothing stands against it.
+#[test]
+fn the_same_text_read_again_makes_no_second_note() {
+    let w = World::new("session-openings-same");
+    let (there, session) = w.other_pc();
+    let id = w.note();
+    let page = w.notes().opening_of(HUB);
+    there
+        .notes
+        .set_color(session, &id, NoteColor::default())
+        .unwrap();
+    w.notes().open(w.session, HUB, &id).unwrap();
+    for text in ["typed", "typed on"] {
+        let saved = w.notes().save(w.session, HUB, page, Some(text)).unwrap();
+        assert_eq!(saved, SaveView::Saved);
+    }
+    assert_eq!(w.all(), [(TITLE.to_owned(), "typed on".to_owned())]);
+}
+
+#[test]
+fn what_is_typed_while_the_note_is_read_again_is_saved() {
+    let w = World::new("session-openings-typing");
+    let id = w.note();
+    let page = w.notes().opening_of(HUB);
+    let (notes, session) = (w.app.notes.clone(), w.session);
+    let mut first = true;
+    let hook = move |name: &'static str, _: &std::path::Path| {
+        if name == "reopen-read" && std::mem::take(&mut first) {
+            notes.draft(session, HUB, page, "typed meanwhile").unwrap();
+        }
+        Ok(())
+    };
+    let read = with_hook(hook, || w.notes().open(w.session, HUB, &id)).unwrap();
+    assert_eq!(*read.text, "typed meanwhile");
+    // The page types on in its own editor.
+    let saved = w.notes().save(w.session, HUB, page, Some("typed on"));
+    assert_eq!(saved.unwrap(), SaveView::Saved);
+    assert_eq!(w.all().len(), 1);
+}
+
+/// Closed while its note was still being read: the window has no number yet.
+#[test]
+fn a_sticky_note_closed_before_it_had_its_text_leaves_no_window_behind() {
+    let w = World::new("session-sticky-early");
+    let id = w.note();
+    let label = w.notes().to_desktop(w.session, &id).unwrap().label;
+    w.notes().open_sticky(w.session, &label).unwrap();
+    w.notes()
+        .close_sticky(Some(w.session), &label, None, None)
+        .unwrap();
+    assert_eq!(w.text(&id), TEXT);
 }

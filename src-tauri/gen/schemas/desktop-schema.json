@@ -675,6 +675,12 @@
           "markdownDescription": "Enables the locked_discard command without any pre-configured scope."
         },
         {
+          "description": "Enables the locked_discard_blank command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-discard-blank",
+          "markdownDescription": "Enables the locked_discard_blank command without any pre-configured scope."
+        },
+        {
           "description": "Enables the locked_discard_damaged command without any pre-configured scope.",
           "type": "string",
           "const": "allow-locked-discard-damaged",
@@ -2113,6 +2119,12 @@
           "type": "string",
           "const": "deny-locked-discard",
           "markdownDescription": "Denies the locked_discard command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_discard_blank command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-discard-blank",
+          "markdownDescription": "Denies the locked_discard_blank command without any pre-configured scope."
         },
         {
           "description": "Denies the locked_discard_damaged command without any pre-configured scope.",

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-discard-blank"
+description = "Enables the locked_discard_blank command without any pre-configured scope."
+commands.allow = ["locked_discard_blank"]
+
+[[permission]]
+identifier = "deny-locked-discard-blank"
+description = "Denies the locked_discard_blank command without any pre-configured scope."
+commands.deny = ["locked_discard_blank"]

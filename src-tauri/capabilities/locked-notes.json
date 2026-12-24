@@ -38,6 +38,7 @@
     "allow-locked-set-color",
     "allow-locked-accept",
     "allow-locked-delete",
+    "allow-locked-discard-blank",
     "allow-locked-trash",
     "allow-locked-restore",
     "allow-locked-purge",

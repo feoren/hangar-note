@@ -211,6 +211,7 @@ const COMMANDS: &[&str] = &[
     "locked_set_color",
     "locked_accept",
     "locked_delete",
+    "locked_discard_blank",
     "locked_trash",
     "locked_restore",
     "locked_purge",

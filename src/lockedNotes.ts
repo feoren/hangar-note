@@ -139,6 +139,8 @@ export interface LockedList {
 
 export interface LockedNote {
   session: number;
+  /** Names this answer's text. It goes along with every text typed into it. */
+  opening: number;
   id: string;
   title: string;
   text: string;
@@ -393,10 +395,13 @@ export const parseLockedList = parser((value): LockedList => {
   };
 });
 
+export const parseGone = parser(boolean);
+
 export const parseLockedNote = parser((value): LockedNote => {
   const note = fields(value);
   return {
     session: number(note.session),
+    opening: number(note.opening),
     id: id(note.id),
     title: string(note.title),
     text: string(note.text),
