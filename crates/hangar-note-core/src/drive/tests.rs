@@ -439,8 +439,13 @@ fn start(setup: &Setup) -> DriveSync {
     )
 }
 
+/// Long enough for a machine that builds and tests other things at the same time: a round reads
+/// every note's file, hundreds of them in the batches test, before it asks the first time. It is
+/// no measure of speed, only of a condition that never comes; a met one ends the wait at once.
+const WAIT_LIMIT: Duration = Duration::from_secs(60);
+
 fn wait_for(what: &str, condition: impl Fn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + WAIT_LIMIT;
     while !condition() {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
         thread::sleep(Duration::from_millis(10));
