@@ -238,27 +238,28 @@ pub fn parse(args: &[OsString]) -> Result<CliCommand, CliError> {
             }
         }
         "open" => CliCommand::Open {
-            folder: options.folder,
+            folder: options.folder.map(local_folder).transpose()?,
             note: options.note,
         },
         "quick" => CliCommand::Quick {
-            folder: options.folder,
+            folder: options.folder.map(local_folder).transpose()?,
         },
         "new" => CliCommand::New {
             folder: options.folder.map(local_folder).transpose()?,
         },
         "today" => CliCommand::Today,
         _ => CliCommand::Capture {
-            folder: options.folder,
+            folder: options.folder.map(local_folder).transpose()?,
             source: options.source,
         },
     })
 }
 
-/// The folder of `new` and `open --shared`, which Hangar checks the same way before it starts
-/// either (its ADR 0037): absolute (checked while parsing) and on a local drive letter. An
+/// The folder of every command, which Hangar checks the same way before it starts `new` or
+/// `open --shared` (its ADR 0037): absolute (checked while parsing) and on a local drive letter. An
 /// allowlist, not a list of share prefixes: `\\?\GLOBALROOT\Device\Mup\...` names a share
-/// without any UNC prefix, and a mapped drive letter hides its share behind the letter.
+/// without any UNC prefix, and a mapped drive letter hides its share behind the letter. Judged
+/// without touching the path, since looking at a share hands its host the person's credentials.
 fn local_folder(folder: PathBuf) -> Result<PathBuf, CliError> {
     if !crate::access::on_local_disk(&folder) || crate::access::on_network_drive(&folder) {
         return Err(CliError::NetworkFolder);
@@ -620,10 +621,12 @@ mod tests {
     }
 
     /// Hangar's ADR 0037: the folder of `new` and `open --shared` lies on this computer; a share
-    /// or a device path is a wrong command line. Plain `open` keeps taking any absolute folder.
+    /// or a device path is a wrong command line. So is that of plain `open`, `quick` and `capture`
+    /// since the security check of 2026-12: looking at a share hands its host the person's
+    /// credentials.
     #[cfg(windows)]
     #[test]
-    fn new_and_open_shared_refuse_network_and_device_folders() {
+    fn every_command_refuses_network_and_device_folders() {
         for far in [
             r"\\server\share\project",
             r"\\?\UNC\server\share\project",
@@ -631,11 +634,13 @@ mod tests {
             r"\\?\GLOBALROOT\Device\Mup\server\share\project",
             r"\\?\Volume{00000000-0000-0000-0000-000000000000}\project",
         ] {
-            assert_eq!(
-                parse(&args(&["new", "--folder", far])),
-                Err(CliError::NetworkFolder),
-                "{far}"
-            );
+            for command in ["new", "open", "quick", "capture"] {
+                assert_eq!(
+                    parse(&args(&[command, "--folder", far])),
+                    Err(CliError::NetworkFolder),
+                    "{command} {far}"
+                );
+            }
             assert_eq!(
                 parse(&args(&[
                     "open", "--shared", "--folder", far, "--note", SHARED_ID
@@ -652,13 +657,6 @@ mod tests {
             ])),
             Ok(CliCommand::New {
                 folder: Some(r"\\?\C:\Users\Test User\Project".into())
-            })
-        );
-        assert_eq!(
-            parse(&args(&["open", "--folder", r"\\server\share\project"])),
-            Ok(CliCommand::Open {
-                folder: Some(r"\\server\share\project".into()),
-                note: None
             })
         );
     }

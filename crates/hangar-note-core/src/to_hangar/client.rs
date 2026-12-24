@@ -291,10 +291,14 @@ fn is_cursor(text: &str) -> bool {
 /// that breaks it is shown without its folder, never used.
 pub fn checked_folder(text: &str) -> Option<PathBuf> {
     let path = PathBuf::from(text);
-    (crate::settings::valid_project(&path)
-        && crate::access::on_local_disk(&path)
-        && !crate::access::on_network_drive(&path))
-    .then_some(path)
+    usable_folder(&path).then_some(path)
+}
+
+/// The rule of [`checked_folder`]; nothing at the path is touched.
+pub(crate) fn usable_folder(path: &std::path::Path) -> bool {
+    crate::settings::valid_project(path)
+        && crate::access::on_local_disk(path)
+        && !crate::access::on_network_drive(path)
 }
 
 fn object(value: &Value) -> Result<&Map<String, Value>, LinkError> {

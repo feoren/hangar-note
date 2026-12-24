@@ -544,9 +544,12 @@ fn parse<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, ErrorCode> {
     serde_json::from_value(value).map_err(|_| ErrorCode::BadRequest)
 }
 
+/// The folder a request names, by the rules of a `--folder` and of a session's folder
+/// (`to_hangar::client::usable_folder`): absolute and on a local drive, judged without touching
+/// it. Any other is `invalid`.
 fn absolute(folder: Option<PathBuf>) -> Result<Option<PathBuf>, ErrorCode> {
     match folder {
-        Some(path) if !path.is_absolute() => Err(ErrorCode::Invalid),
+        Some(path) if !crate::to_hangar::client::usable_folder(&path) => Err(ErrorCode::Invalid),
         other => Ok(other),
     }
 }
@@ -2629,5 +2632,29 @@ mod tests {
         assert_eq!((&server).read(&mut probe).unwrap(), 0);
         assert!(!slot.hold(&stream));
         slot.release();
+    }
+
+    /// A folder named by a program on this computer is one on a local drive: a share would be
+    /// contacted with the person's credentials as soon as anything looks at it. Judged by its text
+    /// and the drive's kind, so the host is never asked.
+    #[test]
+    fn folders_on_a_share_or_device_are_refused_by_their_text() {
+        let local = if cfg!(windows) {
+            r"C:\Users\Test User\Project"
+        } else {
+            "/home/test/Project"
+        };
+        assert_eq!(absolute(None), Ok(None));
+        assert_eq!(absolute(Some(local.into())), Ok(Some(local.into())));
+        assert_eq!(absolute(Some("relative".into())), Err(ErrorCode::Invalid));
+        #[cfg(windows)]
+        for far in [
+            r"\\server\share\project",
+            r"\\?\UNC\server\share\project",
+            r"\\.\pipe\project",
+            r"\\?\GLOBALROOT\Device\Mup\server\share\project",
+        ] {
+            assert_eq!(absolute(Some(far.into())), Err(ErrorCode::Invalid), "{far}");
+        }
     }
 }

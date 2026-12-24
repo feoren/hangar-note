@@ -286,6 +286,12 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 - **For you alone, with a recovery code.** Turn shared notes on once and keep the recovery code.
   It unlocks them on any other computer; on this one the key stays in the system's keychain.
   Hangar does not need to run.
+- **Only the notes you know.** If a repository suddenly holds other shared notes than before, they
+  stay closed until you say that you want to use them. Do that only if you know where they come
+  from.
+- **Moving a private note there keeps its old text here.** The shared note is encrypted, but the
+  private one stays in _Recently deleted_, unencrypted, and keeps its earlier versions. Hangar Note
+  removes neither by itself; the settings can delete all earlier versions.
 - **For your team, through Hangar.** A team's notes open and save while Hangar runs. Hangar keeps
   the team keys; Hangar Note asks Hangar to open and seal each note and never holds the key ring.
   A note still sealed with an old team key stays marked until someone edits it.
@@ -542,8 +548,8 @@ hangar-note new [--folder <path>]                   a new, empty note
 hangar-note today                                   open the note for today
 ```
 
-- `--folder` takes an absolute path; for `new` and `open --shared` it must be a folder on this
-  computer, not a network path.
+- `--folder` takes an absolute path to a folder on this computer, not a network path or a mapped
+  network drive.
 - `capture` reads at most 1 MiB of UTF-8 text from stdin, saves it as a new note in that project
   (in Private without `--folder`) with the time and the folder name, and shows it. `--source`
   names where the text came from instead of the folder: 1 to 200 characters on one line.
