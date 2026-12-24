@@ -1,7 +1,7 @@
 [
   {
     "version": "0.11.0",
-    "date": null,
+    "date": "2026-12-25",
     "items": [
       {
         "de": "Gesperrte Notizen: Sperre private Notizen mit Code oder Windows Hello, auch auf dem Desktop. Nach 5 Minuten ohne Eingabe sperren sie sich selbst.",
