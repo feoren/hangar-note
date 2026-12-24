@@ -7774,6 +7774,25 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     return found;
   }
 
+  it("confirms nothing once another project shows, even with the same shared notes", async () => {
+    withProjects();
+    api.listNoteFolders.mockResolvedValue([
+      { folderKey: "general", path: null, name: null, noteCount: 2, updatedAt: 3 },
+      { folderKey: "s", path: SHOP, name: "shop", noteCount: 1, updatedAt: 2 },
+      { folderKey: "o", path: "C:\\Projekte\\other", name: "other", noteCount: 1, updatedAt: 1 },
+    ]);
+    shared.sharedStatus.mockResolvedValue({ state: "changed", vault: "0a".repeat(16) });
+    await render("hangar");
+    await click(navItem("shop"));
+    await click(button(t("sharedNotes.useThese")));
+    const yes = inDialog(t("sharedNotes.useThese"));
+    await click(navItem("other"));
+    expect(shared.sharedStatus).toHaveBeenLastCalledWith("o", expect.anything(), expect.anything());
+    await click(yes);
+    expect(shared.sharedAccept).not.toHaveBeenCalled();
+    expect(container.querySelector("dialog.shared-dialog")).toBeNull();
+  });
+
   it("asks before it goes on with other shared notes than before, and opens them on a yes", async () => {
     const vault = "0a".repeat(16);
     shared.sharedStatus.mockResolvedValue({ state: "changed", vault });

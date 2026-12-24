@@ -255,18 +255,18 @@ export function useSharedNotes(options: SharedNotesOptions) {
     optionsRef.current.report({ message: optionsRef.current.t(sharedErrorKey(error)) });
   };
 
-  /** The vault the question before the yes was asked about; the yes covers no other. */
-  const askedVault = useRef<string | null>(null);
+  /** The project and vault the question before the yes was asked about; it covers no other. */
+  const askedAbout = useRef<{ key: string; vault: string } | null>(null);
 
   /** The person's yes to the shared notes that are not the ones confirmed for this repository. */
   const accept = async () => {
     setDialog(null);
-    const key = optionsRef.current.folderKey;
-    const vault = askedVault.current;
-    askedVault.current = null;
-    if (key === null || vault === null) return;
+    const about = askedAbout.current;
+    askedAbout.current = null;
+    // Another project shows by now: the person no longer sees what the yes was about.
+    if (about === null || about.key !== optionsRef.current.folderKey) return;
     try {
-      await sharedAccept(key, vault, label(), untitled());
+      await sharedAccept(about.key, about.vault, label(), untitled());
     } catch (error) {
       fail(error);
     }
@@ -277,8 +277,8 @@ export function useSharedNotes(options: SharedNotesOptions) {
   const act = (action: SharedAction) => {
     if (action === "retry") void load();
     else if (action === "accept") {
-      if (view.kind !== "changed") return;
-      askedVault.current = view.vault;
+      if (view.kind !== "changed" || folderKey === null) return;
+      askedAbout.current = { key: folderKey, vault: view.vault };
       setDialog("accept");
     } else setDialog(action === "turnOn" ? "setup" : "unlock");
   };
