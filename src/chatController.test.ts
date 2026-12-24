@@ -517,6 +517,61 @@ describe("twice and out of order", () => {
     expect(s.backend.start).toHaveBeenCalledTimes(1);
   });
 
+  const ask: StartView = {
+    status: "consent",
+    key: "cloud:OpenAI",
+    source: "OpenAI",
+    network: false,
+  };
+  const elsewhere: ModelsView = {
+    ...models,
+    models: models.models.map((model) => ({ ...model, target: `${model.target}-moved` })),
+  };
+
+  it("closes the question about one model when another is chosen", async () => {
+    const s = setup({ starts: [ask] });
+    await s.ready;
+    await s.controller.send("Make tasks");
+    s.controller.choose("far");
+    expect(s.phase()).toBe("idle");
+    expect(await s.controller.agree()).toBe(false);
+    expect(s.backend.consent).not.toHaveBeenCalled();
+    expect(s.backend.start).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends nothing when the model now goes elsewhere than the question said", async () => {
+    const s = setup({ starts: [ask] });
+    await s.ready;
+    await s.controller.send("Make tasks");
+    s.backend.models.mockResolvedValue(elsewhere);
+    s.controller.watch();
+    await vi.waitFor(() => {
+      expect(s.controller.get().models).toEqual(elsewhere);
+    });
+    expect(await s.controller.agree()).toBe(false);
+    expect(s.backend.consent).not.toHaveBeenCalled();
+    expect(s.backend.start).toHaveBeenCalledTimes(1);
+    expect(s.phase()).toBe("idle");
+    expect(s.controller.get().problem?.key).toBe("chat.modelChanged");
+  });
+
+  it("sends nothing when the model moves while the agreement is noted", async () => {
+    const s = setup({ starts: [ask] });
+    await s.ready;
+    await s.controller.send("Make tasks");
+    let noted = () => {};
+    s.backend.consent.mockImplementation(() => new Promise<void>((resolve) => (noted = resolve)));
+    const agreed = s.controller.agree();
+    s.backend.models.mockResolvedValue(elsewhere);
+    s.controller.watch();
+    await vi.waitFor(() => {
+      expect(s.controller.get().models).toEqual(elsewhere);
+    });
+    noted();
+    expect(await agreed).toBe(false);
+    expect(s.backend.start).toHaveBeenCalledTimes(1);
+  });
+
   it("drops an overtaken list of models and keeps one timer", async () => {
     const s = setup();
     await s.ready;

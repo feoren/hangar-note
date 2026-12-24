@@ -61,6 +61,9 @@ export type Phase =
       key: string;
       source: string;
       network: boolean;
+      /** The model the question is about and where it went then. */
+      model: string;
+      target: string;
       question: string;
       /** The earlier turns go along (`true`) or stay here; `null` without any. */
       history: boolean | null;
@@ -395,7 +398,18 @@ export function createChatController(
       const { key, source, network } = view;
       // With a proposal open the question stands beside it.
       const along = state.entries.length === 0 ? null : history(to).length > 0;
-      set({ phase: { kind: "consent", key, source, network, question: words, history: along } });
+      set({
+        phase: {
+          kind: "consent",
+          key,
+          source,
+          network,
+          model,
+          target: shown.target,
+          question: words,
+          history: along,
+        },
+      });
       return false;
     }
     if (view.status === "cancelled") {
@@ -410,6 +424,16 @@ export function createChatController(
   const afterConsent = () => {
     if (proposal !== null) showProposal(proposal);
     else set({ phase: { kind: "idle" } });
+  };
+
+  /** Closes the question when its model or where it goes is no longer what it named. */
+  const moved = (phase: Extract<Phase, { kind: "consent" }>) => {
+    const listed = state.models?.status === "ok" ? state.models.models : [];
+    const now = listed.find((each) => each.id === state.modelId);
+    if (state.modelId === phase.model && now?.target === phase.target) return false;
+    afterConsent();
+    set({ problem: { key: "chat.modelChanged" } });
+    return true;
   };
 
   return {
@@ -453,6 +477,8 @@ export function createChatController(
     },
     send,
     choose: (id: string) => {
+      // The open question was about the other model; its text stays in the input.
+      if (state.phase.kind === "consent") afterConsent();
       set({ modelId: id, problem: null });
     },
     stop: () => {
@@ -482,7 +508,7 @@ export function createChatController(
     },
     agree: async () => {
       const { phase } = state;
-      if (phase.kind !== "consent" || state.agreeing) return false;
+      if (phase.kind !== "consent" || state.agreeing || moved(phase)) return false;
       set({ agreeing: true });
       try {
         await backend.consent(phase.key);
@@ -493,7 +519,7 @@ export function createChatController(
         set({ agreeing: false });
       }
       // Declined, closed or overtaken meanwhile.
-      if (state.phase !== phase) return false;
+      if (state.phase !== phase || moved(phase)) return false;
       afterConsent();
       return send(phase.question);
     },
