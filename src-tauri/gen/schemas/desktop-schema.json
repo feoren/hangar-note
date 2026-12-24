@@ -1341,6 +1341,12 @@
           "markdownDescription": "Enables the set_update_checks command without any pre-configured scope."
         },
         {
+          "description": "Enables the shared_accept command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-shared-accept",
+          "markdownDescription": "Enables the shared_accept command without any pre-configured scope."
+        },
+        {
           "description": "Enables the shared_cancel command without any pre-configured scope.",
           "type": "string",
           "const": "allow-shared-cancel",
@@ -2785,6 +2791,12 @@
           "type": "string",
           "const": "deny-set-update-checks",
           "markdownDescription": "Denies the set_update_checks command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the shared_accept command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-shared-accept",
+          "markdownDescription": "Denies the shared_accept command without any pre-configured scope."
         },
         {
           "description": "Denies the shared_cancel command without any pre-configured scope.",

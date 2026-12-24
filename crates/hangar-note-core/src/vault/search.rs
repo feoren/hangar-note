@@ -117,6 +117,10 @@ impl SharedNotes {
         let Ok(Some(VaultFile::Known(vault))) = Self::read_vault(&project) else {
             return None;
         };
+        // A search decides nothing: only what the person confirmed is looked into.
+        if !self.is_confirmed(&project, &vault.vault) {
+            return None;
+        }
         let keys = if vault.is_team() {
             Keys::Team(TeamKeys {
                 client: self.team.clone()?,

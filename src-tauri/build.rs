@@ -152,6 +152,7 @@ const COMMANDS: &[&str] = &[
     "shared_copy_code",
     "shared_save_code",
     "shared_enable",
+    "shared_accept",
     "shared_unlock",
     "shared_list",
     "shared_read",

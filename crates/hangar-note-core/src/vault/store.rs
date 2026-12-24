@@ -661,6 +661,8 @@ impl SharedNotes {
             Some(VaultFile::Damaged) => return Err(VaultError::Damaged),
             Some(VaultFile::Known(vault)) => vault,
         };
+        // Before any key is asked for: holding a vault's key does not make it this project's.
+        self.require_confirmed(&project, &vault.vault)?;
         let keys = if vault.is_team() {
             let client = self.team.clone().ok_or(TeamError::NotRunning)?;
             Keys::Team(TeamKeys {
@@ -905,6 +907,26 @@ impl SharedNotes {
             // setup stays, so the dialog can try again with the code already saved.
             Err(error) => return keep(pending, error),
         }
+        self.confirm(&project, &vault.vault)?;
+        self.status(folder, label, untitled)
+    }
+
+    /// The person says yes to the vault `vault.json` names now ([`SharedStatus::Changed`]). `seen`
+    /// is the id that status showed: another one meanwhile is not covered by that yes, and the
+    /// fresh status says so again.
+    pub fn accept(
+        &self,
+        folder: &Path,
+        seen: &str,
+        label: &str,
+        untitled: &str,
+    ) -> Result<SharedStatus, VaultError> {
+        let project = self.project(folder)?;
+        if let Some(VaultFile::Known(vault)) = Self::read_vault(&project)? {
+            if VaultId::from_hex(seen) == Some(vault.vault) {
+                self.confirm(&project, &vault.vault)?;
+            }
+        }
         self.status(folder, label, untitled)
     }
 
@@ -942,6 +964,8 @@ impl SharedNotes {
             Err(NotesCryptoError::NewerFormat(_)) => return Err(VaultError::NewerFormat),
             Err(_) => return Ok(Unlock::WrongCode),
         };
+        // The right code is the person's yes to this vault.
+        self.confirm(&project, &vault.vault)?;
         if let Err(error) = self.remember(&vault.vault, &ring) {
             // Unlocked for this run anyway; the next start asks for the code again. Keys already
             // cached stay: the code's ring joins them by the same rules as in the keychain.

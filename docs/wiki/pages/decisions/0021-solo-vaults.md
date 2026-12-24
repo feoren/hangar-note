@@ -6,7 +6,7 @@ superseded_by:
 tags: [hangar, shared-notes, vault, e2e, keychain, git, security, ui, i18n]
 sources: []
 created: 2026-11-30
-updated: 2026-12-18
+updated: 2026-12-24
 ---
 
 # ADR 0021: Shared project notes in solo mode (recovery code)
@@ -118,7 +118,8 @@ three plain answers, never errors.
   ring from this run or the keychain, so a restart finishes the work; a file of any other vault
   this computer happens to know is never sealed into this one. The record is kept for good and
   never pruned by itself: it holds vault ids only, and a note of an absorbed vault may still turn
-  up later (from another branch) and is then sealed anew as well.
+  up later (from another branch) and is then sealed anew as well. Since 2026-12-24 all of this
+  happens only when both vaults are confirmed for this repository ("The vault of a repository").
 - Lock order: the private scope lock first, then `hangar-notes.lock`. Hangar Note never holds both
   at once (a move takes and releases each in its own step).
 - Fail closed: the lock path is asked of git again for every write. If git is missing, the
@@ -313,7 +314,48 @@ amendment 2026-12-09, "a team vault does not go back to solo"); the team side is
   `an_absorbed_vault_known_as_a_teams_lends_no_key`), `src/sharedNotes.test.ts`,
   `src-tauri/src/windows.rs` (the code).
 
+### The vault of a repository (amendment 2026-12-24)
+`vault.json` is a file anyone who can push may replace, and the keys of every vault the person ever
+opened lie in one keychain, found by the vault id alone. A `vault.json` of another project whose
+key is on this computer therefore opened without a word: new notes were sealed for the people of
+that other project, and in a conflict the foreign vault could win and take all the project's notes
+under its key. A security check reproduced it.
+- **The record.** Hangar Note keeps per repository (the git common dir, so all worktrees of a clone
+  share it) which vault ids the person confirmed:
+  `<data>/shared/repositories/<sha256 of the common dir>.json`, vault ids only, at most 64, the
+  oldest goes first, changed by read, modify, write under its lock. Code: `vault/bound.rs`.
+- **What confirms.** Turning shared notes on, the right recovery code, or an explicit yes
+  (`shared_accept` with the id the person was shown; another one meanwhile is not covered). The
+  first vault ever seen in a repository is taken over without a question.
+- **Another vault** answers `{ state: "changed", vault }` before the keychain, Hangar or a conflict
+  is touched; every list, read, write and move refuses with `vault-unconfirmed`, the search and the
+  Team level leave its notes out. The group shows one line and "Use these notes".
+- **A conflict about `vault.json`** is settled, and notes are sealed anew, only between vaults that
+  are both confirmed here. Otherwise it stays open and no byte changes.
+- **A record that cannot be read** confirms nothing and never counts as "no vault seen yet"; the
+  explicit yes writes it anew.
+- **Unchanged:** a colleague's new code (same vault id), solo to team (same id), a moved vault
+  folder of another worktree, team vaults through Hangar.
+- **Residual risks.**
+  - Trust on first use: a new clone and a moved repository folder (another common dir) take what
+    they find. Whoever already swapped the file before the first look is not noticed.
+  - A conflict a colleague settled in favor of the other vault asks once on every other clone.
+  - Someone with write access to this computer's app data can change the record; they could read
+    the keychain as this person as well.
+  - Hangar itself binds a solo vault to nothing (state of its code 2026-12-24), so the same swap
+    still works while the notes are open there.
+- Tests: `vault/bound_tests.rs`, `src/sharedNotes.test.ts`, `src/NotesArea.test.tsx`.
+
 ## Consequences
+- **An older version of a note can be put back** (residual risk, 2026-12-24). A sealed note proves
+  who may write it and that it was not altered, not that it is the newest: whoever can write in the
+  repository can commit an older `<id>.note` of the same vault again, and it opens as the note's
+  present text. The Git history shows it, and this computer's earlier versions still hold what it
+  read before. Closing it needs a counter or a signed index both apps know, a change of the format
+  with Hangar; not planned.
+- **A move into the shared notes leaves plain text behind** (2026-12-24): the private note goes to
+  the private trash, unencrypted, and keeps its earlier versions. Nothing more is deleted; the
+  notice after the move and the guide say so.
 - The person reads and writes shared project notes without Hangar running.
 - **Residual risk (state 2026-12-18):** Hangar adopted "shared-vault 1" with Hangar 0.19.0
   (commit `88a82502` of Hangar, first in tag `v0.19.0`): `project_notes.rs` `hold` takes
@@ -388,6 +430,7 @@ characters, no `(`, `)` or `,`. `untitled` is the title shown for a note whose t
 {code}
 "` owner only |
 | `shared_enable` | `folderKey, label, untitled` | `SharedStatus` |
+| `shared_accept` | `folderKey, vault, label, untitled` | `SharedStatus`; confirms `vault` for the repository if it is still the one there |
 | `shared_unlock` | `folderKey, code, label, untitled` | `Unlock` |
 | `shared_list` | `folderKey` | `SharedNoteRow[]`, changed last first, then title |
 | `shared_read` | `folderKey, id` | `SharedNote` |
@@ -408,6 +451,7 @@ type SharedStatus =
   | { state: "off" }                          // repository without vault.json: "Share notes through Git"
   | { state: "locked"; reason: "needsCode" | "damaged" }
   | { state: "newerFormat" }
+  | { state: "changed"; vault: string }       // not the vault confirmed for this repository
   | { state: "team" }                         // "These notes belong to a team; open them in Hangar"
   | { state: "unlocked"; uncommitted: number; ignored: boolean; unreadable: number;
       resolved: { title: string; copy: string | null }[] };
@@ -429,7 +473,7 @@ type MovedOut = { id: string; sourceKept: boolean };  // id: the new private not
 
 Error codes (a plain string, never a text or a path): `not-allowed`, `invalid` (unknown scope,
 label or heading), `not-repository`, `already-on`, `not-on`, `no-setup`, `locked`, `damaged`,
-`newer-format`, `team-vault`, `not-found`, `unreadable`, `invalid-id`, `invalid-title`,
+`newer-format`, `team-vault`, `vault-unconfirmed`, `not-found`, `unreadable`, `invalid-id`, `invalid-title`,
 `too-large`, `unsafe-folder`, `keychain-unusable`, `keychain`, `busy`, `lock-unavailable`,
 `changed`, `git`, `crypto`, `on-desktop` (moving a note that sits on the desktop), `clipboard`,
 `not-a-path`, `task`, and the storage codes `denied`, `disk-full`, `io`.

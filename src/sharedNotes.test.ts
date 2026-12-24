@@ -19,6 +19,7 @@ import {
   failedSave,
   asksOnFocus,
   followsTeam,
+  isOpen,
   isCopyLabel,
   NO_SAVE_FAILURES,
   newSharedTitle,
@@ -45,6 +46,8 @@ import {
   sharedLine,
   sharedTitleShown,
   SLOW_RETRY_MS,
+  stickyBody,
+  stickyLetsGo,
   teamLine,
   unlockHint,
   viewOfError,
@@ -60,6 +63,7 @@ import {
 
 const ID = "1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5";
 const COPY_ID = "0b7f6a0e-3c1d-4c5e-9a8b-1f2e3d4c5b6a";
+const VAULT = "0a".repeat(16);
 const V1 = "a".repeat(64);
 const V2 = "b".repeat(64);
 const V3 = "c".repeat(64);
@@ -536,6 +540,7 @@ describe("the Shared group", () => {
     { kind: "locked" },
     { kind: "damaged" },
     { kind: "downgraded" },
+    { kind: "changed", vault: VAULT },
     { kind: "newerFormat" },
     { kind: "team", reason: "notMember" },
     { kind: "unsafeFolder" },
@@ -652,6 +657,7 @@ describe("the Shared group", () => {
       ["locked", "unlock"],
       ["damaged", null],
       ["downgraded", null],
+      ["changed", "accept"],
       ["newerFormat", null],
       ["team", null],
       ["unsafeFolder", null],
@@ -666,6 +672,29 @@ describe("the Shared group", () => {
       text: "sharedNotes.downgraded",
       action: null,
     });
+  });
+
+  it("shows other shared notes than the confirmed ones as changed, until the person says yes", () => {
+    const status = { state: "changed", vault: VAULT } as const;
+    expect(parseSharedStatus(status)).toEqual(status);
+    for (const vault of [undefined, "", "../x", VAULT.toUpperCase(), `${VAULT}0`]) {
+      expect(parseSharedStatus({ state: "changed", vault }), String(vault)).toBeNull();
+    }
+    const view = viewOfStatus(status);
+    expect(view).toEqual({ kind: "changed", vault: VAULT });
+    expect(isOpen(view)).toBe(false);
+    expect(sharedLine(view)).toEqual({ text: "sharedNotes.changed", action: "accept" });
+    // The error names no vault: the status, asked again, does.
+    expect(viewOfError("vault-unconfirmed")).toEqual({ kind: "team", reason: "changed" });
+    // A pull can bring the confirmed ones back.
+    expect(asksOnFocus(view, null)).toBe(true);
+    // A sticky note asks nothing itself, it leads to the notes area.
+    expect(stickyBody(view, false, false)).toEqual({
+      kind: "line",
+      line: { text: "sharedNotes.changed", action: "hub" },
+      withText: false,
+    });
+    expect(stickyLetsGo(view, false)).toBe(true);
   });
 
   it("says in one quiet line what is resolved, not committed, ignored or unreadable", () => {
@@ -708,6 +737,7 @@ describe("errors", () => {
     "locked",
     "damaged",
     "downgraded",
+    "vault-unconfirmed",
     "newer-format",
     "team-vault",
     "not-found",

@@ -1009,3 +1009,5 @@ The app writes its own quoted Run value for this user, only the notes area recei
 
 ## [2026-12-24] update | ADR 0001: bootstrapper check, file drops, drive status, Linux autostart
 The release checks the cached WebView2 setup, no window has the file drop handler, drive-sync-changed carries nothing, and the unquoted Linux autostart entry is listed as work before a Linux release. Pages changed: decisions/0001-foundation.md.
+## [2026-12-24] update | ADR 0021, 0019, 0005: security check of the core
+Which vault belongs to a repository is remembered and another one opens only after a yes; an older note put back and the plain text a move leaves are named as residual risks; a clock that jumps removes no earlier versions; file names are limited in bytes and long existing ones are read. Pages changed: decisions/0021-solo-vaults.md, decisions/0019-earlier-versions.md, decisions/0005-shared-notes-folder.md.

@@ -81,6 +81,8 @@ export type SharedStatus =
   | { state: "off" }
   | { state: "locked"; reason: LockReason }
   | { state: "newerFormat" }
+  /** Another vault than the one confirmed for this repository here; `vault` is its id. */
+  | { state: "changed"; vault: string }
   | { state: "team"; reason: TeamReason }
   | OpenStatus;
 
@@ -261,6 +263,9 @@ export function parseVersionText(value: unknown): VersionText | null {
   return { text: value.text, oldKey: value.oldKey };
 }
 
+const isVaultId = (value: unknown): value is string =>
+  typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
+
 /** The backend's state of a folder's shared notes, or `null` when it is not one. */
 export function parseSharedStatus(value: unknown): SharedStatus | null {
   if (!isRecord(value)) return null;
@@ -278,6 +283,8 @@ export function parseSharedStatus(value: unknown): SharedStatus | null {
         value.reason === "downgraded"
         ? { state: "locked", reason: value.reason }
         : null;
+    case "changed":
+      return isVaultId(value.vault) ? { state: "changed", vault: value.vault } : null;
     case "unlocked":
       return { state: "unlocked", ...openParts(value) };
     case "teamUnlocked":
@@ -584,7 +591,8 @@ export function copyLabel(given: string): string {
 /**
  * What the "Shared" group of the project shown shows. `hidden`: no Git repository (or not known
  * yet), nothing shows; `off`: a repository without shared notes, "Share notes through Git";
- * `locked`: "Enter code"; `team`: a team's notes that do not open here, one line that says why;
+ * `locked`: "Enter code"; `changed`: another vault than the one confirmed for this repository, "Use
+ * these notes"; `team`: a team's notes that do not open here, one line that says why;
  * `open`: the notes, a solo vault's or a team's. The others are one calm line each, `failed` with
  * "Try again".
  */
@@ -595,6 +603,7 @@ export type SharedView =
   | { kind: "locked" }
   | { kind: "damaged" }
   | { kind: "downgraded" }
+  | { kind: "changed"; vault: string }
   | { kind: "newerFormat" }
   | { kind: "team"; reason: TeamReason }
   | { kind: "unsafeFolder" }
@@ -613,6 +622,8 @@ export function viewOfStatus(status: SharedStatus): SharedView {
       return status.reason === "needsCode" ? { kind: "locked" } : { kind: status.reason };
     case "newerFormat":
       return { kind: "newerFormat" };
+    case "changed":
+      return { kind: "changed", vault: status.vault };
     case "team":
       return { kind: "team", reason: status.reason };
     case "unlocked":
@@ -632,9 +643,10 @@ export function viewOfError(error: unknown): SharedView {
       return { kind: "downgraded" };
     case "newer-format":
       return { kind: "newerFormat" };
-    // A solo step met a team's vault, the vault changed between two questions, or it was locked
+    // Another vault than the one confirmed here, a solo step met a team's vault, the vault changed between two questions, or it was locked
     // meanwhile (the code does not say why: not in the team, not linked, waiting, an old server):
     // asked again, the status says what it is now.
+    case "vault-unconfirmed":
     case "team-vault":
     case "vault-changed":
     case "team-locked":
@@ -662,7 +674,7 @@ export function viewOfError(error: unknown): SharedView {
 }
 
 /** The one action a line offers; never more than one. */
-export type SharedAction = "turnOn" | "unlock" | "retry";
+export type SharedAction = "turnOn" | "unlock" | "accept" | "retry";
 
 export interface SharedLine {
   text: MessageKey;
@@ -684,6 +696,8 @@ export function sharedLine(view: SharedView): SharedLine | null {
       return { text: "sharedNotes.damaged", action: null };
     case "downgraded":
       return { text: "sharedNotes.downgraded", action: null };
+    case "changed":
+      return { text: "sharedNotes.changed", action: "accept" };
     case "newerFormat":
       return { text: "sharedNotes.newerFormat", action: null };
     case "team":
@@ -737,13 +751,14 @@ export function followsTeam(view: SharedView): boolean {
 
 /**
  * Whether the group asks for its state and list again when the notes area gets the focus back:
- * without a vault (one can arrive with a pull), a team's notes (Hangar may have changed), and
+ * without a vault or with another one than confirmed (either can change with a pull), a team's notes (Hangar may have changed), and
  * while one of its notes sits on the desktop, whose saves the watch leaves out as Hangar Note's
  * own, so its row's time and old-key mark are current again once the person looks.
  */
 export function asksOnFocus(view: SharedView, rows: readonly { onDesktop: boolean }[] | null) {
   return (
     view.kind === "off" ||
+    view.kind === "changed" ||
     followsTeam(view) ||
     (view.kind === "open" && rows?.some((row) => row.onDesktop) === true)
   );
@@ -766,7 +781,7 @@ export type PendingStep =
 /**
  * The step of a waiting `openShared` once the group shows `folderKey` with `view`. Before the
  * project shows (the notes area is still switching to it) it waits; open shared notes open the
- * note; locked ones wait for the code, so the note opens once the person unlocks them there; off,
+ * note; locked and changed ones wait for the person, so the note opens once they are open; off,
  * a team's, damaged and every other line end the wait, and the project simply shows with its line.
  * Once the person moves to another project the wait ends too.
  */
@@ -783,6 +798,7 @@ export function pendingOpenStep(
       return { kind: "open", id: pending.id };
     case "loading":
     case "locked":
+    case "changed":
       return { kind: "wait", pending: reached };
     default:
       return { kind: "drop" };
@@ -873,6 +889,7 @@ export const SHARED_ERROR_TEXTS: Readonly<Record<string, MessageKey>> = {
   stale: "sharedNotes.stale",
   "unknown-folder": "sharedNotes.teamUnknownFolder",
   "vault-changed": "sharedNotes.teamChanged",
+  "vault-unconfirmed": "sharedNotes.teamChanged",
   "team-locked": "sharedNotes.teamChanged",
   "old-key": "sharedNotes.restoreOldKey",
   "hangar-refused": "sharedNotes.errorRefused",

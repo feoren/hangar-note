@@ -327,6 +327,31 @@ pub async fn shared_enable(
     .await
 }
 
+/// The person's yes to the vault `vault` a status showed as `changed`: it becomes this
+/// repository's, and the answer is its status now.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn shared_accept(
+    window: WebviewWindow,
+    service: Service<'_>,
+    requests: State<'_, Requests>,
+    shared: Shared<'_>,
+    folder_key: String,
+    vault: String,
+    label: String,
+    untitled: String,
+) -> Result<SharedStatus, AppError> {
+    run(
+        &window,
+        &service,
+        &requests,
+        &shared,
+        &folder_key,
+        move |s, _, f| Ok(s.accept(&f, &vault, &label, &untitled)?),
+    )
+    .await
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn shared_unlock(

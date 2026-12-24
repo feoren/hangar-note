@@ -1,7 +1,7 @@
 // The "Shared" group under the project's private notes (ADR 0021, "Where shared notes show"), the
 // same in every look: a small heading, then either the shared notes as rows with "+" for a new
-// one, or one calm line with at most one action ("Share notes through Git", "Enter code", "Try
-// again"); a team's notes that do not open here say why in that line. A team note still sealed
+// one, or one calm line with at most one action ("Share notes through Git", "Enter code", "Use
+// these notes", "Try again"); a team's notes that do not open here say why in that line. A team note still sealed
 // with an old key says so under its title. Under the notes, one quiet line says that saving waits,
 // what is not committed, kept out of Git, unreadable here or was resolved. A folder that is no Git
 // repository shows nothing at all. It renders what useSharedNotes.tsx offers and holds no logic of
@@ -30,6 +30,8 @@ function actionKey(action: SharedAction) {
       return "sharedNotes.shareThroughGit" as const;
     case "unlock":
       return "sharedNotes.unlock" as const;
+    case "accept":
+      return "sharedNotes.useThese" as const;
     case "retry":
       return "notes.retry" as const;
   }

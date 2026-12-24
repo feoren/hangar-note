@@ -1945,6 +1945,20 @@ const SCENES = [
     ],
   },
   {
+    // Check only (ADR 0021): atlas-web holds other shared notes than the confirmed ones: one calm
+    // line with "Use these notes".
+    name: "shared-changed",
+    file: "hangar-note-shared-changed",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click(".nav-item", "atlas-web"), ready: shows(".shared-line .secondary-button") },
+      ...openNote("Deploy steps"),
+    ],
+  },
+  {
     // Check only (ADR 0021): the unlock dialog after a code with a typo: the answer is a calm line
     // below the field, not an error.
     name: "shared-unlock",

@@ -2916,6 +2916,7 @@ mod tests {
             vault(VaultError::NewerFormat),
             vault(VaultError::TeamVault),
             vault(VaultError::Downgraded),
+            vault(VaultError::Unconfirmed),
             vault(VaultError::UnknownNote),
             vault(VaultError::Unreadable),
             vault(VaultError::InvalidId),
@@ -3054,6 +3055,7 @@ mod tests {
                 | VaultError::NewerFormat
                 | VaultError::TeamVault
                 | VaultError::Downgraded
+                | VaultError::Unconfirmed
                 | VaultError::UnknownNote
                 | VaultError::Unreadable
                 | VaultError::InvalidId
@@ -3228,6 +3230,7 @@ mod tests {
             "newer-format",
             "team-vault",
             "downgraded",
+            "vault-unconfirmed",
             "not-found",
             "unreadable",
             "invalid-id",

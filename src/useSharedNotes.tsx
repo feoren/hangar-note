@@ -37,6 +37,7 @@ import { versionStamp, type VersionRow } from "./versions";
 import type { RestoreResult, VersionsSource } from "./VersionsPage";
 import {
   sendSharedToHangar,
+  sharedAccept,
   sharedCreate,
   sharedDelete,
   onSharedChanged,
@@ -254,9 +255,22 @@ export function useSharedNotes(options: SharedNotesOptions) {
     optionsRef.current.report({ message: optionsRef.current.t(sharedErrorKey(error)) });
   };
 
+  /** The person's yes to the shared notes that are not the ones confirmed for this repository. */
+  const accept = async () => {
+    const key = optionsRef.current.folderKey;
+    if (key === null || view.kind !== "changed") return;
+    try {
+      await sharedAccept(key, view.vault, label(), untitled());
+    } catch (error) {
+      fail(error);
+    }
+    void load();
+  };
+
   /** The one action of the group's line. */
   const act = (action: SharedAction) => {
     if (action === "retry") void load();
+    else if (action === "accept") void accept();
     else setDialog(action === "turnOn" ? "setup" : "unlock");
   };
 
@@ -642,9 +656,10 @@ export function useSharedNotes(options: SharedNotesOptions) {
       const moved = await sharedMoveIn(key, ref.id);
       optionsRef.current.privateChanged();
       void load();
+      // Encrypted there, but the plain text is still in the private trash and versions.
       optionsRef.current.inform({
         message: optionsRef.current.t(
-          moved.sourceKept ? "sharedNotes.movedKept" : "sharedNotes.moved",
+          moved.sourceKept ? "sharedNotes.movedKept" : "sharedNotes.movedIn",
           { title },
         ),
       });

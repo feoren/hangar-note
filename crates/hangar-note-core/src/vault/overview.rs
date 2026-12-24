@@ -74,6 +74,10 @@ impl SharedNotes {
             _ => return Ok(TeamOverview::NotTeam),
         };
         let line = |reason| Ok(TeamOverview::Team { reason });
+        // The overview records nothing, so a first vault opens without becoming the repository's.
+        if !self.is_confirmed(&project, &vault.vault) && !self.is_first(&project) {
+            return line(TeamReason::Changed);
+        }
         let (client, save) = match self.team_gate(folder, &vault) {
             Ok(gate) => gate,
             Err(reason) => return line(reason),

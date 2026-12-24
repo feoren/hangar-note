@@ -753,6 +753,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             shared::shared_copy_code,
             shared::shared_save_code,
             shared::shared_enable,
+            shared::shared_accept,
             shared::shared_unlock,
             shared::shared_list,
             shared::shared_read,

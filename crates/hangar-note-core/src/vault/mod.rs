@@ -20,6 +20,7 @@
 //! sealed file into Hangar Note's own data folder, `shared/<vault id>/.trash/`. Decrypted text is
 //! never written to disk; contents, titles, keys and the code are never logged.
 
+mod bound;
 mod conflict;
 pub mod desk;
 pub mod format;
@@ -35,6 +36,8 @@ mod team;
 pub mod versions;
 mod watch;
 
+#[cfg(test)]
+mod bound_tests;
 #[cfg(test)]
 mod overview_tests;
 #[cfg(test)]
@@ -74,6 +77,8 @@ pub const TEAM_VAULT_CODE: &str = "team-vault";
 /// A vault this computer knew as a team's whose `vault.json` now says solo (Hangar's
 /// `notes_downgraded`): locked, no action.
 pub const DOWNGRADED_CODE: &str = "downgraded";
+/// `vault.json` names a vault the person never confirmed for this repository (`bound.rs`).
+pub const UNCONFIRMED_CODE: &str = "vault-unconfirmed";
 pub const UNREADABLE_CODE: &str = "unreadable";
 pub const UNSAFE_FOLDER_CODE: &str = "unsafe-folder";
 pub const KEYCHAIN_UNUSABLE_CODE: &str = "keychain-unusable";
@@ -136,6 +141,11 @@ pub enum VaultError {
     /// written until the team's file is back.
     #[error("these shared notes belonged to a team here and now say they are private")]
     Downgraded,
+    /// `vault.json` names another vault than the ones the person confirmed for this repository, or
+    /// the record of them cannot be read (`bound.rs`): nothing is read or written until the
+    /// person says yes or enters the vault's code.
+    #[error("vault.json names a vault that was not confirmed for this repository")]
+    Unconfirmed,
     #[error("note not found")]
     UnknownNote,
     #[error("the note cannot be opened")]
@@ -206,6 +216,7 @@ impl VaultError {
             Self::NewerFormat => NEWER_FORMAT_CODE,
             Self::TeamVault => TEAM_VAULT_CODE,
             Self::Downgraded => DOWNGRADED_CODE,
+            Self::Unconfirmed => UNCONFIRMED_CODE,
             Self::UnknownNote => StorageCode::NotFound.as_str(),
             Self::Unreadable => UNREADABLE_CODE,
             Self::InvalidId => crate::notes::INVALID_ID_CODE,
@@ -361,6 +372,12 @@ pub enum SharedStatus {
     Off,
     Locked {
         reason: LockReason,
+    },
+    /// `vault.json` names another vault than the ones confirmed for this repository, or the record
+    /// of them cannot be read ([`VaultError::Unconfirmed`]): locked until the person says yes to
+    /// `vault`, the id this status read ([`SharedNotes::accept`]).
+    Changed {
+        vault: String,
     },
     /// `vault.json` of a newer format: nothing to do here.
     NewerFormat,

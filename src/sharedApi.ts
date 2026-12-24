@@ -98,6 +98,15 @@ export const sharedEnable = (folderKey: string, label: string, untitled: string)
     checked(parseSharedStatus(value)),
   );
 
+/**
+ * The person's yes to the shared notes a status showed as `changed`: `vault` is the id it named.
+ * Another one meanwhile is not covered by it and shows as changed again.
+ */
+export const sharedAccept = (folderKey: string, vault: string, label: string, untitled: string) =>
+  invoke<unknown>("shared_accept", { folderKey, vault, label, untitled }).then(
+    (value): SharedStatus => checked(parseSharedStatus(value)),
+  );
+
 export const sharedUnlock = (folderKey: string, code: string, label: string, untitled: string) =>
   invoke<unknown>("shared_unlock", { folderKey, code, label, untitled }).then(
     (value): UnlockOutcome => checked(parseUnlock(value)),

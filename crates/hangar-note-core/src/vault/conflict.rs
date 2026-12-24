@@ -223,6 +223,14 @@ impl SharedNotes {
             .find(|e| e.unmerged() && e.path == vault_path)
             .cloned()
         {
+            // In a repository without a record, Git's file (this side's) is the first vault seen,
+            // so the other side is not taken over along with it.
+            if let Some(VaultFile::Known(vault)) = Self::read_vault(&project)? {
+                match self.require_confirmed(&project, &vault.vault) {
+                    Ok(()) | Err(VaultError::Unconfirmed) => {}
+                    Err(error) => return Err(error),
+                }
+            }
             // It decides which vault the notes belong to.
             self.resolve_vault(&run, &project, &entry.code)?;
             entries = run.status()?;
@@ -245,6 +253,17 @@ impl SharedNotes {
             }
             Some(VaultFile::Known(vault)) => vault,
         };
+        // Before the keychain, Hangar or any note: the key of another project's vault lies in the
+        // same keychain, so it would open here without a word (`bound.rs`).
+        match self.require_confirmed(&project, &vault.vault) {
+            Ok(()) => {}
+            Err(VaultError::Unconfirmed) => {
+                return Ok(SharedStatus::Changed {
+                    vault: vault.vault.to_hex(),
+                })
+            }
+            Err(error) => return Err(error),
+        }
         if vault.is_team() {
             return self.team_status(folder, &run, &project, vault, entries, label);
         }
@@ -570,11 +589,13 @@ impl SharedNotes {
     }
 
     /// Two branches turned notes on. Resolved only when both sides are solo vaults of this
-    /// format and this computer holds both key rings: the vault whose id sorts first stays and
+    /// format, the person confirmed both for this repository (`bound.rs`) and this computer holds
+    /// both key rings: the vault whose id sorts first stays and
     /// the other's notes are sealed anew into it under the same ids, one note per hold of the
-    /// lock. A side of a newer format, a damaged or team side, a stage that could not be read, or
-    /// a ring this computer lacks leaves the conflict to the person (or to Hangar): a foreign
-    /// vault never wins by its id.
+    /// lock. A side of a newer format, a damaged or team side, one not confirmed here, a stage that
+    /// could not be read, or a ring this computer lacks leaves the conflict to the person (or to
+    /// Hangar) and touches no byte: a foreign vault never wins by its id, nor by its key, which
+    /// this computer may hold from another project.
     fn resolve_vault(
         &self,
         run: &Run<'_>,
@@ -585,6 +606,8 @@ impl SharedNotes {
         let Some(sides) = run.stages(code, &path)? else {
             return Ok(());
         };
+        // Also when only one side has the file, or both name the same vault: what is written and
+        // staged decides which vault the notes belong to.
         // A solo side of a vault known here as a team's is left to the person, like a team, a
         // newer or a damaged side; a record that cannot be checked counts as present.
         let solo = |bytes: &Option<Vec<u8>>| -> Result<Option<(Vec<u8>, Vault)>, ()> {
@@ -592,7 +615,9 @@ impl SharedNotes {
                 None => Ok(None),
                 Some(bytes) => match parse_vault(bytes) {
                     VaultFile::Known(vault)
-                        if !vault.is_team() && !self.team_marked(&vault.vault).unwrap_or(true) =>
+                        if !vault.is_team()
+                            && self.is_confirmed(project, &vault.vault)
+                            && !self.team_marked(&vault.vault).unwrap_or(true) =>
                     {
                         Ok(Some((bytes.clone(), vault)))
                     }

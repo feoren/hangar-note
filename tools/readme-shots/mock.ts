@@ -1067,24 +1067,26 @@ function driveView(): DriveSyncView {
 const SHARED_SCENE =
   SCENE === "shared-setup"
     ? "off"
-    : SCENE === "shared-locked" || SCENE === "shared-unlock"
-      ? "locked"
-      : SCENE === "shared-open" ||
-          SCENE === "shared-page" ||
-          SCENE === "shared-search" ||
-          SCENE === "shared-versions"
-        ? "open"
-        : SCENE === "shared-team" ||
-            SCENE === "shared-team-page" ||
-            SCENE === "shared-versions-team"
-          ? "team"
-          : SCENE === "shared-team-off"
-            ? "teamOff"
-            : SCENE === "team-level"
-              ? "teamLevel"
-              : SCENE === "team"
-                ? "teamAll"
-                : null;
+    : SCENE === "shared-changed"
+      ? "changed"
+      : SCENE === "shared-locked" || SCENE === "shared-unlock"
+        ? "locked"
+        : SCENE === "shared-open" ||
+            SCENE === "shared-page" ||
+            SCENE === "shared-search" ||
+            SCENE === "shared-versions"
+          ? "open"
+          : SCENE === "shared-team" ||
+              SCENE === "shared-team-page" ||
+              SCENE === "shared-versions-team"
+            ? "team"
+            : SCENE === "shared-team-off"
+              ? "teamOff"
+              : SCENE === "team-level"
+                ? "teamLevel"
+                : SCENE === "team"
+                  ? "teamAll"
+                  : null;
 /**
  * A shared note on the desktop (ADR 0021 and 0022, "Sticky notes and sending"), in the window
  * `shared-note-0`: open with its text (`shared-sticky`), its vault locked on this computer
@@ -1214,6 +1216,7 @@ function sharedState(args: Args): unknown {
   }
   if (SHARED_SCENE === "off") return { state: "off" };
   if (SHARED_SCENE === "locked") return { state: "locked", reason: "needsCode" };
+  if (SHARED_SCENE === "changed") return { state: "changed", vault: "0a".repeat(16) };
   if (SHARED_SCENE === "teamOff") return { state: "team", reason: "hangarNotRunning" };
   if (SHARED_SCENE === "team") {
     return {

@@ -320,6 +320,7 @@ const shared = vi.hoisted(() => {
     sharedCopyCode: vi.fn(),
     sharedSaveCode: vi.fn(),
     sharedEnable: vi.fn(),
+    sharedAccept: vi.fn(),
     sharedUnlock: vi.fn(),
     sharedList: vi.fn(),
     sharedRead: vi.fn(),
@@ -7623,6 +7624,27 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     expect(container.querySelector(".shared-dialog")).toBeNull();
   });
 
+  it("asks before it goes on with other shared notes than before, and opens them on a yes", async () => {
+    const vault = "0a".repeat(16);
+    shared.sharedStatus.mockResolvedValue({ state: "changed", vault });
+    await showShop();
+    expect(group()?.textContent).toContain(t("sharedNotes.changed"));
+    expect(shared.sharedList).not.toHaveBeenCalled();
+    shared.sharedAccept.mockImplementation(() => {
+      shared.sharedStatus.mockResolvedValue({ state: "locked", reason: "needsCode" });
+      return Promise.resolve({ state: "locked", reason: "needsCode" });
+    });
+    await click(button(t("sharedNotes.useThese")));
+    // The yes covers the notes that were shown, and no others.
+    expect(shared.sharedAccept).toHaveBeenCalledWith(
+      "s",
+      vault,
+      t("sharedNotes.otherVersion"),
+      "Notiz",
+    );
+    expect(group()?.textContent).toContain(t("sharedNotes.lockedLine"));
+  });
+
   it("answers a code that does not open calmly below the field, never as an error", async () => {
     shared.sharedStatus.mockResolvedValue({ state: "locked", reason: "needsCode" });
     await showShop();
@@ -8446,6 +8468,8 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     await openRowMenu("Kunden");
     await click(menuItem(t("sharedNotes.moveToShared")));
     expect(shared.sharedMoveIn).toHaveBeenCalledWith("s", B);
+    // Where its unencrypted text still is.
+    expect(container.textContent).toContain(t("sharedNotes.movedIn", { title: "Kunden" }));
   });
 
   /** The backend says another program changed the shared notes of `folderKey`. */

@@ -488,7 +488,7 @@ pub(super) fn enabled(dir: &Path) -> (PathBuf, SharedNotes, Arc<MemoryKeyStore>,
     (repo, notes, keys, code)
 }
 
-fn vault_of(repo: &Path) -> Vault {
+pub(super) fn vault_of(repo: &Path) -> Vault {
     match parse_vault(&fs::read(repo.join(NOTES_PATH).join(VAULT_FILE)).unwrap()) {
         VaultFile::Known(vault) => vault,
         other => panic!("{other:?}"),
@@ -2124,4 +2124,75 @@ fn an_absorbed_vault_known_as_a_teams_lends_no_key() {
     .unwrap();
     notes.status(&repo, LABEL, UNTITLED).unwrap();
     assert_ne!(fs::read(note_path(&repo, id)).unwrap(), sealed.as_bytes());
+}
+
+/// Security check of 2026-12, N2: whether a folder leads to a share is found out without looking
+/// at anything behind the link, since that would already offer the host the person's credentials.
+#[cfg(windows)]
+#[test]
+fn a_link_to_a_share_is_found_without_following_it() {
+    use std::cell::RefCell;
+    let links = [
+        (r"C:\work\share", r"\\server\share\project"),
+        (r"C:\work\device", r"\\?\GLOBALROOT\Device\Mup\server\share"),
+        (r"C:\work\mapped", r"Z:\project"),
+        (r"C:\work\twice", r"C:\work\share"),
+        (r"C:\work\relative", r"..\work\share"),
+        (r"C:\work\round", r"C:\work\round"),
+        (r"C:\work\local", r"D:\project"),
+        (r"C:\work\volume", r"\\?\Volume{0011}\"),
+    ];
+    let looked = RefCell::new(Vec::new());
+    let leads = |path: &str| {
+        looked.borrow_mut().clear();
+        git::leads_away(Path::new(path), &|path| path.starts_with(r"Z:\"), &|path| {
+            looked.borrow_mut().push(path.to_path_buf());
+            links
+                .iter()
+                .find(|(from, _)| path == Path::new(from))
+                .map(|(_, to)| PathBuf::from(to))
+        })
+    };
+    for far in [
+        r"C:\work\share\repo",
+        r"C:\work\device\repo",
+        r"C:\work\mapped\repo",
+        r"C:\work\twice\repo",
+        r"C:\work\relative\repo",
+        r"C:\work\round\repo",
+    ] {
+        assert!(leads(far), "{far}");
+        // Nothing behind the link was looked at.
+        assert!(
+            !looked.borrow().iter().any(|path| path.ends_with("repo")
+                || git::is_remote(path)
+                || path.starts_with(r"Z:\")),
+            "{far}: {looked:?}"
+        );
+    }
+    assert!(leads(r"Z:\repo"));
+    assert!(looked.borrow().is_empty());
+    for near in [
+        r"C:\work\repo",
+        r"C:\work\local\repo",
+        r"C:\work\volume\repo",
+    ] {
+        assert!(!leads(near), "{near}");
+        assert!(looked.borrow().iter().any(|path| path.ends_with("repo")));
+    }
+}
+
+/// A real junction to a folder on this computer stays usable.
+#[test]
+fn a_junction_to_a_local_folder_is_still_a_local_folder() {
+    let dir = TempDir::new("vault-local-junction");
+    let target = dir.path().join("target");
+    fs::create_dir_all(target.join("inner")).unwrap();
+    let link = dir.path().join("link");
+    if !crate::test_support::make_dir_link(&target, &link) {
+        return;
+    }
+    assert!(!git::leads_to_remote(&link.join("inner")));
+    assert!(git::check_folder(&link.join("inner")).is_ok());
+    let _ = fs::remove_dir(&link);
 }
