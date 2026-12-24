@@ -38,7 +38,6 @@ import {
 } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
-import { languages } from "@codemirror/language-data";
 import {
   Compartment,
   EditorSelection,
@@ -80,6 +79,7 @@ import {
 } from "./dueDates";
 import { roll, setRepeat, setTime, untickOffsets, type LineEdit } from "./recur";
 import { calculations, takeCalculation, type EditorCalc } from "./editorCalc";
+import { codeColors } from "./editorCode";
 import { dictationInsert } from "./dictation";
 import {
   chatPreview,
@@ -1523,7 +1523,7 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
         // Code in fenced blocks is colored by its language, each one loaded only once a block
         // names it (ADR 0024): the descriptions are small, the parsers come in chunks of their own.
         markdownWhileLight(doc, () =>
-          markdown({ base: markdownLanguage, codeLanguages: languages }),
+          markdown({ base: markdownLanguage, extensions: [codeColors] }),
         ),
         syntaxHighlighting(highlight),
         taskPlugin(options.taskLabel),
