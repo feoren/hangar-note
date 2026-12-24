@@ -888,8 +888,10 @@ impl NotesService {
 
     /// Not counted by [`Self::search_with`]'s generation: the local channel searches through here, and
     /// it must never cancel (or be cancelled by) the notes area's search.
+    ///
+    /// The channel's answers leave the app, so the text of images stays out of them (ADR 0051).
     pub fn search(&self, query: &str) -> Result<Vec<HitRow>, ServiceError> {
-        self.rows_of(self.store.search(query)?)
+        self.rows_of(self.store.search_written(query)?)
     }
 
     /// As [`Self::search`]; with `has_tasks` only notes with an open task are kept, decided where
@@ -4070,6 +4072,33 @@ mod tests {
         assert!(rows[0].preview.ends_with("xcat"));
         let excerpts = service.excerpts(&folder, 10).unwrap();
         assert!(excerpts[0].excerpt.starts_with("cat xxx"));
+    }
+
+    /// ADR 0051: the local channel searches through `search`, whose answers leave the app, so
+    /// image text finds nothing there while the notes area's search finds it.
+    #[test]
+    fn the_channels_search_leaves_image_text_out() {
+        let dir = TempDir::new("service-search-images");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        service
+            .create_with_text(&general, "First", "", NoteColor::Mint)
+            .unwrap();
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        png.extend(4u32.to_be_bytes());
+        png.extend(4u32.to_be_bytes());
+        png.extend([8, 0, 0, 0, 0]);
+        let data = data_encoding::BASE64.encode(&png);
+        let address = crate::images::add(service.store(), &general, &data).unwrap();
+        let name = crate::images::ImageName::parse(&address).unwrap();
+        let texts = std::sync::Arc::new(crate::image_text::ImageTextStore::open(dir.path()));
+        texts.put(name.hash(), "marker-s4").unwrap();
+        service.store().search_images(texts);
+        service
+            .create_with_text(&general, "Scan", &format!("![]({address})"), NoteColor::Sky)
+            .unwrap();
+        assert_eq!(service.search_with("marker-s4", false).unwrap().len(), 1);
+        assert!(service.search("marker-s4").unwrap().is_empty());
     }
 
     #[test]

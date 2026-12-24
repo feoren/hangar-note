@@ -7,8 +7,10 @@ pub mod desk_sets;
 pub mod dictation;
 pub mod hangar;
 pub mod image_gate;
+pub mod image_text;
 pub mod import;
 pub mod jumplist;
+pub mod ocr;
 pub mod project_sticky;
 pub mod reminders;
 pub mod shared;
@@ -53,6 +55,9 @@ fn watch_outside_changes(app: AppHandle, service: Arc<NotesService>, drive: Arc<
             loop {
                 std::thread::sleep(watch::POLL_INTERVAL);
                 let changed = service.outside_changes();
+                if !changed.is_empty() {
+                    image_text::images_changed(&app);
+                }
                 windows::notify_outside(&app, &service, &changed);
                 drive.scopes_changed(&changed);
                 // The shared notes of the projects the notes area showed (ADR 0021).
@@ -426,6 +431,8 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
                 }
             })?);
             app.manage(service.clone());
+            // The text in images (ADR 0051): searched once read, read in the background.
+            image_text::start(app.handle(), &data_dir, service.clone());
             app.manage(Replies::default());
             dictation::manage(app, &data_dir, isolated);
             app.manage(hangar_note_core::family::FamilyGate::default());
@@ -561,6 +568,9 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::note_rolled_up,
             commands::set_note_project_only,
             commands::hidden_stickies,
+            image_text::image_text_status,
+            image_text::read_note_image_text,
+            image_text::read_sticky_image_text,
             commands::arrange_stickies,
             desk_sets::list_desk_sets,
             desk_sets::save_desk_set,

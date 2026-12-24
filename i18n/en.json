@@ -865,5 +865,14 @@
   "dictation.copy": "Copy",
   "dictation.discard": "Discard",
   "dictation.limit": "A recording is at most one minute long.",
-  "dictation.unsupported": "This processor cannot run speech recognition (it lacks AVX2)."
+  "dictation.unsupported": "This processor cannot run speech recognition (it lacks AVX2).",
+  "imageText.copy": "Copy text",
+  "imageText.insert": "Put text into the note",
+  "imageText.copied": "Text copied from the image.",
+  "imageText.copyFailed": "The text was not copied.",
+  "imageText.none": "No text was found in this image.",
+  "imageText.noLanguage": "Windows has no language with text recognition. Add one in the Windows settings under “Time & language”.",
+  "imageText.failed": "The text of this image could not be read.",
+  "imageText.moved": "The text was not put in, because the note has changed meanwhile.",
+  "imageText.found": "Found in the text of an image"
 }

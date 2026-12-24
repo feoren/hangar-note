@@ -18,7 +18,7 @@ import {
 import { applyAppearance } from "./appearance";
 import { swatchColor } from "./colors";
 import { createTranslator, I18nContext, loadDictionary, useT, type Language } from "./i18n";
-import { ArchiveIcon, DesktopIcon, SearchIcon } from "./icons";
+import { ArchiveIcon, DesktopIcon, ImageTextIcon, SearchIcon } from "./icons";
 import { plainExcerpt } from "./noteText";
 import type { Look } from "./looks";
 import {
@@ -221,6 +221,12 @@ export function QuickSearch({ look }: { look: Look }) {
                         <span className="quick-search-desk" title={t("archive.mark")}>
                           <ArchiveIcon size={14} />
                           <span className="sr-only">{t("archive.mark")}</span>
+                        </span>
+                      )}
+                      {hit.fromImage === true && (
+                        <span className="quick-search-desk" title={t("imageText.found")}>
+                          <ImageTextIcon size={14} />
+                          <span className="sr-only">{t("imageText.found")}</span>
                         </span>
                       )}
                       {hit.onDesktop && (

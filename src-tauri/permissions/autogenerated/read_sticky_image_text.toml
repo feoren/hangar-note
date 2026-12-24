@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-sticky-image-text"
+description = "Enables the read_sticky_image_text command without any pre-configured scope."
+commands.allow = ["read_sticky_image_text"]
+
+[[permission]]
+identifier = "deny-read-sticky-image-text"
+description = "Denies the read_sticky_image_text command without any pre-configured scope."
+commands.deny = ["read_sticky_image_text"]

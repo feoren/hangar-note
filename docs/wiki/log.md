@@ -947,3 +947,12 @@ Decided how Hangar's dictation is taken over for a notes app with several window
 
 ## [2026-12-24] update | ADR 0049 after acceptance review
 Untaken text counts as busy for 5 s; focus behavior on Windows read from tao and tauri-runtime-wry; sign-out loses a running dictation.
+
+## [2026-12-24] ingest | Windows.Media.Ocr from an unpackaged program
+Measured and read the documentation. Pages changed: sources/windows-ocr-measurement.md (new), index.md.
+
+## [2026-12-24] schema | ADR 0051: text in images
+Decided how image text is recognized, cached and searched. Pages changed: decisions/0051-text-in-images.md (new), index.md.
+
+## [2026-12-24] schema | ADR 0051: security review follow-ups
+The image reader is no sandbox, a reader that ran out of time gets a second try. Pages changed: decisions/0051-text-in-images.md.

@@ -25,6 +25,7 @@ import {
   CloseIcon,
   CloudCheckIcon,
   DesktopHiddenIcon,
+  ImageTextIcon,
   DesktopIcon,
   EyeIcon,
   LockIcon,
@@ -394,6 +395,12 @@ export function RowMeta({
         <span className="note-row-mark" title={t("archive.mark")}>
           <ArchiveIcon size={14} />
           <span className="sr-only">{t("archive.mark")}</span>
+        </span>
+      )}
+      {row.fromImage === true && (
+        <span className="note-row-mark" title={t("imageText.found")}>
+          <ImageTextIcon size={14} />
+          <span className="sr-only">{t("imageText.found")}</span>
         </span>
       )}
       {row.onDesktop && <DesktopMark t={t} hidden={m.rowHidden(row)} />}

@@ -64,6 +64,9 @@ pub struct QuickHit {
     /// A shared project note (ADR 0021): it opens on its page in the notes area, never as a
     /// sticky note.
     pub shared: bool,
+    /// Found in the text of one of its images (ADR 0051).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub from_image: bool,
 }
 
 /// The name a project shows by: the last part of its folder, cut to [`MAX_PROJECT_CHARS`].
@@ -103,6 +106,7 @@ fn row(
         on_desktop: look.open,
         archived,
         shared: false,
+        from_image: false,
     }
 }
 
@@ -119,6 +123,7 @@ fn shared_row(hit: SharedHit) -> QuickHit {
         on_desktop: hit.on_desktop,
         archived: false,
         shared: true,
+        from_image: false,
     }
 }
 
@@ -221,7 +226,8 @@ pub fn quick_search(
         .into_iter()
         .map(|hit| {
             let in_title = hit.title.to_lowercase().contains(&lower);
-            let row = row(
+            let from_image = hit.from_image;
+            let mut row = row(
                 service,
                 hit.folder_key,
                 hit.path.as_deref(),
@@ -230,6 +236,7 @@ pub fn quick_search(
                 hit.excerpt,
                 hit.updated_at,
             );
+            row.from_image = from_image;
             (in_title, row)
         })
         .collect();
@@ -386,6 +393,33 @@ mod tests {
         } else {
             "/projects/atlas-web"
         })
+    }
+
+    /// ADR 0051: a hit found in the text of an image says so.
+    #[test]
+    fn a_hit_from_an_image_is_marked() {
+        let dir = TempDir::new("quick-search-image");
+        let service = service(&dir);
+        let general = NoteFolder::general();
+        service
+            .create_with_text(&general, "First", "", NoteColor::Mint)
+            .unwrap();
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        png.extend(4u32.to_be_bytes());
+        png.extend(4u32.to_be_bytes());
+        png.extend([8, 0, 0, 0, 0]);
+        let data = data_encoding::BASE64.encode(&png);
+        let address = crate::images::add(service.store(), &general, &data).unwrap();
+        let name = crate::images::ImageName::parse(&address).unwrap();
+        let texts = Arc::new(crate::image_text::ImageTextStore::open(dir.path()));
+        texts.put(name.hash(), "marker-s2").unwrap();
+        service.store().search_images(texts);
+        service
+            .create_with_text(&general, "Scan", &format!("![]({address})"), NoteColor::Sky)
+            .unwrap();
+        let hits = search(&service, "marker-s2", Vec::new());
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].from_image);
     }
 
     #[test]

@@ -865,5 +865,14 @@
   "dictation.copy": "Kopiuj",
   "dictation.discard": "Odrzuć",
   "dictation.limit": "Nagranie trwa najwyżej minutę.",
-  "dictation.unsupported": "Ten procesor nie obsłuży rozpoznawania mowy (brakuje AVX2)."
+  "dictation.unsupported": "Ten procesor nie obsłuży rozpoznawania mowy (brakuje AVX2).",
+  "imageText.copy": "Kopiuj tekst",
+  "imageText.insert": "Wstaw tekst do notatki",
+  "imageText.copied": "Skopiowano tekst z obrazu.",
+  "imageText.copyFailed": "Tekst nie został skopiowany.",
+  "imageText.none": "Na tym obrazie nie znaleziono tekstu.",
+  "imageText.noLanguage": "System Windows nie ma języka z rozpoznawaniem tekstu. Dodaj go w ustawieniach Windows w sekcji „Czas i język”.",
+  "imageText.failed": "Nie udało się odczytać tekstu z tego obrazu.",
+  "imageText.moved": "Tekst nie został wstawiony, bo notatka się w międzyczasie zmieniła.",
+  "imageText.found": "Znaleziono w tekście obrazu"
 }

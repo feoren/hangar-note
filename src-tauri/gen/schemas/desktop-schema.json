@@ -465,6 +465,12 @@
           "markdownDescription": "Enables the hub_memory command without any pre-configured scope."
         },
         {
+          "description": "Enables the image_text_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-image-text-status",
+          "markdownDescription": "Enables the image_text_status command without any pre-configured scope."
+        },
+        {
           "description": "Enables the import_cancel command without any pre-configured scope.",
           "type": "string",
           "const": "allow-import-cancel",
@@ -651,10 +657,22 @@
           "markdownDescription": "Enables the read_note_image command without any pre-configured scope."
         },
         {
+          "description": "Enables the read_note_image_text command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-read-note-image-text",
+          "markdownDescription": "Enables the read_note_image_text command without any pre-configured scope."
+        },
+        {
           "description": "Enables the read_sticky_image command without any pre-configured scope.",
           "type": "string",
           "const": "allow-read-sticky-image",
           "markdownDescription": "Enables the read_sticky_image command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the read_sticky_image_text command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-read-sticky-image-text",
+          "markdownDescription": "Enables the read_sticky_image_text command without any pre-configured scope."
         },
         {
           "description": "Enables the read_version command without any pre-configured scope.",
@@ -1503,6 +1521,12 @@
           "markdownDescription": "Denies the hub_memory command without any pre-configured scope."
         },
         {
+          "description": "Denies the image_text_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-image-text-status",
+          "markdownDescription": "Denies the image_text_status command without any pre-configured scope."
+        },
+        {
           "description": "Denies the import_cancel command without any pre-configured scope.",
           "type": "string",
           "const": "deny-import-cancel",
@@ -1689,10 +1713,22 @@
           "markdownDescription": "Denies the read_note_image command without any pre-configured scope."
         },
         {
+          "description": "Denies the read_note_image_text command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-read-note-image-text",
+          "markdownDescription": "Denies the read_note_image_text command without any pre-configured scope."
+        },
+        {
           "description": "Denies the read_sticky_image command without any pre-configured scope.",
           "type": "string",
           "const": "deny-read-sticky-image",
           "markdownDescription": "Denies the read_sticky_image command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the read_sticky_image_text command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-read-sticky-image-text",
+          "markdownDescription": "Denies the read_sticky_image_text command without any pre-configured scope."
         },
         {
           "description": "Denies the read_version command without any pre-configured scope.",

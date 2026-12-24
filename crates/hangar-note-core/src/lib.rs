@@ -26,6 +26,7 @@ pub mod history;
 pub mod host_watch;
 pub mod hotkey;
 pub mod i18n;
+pub mod image_text;
 pub mod images;
 pub mod import;
 pub mod install;
@@ -36,6 +37,7 @@ pub mod meta;
 pub mod naming;
 pub mod notes;
 pub mod notices;
+pub mod ocr_child;
 pub mod palette;
 #[cfg(unix)]
 pub mod private_dirs;

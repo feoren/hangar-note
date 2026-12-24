@@ -48,6 +48,8 @@ import {
   projectBranch,
   readNote,
   readNoteImage,
+  readNoteImageText,
+  imageTextStatus,
   renameNote,
   restoreCategory,
   restoreNote,
@@ -341,6 +343,8 @@ export interface Row extends NoteRef {
   progress: ChecklistProgress | null;
   /** Where its card lies on the free board (ADR 0039); `null` for a card in the columns. */
   card: CardPlace | null;
+  /** A search hit found in the text of one of its images (ADR 0051). */
+  fromImage?: boolean;
   /** The start of the content for a card; `null` for a search hit, which has only its excerpt. */
   preview: string | null;
 }
@@ -573,6 +577,12 @@ export function useNotesArea(app: AppSettings) {
       sizeHint: t("image.sizeHint"),
     }),
     [t],
+  );
+  /** Whether text can be recognized in images here (ADR 0051). */
+  const [textOffered] = useState(() =>
+    imageTextStatus()
+      .then((status) => status !== "unsupported")
+      .catch(() => false),
   );
   const [previewTick, setPreviewTick] = useState(0);
   const [renaming, setRenaming] = useState(false);
@@ -1414,6 +1424,22 @@ export function useNotesArea(app: AppSettings) {
       calc: editorCalc(t),
       formatBar: formatBarWords(t, PLATFORM),
       images: {
+        text: {
+          bind: () => {
+            const folder = noteRef.current?.folder ?? GENERAL_FOLDER;
+            return {
+              words: { copy: t("imageText.copy"), insert: t("imageText.insert") },
+              offered: textOffered,
+              read: (path) => readNoteImageText(folder, path),
+              copy: copyText,
+              notify: (notice) => {
+                const told = { message: t(notice) };
+                if (notice === "imageText.copied") inform(told);
+                else report(told);
+              },
+            };
+          },
+        },
         scope: () => imagesOf(noteRef.current?.folder ?? GENERAL_FOLDER),
         words: imageWords,
         onFailed: fail,
@@ -1428,7 +1454,7 @@ export function useNotesArea(app: AppSettings) {
       },
     });
     return editor.current;
-  }, [flush, t, cursor, linkScope, imagesOf, imageWords, fail, inform, report]);
+  }, [flush, t, cursor, linkScope, imagesOf, imageWords, textOffered, fail, inform, report]);
 
   useEffect(
     () => () => {
@@ -1694,6 +1720,7 @@ export function useNotesArea(app: AppSettings) {
                 categories: hit.categories ?? [],
                 pinned: hit.pinned ?? false,
                 archived: hit.archived ?? false,
+                fromImage: hit.fromImage ?? false,
                 excerpt: plainExcerpt(hit.excerpt, hit.title),
                 // A hit comes as one line, cut around what was found.
                 lines: [plainExcerpt(hit.excerpt, hit.title)].filter((line) => line !== ""),

@@ -72,6 +72,8 @@ export interface SearchHit {
   pinned?: boolean;
   archived?: boolean;
   card?: CardPlace | null;
+  /** Found only in the text of one of its images (ADR 0051). */
+  fromImage?: boolean;
 }
 
 /** A note with everything an editor needs (`OpenedNote` in service.rs). */
@@ -348,6 +350,8 @@ export interface QuickHit {
   archived: boolean;
   /** A shared project note (ADR 0021): it opens on its page in the notes area. */
   shared: boolean;
+  /** Found in the text of one of its images (ADR 0051). */
+  fromImage?: boolean;
 }
 
 export interface Settings {
@@ -700,6 +704,22 @@ export interface HiddenSticky {
   id: string;
 }
 
+/** Whether text in images can be recognized here (ADR 0051). */
+export type ImageTextStatus = "available" | "noLanguage" | "unsupported";
+
+/** The text of one image, or why there is none. */
+export type ImageTextAnswer =
+  { status: "text"; text: string } | { status: "none" | "noLanguage" | "failed" };
+
+export function parseImageTextAnswer(value: unknown): ImageTextAnswer {
+  if (!isRecord(value)) return { status: "failed" };
+  if (value.status === "text" && typeof value.text === "string" && value.text !== "") {
+    return { status: "text", text: value.text };
+  }
+  if (value.status === "none" || value.status === "noLanguage") return { status: value.status };
+  return { status: "failed" };
+}
+
 /** A session without one of its fields in a usable form, `null`. */
 function parseHangarSession(value: unknown): HangarSession | null {
   if (!isRecord(value)) return null;
@@ -1044,6 +1064,16 @@ export const noteRolledUp = () => invoke<boolean>("note_rolled_up");
 /** "Only while its project is active" of the calling sticky note (ADR 0028); the stored value. */
 export const setNoteProjectOnly = (projectOnly: boolean) =>
   invoke<boolean>("set_note_project_only", { projectOnly });
+export const imageTextStatus = (): Promise<ImageTextStatus> =>
+  invoke<unknown>("image_text_status").then((value) =>
+    value === "available" || value === "noLanguage" ? value : "unsupported",
+  );
+/** The text of an image a note links (ADR 0051), recognized on this computer. */
+export const readNoteImageText = (folder: NoteFolder, path: string) =>
+  invoke<unknown>("read_note_image_text", { folder, path }).then(parseImageTextAnswer);
+/** The same from a sticky note; the backend knows the note's folder by the window. */
+export const readStickyImageText = (path: string) =>
+  invoke<unknown>("read_sticky_image_text", { path }).then(parseImageTextAnswer);
 /** Every sticky note in columns on the primary monitor, lost ones included (ADR 0018). */
 export const arrangeStickies = () => invoke<null>("arrange_stickies");
 
@@ -1213,6 +1243,7 @@ export function parseQuickHits(value: unknown): QuickHit[] {
       onDesktop: onDesktop === true,
       archived: archived === true,
       shared: shared === true,
+      ...(item.fromImage === true && { fromImage: true }),
     });
   }
   return rows;

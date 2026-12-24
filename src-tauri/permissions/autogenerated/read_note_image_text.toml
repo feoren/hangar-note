@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-note-image-text"
+description = "Enables the read_note_image_text command without any pre-configured scope."
+commands.allow = ["read_note_image_text"]
+
+[[permission]]
+identifier = "deny-read-note-image-text"
+description = "Denies the read_note_image_text command without any pre-configured scope."
+commands.deny = ["read_note_image_text"]

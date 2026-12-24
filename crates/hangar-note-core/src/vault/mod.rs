@@ -28,7 +28,7 @@ pub mod keychain;
 pub mod looks;
 pub mod moves;
 mod overview;
-mod proctree;
+pub(crate) mod proctree;
 pub mod search;
 mod store;
 mod team;

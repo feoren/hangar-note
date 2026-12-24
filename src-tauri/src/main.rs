@@ -23,6 +23,13 @@ fn prefer_x11() {
 }
 
 fn main() -> ExitCode {
+    // The image reader's process (ADR 0051): before everything of the app.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == hangar_note_core::ocr_child::ARG)
+    {
+        return hangar_note_lib::ocr::worker();
+    }
     #[cfg(target_os = "linux")]
     prefer_x11();
     // Before any window: the taskbar ties windows, pinned button and jump list by this ID.

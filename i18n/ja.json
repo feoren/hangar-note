@@ -865,5 +865,14 @@
   "dictation.copy": "コピー",
   "dictation.discard": "破棄",
   "dictation.limit": "録音は最長1分です。",
-  "dictation.unsupported": "このプロセッサでは音声認識を実行できません（AVX2がありません）。"
+  "dictation.unsupported": "このプロセッサでは音声認識を実行できません（AVX2がありません）。",
+  "imageText.copy": "テキストをコピー",
+  "imageText.insert": "テキストをノートに挿入",
+  "imageText.copied": "画像のテキストをコピーしました。",
+  "imageText.copyFailed": "テキストをコピーできませんでした。",
+  "imageText.none": "この画像にテキストは見つかりませんでした。",
+  "imageText.noLanguage": "Windows に文字認識に対応した言語がありません。Windows の設定の「時刻と言語」で追加してください。",
+  "imageText.failed": "この画像のテキストを読み取れませんでした。",
+  "imageText.moved": "その間にノートが変更されたため、テキストは挿入されませんでした。",
+  "imageText.found": "画像内のテキストで一致"
 }

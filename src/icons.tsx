@@ -143,6 +143,16 @@ export function EyeIcon(props: IconProps) {
   );
 }
 
+/** A picture with lines of text: found in the text of an image (ADR 0051). */
+export function ImageTextIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+      <path d="M4.5 6h7M4.5 8.5h7M4.5 11h4" />
+    </Svg>
+  );
+}
+
 /** A note on a screen: "on the desktop". */
 export function DesktopIcon(props: IconProps) {
   return (

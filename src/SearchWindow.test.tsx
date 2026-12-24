@@ -149,6 +149,13 @@ describe("the quick search window (ADR 0017)", () => {
     expect(container.textContent).toContain(t("search.none"));
   });
 
+  it("marks a hit found only in an image's text (ADR 0051)", async () => {
+    api.quickSearch.mockResolvedValue([{ ...hit("a", "Scan", null), fromImage: true }]);
+    await render();
+    const mark = container.querySelector(".quick-search-row .quick-search-desk");
+    expect(mark?.getAttribute("title")).toBe(t("imageText.found"));
+  });
+
   it("chooses with the arrows and opens the chosen note once with Enter", async () => {
     await render();
     await press("ArrowDown");

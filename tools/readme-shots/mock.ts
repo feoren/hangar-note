@@ -1606,6 +1606,10 @@ const handlers: Record<string, (args: Args) => unknown> = {
     SCENE === "project-hidden"
       ? [{ folderKey: folderKeyOf(ATLAS_WEB), id: PROJECT_STICKY_ID }]
       : [],
+  // The text in images (ADR 0051).
+  image_text_status: () => "available",
+  read_note_image_text: () => ({ status: "text", text: "Harbor 09:30" }),
+  read_sticky_image_text: () => ({ status: "text", text: "Harbor 09:30" }),
   arrange_stickies: () => null,
   window_ready: () => null,
   search_settings: () => {

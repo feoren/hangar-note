@@ -865,5 +865,14 @@
   "dictation.copy": "复制",
   "dictation.discard": "丢弃",
   "dictation.limit": "每次录音最长一分钟。",
-  "dictation.unsupported": "此处理器无法运行语音识别（缺少 AVX2）。"
+  "dictation.unsupported": "此处理器无法运行语音识别（缺少 AVX2）。",
+  "imageText.copy": "复制文字",
+  "imageText.insert": "将文字插入笔记",
+  "imageText.copied": "已复制图片中的文字。",
+  "imageText.copyFailed": "文字未复制。",
+  "imageText.none": "这张图片中没有识别到文字。",
+  "imageText.noLanguage": "Windows 中没有支持文字识别的语言。请在 Windows 设置的“时间和语言”中添加。",
+  "imageText.failed": "无法读取这张图片中的文字。",
+  "imageText.moved": "笔记在此期间已更改，因此未插入文字。",
+  "imageText.found": "在图片文字中找到"
 }

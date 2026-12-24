@@ -895,6 +895,30 @@ describe("notes area", () => {
     expect(container.querySelector<HTMLElement>(".note-body")?.hidden).toBe(false);
   });
 
+  it("marks a hit found only in an image's text (ADR 0051)", async () => {
+    vi.mocked(searchNotes).mockResolvedValue([
+      {
+        path: null,
+        folderKey: "general",
+        id: A,
+        title: "Einkaufen",
+        updatedAt: 1,
+        color: "mint",
+        onDesktop: false,
+        excerpt: "marker-s3",
+        fromImage: true,
+      },
+    ]);
+    try {
+      await render();
+      await searchForText("marker-s3");
+      const mark = container.querySelector(".note-row .note-row-mark");
+      expect(mark?.getAttribute("title")).toBe(t("imageText.found"));
+    } finally {
+      vi.mocked(searchNotes).mockResolvedValue([]);
+    }
+  });
+
   it("says when a note's sticky note is hidden because another project is active (ADR 0028)", async () => {
     api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint", { onDesktop: true })]);
     api.readNote.mockResolvedValue(opened(A, "Einkaufen", { onDesktop: true }));

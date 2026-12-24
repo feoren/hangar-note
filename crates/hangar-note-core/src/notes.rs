@@ -56,7 +56,7 @@ use std::fs;
 use std::io::{self, Read as _};
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize, Serializer};
@@ -226,7 +226,13 @@ pub struct SearchHit {
     /// content when only the title matches.
     pub excerpt: String,
     pub updated_at: Option<u64>,
+    /// Found only in the text of one of its images (ADR 0051), which `excerpt` then shows.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub from_image: bool,
 }
+
+/// Where a search gets the text of an image from (ADR 0051).
+pub type ImageTexts = Arc<crate::image_text::ImageTextStore>;
 
 /// A deleted note in the scope's trash.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -854,6 +860,8 @@ pub struct NotesStore {
     max_index_bytes: usize,
     /// When each scope's stale temporary files were last swept ([`NotesStore::sweep_stale_temps`]).
     swept: Arc<Mutex<HashMap<String, Instant>>>,
+    /// The recognized text of the images (ADR 0051), once the app has given it.
+    image_texts: Arc<OnceLock<ImageTexts>>,
 }
 
 /// The held scope lock; dropping it releases the lock (and closing the handle does on a crash).
@@ -1663,6 +1671,7 @@ impl NotesStore {
             max_notes: MAX_SCOPE_NOTES,
             max_index_bytes: MAX_META_BYTES,
             swept: Arc::default(),
+            image_texts: Arc::default(),
         }
     }
 
@@ -1714,6 +1723,39 @@ impl NotesStore {
     pub(crate) fn with_max_index_bytes(mut self, max: usize) -> Self {
         self.max_index_bytes = max;
         self
+    }
+
+    /// Lets every search look into the images' text too (ADR 0051).
+    pub fn search_images(&self, texts: ImageTexts) {
+        // Set once at the start; a second one changes nothing.
+        let _ = self.image_texts.set(texts);
+    }
+
+    /// The folders of all scopes.
+    pub(crate) fn scope_dirs(&self) -> io::Result<Vec<PathBuf>> {
+        Ok(scope_keys(&self.root)?
+            .into_iter()
+            .map(|key| self.root.join(key))
+            .filter(|dir| is_plain_dir(dir))
+            .collect())
+    }
+
+    /// The first image of `content` whose text holds `query` (lowercase): the excerpt around it.
+    /// Only an image that the scope folder `scope` holds: a kept text never crosses a scope.
+    fn image_excerpt(&self, scope: &Path, content: &str, query: &str) -> Option<String> {
+        let texts = self.image_texts.get()?;
+        crate::images::named_in(content).iter().find_map(|name| {
+            let excerpt = texts
+                .with(name.hash(), |text| {
+                    let lower = text.to_lowercase();
+                    lower
+                        .contains(query)
+                        .then(|| excerpt_in(text, &lower, query))
+                })
+                .flatten()?;
+            crate::images::read_in(scope, name).ok()?;
+            Some(excerpt)
+        })
     }
 
     /// Tells `observer` about every file this store writes or moves away (`watch::OwnObserver`).
@@ -3136,6 +3178,22 @@ impl NotesStore {
         &self,
         query: &str,
         cancelled: impl Fn() -> bool,
+        keep: impl FnMut(&str) -> bool,
+    ) -> Result<Vec<SearchHit>, NotesError> {
+        self.search_in(query, true, cancelled, keep)
+    }
+
+    /// As [`Self::search`] without the text of images: what leaves the app (the local channel,
+    /// ADR 0051).
+    pub fn search_written(&self, query: &str) -> Result<Vec<SearchHit>, NotesError> {
+        self.search_in(query, false, || false, |_| true)
+    }
+
+    fn search_in(
+        &self,
+        query: &str,
+        images: bool,
+        cancelled: impl Fn() -> bool,
         mut keep: impl FnMut(&str) -> bool,
     ) -> Result<Vec<SearchHit>, NotesError> {
         let Some(query) = validate_query(query)? else {
@@ -3182,8 +3240,14 @@ impl NotesStore {
                 // What is searched is what the excerpt is cut from, so its place is right.
                 let shown = without_images(&content);
                 let lower = shown.to_lowercase();
+                let mut image = None;
                 if !in_title && !lower.contains(&query) {
-                    continue;
+                    if images {
+                        image = self.image_excerpt(&dir, &content, &query);
+                    }
+                    if image.is_none() {
+                        continue;
+                    }
                 }
                 if !keep(&content) {
                     continue;
@@ -3195,7 +3259,8 @@ impl NotesStore {
                         path: path.clone(),
                         id: note.id,
                         title: note.title,
-                        excerpt: excerpt_in(&shown, &lower, &query),
+                        from_image: image.is_some(),
+                        excerpt: image.unwrap_or_else(|| excerpt_in(&shown, &lower, &query)),
                         updated_at: modified(&file),
                     },
                 ));
@@ -4672,6 +4737,47 @@ mod tests {
         assert_eq!(first[0].id, id);
         assert_eq!(names(t.0.root()), [GENERAL_KEY]);
         assert_eq!(names(&t.0.root().join(GENERAL_KEY).join(TRASH_DIR)), trash);
+    }
+
+    /// ADR 0051: a note is found by the text of an image it links, and says so.
+    #[test]
+    fn a_search_finds_a_note_by_the_text_of_its_image() {
+        let t = TempNotes::new("search-image-text");
+        let data = crate::test_support::TempDir::new("search-image-text-data");
+        let texts = Arc::new(crate::image_text::ImageTextStore::open(data.path()));
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        png.extend(4u32.to_be_bytes());
+        png.extend(4u32.to_be_bytes());
+        png.extend([8, 0, 0, 0, 0]);
+        t.0.create_note(&general(), "First").unwrap();
+        let address =
+            crate::images::add(&t.0, &general(), &data_encoding::BASE64.encode(&png)).unwrap();
+        let name = crate::images::ImageName::parse(&address).unwrap();
+        texts.put(name.hash(), "Invoice marker-q4 total").unwrap();
+        // Another scope that links the same content but does not hold it.
+        let other = t.0.create_note(&project(), "Elsewhere").unwrap();
+        t.0.write_note(&project(), &other, &format!("![scan]({address})"))
+            .unwrap();
+        let id = t.0.create_note(&general(), "Receipts").unwrap();
+        t.0.write_note(&general(), &id, &format!("See ![scan]({address})"))
+            .unwrap();
+        assert!(t.0.search("marker-q4").unwrap().is_empty());
+        t.0.search_images(texts);
+        let hits = t.0.search("MARKER-q4").unwrap();
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].from_image);
+        assert!(
+            hits[0].excerpt.contains("Invoice marker-q4"),
+            "{:?}",
+            hits[0]
+        );
+        assert!(t.0.search_written("marker-q4").unwrap().is_empty());
+        let own = t.0.search("see").unwrap();
+        assert!(!own[0].from_image);
+        assert!(serde_json::to_value(&own[0])
+            .unwrap()
+            .get("fromImage")
+            .is_none());
     }
 
     #[test]

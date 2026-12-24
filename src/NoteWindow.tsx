@@ -56,6 +56,8 @@ import {
   setNoteRolledUp,
   setNoteSeeThrough,
   setNoteProjectOnly,
+  imageTextStatus,
+  readStickyImageText,
   showVersions,
   printSticky,
   storageError,
@@ -263,7 +265,13 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
   const [images] = useState(() =>
     createImageCache().scope("", { read: readStickyImage, add: addStickyImage }),
   );
-  /** Why a pasted image was not taken. */
+  /** Whether text can be recognized in images here (ADR 0051). */
+  const [textOffered] = useState(() =>
+    imageTextStatus()
+      .then((status) => status !== "unsupported")
+      .catch(() => false),
+  );
+  /** Why a pasted image was not taken, or what became of its text. */
   const imageNotice = useImageNotice();
   const { show: showImageNotice, clear: clearImageNotice } = imageNotice;
   /** The cursor's numbers for the status line; only the status line renders when they change. */
@@ -393,6 +401,18 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
           calc: editorCalc(latest.current.t),
           formatBar: { ...formatBarWords(latest.current.t, PLATFORM), onShown: setSelecting },
           images: {
+            text: {
+              bind: () => ({
+                words: {
+                  copy: latest.current.t("imageText.copy"),
+                  insert: latest.current.t("imageText.insert"),
+                },
+                offered: textOffered,
+                read: readStickyImageText,
+                copy: copyText,
+                notify: showImageNotice,
+              }),
+            },
             scope: () => images,
             words: {
               image: latest.current.t("image.name"),
@@ -429,7 +449,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
       editor.current?.destroy();
       editor.current = null;
     };
-  }, [saver, retitle, file, cursor, images, showImageNotice, clearImageNotice]);
+  }, [saver, retitle, file, cursor, images, textOffered, showImageNotice, clearImageNotice]);
 
   // The window is hidden until this says so. An effect, so what it waited for is on the page.
   useEffect(() => {
@@ -1431,7 +1451,13 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
       )}
 
       {imageNotice.key !== null && (
-        <p key="imageNotice" className="note-message note-error" role="status">
+        <p
+          key="imageNotice"
+          className={
+            imageNotice.key === "imageText.copied" ? "note-message" : "note-message note-error"
+          }
+          role="status"
+        >
           {t(imageNotice.key)}
         </p>
       )}

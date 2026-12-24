@@ -545,6 +545,15 @@ describe("sticky notes shown only with their project", () => {
     }
   });
 
+  it("gives each window only its own command for the text in images (ADR 0051)", () => {
+    expect(permissionsOf("capabilities/note.json")).toContain("allow-read-sticky-image-text");
+    expect(permissionsOf("capabilities/note.json")).not.toContain("allow-read-note-image-text");
+    expect(permissionsOf("capabilities/hub.json")).toContain("allow-read-note-image-text");
+    for (const name of ["capabilities/search.json", "capabilities/shared-note.json"]) {
+      expect(JSON.stringify(permissionsOf(name)), name).not.toContain("image-text");
+    }
+  });
+
   it("adds no window permission to the sticky note", () => {
     const windowPermissions = permissionsOf("capabilities/note.json").filter(
       (permission) => typeof permission === "string" && permission.startsWith("core:window:"),

@@ -23,7 +23,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::ops::{Range, RangeInclusive};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use data_encoding::BASE64;
 use serde::{Serialize, Serializer};
@@ -280,7 +280,7 @@ fn webp_size(bytes: &[u8]) -> Option<(u32, u32)> {
 }
 
 /// Refuses an image whose size in pixels is unknown or above the limits.
-fn check_size(kind: ImageKind, bytes: &[u8]) -> Result<(), ImageError> {
+pub fn check_size(kind: ImageKind, bytes: &[u8]) -> Result<(), ImageError> {
     let (width, height) = dimensions(kind, bytes).ok_or(ImageError::Type)?;
     if width.max(height) > MAX_IMAGE_SIDE || u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS
     {
@@ -331,6 +331,11 @@ impl ImageName {
 
     pub fn kind(&self) -> ImageKind {
         self.kind
+    }
+
+    /// The SHA-256 of its bytes, in lowercase hex.
+    pub fn hash(&self) -> &str {
+        &self.hash
     }
 
     fn file(&self) -> String {
@@ -439,12 +444,18 @@ pub fn read(
     })
 }
 
-fn read_bytes(
+/// The checked bytes of the image `name` of a note of `folder`, as [`read`] hands them out.
+pub fn read_bytes(
     store: &NotesStore,
     folder: &NoteFolder,
     name: &ImageName,
 ) -> Result<Vec<u8>, ImageError> {
     let scope = store.scope_dir(folder)?.ok_or(ImageError::Missing)?;
+    read_in(&scope, name)
+}
+
+/// The bytes of the image `name` in the scope folder `scope`, checked like every image read.
+pub fn read_in(scope: &Path, name: &ImageName) -> Result<Vec<u8>, ImageError> {
     let dir = scope.join(IMAGES_DIR);
     let path = dir.join(name.file());
     if !is_regular_dir(&dir) || !is_regular_file(&path) {
@@ -469,6 +480,35 @@ fn read_bytes(
     }
     check_size(name.kind(), &bytes)?;
     Ok(bytes)
+}
+
+/// The most image files looked at in one listing.
+const MAX_LISTED: usize = 20_000;
+
+/// Every image file of the private notes with its scope folder, for reading their text
+/// (ADR 0051). `None` when the listing is not complete: then nothing may be taken for gone.
+pub fn stored(store: &NotesStore) -> Option<Vec<(PathBuf, ImageName)>> {
+    let mut found = Vec::new();
+    for scope in store.scope_dirs().ok()? {
+        let dir = scope.join(IMAGES_DIR);
+        if !is_regular_dir(&dir) {
+            continue;
+        }
+        for entry in fs::read_dir(&dir).ok()? {
+            let file = entry.ok()?.file_name();
+            let Some(name) = file
+                .to_str()
+                .and_then(|file| ImageName::parse(&format!("{IMAGES_DIR}/{file}")))
+            else {
+                continue;
+            };
+            if found.len() == MAX_LISTED {
+                return None;
+            }
+            found.push((scope.clone(), name));
+        }
+    }
+    Some(found)
 }
 
 /// Every image address in `text` with its place, in order: any mention of the exact form, also in a
@@ -673,7 +713,6 @@ fn copy_one(
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
     use std::time::{Duration, SystemTime};

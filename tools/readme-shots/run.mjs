@@ -2028,6 +2028,24 @@ const SCENES = [
     ],
   },
   {
+    // Check only (ADR 0051): the two buttons at an image the pointer rests on.
+    name: "images-text",
+    file: "hangar-note-images-text",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      // Not openNote: the Paper look opens a note on a card without a title in its head.
+      {
+        run: click(".note-row", "Weekly sync"),
+        ready: shows(".note-body .cm-content", "Weekly sync"),
+      },
+      { ready: `(${DOC}.querySelector(".cm-image-text") !== null)` },
+    ],
+    hover: { selector: ".cm-note-image img", index: 0 },
+  },
+  {
     // Check only: an image in a sticky note, and one pasted into it.
     name: "images-sticky",
     file: "hangar-note-images-sticky",

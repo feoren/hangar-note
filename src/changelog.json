@@ -46,6 +46,20 @@
         "zh": "听写：按住按键或点击麦克风后说话，文字会进入笔记，识别只在你的电脑上进行。在“设置 > 听写”中开启。"
       },
       {
+        "de": "Text in Bildern: die Suche findet ihn, und am Bild kannst du ihn kopieren oder in die Notiz einfügen. Alles bleibt auf deinem PC (Windows).",
+        "en": "Text in images: the search finds it, and at an image you can copy it or put it into the note. Everything stays on your computer (Windows).",
+        "el": "Κείμενο σε εικόνες: η αναζήτηση το βρίσκει και στην εικόνα το αντιγράφεις ή το βάζεις στη σημείωση. Όλα μένουν στον υπολογιστή (Windows).",
+        "es": "Texto en imágenes: la búsqueda lo encuentra y en la imagen puedes copiarlo o insertarlo en la nota. Todo queda en tu equipo (Windows).",
+        "fr": "Texte des images : la recherche le trouve, et sur l’image tu peux le copier ou l’insérer dans la note. Tout reste sur ton PC (Windows).",
+        "it": "Testo nelle immagini: la ricerca lo trova e sull’immagine puoi copiarlo o inserirlo nella nota. Tutto resta sul tuo PC (Windows).",
+        "ja": "画像内の文字: 検索で見つかり、画像上でコピーやノートへの挿入ができます。すべて PC 内で処理されます（Windows）。",
+        "pl": "Tekst na obrazach: wyszukiwarka go znajduje, a przy obrazie skopiujesz go lub wstawisz do notatki. Wszystko zostaje na komputerze (Windows).",
+        "pt": "Texto em imagens: a pesquisa encontra-o e na imagem podes copiá-lo ou inseri-lo na nota. Tudo fica no teu PC (Windows).",
+        "ru": "Текст на картинках: поиск его находит, а у картинки его можно скопировать или вставить в заметку. Всё остаётся на компьютере (Windows).",
+        "tr": "Görsellerdeki metin: arama onu bulur; görselde kopyalayabilir ya da nota ekleyebilirsin. Her şey bilgisayarında kalır (Windows).",
+        "zh": "图片文字：可以搜索到，并可在图片上复制或插入笔记。一切都留在你的电脑上（Windows）。"
+      },
+      {
         "de": "Haftnotizen als Tabs: hefte Notizen in einem Fenster an, wechsle mit Strg+Tab und wähle in den Einstellungen, ob neue als Tab öffnen.",
         "en": "Sticky notes as tabs: attach notes to one window, switch with Ctrl+Tab and choose in the settings whether new ones open as tabs.",
         "el": "Σημειώσεις ως καρτέλες: πρόσθεσέ τες σε ένα παράθυρο, άλλαξε με Ctrl+Tab και διάλεξε στις ρυθμίσεις αν οι νέες ανοίγουν ως καρτέλες.",

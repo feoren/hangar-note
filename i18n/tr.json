@@ -865,5 +865,14 @@
   "dictation.copy": "Kopyala",
   "dictation.discard": "Vazgeç",
   "dictation.limit": "Bir kayıt en fazla bir dakika sürer.",
-  "dictation.unsupported": "Bu işlemci konuşma tanımayı çalıştıramıyor (AVX2 yok)."
+  "dictation.unsupported": "Bu işlemci konuşma tanımayı çalıştıramıyor (AVX2 yok).",
+  "imageText.copy": "Metni kopyala",
+  "imageText.insert": "Metni nota ekle",
+  "imageText.copied": "Görseldeki metin kopyalandı.",
+  "imageText.copyFailed": "Metin kopyalanmadı.",
+  "imageText.none": "Bu görselde metin bulunamadı.",
+  "imageText.noLanguage": "Windows’ta metin tanımayı destekleyen bir dil yok. Windows ayarlarında “Saat ve dil” bölümünden bir tane ekle.",
+  "imageText.failed": "Bu görseldeki metin okunamadı.",
+  "imageText.moved": "Not bu arada değiştiği için metin eklenmedi.",
+  "imageText.found": "Bir görselin metninde bulundu"
 }

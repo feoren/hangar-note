@@ -31,6 +31,7 @@ import {
 } from "@codemirror/view";
 
 import { imageSizes, type LinkPlace, type ResizeWords } from "./editorImageSize";
+import { imageTextButtons, type EditorImageText, type ImageTextRead } from "./editorImageText";
 import { fitImage } from "./imageShrink";
 import {
   fileBase64,
@@ -59,6 +60,8 @@ export interface EditorImages {
   /** Whether the note in the editor still takes one, for a window that leaves a note without
    * loading another into the editor. Without it, it does. */
   takes?: () => boolean;
+  /** The text in an image (ADR 0051): copied or put into the note. Without it, not offered. */
+  text?: EditorImageText;
 }
 
 // ---- Showing -----------------------------------------------------------------------------------
@@ -75,6 +78,7 @@ class ImageWidget extends WidgetType {
     readonly resizable: boolean,
     readonly source: ImageSource,
     readonly words: EditorImageWords,
+    readonly text: ImageTextRead | null,
   ) {
     super();
   }
@@ -98,6 +102,9 @@ class ImageWidget extends WidgetType {
 
   private handle(slot: HTMLElement, view: EditorView): void {
     sizes.handle(view, slot, this.name, this.resizable ? this.words : null);
+    if (this.text !== null) {
+      imageTextButtons(view, slot, this.path, this.resizable, this.text, () => placeOf(view, slot));
+    }
   }
 
   toDOM(view: EditorView): HTMLElement {
@@ -127,7 +134,10 @@ class ImageWidget extends WidgetType {
 
   override ignoreEvent(event: Event): boolean {
     // The handle's events are its own; a press on the image puts the cursor beside it.
-    return event.target instanceof Element && event.target.closest(".cm-image-handle") !== null;
+    return (
+      event.target instanceof Element &&
+      event.target.closest(".cm-image-handle, .cm-image-text") !== null
+    );
   }
 }
 
@@ -154,6 +164,7 @@ function imageDecorations(
   source: ImageSource,
   words: EditorImageWords,
   before: DecorationSet,
+  text: ImageTextRead | null,
 ): DecorationSet {
   const links = imageLinks(state.doc.toString());
   if (links.length === 0) return Decoration.none;
@@ -171,7 +182,7 @@ function imageDecorations(
     ranges.push(quietLink.range(from, to));
     ranges.push(
       Decoration.widget({
-        widget: new ImageWidget(path, alt, width, !state.readOnly, source, words),
+        widget: new ImageWidget(path, alt, width, !state.readOnly, source, words, text),
         block: true,
         side: 1,
       }).range(state.doc.lineAt(to).to),
@@ -207,14 +218,18 @@ function placeOf(view: EditorView, slot: HTMLElement): LinkPlace | null {
 const sizes = imageSizes(placeOf);
 
 /** Shows each image of the note below the line that links it, with the handle for its size. */
-export function shownImages(source: ImageSource, words: EditorImageWords): Extension {
+export function shownImages(
+  source: ImageSource,
+  words: EditorImageWords,
+  text: ImageTextRead | null = null,
+): Extension {
   const shown = StateField.define<DecorationSet>({
-    create: (state) => imageDecorations(state, source, words, Decoration.none),
+    create: (state) => imageDecorations(state, source, words, Decoration.none, text),
     update: (shown, tr) =>
       tr.docChanged ||
       syntaxTree(tr.startState) !== syntaxTree(tr.state) ||
       tr.startState.readOnly !== tr.state.readOnly
-        ? imageDecorations(tr.state, source, words, shown.map(tr.changes))
+        ? imageDecorations(tr.state, source, words, shown.map(tr.changes), text)
         : shown,
     provide: (field) => EditorView.decorations.from(field),
   });

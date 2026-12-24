@@ -865,5 +865,14 @@
   "dictation.copy": "Kopieren",
   "dictation.discard": "Verwerfen",
   "dictation.limit": "Eine Aufnahme dauert höchstens eine Minute.",
-  "dictation.unsupported": "Dieser Prozessor kann die Spracherkennung nicht ausführen (AVX2 fehlt)."
+  "dictation.unsupported": "Dieser Prozessor kann die Spracherkennung nicht ausführen (AVX2 fehlt).",
+  "imageText.copy": "Text kopieren",
+  "imageText.insert": "Text in die Notiz einfügen",
+  "imageText.copied": "Text aus dem Bild kopiert.",
+  "imageText.copyFailed": "Der Text wurde nicht kopiert.",
+  "imageText.none": "In diesem Bild wurde kein Text erkannt.",
+  "imageText.noLanguage": "Windows fehlt eine Sprache mit Texterkennung. Füge in den Windows-Einstellungen unter „Zeit und Sprache“ eine Sprache hinzu.",
+  "imageText.failed": "Der Text dieses Bildes konnte nicht erkannt werden.",
+  "imageText.moved": "Der Text wurde nicht eingefügt, weil sich die Notiz inzwischen geändert hat.",
+  "imageText.found": "Treffer im Text eines Bildes"
 }

@@ -1440,7 +1440,8 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
       return options.onImageRefused === undefined ? [] : imagesRefused(options.onImageRefused);
     }
     const scope = options.images.scope();
-    return [shownImages(scope, options.images.words), imagePaste(scope, options.images)];
+    const text = options.images.text?.bind() ?? null;
+    return [shownImages(scope, options.images.words, text), imagePaste(scope, options.images)];
   };
   const format = (view: EditorView, wanted: Format) => {
     // Without links, brackets are plain text here: nothing to put around the words.

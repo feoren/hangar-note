@@ -16,7 +16,7 @@ use std::process::{Child, Command};
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// The tree of one started process.
-pub(super) struct Tree {
+pub(crate) struct Tree {
     #[cfg(windows)]
     job: windows_sys::Win32::Foundation::HANDLE,
 }
@@ -29,13 +29,26 @@ unsafe impl Send for Tree {}
 impl Tree {
     /// Starts `command` inside a tree of its own.
     #[cfg(windows)]
-    pub(super) fn spawn(command: &mut Command) -> io::Result<(Child, Tree)> {
+    pub(crate) fn spawn(command: &mut Command) -> io::Result<(Child, Tree)> {
+        Self::start(command, None)
+    }
+
+    /// [`Self::spawn`] whose processes may each use `memory` bytes at most, and that end without
+    /// a dialog when they break. Elsewhere than on Windows the limit does nothing.
+    #[cfg(windows)]
+    pub(crate) fn spawn_within(command: &mut Command, memory: usize) -> io::Result<(Child, Tree)> {
+        Self::start(command, Some(memory))
+    }
+
+    #[cfg(windows)]
+    fn start(command: &mut Command, memory: Option<usize>) -> io::Result<(Child, Tree)> {
         use std::os::windows::io::AsRawHandle as _;
         use std::os::windows::process::CommandExt as _;
         use windows_sys::Win32::System::JobObjects::{
             AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
             SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            JOB_OBJECT_LIMIT_PROCESS_MEMORY,
         };
         use windows_sys::Win32::System::Threading::CREATE_SUSPENDED;
 
@@ -48,6 +61,11 @@ impl Tree {
         // SAFETY: a plain C struct of integers, for which all zero bytes are a valid value.
         let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
         info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if let Some(memory) = memory {
+            info.BasicLimitInformation.LimitFlags |=
+                JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
+            info.ProcessMemoryLimit = memory;
+        }
         let size = u32::try_from(std::mem::size_of_val(&info))
             .map_err(|_| io::Error::other("job information too large"))?;
         // SAFETY: `job` is the valid handle made above, `info` lives for the call and `size` is
@@ -81,12 +99,17 @@ impl Tree {
     }
 
     #[cfg(not(windows))]
-    pub(super) fn spawn(command: &mut Command) -> io::Result<(Child, Tree)> {
+    pub(crate) fn spawn(command: &mut Command) -> io::Result<(Child, Tree)> {
         Ok((command.spawn()?, Tree {}))
     }
 
+    #[cfg(not(windows))]
+    pub(crate) fn spawn_within(command: &mut Command, _memory: usize) -> io::Result<(Child, Tree)> {
+        Self::spawn(command)
+    }
+
     /// Ends the whole tree and reaps the first process.
-    pub(super) fn terminate(&self, child: &mut Child) {
+    pub(crate) fn terminate(&self, child: &mut Child) {
         #[cfg(windows)]
         {
             use windows_sys::Win32::System::JobObjects::TerminateJobObject;

@@ -46,6 +46,11 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
   `1.234` could mean two things, so nothing shows until another number in the sum makes it clear.
   Nothing shows either when words or signs that are not understood stand inside the sum, as in
   `3 times 4 + 1 =`.
+- **Text in images.** On Windows, Hangar Note reads the text in your pasted images on your own
+  computer, with the languages Windows has for text recognition; nothing is sent anywhere. The
+  search and the quick search find a note by it and mark the hit. Point at an image for _Copy text_
+  and _Put text into the note_. The note changes only when you ask. A new image can take a moment
+  until it is found. The recognized text is kept in Hangar Note's own data on your computer.
 - **Code blocks.** Fenced code shows the colors of its language, and a small button copies the
   block without its fences.
 - **A format bar and shortcuts.** Select some text and a small bar appears above it: bold, italic,

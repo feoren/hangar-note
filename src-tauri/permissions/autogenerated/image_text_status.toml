@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-image-text-status"
+description = "Enables the image_text_status command without any pre-configured scope."
+commands.allow = ["image_text_status"]
+
+[[permission]]
+identifier = "deny-image-text-status"
+description = "Denies the image_text_status command without any pre-configured scope."
+commands.deny = ["image_text_status"]

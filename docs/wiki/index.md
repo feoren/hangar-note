@@ -6,6 +6,7 @@ Catalog of all wiki pages. Updated on every ingest.
 - [[overview]]: state of knowledge, open risks and questions (sources: 14, updated: 2026-12-22)
 
 ## Decisions
+- [[0051-text-in-images]]: accepted: text in images read by Windows' engine on the computer, searched, copied or put into the note; cached per image content in the app's data (sources: 1, updated: 2026-12-24)
 - [[0047-calculations-in-notes]]: accepted: a line ending in `=` shows its result pale, taken with Tab or a click; own exact parser, nothing shown in doubt (sources: 0, updated: 2026-12-24)
 - [[0048-desk-sets]]: accepted: the sticky notes on the desktop saved under a name and switched with one click, never losing unsaved text (sources: 0, updated: 2026-12-24)
 - [[0040-simpler-writing]]: accepted: simpler writing and a calmer sidebar: Markdown marks hidden outside the line being edited, a small format bar at a selection, the colors as one row of dots, and the update button beside the app's name in the sidebar's head (top right only while the sidebar is folded) (sources: 0, updated: 2026-12-22)
@@ -73,6 +74,7 @@ Catalog of all wiki pages. Updated on every ingest.
 - [[release-process]]: building with `tools/release.py --version`, publishing on the project's own Git server first and on GitHub later, never `git push origin`, checksums, unsigned builds only with `--allow-unsigned`, README screenshots with `pnpm readme:shots`, the CI workflow on Windows, macOS and Linux; updater signing (key in the user profile, password from the Credential Manager, `tauri signer sign --app-version`, verification with `examples/verify_update_sig.rs`), `.sig` and `latest.json` from 0.4.0 on (sources: 1, updated: 2026-12-03)
 
 ## Sources
+- [[windows-ocr-measurement]]: Windows.Media.Ocr works without a package identity; longest side 10000 px (sources: 1, updated: 2026-12-24)
 - [[import-timing-measurement]]: own measurement, release build: importing Markdown notes one at a time is quadratic (1000 notes 20.9 s, 3000 notes 145.8 s, `folder.json` rewritten per note); in batches of 32 under one lock hold 1000 notes 2.6 s, 5000 notes 13.2 s (sources: 0, updated: 2026-12-03)
 - [[rusqlite-binary-size]]: own measurement, size-optimized release build: opening a database through rusqlite with the bundled SQLite makes a program 1.23 MB against 0.11 MB without it, about 1.1 MB more (sources: 0, updated: 2026-12-18)
 - [[updater-code-reading]]: own reading of tauri-plugin-updater 2.14.1, semver 1.0.28 and the NSIS template and signer of Tauri CLI 2.12.6: build metadata counts in the plugin's comparison, check and install flow on Windows, `/R` and `/ARGS`, the signer takes a key path only as `TAURI_SIGNING_PRIVATE_KEY_PATH` (sources: 0, updated: 2026-11-29)

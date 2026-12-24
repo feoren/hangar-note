@@ -865,5 +865,14 @@
   "dictation.copy": "Copier",
   "dictation.discard": "Abandonner",
   "dictation.limit": "Un enregistrement dure au maximum une minute.",
-  "dictation.unsupported": "Ce processeur ne peut pas exécuter la reconnaissance vocale (AVX2 manque)."
+  "dictation.unsupported": "Ce processeur ne peut pas exécuter la reconnaissance vocale (AVX2 manque).",
+  "imageText.copy": "Copier le texte",
+  "imageText.insert": "Insérer le texte dans la note",
+  "imageText.copied": "Texte de l’image copié.",
+  "imageText.copyFailed": "Le texte n’a pas été copié.",
+  "imageText.none": "Aucun texte trouvé dans cette image.",
+  "imageText.noLanguage": "Windows n’a aucune langue avec reconnaissance de texte. Ajoutes-en une dans les paramètres Windows, sous « Heure et langue ».",
+  "imageText.failed": "Impossible de lire le texte de cette image.",
+  "imageText.moved": "Le texte n’a pas été inséré, car la note a changé entre-temps.",
+  "imageText.found": "Trouvé dans le texte d’une image"
 }

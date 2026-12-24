@@ -13,6 +13,7 @@ use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_clipboard_manager::ClipboardExt as _;
 
 use crate::image_gate::ImageGate;
+use crate::image_text;
 use crate::project_sticky::{self, ProjectStickies};
 use crate::reminders;
 use crate::shortcut::{self, ShortcutStatus};
@@ -387,7 +388,9 @@ pub async fn add_note_image(
     data: String,
 ) -> Result<String, AppError> {
     hub_only(&window)?;
-    add_image(&gate, service.inner(), folder, data).await
+    let address = add_image(&gate, service.inner(), folder, data).await?;
+    image_text::images_changed(window.app_handle());
+    Ok(address)
 }
 
 /// The image a note of `folder` links as `path`, exactly as `add_note_image` answered it.
@@ -413,7 +416,9 @@ pub async fn add_sticky_image(
 ) -> Result<String, AppError> {
     let key = windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
     let folder = windows::folder_of(&service, &key)?;
-    add_image(&gate, service.inner(), folder, data).await
+    let address = add_image(&gate, service.inner(), folder, data).await?;
+    image_text::images_changed(window.app_handle());
+    Ok(address)
 }
 
 /// `read_note_image` for a sticky note; the scope is the one of its window.

@@ -108,9 +108,17 @@ windows-core = "0.62"
 # `Data_Xml_Dom`, `Foundation` and `UI_Notifications`: the WinRT toast of a reminder with its
 # buttons (`reminders.rs`, ADR 0046), as Hangar's notify.rs shows its own; bindings only, no new
 # crate. tauri-plugin-notification would add a dependency and hands no button clicks back.
+# `Media_Ocr`, `Graphics_Imaging`, `Storage_Streams`, `Globalization` and
+# `Foundation_Collections` recognize the text in images on this computer (`ocr.rs`, ADR 0051);
+# bindings of Windows' own engine, no new crate.
 windows = { version = "0.62", features = [
   "Data_Xml_Dom",
   "Foundation",
+  "Foundation_Collections",
+  "Globalization",
+  "Graphics_Imaging",
+  "Media_Ocr",
+  "Storage_Streams",
   "UI_Notifications",
   "Win32_Foundation",
   "Win32_Globalization",
