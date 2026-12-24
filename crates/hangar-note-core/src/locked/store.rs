@@ -543,6 +543,12 @@ impl LockedStore {
             .is_some_and(|entry| entry.keys == key_ids(ring)))
     }
 
+    /// The code slot the vault's confirmed ring was opened from.
+    pub(super) fn confirmed_slot(&self, vault: &VaultId) -> Result<Option<String>, LockedError> {
+        let known = self.known.load()?;
+        Ok(known.vault(vault).map(|entry| entry.code_slot.clone()))
+    }
+
     // ----- Seen states ---------------------------------------------------------------------
 
     /// Damaged: as if nothing had been seen; the next change sets the file aside.

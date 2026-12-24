@@ -70,7 +70,7 @@ impl Setup {
         }
     }
 
-    fn folder(&self) -> PathBuf {
+    pub(super) fn folder(&self) -> PathBuf {
         self.dir
             .path()
             .join("notes")
@@ -156,12 +156,16 @@ impl Setup {
     }
 }
 
-fn slot(ring: &KeyRing, vault: &VaultId) -> String {
+pub(super) fn slot(ring: &KeyRing, vault: &VaultId) -> String {
     let code = NotesRecoveryCode::generate(&mut OsEntropy).unwrap();
     seal_code_slot(ring, vault, &code, &mut OsEntropy).unwrap()
 }
 
-fn confirm(store: &LockedStore, vault: &VaultId, ring: &KeyRing) -> Result<KeyRing, LockedError> {
+pub(super) fn confirm(
+    store: &LockedStore,
+    vault: &VaultId,
+    ring: &KeyRing,
+) -> Result<KeyRing, LockedError> {
     store.confirm(vault, &HashSet::new(), |_| Ok(ring.clone()))
 }
 
@@ -193,7 +197,7 @@ fn plain() -> LockedPlain {
 }
 
 /// Every file below `root` with its bytes.
-fn snapshot(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+pub(super) fn snapshot(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut files = BTreeMap::new();
     let mut open = vec![root.to_path_buf()];
     while let Some(dir) = open.pop() {

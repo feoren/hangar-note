@@ -65,6 +65,11 @@ pub(super) fn key_ids(ring: &KeyRing) -> Vec<String> {
     ring.ids().iter().map(|id| id.to_hex()).collect()
 }
 
+/// The fingerprint a device slot names its vault's code slot by.
+pub(super) fn slot_hash(code_slot: &str) -> String {
+    crate::notes::content_version(code_slot.as_bytes())
+}
+
 /// The newest state seen per note: vault id, note id.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(super) struct Seen {

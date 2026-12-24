@@ -55,6 +55,12 @@ zeroize = "1"
 # BSD-3-Clause) plus unicode-normalization (MIT/Apache-2.0 and Unicode-3.0), none of which solo
 # mode calls. Together about 3 MB of source, a few hundred KB in the binary.
 hangar-team-crypto = { path = "../../vendor/hangar-team-crypto" }
+# The key of a Hello slot for locked notes, derived from Windows Hello's signature with HKDF-SHA256
+# (ADR 0053, `locked/slots.rs`). Already in the tree at these versions through the vendored crypto
+# crate, so they add no code; MIT/Apache-2.0, RustCrypto. hkdf needs the hash traits of sha2 0.11,
+# not of the 0.10 above. The alternative, HKDF written by hand, would be own cryptography.
+hkdf = "0.13"
+sha2-for-hkdf = { package = "sha2", version = "0.11" }
 # base64url without padding for the bytes of Hangar's team routes (`to_hangar::team`, ADR 0022):
 # the codec Hangar decodes them with (`BASE64URL_NOPAD`, strict on padding and trailing bits), so
 # both sides refuse the same inputs. Already in the tree at this version through the vendored

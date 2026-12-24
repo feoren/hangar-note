@@ -12,6 +12,7 @@
 //! <data folder>/
 //!   locked-vaults.json      the vaults this computer trusts ([`known`])
 //!   locked-seen.json        the newest state seen of every note
+//!   lock-slots.json         what opens a vault with this device ([`slots`])
 //!   locked-rescue/<vault>/  text that could not be saved while locking, sealed
 //! ```
 //!
@@ -24,9 +25,12 @@ pub mod draft;
 pub mod format;
 pub mod known;
 pub mod outbox;
+pub mod slots;
 pub mod state;
 pub mod store;
 
+#[cfg(test)]
+mod slots_tests;
 #[cfg(test)]
 mod state_tests;
 #[cfg(test)]
@@ -40,6 +44,7 @@ pub use draft::{CopyNames, SealedDraft};
 pub use format::{LockedMeta, LockedPlain, NoteState};
 pub use known::Freshness;
 pub use outbox::{seal_open_notes, OpenNote, Outbox};
+pub use slots::{DeviceError, DeviceSlots, DeviceUnlock, Hardware, NewVault, SlotError};
 pub use state::{Finished, IdleLimit, LockReason, LockState, Now, Phase, Refused, Step};
 pub use store::{
     FoundVault, Kept, Listing, LockedNote, LockedRow, LockedStore, Saved, TrashRow, Trust,
