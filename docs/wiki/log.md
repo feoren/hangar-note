@@ -965,3 +965,6 @@ Unused program names are removed, and a watch that cannot start hides nothing. P
 
 ## [2026-12-24] schema | ADR 0050: a chat with an AI in the open note
 Decided how the chat writes into a note without losing text, what may leave the computer and how Hangar's chat routes are used. Pages changed: decisions/0050-ai-chat-in-a-note.md (new), syntheses/local-channel.md, index.md.
+
+## [2026-12-24] schema | ADR 0053: locked private notes
+Decided how a private note is locked, what opens it and what happens to its plaintext copies; the Hello key's signature is still to be tested on real PCs. Pages changed: decisions/0053-locked-notes.md (new), index.md.
