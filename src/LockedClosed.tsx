@@ -55,6 +55,19 @@ export function LockedClosed({ area, view, screen }: Props) {
       {t("locked.setUpNew")}
     </button>
   );
+  const lookAgain = (
+    <div className="locked-actions">
+      <button
+        type="button"
+        className="secondary-button"
+        data-locked-focus=""
+        disabled={waiting}
+        onClick={() => void area.refresh()}
+      >
+        {t("locked.lookAgain")}
+      </button>
+    </div>
+  );
   const next =
     view.target === null ? null : (
       <p className="muted">{t("locked.next", { title: view.target.title })}</p>
@@ -123,6 +136,8 @@ export function LockedClosed({ area, view, screen }: Props) {
         <Card>
           <p>{t("locked.errNotWatched")}</p>
           <LockedToldLine told={view.told} />
+          <LockedProblem code={view.problem} />
+          {lookAgain}
         </Card>
       );
     case "closed":
@@ -130,17 +145,7 @@ export function LockedClosed({ area, view, screen }: Props) {
         <Card>
           {status !== null && <p>{t(closedText(status))}</p>}
           <LockedProblem code={view.problem} />
-          <div className="locked-actions">
-            <button
-              type="button"
-              className="secondary-button"
-              data-locked-focus=""
-              disabled={waiting}
-              onClick={() => void area.refresh()}
-            >
-              {t("locked.lookAgain")}
-            </button>
-          </div>
+          {lookAgain}
           {setUpAnew}
           {status !== null && status.home.is !== "none" && <Lost area={area} busy={waiting} />}
         </Card>

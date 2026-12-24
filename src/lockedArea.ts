@@ -62,7 +62,7 @@ export type LockedAsk =
   | { is: "removeLock" | "purge"; id: string; title: string }
   | { is: "giveUp"; journal: string; left: LeftBy }
   | { is: "bringBack"; scope: string }
-  | { is: "allowWriting" | "startOver" | "folderMissing" };
+  | { is: "allowWriting" | "startOver" | "folderMissing" | "removeHello" };
 
 /** Where a note may be whose way out of the lock is given up. */
 export type LeftBy = "gaveUpFormer" | "gaveUpHere" | null;
@@ -108,6 +108,8 @@ export interface LockedView {
   /** The ids that match the search, `null` while nothing is searched. */
   hits: readonly string[] | null;
   opened: LockedOpened | null;
+  /** The open note is on its way out: nothing more is typed into it. */
+  closing: boolean;
   save: SaveState;
   saveProblem: string | null;
   panel: LockedPanel;
@@ -130,6 +132,7 @@ const NOTHING_OPEN = {
   query: "",
   hits: null,
   opened: null,
+  closing: false,
   save: "saved",
   saveProblem: null,
   panel: null,
@@ -144,6 +147,8 @@ const STALE = { ok: false, stale: true, code: "" } as const;
 export const codeOf = (error: unknown): string => (typeof error === "string" ? error : "failed");
 
 export const SEARCH_DELAY_MS = 180;
+/** How long the line about a copied text stays: read by then, also by a screen reader. */
+export const COPIED_MS = 8_000;
 
 export interface LockedAreaOptions {
   /** Runs `change` and draws what follows from it before it returns (React's flushSync). */
@@ -182,6 +187,11 @@ export class LockedArea {
   private leaving: Promise<void> = Promise.resolve();
   /** A note made here and not written in yet; closed empty, it goes again. */
   private blank: string | null = null;
+  /** Such a note that a lock came over; it goes once the notes are open again. */
+  private leftBlank: string | null = null;
+  /** What was typed last on a page that was left, until the backend has it. */
+  private parting: string | null = null;
+  private copiedTimer: ReturnType<typeof setTimeout> | null = null;
   /** `updated` of the open note as the list last had it, `null` after a save from here. */
   private seenUpdated: number | null = null;
   private plain: PlainSide = {
@@ -272,7 +282,9 @@ export class LockedArea {
   /** On `locked-cover`, also when everything is covered already: the backend waits for both. */
   readonly cover = (): void => {
     const session = this.view.session ?? this.lastSession;
-    const text = this.writer?.text() ?? null;
+    const text = this.writer?.text() ?? this.parting;
+    this.parting = null;
+    this.leftBlank = this.blank ?? this.leftBlank;
     this.empty({});
     void this.backend.lockedDrawn().catch(() => null);
     if (session !== null) void this.backend.lockedHandedOver(session, text).catch(() => null);
@@ -325,6 +337,8 @@ export class LockedArea {
     this.empty({ shown: false, entered: false, status }, (change) => {
       change();
     });
+    if (session !== null) this.parting = text;
+    this.leftBlank = blank ?? this.leftBlank;
     const before = this.leaving;
     this.leaving = (async () => {
       await before;
@@ -334,6 +348,7 @@ export class LockedArea {
       if (session !== null && text !== null) {
         await this.backend.lockedClose(session, text).catch(() => null);
       }
+      this.parting = null;
       if (session !== null && blank !== null) await this.throwAway(session, blank);
       try {
         await this.backend.lockedLeave(session);
@@ -542,9 +557,15 @@ export class LockedArea {
     this.askNext();
   }
 
+  askRemoveHello(): void {
+    this.ask({ is: "removeHello" });
+  }
+
+  /** Only as the answer to its question: without the code every locked note would be lost. */
   async removeHello(): Promise<void> {
-    const { session } = this.view;
-    if (session === null) return;
+    const { session, ask } = this.view;
+    if (session === null || ask?.is !== "removeHello") return;
+    this.set({ ask: null });
     const answer = await this.act("other", () => this.backend.lockedRemoveDevice(session));
     if (answer.ok) this.set({ told: "helloRemoved" });
     await this.refresh();
@@ -563,19 +584,50 @@ export class LockedArea {
       return;
     }
     this.set({ list: answer.value });
+    if (this.leftBlank !== null) {
+      await this.clearLeftBlank(session, answer.value);
+      if (turn !== this.listTurn) return;
+    }
     if (this.view.hits !== null) void this.runSearch();
     await this.followOutside();
   }
 
   /** Another computer wrote the open note, and nothing typed here waits: it is read again. */
   private async followOutside(): Promise<void> {
-    const { opened, list, busy } = this.view;
+    const { session, opened, list, busy } = this.view;
     const row = list?.rows.find((each) => each.id === opened?.note.id);
-    if (opened === null || row === undefined) return;
+    if (session === null || opened === null || row === undefined) return;
     const seen = this.seenUpdated;
     this.seenUpdated = row.updated;
     if (seen === null || seen === row.updated || busy !== null) return;
-    if (this.writer?.pending() !== true) await this.read(opened.note.id);
+    const { writer, openTurn } = this;
+    if (writer === null || writer.pending()) return;
+    const before = writer.text();
+    const answer = await this.call(() => this.backend.lockedOpen(session, opened.note.id));
+    if (!answer.ok) {
+      if (!answer.stale) this.set({ problem: answer.code });
+      return;
+    }
+    // Typed, closed or opened anew meanwhile: what is here now goes on.
+    if (writer !== this.writer || openTurn !== this.openTurn) return;
+    if (writer.pending() || writer.text() !== before) return;
+    // The same words, only another version: the editor keeps its cursor and its undo history.
+    if (answer.value.text === before) this.patchNote(answer.value);
+    else this.showNote(session, answer.value);
+  }
+
+  /**
+   * A new note a lock came over while it was still empty. It goes only as it was made, untouched
+   * here and on every other PC, and only into the trash: a text that comes this very moment from
+   * elsewhere is not lost.
+   */
+  private async clearLeftBlank(session: number, list: LockedList): Promise<void> {
+    const row = list.rows.find((each) => each.id === this.leftBlank);
+    this.leftBlank = null;
+    if (row === undefined || row.updated !== row.created || row.onDesktop) return;
+    if (this.view.opened?.note.id === row.id) return;
+    const gone = await this.call(() => this.backend.lockedDelete(session, row.id));
+    if (gone.ok) await this.loadList();
   }
 
   search(query: string): void {
@@ -653,6 +705,7 @@ export class LockedArea {
     this.keys += 1;
     this.set({
       opened: { key: this.keys, note },
+      closing: false,
       panel: null,
       save: "saved",
       saveProblem: null,
@@ -682,12 +735,19 @@ export class LockedArea {
     if (session === null) return false;
     this.openTurn += 1;
     if (opened === null) return true;
+    // Read only before the text is taken: nothing typed after it could be lost.
+    this.options.commit(() => {
+      this.set({ closing: true });
+    });
     const { writer, blank } = this;
     const text = writer?.pending() === true ? writer.text() : null;
     const answer = await this.act("note", () => this.backend.lockedClose(session, text));
-    if (!answer.ok) return false;
+    if (!answer.ok) {
+      if (!answer.stale) this.set({ closing: false });
+      return false;
+    }
     this.stopWriting();
-    this.set({ opened: null, panel: null, save: "saved", saveProblem: null });
+    this.set({ opened: null, closing: false, panel: null, save: "saved", saveProblem: null });
     if (blank === opened.note.id) await this.throwAway(session, blank);
     if (this.view.session !== session) return false;
     await this.loadList();
@@ -754,8 +814,13 @@ export class LockedArea {
     const { session } = this.view;
     if (session === null) return false;
     const answer = await this.call(() => this.backend.lockedCopy(session, text));
-    if (answer.ok) this.set({ told: "copied", problem: null });
-    else if (!answer.stale) this.set({ problem: answer.code });
+    if (answer.ok) {
+      this.set({ told: "copied", problem: null });
+      if (this.copiedTimer !== null) clearTimeout(this.copiedTimer);
+      this.copiedTimer = setTimeout(() => {
+        if (this.view.told === "copied") this.set({ told: null });
+      }, COPIED_MS);
+    } else if (!answer.stale) this.set({ problem: answer.code });
     return answer.ok;
   }
 

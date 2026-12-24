@@ -179,3 +179,20 @@ it("is empty when it answers a cover, twice as well, and after a late answer", a
   await settle();
   holdsNothing();
 });
+
+it("lets no text out by a selection that starts beside the note", async () => {
+  await start(OPEN);
+  const text = document.querySelector(".cm-content");
+  if (text === null) throw new Error("no text");
+  api.order.length = 0;
+  window.getSelection()?.setBaseAndExtent(document.body, 0, text, text.childNodes.length);
+  for (const type of ["copy", "dragstart"]) {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    act(() => {
+      document.body.dispatchEvent(event);
+    });
+    expect(event.defaultPrevented, type).toBe(true);
+  }
+  expect(api.order).toEqual(["copy"]);
+  window.getSelection()?.removeAllRanges();
+});

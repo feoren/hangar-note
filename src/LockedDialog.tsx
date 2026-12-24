@@ -88,6 +88,12 @@ export function LockedDialog({ ask, onYes, onClose }: Props) {
           yes: "locked.allowWriting",
           body: <p>{t("locked.allowWritingText")}</p>,
         };
+      case "removeHello":
+        return {
+          title: t("locked.helloRemoveAsk"),
+          yes: "locked.helloRemoveYes",
+          body: <p>{t("locked.helloRemoveText")}</p>,
+        };
       case "startOver":
         return {
           title: t("locked.startOverAsk"),

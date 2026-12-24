@@ -587,8 +587,6 @@ impl Tree {
         Ok(newest)
     }
 
-    /// The versions of one note folder, without their folder once empty, all under one hold of the
-    /// lock; the lock is taken anew for each folder, so a long clean up never holds the tree.
     /// Whether the note went into the locked ones: no plaintext of it is kept any more.
     fn is_locked_away(&self, scope: &str, id: &str) -> bool {
         self.root
@@ -596,6 +594,8 @@ impl Tree {
             .is_some_and(|data| LockedAway::new(data).is_marked(scope, id))
     }
 
+    /// The versions of one note folder, without their folder once empty, all under one hold of the
+    /// lock; the lock is taken anew for each folder, so a long clean up never holds the tree.
     fn forget_note_dir(&self, dir: &Path, space: Space) -> Result<usize, HistoryError> {
         let _held = self.take_lock(Wait::Full)?;
         forget_dir(dir, space).map_err(io_error(dir))

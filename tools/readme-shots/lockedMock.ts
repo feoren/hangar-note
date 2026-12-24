@@ -230,7 +230,7 @@ export function lockedHandlers(
       damaged: 0,
       newer: state === "news" ? 1 : 0,
       foreign: 0,
-      misplaced: [],
+      misplaced: state === "news" ? ["1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5"] : [],
     }),
     locked_search: () => rows.map((row) => row.id),
     locked_open: (args) => note(args.id),

@@ -2,9 +2,12 @@
 // while it records or recognizes, a short notice when it could not, and a text kept for copying
 // when its note was gone.
 
+import { useEffect, useRef, useState } from "react";
+
 import { copyText } from "./clipboard";
 import type { DictationProblem } from "./dictation";
 import { useT, type MessageKey } from "./i18n";
+import { guardSecret, secretCopy } from "./lockedCopy";
 import {
   dictation,
   useDictationLevel,
@@ -82,34 +85,46 @@ export function DictationHost() {
           <span className="dictation-indicator problem">{t(PROBLEM_TEXT[problem])}</span>
         )}
       </div>
-      {kept !== null && (
-        <div className="dictation-kept" role="alert">
-          <p>{t("dictation.kept")}</p>
-          <p className="dictation-kept-text">{kept}</p>
-          <div>
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => {
-                void copyText(kept).then((copied) => {
-                  if (copied) dictation.dismissKept();
-                });
-              }}
-            >
-              {t("dictation.copy")}
-            </button>
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => {
-                dictation.dismissKept();
-              }}
-            >
-              {t("dictation.discard")}
-            </button>
-          </div>
-        </div>
-      )}
+      {kept !== null && <Kept text={kept} />}
     </>
+  );
+}
+
+/** Words whose note was gone. Beside open locked notes they are copied the way of those. */
+function Kept({ text }: { text: string }) {
+  const t = useT();
+  const box = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => (box.current === null ? undefined : guardSecret(box.current, secretCopy)), []);
+  return (
+    <div ref={box} className="dictation-kept" role="alert">
+      <p>{t("dictation.kept")}</p>
+      <p className="dictation-kept-text">{text}</p>
+      {failed && <p className="error-text">{t("error.clipboard")}</p>}
+      <div>
+        <button
+          type="button"
+          className="secondary-button"
+          onClick={() => {
+            setFailed(false);
+            void (secretCopy() ?? copyText)(text).then((copied) => {
+              if (copied) dictation.dismissKept();
+              else setFailed(true);
+            });
+          }}
+        >
+          {t("dictation.copy")}
+        </button>
+        <button
+          type="button"
+          className="secondary-button"
+          onClick={() => {
+            dictation.dismissKept();
+          }}
+        >
+          {t("dictation.discard")}
+        </button>
+      </div>
+    </div>
   );
 }

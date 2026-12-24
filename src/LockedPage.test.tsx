@@ -178,6 +178,90 @@ it("has the code alone chosen while Windows cannot confirm Hello", async () => {
   expect(backend.lockedAddDevice).not.toHaveBeenCalled();
 });
 
+/** Selects from a line beside the page up to the end of `end`, and tells `type` there. */
+const fromBeside = (end: Element, type: string) => {
+  const beside = document.createElement("p");
+  beside.textContent = "All notes";
+  document.body.prepend(beside);
+  window.getSelection()?.setBaseAndExtent(beside, 0, end, end.childNodes.length);
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  act(() => {
+    beside.dispatchEvent(event);
+  });
+  beside.remove();
+  window.getSelection()?.removeAllRanges();
+  return event.defaultPrevented;
+};
+
+it("lets no title or earlier version out by a selection that starts beside the page", async () => {
+  const { backend, area } = await page(opened());
+  const title = document.querySelector(".note-row-title");
+  if (title === null) throw new Error("no title");
+  expect(fromBeside(title, "copy")).toBe(true);
+  expect(backend.lockedCopy).toHaveBeenCalledTimes(1);
+  expect(backend.lockedCopy).toHaveBeenCalledWith(7, expect.stringContaining(TITLE));
+  expect(fromBeside(title, "dragstart")).toBe(true);
+
+  await act(() => area.open(NOTE_ID));
+  await act(() => area.showVersions());
+  await settle();
+  const versions = document.querySelector(".versions-of");
+  if (versions === null) throw new Error("no versions");
+  backend.lockedCopy.mockClear();
+  expect(fromBeside(versions, "copy")).toBe(true);
+  expect(backend.lockedCopy).toHaveBeenCalledTimes(1);
+  expect(fromBeside(versions, "dragstart")).toBe(true);
+});
+
+it("locks at once from the earlier versions too", async () => {
+  const { backend, area } = await page(opened());
+  await act(() => area.open(NOTE_ID));
+  await act(() => area.showVersions());
+  await press(t("locked.lockNow"));
+  expect(backend.lockedLock).toHaveBeenCalledTimes(1);
+});
+
+it("removes Windows Hello only after a yes, with Cancel chosen", async () => {
+  const { backend } = await page(opened());
+  const ask = async () => {
+    await press(t("notes.actionsFor", { title: t("locked.title") }));
+    await press(t("locked.helloRemove"));
+  };
+  await ask();
+  const text = document.querySelector("dialog")?.textContent ?? "";
+  expect(text).toContain(t("locked.helloRemoveAsk"));
+  expect(text).toContain(t("locked.helloRemoveText"));
+  expect(document.activeElement?.textContent).toBe(t("sharedNotes.cancel"));
+  await press(t("sharedNotes.cancel"));
+  expect(document.querySelector("dialog")).toBeNull();
+  expect(backend.lockedRemoveDevice).not.toHaveBeenCalled();
+  await ask();
+  await press(t("locked.helloRemoveYes"));
+  expect(backend.lockedRemoveDevice.mock.calls).toEqual([[7]]);
+});
+
+it("looks again when Windows did not report locking yet", async () => {
+  const { backend } = await page(closed({ watched: false }));
+  expect(document.body.textContent).toContain(t("locked.errNotWatched"));
+  backend.lockedStatus.mockClear();
+  backend.now.status = closed();
+  await press(t("locked.lookAgain"));
+  expect(backend.lockedStatus).toHaveBeenCalledTimes(1);
+  expect(document.body.textContent).not.toContain(t("locked.errNotWatched"));
+});
+
+it("cannot be written in while the note closes", async () => {
+  const { backend, area } = await page(opened());
+  await act(() => area.open(NOTE_ID));
+  const closing = later<null>();
+  backend.lockedClose.mockReturnValueOnce(closing.promise);
+  act(() => void area.closeNote());
+  expect(document.querySelector(".cm-content")?.getAttribute("aria-readonly")).toBe("true");
+  closing.reject("not-saved");
+  await settle();
+  expect(document.querySelector(".cm-content")?.getAttribute("aria-readonly")).not.toBe("true");
+});
+
 it("starts over only after its question, and a missing folder comes before it", async () => {
   const { backend } = await page(
     closed({ home: { is: "trouble", code: "no-vault" }, vaults: [], notes: 0 }),

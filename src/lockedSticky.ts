@@ -3,7 +3,7 @@
 // was asked for before it. The window never knows more than its own note, and covered not even that.
 
 import type * as lockedApi from "./lockedApi";
-import { codeOf } from "./lockedArea";
+import { codeOf, COPIED_MS } from "./lockedArea";
 import type { LockedNote, LockedStickyStatus } from "./lockedNotes";
 import { createInputPulse, createLockedWriter, isLate, type LockedWriter } from "./lockedWriter";
 import type { SaveState } from "./saver";
@@ -31,6 +31,8 @@ export interface StickyView {
   note: LockedNote | null;
   /** Another one, another editor. */
   key: number;
+  /** On its way from the desktop: nothing more is typed into it. */
+  closing: boolean;
   save: SaveState;
   busy: boolean;
   problem: string | null;
@@ -39,6 +41,7 @@ export interface StickyView {
 
 const COVERED = {
   note: null,
+  closing: false,
   save: "saved",
   busy: false,
   problem: null,
@@ -68,6 +71,7 @@ export class LockedSticky {
   private writer: LockedWriter | null = null;
   private lastSession: number | null = null;
   private turn = 0;
+  private copiedTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly pulse = createInputPulse(() => {
     const { note } = this.view;
     if (note !== null) void this.backend.lockedInput(note.session).catch(() => null);
@@ -142,7 +146,13 @@ export class LockedSticky {
       if (this.writer?.pending() === true) return;
       const read = await this.backend.lockedStickyOpen(status.session);
       if (turn !== this.turn || this.writer?.pending() === true) return;
-      if (this.view.note?.version === read.version) return;
+      const { note: shown } = this.view;
+      if (shown?.version === read.version) return;
+      if (shown?.id === read.id && this.writer?.text() === read.text) {
+        // Saved from here: the editor keeps its cursor and its undo history.
+        this.set({ note: read });
+        return;
+      }
       this.show(read);
     } catch (error) {
       if (turn === this.turn) this.failed(epoch, error);
@@ -207,6 +217,10 @@ export class LockedSticky {
       await this.backend.lockedCopy(note.session, text);
       if (epoch !== this.view.epoch) return false;
       this.set({ told: "copied", problem: null });
+      if (this.copiedTimer !== null) clearTimeout(this.copiedTimer);
+      this.copiedTimer = setTimeout(() => {
+        if (this.view.told === "copied") this.set({ told: null });
+      }, COPIED_MS);
       return true;
     } catch (error) {
       this.failed(epoch, error);
@@ -228,18 +242,22 @@ export class LockedSticky {
   /** Takes the note from the desktop: the backend saves it and closes the window. */
   async close(): Promise<void> {
     const { note } = this.view;
+    // Read only before the text is taken: nothing typed after it could be lost.
+    this.options.commit(() => {
+      this.set({ closing: true });
+    });
     const text = this.writer?.pending() === true ? this.writer.text() : null;
     try {
       await this.backend.lockedStickyClose(note?.session ?? null, text);
     } catch (error) {
       if (!isLate(error)) {
-        this.set({ problem: codeOf(error) });
+        this.set({ closing: false, problem: codeOf(error) });
         return;
       }
       // Locked meanwhile: covered it closes without a text, which the cover handed over.
       this.cover();
       await this.backend.lockedStickyClose(null, null).catch((again: unknown) => {
-        this.set({ problem: codeOf(again) });
+        this.set({ closing: false, problem: codeOf(again) });
       });
     }
   }

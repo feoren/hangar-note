@@ -16,7 +16,7 @@ import {
   type LockedView,
 } from "./lockedArea";
 import { LockedClosed } from "./LockedClosed";
-import { copySecret } from "./lockedCopy";
+import { copySecret, guardSecret, offerSecretCopy } from "./lockedCopy";
 import { LockedDialog } from "./LockedDialog";
 import { LockedNotices, LockedProblem, LockedToldLine } from "./LockedNotices";
 import { LockedOpen, type OpenLook } from "./LockedOpen";
@@ -108,18 +108,7 @@ export function LockedPage({ m }: { m: LockedHost }) {
           </button>
           <h1 className="shared-page-place">{t(trash ? "notes.trash" : "locked.title")}</h1>
           <span className="shared-page-gap" aria-hidden="true" />
-          {view.session !== null && (
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => {
-                area.lockNow();
-              }}
-            >
-              <LockIcon size={14} />
-              {t("locked.lockNow")}
-            </button>
-          )}
+          {view.session !== null && <LockNow area={area} />}
           {open && !trash && <AreaMenu key={view.epoch} area={area} view={view} />}
         </header>
         {/* Stays through every cover, so that a screen reader hears of it. */}
@@ -132,13 +121,44 @@ export function LockedPage({ m }: { m: LockedHost }) {
   );
 }
 
+function LockNow({ area }: { area: LockedArea }) {
+  const t = useT();
+  return (
+    <button
+      type="button"
+      className="secondary-button"
+      onClick={() => {
+        area.lockNow();
+      }}
+    >
+      <LockIcon size={14} />
+      {t("locked.lockNow")}
+    </button>
+  );
+}
+
 /** What copies, drags or is typed here belongs to locked notes. */
 function Secret({ area, children }: { area: LockedArea; children: React.ReactNode }) {
+  const page = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (page.current === null) return;
+    const copyText = (text: string) => area.copy(text);
+    const stops = [
+      guardSecret(page.current, () => copyText),
+      // For dictated words that wait beside the page.
+      offerSecretCopy(() => (area.get().session === null ? null : copyText)),
+    ];
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }, [area]);
+  // What the editor leaves unanswered, such as its search bar.
   const copy = (event: React.ClipboardEvent) => {
     copySecret(event, (text) => void area.copy(text));
   };
   return (
     <div
+      ref={page}
       className="locked-page"
       onCopy={copy}
       onCut={copy}
@@ -268,6 +288,8 @@ function answerYes(area: LockedArea, ask: LockedAsk, answer: string): void {
       return void area.bringBack(ask.scope, answer);
     case "allowWriting":
       return void area.allowWriting();
+    case "removeHello":
+      return void area.removeHello();
     case "folderMissing":
       area.ask({ is: "startOver" });
       return;
@@ -294,7 +316,7 @@ function AreaMenu({ area, view }: { area: LockedArea; view: LockedView }) {
             key: "hello",
             label: t(device ? "locked.helloRemove" : "locked.helloAdd"),
             run: () => {
-              if (device) void area.removeHello();
+              if (device) area.askRemoveHello();
               else area.offerHello();
             },
           },
@@ -349,6 +371,7 @@ function Versions({ area, m, view }: PartProps) {
       writable={writableHere(view.status) && view.opened?.note.freshness === "current"}
       onRestore={(row) => area.restoreVersion(row.id)}
       onFromDesktop={null}
+      headEnd={<LockNow area={area} />}
       onBack={() => {
         area.closePanel();
       }}

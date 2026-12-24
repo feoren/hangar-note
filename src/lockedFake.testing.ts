@@ -3,6 +3,7 @@
 import { vi } from "vitest";
 
 import type {
+  LockedList,
   LockedNews,
   LockedNote,
   LockedRow,
@@ -134,7 +135,7 @@ export function fakeBackend() {
     ),
     lockedCancelDevice: tells(),
     lockedRemoveDevice: tells(),
-    lockedList: vi.fn(() =>
+    lockedList: vi.fn<() => Promise<LockedList>>(() =>
       Promise.resolve({ rows: [row()], damaged: 0, newer: 0, foreign: 0, misplaced: [] }),
     ),
     lockedSearch: vi.fn(() => Promise.resolve([NOTE_ID])),

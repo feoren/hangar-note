@@ -1,6 +1,7 @@
 // A locked note on the desktop (lockedSticky.ts, ADR 0053).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { COPIED_MS } from "./lockedArea";
 import { COPY_ID, fakeBackend, later, note, TEXT, TITLE } from "./lockedFake.testing";
 import type { LockedNote, LockedStickyStatus } from "./lockedNotes";
 import { LockedSticky } from "./lockedSticky";
@@ -141,6 +142,45 @@ describe("a locked note on the desktop", () => {
     );
     await made.refresh();
     expect(made.text()).toBe("mine");
+  });
+
+  it("keeps the editor when a save from here changed the version only", async () => {
+    const { backend, sticky: made } = sticky();
+    await made.start();
+    const { key } = made.get();
+    made.change("mine");
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+    const version = "b".repeat(64);
+    backend.lockedStickyOpen.mockResolvedValueOnce(note({ text: "mine", version }));
+    await made.refresh();
+    expect(made.get()).toMatchObject({ key, note: { version } });
+    expect(made.text()).toBe("mine");
+    backend.lockedStickyOpen.mockResolvedValueOnce(
+      note({ text: "theirs", version: "c".repeat(64) }),
+    );
+    await made.refresh();
+    expect(made.get().key).toBe(key + 1);
+    expect(made.text()).toBe("theirs");
+  });
+
+  it("takes no more letters while it closes, and takes them again when it cannot", async () => {
+    const { backend, sticky: made } = sticky();
+    await made.start();
+    backend.lockedStickyClose.mockImplementationOnce(() => {
+      expect(made.get().closing).toBe(true);
+      return Promise.reject(new Error("no"));
+    });
+    await made.close();
+    expect(made.get().closing).toBe(false);
+  });
+
+  it("says for some seconds that a text was copied", async () => {
+    const { sticky: made } = sticky();
+    await made.start();
+    await made.copy("words");
+    expect(made.get().told).toBe("copied");
+    await vi.advanceTimersByTimeAsync(COPIED_MS);
+    expect(made.get().told).toBeNull();
   });
 
   it("closes covered when the notes were locked meanwhile", async () => {

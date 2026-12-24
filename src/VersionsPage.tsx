@@ -12,7 +12,7 @@
 // shown with Hangar's mark but never brought back. A shared note on the desktop says that its
 // sticky note has to close first, since the notes area cannot take it off the desktop.
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { listVersions, readVersion } from "./api";
 import { relativeTime } from "./format";
@@ -69,13 +69,15 @@ export interface VersionsPageProps {
    */
   onFromDesktop: (() => Promise<boolean>) | null;
   onBack: () => void;
+  /** At the end of the page's head. */
+  headEnd?: ReactNode;
 }
 
 type Load = { state: "loading" } | { state: "failed" } | { state: "ready"; data: NoteVersions };
 type Text = { state: "loading" } | { state: "failed" } | ({ state: "ready" } & VersionText);
 
 export function VersionsPage(props: VersionsPageProps) {
-  const { source, language, now, writable, onRestore, onFromDesktop, onBack } = props;
+  const { source, language, now, writable, onRestore, onFromDesktop, onBack, headEnd } = props;
   const t = useT();
   const ids = useId();
   const [load, setLoad] = useState<Load>({ state: "loading" });
@@ -191,6 +193,7 @@ export function VersionsPage(props: VersionsPageProps) {
           <BackIcon />
         </button>
         <h1>{t("versions.title")}</h1>
+        {headEnd}
       </header>
       <div className="list-wrap single-wrap versions-wrap" aria-busy={load.state === "loading"}>
         {data !== null && <p className="tasks-scope versions-of">{data.title}</p>}

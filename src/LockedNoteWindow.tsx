@@ -2,7 +2,7 @@
 // one name that is the same for every locked note, and "Unlock". Its title is nowhere but in its
 // own text, not in the window's title either, and its color shows only while it is open.
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 
 import { onCloseRequested, openHub, windowReady, type NoteFont } from "./api";
@@ -11,7 +11,7 @@ import type { NoteEditor } from "./editor";
 import { useT } from "./i18n";
 import { CloseIcon, LockIcon } from "./icons";
 import * as lockedApi from "./lockedApi";
-import { copySecret } from "./lockedCopy";
+import { copySecret, guardSecret } from "./lockedCopy";
 import { LockedEditor } from "./LockedEditor";
 import { LockedProblem } from "./LockedNotices";
 import { LockedSticky, type StickyView } from "./lockedSticky";
@@ -33,8 +33,16 @@ export function LockedNoteWindow({ label, theme, look, font, size = TEXT_SIZE_DE
   const [sticky] = useState(
     () => new LockedSticky(lockedApi, { commit: flushSync, openHub: () => void openHub() }),
   );
+  const copyText = useCallback((text: string) => sticky.copy(text), [sticky]);
   const view = useSyncExternalStore(sticky.subscribe, sticky.get);
   const { note } = view;
+  const page = useRef<HTMLDivElement>(null);
+
+  // Ctrl+A may select from beside the note, where its own handlers hear nothing.
+  useEffect(
+    () => (page.current === null ? undefined : guardSecret(page.current, () => copyText)),
+    [copyText],
+  );
 
   useEffect(() => {
     let live = true;
@@ -74,10 +82,11 @@ export function LockedNoteWindow({ label, theme, look, font, size = TEXT_SIZE_DE
   }, [font, size]);
 
   const copy = (event: React.ClipboardEvent) => {
-    copySecret(event, (text) => void sticky.copy(text));
+    copySecret(event, copyText);
   };
   return (
     <div
+      ref={page}
       className={
         note === null
           ? "note shared-sticky locked-sticky covered"
@@ -199,7 +208,7 @@ function Open({ sticky, view }: { sticky: LockedSticky; view: StickyView }) {
         <LockedEditor
           className="note-editor"
           text={sticky.text}
-          readOnly={note.freshness !== "current"}
+          readOnly={view.closing || note.freshness !== "current"}
           lineNumbers={false}
           editorRef={editor}
           onChange={sticky.change}

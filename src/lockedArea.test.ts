@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  COPIED_MS,
   folderMissing,
   hasReminders,
   LockedArea,
@@ -25,6 +26,7 @@ import {
   note,
   NOTE_ID,
   opened,
+  row,
   TEXT,
   TITLE,
   vault,
@@ -215,6 +217,33 @@ describe("leaving the page", () => {
     expect(backend.lockedLeave.mock.calls).toEqual([[7], [null]]);
   });
 
+  it("hands over the last text when the lock overtakes its closing, and keeps it no longer", async () => {
+    const { backend, area: made, locks } = await shown();
+    await made.open(NOTE_ID);
+    made.change("typed last");
+    const closing = later<null>();
+    backend.lockedClose.mockReturnValueOnce(closing.promise);
+    made.hide();
+    await settle();
+    locks();
+    expect(backend.lockedHandedOver).toHaveBeenLastCalledWith(7, "typed last");
+    holdsNothing(made);
+    closing.reject("late");
+    await settle();
+    made.cover();
+    expect(backend.lockedHandedOver).toHaveBeenLastCalledWith(7, null);
+  });
+
+  it("forgets the last text once it is saved", async () => {
+    const { backend, area: made, locks } = await shown();
+    await made.open(NOTE_ID);
+    made.change("typed last");
+    made.hide();
+    await settle();
+    locks();
+    expect(backend.lockedHandedOver).toHaveBeenLastCalledWith(7, null);
+  });
+
   it("ends a set-up nobody finished", async () => {
     const { backend, area: made } = await shown(none());
     await made.beginSetUp();
@@ -342,6 +371,28 @@ describe("Windows Hello", () => {
   });
 });
 
+describe("removing Windows Hello", () => {
+  it("never goes out without its question, and once with a yes", async () => {
+    const { backend, area: made } = await shown();
+    await made.removeHello();
+    made.askRemoveHello();
+    expect(made.get().ask).toEqual({ is: "removeHello" });
+    expect(backend.lockedRemoveDevice).not.toHaveBeenCalled();
+    await made.removeHello();
+    await made.removeHello();
+    expect(backend.lockedRemoveDevice.mock.calls).toEqual([[7]]);
+    expect(made.get()).toMatchObject({ ask: null, told: "helloRemoved" });
+  });
+});
+
+const listOf = (...rows: LockedList["rows"]): LockedList => ({
+  rows,
+  damaged: 0,
+  newer: 0,
+  foreign: 0,
+  misplaced: [],
+});
+
 describe("the open note", () => {
   it("goes on in the copy a save became, with the text as it stands", async () => {
     const { backend, area: made } = await shown();
@@ -362,6 +413,101 @@ describe("the open note", () => {
     expect(await made.closeNote()).toBe(false);
     expect(made.get().opened).not.toBeNull();
     expect(made.get().problem).toBe("not-saved");
+  });
+
+  it("takes no more letters while it closes, and takes them again when it cannot", async () => {
+    const { backend, area: made } = await shown();
+    await made.open(NOTE_ID);
+    const closing = later<null>();
+    backend.lockedClose.mockImplementationOnce(() => {
+      // Read only before the text is taken: nothing typed after it could be lost.
+      expect(made.get().closing).toBe(true);
+      return closing.promise;
+    });
+    const closed = made.closeNote();
+    expect(made.get().closing).toBe(true);
+    closing.reject("not-saved");
+    expect(await closed).toBe(false);
+    expect(made.get().closing).toBe(false);
+    expect(await made.closeNote()).toBe(true);
+    expect(made.get().closing).toBe(false);
+  });
+
+  it("never reads another PC's text over what is typed meanwhile", async () => {
+    const { backend, area: made } = await shown();
+    await made.open(NOTE_ID);
+    const read = later<ReturnType<typeof note>>();
+    backend.lockedOpen.mockReturnValueOnce(read.promise);
+    backend.lockedList.mockResolvedValue(listOf(row({ updated: 9 })));
+    void made.refresh();
+    await settle();
+    expect(backend.lockedOpen).toHaveBeenCalledTimes(2);
+    const key = made.get().opened?.key;
+    made.change("mine");
+    read.resolve(note({ text: "theirs", version: "b".repeat(64) }));
+    await settle();
+    expect(made.text()).toBe("mine");
+    expect(made.get().opened?.key).toBe(key);
+    expect(made.get().busy).toBeNull();
+  });
+
+  it("shows another PC's text while nothing is typed", async () => {
+    const { backend, area: made } = await shown();
+    await made.open(NOTE_ID);
+    backend.lockedOpen.mockResolvedValueOnce(note({ text: "theirs", version: "b".repeat(64) }));
+    backend.lockedList.mockResolvedValue(listOf(row({ updated: 9 })));
+    await made.refresh();
+    expect(made.text()).toBe("theirs");
+  });
+
+  it("puts an empty new note into the trash after the lock that came over it", async () => {
+    const { backend, area: made, locks } = await shown();
+    backend.lockedOpen.mockResolvedValue(note({ id: COPY_ID, title: "Untitled", text: "" }));
+    await made.create("Untitled", "mint");
+    locks();
+    await settle();
+    expect(backend.lockedDelete).not.toHaveBeenCalled();
+    backend.now.status = opened({ session: 8 });
+    backend.lockedList.mockResolvedValueOnce(listOf(row({ id: COPY_ID, created: 5, updated: 5 })));
+    await made.refresh();
+    await settle();
+    expect(backend.lockedDelete.mock.calls).toEqual([[8, COPY_ID]]);
+    // Not for good: whatever another PC may write into it at this moment stays in the trash.
+    expect(backend.lockedPurge).not.toHaveBeenCalled();
+  });
+
+  it("keeps a note that was written in, here or on another PC", async () => {
+    for (const typed of [true, false]) {
+      const { backend, area: made, locks } = await shown();
+      backend.lockedOpen.mockResolvedValue(note({ id: COPY_ID, title: "Untitled", text: "" }));
+      await made.create("Untitled", "mint");
+      if (typed) made.change("words");
+      locks();
+      await settle();
+      backend.now.status = opened({ session: 8 });
+      const updated = typed ? 5 : 6;
+      backend.lockedList.mockResolvedValue(listOf(row({ id: COPY_ID, created: 5, updated })));
+      await made.refresh();
+      await made.refresh();
+      await settle();
+      expect(backend.lockedDelete).not.toHaveBeenCalled();
+    }
+  });
+
+  it("says for some seconds that a text was copied, each time anew", async () => {
+    const { area: made } = await shown();
+    await made.copy("words");
+    await vi.advanceTimersByTimeAsync(COPIED_MS - 1);
+    await made.copy("more words");
+    await vi.advanceTimersByTimeAsync(COPIED_MS - 1);
+    expect(made.get().told).toBe("copied");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(made.get().told).toBeNull();
+    // Another line that came meanwhile stays.
+    await made.copy("words");
+    made.imagesRefused();
+    await vi.advanceTimersByTimeAsync(COPIED_MS);
+    expect(made.get().told).toBe("noImages");
   });
 
   it("leaves no empty note behind", async () => {

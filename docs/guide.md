@@ -325,11 +325,19 @@ your recovery code or Windows Hello opens it.
 
 Good to know before you lock something:
 
+- **Who can open them.** Anyone with your code, and with Windows Hello anyone who knows your Windows
+  PIN. Confirm Hello only right after you chose _Unlock_: another program that gets you to confirm
+  it can keep access to all your locked notes.
+- **While they are open**, other programs running under your account can read them. A lock protects
+  closed notes, not a PC with malware on it.
+- **What stays visible.** The number, times and approximate sizes of locked notes stay visible, and
+  anyone who can write to the folder can delete them. Keep a backup.
 - **Lost code, lost notes.** Without the code and without Hello nobody can open the notes, and we
   cannot either. _Start over_ gives you a new place with a new code; the old notes stay closed.
 - **Earlier copies stay readable.** Backups, the Git history, the trash of a cloud folder or a chat
-  with an AI may still hold the text from before. If a note held passwords, change them, and turn on
-  drive encryption.
+  with an AI may still hold the text from before. If a note held passwords, change them.
+- **Turn on drive encryption.** Traces of the text from before may stay on the disk, and only an
+  encrypted drive keeps them from someone who takes the PC.
 - **Only on this PC.** The note disappears from Hangar, and with Hangar Drive from your other
   computers too. Locked notes do not travel with Hangar Drive yet.
 - **What a locked note cannot do:** hold pictures, remind you of due tasks, be printed or exported,

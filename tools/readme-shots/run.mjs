@@ -376,6 +376,11 @@ function lockedScenes() {
       ...menu,
       press("versions.open", shows(".versions-page, .version-list, .single-main")),
     ],
+    "hello-remove": [
+      ...lock,
+      pageMenu,
+      press("locked.helloRemove", shows(".locked-dialog", uiText("locked.helloRemoveAsk"))),
+    ],
     trash: [open(listed), pageMenu, press("notes.trash", count(".locked-trash-row", 2))],
     news: [open(listed)],
     "read-only": [open(listed)],
@@ -434,6 +439,8 @@ function lockedScenes() {
     "trash",
     "news",
     "ask",
+    "versions",
+    "hello-remove",
   ].map((state) => ({
     ...hub.find((scene) => scene.name === `locked-${state}`),
     name: `locked-${state}-narrow`,

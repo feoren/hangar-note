@@ -244,12 +244,14 @@ function Note({ area, view, opened, look }: Props & { opened: LockedOpened }) {
   const renameDone = useRef(false);
   const placeWritable = writableHere(view.status);
   const writable = placeWritable && note.freshness === "current";
+  // The text alone: buttons that vanished for a moment would only flicker.
+  const typing = writable && !view.closing;
 
   useEffect(() => {
     editor.current?.focus();
   }, []);
   useDictationTarget(() =>
-    editor.current === null || !writable
+    editor.current === null || !typing
       ? null
       : {
           insert: (text) => editor.current?.dictate(text) ?? false,
@@ -451,7 +453,7 @@ function Note({ area, view, opened, look }: Props & { opened: LockedOpened }) {
           <TextOf
             area={area}
             editor={editor}
-            writable={writable}
+            writable={typing}
             onText={(text) => {
               setFirstTitle(titleFromText(text));
             }}
