@@ -278,10 +278,10 @@ hash of the sealed file and the hidden name of step 4.
 | Hangar, "Send to Hangar", AI chat, local channel, command line | never; the backend refuses, not only the menu. Safe by construction: they read the plaintext store, which no longer has the note |
 | Dictation | only while unlocked and without extra files; locking ends it |
 | Export, print, move to a team | only after "Remove lock" |
-| Copy | every way (keys, menu, dragging) through the backend, kept out of Windows' clipboard history and cloud (S9), cleared after 60 seconds, at locking and at quitting if still ours (by the sequence number, no copy to compare); other programs, clipboard tools included, can read it meanwhile |
+| Copy | every way (keys, menu, dragging) through the backend, kept out of Windows' clipboard history and cloud (S9), cleared after 60 seconds, at locking and at quitting if still ours (by a mark in a clipboard format of our own, no copy of the text to compare); other programs, clipboard tools included, can read it meanwhile |
 | Git | only sealed bytes from now on; the older history keeps the plaintext |
 | Hangar Drive | not carried until Drive has a new profile number for `locked/` |
-| Our own files and logs | only sealed bytes; errors name neither title nor text. Memory dumps, WebView2's crash data and the page file are outside that; sending crash data is to be turned off [UNVERIFIED whether Tauri passes the option] |
+| Our own files and logs | only sealed bytes; errors name neither title nor text. Memory dumps, WebView2's crash data and the page file are outside that; WebView2 may send its crash data to Microsoft: `IsCustomCrashReportingEnabled` would stop that, but wry 0.57.4 builds the environment options itself and does not set it. Only an environment built by us (`with_environment`) could, and it would have to repeat wry's other options by hand; not done |
 | Notifications of Windows | removed at locking |
 | WebView | text only while unlocked, nothing in local storage; spell check off, because we could not confirm that it stays on the PC in WebView2 [UNVERIFIED]. Memory of the web process cannot be wiped, only the view destroyed |
 | Screenshots, Recall | `SetWindowDisplayAffinity` with `WDA_MONITOR`, Microsoft's way for Recall (S10); "no guarantee" by its own documentation (S11) |
@@ -343,7 +343,10 @@ Linux. The code works everywhere. Lock events of each platform feed the same sta
   > Neither class is on Microsoft's list of APIs that desktop apps cannot use (S13), and KeePassXC
   > uses `KeyCredentialManager` from a desktop program. The variants with a window
   > (`RequestCreateForWindowAsync`, `RequestSignForWindowAsync`) are only documented from build
-  > 26100 on; below that the prompt can open behind the app, KeePassXC brings it to the front itself.
+  > 26100 on, and `windows` 0.62.2 has no bindings for them. So the prompt can open behind the app.
+  > KeePassXC brings it to the front itself; we only allow it to come there
+  > (`AllowSetForegroundWindow`) and touch no window of another program. Whether that is enough is
+  > a hand check.
 - > [!question] Unverified
   > "An application can never use the keys from another application" (S3): whether this holds
   > between unpackaged desktop programs of the same user. We assume it does not. The prompt still
@@ -356,6 +359,23 @@ Linux. The code works everywhere. Lock events of each platform feed the same sta
   > power cut; where WebView2 leaves its dumps and for how long.
 - > [!question] Unverified
   > `WDA_MONITOR` with WebView2, transparent sticky notes and Windows 10.
+
+### Built: Windows parts (step 5)
+- `hello.rs`: a prompt only out of `Prompts::after_click`, one at a time, never on the main thread.
+  "Cancel" gives the answer at once, also if Windows ignores it; a key or signature that comes later
+  is deleted or wiped. The signature check uses Windows' own RSA code. Tested with OpenSSL's and
+  Windows' own signatures of both kinds; keys below 2048 bits do not count.
+- `session_lock.rs`: a hidden top-level window on a thread of its own. The registration is tried again
+  after 1, 2, 4 ... 30 seconds; `may_unlock` is false until it works and after the watch breaks off,
+  which also locks.
+- `locked_windows.rs`: the cover hides the web view first, then tells the page, and shows the view
+  when the page reports its cover. It has a mutex of its own and never takes the lock state's.
+- `secret_clipboard.rs`: text, exclusions and mark are written in one turn. **Measured on Windows 11
+  (build 26300, 2026-12-24), on a window station of its own:** the sequence number moved on by one
+  with each format (2 to 5) and by three more at closing (8), for the text formats Windows adds. The
+  number of our own copy is therefore only known after closing, when another program may have
+  copied something. The mark has no such gap.
+- Nothing calls them yet except the clearing at the end of the app; step 6 connects them.
 
 ## Evidence
 Read on 2026-12-24.

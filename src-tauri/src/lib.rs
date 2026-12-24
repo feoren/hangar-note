@@ -7,13 +7,17 @@ pub mod commands;
 pub mod desk_sets;
 pub mod dictation;
 pub mod hangar;
+pub mod hello;
 pub mod image_gate;
 pub mod image_text;
 pub mod import;
 pub mod jumplist;
+pub mod locked_windows;
 pub mod ocr;
 pub mod project_sticky;
 pub mod reminders;
+pub mod secret_clipboard;
+pub mod session_lock;
 pub mod shared;
 pub mod shared_desk;
 pub mod shortcut;
@@ -467,6 +471,8 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
                 }
             }
             app.manage(windows::Presences::default());
+            app.manage(locked_windows::Covers::default());
+            app.manage(secret_clipboard::SecretClipboard::default());
             let drive = Arc::new(start_drive_sync(app.handle(), &root, service.store()));
             app.manage(drive.clone());
             watch_outside_changes(app.handle().clone(), service.clone(), drive);
@@ -758,6 +764,10 @@ pub(crate) fn before_exit<R: Runtime>(handle: &AppHandle<R>) {
     handle.state::<BoundsSaver>().flush(None);
     // A copied recovery code does not outlive the app on the clipboard (ADR 0021).
     shared::clear_copied_code(handle);
+    // Neither does a copied text of a locked note (ADR 0053).
+    if let Some(clipboard) = handle.try_state::<secret_clipboard::SecretClipboard>() {
+        clipboard.clear();
+    }
     if let Some(drive) = handle.try_state::<Arc<drive::DriveSync>>() {
         drive.stop();
     }

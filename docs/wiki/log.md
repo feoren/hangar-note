@@ -977,3 +977,6 @@ The right code opens the notes whatever became of `vault.json`, a stranger's cod
 
 ## [2026-12-24] update | ADR 0053: locking a note and removing the lock
 Locked notes get a random ID, a mark per note stops new versions, and the page names what stays readable and what a returning file does. Pages changed: decisions/0053-locked-notes.md.
+
+## [2026-12-24] update | ADR 0053: Windows parts
+Hello, session watch, cover and clipboard are built but not connected; our own copy is recognized by a mark instead of the sequence number (measured), and WebView2's crash reports cannot be turned off through Tauri. Pages changed: decisions/0053-locked-notes.md.

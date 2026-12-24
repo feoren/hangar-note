@@ -1940,6 +1940,7 @@ name = "hangar-note"
 version = "0.11.0"
 dependencies = [
  "base64 0.23.1",
+ "clipboard-win",
  "cpal",
  "hangar-note-core",
  "minisign-verify",
@@ -1960,6 +1961,7 @@ dependencies = [
  "whisper-rs",
  "windows",
  "windows-core",
+ "windows-future",
  "zbus",
  "zeroize",
 ]

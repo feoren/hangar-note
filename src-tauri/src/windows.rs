@@ -1323,6 +1323,13 @@ fn retitle_window<R: Runtime>(app: &AppHandle<R>, service: &NotesService, key: &
     let Some(window) = app.get_webview_window(&sticky_label(key)) else {
         return;
     };
+    // A locked note's window never gets a title of its own (ADR 0053).
+    if app
+        .try_state::<crate::locked_windows::Covers>()
+        .is_some_and(|covers| covers.has(window.label()))
+    {
+        return;
+    }
     // A title that cannot be read right now is no reason to keep an old one: it reads as untitled.
     let title = folder_of(service, key)
         .ok()
@@ -2299,6 +2306,9 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
             if let Some(presences) = window.try_state::<Presences>() {
                 presences.forget(label);
             }
+            if let Some(covers) = window.try_state::<crate::locked_windows::Covers>() {
+                covers.leave(label);
+            }
             set_rolled(window.app_handle(), label, false);
             sticky_tabs::set_loading(window.app_handle(), label, false);
             if let Some(tabs) = window.try_state::<TabState>() {
@@ -2358,12 +2368,14 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
 #[cfg(windows)]
 mod webview_rest {
     use hangar_note_core::ui::presence::PresenceStep;
-    use tauri::{Runtime, WebviewWindow};
+    use tauri::{Manager as _, Runtime, WebviewWindow};
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL,
         COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
     };
     use windows_core::Interface as _;
+
+    use crate::locked_windows::Covers;
 
     /// Rest: invisible first (Tauri's `Webview::hide`, which sets the controller's `IsVisible` to
     /// false and hides the WebView's own child window), then the memory target low. Wake: the
@@ -2379,6 +2391,13 @@ mod webview_rest {
             }
             PresenceStep::Wake => {
                 memory_target(window, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+                // The page still shows a locked note; `locked_windows::drawn` shows the view.
+                if window
+                    .try_state::<Covers>()
+                    .is_some_and(|covers| covers.hides(window.label()))
+                {
+                    return;
+                }
                 if let Err(error) = webview.show() {
                     eprintln!("hangar-note: the window's view stays invisible: {error}");
                 }
