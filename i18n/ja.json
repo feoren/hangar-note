@@ -874,5 +874,13 @@
   "imageText.noLanguage": "Windows に文字認識に対応した言語がありません。Windows の設定の「時刻と言語」で追加してください。",
   "imageText.failed": "この画像のテキストを読み取れませんでした。",
   "imageText.moved": "その間にノートが変更されたため、テキストは挿入されませんでした。",
-  "imageText.found": "画像内のテキストで一致"
+  "imageText.found": "画像内のテキストで一致",
+  "program.menu": "特定のプログラムのときだけ表示",
+  "program.hint": "選んだプログラムが前面にある間だけ付箋を表示します。",
+  "program.always": "常に表示",
+  "program.loading": "プログラムを検索中 …",
+  "program.none": "ウィンドウを持つ他のプログラムは開いていません",
+  "program.hidden": "デスクトップ上、現在非表示: {name} のときだけ",
+  "program.hiddenHint": "付箋は {name} が前面にある間だけ表示されます。今すぐ前面に出すか、常に表示に戻せます。",
+  "program.onTop": "プログラム指定中はノートは常に前面です。"
 }

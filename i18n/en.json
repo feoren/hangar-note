@@ -874,5 +874,13 @@
   "imageText.noLanguage": "Windows has no language with text recognition. Add one in the Windows settings under “Time & language”.",
   "imageText.failed": "The text of this image could not be read.",
   "imageText.moved": "The text was not put in, because the note has changed meanwhile.",
-  "imageText.found": "Found in the text of an image"
+  "imageText.found": "Found in the text of an image",
+  "program.menu": "Show only with one program",
+  "program.hint": "Shows the sticky note only while the chosen program is in front.",
+  "program.always": "Always show",
+  "program.loading": "Looking for programs …",
+  "program.none": "No other program with a window is open",
+  "program.hidden": "On the desktop, hidden right now: only with {name}",
+  "program.hiddenHint": "The sticky note shows only while {name} is in front. You can bring it to the front now or show it always again.",
+  "program.onTop": "With a program, the note is always in front."
 }

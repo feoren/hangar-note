@@ -27,7 +27,9 @@ text.
 - **Storage:** `sets.json` in Hangar Note's data folder, changed by read, modify, write under its
   lock ([[0005-shared-notes-folder]]), read tolerantly, at most 20 sets of 100 notes, names up to
   40 characters. Per note: scope, ID, place and size, "keep on top", rolled up, tab group. Colors,
-  see-through and "only with its project" belong to the note, not to a set.
+  see-through, "only with its project" and "only with one program"
+  ([[0052-pinned-to-a-program]]) belong to the note, not to a set. A switch keeps them; a note it
+  puts on the desktop shows until its context changes, and one of another program then steps aside.
 - **Core** (`sets.rs`): pure rules for the list, `snapshot` of the desktop, and `apply`, one write
   of `meta.json` for a whole switch. Tabs of one window share the shown tab's place.
 - **Switch** (`desk_sets.rs`, order in `sets::save_leaving`): every sticky note about to leave

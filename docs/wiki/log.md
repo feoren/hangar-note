@@ -956,3 +956,9 @@ Decided how image text is recognized, cached and searched. Pages changed: decisi
 
 ## [2026-12-24] schema | ADR 0051: security review follow-ups
 The image reader is no sandbox, a reader that ran out of time gets a second try. Pages changed: decisions/0051-text-in-images.md.
+
+## [2026-12-24] schema | ADR 0052: notes pinned to a program
+Decided how a sticky note follows the program in front, and that the rule is the note's own, not a desktop set's. Pages changed: decisions/0052-pinned-to-a-program.md (new), decisions/0048-desk-sets.md, index.md.
+
+## [2026-12-24] schema | ADR 0052: security review follow-ups
+Unused program names are removed, and a watch that cannot start hides nothing. Pages changed: decisions/0052-pinned-to-a-program.md.

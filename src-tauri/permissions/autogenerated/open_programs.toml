@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-programs"
+description = "Enables the open_programs command without any pre-configured scope."
+commands.allow = ["open_programs"]
+
+[[permission]]
+identifier = "deny-open-programs"
+description = "Denies the open_programs command without any pre-configured scope."
+commands.deny = ["open_programs"]

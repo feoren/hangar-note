@@ -545,6 +545,16 @@ describe("sticky notes shown only with their project", () => {
     }
   });
 
+  it("lets a sticky note pin only itself and the notes area only unpin (ADR 0052)", () => {
+    for (const permission of ["allow-open-programs", "allow-set-note-program"]) {
+      expect(permissionsOf("capabilities/note.json")).toContain(permission);
+      for (const name of others("capabilities/note.json")) {
+        expect(permissionsOf(name), name).not.toContain(permission);
+      }
+    }
+    expect(permissionsOf("capabilities/hub.json")).toContain("allow-show-note-always");
+  });
+
   it("gives each window only its own command for the text in images (ADR 0051)", () => {
     expect(permissionsOf("capabilities/note.json")).toContain("allow-read-sticky-image-text");
     expect(permissionsOf("capabilities/note.json")).not.toContain("allow-read-note-image-text");

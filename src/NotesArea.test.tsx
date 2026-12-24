@@ -153,6 +153,7 @@ const api = vi.hoisted(() => ({
   sendNoteToHangar: vi.fn(),
   hangarWaiting: vi.fn(),
   hiddenStickies: vi.fn(),
+  showNoteAlways: vi.fn(() => Promise.resolve(null)),
   listVersions: vi.fn(),
   readVersion: vi.fn(),
   restoreVersion: vi.fn(),
@@ -269,6 +270,7 @@ vi.mock("./api", async (importOriginal) => ({
   sendNoteToHangar: api.sendNoteToHangar,
   hangarWaiting: api.hangarWaiting,
   hiddenStickies: api.hiddenStickies,
+  showNoteAlways: api.showNoteAlways,
   onStickyHiddenChanged: vi.fn((handler: () => void) => {
     api.handlers.set("sticky-hidden-changed", handler);
     return Promise.resolve(() => undefined);
@@ -917,6 +919,22 @@ describe("notes area", () => {
     } finally {
       vi.mocked(searchNotes).mockResolvedValue([]);
     }
+  });
+
+  it("names the program that hides a sticky note and shows it always again (ADR 0052)", async () => {
+    api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint", { onDesktop: true })]);
+    api.readNote.mockResolvedValue(opened(A, "Einkaufen", { onDesktop: true }));
+    api.hiddenStickies.mockResolvedValue([{ folderKey: "general", id: A, program: "excel" }]);
+    await render();
+    const first = container.querySelector(".note-row");
+    if (!(first instanceof HTMLButtonElement)) throw new Error("row missing");
+    expect(first.querySelector(".note-row-mark")?.getAttribute("title")).toBe(
+      t("program.hidden", { name: "excel" }),
+    );
+    await click(first);
+    expect(container.textContent).toContain(t("program.hiddenHint", { name: "excel" }));
+    await click(button(t("program.always")));
+    expect(api.showNoteAlways).toHaveBeenCalledWith(GENERAL, A);
   });
 
   it("says when a note's sticky note is hidden because another project is active (ADR 0028)", async () => {

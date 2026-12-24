@@ -241,40 +241,73 @@ pub struct HiddenNote {
     pub id: String,
 }
 
-#[derive(Debug)]
-struct Entry {
-    note: NoteKey,
-    project: Place,
-    presence: Presence,
-    /// Held by the person in the context named here: it shows until another one is applied.
-    held: Option<Active>,
-    /// Changes with every change of `presence` and with every hold; see [`Step`].
-    generation: u64,
+/// What a context says about one note.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    Show,
+    Hide,
+    /// The context says nothing: the note stays as it is, and a hold stays too.
+    Keep,
 }
 
-impl Entry {
-    /// Where the context `active` puts the note, given the focus of its window.
-    fn wanted(&self, active: &Active, focus: Focus) -> Presence {
-        let hides = match active {
-            Active::Unknown => false,
-            Active::In(place) => !belongs(&self.project, place),
-        };
-        match (hides, focus.holds()) {
-            (false, _) => Presence::Shown,
-            (true, true) => Presence::HidingDeferred,
-            (true, false) => Presence::HiddenByProject,
+/// What ties a note to a context: its project (ADR 0028) or a program (ADR 0052). The default
+/// context is the unknown one, in which every note shows.
+pub trait Rule: Clone + std::fmt::Debug {
+    type Context: Clone + std::fmt::Debug + Default + PartialEq;
+    fn verdict(&self, context: &Self::Context) -> Verdict;
+    /// Whether this context leaves what the person brought to the front where it is.
+    fn keeps_holds(_context: &Self::Context) -> bool {
+        false
+    }
+}
+
+impl Rule for Place {
+    type Context = Active;
+
+    fn verdict(&self, context: &Active) -> Verdict {
+        match context {
+            Active::In(place) if !belongs(self, place) => Verdict::Hide,
+            Active::Unknown | Active::In(_) => Verdict::Show,
         }
     }
 }
 
-#[derive(Debug, Default)]
-struct GateState {
+#[derive(Debug)]
+struct Entry<R: Rule> {
+    note: NoteKey,
+    rule: R,
+    presence: Presence,
+    /// Held by the person in the context named here: it shows until another one is applied.
+    held: Option<R::Context>,
+    /// Changes with every change of `presence` and with every hold; see [`Step`].
+    generation: u64,
+}
+
+impl<R: Rule> Entry<R> {
+    /// Where the context `active` puts the note, given the focus of its window; `None` when the
+    /// context says nothing about it.
+    fn wanted(&self, active: &R::Context, focus: Focus) -> Option<Presence> {
+        let hides = match self.rule.verdict(active) {
+            Verdict::Show => false,
+            Verdict::Hide => true,
+            Verdict::Keep => return None,
+        };
+        Some(match (hides, focus.holds()) {
+            (false, _) => Presence::Shown,
+            (true, true) => Presence::HidingDeferred,
+            (true, false) => Presence::HiddenByProject,
+        })
+    }
+}
+
+#[derive(Debug)]
+struct GateState<R: Rule> {
     /// By window label.
-    entries: BTreeMap<String, Entry>,
+    entries: BTreeMap<String, Entry<R>>,
     /// The context the windows follow.
-    applied: Active,
+    applied: R::Context,
     /// A new context waiting for its [`SETTLE`], with its token.
-    pending: Option<(u64, Active)>,
+    pending: Option<(u64, R::Context)>,
     next: u64,
     /// The last generation handed out, across entries, so a label tracked anew never reuses one.
     generations: u64,
@@ -285,7 +318,21 @@ struct GateState {
     losses: u64,
 }
 
-impl GateState {
+impl<R: Rule> Default for GateState<R> {
+    fn default() -> Self {
+        Self {
+            entries: BTreeMap::new(),
+            applied: R::Context::default(),
+            pending: None,
+            next: 0,
+            generations: 0,
+            focus: HashMap::new(),
+            losses: 0,
+        }
+    }
+}
+
+impl<R: Rule> GateState<R> {
     fn focus_of(&self, label: &str) -> Focus {
         self.focus.get(label).copied().unwrap_or_default()
     }
@@ -317,18 +364,30 @@ impl GateState {
     }
 }
 
-/// The sticky notes that show only with their project, and the context they follow. One per app.
-#[derive(Debug, Default)]
-pub struct ProjectGate {
-    state: Mutex<GateState>,
+/// The sticky notes that show only in one context, and the context they follow. One per app and
+/// kind of rule: [`ProjectGate`] here, the program's in `program.rs` (ADR 0052).
+#[derive(Debug)]
+pub struct Gate<R: Rule> {
+    state: Mutex<GateState<R>>,
 }
 
-impl ProjectGate {
+impl<R: Rule> Default for Gate<R> {
+    fn default() -> Self {
+        Self {
+            state: Mutex::new(GateState::default()),
+        }
+    }
+}
+
+/// The notes that show only with their project.
+pub type ProjectGate = Gate<Place>;
+
+impl<R: Rule> Gate<R> {
     /// The sticky window `label` shows `note` of the project at `project`, and only with it from
     /// now on. `held`: the person just put it on the desktop or switched the option on, so it
     /// shows until the context changes; otherwise (the start of the app) it follows the context
     /// at once. The step to take, if any.
-    pub fn track(&self, label: &str, note: NoteKey, project: Place, held: bool) -> Option<Step> {
+    pub fn track(&self, label: &str, note: NoteKey, rule: R, held: bool) -> Option<Step> {
         let mut state = lock(&self.state);
         let applied = state.applied.clone();
         let presence = state
@@ -339,7 +398,7 @@ impl ProjectGate {
         let generation = state.next_generation();
         let mut entry = Entry {
             note,
-            project,
+            rule,
             presence,
             held: None,
             generation,
@@ -348,7 +407,7 @@ impl ProjectGate {
             entry.held = Some(applied);
             Presence::Shown
         } else {
-            entry.wanted(&applied, focus)
+            entry.wanted(&applied, focus).unwrap_or(presence)
         };
         state.entries.insert(label.to_owned(), entry);
         state.move_to(label, wanted)
@@ -364,7 +423,7 @@ impl ProjectGate {
             .remove(label)
             .is_some_and(|entry| !entry.presence.on_screen());
         if state.entries.is_empty() {
-            state.applied = Active::Unknown;
+            state.applied = R::Context::default();
             state.pending = None;
         }
         was
@@ -379,22 +438,31 @@ impl ProjectGate {
     /// differs from the one applied (or already waiting); `None` when nothing is to change. A
     /// return to the applied context before the wait ran out drops the waiting one, so nothing
     /// flickers.
-    pub fn propose(&self, active: Active) -> Option<u64> {
+    pub fn propose(&self, active: R::Context) -> Option<u64> {
         let mut state = lock(&self.state);
         Self::propose_in(&mut state, active)
     }
 
     /// The context from a single read when the first note began to follow its project: taken only
     /// while nothing is known and nothing waits, so it never overrides a newer word of the poll.
-    pub fn propose_if_unknown(&self, active: Active) -> Option<u64> {
+    pub fn propose_if_unknown(&self, active: R::Context) -> Option<u64> {
         let mut state = lock(&self.state);
-        if state.applied != Active::Unknown || state.pending.is_some() {
+        if state.applied != R::Context::default() || state.pending.is_some() {
             return None;
         }
         Self::propose_in(&mut state, active)
     }
 
-    fn propose_in(state: &mut GateState, active: Active) -> Option<u64> {
+    /// The context as it is before the first note is tracked (the app's start), so that note
+    /// follows it at once. Ignored once a note is tracked.
+    pub fn seed(&self, context: R::Context) {
+        let mut state = lock(&self.state);
+        if state.entries.is_empty() {
+            state.applied = context;
+        }
+    }
+
+    fn propose_in(state: &mut GateState<R>, active: R::Context) -> Option<u64> {
         if state.entries.is_empty() {
             return None;
         }
@@ -431,17 +499,19 @@ impl ProjectGate {
         let mut moves = Vec::new();
         let GateState { entries, focus, .. } = &mut *state;
         for (label, entry) in entries.iter_mut() {
-            match &entry.held {
-                // Held while nothing was known: the first context counts as the one it was held
-                // in.
-                Some(Active::Unknown) => {
-                    entry.held = Some(active.clone());
-                    continue;
-                }
-                Some(_) => entry.held = None,
-                None => {}
+            // Held while nothing was known: the first context counts as the one it was held in.
+            if entry.held.as_ref() == Some(&R::Context::default()) {
+                entry.held = Some(active.clone());
+                continue;
             }
-            let wanted = entry.wanted(&active, focus.get(label).copied().unwrap_or_default());
+            if entry.held.is_some() && R::keeps_holds(&active) {
+                continue;
+            }
+            let Some(wanted) = entry.wanted(&active, focus.get(label).copied().unwrap_or_default())
+            else {
+                continue;
+            };
+            entry.held = None;
             if wanted != entry.presence {
                 moves.push((label.clone(), wanted));
             }
@@ -501,7 +571,8 @@ impl ProjectGate {
     }
 
     /// The loss of `token` held for [`SETTLE`]: the focus is elsewhere, and a note whose hiding
-    /// waited for it hides, unless the context or the person's hold lets it stay. Checked and
+    /// waited for it hides, unless the context or the person's hold lets it stay; a context that
+    /// says nothing leaves the waiting hiding in force. Checked and
     /// moved in one step under the lock, so no context settled in between is lost. `None` for a
     /// void token.
     pub fn left(&self, label: &str, token: u64) -> Option<Step> {
@@ -515,7 +586,11 @@ impl ProjectGate {
         let wanted = if entry.held.is_some() {
             Presence::Shown
         } else {
-            entry.wanted(&applied, Focus::Elsewhere)
+            match entry.wanted(&applied, Focus::Elsewhere) {
+                Some(wanted) => wanted,
+                None if entry.presence == Presence::HidingDeferred => Presence::HiddenByProject,
+                None => return None,
+            }
         };
         // Focus never shows a hidden note: only a context or the person does.
         if entry.presence == Presence::HiddenByProject || wanted == entry.presence {
@@ -578,13 +653,24 @@ impl ProjectGate {
 
     /// The notes hidden by their project now, for the notes area.
     pub fn hidden(&self) -> Vec<HiddenNote> {
+        self.hidden_with()
+            .into_iter()
+            .map(|(note, _)| note)
+            .collect()
+    }
+
+    /// [`Self::hidden`] with the rule that hides each one.
+    pub fn hidden_with(&self) -> Vec<(HiddenNote, R)> {
         lock(&self.state)
             .entries
             .values()
             .filter(|entry| entry.presence == Presence::HiddenByProject)
-            .map(|entry| HiddenNote {
-                folder_key: entry.note.scope.clone(),
-                id: entry.note.id.clone(),
+            .map(|entry| {
+                let note = HiddenNote {
+                    folder_key: entry.note.scope.clone(),
+                    id: entry.note.id.clone(),
+                };
+                (note, entry.rule.clone())
             })
             .collect()
     }

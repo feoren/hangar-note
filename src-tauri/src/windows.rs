@@ -118,6 +118,8 @@ pub const DELETE_REQUESTED_EVENT: &str = "note-delete-requested";
 pub const FLUSH_REQUESTED_EVENT: &str = "note-flush-requested";
 /// To a sticky note, with its new color: the notes area changed it.
 pub const LOOK_CHANGED_EVENT: &str = "note-look-changed";
+/// To a sticky window, without payload: the notes area made it show always (ADR 0052).
+pub const RULE_CLEARED_EVENT: &str = "note-rule-cleared";
 /// To a sticky note, without payload: another program (Hangar) changed a file of its scope
 /// (ADR 0005). It reads its note again (`get_sticky`) and, without unsaved typing, shows the new
 /// text when the version differs; with unsaved typing its next save gets `changed`.
@@ -2182,6 +2184,8 @@ pub fn restore<R: Runtime>(
         eprintln!("hangar-note: notes that are gone stay on the desktop: {error}");
     }
     let mut opened = 0usize;
+    // Before the first window, which would be the one in front (ADR 0052).
+    crate::project_sticky::seed_front(app);
     for (scope, id, look) in service.meta().open_notes() {
         // A shared note comes back once its vault opens in this run, never at the start, which
         // would read the keychain or ask Hangar without the person (`vault::desk`).

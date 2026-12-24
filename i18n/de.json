@@ -874,5 +874,13 @@
   "imageText.noLanguage": "Windows fehlt eine Sprache mit Texterkennung. Füge in den Windows-Einstellungen unter „Zeit und Sprache“ eine Sprache hinzu.",
   "imageText.failed": "Der Text dieses Bildes konnte nicht erkannt werden.",
   "imageText.moved": "Der Text wurde nicht eingefügt, weil sich die Notiz inzwischen geändert hat.",
-  "imageText.found": "Treffer im Text eines Bildes"
+  "imageText.found": "Treffer im Text eines Bildes",
+  "program.menu": "Nur bei einem Programm zeigen",
+  "program.hint": "Zeigt die Haftnotiz nur, während das gewählte Programm vorne ist.",
+  "program.always": "Immer zeigen",
+  "program.loading": "Programme werden gesucht …",
+  "program.none": "Kein anderes Programm mit Fenster offen",
+  "program.hidden": "Auf dem Desktop, gerade verborgen: nur bei {name}",
+  "program.hiddenHint": "Die Haftnotiz zeigt sich nur, während {name} vorne ist. Du kannst sie jetzt nach vorn holen oder wieder immer zeigen.",
+  "program.onTop": "Bei einem Programm liegt die Notiz immer vorne."
 }

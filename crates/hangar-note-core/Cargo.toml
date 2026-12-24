@@ -111,8 +111,12 @@ rusqlite = { version = "0.44", default-features = false, features = ["bundled", 
 # timeout (ADR 0021, security review N2): `Win32_System_JobObjects` (CreateJobObjectW,
 # AssignProcessToJobObject, TerminateJobObject) and `Win32_System_Diagnostics_ToolHelp` (the
 # thread of a process started suspended, to resume it once it is in the job). Bindings only.
+# For notes pinned to a program (ADR 0052, `program.rs`): `Win32_UI_Accessibility` gives
+# `SetWinEventHook` (the window in front changed) and `Win32_Graphics_Dwm` the cloaked state of a
+# window in the list of open programs. Bindings only.
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
+  "Win32_Graphics_Dwm",
   "Win32_Networking_WinSock",
   "Win32_Security",
   "Win32_Security_Authorization",
@@ -127,6 +131,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
   "Win32_System_WindowsProgramming",
+  "Win32_UI_Accessibility",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }

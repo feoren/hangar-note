@@ -70,6 +70,7 @@ const api = vi.hoisted(() => {
     onDeleteRequested: listener("delete"),
     onFlushRequested: listener("flush"),
     onChangedOutside: listener("outside"),
+    onRuleCleared: listener("rule-cleared"),
     onLookChanged: vi.fn((label: string, handler: (look: { color: string }) => void) => {
       handlers.set(`look:${label}`, () => {
         handler({ color: "mint" });
@@ -106,6 +107,7 @@ vi.mock("./api", async (importOriginal) => ({
   onFlushRequested: api.onFlushRequested,
   onChangedOutside: api.onChangedOutside,
   onLookChanged: api.onLookChanged,
+  onRuleCleared: api.onRuleCleared,
   openHub: vi.fn(() => Promise.resolve(null)),
   setNoteColor: vi.fn(),
   setNoteOnTop: vi.fn(),
@@ -1307,6 +1309,29 @@ describe("sticky note: only with the active project (ADR 0028)", () => {
     await openMenu();
     expect(projectOnlyItem()).toBeNull();
     expect(api.setNoteProjectOnly).not.toHaveBeenCalled();
+  });
+});
+
+describe("sticky note: pinned to a program (ADR 0052)", () => {
+  it("shows keep on top as given while pinned", async () => {
+    api.getSticky.mockResolvedValue({ ...note, onlyProgram: "excel.exe" });
+    await render();
+    await act(async () => {
+      get("[aria-haspopup=menu]", HTMLButtonElement).click();
+      await Promise.resolve();
+    });
+    const item = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]'),
+    ).find((each) => each.textContent === t("note.keepOnTop"));
+    expect(item?.disabled).toBe(true);
+    expect(item?.getAttribute("aria-checked")).toBe("true");
+    // "Always show" from the notes area: the box is the person's own choice again.
+    await act(async () => {
+      api.handlers.get(`rule-cleared:${LABEL}`)?.();
+      await Promise.resolve();
+    });
+    expect(item?.disabled).toBe(false);
+    expect(item?.getAttribute("aria-checked")).toBe("false");
   });
 });
 

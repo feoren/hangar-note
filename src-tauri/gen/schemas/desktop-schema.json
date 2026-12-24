@@ -615,6 +615,12 @@
           "markdownDescription": "Enables the open_hub command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_programs command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-programs",
+          "markdownDescription": "Enables the open_programs command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_search_hit command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-search-hit",
@@ -891,6 +897,12 @@
           "markdownDescription": "Enables the set_note_pinned command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_note_program command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-note-program",
+          "markdownDescription": "Enables the set_note_program command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_note_project_only command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-note-project-only",
@@ -1153,6 +1165,12 @@
           "type": "string",
           "const": "allow-shared-versions",
           "markdownDescription": "Enables the shared_versions command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the show_note_always command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-show-note-always",
+          "markdownDescription": "Enables the show_note_always command without any pre-configured scope."
         },
         {
           "description": "Enables the show_versions command without any pre-configured scope.",
@@ -1671,6 +1689,12 @@
           "markdownDescription": "Denies the open_hub command without any pre-configured scope."
         },
         {
+          "description": "Denies the open_programs command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-programs",
+          "markdownDescription": "Denies the open_programs command without any pre-configured scope."
+        },
+        {
           "description": "Denies the open_search_hit command without any pre-configured scope.",
           "type": "string",
           "const": "deny-open-search-hit",
@@ -1947,6 +1971,12 @@
           "markdownDescription": "Denies the set_note_pinned command without any pre-configured scope."
         },
         {
+          "description": "Denies the set_note_program command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-note-program",
+          "markdownDescription": "Denies the set_note_program command without any pre-configured scope."
+        },
+        {
           "description": "Denies the set_note_project_only command without any pre-configured scope.",
           "type": "string",
           "const": "deny-set-note-project-only",
@@ -2209,6 +2239,12 @@
           "type": "string",
           "const": "deny-shared-versions",
           "markdownDescription": "Denies the shared_versions command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the show_note_always command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-show-note-always",
+          "markdownDescription": "Denies the show_note_always command without any pre-configured scope."
         },
         {
           "description": "Denies the show_versions command without any pre-configured scope.",

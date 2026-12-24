@@ -796,6 +796,21 @@ mod tests {
         assert!(!meta.get("general", A).open);
     }
 
+    /// ADR 0048, 0052: the program is the note's own, so a switch keeps it.
+    #[test]
+    fn a_switch_leaves_a_notes_program_alone() {
+        let dir = TempDir::new("sets-program");
+        let meta = meta(&dir);
+        let excel = crate::program::ProgramName::parse("excel.exe");
+        open(&meta, A, 1.0);
+        meta.update("general", A, |look| look.pin_to(excel))
+            .unwrap();
+        for notes in [vec![note(B, 2.0, None)], vec![note(A, 3.0, None)]] {
+            apply(&meta, &notes, |_| true, &HashSet::from([key(A), key(B)])).unwrap();
+            assert_eq!(meta.get("general", A).only_program, excel);
+        }
+    }
+
     #[test]
     fn a_group_left_with_one_note_is_an_ordinary_sticky_note() {
         let dir = TempDir::new("sets");

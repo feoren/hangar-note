@@ -50,6 +50,7 @@ import {
   readNoteImage,
   readNoteImageText,
   imageTextStatus,
+  showNoteAlways,
   renameNote,
   restoreCategory,
   restoreNote,
@@ -234,7 +235,7 @@ import {
   type TemplateChoice,
 } from "./templates";
 import { noticeKey, updateNotice, useUpdate } from "./update";
-import { isHiddenSticky } from "./projectSticky";
+import { hiddenSticky, isHiddenSticky } from "./projectSticky";
 import { useHangarInstalled, useHangarWaiting, useHiddenStickies } from "./useHangar";
 import type { TickResult } from "./TasksPage";
 import type { RestoreResult } from "./VersionsPage";
@@ -5025,6 +5026,16 @@ export function useNotesArea(app: AppSettings) {
     row.onDesktop && isHiddenSticky(hiddenStickies, row.folderKey, row.id);
   const openHidden =
     note?.onDesktop === true && isHiddenSticky(hiddenStickies, openScopeKey, note.id);
+  /** The program that hides a row's or the open note's sticky note (ADR 0052), if one does. */
+  const rowHiddenBy = (row: Row): string | null =>
+    hiddenSticky(hiddenStickies, row.folderKey, row.id)?.program ?? null;
+  const openHiddenBy = openHidden
+    ? (hiddenSticky(hiddenStickies, openScopeKey, note.id)?.program ?? null)
+    : null;
+  const showAlways = () => {
+    if (note?.id == null) return;
+    void showNoteAlways(note.folder, note.id).catch(fail);
+  };
 
   const popup: ReactNode =
     menu !== null ? (
@@ -5120,6 +5131,9 @@ export function useNotesArea(app: AppSettings) {
     // Sticky notes hidden by their project (ADR 0028)
     rowHidden,
     openHidden,
+    rowHiddenBy,
+    openHiddenBy,
+    showAlways,
     // Levels, scopes and colors
     level,
     levelTabs,

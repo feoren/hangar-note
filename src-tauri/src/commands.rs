@@ -14,7 +14,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt as _;
 
 use crate::image_gate::ImageGate;
 use crate::image_text;
-use crate::project_sticky::{self, ProjectStickies};
+use crate::project_sticky::{self, HiddenSticky, ProjectStickies};
 use crate::reminders;
 use crate::shortcut::{self, ShortcutStatus};
 use crate::sticky_tabs;
@@ -33,10 +33,12 @@ use hangar_note_core::hotkey::{
     ClipboardNoteShortcut, GlobalAction, NewNoteShortcut, QuickSearchShortcut, ShortcutState,
 };
 use hangar_note_core::images::{self, ImageData};
-use hangar_note_core::meta::NoteColor;
+use hangar_note_core::meta::{NoteColor, NoteLook};
 use hangar_note_core::notes::{FolderInfo, NoteFolder, GENERAL_KEY};
 use hangar_note_core::notices;
-use hangar_note_core::project_sticky::HiddenNote;
+#[cfg(windows)]
+use hangar_note_core::program;
+use hangar_note_core::program::{OpenProgram, ProgramName};
 use hangar_note_core::quick_search::QuickHit;
 use hangar_note_core::replies::{NoteReply, Replies};
 use hangar_note_core::requests::{HubRequest, LinkGate, Requests};
@@ -644,7 +646,9 @@ pub async fn set_note_on_top(
     let look = service
         .meta()
         .update(&key.scope, &key.id, |look| look.on_top = on_top)?;
-    window.set_always_on_top(look.on_top)?;
+    // A note pinned to a program stays above while it is there (ADR 0052).
+    let pinned = project_sticky::is_pinned(window.app_handle(), window.label());
+    window.set_always_on_top(look.on_top || pinned)?;
     Ok(look.on_top)
 }
 
@@ -705,27 +709,141 @@ pub async fn set_note_project_only(
     let worker = Arc::clone(service.inner());
     let label = window.label().to_owned();
     tauri::async_runtime::spawn_blocking(move || {
-        let look = worker
-            .meta()
-            .update(&key.scope, &key.id, |look| look.project_only = project_only)?;
+        let look = worker.meta().update(&key.scope, &key.id, |look| {
+            look.follow_project(project_only);
+        })?;
         if look.project_only {
+            project_sticky::untrack(&app, &label);
             project_sticky::track(&app, &worker, &key, &look, true);
-        } else {
+        } else if look.only_program.is_none() {
             project_sticky::untrack(&app, &label);
         }
+        forget_unused_names(&app, &worker);
         Ok(look.project_only)
     })
     .await
     .map_err(|error| AppError::Task(error.to_string()))?
 }
 
+/// The programs with an open window that the calling sticky note can be pinned to (ADR 0052):
+/// their names only. `None` where this is not offered.
+#[tauri::command]
+pub async fn open_programs(
+    window: WebviewWindow,
+    service: Service<'_>,
+    stickies: State<'_, Arc<ProjectStickies>>,
+) -> Result<Option<Vec<OpenProgram>>, AppError> {
+    let key = windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
+    #[cfg(windows)]
+    {
+        let service = Arc::clone(service.inner());
+        let stickies = Arc::clone(stickies.inner());
+        tauri::async_runtime::spawn_blocking(move || {
+            let mut open = program::open_programs();
+            // The pinned one is named also while it is not running.
+            if let Some(file) = service.meta().get(&key.scope, &key.id).only_program {
+                if !open.iter().any(|each| each.file == file) {
+                    open.push(OpenProgram {
+                        file,
+                        name: stickies.name_of(file),
+                    });
+                }
+            }
+            Some(open)
+        })
+        .await
+        .map_err(|error| AppError::Task(error.to_string()))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (key, service, stickies);
+        Ok(None)
+    }
+}
+
+/// Pins the calling sticky note to the program file `program`, or shows it always again with
+/// `None` (ADR 0052). Pinning ends "only with its project". Returns the stored name.
+#[tauri::command]
+pub async fn set_note_program(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    program: Option<String>,
+) -> Result<Option<ProgramName>, AppError> {
+    let key = windows::sticky_of(window.label()).ok_or(AppError::NotAllowed)?;
+    let pinned = match program.as_deref() {
+        Some(name) if cfg!(windows) => Some(ProgramName::parse(name).ok_or(AppError::NotAllowed)?),
+        Some(_) => return Err(AppError::NotAllowed),
+        None => None,
+    };
+    let worker = Arc::clone(service.inner());
+    let label = window.label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        let look = worker
+            .meta()
+            .update(&key.scope, &key.id, |look| look.pin_to(pinned))?;
+        // The program's own name, for while it is not running.
+        #[cfg(windows)]
+        if let (Some(file), Some(stickies)) = (pinned, app.try_state::<Arc<ProjectStickies>>()) {
+            if let Some(open) = program::open_programs()
+                .into_iter()
+                .find(|open| open.file == file)
+            {
+                stickies.remember_name(file, &open.name);
+            }
+        }
+        project_sticky::untrack(&app, &label);
+        project_sticky::track(&app, &worker, &key, &look, true);
+        forget_unused_names(&app, &worker);
+        Ok(look.only_program)
+    })
+    .await
+    .map_err(|error| AppError::Task(error.to_string()))?
+}
+
+/// After a rule changed: a program's name stays only while some note uses it.
+fn forget_unused_names(app: &AppHandle, service: &NotesService) {
+    if let Some(stickies) = app.try_state::<Arc<ProjectStickies>>() {
+        stickies.forget_unused_names(service);
+    }
+}
+
+/// "Always show" from the notes area: the note of `folder` follows neither a program nor its
+/// project any more and shows again.
+#[tauri::command]
+pub async fn show_note_always(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    folder: NoteFolder,
+    id: String,
+) -> Result<(), AppError> {
+    hub_only(&window)?;
+    let key = NotesService::key(&folder, &id)?;
+    let worker = Arc::clone(service.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        worker
+            .meta()
+            .update(&key.scope, &key.id, NoteLook::always_show)?;
+        let label = windows::sticky_label(&key);
+        project_sticky::untrack(&app, &label);
+        // Its window unchecks the rule; without a window nobody hears it.
+        let _ = app.emit_to(label.as_str(), windows::RULE_CLEARED_EVENT, ());
+        forget_unused_names(&app, &worker);
+        Ok(())
+    })
+    .await
+    .map_err(|error| AppError::Task(error.to_string()))?
+}
+
 /// The notes whose sticky note is hidden now because another project is active in Hangar
-/// (ADR 0028), for the notes area's marks. Changes arrive as `sticky-hidden-changed`.
+/// (ADR 0028) or another program is in front (ADR 0052), for the notes area's marks. Changes
+/// arrive as `sticky-hidden-changed`.
 #[tauri::command]
 pub async fn hidden_stickies(
     window: WebviewWindow,
     stickies: State<'_, Arc<ProjectStickies>>,
-) -> Result<Vec<HiddenNote>, AppError> {
+) -> Result<Vec<HiddenSticky>, AppError> {
     hub_only(&window)?;
     Ok(stickies.hidden())
 }

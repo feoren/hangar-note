@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-note-program"
+description = "Enables the set_note_program command without any pre-configured scope."
+commands.allow = ["set_note_program"]
+
+[[permission]]
+identifier = "deny-set-note-program"
+description = "Denies the set_note_program command without any pre-configured scope."
+commands.deny = ["set_note_program"]

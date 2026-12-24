@@ -246,6 +246,12 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
   Hangar works in that project: switch to another project's session and it steps aside, come back
   and it is there again at the same place. Worktrees and subfolders of the project count. Without
   Hangar every sticky note stays visible, and the notes area marks one that is hidden right now.
+- **Only with one program.** On Windows, _Show only with one program_ in a sticky note's menu ties
+  it to one of the programs that are open: it shows above that program and steps aside when you
+  switch to another. Clicking the note or working in another window of Hangar Note keeps it as it
+  is. The notes area says why a note is hidden and offers _Always show_. Stored are the program's
+  file name and the name the program calls itself (such as "Microsoft Excel"), never a path or a
+  window title. A note follows either its project or a program.
 - **Back where you left it.** Sticky notes reopen at their last position and size when the app
   starts again. A position that is no longer on any screen moves onto the main screen, and
   _Arrange sticky notes_ in the notification area and the View menu lines them all up.

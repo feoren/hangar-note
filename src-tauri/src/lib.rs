@@ -465,7 +465,12 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             watch_outside_changes(app.handle().clone(), service.clone(), drive);
             // Sticky notes shown only with their project (ADR 0028) follow the link's poll, so
             // before it starts.
-            app.manage(Arc::new(project_sticky::ProjectStickies::default()));
+            let stickies = Arc::new(project_sticky::ProjectStickies::default());
+            stickies.keep_names(hangar_note_core::program::Names::open(&data_dir));
+            // Notes deleted for good since the last run leave no program name behind.
+            let (names, notes) = (Arc::clone(&stickies), service.clone());
+            tauri::async_runtime::spawn_blocking(move || names.forget_unused_names(&notes));
+            app.manage(stickies);
             // Sending a note to Hangar (ADR 0020): Hangar's events are read only while needed.
             app.manage(hangar::start(app.handle()));
 
@@ -568,6 +573,9 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::note_rolled_up,
             commands::set_note_project_only,
             commands::hidden_stickies,
+            commands::open_programs,
+            commands::set_note_program,
+            commands::show_note_always,
             image_text::image_text_status,
             image_text::read_note_image_text,
             image_text::read_sticky_image_text,

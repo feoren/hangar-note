@@ -91,7 +91,8 @@ const BRANCH_NOTE_ID = "b0b1b2b3b4b5";
  * sits on the desktop with the option on, and in `project-hidden` another project is active in
  * Hangar, so its sticky note is hidden right now.
  */
-const PROJECT_STICKY = SCENE === "project-sticky" || SCENE === "project-hidden";
+const PROJECT_STICKY =
+  SCENE === "project-sticky" || SCENE === "project-hidden" || SCENE === "program-hidden";
 const PROJECT_STICKY_ID = "aa11bb22cc33";
 /** The import scene of a new user (ADR 0029): nothing written anywhere yet. */
 const NO_NOTES = SCENE === "import-empty";
@@ -1603,9 +1604,22 @@ const handlers: Record<string, (args: Args) => unknown> = {
   set_note_rolled_up: (args) => ({ rolledUp: args.rolledUp === true, saved: true }),
   set_note_project_only: (args) => args.projectOnly === true,
   hidden_stickies: () =>
-    SCENE === "project-hidden"
-      ? [{ folderKey: folderKeyOf(ATLAS_WEB), id: PROJECT_STICKY_ID }]
+    SCENE === "project-hidden" || SCENE === "program-hidden"
+      ? [
+          {
+            folderKey: folderKeyOf(ATLAS_WEB),
+            id: PROJECT_STICKY_ID,
+            ...(SCENE === "program-hidden" && { program: "excel" }),
+          },
+        ]
       : [],
+  // Notes pinned to a program (ADR 0052): made-up programs.
+  open_programs: () => [
+    { file: "excel.exe", name: "Microsoft Excel" },
+    { file: "firefox.exe", name: "Firefox" },
+    { file: "code.exe", name: "Visual Studio Code" },
+  ],
+  set_note_program: (args) => args.program,
   // The text in images (ADR 0051).
   image_text_status: () => "available",
   read_note_image_text: () => ({ status: "text", text: "Harbor 09:30" }),

@@ -874,5 +874,13 @@
   "imageText.noLanguage": "Windows’ta metin tanımayı destekleyen bir dil yok. Windows ayarlarında “Saat ve dil” bölümünden bir tane ekle.",
   "imageText.failed": "Bu görseldeki metin okunamadı.",
   "imageText.moved": "Not bu arada değiştiği için metin eklenmedi.",
-  "imageText.found": "Bir görselin metninde bulundu"
+  "imageText.found": "Bir görselin metninde bulundu",
+  "program.menu": "Yalnızca bir programla göster",
+  "program.hint": "Yapışkan notu yalnızca seçilen program öndeyken gösterir.",
+  "program.always": "Her zaman göster",
+  "program.loading": "Programlar aranıyor …",
+  "program.none": "Penceresi olan başka bir program açık değil",
+  "program.hidden": "Masaüstünde, şu an gizli: yalnızca {name} ile",
+  "program.hiddenHint": "Not yalnızca {name} öndeyken görünür. Şimdi öne getirebilir ya da yeniden her zaman gösterebilirsin.",
+  "program.onTop": "Bir programa bağlıyken not her zaman öndedir."
 }

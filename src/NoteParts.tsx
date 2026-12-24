@@ -403,7 +403,9 @@ export function RowMeta({
           <span className="sr-only">{t("imageText.found")}</span>
         </span>
       )}
-      {row.onDesktop && <DesktopMark t={t} hidden={m.rowHidden(row)} />}
+      {row.onDesktop && (
+        <DesktopMark t={t} hidden={m.rowHidden(row)} program={m.rowHiddenBy(row)} />
+      )}
       {project && m.showProject && (
         <span className="note-row-project" title={row.folder.path ?? undefined}>
           {m.projectLabel(row.folder)}
@@ -427,8 +429,20 @@ export function RowMeta({
  * "On the desktop" as a row's small mark; faded and named so while its project hides the sticky
  * note (ADR 0028).
  */
-function DesktopMark({ t, hidden }: { t: NotesModel["t"]; hidden: boolean }) {
-  const label = t(hidden ? "notes.onDesktopHidden" : "notes.onDesktop");
+function DesktopMark({
+  t,
+  hidden,
+  program,
+}: {
+  t: NotesModel["t"];
+  hidden: boolean;
+  /** The program it is pinned to, when that hides it (ADR 0052). */
+  program: string | null;
+}) {
+  const label =
+    program === null
+      ? t(hidden ? "notes.onDesktopHidden" : "notes.onDesktop")
+      : t("program.hidden", { name: program });
   return (
     <span className={hidden ? "note-row-mark note-row-hidden" : "note-row-mark"} title={label}>
       {hidden ? <DesktopHiddenIcon size={14} /> : <DesktopIcon size={14} />}
@@ -904,10 +918,14 @@ export function OnDesktopPanel({ m }: { m: NotesModel }) {
       <h2 className="on-desktop-heading">{m.shownTitle}</h2>
       {m.openHidden ? <DesktopHiddenIcon size={28} /> : <DesktopIcon size={28} />}
       <p className="on-desktop-title">
-        {t(m.openHidden ? "notes.onDesktopHidden" : "notes.onDesktop")}
+        {m.openHiddenBy !== null
+          ? t("program.hidden", { name: m.openHiddenBy })
+          : t(m.openHidden ? "notes.onDesktopHidden" : "notes.onDesktop")}
       </p>
       <p className="muted">
-        {t(m.openHidden ? "notes.hiddenByProjectHint" : "notes.onDesktopHint")}
+        {m.openHiddenBy !== null
+          ? t("program.hiddenHint", { name: m.openHiddenBy })
+          : t(m.openHidden ? "notes.hiddenByProjectHint" : "notes.onDesktopHint")}
       </p>
       <div className="on-desktop-actions">
         <button type="button" className="primary-button" onClick={m.bringToFront}>
@@ -916,6 +934,11 @@ export function OnDesktopPanel({ m }: { m: NotesModel }) {
         <button type="button" className="secondary-button" onClick={() => void m.backFromDesktop()}>
           {t("notes.backFromDesktop")}
         </button>
+        {m.openHiddenBy !== null && (
+          <button type="button" className="secondary-button" onClick={m.showAlways}>
+            {t("program.always")}
+          </button>
+        )}
       </div>
     </div>
   );

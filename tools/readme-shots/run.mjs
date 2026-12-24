@@ -2046,6 +2046,47 @@ const SCENES = [
     hover: { selector: ".cm-note-image img", index: 0 },
   },
   {
+    // Check only (ADR 0052): the programs offered in a sticky note's menu.
+    name: "program-menu",
+    file: "hangar-note-program-menu",
+    check: true,
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    look: "hangar",
+    boot: STICKY_BOOT,
+    steps: [
+      {
+        run: click('.note-head button[aria-haspopup="menu"]'),
+        ready: shows(".note-menu"),
+      },
+      {
+        run: click('.note-menu [aria-expanded="false"]'),
+        ready: count('.menu-programs [role="menuitemradio"]', 4),
+      },
+      {
+        run: `(() => { ${DOC}.querySelector(".menu-programs").scrollIntoView({ block: "end" }); return true; })()`,
+        ready: "true",
+      },
+    ],
+  },
+  {
+    // Check only (ADR 0052): a sticky note hidden because another program is in front.
+    name: "program-hidden",
+    file: "hangar-note-program-hidden",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click('.nav-item[data-nav="all"]'), ready: count(".note-row", 12) },
+      {
+        run: click(".note-row", "Deploy steps"),
+        ready: shows(".on-desktop-title", "excel"),
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
     // Check only: an image in a sticky note, and one pasted into it.
     name: "images-sticky",
     file: "hangar-note-images-sticky",

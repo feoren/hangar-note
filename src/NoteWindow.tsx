@@ -46,6 +46,7 @@ import {
   onDeleteRequested,
   onFlushRequested,
   onLookChanged,
+  onRuleCleared,
   openHub,
   renameNote,
   sendStickyToHangar,
@@ -56,6 +57,7 @@ import {
   setNoteRolledUp,
   setNoteSeeThrough,
   setNoteProjectOnly,
+  setNoteProgram,
   imageTextStatus,
   readStickyImageText,
   showVersions,
@@ -129,6 +131,7 @@ import {
 import { useHangarInstalled, useHangarWaiting } from "./useHangar";
 import { createImageCache } from "./noteImages";
 import { useImageNotice } from "./useImageNotice";
+import { ProgramMenu } from "./ProgramMenu";
 
 interface Props {
   /** The window's label (`note-<scope>-<id>`); requests to this window carry it. */
@@ -715,6 +718,14 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
       onChangedOutside(label, () => {
         void followOutside();
       }),
+      onRuleCleared(label, () => {
+        const open = noteRef.current;
+        if (!open) return;
+        const next = { ...open, projectOnly: false };
+        delete next.onlyProgram;
+        noteRef.current = next;
+        setNote(next);
+      }),
       onLookChanged(label, (look) => {
         const open = noteRef.current;
         if (!open) return;
@@ -869,6 +880,25 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
     void setNoteProjectOnly(open.projectOnly !== true)
       .then((projectOnly) => {
         const next = { ...open, projectOnly };
+        // One rule at a time: following the project ends a pinned program (ADR 0052).
+        if (projectOnly) delete next.onlyProgram;
+        noteRef.current = next;
+        setNote(next);
+      })
+      .catch(() => null);
+  };
+
+  const pickProgram = (file: string | null) => {
+    const open = noteRef.current;
+    if (!open) return;
+    void setNoteProgram(file)
+      .then((stored) => {
+        const next = { ...open };
+        if (stored === null) delete next.onlyProgram;
+        else {
+          next.onlyProgram = stored;
+          next.projectOnly = false;
+        }
         noteRef.current = next;
         setNote(next);
       })
@@ -1068,6 +1098,9 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
 
   // Every part has a key and the same parent in every look: React keeps the editor's element
   // (`body`) when the look changes, and with it the editor and its text.
+  // Tabs rest the pinning (ADR 0043, ADR 0052).
+  const pinned = note?.onlyProgram !== undefined && tabs.length < 2;
+
   return (
     <div
       className={["note", hovered && "hovered", faded && "faded", rolledUp && "rolled"]
@@ -1241,11 +1274,16 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
           <button
             type="button"
             role="menuitemcheckbox"
-            aria-checked={note?.onTop === true}
+            aria-checked={note?.onTop === true || pinned}
             className="menu-item"
+            // A note pinned to a program stays in front while it shows (ADR 0052).
+            disabled={pinned}
+            title={pinned ? t("program.onTop") : undefined}
             onClick={toggleOnTop}
           >
-            <span className="menu-check">{note?.onTop === true && <CheckIcon size={14} />}</span>
+            <span className="menu-check">
+              {(note?.onTop === true || pinned) && <CheckIcon size={14} />}
+            </span>
             {t("note.keepOnTop")}
           </button>
           <button
@@ -1301,6 +1339,9 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
                 {t("note.projectOnly")}
               </button>
             )}
+          {PLATFORM === "windows" && note !== null && tabs.length < 2 && (
+            <ProgramMenu t={t} pinned={note.onlyProgram ?? null} onPick={pickProgram} />
+          )}
           {writable && canUntick && (
             <button
               type="button"

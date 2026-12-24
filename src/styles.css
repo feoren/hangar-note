@@ -8069,3 +8069,15 @@ p.shared-line {
   cursor: progress;
   opacity: 0.6;
 }
+
+/* The programs a sticky note can be pinned to (ADR 0052): a list inside its menu that scrolls
+   by itself in a small window. */
+.menu-programs {
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.menu-programs .menu-item {
+  min-height: 30px;
+  padding-left: 26px;
+}

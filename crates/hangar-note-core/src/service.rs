@@ -43,6 +43,7 @@ use crate::notes::{
     check_id, excerpt, folder_key, validate_title, FolderInfo, NoteFolder, NotesError, NotesStore,
     ScanRead, SearchHit, GENERAL_KEY, MAX_NOTE_BYTES, MAX_SCOPES, MAX_SCOPE_NOTES,
 };
+use crate::program::ProgramName;
 use crate::recur;
 use crate::sets::{self, Applied, SetNote};
 use crate::tasks;
@@ -387,6 +388,9 @@ pub struct OpenedNote {
     /// The sticky note shows only while its project is active in Hangar (ADR 0028); never for a
     /// note of the private notes.
     pub project_only: bool,
+    /// The program its sticky note is pinned to (ADR 0052); left out without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub only_program: Option<ProgramName>,
     /// The title follows the first line (a provisional title given in this run).
     pub auto_titled: bool,
 }
@@ -766,6 +770,30 @@ impl NotesService {
             .collect())
     }
 
+    /// The programs some note is pinned to (ADR 0052), for forgetting the names of the others: a
+    /// note in the trash counts, one gone for good does not, and one whose scope cannot be told
+    /// counts too. `None` when `meta.json` cannot be read.
+    pub fn programs_in_use(&self) -> Option<HashSet<ProgramName>> {
+        let mut scopes = HashMap::new();
+        let used = self
+            .meta
+            .pinned_on_disk()?
+            .into_iter()
+            .filter(|(scope, id, _)| {
+                scopes
+                    .entry(scope.clone())
+                    .or_insert_with(|| {
+                        let folder = self.store.folder_for_key(scope)?;
+                        self.store.indexed_ids(&folder).ok().flatten()
+                    })
+                    .as_ref()
+                    .is_none_or(|kept| kept.contains(id))
+            })
+            .map(|(_, _, program)| program)
+            .collect();
+        Some(used)
+    }
+
     /// Drops the memberships (ADR 0011), marks (ADR 0015) and earlier versions (ADR 0019, at most
     /// once a minute per scope) of notes the scope no longer has, in
     /// its list or its trash. Only while the notes can be written and both indexes are usable;
@@ -954,6 +982,7 @@ impl NotesService {
             on_top: look.on_top,
             see_through: look.see_through,
             project_only: look.project_only && folder.path.is_some(),
+            only_program: look.only_program,
         })
     }
 
@@ -1101,6 +1130,7 @@ impl NotesService {
         note.on_top = look.on_top;
         note.see_through = look.see_through;
         note.project_only = look.project_only && folder.path.is_some();
+        note.only_program = look.only_program;
         Ok((note, look))
     }
 
@@ -2488,6 +2518,43 @@ mod tests {
         });
         assert!(tabs::join(service.meta(), &a, &b, None).unwrap());
         (a, b)
+    }
+
+    /// ADR 0052: what a program's remembered name lives by.
+    #[test]
+    fn a_program_is_in_use_while_a_note_in_the_list_or_the_trash_is_pinned_to_it() {
+        let dir = TempDir::new("service-programs");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let program = |file: &str| ProgramName::parse(file).unwrap();
+        assert_eq!(service.programs_in_use(), None);
+        let [a, b] = ["a.exe", "b.exe"].map(|file| {
+            let id = service
+                .create_with_text(&folder, file, "text", NoteColor::Lemon)
+                .unwrap();
+            service
+                .meta()
+                .update(GENERAL_KEY, &id, |look| look.pin_to(Some(program(file))))
+                .unwrap();
+            id
+        });
+        service
+            .meta()
+            .update(GENERAL_KEY, "gone", |look| {
+                look.pin_to(Some(program("c.exe")));
+            })
+            .unwrap();
+        service.delete(&folder, &b).unwrap();
+        let both = HashSet::from([program("a.exe"), program("b.exe")]);
+        assert_eq!(service.programs_in_use(), Some(both));
+        service
+            .meta()
+            .update(GENERAL_KEY, &a, NoteLook::always_show)
+            .unwrap();
+        assert_eq!(
+            service.programs_in_use(),
+            Some(HashSet::from([program("b.exe")]))
+        );
     }
 
     #[test]

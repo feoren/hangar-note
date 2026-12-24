@@ -9,7 +9,8 @@
 //!
 //! `"seeThrough": true` is added only for a sticky note that turns see-through (ADR 0018), and
 //! `"projectOnly": true` only for one that shows only while its project is active in Hangar
-//! (ADR 0028). `"card": { "x": 40.0, "y": 12.5, "z": 3 }` is added only for a note whose card was
+//! (ADR 0028), `"onlyProgram": "excel.exe"` only for one pinned to a program (ADR 0052).
+//! `"card": { "x": 40.0, "y": 12.5, "z": 3 }` is added only for a note whose card was
 //! placed by hand in the paper look (ADR 0039), and `"tabs": { "group": 1, "order": 0, "tab": 1,
 //! "active": true }` only while the note is one tab of a sticky window (ADR 0043).
 //!
@@ -58,6 +59,7 @@ pub const META_LOCK_WAIT: Duration = Duration::from_secs(2);
 const META_LOCK_RETRY: Duration = Duration::from_millis(5);
 
 pub use crate::color::NoteColor;
+use crate::program::ProgramName;
 
 /// A window's place in logical pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -120,6 +122,15 @@ fn lenient_tabs<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Tab
     Ok(serde_json::from_str(raw.get()).unwrap_or_default())
 }
 
+/// A stored program name, `None` for whatever is none, as for a card.
+fn lenient_program<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<ProgramName>, D::Error> {
+    let raw = Box::<RawValue>::deserialize(deserializer)?;
+    let name: Option<String> = serde_json::from_str(raw.get()).unwrap_or_default();
+    Ok(name.as_deref().and_then(ProgramName::parse))
+}
+
 /// A stored card place, `None` for whatever is none: read apart from the rest of the entry, so a
 /// broken one (even a number no float holds) never costs the note's color or window.
 fn lenient_card<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<CardPlace>, D::Error> {
@@ -146,6 +157,10 @@ pub struct NoteLook {
     /// project (ADR 0028). Written only when on, like `seeThrough`; an older build drops it on its
     /// next change of the file, and the note then simply shows, as it did before.
     pub project_only: bool,
+    /// The sticky note shows only while this program is in front (ADR 0052); never together with
+    /// `project_only`. Written only when set; an older build drops it, and the note then simply
+    /// shows.
+    pub only_program: Option<ProgramName>,
     /// The sticky note is rolled up to its title bar (ADR 0034). Written only when on, like
     /// `seeThrough`; an older build drops it on its next change of the file, and the note then
     /// shows at its full height, which `bounds` keeps for exactly that reason.
@@ -156,6 +171,29 @@ pub struct NoteLook {
     /// The note is one tab of a sticky window (ADR 0043). Written only while it is; an older
     /// build drops it, and the notes open as separate windows.
     pub tabs: Option<TabPlace>,
+}
+
+/// A sticky note follows one rule at a time (ADR 0052): these set them.
+impl NoteLook {
+    /// Shows it only with `program`, or without that rule with `None`.
+    pub fn pin_to(&mut self, program: Option<ProgramName>) {
+        self.only_program = program;
+        if program.is_some() {
+            self.project_only = false;
+        }
+    }
+
+    pub fn follow_project(&mut self, follow: bool) {
+        self.project_only = follow;
+        if follow {
+            self.only_program = None;
+        }
+    }
+
+    pub fn always_show(&mut self) {
+        self.project_only = false;
+        self.only_program = None;
+    }
 }
 
 /// [`NoteLook`] as the file holds it; used by [`MetaFile`] alone.
@@ -181,6 +219,12 @@ struct StoredLook {
     see_through: bool,
     #[serde(default, skip_serializing_if = "is_off")]
     project_only: bool,
+    #[serde(
+        default,
+        deserialize_with = "lenient_program",
+        skip_serializing_if = "Option::is_none"
+    )]
+    only_program: Option<ProgramName>,
     #[serde(default, skip_serializing_if = "is_off")]
     rolled_up: bool,
     #[serde(
@@ -206,6 +250,7 @@ impl From<StoredLook> for NoteLook {
             on_top: stored.on_top,
             see_through: stored.see_through,
             project_only: stored.project_only,
+            only_program: stored.only_program,
             rolled_up: stored.rolled_up,
             card: stored.card,
             tabs: stored.tabs,
@@ -224,6 +269,7 @@ impl From<NoteLook> for StoredLook {
             on_top: look.on_top,
             see_through: look.see_through,
             project_only: look.project_only,
+            only_program: look.only_program,
             rolled_up: look.rolled_up,
             card: look.card,
             tabs: look.tabs,
@@ -634,6 +680,24 @@ impl MetaStore {
         .map(|_| ())
     }
 
+    /// Every pinned note (ADR 0052) as the file holds it now, not from memory: scope key, ID and
+    /// program. `None` when the file cannot be read or is none.
+    pub(crate) fn pinned_on_disk(&self) -> Option<Vec<(String, String, ProgramName)>> {
+        let OnDisk::Valid(file) = read_disk(&self.path) else {
+            return None;
+        };
+        Some(
+            file.notes
+                .iter()
+                .flat_map(|(scope, notes)| {
+                    notes.iter().filter_map(|(id, look)| {
+                        Some((scope.clone(), id.clone(), look.only_program?))
+                    })
+                })
+                .collect(),
+        )
+    }
+
     /// Every note on the desktop: scope key, ID and entry.
     pub fn open_notes(&self) -> Vec<(String, String, NoteLook)> {
         lock(&self.entries)
@@ -1031,6 +1095,49 @@ mod tests {
             .unwrap();
         let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert!(json["notes"]["general"][ID].get("rolledUp").is_none());
+    }
+
+    #[test]
+    fn a_note_follows_one_rule_at_a_time() {
+        let excel = ProgramName::parse("excel.exe");
+        let mut look = NoteLook::default();
+        look.follow_project(true);
+        look.pin_to(excel);
+        assert_eq!((look.project_only, look.only_program), (false, excel));
+        look.follow_project(true);
+        assert_eq!((look.project_only, look.only_program), (true, None));
+        look.follow_project(false);
+        look.pin_to(excel);
+        look.follow_project(false);
+        assert_eq!(look.only_program, excel);
+        look.always_show();
+        assert_eq!((look.project_only, look.only_program), (false, None));
+    }
+
+    #[test]
+    fn a_pinned_program_is_kept_by_its_file_name_and_read_tolerantly() {
+        let dir = TempDir::new("meta-program");
+        let path = dir.path().join("meta.json");
+        let meta = MetaStore::open(&path, MetaWrites::Allowed);
+        let excel = ProgramName::parse("Excel.exe");
+        meta.update("general", ID, |look| look.only_program = excel)
+            .unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains(r#""onlyProgram": "excel.exe""#)
+                || text.contains(r#""onlyProgram":"excel.exe""#)
+        );
+        let again = MetaStore::open(&path, MetaWrites::Allowed);
+        assert_eq!(again.get("general", ID).only_program, excel);
+        std::fs::write(&path, text.replace("excel.exe", r"C:\\x\\excel.exe")).unwrap();
+        let broken = MetaStore::open(&path, MetaWrites::Allowed);
+        assert_eq!(broken.get("general", ID).only_program, None);
+        meta.update("general", ID, |look| look.only_program = excel)
+            .unwrap();
+        meta.update("general", ID, |look| look.only_program = None)
+            .unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("onlyProgram"));
     }
 
     /// ADR 0028: "only while its project is active" is kept per note beside its place, written

@@ -874,5 +874,13 @@
   "imageText.noLanguage": "Windows n’a aucune langue avec reconnaissance de texte. Ajoutes-en une dans les paramètres Windows, sous « Heure et langue ».",
   "imageText.failed": "Impossible de lire le texte de cette image.",
   "imageText.moved": "Le texte n’a pas été inséré, car la note a changé entre-temps.",
-  "imageText.found": "Trouvé dans le texte d’une image"
+  "imageText.found": "Trouvé dans le texte d’une image",
+  "program.menu": "Afficher seulement avec un programme",
+  "program.hint": "Affiche la note seulement quand le programme choisi est au premier plan.",
+  "program.always": "Toujours afficher",
+  "program.loading": "Recherche des programmes …",
+  "program.none": "Aucun autre programme avec fenêtre n’est ouvert",
+  "program.hidden": "Sur le bureau, masquée : seulement avec {name}",
+  "program.hiddenHint": "La note ne s’affiche que quand {name} est au premier plan. Tu peux la mettre devant ou la réafficher en permanence.",
+  "program.onTop": "Avec un programme, la note reste toujours devant."
 }

@@ -41,6 +41,7 @@ pub mod ocr_child;
 pub mod palette;
 #[cfg(unix)]
 pub mod private_dirs;
+pub mod program;
 pub mod project_sticky;
 pub mod quick_search;
 pub mod recur;

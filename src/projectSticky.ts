@@ -12,6 +12,15 @@ export function isHiddenSticky(
   folderKey: string | null,
   id: string | null,
 ): boolean {
-  if (folderKey === null || id === null) return false;
-  return hidden.some((each) => each.folderKey === folderKey && each.id === id);
+  return hiddenSticky(hidden, folderKey, id) !== null;
+}
+
+/** The entry of that note, `null` while it is not hidden. */
+export function hiddenSticky(
+  hidden: readonly HiddenSticky[],
+  folderKey: string | null,
+  id: string | null,
+): HiddenSticky | null {
+  if (folderKey === null || id === null) return null;
+  return hidden.find((each) => each.folderKey === folderKey && each.id === id) ?? null;
 }

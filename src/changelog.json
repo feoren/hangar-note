@@ -60,6 +60,20 @@
         "zh": "图片文字：可以搜索到，并可在图片上复制或插入笔记。一切都留在你的电脑上（Windows）。"
       },
       {
+        "de": "Haftnotiz an ein Programm heften: sie zeigt sich nur, während dieses Programm vorne ist (Windows).",
+        "en": "Pin a sticky note to a program: it shows only while that program is in front (Windows).",
+        "el": "Σύνδεσε μια σημείωση με ένα πρόγραμμα: φαίνεται μόνο όσο εκείνο είναι μπροστά (Windows).",
+        "es": "Fija una nota a un programa: se muestra solo mientras ese programa está delante (Windows).",
+        "fr": "Attache une note à un programme : elle ne s’affiche que quand il est au premier plan (Windows).",
+        "it": "Lega una nota a un programma: si vede solo mentre quel programma è in primo piano (Windows).",
+        "ja": "付箋をプログラムに固定: そのプログラムが前面の間だけ表示されます（Windows）。",
+        "pl": "Przypnij karteczkę do programu: widać ją tylko, gdy ten program jest na wierzchu (Windows).",
+        "pt": "Liga uma nota a um programa: só aparece enquanto esse programa está à frente (Windows).",
+        "ru": "Привяжи стикер к программе: он виден, только пока она на переднем плане (Windows).",
+        "tr": "Yapışkan notu bir programa bağla: yalnızca o program öndeyken görünür (Windows).",
+        "zh": "将便签绑定到程序：仅当该程序位于前台时显示（Windows）。"
+      },
+      {
         "de": "Haftnotizen als Tabs: hefte Notizen in einem Fenster an, wechsle mit Strg+Tab und wähle in den Einstellungen, ob neue als Tab öffnen.",
         "en": "Sticky notes as tabs: attach notes to one window, switch with Ctrl+Tab and choose in the settings whether new ones open as tabs.",
         "el": "Σημειώσεις ως καρτέλες: πρόσθεσέ τες σε ένα παράθυρο, άλλαξε με Ctrl+Tab και διάλεξε στις ρυθμίσεις αν οι νέες ανοίγουν ως καρτέλες.",

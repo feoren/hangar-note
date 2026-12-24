@@ -37,6 +37,12 @@ pub fn program_in_front() -> Option<String> {
     }
 }
 
+/// The `FileDescription` of a program's version resource.
+#[cfg(windows)]
+pub(crate) fn description_of(exe: &Path) -> Option<String> {
+    platform::description(exe)
+}
+
 #[cfg(windows)]
 mod platform {
     use std::ffi::{c_void, OsString};

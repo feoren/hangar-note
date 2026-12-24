@@ -874,5 +874,13 @@
   "imageText.noLanguage": "System Windows nie ma języka z rozpoznawaniem tekstu. Dodaj go w ustawieniach Windows w sekcji „Czas i język”.",
   "imageText.failed": "Nie udało się odczytać tekstu z tego obrazu.",
   "imageText.moved": "Tekst nie został wstawiony, bo notatka się w międzyczasie zmieniła.",
-  "imageText.found": "Znaleziono w tekście obrazu"
+  "imageText.found": "Znaleziono w tekście obrazu",
+  "program.menu": "Pokazuj tylko przy jednym programie",
+  "program.hint": "Karteczka jest widoczna tylko, gdy wybrany program jest na wierzchu.",
+  "program.always": "Zawsze pokazuj",
+  "program.loading": "Szukanie programów …",
+  "program.none": "Nie jest otwarty żaden inny program z oknem",
+  "program.hidden": "Na pulpicie, teraz ukryta: tylko przy {name}",
+  "program.hiddenHint": "Karteczka jest widoczna tylko, gdy {name} jest na wierzchu. Możesz ją teraz wysunąć na wierzch albo znów pokazywać zawsze.",
+  "program.onTop": "Przy programie notatka jest zawsze na wierzchu."
 }

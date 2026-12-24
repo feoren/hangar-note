@@ -874,5 +874,13 @@
   "imageText.noLanguage": "Windows no tiene ningún idioma con reconocimiento de texto. Añade uno en la configuración de Windows, en «Hora e idioma».",
   "imageText.failed": "No se pudo leer el texto de esta imagen.",
   "imageText.moved": "El texto no se insertó porque la nota ha cambiado mientras tanto.",
-  "imageText.found": "Encontrado en el texto de una imagen"
+  "imageText.found": "Encontrado en el texto de una imagen",
+  "program.menu": "Mostrar solo con un programa",
+  "program.hint": "Muestra la nota solo mientras el programa elegido está delante.",
+  "program.always": "Mostrar siempre",
+  "program.loading": "Buscando programas …",
+  "program.none": "No hay otro programa con ventana abierto",
+  "program.hidden": "En el escritorio, oculta ahora: solo con {name}",
+  "program.hiddenHint": "La nota se muestra solo mientras {name} está delante. Puedes traerla al frente o volver a mostrarla siempre.",
+  "program.onTop": "Con un programa, la nota está siempre delante."
 }

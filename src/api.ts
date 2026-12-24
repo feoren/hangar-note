@@ -95,6 +95,8 @@ export interface OpenedNote {
    * private note. Left out by an older backend.
    */
   projectOnly?: boolean;
+  /** The program its sticky note is pinned to (ADR 0052), by its file name. */
+  onlyProgram?: string;
   /** The title still follows the first line. */
   autoTitled: boolean;
   /**
@@ -698,10 +700,32 @@ export interface HangarWaiting {
   id: string;
 }
 
-/** A note whose sticky note its project hides now (`hidden_stickies`, ADR 0028). */
+/**
+ * A note whose sticky note is hidden now (`hidden_stickies`): by its project (ADR 0028), or by
+ * the program it is pinned to (ADR 0052), then named.
+ */
 export interface HiddenSticky {
   folderKey: string;
   id: string;
+  program?: string;
+}
+
+/** A program with an open window that a sticky note can be pinned to (ADR 0052). */
+export interface OpenProgram {
+  file: string;
+  name: string;
+}
+
+/** The programs offered; an entry without both as non-empty strings is left out. */
+export function parseOpenPrograms(value: unknown): OpenProgram[] {
+  const items = Array.isArray(value) ? value.filter(isRecord) : [];
+  const programs: OpenProgram[] = [];
+  for (const { file, name } of items) {
+    if (typeof file !== "string" || file === "") continue;
+    if (typeof name !== "string" || name === "") continue;
+    programs.push({ file, name });
+  }
+  return programs;
 }
 
 /** Whether text in images can be recognized here (ADR 0051). */
@@ -805,7 +829,13 @@ export function parseHangarWaiting(value: unknown): HangarWaiting[] {
 
 /** The notes whose sticky note is hidden now, by the same rule as the waiting ones. */
 export function parseHiddenStickies(value: unknown): HiddenSticky[] {
-  return parseNoteKeys(value);
+  const items: unknown[] = Array.isArray(value) ? value : [];
+  return items.flatMap((item) => {
+    const [key] = parseNoteKeys([item]);
+    if (key === undefined) return [];
+    const program = isRecord(item) && typeof item.program === "string" ? item.program : "";
+    return [program === "" ? key : { ...key, program }];
+  });
 }
 
 /**
@@ -1064,6 +1094,14 @@ export const noteRolledUp = () => invoke<boolean>("note_rolled_up");
 /** "Only while its project is active" of the calling sticky note (ADR 0028); the stored value. */
 export const setNoteProjectOnly = (projectOnly: boolean) =>
   invoke<boolean>("set_note_project_only", { projectOnly });
+/** The programs with open windows (ADR 0052); empty where pinning is not offered. */
+export const openPrograms = () => invoke<unknown>("open_programs").then(parseOpenPrograms);
+/** Pins the calling sticky note to a program file, or shows it always again; the stored name. */
+export const setNoteProgram = (program: string | null) =>
+  invoke<string | null>("set_note_program", { program });
+/** The note of `folder` follows neither a program nor its project any more (ADR 0052). */
+export const showNoteAlways = (folder: NoteFolder, id: string) =>
+  invoke<null>("show_note_always", { folder, id });
 export const imageTextStatus = (): Promise<ImageTextStatus> =>
   invoke<unknown>("image_text_status").then((value) =>
     value === "available" || value === "noLanguage" ? value : "unsupported",
@@ -1483,6 +1521,17 @@ export const onChangedOutside = (label: string, handler: () => void) =>
 export function onTabsChanged(label: string, handler: () => void): Promise<UnlistenFn> {
   return listen(
     TABS_CHANGED_EVENT,
+    () => {
+      handler();
+    },
+    { target: label },
+  );
+}
+
+/** The notes area made this window's note show always (ADR 0052). */
+export function onRuleCleared(label: string, handler: () => void): Promise<UnlistenFn> {
+  return listen(
+    "note-rule-cleared",
     () => {
       handler();
     },

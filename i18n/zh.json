@@ -874,5 +874,13 @@
   "imageText.noLanguage": "Windows 中没有支持文字识别的语言。请在 Windows 设置的“时间和语言”中添加。",
   "imageText.failed": "无法读取这张图片中的文字。",
   "imageText.moved": "笔记在此期间已更改，因此未插入文字。",
-  "imageText.found": "在图片文字中找到"
+  "imageText.found": "在图片文字中找到",
+  "program.menu": "仅在某个程序中显示",
+  "program.hint": "仅当所选程序位于前台时显示便签。",
+  "program.always": "始终显示",
+  "program.loading": "正在查找程序 …",
+  "program.none": "没有其他带窗口的程序在运行",
+  "program.hidden": "在桌面上，当前已隐藏：仅在 {name} 中显示",
+  "program.hiddenHint": "便签仅在 {name} 位于前台时显示。你可以现在将它置于前面，或改回始终显示。",
+  "program.onTop": "绑定程序时，便签始终位于最前。"
 }
