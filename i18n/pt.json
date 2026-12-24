@@ -25,6 +25,7 @@
   "note.placeholder": "Escreva uma nota…",
   "note.editorLabel": "Texto da nota",
   "note.task": "Feito",
+  "editor.plainText": "Sem formatação: um parágrafo tem demasiados parênteses ou sinais. Divide-o com linhas em branco para a recuperar.",
   "note.loading": "Carregando…",
   "note.loadFailed": "Não foi possível carregar esta nota.",
   "note.saveFailed": "Não salvo. Continue digitando para tentar de novo.",

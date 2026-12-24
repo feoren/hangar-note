@@ -25,6 +25,7 @@
   "note.placeholder": "Écris une note…",
   "note.editorLabel": "Texte de la note",
   "note.task": "Fait",
+  "editor.plainText": "Sans mise en forme : un paragraphe contient trop de crochets ou de signes. Coupe-le avec des lignes vides pour la retrouver.",
   "note.loading": "Chargement…",
   "note.loadFailed": "Impossible de charger cette note.",
   "note.saveFailed": "Non enregistré. Continue à écrire pour réessayer.",

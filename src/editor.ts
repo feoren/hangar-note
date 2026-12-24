@@ -47,7 +47,7 @@ import {
   type Extension,
   type Range,
   type RangeSet,
-  type Text,
+  Text,
   Annotation,
   Transaction,
 } from "@codemirror/state";
@@ -100,6 +100,7 @@ import {
   type EditorImages,
 } from "./editorImages";
 import { inCode, quietMarkdown, touchedLines } from "./editorMarks";
+import { markdownWhileLight } from "./editorPlain";
 import { SECRET_ATTRIBUTES, secretText, type EditorSecret } from "./editorSecret";
 import {
   codePointName,
@@ -1502,8 +1503,9 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
   };
   const state = (raw: string) => {
     const text = editorText(raw);
+    const doc = Text.of(text.split("\n"));
     return EditorState.create({
-      doc: text,
+      doc,
       selection: EditorSelection.cursor(text.length),
       extensions: [
         lock.of(readOnlyLock(readOnly)),
@@ -1520,7 +1522,9 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
         ]),
         // Code in fenced blocks is colored by its language, each one loaded only once a block
         // names it (ADR 0024): the descriptions are small, the parsers come in chunks of their own.
-        markdown({ base: markdownLanguage, codeLanguages: languages }),
+        markdownWhileLight(doc, () =>
+          markdown({ base: markdownLanguage, codeLanguages: languages }),
+        ),
         syntaxHighlighting(highlight),
         taskPlugin(options.taskLabel),
         codeBlockPlugin(options.codeCopy),

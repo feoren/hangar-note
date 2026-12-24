@@ -25,6 +25,7 @@
   "note.placeholder": "Notiz schreiben …",
   "note.editorLabel": "Notiztext",
   "note.task": "Erledigt",
+  "editor.plainText": "Ohne Formatierung: Ein Absatz hat zu viele Klammern oder Zeichen. Teile ihn mit Leerzeilen, dann ist sie zurück.",
   "note.loading": "Wird geladen …",
   "note.loadFailed": "Diese Notiz konnte nicht geladen werden.",
   "note.saveFailed": "Nicht gespeichert. Tipp weiter, dann wird es erneut versucht.",

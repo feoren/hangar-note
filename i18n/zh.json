@@ -25,6 +25,7 @@
   "note.placeholder": "记点什么…",
   "note.editorLabel": "便笺内容",
   "note.task": "已完成",
+  "editor.plainText": "当前不显示格式：某个段落的括号或符号过多。用空行把它分开即可恢复。",
   "note.loading": "正在加载…",
   "note.loadFailed": "无法加载此便笺。",
   "note.saveFailed": "未保存。继续输入即可重试。",

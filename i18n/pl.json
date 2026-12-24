@@ -25,6 +25,7 @@
   "note.placeholder": "Napisz notatkę…",
   "note.editorLabel": "Tekst notatki",
   "note.task": "Zrobione",
+  "editor.plainText": "Bez formatowania: jeden akapit ma za dużo nawiasów lub znaków. Podziel go pustymi wierszami, aby je przywrócić.",
   "note.loading": "Wczytywanie…",
   "note.loadFailed": "Nie udało się wczytać tej notatki.",
   "note.saveFailed": "Nie zapisano. Pisz dalej, aby spróbować ponownie.",

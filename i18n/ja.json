@@ -25,6 +25,7 @@
   "note.placeholder": "メモを入力…",
   "note.editorLabel": "メモの本文",
   "note.task": "完了",
+  "editor.plainText": "書式なしで表示しています。1つの段落に括弧や記号が多すぎます。空行で分けると元に戻ります。",
   "note.loading": "読み込み中…",
   "note.loadFailed": "このメモを読み込めませんでした。",
   "note.saveFailed": "保存されませんでした。入力を続けると再試行します。",
