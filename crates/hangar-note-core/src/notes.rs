@@ -4568,6 +4568,22 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "marker-hangar-6f2");
     }
 
+    /// The notes area sends an empty version when it knows none (`typedBase` in `notes.ts`): that
+    /// is refused like any wrong one, also for an empty file, never taken as "no version given".
+    #[test]
+    fn an_empty_expected_version_is_refused() {
+        let t = TempNotes::new("shared-empty-version");
+        for text in ["", "first"] {
+            let id = t.0.create_note(&project(), "Note").unwrap();
+            t.0.write_note(&project(), &id, text).unwrap();
+            assert!(matches!(
+                t.0.write_note_checked(&project(), &id, "other", Some("")),
+                Err(NotesError::Changed)
+            ));
+            assert_eq!(t.0.read_note_versioned(&project(), &id).unwrap().0, text);
+        }
+    }
+
     /// The version a write returns is the hash of the bytes it wrote, and it is what the next read
     /// gives.
     #[test]

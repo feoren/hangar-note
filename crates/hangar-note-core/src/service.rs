@@ -2695,6 +2695,48 @@ mod tests {
         assert!(service.store().title(&folder, &typed.id).is_ok());
     }
 
+    /// The shown tab, new and empty in its window: removed only while its file is empty too, and
+    /// then the tab beside it comes to the front.
+    #[test]
+    fn a_new_tab_is_removed_only_while_its_file_is_empty() {
+        let dir = TempDir::new("service-empty-front-tab");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let (a, b) = two_tabs(&service);
+        let new_tab = || {
+            let (note, _) = service
+                .create_untitled_on_desktop(&folder, "New note", NoteColor::Lemon, |_| {})
+                .unwrap();
+            let key = NotesService::key(&folder, &note.id).unwrap();
+            let front = tabs::front_of(service.meta(), &a);
+            assert!(tabs::join(service.meta(), &front, &key, None).unwrap());
+            key
+        };
+        let written = new_tab();
+        // Another computer: past this app's editors.
+        service
+            .store()
+            .write_note(&folder, &written.id, "milk")
+            .unwrap();
+        let look = |key: &NoteKey| {
+            let look = service.meta().get(&key.scope, &key.id);
+            (look.open, look.tabs)
+        };
+        let before = [&a, &b, &written].map(look);
+        assert!(!service.remove_if_empty_new(&written));
+        assert_eq!([&a, &b, &written].map(look), before);
+        assert_eq!(tabs::front_of(service.meta(), &a), written);
+
+        service.set_open(&written, false).unwrap();
+        let front = tabs::front_of(service.meta(), &a);
+        let empty = new_tab();
+        assert!(service.remove_if_empty_new(&empty));
+        assert!(!look(&empty).0);
+        assert_eq!(tabs::front_of(service.meta(), &a), front);
+        assert!(look(&a).0 && look(&b).0);
+        assert_eq!(tabs::others_of(service.meta(), &a), vec![b]);
+    }
+
     #[test]
     fn a_note_put_back_onto_the_desktop_is_no_longer_a_tab() {
         let dir = TempDir::new("service-reopen-tab");
