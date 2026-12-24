@@ -114,7 +114,9 @@ mod system {
         .map_err(|error| error.to_string())
     }
 
-    /// The plugin quotes or needs no quoting here.
+    /// Nothing to repair: an earlier version wrote the plugin's entry, as this one does. On Linux
+    /// it writes the path unquoted into `Exec=` (auto-launch 0.6.0, `src/linux.rs`), so an
+    /// AppImage in a folder with a space does not start at sign-in (ADR 0001, Linux).
     pub fn repair<R: Runtime>(_app: &AppHandle<R>) -> Result<(), String> {
         Ok(())
     }

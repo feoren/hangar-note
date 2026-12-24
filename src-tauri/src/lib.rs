@@ -94,12 +94,13 @@ fn clean_up_versions(service: Arc<NotesService>) {
     }
 }
 
-/// The windows get every new Hangar Drive view as [`windows::DRIVE_SYNC_CHANGED_EVENT`].
+/// Every new Hangar Drive view is announced as [`windows::DRIVE_SYNC_CHANGED_EVENT`], without it:
+/// a window hears the events of the others if it likes (`settings_view.rs`).
 struct DriveEvents(AppHandle);
 
 impl drive::ViewSink for DriveEvents {
-    fn changed(&self, view: &drive::DriveSyncView) {
-        let _ = self.0.emit(windows::DRIVE_SYNC_CHANGED_EVENT, view);
+    fn changed(&self, _view: &drive::DriveSyncView) {
+        let _ = self.0.emit(windows::DRIVE_SYNC_CHANGED_EVENT, ());
     }
 }
 

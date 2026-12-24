@@ -918,7 +918,7 @@ export const LOOK_CHANGED_EVENT = "note-look-changed";
 export const TABS_CHANGED_EVENT = "note-tabs-changed";
 /** To one sticky note: its file was changed outside (Hangar, another program). */
 export const CHANGED_OUTSIDE_EVENT = "note-changed-outside";
-/** To every window: the state of the sync through Hangar Drive changed (`DriveSyncView`). */
+/** To every window, without content: the state of the sync through Hangar Drive changed. */
 export const DRIVE_SYNC_CHANGED_EVENT = "drive-sync-changed";
 /** To every window: the state of the app's own updates changed (`UpdateView`). */
 export const UPDATE_CHANGED_EVENT = "update-changed";
@@ -1503,11 +1503,8 @@ export function onUpdateChanged(handler: (view: UpdateView) => void): Promise<Un
   });
 }
 
-export function onDriveSyncChanged(handler: (view: DriveSyncView) => void): Promise<UnlistenFn> {
-  return listen<unknown>(DRIVE_SYNC_CHANGED_EVENT, (event) => {
-    handler(parseDriveSyncView(event.payload));
-  });
-}
+export const onDriveSyncChanged = (handler: () => void) =>
+  onSignal(DRIVE_SYNC_CHANGED_EVENT, handler);
 
 /** An import's progress (ADR 0029); the notes area reads the payload (`importFlow.ts`). */
 export function onImportProgress(handler: (payload: unknown) => void): Promise<UnlistenFn> {

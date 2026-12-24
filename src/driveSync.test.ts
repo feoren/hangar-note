@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   DRIVE_SYNC_PHASES,
@@ -21,16 +21,16 @@ import {
 import { DICTIONARIES } from "./allDictionaries";
 import { LANGUAGES, translate } from "./i18n";
 
-/** The fake backend: the pending first answer, the event handler, how often it was let go. */
+/** The fake backend: each question's answer to give, the event handler, how often it was let go. */
 interface FakeBackend {
-  answer: ((view: unknown) => void) | null;
+  answers: ((view: unknown) => void)[];
   fail: (() => void) | null;
-  handler: ((view: DriveSyncView) => void) | null;
+  handler: (() => void) | null;
   unlistened: number;
 }
 
 const backend = vi.hoisted((): FakeBackend => ({
-  answer: null,
+  answers: [],
   fail: null,
   handler: null,
   unlistened: 0,
@@ -41,13 +41,13 @@ vi.mock("./api", async (importOriginal) => ({
   getDriveSyncStatus: vi.fn(
     () =>
       new Promise((resolve, reject) => {
-        backend.answer = resolve;
+        backend.answers.push(resolve);
         backend.fail = () => {
           reject(new Error("no backend"));
         };
       }),
   ),
-  onDriveSyncChanged: vi.fn((handler: (view: DriveSyncView) => void) => {
+  onDriveSyncChanged: vi.fn((handler: () => void) => {
     backend.handler = handler;
     return Promise.resolve(() => {
       backend.unlistened += 1;
@@ -295,29 +295,32 @@ describe("useDriveSync", () => {
     });
   }
 
+  beforeEach(() => {
+    backend.answers = [];
+  });
+
   it("shows the backend's answer, then follows its events", async () => {
     const shown = await mount();
     expect(shown.phase()).toBe("absent");
-    backend.answer?.({ phase: "asked", synced: {}, pending: 0, paused: 0, conflicts: 0 });
+    backend.answers[0]?.({ phase: "asked", synced: {}, pending: 0, paused: 0, conflicts: 0 });
     await flush();
     expect(shown.phase()).toBe("asked");
-    await act(async () => {
-      backend.handler?.({ phase: "active", synced: {}, pending: 0, paused: 0, conflicts: 0 });
-      await Promise.resolve();
-    });
+    // The event carries nothing: the window asks again.
+    backend.handler?.();
+    backend.answers[1]?.({ phase: "active", synced: {}, pending: 0, paused: 0, conflicts: 0 });
+    await flush();
     expect(shown.phase()).toBe("active");
     shown.unmount();
     await flush();
     expect(backend.unlistened).toBeGreaterThan(0);
   });
 
-  it("keeps an event that came before the first answer", async () => {
+  it("keeps the newest answer when an older one comes late", async () => {
     const shown = await mount();
-    await act(async () => {
-      backend.handler?.({ phase: "active", synced: {}, pending: 0, paused: 0, conflicts: 0 });
-      await Promise.resolve();
-    });
-    backend.answer?.({ phase: "setup", synced: {}, pending: 0, paused: 0, conflicts: 0 });
+    backend.handler?.();
+    backend.answers[1]?.({ phase: "active", synced: {}, pending: 0, paused: 0, conflicts: 0 });
+    await flush();
+    backend.answers[0]?.({ phase: "setup", synced: {}, pending: 0, paused: 0, conflicts: 0 });
     await flush();
     expect(shown.phase()).toBe("active");
     shown.unmount();

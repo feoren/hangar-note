@@ -123,6 +123,12 @@ Under `app_local_data_dir()/notes/` (Windows `%LOCALAPPDATA%\<identifier>\notes`
   which name the last project folder. `get_settings` answers every other window with what it shows
   (`settings_view.rs`), and `settings-changed` carries nothing: a webview chooses what it listens
   for, so a payload per window would be no boundary.
+- **Changed on 2026-12-24 (security audit):** `drive-sync-changed` carries nothing either, and
+  `drive_sync_status` gives a private sticky note the state and its own entry only, a shared or
+  locked note's window nothing. No window has Tauri's file drop handler, whose `tauri://drag-*`
+  events carry full paths; the frontend refuses dragged files (`browserGuard.ts`).
+- `tools/release.py` removes the bundler's cached bootstrapper before a build and requires a valid
+  signature of Microsoft Corporation on the file the build fetched.
 - The installer embeds Microsoft's WebView2 bootstrapper (`embedBootstrapper`, about 1.8 MB)
   instead of downloading it when the runtime is missing.
 
@@ -222,6 +228,12 @@ number from Git as in Hangar. Updater and release script follow with the first r
 - Rich text beyond Markdown.
 - Mobile platforms.
 - Updater, installer signing and release script (part of the first release).
+
+### Before a Linux release
+- The autostart plugin (auto-launch 0.6.0, `src/linux.rs`, `build_xdg_autostart_data`) writes
+  `Exec={path} {args}` without quotes. A program path with a space, or with a character the
+  desktop entry specification reserves, does not start or starts something else. The app has to
+  write its own quoted entry, as it does on Windows.
 
 ## Anti-goals
 - A note that loses text: on a crash, a quit or a full disk, at most the last 500 ms of typing may

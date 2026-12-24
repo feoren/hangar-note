@@ -103,8 +103,8 @@ pub const NOTE_REPLY_TIMEOUT: Duration = FLUSH_TIMEOUT;
 
 /// To the notes area, without payload: notes changed, reload the list.
 pub const NOTES_CHANGED_EVENT: &str = "notes-changed";
-/// To every window, with the new `drive::DriveSyncView`: Hangar Drive's sync status changed
-/// (ADR 0006). Sent only when the view differs from the last one.
+/// To every window, without payload: Hangar Drive's sync status changed (ADR 0006); each reads its
+/// part with `drive_sync_status`. Sent only when the view differs from the last one.
 pub const DRIVE_SYNC_CHANGED_EVENT: &str = "drive-sync-changed";
 /// To every window, without payload: the settings changed. Each reads its own view again
 /// (`settings_view.rs` says why nothing is sent along).
@@ -1402,6 +1402,7 @@ pub(crate) fn build_sticky<R: Runtime>(
                 bounds::MIN_HEIGHT
             },
         )
+        .disable_drag_drop_handler()
         .always_on_top(look.on_top)
         // Every sticky note's window can show what lies behind it, so "see-through" (ADR 0018)
         // is the note's own opacity and switches without a new window. The note paints its
@@ -1775,6 +1776,7 @@ fn build_quick_search<R: Runtime>(app: &AppHandle<R>) -> Result<(), AppError> {
         .minimizable(false)
         .skip_taskbar(true)
         .always_on_top(true)
+        .disable_drag_drop_handler()
         .inner_size(SEARCH_WIDTH, SEARCH_HEIGHT)
         .theme(current_theme(app))
         .visible(false);
@@ -2157,6 +2159,7 @@ pub fn open_hub<R: Runtime>(app: &AppHandle<R>) -> Result<(), AppError> {
         .inner_size(HUB_WIDTH, HUB_HEIGHT)
         .min_inner_size(HUB_MIN_WIDTH, HUB_MIN_HEIGHT)
         .always_on_top(hub_on_top(app))
+        .disable_drag_drop_handler()
         .theme(current_theme(app))
         .visible(false)
         .build();
@@ -2507,6 +2510,31 @@ mod tests {
     }
 
     use super::*;
+
+    /// With Tauri's handler a dragged file's full path reaches any window that listens
+    /// (`tauri://drag-*`), so no window has it; the frontend refuses files (`browserGuard.ts`).
+    #[test]
+    fn every_window_is_built_without_the_file_drop_handler() {
+        let builder = concat!("WebviewWindowBuilder", "::new(");
+        let sources = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap();
+        let mut built = 0;
+        for entry in sources {
+            let path = entry.unwrap().path();
+            let Ok(source) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            for chain in source.split(builder).skip(1) {
+                let chain = chain.split(".build()").next().unwrap_or_default();
+                assert!(
+                    chain.contains(".disable_drag_drop_handler()"),
+                    "{}",
+                    path.display()
+                );
+                built += 1;
+            }
+        }
+        assert_eq!(built, 3);
+    }
 
     /// ADR 0041: a window gets the exact color, not the classic base the file keeps in `color`.
     #[test]

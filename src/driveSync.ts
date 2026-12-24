@@ -1,6 +1,6 @@
 // The state of syncing the notes through Hangar Drive, for every window. Each window asks the
-// backend once and follows the `drive-sync-changed` event; one subscription serves all of the
-// window's rows and footers. Hangar Note only shows the state: the person confirms the sync once
+// backend for its part and asks again on every `drive-sync-changed`; one subscription serves all of
+// the window's rows and footers. Hangar Note only shows the state: the person confirms the sync once
 // in Hangar Drive and turns it off there too, so nothing here changes it.
 
 import { useSyncExternalStore } from "react";
@@ -19,19 +19,20 @@ function publish(view: DriveSyncView): void {
 
 function start(): () => void {
   let live = true;
-  /** An event came first: the answer to the first question is older and must not replace it. */
-  let heard = false;
-  getDriveSyncStatus()
-    .then((view) => {
-      if (live && !heard) publish(view);
-    })
-    .catch(() => {
-      // No backend (a plain browser) or one without the command: no Hangar Drive to show.
-    });
-  const unlisten = onDriveSyncChanged((view) => {
-    heard = true;
-    if (live) publish(view);
-  }).catch(() => null);
+  // Only the answer to the newest question counts: an older one may arrive after it.
+  let asked = 0;
+  const ask = () => {
+    const mine = ++asked;
+    getDriveSyncStatus()
+      .then((view) => {
+        if (live && mine === asked) publish(view);
+      })
+      .catch(() => {
+        // No backend (a plain browser) or one without the command: no Hangar Drive to show.
+      });
+  };
+  ask();
+  const unlisten = onDriveSyncChanged(ask).catch(() => null);
   return () => {
     live = false;
     void unlisten.then((off) => off?.());

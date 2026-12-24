@@ -168,9 +168,15 @@ const updates = vi.hoisted((): { handler: ((view: UpdateView) => void) | null } 
 }));
 
 /** The handler the notes area gave for the `drive-sync-changed` event. */
-const drive = vi.hoisted((): { handler: ((view: DriveSyncView) => void) | null } => ({
+const drive = vi.hoisted((): { handler: (() => void) | null } => ({
   handler: null,
 }));
+
+/** The sync changed: the event says so, and the window asks for its view again. */
+function driveChanged(view: DriveSyncView) {
+  api.getDriveSyncStatus.mockResolvedValue(view);
+  drive.handler?.();
+}
 
 // The real error codes and their helpers (errors.ts reads them); the commands are mocked.
 vi.mock("./api", async (importOriginal) => ({
@@ -290,7 +296,7 @@ vi.mock("./api", async (importOriginal) => ({
     updates.handler = handler;
     return Promise.resolve(() => undefined);
   }),
-  onDriveSyncChanged: vi.fn((handler: (view: DriveSyncView) => void) => {
+  onDriveSyncChanged: vi.fn((handler: () => void) => {
     drive.handler = handler;
     return Promise.resolve(() => undefined);
   }),
@@ -5995,13 +6001,13 @@ describe("notes area: notes synced through Hangar Drive", () => {
     await click(rowButton("Einkaufen"));
     expect(syncMark("Einkaufen")).toBeNull();
     await act(async () => {
-      drive.handler?.(syncedA);
+      driveChanged(syncedA);
       await Promise.resolve();
     });
     expect(syncMark("Einkaufen")).not.toBeNull();
     expect(footerSynced()).not.toBeNull();
     await act(async () => {
-      drive.handler?.({ phase: "declined", synced: {}, pending: 0, paused: 0, conflicts: 0 });
+      driveChanged({ phase: "declined", synced: {}, pending: 0, paused: 0, conflicts: 0 });
       await Promise.resolve();
     });
     expect(syncMark("Einkaufen")).toBeNull();
@@ -6098,14 +6104,14 @@ describe("notes area: notes synced through Hangar Drive", () => {
       "Wird gesichert: 2 Notizen",
     );
     await act(async () => {
-      drive.handler?.({ ...syncedA, pending: 1, paused: 0, conflicts: 0 });
+      driveChanged({ ...syncedA, pending: 1, paused: 0, conflicts: 0 });
       await Promise.resolve();
     });
     expect(bubble()?.querySelector(".drive-bubble-text")?.textContent).toBe(
       "Wird gesichert: 1 Notiz",
     );
     await act(async () => {
-      drive.handler?.({ ...syncedA, pending: 0, paused: 0, conflicts: 0 });
+      driveChanged({ ...syncedA, pending: 0, paused: 0, conflicts: 0 });
       await Promise.resolve();
     });
     sign = driveSign();
@@ -6122,7 +6128,7 @@ describe("notes area: notes synced through Hangar Drive", () => {
     });
     expect(driveSign()?.classList.contains("settle")).toBe(false);
     await act(async () => {
-      drive.handler?.({
+      driveChanged({
         ...syncedA,
         lastSyncMs: Date.now() + 1,
         pending: 0,
@@ -6146,7 +6152,7 @@ describe("notes area: notes synced through Hangar Drive", () => {
       "Hangar Drive meldet einen Konflikt bei 1 Notiz. Schau dort kurz nach.",
     );
     await act(async () => {
-      drive.handler?.({ ...syncedA, paused: 3 });
+      driveChanged({ ...syncedA, paused: 3 });
       await Promise.resolve();
     });
     expect(driveSign()?.dataset.sign).toBe("quiet");
@@ -6188,7 +6194,7 @@ describe("notes area: notes synced through Hangar Drive", () => {
       ],
     ] as const) {
       await act(async () => {
-        drive.handler?.(view);
+        driveChanged(view);
         await Promise.resolve();
       });
       expect(driveSign()?.dataset.sign, view.phase).toBe(sign);
@@ -6202,7 +6208,7 @@ describe("notes area: notes synced through Hangar Drive", () => {
     expect(bubble?.querySelector("button, a, input")).toBeNull();
     // Hangar Drive goes away: no sign, and no bubble left open for its return.
     await act(async () => {
-      drive.handler?.({ phase: "absent", synced: {}, pending: 0, paused: 0, conflicts: 0 });
+      driveChanged({ phase: "absent", synced: {}, pending: 0, paused: 0, conflicts: 0 });
       await Promise.resolve();
     });
     expect(driveSign()).toBeNull();
@@ -6213,7 +6219,7 @@ describe("notes area: notes synced through Hangar Drive", () => {
     await openSettings("connections");
     expect(container.querySelector(".drive-sync")).toBeNull();
     await act(async () => {
-      drive.handler?.({ phase: "asked", synced: {}, pending: 0, paused: 0, conflicts: 0 });
+      driveChanged({ phase: "asked", synced: {}, pending: 0, paused: 0, conflicts: 0 });
       await Promise.resolve();
     });
     expect(container.querySelector('.drive-sync [role="status"]')?.textContent).toBe(

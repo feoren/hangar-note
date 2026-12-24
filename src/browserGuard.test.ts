@@ -23,6 +23,43 @@ function keyOn(element: Element, init: KeyboardEventInit): boolean {
   return event.defaultPrevented;
 }
 
+function dragOn(element: Element, type: string, types: string[]) {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  const dataTransfer = { types, dropEffect: "copy" };
+  Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+  element.dispatchEvent(event);
+  return { refused: event.defaultPrevented, effect: dataTransfer.dropEffect };
+}
+
+describe("files dragged onto a window", () => {
+  it("are refused before the editor or the page takes them", () => {
+    const { button, editorText: text } = setup();
+    remove = installBrowserGuard(window, { blockBrowserKeys: false });
+    const heard: string[] = [];
+    for (const type of ["dragenter", "dragover", "drop"]) {
+      text.addEventListener(type, () => heard.push(type));
+      for (const element of [text, button]) {
+        expect(dragOn(element, type, ["Files"])).toEqual({ refused: true, effect: "none" });
+      }
+    }
+    expect(heard).toEqual([]);
+  });
+
+  it("leaves dragged text to the editor", () => {
+    const { editorText: text } = setup();
+    remove = installBrowserGuard(window, { blockBrowserKeys: false });
+    const heard: string[] = [];
+    for (const type of ["dragenter", "dragover", "drop"]) {
+      text.addEventListener(type, () => heard.push(type));
+      expect(dragOn(text, type, ["text/plain", "text/html"])).toEqual({
+        refused: false,
+        effect: "copy",
+      });
+    }
+    expect(heard).toEqual(["dragenter", "dragover", "drop"]);
+  });
+});
+
 function setup() {
   document.body.innerHTML = `
     <div class="note">

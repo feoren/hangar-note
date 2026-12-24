@@ -27,6 +27,7 @@ use crate::windows::{
 use hangar_note_core::access::{Access, AccessGate, RootKind};
 use hangar_note_core::capture;
 use hangar_note_core::categories::{Category, DeletedCategory};
+use hangar_note_core::drive::{DriveSync, DriveSyncView};
 use hangar_note_core::export::{self, ExportError};
 use hangar_note_core::family::{self, FamilyApp, FamilyAppView, FamilyGate};
 use hangar_note_core::history::HistorySummary;
@@ -1490,14 +1491,37 @@ pub async fn window_ready(window: WebviewWindow) -> Result<(), AppError> {
     Ok(())
 }
 
+/// What `label` learns of the sync: the notes area everything, a private sticky note the state
+/// and whether its own note is synced, any other window nothing. The numbers stay for the sticky
+/// note's sign; they name no folder and no note.
+fn drive_view_for(label: &str, view: DriveSyncView) -> DriveSyncView {
+    if label == HUB_LABEL {
+        return view;
+    }
+    let Some(key) = windows::sticky_of(label) else {
+        return DriveSyncView::absent();
+    };
+    let own = view
+        .synced
+        .get(&key.scope)
+        .is_some_and(|ids| ids.contains(&key.id));
+    DriveSyncView {
+        folder_name: None,
+        synced: own.then(|| (key.scope, vec![key.id])).into_iter().collect(),
+        ..view
+    }
+}
+
 /// Hangar Drive's sync status of the notes (ADR 0006): the phase and, while the notes sync, the
 /// IDs of the notes Drive answered `synced` for, per folder key. Changes arrive as
-/// `drive-sync-changed` with the same view. Read only; any window may ask.
+/// `drive-sync-changed` without content; each window asks again and gets its own part
+/// (`drive_view_for`). Read only.
 #[tauri::command]
 pub async fn drive_sync_status(
-    drive: State<'_, Arc<hangar_note_core::drive::DriveSync>>,
-) -> Result<hangar_note_core::drive::DriveSyncView, AppError> {
-    Ok(drive.view())
+    window: WebviewWindow,
+    drive: State<'_, Arc<DriveSync>>,
+) -> Result<DriveSyncView, AppError> {
+    Ok(drive_view_for(window.label(), drive.view()))
 }
 
 /// The person's categories in their order (ADR 0011), read anew from disk.
@@ -2391,6 +2415,54 @@ mod tests {
             .collect();
         assert_eq!(uses.len(), 1, "{uses:?}");
         assert!(uses[0].contains(announce), "{uses:?}");
+    }
+
+    #[test]
+    fn a_window_learns_only_its_own_part_of_the_drive_sync() {
+        let own = "00000000-0000-4000-8000-000000000001";
+        let other = "00000000-0000-4000-8000-000000000002";
+        let project = "0123456789abcdef0123456789abcdef";
+        let view = DriveSyncView {
+            folder_name: Some("secret-folder".to_owned()),
+            synced: [
+                (
+                    GENERAL_KEY.to_owned(),
+                    vec![own.to_owned(), other.to_owned()],
+                ),
+                (project.to_owned(), vec![other.to_owned()]),
+            ]
+            .into(),
+            ..DriveSyncView::absent()
+        };
+        let sent = |label: &str| serde_json::to_value(drive_view_for(label, view.clone())).unwrap();
+        assert_eq!(drive_view_for(HUB_LABEL, view.clone()), view);
+        let sticky = sent(&format!("note-general-{own}"));
+        assert_eq!(sticky["synced"], serde_json::json!({ GENERAL_KEY: [own] }));
+        assert!(!sticky.to_string().contains("secret-folder"));
+        // A note that is not synced has no entry at all.
+        let waiting = sent(&format!("note-{project}-{own}"));
+        assert_eq!(waiting["synced"], serde_json::json!({}));
+        for label in ["shared-note-1", "locked-note-1", "search", "anything"] {
+            assert_eq!(
+                sent(label),
+                serde_json::to_value(DriveSyncView::absent()).unwrap(),
+                "{label}"
+            );
+        }
+    }
+
+    /// As for the settings: a window hears the events of every other one if it likes.
+    #[test]
+    fn a_change_of_the_drive_sync_is_announced_without_it() {
+        let uses: Vec<&str> = include_str!("lib.rs")
+            .lines()
+            .filter(|line| line.contains("emit(windows::DRIVE_SYNC_CHANGED_EVENT"))
+            .collect();
+        assert_eq!(uses.len(), 1, "{uses:?}");
+        assert!(
+            uses[0].contains("DRIVE_SYNC_CHANGED_EVENT, ())"),
+            "{uses:?}"
+        );
     }
 
     /// ADR 0021: "This project" reaches the window with the scope key the shared notes commands
