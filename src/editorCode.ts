@@ -6,10 +6,15 @@ import { LanguageDescription, ParseContext } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { parseMixed } from "@lezer/common";
 
-/** Longest block that gets colors; the slowest of the parsers left takes about 1 s at this. */
-export const MAX_CODE = 8 * 1024;
-/** These block for many seconds well below that. */
-const SLOW = new Set(["Textile", "TiddlyWiki"]);
+/** Longest block that gets colors. */
+export const MAX_CODE = 4 * 1024;
+/** These block for seconds well below that. */
+export const SLOW_CODE: ReadonlySet<string> = new Set([
+  "Erlang",
+  "Mathematica",
+  "Textile",
+  "TiddlyWiki",
+]);
 
 /** In place of the `codeLanguages` of `markdown()`, which cannot see how long a block is. */
 export const codeColors = {
@@ -18,7 +23,7 @@ export const codeColors = {
     const info = node.node.getChild("CodeInfo");
     const name = info && /\S*/.exec(input.read(info.from, info.to))?.[0];
     const found = name ? LanguageDescription.matchLanguageName(languages, name, true) : null;
-    if (!found || SLOW.has(found.name)) return null;
+    if (!found || SLOW_CODE.has(found.name)) return null;
     return {
       // Loaded on first use; until then the block is skipped and parsed again.
       parser: found.support?.language.parser ?? ParseContext.getSkippingParser(found.load()),
