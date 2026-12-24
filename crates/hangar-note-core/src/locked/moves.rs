@@ -1,0 +1,922 @@
+//! "Lock" and "Remove lock" (ADR 0053): a private note's way into the locked notes and back. The
+//! only place that deletes a note's plaintext for good, so it goes in steps a crash can stop at
+//! any point:
+//!
+//! 1. `prepared`: the journal names the sealed file; then the file is written.
+//! 2. `checked`: the copy was read back, opened and compared. From here on no key is needed.
+//! 3. `removed`: the original is gone, checked right before it went; its traces go next.
+//!
+//! The journal is deleted last. Until then [`Moves::resume`] carries on, or stops and says why. No
+//! step deletes anything unless the other copy is confirmed under the vault's lock, and a file
+//! this module cannot tell is counted, never deleted.
+//!
+//! Locks, outermost first: the run lock of the moves, the vault, the editors, the scope, the
+//! history, Hangar Note's own files.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use hangar_team_crypto::notes::{KeyRing, VaultId};
+use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
+
+use super::away::LockedAway;
+use super::format::{LockedMeta, LockedPlain};
+use super::known::{writing_print, Freshness};
+use super::steps::step;
+use super::store::{scope_of, LockedNote, LockedStore};
+use super::LockedError;
+use crate::docfile::DocIo;
+use crate::fsio;
+use crate::history::HistoryError;
+use crate::images;
+use crate::notes::away::{Gone, NewPlain, PlainFile, PlainNote, ScopeRest};
+use crate::notes::{content_version, folder_key, is_folder_key, NoteFolder, NotesError};
+use crate::reminders::{self, StateStore};
+use crate::service::{NoteKey, NotesService, ServiceError};
+use crate::sets::{SetError, SetStore};
+
+const MOVES_DIR: &str = "locked-moves";
+const FORMAT: u32 = 1;
+const MAX_JOURNAL_BYTES: usize = 256 * 1024;
+const MAX_JOURNALS: usize = 1000;
+const RUN_WAIT: Duration = Duration::from_secs(2);
+const RUN_RETRY: Duration = Duration::from_millis(10);
+
+/// The note names images, which stay plaintext beside it.
+pub const HAS_IMAGES_CODE: &str = "has-images";
+
+/// No variant carries a title, a text or a path.
+#[derive(Debug, thiserror::Error)]
+pub enum MoveError {
+    #[error(transparent)]
+    Locked(#[from] LockedError),
+    #[error(transparent)]
+    Service(#[from] ServiceError),
+    #[error(transparent)]
+    Reminders(#[from] DocIo),
+    #[error(transparent)]
+    Sets(#[from] SetError),
+    #[error("the note names images")]
+    HasImages,
+    /// This note is on its way already; [`Moves::resume`] carries on.
+    #[error("the note is being locked or unlocked already")]
+    Moving,
+}
+
+impl From<NotesError> for MoveError {
+    fn from(error: NotesError) -> Self {
+        Self::Service(error.into())
+    }
+}
+
+impl From<HistoryError> for MoveError {
+    fn from(error: HistoryError) -> Self {
+        Self::Service(error.into())
+    }
+}
+
+impl MoveError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Locked(error) => error.code(),
+            Self::Service(error) => error.code(),
+            Self::Reminders(error) => error.code().as_str(),
+            Self::Sets(error) => error.code(),
+            Self::HasImages => HAS_IMAGES_CODE,
+            Self::Moving => crate::vault::BUSY_CODE,
+        }
+    }
+}
+
+impl Serialize for MoveError {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.code())
+    }
+}
+
+/// What stays readable after a note was locked, for the person to know. Only counts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Left {
+    /// Notes that link to the title, which they spell out.
+    pub links: usize,
+    /// Images only earlier versions of the note named; their files stay in the scope.
+    pub images: usize,
+    /// Deleted notes with the same file name but another id.
+    pub unclear_trash: usize,
+    /// Index files set aside as unreadable, which hold titles.
+    pub set_aside: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "is", rename_all = "kebab-case")]
+pub enum Outcome {
+    Done {
+        left: Left,
+    },
+    /// The original is locked or written back, but something still lies there: a file another
+    /// program holds, a young temporary file, one of the app's own places. [`Moves::resume`] tries again.
+    NotFinished,
+    /// The original changed meanwhile: both copies stay.
+    BothKept,
+    /// Nothing was moved; the original is untouched.
+    CalledOff,
+    /// Goes on once the notes are unlocked.
+    Waiting,
+    /// The other copy cannot be confirmed: nothing is deleted until it can. The code says why.
+    Stopped {
+        code: &'static str,
+    },
+}
+
+/// How a move ended or stands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Moved {
+    /// Names the move for [`Moves::discard`].
+    pub journal: String,
+    pub way: Way,
+    /// The plain note.
+    pub scope: String,
+    pub note: String,
+    /// The locked note.
+    pub locked: String,
+    pub outcome: Outcome,
+}
+
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Resumed {
+    pub moves: Vec<Moved>,
+    /// Journals that cannot be read. They stay, and nothing is deleted for them.
+    pub damaged: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Way {
+    Lock,
+    Unlock,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Phase {
+    Prepared,
+    Checked,
+    Removed,
+}
+
+/// The state of one move. Holds the plain file's name, which is mostly its title, only as long as
+/// that file or its traces are there; never the text. No `Debug` for that reason.
+#[derive(Clone, Serialize, Deserialize)]
+struct Journal {
+    v: u32,
+    #[serde(skip)]
+    name: String,
+    way: Way,
+    phase: Phase,
+    scope: String,
+    note: String,
+    file: String,
+    /// SHA-256 of the plain file.
+    version: String,
+    vault: String,
+    locked: String,
+    /// SHA-256 of the sealed file.
+    sealed: String,
+    /// The fingerprint of the key it is sealed with.
+    key: String,
+    /// The name the file that goes gets right before.
+    hidden: String,
+    /// What `reminders.json` knows the note's dates by.
+    #[serde(default)]
+    reminders: Vec<String>,
+    #[serde(default)]
+    links: usize,
+    #[serde(default)]
+    images: usize,
+}
+
+impl Journal {
+    fn plain(&self) -> PlainFile<'_> {
+        PlainFile {
+            scope: &self.scope,
+            id: &self.note,
+            file: &self.file,
+            version: &self.version,
+        }
+    }
+
+    fn vault(&self) -> Result<VaultId, LockedError> {
+        VaultId::from_hex(&self.vault).ok_or(LockedError::Damaged)
+    }
+
+    /// The file is Hangar Note's own, but what it names is deleted: nothing in it may point
+    /// outside the folders it is about.
+    fn is_sound(&self) -> bool {
+        let uuid =
+            |id: &str| uuid::Uuid::parse_str(id).is_ok_and(|parsed| parsed.to_string() == id);
+        self.v == FORMAT
+            && is_folder_key(&self.scope)
+            && uuid(&self.note)
+            && uuid(&self.locked)
+            && crate::notes::plain_markdown_name(&self.file)
+            && self.hidden.strip_prefix(HIDDEN_PREFIX).is_some_and(uuid)
+            && self.vault().is_ok()
+    }
+
+    fn moved(&self, outcome: Outcome) -> Moved {
+        Moved {
+            journal: self.name.clone(),
+            way: self.way,
+            scope: self.scope.clone(),
+            note: self.note.clone(),
+            locked: self.locked.clone(),
+            outcome,
+        }
+    }
+}
+
+/// No name an atomic write or its sweep knows, and no `.md`: nobody else takes the file.
+const HIDDEN_PREFIX: &str = ".locking-";
+
+fn hidden_name() -> String {
+    format!("{HIDDEN_PREFIX}{}", uuid::Uuid::new_v4())
+}
+
+/// Where the app itself remembers a note outside this crate's stores: shown notifications,
+/// searches, a dictation or a chat under way, answers kept for other programs.
+pub trait Places {
+    /// Forgets the note; called without the vault's lock, possibly more than once. The move is
+    /// finished only when this answers `Ok`. `reminders` are its keys in `reminders.json`.
+    fn forget(&self, note: &NoteKey, reminders: &[String]) -> io::Result<()>;
+}
+
+/// Everything a move touches.
+pub struct Moves<'a> {
+    pub service: &'a NotesService,
+    pub locked: &'a LockedStore,
+    pub sets: &'a SetStore,
+    pub reminders: &'a StateStore,
+    pub places: &'a dyn Places,
+    /// Hangar Note's data folder, where the history looks for the marks too.
+    pub data_dir: &'a Path,
+}
+
+impl Moves<'_> {
+    fn dir(&self) -> PathBuf {
+        self.data_dir.join(MOVES_DIR)
+    }
+
+    fn away(&self) -> LockedAway {
+        LockedAway::new(self.data_dir)
+    }
+
+    /// One move at a time, also across two running programs. A temporary file of the journal's
+    /// writes is a leftover of a crash then, and names the note.
+    fn run(&self) -> Result<fsio::HeldLock, LockedError> {
+        let io = || LockedError::io("the record of a move");
+        let dir = self.dir();
+        fsio::create_private_dir(&dir).map_err(io())?;
+        let held =
+            fsio::take_lock(&dir.join(".lock"), RUN_WAIT, RUN_RETRY).map_err(
+                |error| match error.kind() {
+                    io::ErrorKind::TimedOut => LockedError::Busy,
+                    _ => io()(error),
+                },
+            )?;
+        for entry in fs::read_dir(&dir).map_err(io())?.flatten() {
+            if entry
+                .file_name()
+                .to_str()
+                .is_some_and(fsio::is_atomic_temp_name)
+            {
+                fs::remove_file(entry.path()).map_err(io())?;
+            }
+        }
+        Ok(held)
+    }
+
+    fn journals(&self) -> Result<(Vec<Journal>, usize), LockedError> {
+        let dir = self.dir();
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((Vec::new(), 0)),
+            Err(error) => return Err(LockedError::io("the record of a move")(error)),
+        };
+        let mut found = Vec::new();
+        let mut damaged = 0;
+        for entry in entries.flatten().take(MAX_JOURNALS) {
+            let Some(name) = entry
+                .file_name()
+                .to_str()
+                .and_then(|file| file.strip_suffix(".json"))
+                .map(str::to_owned)
+            else {
+                continue;
+            };
+            let journal = fsio::read_capped(&entry.path(), MAX_JOURNAL_BYTES)
+                .ok()
+                .flatten()
+                .and_then(|bytes| serde_json::from_slice::<Journal>(&bytes).ok())
+                .filter(Journal::is_sound);
+            match journal {
+                Some(mut journal) => {
+                    journal.name = name;
+                    found.push(journal);
+                }
+                None => damaged += 1,
+            }
+        }
+        found.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok((found, damaged))
+    }
+
+    fn file_of(&self, journal: &Journal) -> PathBuf {
+        self.dir().join(format!("{}.json", journal.name))
+    }
+
+    fn record(&self, journal: &Journal) -> Result<(), LockedError> {
+        let path = self.file_of(journal);
+        step("journal-write", &path)?;
+        let bytes = serde_json::to_vec(journal).map_err(|_| LockedError::Damaged)?;
+        fsio::write_atomic_owner_only(&path, &bytes)
+            .and_then(|()| fsio::sync_dir(&self.dir()))
+            .map_err(LockedError::io("the record of a move"))?;
+        step("journal-written", &path)
+    }
+
+    fn drop_record(&self, journal: &Journal) -> Result<(), LockedError> {
+        let path = self.file_of(journal);
+        step("journal-delete", &path)?;
+        match fs::remove_file(&path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                Err(LockedError::io("the record of a move")(error))
+            }
+            _ => step("journal-deleted", &path),
+        }
+    }
+
+    /// The end of a move that deletes nothing (more): the note counts as a plain one again.
+    fn call_off(&self, journal: &Journal, outcome: Outcome) -> Result<Moved, MoveError> {
+        self.unmark(journal)?;
+        self.drop_record(journal)?;
+        Ok(journal.moved(outcome))
+    }
+
+    fn mark(&self, journal: &Journal) -> Result<(), LockedError> {
+        step("mark", &self.data_dir.join(&journal.note))?;
+        self.away()
+            .mark(&journal.scope, &journal.note)
+            .map_err(LockedError::io("the mark of a locked note"))
+    }
+
+    fn unmark(&self, journal: &Journal) -> Result<(), LockedError> {
+        step("unmark", &self.data_dir.join(&journal.note))?;
+        self.away()
+            .unmark(&journal.scope, &journal.note)
+            .map_err(LockedError::io("the mark of a locked note"))
+    }
+
+    fn check_idle(&self, busy: impl Fn(&Journal) -> bool) -> Result<(), MoveError> {
+        if self.journals()?.0.iter().any(busy) {
+            return Err(MoveError::Moving);
+        }
+        Ok(())
+    }
+
+    // ----- Lock ----------------------------------------------------------------------------------
+
+    /// Locks a private note: seals it into `vault` and deletes the plaintext with its traces. The
+    /// caller has saved what its editors hold and taken the note off the desktop.
+    ///
+    /// The locked note gets a random id: that of a note found in the folder without an entry comes
+    /// from its file name and would confirm a guessed title in the synced vault.
+    pub fn lock_away(
+        &self,
+        ring: &KeyRing,
+        vault: &VaultId,
+        folder: &NoteFolder,
+        id: &str,
+    ) -> Result<Moved, MoveError> {
+        let _run = self.run()?;
+        let key = NotesService::key(folder, id)?;
+        self.check_idle(|other| other.scope == key.scope && other.note == key.id)?;
+        let look = self.service.look(folder, id)?;
+        if look.open {
+            return Err(ServiceError::OnDesktop.into());
+        }
+        let note = self.service.store().read_for_locking(folder, id)?;
+        if !images::named_in(&note.text).is_empty() {
+            return Err(MoveError::HasImages);
+        }
+        let mut meta = LockedMeta::new(&note.title)?;
+        if let Some(updated) = note.updated {
+            meta.updated = updated;
+            meta.created = updated;
+        }
+        meta.scope = Some(note.scope.clone());
+        meta.path = folder
+            .path
+            .as_ref()
+            .and_then(|path| path.to_str())
+            .map(str::to_owned);
+        meta.color = look.color;
+        meta.source = Some(note.id.clone());
+        let mut plain = LockedPlain {
+            meta,
+            body: note.text.clone(),
+        };
+        super::format::fit(&mut plain);
+        let traces = self.traces(folder, &note)?;
+        loop {
+            let target = uuid::Uuid::new_v4().to_string();
+            let prepared = self.locked.prepare_new(ring, vault, &target, &plain)?;
+            let journal = Journal {
+                v: FORMAT,
+                name: uuid::Uuid::new_v4().to_string(),
+                way: Way::Lock,
+                phase: Phase::Prepared,
+                scope: note.scope.clone(),
+                note: note.id.clone(),
+                file: note.file.clone(),
+                version: note.version.clone(),
+                vault: vault.to_hex(),
+                locked: prepared.id.clone(),
+                sealed: prepared.hash().to_owned(),
+                key: prepared.key.clone(),
+                hidden: hidden_name(),
+                reminders: traces.reminders.clone(),
+                links: traces.links,
+                images: traces.images,
+            };
+            self.record(&journal)?;
+            match self.locked.write_prepared(&prepared) {
+                Ok(()) => return self.check_sealed(journal, ring, &note),
+                Err(error) => {
+                    // Whatever is there stays; with nothing there the journal has no purpose.
+                    if !self
+                        .locked
+                        .holds(vault, &journal.locked, &journal.sealed)
+                        .unwrap_or(true)
+                    {
+                        self.drop_record(&journal)?;
+                    }
+                    if !matches!(error, LockedError::Exists) {
+                        return Err(error.into());
+                    }
+                }
+            }
+        }
+    }
+
+    /// What the note left elsewhere that can only be told while its texts are there.
+    fn traces(&self, folder: &NoteFolder, note: &PlainNote) -> Result<Traces, MoveError> {
+        let mut texts: Vec<Zeroizing<String>> = vec![note.text.clone()];
+        let history = self.service.history();
+        for row in history.list(&note.scope, &note.id, &note.version)? {
+            match history.read(&note.scope, &note.id, &row.id) {
+                Ok(text) => texts.push(Zeroizing::new(text)),
+                // Gone with the limits meanwhile, or no text: names nothing.
+                Err(HistoryError::Unknown | HistoryError::NotText) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let images: std::collections::HashSet<String> = texts
+            .iter()
+            .flat_map(|text| images::named_in(text))
+            .map(|image| image.hash().to_owned())
+            .collect();
+        texts.extend(
+            self.service
+                .store()
+                .deleted_texts(folder, &note.id)?
+                .into_iter()
+                .map(Zeroizing::new),
+        );
+        let mut reminders: Vec<String> = texts
+            .iter()
+            .flat_map(|text| reminders::terms_in(&note.scope, &note.id, text))
+            .collect();
+        reminders.sort();
+        reminders.dedup();
+        Ok(Traces {
+            reminders,
+            links: self.service.backlinks(folder, &note.id)?.len(),
+            images: images.len(),
+        })
+    }
+
+    /// Reads the sealed file back and compares it with the note; only then may the plaintext go.
+    fn check_sealed(
+        &self,
+        mut journal: Journal,
+        ring: &KeyRing,
+        note: &PlainNote,
+    ) -> Result<Moved, MoveError> {
+        let vault = journal.vault()?;
+        step("sealed-written", &self.dir())?;
+        let copy = self.locked.read(ring, &vault, &journal.locked, "")?;
+        if copy.version != journal.sealed
+            || *copy.plain.body != *note.text
+            || copy.plain.meta.title != note.title
+        {
+            // Not what was sealed, and not this module's to judge: both stay.
+            return self.call_off(&journal, Outcome::BothKept);
+        }
+        journal.phase = Phase::Checked;
+        self.record(&journal)?;
+        self.finish_lock(journal)
+    }
+
+    /// From `checked` on: no key needed.
+    fn finish_lock(&self, mut journal: Journal) -> Result<Moved, MoveError> {
+        let vault = journal.vault()?;
+        if journal.phase == Phase::Checked {
+            // Before the versions go: a save that began before the note was locked keeps none
+            // afterwards.
+            self.mark(&journal)?;
+            let gone = self.locked.with_confirmed_access(
+                &vault,
+                &journal.key,
+                &journal.locked,
+                &journal.sealed,
+                || -> Result<Gone, MoveError> {
+                    Ok(self
+                        .service
+                        .remove_locked_away(journal.plain(), &journal.hidden)?)
+                },
+            );
+            match gone {
+                Ok(Gone::Removed) => {}
+                Ok(Gone::Changed) => return self.call_off(&journal, Outcome::BothKept),
+                Ok(Gone::NotYet) => return Ok(journal.moved(Outcome::NotFinished)),
+                Err(MoveError::Locked(error)) => {
+                    // The plaintext is the only copy that counts now: back where it was.
+                    self.service
+                        .store()
+                        .put_plain_back(journal.plain(), &journal.hidden)?;
+                    let lost = matches!(error, LockedError::UnknownNote | LockedError::NoVault);
+                    if lost && self.service.store().is_unchanged(journal.plain())? {
+                        return self.call_off(&journal, Outcome::CalledOff);
+                    }
+                    // Its versions are kept as before until the move can go on.
+                    if self.service.store().is_unchanged(journal.plain())? {
+                        self.unmark(&journal)?;
+                    }
+                    return Ok(journal.moved(Outcome::Stopped { code: error.code() }));
+                }
+                Err(error) => return Err(error),
+            }
+            journal.phase = Phase::Removed;
+            self.record(&journal)?;
+        }
+        self.clean(&journal)
+    }
+
+    /// Removes the note's traces. Each step can be run again; the journal goes last.
+    fn clean(&self, journal: &Journal) -> Result<Moved, MoveError> {
+        let vault = journal.vault()?;
+        let key = NoteKey {
+            scope: journal.scope.clone(),
+            id: journal.note.clone(),
+        };
+        let history = self.service.history();
+        let forget_versions = || -> Result<(), MoveError> {
+            step("versions", &self.dir())?;
+            history.forget(&key.scope, &key.id)?;
+            Ok(())
+        };
+        let cleaned = self.locked.with_confirmed_access(
+            &vault,
+            &journal.key,
+            &journal.locked,
+            &journal.sealed,
+            || -> Result<ScopeRest, MoveError> {
+                forget_versions()?;
+                let rest = self
+                    .service
+                    .store()
+                    .clean_scope(journal.plain(), SystemTime::now())?;
+                step("reminders", &self.dir())?;
+                reminders::forget(self.reminders, &journal.reminders)?;
+                step("looks", &self.dir())?;
+                self.service.forget_locked(&key)?;
+                step("sets", &self.dir())?;
+                self.sets.forget_note(&key)?;
+                Ok(rest)
+            },
+        );
+        let rest = match cleaned {
+            Ok(rest) => rest,
+            Err(MoveError::Locked(error)) => {
+                return Ok(journal.moved(Outcome::Stopped { code: error.code() }))
+            }
+            Err(error) => return Err(error),
+        };
+        step("places", &self.dir())?;
+        let places = self.places.forget(&key, &journal.reminders);
+        // Again: an older Hangar Note running beside this one does not know the marks.
+        forget_versions()?;
+        if places.is_err() || rest.young_temps > 0 {
+            return Ok(journal.moved(Outcome::NotFinished));
+        }
+        self.drop_record(journal)?;
+        Ok(journal.moved(Outcome::Done {
+            left: Left {
+                links: journal.links,
+                images: journal.images,
+                unclear_trash: rest.unclear_trash,
+                set_aside: rest.set_aside,
+            },
+        }))
+    }
+
+    // ----- Remove lock ---------------------------------------------------------------------------
+
+    /// Writes a locked note back as a plain one, in the scope it came from or General, and deletes
+    /// the sealed file with its earlier versions. `note` is what the person sees; the caller has
+    /// saved what its view holds.
+    pub fn remove_lock(&self, ring: &KeyRing, note: &LockedNote) -> Result<Moved, MoveError> {
+        let _run = self.run()?;
+        let vault = note.vault;
+        self.check_idle(|other| other.locked == note.id && other.vault == vault.to_hex())?;
+        if note.freshness != Freshness::Current {
+            return Err(LockedError::Changed.into());
+        }
+        if !self.locked.holds(&vault, &note.id, &note.version)? {
+            return Err(LockedError::Changed.into());
+        }
+        let meta = &note.plain.meta;
+        let folder = meta
+            .scope
+            .as_deref()
+            .filter(|scope| is_folder_key(scope))
+            .and_then(|scope| self.service.store().folder_for_key(scope))
+            .unwrap_or_else(NoteFolder::general);
+        let id = meta
+            .source
+            .as_deref()
+            .and_then(|id| crate::notes::check_id(id).ok())
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let journal = Journal {
+            v: FORMAT,
+            name: uuid::Uuid::new_v4().to_string(),
+            way: Way::Unlock,
+            phase: Phase::Prepared,
+            scope: folder_key(&folder)?,
+            note: id,
+            file: self.service.store().free_name_for(&folder, &meta.title)?,
+            version: content_version(note.plain.body.as_bytes()),
+            vault: vault.to_hex(),
+            locked: note.id.clone(),
+            sealed: note.version.clone(),
+            key: writing_print(&vault, ring),
+            hidden: hidden_name(),
+            reminders: Vec::new(),
+            links: 0,
+            images: 0,
+        };
+        self.record(&journal)?;
+        self.write_back(journal, note)
+    }
+
+    fn write_back(&self, mut journal: Journal, note: &LockedNote) -> Result<Moved, MoveError> {
+        let store = self.service.store();
+        let meta = &note.plain.meta;
+        let id = loop {
+            let written = store.write_back(
+                &journal.scope,
+                NewPlain {
+                    id: &journal.note,
+                    title: &meta.title,
+                    file: &journal.file,
+                    text: &note.plain.body,
+                },
+            )?;
+            if let Some(id) = written {
+                break id;
+            }
+            let folder = store.folder_for_key(&journal.scope).unwrap_or_default();
+            journal.file = store.free_name_for(&folder, &meta.title)?;
+            self.record(&journal)?;
+        };
+        journal.note = id;
+        if !store.is_unchanged(journal.plain())? {
+            return self.call_off(&journal, Outcome::BothKept);
+        }
+        step("color", &self.dir())?;
+        self.service
+            .meta()
+            .update(&journal.scope, &journal.note, |look| {
+                look.color = meta.color
+            })
+            .map_err(ServiceError::from)?;
+        journal.phase = Phase::Checked;
+        self.record(&journal)?;
+        self.finish_unlock(journal)
+    }
+
+    /// From `checked` on: no key needed.
+    fn finish_unlock(&self, mut journal: Journal) -> Result<Moved, MoveError> {
+        let vault = journal.vault()?;
+        if journal.phase == Phase::Checked {
+            // A plain note again, with versions of its own.
+            self.unmark(&journal)?;
+            let gone = self.locked.remove_live(
+                &vault,
+                &journal.locked,
+                &journal.sealed,
+                &journal.hidden,
+                || -> Result<bool, MoveError> {
+                    Ok(self.service.store().is_unchanged(journal.plain())?)
+                },
+            );
+            match gone {
+                Ok(Gone::Removed) => {}
+                Ok(Gone::Changed) => {
+                    self.drop_record(&journal)?;
+                    return Ok(journal.moved(Outcome::BothKept));
+                }
+                Ok(Gone::NotYet) => return Ok(journal.moved(Outcome::NotFinished)),
+                Err(MoveError::Locked(error)) => {
+                    return Ok(journal.moved(Outcome::Stopped { code: error.code() }))
+                }
+                Err(error) => return Err(error),
+            }
+            journal.phase = Phase::Removed;
+            self.record(&journal)?;
+        }
+        step("sealed-versions", &self.dir())?;
+        self.service
+            .history()
+            .forget(&scope_of(&vault), &journal.locked)?;
+        self.drop_record(&journal)?;
+        Ok(journal.moved(Outcome::Done {
+            left: Left::default(),
+        }))
+    }
+
+    // ----- After a crash -------------------------------------------------------------------------
+
+    /// Carries on with every move that did not end. Without `ring` (the notes are locked), those
+    /// that need to open a note wait. One that fails does not keep the others.
+    pub fn resume(&self, ring: Option<&KeyRing>) -> Result<Resumed, MoveError> {
+        let _run = self.run()?;
+        let (journals, damaged) = self.journals()?;
+        let moves = journals
+            .into_iter()
+            .map(|journal| {
+                let failed = journal.clone();
+                self.carry_on(journal, ring)
+                    .unwrap_or_else(|error| failed.moved(Outcome::Stopped { code: error.code() }))
+            })
+            .collect();
+        Ok(Resumed { moves, damaged })
+    }
+
+    fn carry_on(&self, journal: Journal, ring: Option<&KeyRing>) -> Result<Moved, MoveError> {
+        match (journal.way, journal.phase) {
+            (Way::Lock, Phase::Prepared) => self.carry_on_sealing(journal, ring),
+            (Way::Lock, _) => self.finish_lock(journal),
+            (Way::Unlock, Phase::Prepared) => self.carry_on_writing_back(journal, ring),
+            (Way::Unlock, _) => self.finish_unlock(journal),
+        }
+    }
+
+    fn carry_on_sealing(
+        &self,
+        journal: Journal,
+        ring: Option<&KeyRing>,
+    ) -> Result<Moved, MoveError> {
+        let vault = journal.vault()?;
+        // Never written, or not as it was sealed: nothing here says that a copy exists.
+        match self.locked.holds(&vault, &journal.locked, &journal.sealed) {
+            Ok(true) => {}
+            Ok(false) | Err(LockedError::NoVault) => {
+                return self.call_off(&journal, Outcome::CalledOff)
+            }
+            Err(error) => return Err(error.into()),
+        }
+        let Some(ring) = ring else {
+            return Ok(journal.moved(Outcome::Waiting));
+        };
+        if !self.locked.is_confirmed_ring(&vault, ring)? {
+            return Ok(journal.moved(Outcome::Waiting));
+        }
+        if !self.service.store().is_unchanged(journal.plain())? {
+            return self.call_off(&journal, Outcome::BothKept);
+        }
+        let folder = self
+            .service
+            .store()
+            .folder_for_key(&journal.scope)
+            .ok_or(NotesError::UnknownNote)?;
+        let note = self
+            .service
+            .store()
+            .read_for_locking(&folder, &journal.note)?;
+        if note.version != journal.version {
+            return self.call_off(&journal, Outcome::BothKept);
+        }
+        self.check_sealed(journal, ring, &note)
+    }
+
+    fn carry_on_writing_back(
+        &self,
+        journal: Journal,
+        ring: Option<&KeyRing>,
+    ) -> Result<Moved, MoveError> {
+        let vault = journal.vault()?;
+        let Some(ring) = ring else {
+            return Ok(journal.moved(Outcome::Waiting));
+        };
+        if !self.locked.is_confirmed_ring(&vault, ring)? {
+            return Ok(journal.moved(Outcome::Waiting));
+        }
+        let note = match self.locked.read(ring, &vault, &journal.locked, "") {
+            Ok(note) if note.version == journal.sealed => note,
+            // Edited or deleted meanwhile: the locked note stays as it is, and so does a file that
+            // was written already.
+            Ok(_) | Err(LockedError::UnknownNote) => {
+                self.drop_record(&journal)?;
+                return Ok(journal.moved(Outcome::BothKept));
+            }
+            Err(error) => return Err(error.into()),
+        };
+        self.write_back(journal, &note)
+    }
+
+    /// Gives a move up that cannot go on, at the person's word: nothing more is deleted, a file
+    /// with a hidden name gets its own back, and every copy that is left stays.
+    pub fn discard(&self, journal: &str) -> Result<(), MoveError> {
+        let _run = self.run()?;
+        let journal = self
+            .journals()?
+            .0
+            .into_iter()
+            .find(|found| found.name == journal)
+            .ok_or(LockedError::UnknownNote)?;
+        match (journal.way, journal.phase) {
+            (Way::Lock, Phase::Prepared | Phase::Checked) => {
+                self.service
+                    .store()
+                    .put_plain_back(journal.plain(), &journal.hidden)?;
+                self.unmark(&journal)?;
+            }
+            (Way::Unlock, Phase::Checked) => {
+                self.locked.remove_live(
+                    &journal.vault()?,
+                    &journal.locked,
+                    &journal.sealed,
+                    &journal.hidden,
+                    || Ok::<_, MoveError>(false),
+                )?;
+            }
+            _ => {}
+        }
+        Ok(self.drop_record(&journal)?)
+    }
+
+    // ----- Plaintext that comes back ---------------------------------------------------------------
+
+    /// Plain notes that were locked here and are in the list again: another computer or a program
+    /// with the note still open wrote them. For a notice; nothing is deleted.
+    pub fn reappeared(&self) -> Result<Vec<NoteKey>, MoveError> {
+        let away = self.away();
+        let (running, _) = self.journals()?;
+        let mut found: Vec<NoteKey> = self
+            .service
+            .store()
+            .listed_ids()?
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(scope, id)| {
+                away.is_marked(scope, id)
+                    && !running
+                        .iter()
+                        .any(|journal| journal.scope == *scope && journal.note == *id)
+            })
+            .map(|(scope, id)| NoteKey { scope, id })
+            .collect();
+        found.sort();
+        Ok(found)
+    }
+
+    /// The person keeps the plain note that came back: it counts as any other again.
+    pub fn accept_plain(&self, note: &NoteKey) -> Result<(), MoveError> {
+        Ok(self
+            .away()
+            .unmark(&note.scope, &note.id)
+            .map_err(LockedError::io("the mark of a locked note"))?)
+    }
+}
+
+struct Traces {
+    reminders: Vec<String>,
+    links: usize,
+    images: usize,
+}

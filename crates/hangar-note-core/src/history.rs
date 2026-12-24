@@ -35,6 +35,7 @@ use crate::fsio::{
     StorageCode,
 };
 use crate::images::without_images;
+use crate::locked::away::LockedAway;
 use crate::locked::LOCKED_SCOPE_PREFIX;
 use crate::notes::{check_id, content_version, GENERAL_KEY, MAX_NOTE_BYTES};
 use crate::vault::looks::SHARED_SCOPE_PREFIX;
@@ -588,6 +589,13 @@ impl Tree {
 
     /// The versions of one note folder, without their folder once empty, all under one hold of the
     /// lock; the lock is taken anew for each folder, so a long clean up never holds the tree.
+    /// Whether the note went into the locked ones: no plaintext of it is kept any more.
+    fn is_locked_away(&self, scope: &str, id: &str) -> bool {
+        self.root
+            .parent()
+            .is_some_and(|data| LockedAway::new(data).is_marked(scope, id))
+    }
+
     fn forget_note_dir(&self, dir: &Path, space: Space) -> Result<usize, HistoryError> {
         let _held = self.take_lock(Wait::Full)?;
         forget_dir(dir, space).map_err(io_error(dir))
@@ -865,6 +873,11 @@ impl HistoryStore {
         let tree = self.tree()?;
         tree.note_dir(scope, id)?;
         let held = tree.take_lock(wait)?;
+        // Under the tree's lock, as `forget` is: a save that began before the note was locked
+        // finds the mark, or its version is removed (ADR 0053).
+        if space == Space::Plain && tree.is_locked_away(scope, id) {
+            return Err(HistoryError::Off);
+        }
         let version = content_version(bytes);
         if tree
             .newest(scope, id)?
@@ -1077,6 +1090,9 @@ impl HistoryStore {
         let source = tree.note_dir(scope, from)?;
         tree.note_dir(scope, to)?;
         let _held = tree.take_lock(Wait::Full)?;
+        if tree.is_locked_away(scope, to) {
+            return Ok(());
+        }
         let found = entries(&source, Space::Plain).map_err(io_error(&source))?;
         if found.is_empty() {
             return Ok(());
@@ -1308,6 +1324,19 @@ fn forget_dir(dir: &Path, space: Space) -> io::Result<usize> {
         }
         if found.len() < MAX_ENTRIES_READ {
             break;
+        }
+    }
+    // The caller holds the tree's lock, so no write is under way: a temporary file is what a crash
+    // left, with a whole text in it.
+    if plain_dir(dir)? {
+        for entry in fs::read_dir(dir)?.flatten() {
+            let is_temp = entry
+                .file_name()
+                .to_str()
+                .is_some_and(crate::fsio::is_atomic_temp_name);
+            if is_temp && entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                fs::remove_file(entry.path())?;
+            }
         }
     }
     remove_if_empty(dir);

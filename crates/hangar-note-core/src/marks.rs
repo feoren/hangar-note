@@ -459,6 +459,25 @@ impl Marks {
         }
     }
 
+    /// Drops every mark of one note: it is locked.
+    pub(crate) fn forget_note(&mut self, scope: &str, note: &str) {
+        for sets in [&mut self.pinned, &mut self.archived] {
+            if let Some(notes) = sets.get_mut(scope) {
+                notes.remove(note);
+                if notes.is_empty() {
+                    sets.remove(scope);
+                }
+            }
+        }
+        if scope == GENERAL_KEY && self.today.as_ref().is_some_and(|r| r.note == note) {
+            self.today = None;
+        }
+        for records in self.branches.values_mut() {
+            records.retain(|_, record| record.scope != scope || record.note != note);
+        }
+        self.branches.retain(|_, records| !records.is_empty());
+    }
+
     /// Whether the scope has marks of a note outside `listed`: only then can [`Marks::prune`] find
     /// something, so the caller looks closer only then.
     pub fn has_others(&self, scope: &str, listed: &HashSet<&str>) -> bool {

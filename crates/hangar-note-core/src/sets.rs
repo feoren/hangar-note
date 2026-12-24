@@ -375,6 +375,25 @@ impl SetStore {
         Ok(())
     }
 
+    /// Takes a locked note out of every set, also of those "Undo" would bring back. A set left
+    /// without notes goes.
+    pub(crate) fn forget_note(&self, note: &NoteKey) -> Result<(), SetError> {
+        let is_it = |held: &SetNote| held.scope == note.scope && held.note == note.id;
+        self.doc.change(|sets| {
+            for set in &mut sets.list {
+                set.notes.retain(|held| !is_it(held));
+            }
+            sets.list.retain(|set| !set.notes.is_empty());
+            Ok::<_, SetError>(())
+        })?;
+        let mut undo = lock(&self.undo);
+        for (_, set) in undo.iter_mut() {
+            set.notes.retain(|held| !is_it(held));
+        }
+        undo.retain(|(_, set)| !set.notes.is_empty());
+        Ok(())
+    }
+
     /// Takes back the last update or delete of the set `id`: the window names it, never hands
     /// its content back.
     pub fn restore(&self, id: &str) -> Result<(), SetError> {

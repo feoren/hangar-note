@@ -974,3 +974,6 @@ Locking drops the key even when saving fails, the home vault and the newest stat
 
 ## [2026-12-24] update | ADR 0053: second security review, first part
 The right code opens the notes whatever became of `vault.json`, a stranger's code replaces nothing, standby waits 250 ms, no disk under the lock state's mutex, and what cannot be wiped is named. Pages changed: decisions/0053-locked-notes.md.
+
+## [2026-12-24] update | ADR 0053: locking a note and removing the lock
+Locked notes get a random ID, a mark per note stops new versions, and the page names what stays readable and what a returning file does. Pages changed: decisions/0053-locked-notes.md.

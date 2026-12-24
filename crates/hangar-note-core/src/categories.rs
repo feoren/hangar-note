@@ -733,6 +733,17 @@ impl CategoryStore {
         })
     }
 
+    /// Drops the memberships of one note: it is locked.
+    pub(crate) fn forget_note(&self, scope: &str, note: &str) -> Result<(), CategoryError> {
+        self.change(|data| {
+            if let Some(notes) = data.notes.get_mut(scope) {
+                notes.remove(note);
+            }
+            data.drop_empty();
+            Ok(())
+        })
+    }
+
     pub fn prune(&self, scope: &str, keep: &BTreeSet<String>) -> Result<(), CategoryError> {
         self.change(|data| {
             data.prune(scope, keep);

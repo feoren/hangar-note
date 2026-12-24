@@ -1,0 +1,1183 @@
+use std::cell::RefCell;
+use std::fs;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use hangar_team_crypto::notes::{KeyRing, VaultId};
+use hangar_team_crypto::OsEntropy;
+
+use super::away::LockedAway;
+use super::moves::*;
+use super::steps::with_hook;
+use super::tests::{confirm, slot, snapshot};
+use super::{LockedError, LockedNote, LockedStore};
+use crate::categories::{CategoryStore, CATEGORIES_FILE};
+use crate::color::NoteColor;
+use crate::history::{HistoryStore, HISTORY_DIR};
+use crate::meta::{MetaStore, MetaWrites, META_FILE};
+use crate::notes::{NoteFolder, NotesStore};
+use crate::reminders::{self, StateStore, STATE_FILE};
+use crate::service::{Editor, NoteKey, NotesService};
+use crate::sets::{SetNote, SetStore, SETS_FILE};
+use crate::test_support::{own_stores, TempDir};
+
+const TITLE: &str = "Marker-Title-7f3a";
+const FILE: &str = "Marker-Title-7f3a.md";
+const TEXT: &str = "marker-body-91c4\n\n- [ ] marker-body call @2026-01-02\n";
+const COLOR: NoteColor = NoteColor::Own([1, 2, 3]);
+
+#[derive(Default)]
+struct AppPlaces {
+    refuse: AtomicBool,
+    asked: AtomicUsize,
+}
+
+impl Places for AppPlaces {
+    fn forget(&self, _note: &NoteKey, _reminders: &[String]) -> std::io::Result<()> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        if self.refuse.load(Ordering::SeqCst) {
+            return Err(std::io::Error::other("refused"));
+        }
+        Ok(())
+    }
+}
+
+/// One running program: every store opened anew, as after a start.
+struct App {
+    service: NotesService,
+    locked: LockedStore,
+    sets: SetStore,
+    reminders: StateStore,
+    places: AppPlaces,
+    data: PathBuf,
+}
+
+impl App {
+    fn open(dir: &Path) -> Self {
+        let (notes, data) = (dir.join("notes"), dir.join("data"));
+        fs::create_dir_all(&notes).unwrap();
+        fs::create_dir_all(&data).unwrap();
+        let writes = MetaWrites::Allowed;
+        let writable = Arc::new(AtomicBool::new(true));
+        let (marks, templates) = own_stores(&data);
+        let service = NotesService::new(
+            NotesStore::new(&notes, writable.clone()),
+            MetaStore::open(&data.join(META_FILE), writes),
+            CategoryStore::open(&data.join(CATEGORIES_FILE), writes),
+            marks,
+            templates,
+        )
+        .with_history(HistoryStore::open(&data.join(HISTORY_DIR)));
+        let locked = LockedStore::new(&notes, &data, writable)
+            .with_history(service.history_handle())
+            .with_lock_wait(Duration::from_millis(50));
+        Self {
+            service,
+            locked,
+            sets: SetStore::open(&data.join(SETS_FILE), writes),
+            reminders: StateStore::open(&data.join(STATE_FILE), writes),
+            places: AppPlaces::default(),
+            data,
+        }
+    }
+
+    fn moves(&self) -> Moves<'_> {
+        Moves {
+            service: &self.service,
+            locked: &self.locked,
+            sets: &self.sets,
+            reminders: &self.reminders,
+            places: &self.places,
+            data_dir: &self.data,
+        }
+    }
+
+    fn lock(&self, w: &World) -> Result<Moved, MoveError> {
+        self.moves()
+            .lock_away(&w.ring, &w.vault, &NoteFolder::general(), &w.id)
+    }
+
+    fn unlock(&self, w: &World) -> Result<Moved, MoveError> {
+        self.moves().remove_lock(&w.ring, &self.locked_note(w))
+    }
+
+    fn locked_note(&self, w: &World) -> LockedNote {
+        self.locked_notes(w).pop().unwrap()
+    }
+
+    fn locked_notes(&self, w: &World) -> Vec<LockedNote> {
+        let list = self.locked.list(&w.ring, &w.vault, "Untitled").unwrap();
+        list.rows
+            .iter()
+            .map(|row| {
+                self.locked
+                    .read(&w.ring, &w.vault, &row.id, "Untitled")
+                    .unwrap()
+            })
+            .collect()
+    }
+
+    /// The texts of the plain notes under the title.
+    fn plain_texts(&self) -> Vec<String> {
+        let general = NoteFolder::general();
+        self.service
+            .list_notes(&general)
+            .unwrap()
+            .iter()
+            .filter(|row| row.title == TITLE)
+            .map(|row| {
+                self.service
+                    .store()
+                    .read_note_versioned(&general, &row.id)
+                    .unwrap()
+                    .0
+            })
+            .collect()
+    }
+
+    fn versions(&self, w: &World) -> usize {
+        self.service
+            .history()
+            .list("general", &w.id, "")
+            .unwrap()
+            .len()
+    }
+}
+
+struct World {
+    dir: TempDir,
+    ring: KeyRing,
+    vault: VaultId,
+    id: String,
+}
+
+impl World {
+    /// A note with a trace in every place Hangar Note keeps something about one.
+    fn new(name: &str) -> (Self, App) {
+        let dir = TempDir::new(name);
+        let app = App::open(dir.path());
+        let ring = KeyRing::generate(&mut OsEntropy).unwrap();
+        let vault = VaultId::generate(&mut OsEntropy).unwrap();
+        app.locked
+            .create_vault(&vault, &slot(&ring, &vault))
+            .unwrap();
+        confirm(&app.locked, &vault, &ring).unwrap();
+        app.locked.allow_writing(&vault).unwrap();
+
+        let general = NoteFolder::general();
+        let service = &app.service;
+        let deleted = service
+            .create_with_text(&general, TITLE, "marker-body-deleted", COLOR)
+            .unwrap();
+        service.delete(&general, &deleted).unwrap();
+        let id = service
+            .create_with_text(&general, TITLE, "marker-body-first", COLOR)
+            .unwrap();
+        service
+            .write(Editor::Hub, &general, &id, TEXT, None)
+            .unwrap();
+        let w = Self {
+            dir,
+            ring,
+            vault,
+            id,
+        };
+        // A deleted copy under the note's own id, as after a restore that left it.
+        let index = w.scope().join(".trash").join("trash.json");
+        let text = fs::read_to_string(&index).unwrap();
+        fs::write(&index, text.replace(&deleted, &w.id)).unwrap();
+        fs::write(w.scope().join(format!(".{FILE}.123.4.tmp")), TEXT).unwrap();
+        let versions = w
+            .dir
+            .path()
+            .join("data")
+            .join(HISTORY_DIR)
+            .join("general")
+            .join(&w.id);
+        fs::write(versions.join(".1700000000000-e.txt.12.3.tmp"), TEXT).unwrap();
+        assert_eq!(app.versions(&w), 1);
+
+        service.set_pinned(&general, &w.id, true).unwrap();
+        let category = service.create_category("Work", None).unwrap();
+        service
+            .categories()
+            .set_member("general", &w.id, &category.id, true)
+            .unwrap();
+        let held = SetNote {
+            scope: "general".to_owned(),
+            note: w.id.clone(),
+            bounds: None,
+            on_top: false,
+            rolled_up: false,
+            tabs: None,
+        };
+        app.sets.save("Morning", vec![held]).unwrap();
+        for term in reminders::terms_in("general", &w.id, TEXT) {
+            reminders::snooze(&app.reminders, &format!("{term}:00:0"), 1).unwrap();
+        }
+        (w, app)
+    }
+
+    fn scope(&self) -> PathBuf {
+        self.dir.path().join("notes").join("general")
+    }
+
+    fn file(&self) -> PathBuf {
+        self.scope().join(FILE)
+    }
+
+    /// Every file, or its name, that tells the title or the text.
+    fn telling(&self) -> Vec<PathBuf> {
+        let tells = |text: &str| {
+            let text = text.to_lowercase();
+            text.contains("marker-title") || text.contains("marker-body")
+        };
+        snapshot(self.dir.path())
+            .into_iter()
+            .filter(|(path, bytes)| {
+                tells(&path.file_name().unwrap().to_string_lossy())
+                    || tells(&String::from_utf8_lossy(bytes))
+            })
+            .map(|(path, _)| path)
+            .collect()
+    }
+
+    /// Every file that names the note's id.
+    fn naming(&self) -> Vec<PathBuf> {
+        snapshot(self.dir.path())
+            .into_iter()
+            .filter(|(path, bytes)| {
+                path.to_string_lossy().contains(&self.id)
+                    || String::from_utf8_lossy(bytes).contains(&self.id)
+            })
+            .map(|(path, _)| path)
+            .collect()
+    }
+
+    fn journals(&self) -> usize {
+        fs::read_dir(self.dir.path().join("data").join("locked-moves")).map_or(0, |dir| {
+            dir.flatten()
+                .filter(|entry| entry.file_name() != ".lock")
+                .count()
+        })
+    }
+
+    fn assert_locked(&self, app: &App) {
+        assert_eq!(self.telling(), Vec::<PathBuf>::new());
+        assert_eq!(self.naming(), Vec::<PathBuf>::new());
+        assert_eq!(self.journals(), 0);
+        assert!(app.plain_texts().is_empty());
+        let notes = app.locked_notes(self);
+        assert_eq!(notes.len(), 1);
+        let meta = &notes[0].plain.meta;
+        assert_eq!(notes[0].plain.body.as_str(), TEXT);
+        assert_eq!((meta.title.as_str(), meta.color), (TITLE, COLOR));
+        assert_eq!(meta.source.as_deref(), Some(self.id.as_str()));
+        assert_ne!(notes[0].id, self.id);
+    }
+
+    /// Whatever happened, somebody finds the text.
+    fn assert_readable(&self, app: &App) {
+        let plain = app.plain_texts();
+        let sealed = app.locked_notes(self);
+        assert!(
+            plain.iter().any(|text| text == TEXT)
+                || sealed.iter().any(|note| note.plain.body.as_str() == TEXT)
+        );
+        assert!(plain.len() <= 1 && sealed.len() <= 1);
+    }
+}
+
+fn is_done(moved: &Moved) -> bool {
+    matches!(moved.outcome, Outcome::Done { .. })
+}
+
+fn nothing_left(moved: &Moved) -> bool {
+    moved.outcome
+        == Outcome::Done {
+            left: Left::default(),
+        }
+}
+
+/// Runs `work` and changes something at the first step called `at`.
+fn at_step<T>(at: &'static str, act: impl FnOnce() + 'static, work: impl FnOnce() -> T) -> T {
+    let mut act = Some(act);
+    let done = Rc::new(RefCell::new(false));
+    let seen = done.clone();
+    let result = with_hook(
+        move |name, _| {
+            if name == at {
+                if let Some(act) = act.take() {
+                    act();
+                    *seen.borrow_mut() = true;
+                }
+            }
+            Ok(())
+        },
+        work,
+    );
+    assert!(*done.borrow(), "no step {at}");
+    result
+}
+
+fn steps_of(work: impl FnOnce()) -> Vec<&'static str> {
+    let steps = Rc::new(RefCell::new(Vec::new()));
+    let seen = steps.clone();
+    with_hook(
+        move |name, _| {
+            seen.borrow_mut().push(name);
+            Ok(())
+        },
+        work,
+    );
+    steps.take()
+}
+
+/// The program dies at the step number `n`; whether there was one.
+fn crash_at(n: usize, work: impl FnOnce()) -> bool {
+    let mut left = n;
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        with_hook(
+            move |_, _| {
+                assert!(left > 0, "crash");
+                left -= 1;
+                Ok(())
+            },
+            work,
+        );
+    }));
+    result.is_err()
+}
+
+#[test]
+fn a_locked_note_leaves_no_trace_of_its_plaintext() {
+    let (w, app) = World::new("moves-lock");
+    let other = App::open(w.dir.path());
+    assert!(!w.telling().is_empty());
+    let moved = app.lock(&w).unwrap();
+    assert!(nothing_left(&moved));
+    w.assert_locked(&app);
+    assert_eq!(app.places.asked.load(Ordering::SeqCst), 1);
+    // A second program that has been running all the while brings nothing back.
+    assert!(other.plain_texts().is_empty());
+    other
+        .service
+        .meta()
+        .update("general", "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d", |look| {
+            look.color = COLOR;
+        })
+        .unwrap();
+    w.assert_locked(&other);
+}
+
+#[test]
+fn a_crash_at_any_step_of_locking_loses_and_leaves_nothing() {
+    let (w, app) = World::new("moves-steps");
+    let steps = steps_of(|| assert!(is_done(&app.lock(&w).unwrap())));
+    for step in [
+        "journal-write",
+        "prepared-write",
+        "mark",
+        "plain-hide",
+        "plain-delete",
+        "plain-index",
+        "trash-file",
+        "trash-index",
+        "temp-file",
+        "versions",
+        "places",
+        "journal-delete",
+        "journal-deleted",
+    ] {
+        assert!(steps.contains(&step), "{step} in {steps:?}");
+    }
+    for (n, name) in steps.iter().enumerate() {
+        let (w, app) = World::new("moves-crash");
+        assert!(crash_at(n, || {
+            let _ = app.lock(&w);
+        }));
+        drop(app);
+        let at = format!("step {n}, {name}");
+
+        // Started again with the notes still locked, then with the ring.
+        let app = App::open(w.dir.path());
+        w.assert_readable(&app);
+        let first = app.moves().resume(None).unwrap();
+        assert_eq!(first.damaged, 0);
+        w.assert_readable(&app);
+        for moved in &first.moves {
+            assert!(
+                is_done(moved) || matches!(moved.outcome, Outcome::Waiting | Outcome::CalledOff),
+                "{at}: {:?}",
+                moved.outcome
+            );
+        }
+        let second = app.moves().resume(Some(&w.ring)).unwrap();
+        assert!(second.moves.iter().all(is_done), "{at}");
+        assert_eq!(w.journals(), 0, "{at}");
+        if app.plain_texts().is_empty() {
+            w.assert_locked(&app);
+        } else {
+            // Nothing was sealed: the note is as it was, and in no other place than before.
+            assert_eq!(app.plain_texts(), [TEXT], "{at}");
+            assert!(app.locked_notes(&w).is_empty(), "{at}");
+            assert!(app.moves().reappeared().unwrap().is_empty());
+            assert!(is_done(&app.lock(&w).unwrap()), "{at}");
+            w.assert_locked(&app);
+        }
+    }
+}
+
+#[test]
+fn a_crash_while_carrying_on_is_no_different() {
+    let count = {
+        let (w, app) = World::new("moves-again-steps");
+        // Right after the sealed file was compared.
+        assert!(crash_at(6, || {
+            let _ = app.lock(&w);
+        }));
+        steps_of(|| {
+            app.moves().resume(Some(&w.ring)).unwrap();
+        })
+        .len()
+    };
+    for n in 0..count {
+        let (w, app) = World::new("moves-again");
+        assert!(crash_at(6, || {
+            let _ = app.lock(&w);
+        }));
+        let app = App::open(w.dir.path());
+        assert!(crash_at(n, || {
+            let _ = app.moves().resume(Some(&w.ring));
+        }));
+        let app = App::open(w.dir.path());
+        w.assert_readable(&app);
+        app.moves().resume(Some(&w.ring)).unwrap();
+        w.assert_locked(&app);
+    }
+}
+
+#[test]
+fn a_note_changed_while_it_is_locked_stays() {
+    for step in ["sealed-written", "plain-hide", "plain-check"] {
+        let (w, app) = World::new("moves-changed");
+        let file = w.file();
+        let scope = w.scope();
+        let moved = at_step(
+            step,
+            move || {
+                // At `plain-check` the file has its hidden name already.
+                let hidden = fs::read_dir(&scope)
+                    .unwrap()
+                    .flatten()
+                    .map(|entry| entry.path())
+                    .find(|path| path.to_string_lossy().contains(".locking-"));
+                fs::write(hidden.unwrap_or(file), "marker-body of another program").unwrap();
+            },
+            || app.lock(&w).unwrap(),
+        );
+        assert_eq!(moved.outcome, Outcome::BothKept, "{step}");
+        assert_eq!(app.plain_texts(), ["marker-body of another program"]);
+        assert_eq!(app.locked_note(&w).plain.body.as_str(), TEXT);
+        assert_eq!(app.versions(&w), 1, "{step}");
+        assert_eq!(w.journals(), 0);
+        assert!(app.moves().reappeared().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn nothing_goes_when_the_way_in_changed_since_it_was_sealed() {
+    let (w, app) = World::new("moves-exchanged");
+    let vault = w
+        .dir
+        .path()
+        .join("notes/locked")
+        .join(w.vault.to_hex())
+        .join("vault.json");
+    let before = fs::read_to_string(&vault).unwrap();
+    let foreign = crate::vault::format::vault_json(&crate::vault::format::Vault {
+        vault: w.vault,
+        mode: crate::vault::format::VaultMode::Solo {
+            code_slot: slot(&KeyRing::generate(&mut OsEntropy).unwrap(), &w.vault),
+        },
+    });
+    let exchanged = vault.clone();
+    let moved = at_step(
+        "mark",
+        move || fs::write(exchanged, foreign).unwrap(),
+        || app.lock(&w).unwrap(),
+    );
+    assert_eq!(
+        moved.outcome,
+        Outcome::Stopped {
+            code: super::ACCESS_CHANGED_CODE
+        }
+    );
+    assert_eq!(app.plain_texts(), [TEXT]);
+    assert_eq!(app.versions(&w), 1);
+    // The right file is back: it goes on by itself.
+    fs::write(&vault, before).unwrap();
+    let resumed = app.moves().resume(None).unwrap();
+    assert!(resumed.moves.iter().all(is_done));
+    w.assert_locked(&app);
+}
+
+#[test]
+fn a_hidden_file_comes_back_when_the_sealed_copy_is_gone() {
+    let (w, app) = World::new("moves-lost");
+    let steps = steps_of(|| assert!(is_done(&app.lock(&w).unwrap())));
+    let hidden = steps.iter().position(|s| *s == "plain-delete").unwrap();
+    let (w, app) = World::new("moves-lost");
+    assert!(crash_at(hidden, || {
+        let _ = app.lock(&w);
+    }));
+    assert!(!w.file().exists());
+    let sealed = app.locked_note(&w).id;
+    let vault = w.dir.path().join("notes/locked").join(w.vault.to_hex());
+    fs::remove_file(vault.join(format!("{sealed}.note"))).unwrap();
+    let app = App::open(w.dir.path());
+    let resumed = app.moves().resume(None).unwrap();
+    assert_eq!(resumed.moves[0].outcome, Outcome::CalledOff);
+    assert_eq!(fs::read_to_string(w.file()).unwrap(), TEXT);
+    let listed = app.service.list_notes(&NoteFolder::general()).unwrap();
+    assert_eq!(listed[0].id, w.id);
+    assert_eq!(app.versions(&w), 1);
+    assert_eq!(w.journals(), 0);
+}
+
+#[test]
+fn cleaning_stops_when_the_sealed_copy_is_gone_and_goes_on_after_an_edit() {
+    let crash_before_cleaning = |name| {
+        let (w, app) = World::new(name);
+        let steps = steps_of(|| assert!(is_done(&app.lock(&w).unwrap())));
+        let n = steps.iter().position(|s| *s == "versions").unwrap();
+        let (w, app) = World::new(name);
+        assert!(crash_at(n, || {
+            let _ = app.lock(&w);
+        }));
+        let app = App::open(w.dir.path());
+        (w, app)
+    };
+    let (w, app) = crash_before_cleaning("moves-clean-lost");
+    let sealed = app.locked_note(&w).id;
+    let vault = w.dir.path().join("notes/locked").join(w.vault.to_hex());
+    fs::remove_file(vault.join(format!("{sealed}.note"))).unwrap();
+    let resumed = app.moves().resume(None).unwrap();
+    assert!(matches!(
+        resumed.moves[0].outcome,
+        Outcome::Stopped { code: "not-found" }
+    ));
+    // The earlier version is the last text there is.
+    assert_eq!(app.versions(&w), 1);
+
+    let (w, app) = crash_before_cleaning("moves-clean-edited");
+    let note = app.locked_note(&w);
+    let names = super::CopyNames {
+        label: "Conflict",
+        untitled: "Untitled",
+    };
+    app.locked.save(&w.ring, &note, "edited", names).unwrap();
+    let resumed = app.moves().resume(None).unwrap();
+    assert!(is_done(&resumed.moves[0]));
+    assert!(w.telling().is_empty());
+    assert_eq!(app.locked_note(&w).plain.body.as_str(), "edited");
+}
+
+#[test]
+fn a_save_under_way_keeps_no_version_after_the_note_was_locked() {
+    let (w, app) = World::new("moves-late-version");
+    let app = Rc::new(app);
+    let w = Rc::new(w);
+    let (inner, world) = (app.clone(), w.clone());
+    // Between the write of the note and the earlier version of it, the note is locked.
+    let general = NoteFolder::general();
+    at_step(
+        "note-saved",
+        move || {
+            assert!(is_done(&inner.lock(&world).unwrap()));
+        },
+        || {
+            app.service
+                .write(
+                    Editor::Hub,
+                    &general,
+                    &w.id,
+                    "marker-body quite another",
+                    None,
+                )
+                .unwrap()
+        },
+    );
+    assert_eq!(app.versions(&w), 0);
+    assert!(w.telling().is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn a_file_another_program_holds_is_tried_again() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let (w, app) = World::new("moves-held");
+    // Reading and writing are shared, deleting is not.
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(3)
+        .open(w.file())
+        .unwrap();
+    assert_eq!(app.lock(&w).unwrap().outcome, Outcome::NotFinished);
+    assert_eq!(fs::read_to_string(w.file()).unwrap(), TEXT);
+    w.assert_readable(&app);
+    assert_eq!(app.versions(&w), 1);
+    assert!(matches!(app.lock(&w), Err(MoveError::Moving)));
+    drop(held);
+    let resumed = app.moves().resume(None).unwrap();
+    assert!(is_done(&resumed.moves[0]));
+    w.assert_locked(&app);
+}
+
+#[test]
+fn it_is_not_done_before_the_app_forgot_the_note_and_young_leftovers_are_gone() {
+    let (w, app) = World::new("moves-places");
+    app.places.refuse.store(true, Ordering::SeqCst);
+    assert_eq!(app.lock(&w).unwrap().outcome, Outcome::NotFinished);
+    assert_eq!(w.journals(), 1);
+    // All else is gone already, and nobody has to wait for the app's own places.
+    assert_eq!(app.versions(&w), 0);
+    app.places.refuse.store(false, Ordering::SeqCst);
+    // A crashed write of an index, which may hold the title.
+    let temp = w.scope().join(".folder.json.7.8.tmp");
+    fs::write(&temp, TITLE).unwrap();
+    let journal = app.data.join("locked-moves").join(".a.json.7.8.tmp");
+    fs::write(&journal, TITLE).unwrap();
+    let resume = || app.moves().resume(None).unwrap().moves.remove(0);
+    assert_eq!(resume().outcome, Outcome::NotFinished);
+    assert!(!journal.exists());
+    let old = std::time::SystemTime::now() - Duration::from_secs(3600);
+    fs::File::options()
+        .write(true)
+        .open(&temp)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    assert!(nothing_left(&resume()));
+    w.assert_locked(&app);
+}
+
+#[test]
+fn what_cannot_be_told_is_counted_and_stays() {
+    let (w, app) = World::new("moves-left");
+    let general = NoteFolder::general();
+    let links = format!("See [[{TITLE}]].");
+    app.service
+        .create_with_text(&general, "Index", &links, COLOR)
+        .unwrap();
+    fs::write(w.scope().join("folder.json.broken-1"), TITLE).unwrap();
+    // The deleted copy belongs to another note after all.
+    let index = w.scope().join(".trash").join("trash.json");
+    let text = fs::read_to_string(&index).unwrap();
+    let other = "1c5b9f3e-4d2e-4f60-9bac-2d3e4f5a6b7c";
+    fs::write(&index, text.replace(&w.id, other)).unwrap();
+    let Outcome::Done { left } = app.lock(&w).unwrap().outcome else {
+        panic!("not done");
+    };
+    assert_eq!(
+        left,
+        Left {
+            links: 1,
+            images: 0,
+            unclear_trash: 1,
+            set_aside: 1
+        }
+    );
+    let telling = w.telling();
+    assert_eq!(telling.len(), 4, "{telling:?}");
+}
+
+#[test]
+fn a_note_with_images_or_on_the_desktop_is_refused() {
+    let (w, app) = World::new("moves-refused");
+    let before = snapshot(&w.scope());
+    app.service
+        .meta()
+        .update("general", &w.id, |look| look.open = true)
+        .unwrap();
+    assert!(matches!(
+        app.lock(&w),
+        Err(MoveError::Service(crate::service::ServiceError::OnDesktop))
+    ));
+    app.service
+        .meta()
+        .update("general", &w.id, |look| look.open = false)
+        .unwrap();
+    assert_eq!(snapshot(&w.scope()), before);
+    let general = NoteFolder::general();
+    let mut png = Vec::new();
+    image_png(&mut png);
+    let address = crate::images::add(
+        app.service.store(),
+        &general,
+        &data_encoding::BASE64.encode(&png),
+    )
+    .unwrap();
+    let text = format!("marker-body ![]({address})");
+    app.service
+        .write(Editor::Hub, &general, &w.id, &text, None)
+        .unwrap();
+    assert!(matches!(app.lock(&w), Err(MoveError::HasImages)));
+    assert!(app.locked_notes(&w).is_empty());
+    assert_eq!(w.journals(), 0);
+    // Only an earlier version names it now: said, not refused.
+    app.service
+        .write(Editor::Hub, &general, &w.id, TEXT, None)
+        .unwrap();
+    // The version with the image is kept by hand: saves in quick succession keep one version.
+    app.service
+        .history()
+        .keep(
+            "general",
+            &w.id,
+            &text,
+            crate::history::VersionKind::Edit,
+            crate::fsio::now_ms(),
+        )
+        .unwrap();
+    let Outcome::Done { left } = app.lock(&w).unwrap().outcome else {
+        panic!("not done");
+    };
+    assert_eq!(left.images, 1);
+}
+
+/// The smallest picture the image rules take.
+fn image_png(out: &mut Vec<u8>) {
+    out.extend_from_slice(
+        &data_encoding::BASE64
+            .decode(b"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+            .unwrap(),
+    );
+}
+
+#[test]
+fn plaintext_that_comes_back_is_reported_and_never_deleted() {
+    let (w, app) = World::new("moves-reappears");
+    let index = w.scope().join("folder.json");
+    let old_index = fs::read(&index).unwrap();
+    assert!(is_done(&app.lock(&w).unwrap()));
+    assert!(app.moves().reappeared().unwrap().is_empty());
+    // Another computer's sync brings the file and the index back.
+    fs::write(w.file(), TEXT).unwrap();
+    fs::write(&index, old_index).unwrap();
+    let app = App::open(w.dir.path());
+    let key = NoteKey {
+        scope: "general".to_owned(),
+        id: w.id.clone(),
+    };
+    assert_eq!(
+        app.moves().reappeared().unwrap(),
+        std::slice::from_ref(&key)
+    );
+    assert_eq!(app.plain_texts(), [TEXT]);
+    let general = NoteFolder::general();
+    let write = |text: &str| {
+        app.service
+            .write(Editor::Hub, &general, &w.id, text, None)
+            .unwrap();
+    };
+    write("marker-body again");
+    assert_eq!(app.versions(&w), 0);
+    app.moves().accept_plain(&key).unwrap();
+    assert!(app.moves().reappeared().unwrap().is_empty());
+    write("marker-body once more");
+    assert_eq!(app.versions(&w), 1);
+}
+
+#[test]
+fn a_journal_that_is_damaged_or_points_elsewhere_deletes_nothing() {
+    let (w, app) = World::new("moves-damaged");
+    assert!(crash_at(6, || {
+        let _ = app.lock(&w);
+    }));
+    let dir = w.dir.path().join("data").join("locked-moves");
+    let journal = fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.extension().is_some_and(|e| e == "json"))
+        .unwrap();
+    let good = fs::read_to_string(&journal).unwrap();
+    let before = snapshot(&w.dir.path().join("notes"));
+    for bad in [
+        "{".to_owned(),
+        good.replace(FILE, "../elsewhere.md"),
+        good.replace("\"general\"", "\"../data\""),
+        good.replace(".locking-", "../"),
+        good.replace("\"v\":1", "\"v\":2"),
+    ] {
+        assert_ne!(bad, good);
+        fs::write(&journal, &bad).unwrap();
+        let resumed = app.moves().resume(Some(&w.ring)).unwrap();
+        assert_eq!((resumed.moves.len(), resumed.damaged), (0, 1));
+        assert_eq!(fs::read_to_string(&journal).unwrap(), bad);
+    }
+    assert_eq!(snapshot(&w.dir.path().join("notes")), before);
+    // Given up: the note is a plain one, the sealed copy stays beside it.
+    fs::write(&journal, &good).unwrap();
+    let name = journal.file_stem().unwrap().to_str().unwrap();
+    app.moves().discard(name).unwrap();
+    assert_eq!(app.plain_texts(), [TEXT]);
+    assert_eq!(app.locked_notes(&w).len(), 1);
+    assert_eq!(w.journals(), 0);
+}
+
+// ----- Remove lock -----------------------------------------------------------------------------
+
+#[test]
+fn removing_the_lock_brings_the_note_back_with_its_id_and_color() {
+    let (w, app) = World::new("moves-unlock");
+    assert!(is_done(&app.lock(&w).unwrap()));
+    let locked = app.locked_note(&w);
+    app.service
+        .history()
+        .keep_sealed(
+            &super::store::scope_of(&w.vault),
+            &locked.id,
+            b"sealed",
+            crate::history::VersionKind::Edit,
+            1,
+        )
+        .unwrap();
+    let moved = app.unlock(&w).unwrap();
+    assert!(is_done(&moved));
+    assert_eq!(moved.note, w.id);
+    assert_eq!(app.plain_texts(), [TEXT]);
+    assert!(app.locked_notes(&w).is_empty());
+    assert_eq!(w.journals(), 0);
+    let general = NoteFolder::general();
+    assert_eq!(app.service.look(&general, &w.id).unwrap().color, COLOR);
+    assert!(app.moves().reappeared().unwrap().is_empty());
+    assert!(!snapshot(w.dir.path())
+        .keys()
+        .any(|path| path.to_string_lossy().contains(&locked.id)));
+    // Versions are kept again.
+    app.service
+        .write(Editor::Hub, &general, &w.id, "marker-body next", None)
+        .unwrap();
+    assert_eq!(app.versions(&w), 1);
+}
+
+#[test]
+fn a_crash_at_any_step_of_removing_the_lock_loses_nothing() {
+    let (w, app) = World::new("moves-unlock-steps");
+    assert!(is_done(&app.lock(&w).unwrap()));
+    let steps = steps_of(|| assert!(is_done(&app.unlock(&w).unwrap())));
+    for step in ["back-write", "back-index", "sealed-hide", "sealed-delete"] {
+        assert!(steps.contains(&step), "{step} in {steps:?}");
+    }
+    for (n, name) in steps.iter().enumerate() {
+        let (w, app) = World::new("moves-unlock-crash");
+        assert!(is_done(&app.lock(&w).unwrap()));
+        assert!(crash_at(n, || {
+            let _ = app.unlock(&w);
+        }));
+        let app = App::open(w.dir.path());
+        let at = format!("step {n}, {name}");
+        w.assert_readable(&app);
+        app.moves().resume(None).unwrap();
+        w.assert_readable(&app);
+        app.moves().resume(Some(&w.ring)).unwrap();
+        assert_eq!(w.journals(), 0, "{at}");
+        if app.plain_texts().is_empty() {
+            w.assert_locked(&app);
+            assert_eq!(n, 0, "{at}");
+        } else {
+            assert_eq!(app.plain_texts(), [TEXT], "{at}");
+            assert!(app.locked_notes(&w).is_empty(), "{at}");
+            let general = NoteFolder::general();
+            let rows = app.service.list_notes(&general).unwrap();
+            assert_eq!((rows[0].id.as_str(), rows[0].color), (w.id.as_str(), COLOR));
+            assert!(app.moves().reappeared().unwrap().is_empty(), "{at}");
+        }
+    }
+}
+
+#[test]
+fn removing_the_lock_replaces_nothing_and_needs_what_was_read() {
+    let (w, app) = World::new("moves-unlock-taken");
+    assert!(is_done(&app.lock(&w).unwrap()));
+    let general = NoteFolder::general();
+    app.service
+        .create_with_text(&general, TITLE, "marker-body of a new one", COLOR)
+        .unwrap();
+    // Another program takes the next free name right before the write.
+    let taken = w.scope().join("Marker-Title-7f3a (2).md");
+    let path = taken.clone();
+    let moved = at_step(
+        "back-write",
+        move || fs::write(path, "marker-body in the way").unwrap(),
+        || app.unlock(&w).unwrap(),
+    );
+    assert!(is_done(&moved));
+    assert_eq!(
+        fs::read_to_string(&taken).unwrap(),
+        "marker-body in the way"
+    );
+    assert!(app.plain_texts().iter().any(|text| text == TEXT));
+
+    let (w, app) = World::new("moves-unlock-changed");
+    assert!(is_done(&app.lock(&w).unwrap()));
+    let read = app.locked_note(&w);
+    let names = super::CopyNames {
+        label: "Conflict",
+        untitled: "Untitled",
+    };
+    app.locked.save(&w.ring, &read, "edited", names).unwrap();
+    assert!(matches!(
+        app.moves().remove_lock(&w.ring, &read),
+        Err(MoveError::Locked(LockedError::Changed))
+    ));
+    assert!(app.plain_texts().is_empty());
+}
+
+#[test]
+fn a_sealed_or_plain_file_changed_while_the_lock_is_removed_stays() {
+    for step in ["sealed-hide", "sealed-check"] {
+        let (w, app) = World::new("moves-unlock-late");
+        assert!(is_done(&app.lock(&w).unwrap()));
+        let folder = w.dir.path().join("notes/locked").join(w.vault.to_hex());
+        let id = app.locked_note(&w).id;
+        let file = folder.join(format!("{id}.note"));
+        let (at, live) = (folder.clone(), file.clone());
+        let moved = at_step(
+            step,
+            move || {
+                let hidden = fs::read_dir(&at)
+                    .unwrap()
+                    .flatten()
+                    .map(|entry| entry.path())
+                    .find(|path| path.to_string_lossy().contains(".locking-"));
+                fs::write(hidden.unwrap_or(live), "a newer sealed state").unwrap();
+            },
+            || app.unlock(&w).unwrap(),
+        );
+        assert_eq!(moved.outcome, Outcome::BothKept);
+        assert_eq!(fs::read(&file).unwrap(), b"a newer sealed state");
+        assert_eq!(app.plain_texts(), [TEXT]);
+    }
+    let (w, app) = World::new("moves-unlock-plain");
+    assert!(is_done(&app.lock(&w).unwrap()));
+    let file = w.file();
+    let moved = at_step(
+        "unmark",
+        move || fs::write(file, "marker-body changed").unwrap(),
+        || app.unlock(&w).unwrap(),
+    );
+    assert_eq!(moved.outcome, Outcome::BothKept);
+    assert_eq!(app.locked_note(&w).plain.body.as_str(), TEXT);
+}
+
+#[test]
+fn a_mark_names_no_note_and_belongs_to_one_only() {
+    let dir = TempDir::new("moves-mark");
+    let away = LockedAway::new(dir.path());
+    away.mark("general", "a").unwrap();
+    assert!(away.is_marked("general", "a"));
+    assert!(!away.is_marked("general", "b") && !away.is_marked("generala", ""));
+    away.unmark("general", "a").unwrap();
+    away.unmark("general", "a").unwrap();
+    assert!(!away.is_marked("general", "a"));
+}
+
+#[test]
+fn a_prepared_note_is_written_once_and_its_plaintext_needs_a_confirmed_key() {
+    let (w, app) = World::new("moves-prepared");
+    let plain = super::LockedPlain {
+        meta: super::LockedMeta::new(TITLE).unwrap(),
+        body: zeroize::Zeroizing::new(TEXT.to_owned()),
+    };
+    let prepare = |id: &str| {
+        app.locked
+            .prepare_new(&w.ring, &w.vault, id, &plain)
+            .unwrap()
+    };
+    let (first, second) = (prepare(&w.id), prepare(&w.id));
+    assert!(!app.locked.holds(&w.vault, &first.id, first.hash()).unwrap());
+    app.locked.write_prepared(&first).unwrap();
+    app.locked.write_prepared(&first).unwrap();
+    assert!(matches!(
+        app.locked.write_prepared(&second),
+        Err(LockedError::Exists)
+    ));
+    // Taken by now: another id.
+    assert_ne!(prepare(&w.id).id, w.id);
+
+    let work = |key: &str, id: &str, hash: &str| {
+        app.locked
+            .with_confirmed_access(&w.vault, key, id, hash, || Ok::<_, LockedError>(()))
+    };
+    work(&first.key, &first.id, first.hash()).unwrap();
+    assert!(matches!(
+        work("another", &first.id, first.hash()),
+        Err(LockedError::AccessChanged)
+    ));
+    assert!(matches!(
+        work(
+            &first.key,
+            "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d",
+            first.hash()
+        ),
+        Err(LockedError::UnknownNote)
+    ));
+    let file = w
+        .dir
+        .path()
+        .join("notes/locked")
+        .join(w.vault.to_hex())
+        .join(format!("{}.note", first.id));
+    fs::write(file, "something else").unwrap();
+    assert!(matches!(
+        work(&first.key, &first.id, first.hash()),
+        Err(LockedError::Changed)
+    ));
+}
+
+#[test]
+fn undo_brings_no_set_back_that_holds_a_locked_note() {
+    let (w, app) = World::new("moves-sets");
+    let id = app.sets.list()[0].id.clone();
+    app.sets.delete(&id).unwrap();
+    assert!(is_done(&app.lock(&w).unwrap()));
+    assert!(app.sets.restore(&id).is_err());
+    w.assert_locked(&app);
+}
+
+#[test]
+fn versions_are_not_carried_over_to_a_locked_note() {
+    let (w, app) = World::new("moves-carry-over");
+    let other = "1c5b9f3e-4d2e-4f60-9bac-2d3e4f5a6b7c";
+    LockedAway::new(&app.data).mark("general", other).unwrap();
+    let history = app.service.history();
+    history.carry_over("general", &w.id, other).unwrap();
+    assert!(history.list("general", other, "").unwrap().is_empty());
+    assert_eq!(app.versions(&w), 1);
+}
+
+#[test]
+fn a_version_an_older_program_keeps_meanwhile_goes_as_well() {
+    let (w, app) = World::new("moves-older-program");
+    let versions = app.data.join(HISTORY_DIR).join("general").join(&w.id);
+    let moved = at_step(
+        "places",
+        move || {
+            assert!(!versions.exists());
+            fs::create_dir_all(&versions).unwrap();
+            fs::write(versions.join("1700000000001-e.txt"), TEXT).unwrap();
+        },
+        || app.lock(&w).unwrap(),
+    );
+    assert!(is_done(&moved));
+    w.assert_locked(&app);
+}
+
+#[test]
+fn a_note_renamed_while_it_is_locked_stays() {
+    let (w, app) = World::new("moves-renamed");
+    let (dir, id) = (w.dir.path().to_owned(), w.id.clone());
+    let moved = at_step(
+        "mark",
+        move || {
+            App::open(&dir)
+                .service
+                .rename(&NoteFolder::general(), &id, "Another title", true)
+                .unwrap();
+        },
+        || app.lock(&w).unwrap(),
+    );
+    assert_eq!(moved.outcome, Outcome::BothKept);
+    let general = NoteFolder::general();
+    let rows = app.service.list_notes(&general).unwrap();
+    assert_eq!(rows[0].title, "Another title");
+    assert_eq!(app.locked_note(&w).plain.body.as_str(), TEXT);
+}
+
+#[test]
+fn a_name_taken_right_after_it_was_picked_is_left_alone() {
+    let (w, app) = World::new("moves-unlock-picked");
+    assert!(is_done(&app.lock(&w).unwrap()));
+    let taken = w.file();
+    let path = taken.clone();
+    let moved = at_step(
+        "journal-written",
+        move || fs::write(path, "marker-body in the way").unwrap(),
+        || app.unlock(&w).unwrap(),
+    );
+    assert!(is_done(&moved));
+    assert_eq!(
+        fs::read_to_string(&taken).unwrap(),
+        "marker-body in the way"
+    );
+    assert!(app.locked_notes(&w).is_empty());
+    assert!(app
+        .service
+        .list_notes(&NoteFolder::general())
+        .unwrap()
+        .iter()
+        .any(|row| row.id == w.id));
+}
+
+/// A full disk or a refused access instead of a crash: the program goes on running.
+#[test]
+fn an_error_at_any_step_loses_nothing_and_is_made_up_for() {
+    let failing = |n: usize, work: &dyn Fn()| {
+        let mut at = 0;
+        with_hook(
+            move |_, _| {
+                at += 1;
+                if at == n + 1 {
+                    let full = std::io::Error::from(std::io::ErrorKind::StorageFull);
+                    return Err(LockedError::Io {
+                        what: "test file",
+                        source: full,
+                    });
+                }
+                Ok(())
+            },
+            work,
+        );
+    };
+    let (w, app) = World::new("moves-error-steps");
+    let locking = steps_of(|| assert!(is_done(&app.lock(&w).unwrap()))).len();
+    let unlocking = steps_of(|| assert!(is_done(&app.unlock(&w).unwrap()))).len();
+    for n in 0..locking {
+        let (w, app) = World::new("moves-error");
+        failing(n, &|| {
+            let _ = app.lock(&w);
+        });
+        w.assert_readable(&app);
+        app.moves().resume(Some(&w.ring)).unwrap();
+        assert_eq!(w.journals(), 0, "step {n}");
+        if !app.plain_texts().is_empty() {
+            assert_eq!(app.plain_texts(), [TEXT], "step {n}");
+            assert!(app.locked_notes(&w).is_empty(), "step {n}");
+            assert!(is_done(&app.lock(&w).unwrap()), "step {n}");
+        }
+        w.assert_locked(&app);
+    }
+    for n in 0..unlocking {
+        let (w, app) = World::new("moves-unlock-error");
+        assert!(is_done(&app.lock(&w).unwrap()));
+        failing(n, &|| {
+            let _ = app.unlock(&w);
+        });
+        w.assert_readable(&app);
+        app.moves().resume(Some(&w.ring)).unwrap();
+        assert_eq!(w.journals(), 0, "step {n}");
+        w.assert_readable(&app);
+        assert_ne!(
+            app.plain_texts().is_empty(),
+            app.locked_notes(&w).is_empty(),
+            "step {n}"
+        );
+    }
+}

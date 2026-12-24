@@ -39,6 +39,7 @@ use crate::images::without_images_cut;
 use crate::links::{self, Candidate};
 use crate::marks::{valid_day, MarkError, MarkStore, Marks};
 use crate::meta::{CardPlace, MetaError, MetaStore, NoteColor, NoteLook};
+use crate::notes::away::{Gone, PlainFile};
 use crate::notes::{
     check_id, excerpt, folder_key, validate_title, FolderInfo, NoteFolder, NotesError, NotesStore,
     ScanRead, SearchHit, GENERAL_KEY, MAX_NOTE_BYTES, MAX_SCOPES, MAX_SCOPE_NOTES,
@@ -1027,6 +1028,8 @@ impl NotesService {
             },
         )?;
         drop(editors);
+        #[cfg(test)]
+        let _ = crate::locked::steps::io_step("note-saved", std::path::Path::new(&key.id));
         self.history.wrote(&key.scope, &key.id, &version);
         if !text.is_empty() {
             lock(&self.blank).remove(&key);
@@ -1313,6 +1316,39 @@ impl NotesService {
         lock(&self.auto_titled).remove(&key);
         lock(&self.new_marked).remove(&key);
         Ok(true)
+    }
+
+    /// Deletes the plaintext of a note whose sealed copy the caller confirmed
+    /// (`locked/moves.rs`), while no editor of this app can write it.
+    pub(crate) fn remove_locked_away(
+        &self,
+        note: PlainFile<'_>,
+        hidden: &str,
+    ) -> Result<Gone, ServiceError> {
+        let _editors = lock(&self.editors);
+        if self.meta.get(note.scope, note.id).open {
+            return Err(ServiceError::OnDesktop);
+        }
+        Ok(self.store.remove_plain(note, hidden)?)
+    }
+
+    /// Forgets everything Hangar Note keeps about a note that is locked now: its look, marks and
+    /// categories, and what this run remembers of its text.
+    pub(crate) fn forget_locked(&self, key: &NoteKey) -> Result<(), ServiceError> {
+        for set in [&self.blank, &self.auto_titled, &self.new_marked] {
+            lock(set).remove(key);
+        }
+        // A look at the links that is under way would put the note's back.
+        self.backlinks_generation.fetch_add(1, Ordering::Relaxed);
+        lock(&self.link_cache).remove(&(key.scope.clone(), key.id.clone()));
+        tabs::leave(&self.meta, key, None)?;
+        self.meta.forget_note(&key.scope, &key.id)?;
+        self.marks.change(|marks| {
+            marks.forget_note(&key.scope, &key.id);
+            Ok::<_, MarkError>(())
+        })?;
+        self.categories.forget_note(&key.scope, &key.id)?;
+        Ok(())
     }
 
     /// [`Self::delete`] for a caller that holds the editor lock.

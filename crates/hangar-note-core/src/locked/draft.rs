@@ -78,6 +78,7 @@ impl SealedDraft {
         next.meta.created = now;
         next.meta.rev = 1;
         next.meta.copy_of = Some(note.id.clone());
+        next.meta.source = None;
         format::fit(&mut next);
         let copy = seal(ring, &note.vault, &copy_id, &next)?;
         Ok(Self {

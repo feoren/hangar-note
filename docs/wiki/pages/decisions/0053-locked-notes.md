@@ -98,9 +98,10 @@ The number of locked notes, their IDs, times and sizes (in steps of 256 bytes) s
   - `state` is `live` or `trash`; a file whose state does not fit its folder is not taken silently.
   - The path only serves to compute the scope. It is never opened or looked at: a network path
     alone makes Windows sign in there.
-- The ID stays the same **unless it is taken**, by a note or in the trash: a later note with the same
-  file name gets the same ID (`notes.rs:723`). Then the locked one gets a random ID. Nothing in the
-  vault is ever replaced by locking.
+- **A locked note gets a random ID.** That of a note found without an entry is a hash of its file
+  name (`notes.rs`, `stable_id`) and, as a file name in the synced vault, would confirm a guessed
+  title. The old ID lies in the sealed metadata (`source`, not on copies), and "Remove lock" gives it
+  back if it is free. Nothing in the vault is ever replaced by locking.
 - **The title is secret too**, because a title without one of its own is the first line. While
   locked, the app shows a single row, "Locked notes (3)". One unlock opens all of them.
 - Earlier versions lie in the scope `locked-<vault>`, never `shared-`, so that nothing tidying up
@@ -185,14 +186,17 @@ hash of the sealed file and the hidden name of step 4.
 
 1. All views save; the note is read with its version. From here on the history refuses versions of
    this note, checked under its own lock, so that a save still running cannot add one afterwards
-   (`service.rs:1029` before `:1042`). The mark goes if locking is called off or the lock removed.
+   (`NotesService::write`). The mark goes if locking is called off or the lock removed. It is an
+   empty file `locked-away/<hash of scope and ID>`, so a second running program sees it at once.
 2. `prepared`: the note is sealed and written as a new file.
 3. `sealed`: it was read back from disk and is byte for byte the same.
 4. Under the vault's lock `vault.json` is read again: still the confirmed slot, still its key.
    Otherwise the plaintext stays. Under the scope's lock the `.md` file is renamed to the hidden
    name, its hash is checked there, it is deleted, **then** the index changes. If the hash differs,
    it goes back (`rename_no_replace`) and both stay. The name does not match the pattern that sweeps
-   remove. On Unix the target folder is synced first.
+   remove. On Unix the target folder is synced first. The sealed file may also be a later state
+   that this computer opened (`locked-seen.json`): the person can edit the note before all traces
+   are gone. A new title meanwhile counts as a change.
 5. `removed`: trash copies and their entries, temporary files with the text, desktop notifications,
    reminder keys (from the present text **and** the earlier versions, before those go), earlier
    versions, set entries, marks, categories, `meta.json` and everything held in memory go. Reminder
@@ -205,19 +209,30 @@ hash of the sealed file and the hidden name of step 4.
 | `prepared`, sealed file missing or wrong hash | delete nothing, drop the journal, say so |
 | `prepared`, hash right | wait for the next unlock, open, compare, go on |
 | `sealed`, `.md` unchanged | step 4 |
-| `sealed`, `.md` changed | keep both, say so |
+| `sealed`, `.md` changed or renamed | keep both, say so |
+| `sealed`, sealed file missing | put a hidden file back, drop the journal, say so |
+| `sealed`, `vault.json` or key changed | put a hidden file back, keep the journal, say so |
 | `sealed`, `.md` gone, sealed file right | go on with step 5 |
 | `removed`, sealed file missing or changed | delete nothing more, say so |
 | `removed`, sealed file right | repeat step 5 |
 
 - What cannot be assigned for sure is named, not deleted: `folder.json.broken-*`,
-  `trash.json.broken-*`, unclear trash copies. `[[Title]]` in other notes stays plaintext; the app
-  says how many.
-- A hash of (scope, ID) of locked notes stays in the data folder. If a plaintext file with it comes
-  back (another PC, Hangar Drive, an open Hangar window), the app says so and never deletes it.
+  `trash.json.broken-*`, unclear trash copies, images that only earlier versions named (with their
+  recognized text in `image-text.json`). `[[Title]]` in other notes stays plaintext; the app says
+  how many.
+- A temporary file of a write to the note goes at once. One of an index may hold the title and may
+  belong to another program: the move stays "not finished yet" until the sweep's ten minutes are over.
+- The mark of a locked note stays in the data folder. If a plaintext file with it comes back
+  (another PC, Hangar Drive, an open Hangar window), the app says so and never deletes it; no version
+  of it is kept until the person keeps the note as a plain one. Limits: a file that comes back
+  without its index entry gets the ID of its file name and is then not recognized; and the mark of
+  such an ID confirms a guessed name to somebody who reads the data folder.
+- Dictation, the chat and the answers kept for other programs hold text in memory only. The app
+  forgets them, and the shown notifications, when asked (`Places`); the journal waits for that.
 - **"Remove lock"** has its own direction: write the `.md` with a new name if the old one is taken,
-  read it back, compare, only then delete the sealed file and its versions. If the scope is gone,
-  General.
+  read it back, compare, only then delete the sealed file and its versions, with the same hidden
+  name and check. Until the `.md` is compared, carrying on needs the key: the title and the color come
+  from the sealed note, not from the journal. If the scope is gone, General.
 - A note with images cannot be locked in the first version (the image files are plaintext and may
   belong to other notes); the app names the reason.
 

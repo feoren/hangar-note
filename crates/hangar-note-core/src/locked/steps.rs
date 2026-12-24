@@ -1,6 +1,7 @@
 //! Named moments right before a write or a delete, where a test can look, change a file as another
 //! program would, or end the run as a crash would. Outside tests they do nothing.
 
+use std::io;
 use std::path::Path;
 
 use super::LockedError;
@@ -11,7 +12,14 @@ pub(super) fn step(_name: &'static str, _path: &Path) -> Result<(), LockedError>
 }
 
 #[cfg(test)]
-pub(super) use hook::{step, with_hook};
+pub(super) use hook::step;
+#[cfg(test)]
+pub(crate) use hook::with_hook;
+
+/// [`step`] for the parts of a move outside this module, which know only I/O errors.
+pub(crate) fn io_step(name: &'static str, path: &Path) -> io::Result<()> {
+    step(name, path).map_err(|_| io::Error::other("stopped by a test"))
+}
 
 #[cfg(test)]
 mod hook {

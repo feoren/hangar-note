@@ -1,0 +1,464 @@
+//! A note's way out of the plaintext and back (ADR 0053): what the move into the locked notes
+//! (`locked/moves.rs`) does in a scope's folder. Here and nowhere else a note is deleted without
+//! the trash, so everything is checked under the scope's lock right before it goes.
+
+use std::io;
+use std::path::Path;
+use std::time::SystemTime;
+
+use super::{
+    check_id, content_version, folder_key, has_set_aside, io_error, is_link, is_plain_dir, lock,
+    plain_markdown_name, present, shown_title, sweep_temps_in, validate_title, Folder, Hold,
+    NoteEntry, NoteFolder, NotesError, NotesStore, MAX_DIR_ENTRIES, MAX_NOTE_BYTES, META_FILE,
+    TRASH_DIR, TRASH_META_FILE,
+};
+use crate::fsio::{
+    self, is_atomic_temp_name, is_link_meta, read_capped, rename_no_replace, write_atomic_new,
+    TEMP_NAME_PREFIX_BYTES,
+};
+use crate::locked::steps::io_step;
+
+/// How the removal of a file ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Gone {
+    /// It is gone.
+    Removed,
+    /// It is not what it should be: it stays, in its place.
+    Changed,
+    /// Another program holds it: to be tried again.
+    NotYet,
+}
+
+/// A note as it is before it is locked. `Debug` leaves everything out that names it.
+pub(crate) struct PlainNote {
+    pub scope: String,
+    pub id: String,
+    pub title: String,
+    pub file: String,
+    pub text: zeroize::Zeroizing<String>,
+    pub version: String,
+    pub updated: Option<u64>,
+}
+
+impl std::fmt::Debug for PlainNote {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PlainNote")
+            .field("scope", &self.scope)
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Which file a move is about.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PlainFile<'a> {
+    pub scope: &'a str,
+    pub id: &'a str,
+    pub file: &'a str,
+    pub version: &'a str,
+}
+
+/// What a clean up left in the scope. Named, never deleted on a guess.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ScopeRest {
+    /// Temporary files that may hold the text and are too young to tell: look again later.
+    pub young_temps: usize,
+    /// Deleted notes under another id with the same file name.
+    pub unclear_trash: usize,
+    /// Index files set aside as unreadable, which hold titles.
+    pub set_aside: usize,
+}
+
+/// A note about to be written back into a scope.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct NewPlain<'a> {
+    pub id: &'a str,
+    pub title: &'a str,
+    pub file: &'a str,
+    pub text: &'a str,
+}
+
+fn stopped(path: &Path) -> impl FnOnce(io::Error) -> NotesError + '_ {
+    io_error(path)
+}
+
+/// Whether the file is there with exactly `version`.
+fn holds(path: &Path, version: &str) -> Result<bool, NotesError> {
+    let bytes = read_capped(path, MAX_NOTE_BYTES).map_err(io_error(path))?;
+    Ok(bytes.is_some_and(|bytes| content_version(&bytes) == version))
+}
+
+/// Whether the temporary file `temp` came from a write to `file`, whose name it may carry cut.
+fn is_temp_of(temp: &str, file: &str) -> bool {
+    let mut end = file.len().min(TEMP_NAME_PREFIX_BYTES);
+    while !file.is_char_boundary(end) {
+        end -= 1;
+    }
+    is_atomic_temp_name(temp)
+        && temp
+            .strip_prefix('.')
+            .and_then(|rest| rest.strip_prefix(&file[..end]))
+            .is_some_and(|rest| rest.starts_with('.'))
+}
+
+/// The plain temporary files of atomic writes in `dir`.
+fn temps(dir: &Path) -> Result<Vec<String>, NotesError> {
+    Ok(std::fs::read_dir(dir)
+        .map_err(io_error(dir))?
+        .take(MAX_DIR_ENTRIES)
+        .flatten()
+        .filter(|entry| {
+            entry
+                .metadata()
+                .is_ok_and(|meta| meta.is_file() && !is_link_meta(&meta))
+        })
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| is_atomic_temp_name(name))
+        .collect())
+}
+
+fn remove(path: &Path) -> Result<(), NotesError> {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(io_error(path)(error)),
+        _ => Ok(()),
+    }
+}
+
+impl NotesStore {
+    /// The scope under its lock, for a change of its index; `None` when its folder is gone. Whoever
+    /// calls this holds `guard`.
+    fn away_scope(
+        &self,
+        scope: &str,
+        folder: Option<&NoteFolder>,
+    ) -> Result<Option<Folder>, NotesError> {
+        self.check_writable()?;
+        let dir = self.root.join(scope);
+        if is_link(&dir) {
+            return Err(NotesError::InvalidFolder("a link, not a folder"));
+        }
+        match folder {
+            Some(folder) => self.open(folder, false, Hold::ForIndex),
+            None if !present(&dir) => Ok(None),
+            None => Err(super::broken_index(&dir.join(META_FILE))),
+        }
+    }
+
+    /// Everything of a note that goes into the locked one, read in one look.
+    pub(crate) fn read_for_locking(
+        &self,
+        folder: &NoteFolder,
+        id: &str,
+    ) -> Result<PlainNote, NotesError> {
+        let scope = folder_key(folder)?;
+        let _guard = lock(&self.guard);
+        let opened = self
+            .away_scope(&scope, Some(folder))?
+            .ok_or(NotesError::UnknownNote)?;
+        let entry = opened.entry(id)?;
+        let path = opened.file(entry);
+        let bytes = read_capped(&path, MAX_NOTE_BYTES)
+            .map_err(io_error(&path))?
+            .ok_or(NotesError::IndexFull("the note is too large"))?;
+        let version = content_version(&bytes);
+        let text = String::from_utf8(bytes).map_err(|_| NotesError::NotText)?;
+        Ok(PlainNote {
+            scope,
+            id: entry.id.clone(),
+            title: entry.title.clone(),
+            file: entry.file.clone(),
+            text: zeroize::Zeroizing::new(text),
+            version,
+            updated: super::modified(&path),
+        })
+    }
+
+    /// Whether the note is still the one read: the same file with the same bytes.
+    pub(crate) fn is_unchanged(&self, note: PlainFile<'_>) -> Result<bool, NotesError> {
+        let folder = self.folder_for_key(note.scope);
+        let _guard = lock(&self.guard);
+        let Some(opened) = self.away_scope(note.scope, folder.as_ref())? else {
+            return Ok(false);
+        };
+        match opened.entry(note.id) {
+            Ok(entry) if entry.file == note.file => holds(&opened.file(entry), note.version),
+            _ => Ok(false),
+        }
+    }
+
+    /// Deletes the note's file for good, without the trash; its sealed copy is confirmed by the
+    /// caller. The file gets the name `hidden` first and its bytes are checked there: what another
+    /// program wrote without the lock goes back into the list instead of being lost. The index
+    /// changes last, so a crash never leaves a file that comes back as a new note. Can be run
+    /// again after a crash.
+    pub(crate) fn remove_plain(
+        &self,
+        note: PlainFile<'_>,
+        hidden: &str,
+    ) -> Result<Gone, NotesError> {
+        let folder = self.folder_for_key(note.scope);
+        let _guard = lock(&self.guard);
+        let Some(mut opened) = self.away_scope(note.scope, folder.as_ref())? else {
+            return Ok(Gone::Removed);
+        };
+        let path = opened.dir.join(note.file);
+        let aside = opened.dir.join(hidden);
+        if !present(&aside) {
+            match opened.entry(note.id) {
+                // A new name is a new title, which the sealed copy does not have.
+                Ok(entry) if entry.file != note.file => return Ok(Gone::Changed),
+                Ok(_) => {}
+                // The entry went with the file: an earlier run got this far.
+                Err(_) if !present(&path) => return Ok(Gone::Removed),
+                // The file stands there under another id: not the note that was sealed.
+                Err(_) => return Ok(Gone::Changed),
+            }
+            io_step("plain-hide", &path).map_err(stopped(&path))?;
+            if rename_no_replace(&path, &aside).is_err() {
+                return Ok(Gone::NotYet);
+            }
+        }
+        io_step("plain-check", &aside).map_err(stopped(&aside))?;
+        if !matches!(holds(&aside, note.version), Ok(true)) {
+            self.unhide(&mut opened, note, hidden)?;
+            return Ok(Gone::Changed);
+        }
+        io_step("plain-delete", &aside).map_err(stopped(&aside))?;
+        if remove(&aside).is_err() {
+            return Ok(Gone::NotYet);
+        }
+        io_step("plain-index", &path).map_err(stopped(&path))?;
+        if !present(&path) {
+            opened.meta.notes.retain(|entry| entry.id != note.id);
+            opened.save()?;
+        }
+        self.own(&[&path, &opened.dir.join(META_FILE)]);
+        Ok(Gone::Removed)
+    }
+
+    /// Puts a file back that [`Self::remove_plain`] gave its hidden name and did not delete: the
+    /// sealed copy cannot be relied on after all. Nothing to do when there is none.
+    pub(crate) fn put_plain_back(
+        &self,
+        note: PlainFile<'_>,
+        hidden: &str,
+    ) -> Result<(), NotesError> {
+        let folder = self.folder_for_key(note.scope);
+        let _guard = lock(&self.guard);
+        match self.away_scope(note.scope, folder.as_ref())? {
+            Some(mut opened) if present(&opened.dir.join(hidden)) => {
+                self.unhide(&mut opened, note, hidden)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// The hidden file back into the list, under its id; under a free name if its own is taken.
+    fn unhide(
+        &self,
+        opened: &mut Folder,
+        note: PlainFile<'_>,
+        hidden: &str,
+    ) -> Result<(), NotesError> {
+        let aside = opened.dir.join(hidden);
+        let title = opened
+            .entry(note.id)
+            .map_or_else(|_| shown_title("", note.file), |entry| entry.title.clone());
+        let mut file = note.file.to_owned();
+        loop {
+            io_step("plain-back", &aside).map_err(stopped(&aside))?;
+            match rename_no_replace(&aside, &opened.dir.join(&file)) {
+                Ok(()) => break,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    file = opened.free_file_name(&title, None);
+                }
+                Err(error) => return Err(io_error(&aside)(error)),
+            }
+        }
+        if let Some(entry) = opened.meta.notes.iter_mut().find(|n| n.id == note.id) {
+            entry.file.clone_from(&file);
+        } else {
+            let order = opened.next_order();
+            opened.meta.notes.push(NoteEntry::new(
+                note.id.to_owned(),
+                title,
+                file.clone(),
+                order,
+            ));
+        }
+        opened.save()?;
+        self.own(&[&opened.dir.join(&file), &opened.dir.join(META_FILE)]);
+        Ok(())
+    }
+
+    /// The texts of the note's copies in the trash, for the reminder keys made from them.
+    pub(crate) fn deleted_texts(
+        &self,
+        folder: &NoteFolder,
+        id: &str,
+    ) -> Result<Vec<String>, NotesError> {
+        let trash = self.root.join(folder_key(folder)?).join(TRASH_DIR);
+        let _guard = lock(&self.guard);
+        if !is_plain_dir(&trash) {
+            return Ok(Vec::new());
+        }
+        Ok(Self::read_trash(&trash)
+            .items
+            .iter()
+            .filter(|item| item.id == id)
+            .filter_map(|item| read_capped(&trash.join(&item.file), MAX_NOTE_BYTES).ok()?)
+            .filter_map(|bytes| String::from_utf8(bytes).ok())
+            .collect())
+    }
+
+    /// Removes what is left of the note in its scope: its copies in the trash with their
+    /// records, and the temporary files of writes to it. No write runs while the lock is held, so
+    /// a temporary file is a leftover whatever its age; one that names another file may hold an
+    /// earlier title of the note and is waited for until the sweep's limit has passed.
+    pub(crate) fn clean_scope(
+        &self,
+        note: PlainFile<'_>,
+        now: SystemTime,
+    ) -> Result<ScopeRest, NotesError> {
+        let folder = self.folder_for_key(note.scope);
+        let _guard = lock(&self.guard);
+        let Some(opened) = self.away_scope(note.scope, folder.as_ref())? else {
+            return Ok(ScopeRest::default());
+        };
+        let dir = &opened.dir;
+        let trash = dir.join(TRASH_DIR);
+        let mut rest = ScopeRest {
+            set_aside: usize::from(has_set_aside(dir, META_FILE)),
+            ..ScopeRest::default()
+        };
+        let mut folders = vec![dir.clone()];
+        let mut names = vec![note.file.to_owned()];
+        if is_plain_dir(&trash) {
+            folders.push(trash.clone());
+            rest.set_aside += usize::from(has_set_aside(&trash, TRASH_META_FILE));
+            let (mut index, mut changed) = self.synced_trash(&opened.key, &trash, true)?;
+            let mut kept = Vec::new();
+            for item in std::mem::take(&mut index.items) {
+                if item.id == note.id {
+                    let path = trash.join(&item.file);
+                    io_step("trash-file", &path).map_err(stopped(&path))?;
+                    remove(&path)?;
+                    names.push(item.file);
+                    changed = true;
+                } else {
+                    let same_name = item
+                        .file
+                        .split_once('-')
+                        .is_some_and(|(_, file)| file.eq_ignore_ascii_case(note.file));
+                    rest.unclear_trash += usize::from(same_name);
+                    kept.push(item);
+                }
+            }
+            index.items = kept;
+            if index.broken {
+                // Its records name titles, and nobody can tell which are the note's.
+                rest.set_aside += 1;
+            } else if changed {
+                io_step("trash-index", &trash).map_err(stopped(&trash))?;
+                self.save_trash(&trash, index)?;
+                self.own(&[&trash.join(TRASH_META_FILE)]);
+            }
+        }
+        for folder in &folders {
+            for temp in temps(folder)? {
+                if names.iter().any(|name| is_temp_of(&temp, name)) {
+                    let path = folder.join(&temp);
+                    io_step("temp-file", &path).map_err(stopped(&path))?;
+                    remove(&path)?;
+                }
+            }
+            sweep_temps_in(folder, now);
+            rest.young_temps += temps(folder)?.len();
+        }
+        Ok(rest)
+    }
+
+    // ----- Back --------------------------------------------------------------------------------
+
+    /// A free file name for a note that comes back.
+    pub(crate) fn free_name_for(
+        &self,
+        folder: &NoteFolder,
+        title: &str,
+    ) -> Result<String, NotesError> {
+        let scope = folder_key(folder)?;
+        self.check_writable()?;
+        let _guard = lock(&self.guard);
+        // General is made when it is missing, as for a new note.
+        match self.open(folder, true, Hold::ForIndex)? {
+            Some(opened) => {
+                opened.check_room()?;
+                Ok(opened.free_file_name(title, None))
+            }
+            None => Err(super::broken_index(&self.root.join(scope).join(META_FILE))),
+        }
+    }
+
+    /// Writes a note back into the scope under its own id, or a new one if a note or a deleted note
+    /// has that, and returns the id. `None` if something stands under the file's name by now: pick
+    /// another one. Running it again after a crash finds the file it wrote.
+    pub(crate) fn write_back(
+        &self,
+        scope: &str,
+        note: NewPlain<'_>,
+    ) -> Result<Option<String>, NotesError> {
+        let folder = self.folder_for_key(scope);
+        let title = validate_title(note.title)?;
+        let version = content_version(note.text.as_bytes());
+        if !plain_markdown_name(note.file) {
+            return Err(NotesError::InvalidFolder("not a note's file name"));
+        }
+        let _guard = lock(&self.guard);
+        let mut opened = self
+            .away_scope(scope, folder.as_ref())?
+            .ok_or(NotesError::UnknownNote)?;
+        let path = opened.dir.join(note.file);
+        if present(&path) {
+            if !matches!(holds(&path, &version), Ok(true)) {
+                return Ok(None);
+            }
+        } else {
+            opened.check_room()?;
+            io_step("back-write", &path).map_err(stopped(&path))?;
+            match write_atomic_new(&path, note.text.as_bytes()) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(None),
+                Err(error) => return Err(io_error(&path)(error)),
+            }
+            fsio::sync_dir(&opened.dir).map_err(io_error(&opened.dir))?;
+        }
+        let trash = opened.dir.join(TRASH_DIR);
+        let deleted = is_plain_dir(&trash)
+            && Self::read_trash(&trash)
+                .items
+                .iter()
+                .any(|item| item.id == note.id);
+        let mut id = check_id(note.id)?;
+        if let Some(entry) = opened.meta.notes.iter().find(|n| n.file == note.file) {
+            // Taken into the index by a look at the folder after a crash, or written before.
+            if entry.id == id {
+                return Ok(Some(id));
+            }
+        }
+        opened.meta.notes.retain(|n| n.file != note.file);
+        if deleted || opened.meta.notes.iter().any(|n| n.id == id) {
+            id = super::new_id();
+        }
+        let order = opened.next_order();
+        opened.meta.notes.push(NoteEntry::new(
+            id.clone(),
+            title,
+            note.file.to_owned(),
+            order,
+        ));
+        io_step("back-index", &path).map_err(stopped(&path))?;
+        opened.save()?;
+        self.own(&[&path, &opened.dir.join(META_FILE)]);
+        Ok(Some(id))
+    }
+}

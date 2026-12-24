@@ -408,6 +408,21 @@ pub fn write_atomic_new(path: &Path, data: &[u8]) -> io::Result<()> {
     result
 }
 
+/// Makes the names in `dir` survive a power failure: on Unix a new file's name is only on the disk
+/// once its folder is synced. Windows has no such call for a folder; NTFS keeps its names in a
+/// journal of its own.
+pub fn sync_dir(dir: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        File::open(dir)?.sync_all()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        Ok(())
+    }
+}
+
 /// `fs::rename(from, to)`, tried again every [`RENAME_RETRY_STEP`] for at most `budget` while the
 /// error says another program holds a file open ([`is_held_open`]). Any other error, or the last
 /// one after the budget, is returned as is.

@@ -59,6 +59,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
+pub(crate) mod away;
+
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -633,7 +635,7 @@ const MAX_ENTRY_NAME_BYTES: usize = 255;
 /// and `:` would name an NTFS alternate data stream (`x.md:hidden`) of a file instead of the file.
 /// The lister adopts only names that pass this too, so an adopted file is never dropped on the
 /// next read.
-fn plain_markdown_name(name: &str) -> bool {
+pub(crate) fn plain_markdown_name(name: &str) -> bool {
     let mut parts = Path::new(name).components();
     let single = matches!(
         (parts.next(), parts.next()),

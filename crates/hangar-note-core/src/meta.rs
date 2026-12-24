@@ -579,6 +579,20 @@ impl MetaStore {
         self.edit(|file| Ok(((), change(&mut file.notes))))
     }
 
+    /// Forgets the look of one note: it is locked.
+    pub(crate) fn forget_note(&self, scope: &str, id: &str) -> Result<(), MetaError> {
+        self.edit_looks(|looks| {
+            let Some(notes) = looks.get_mut(scope) else {
+                return false;
+            };
+            let known = notes.remove(id).is_some();
+            if notes.is_empty() {
+                looks.remove(scope);
+            }
+            known
+        })
+    }
+
     /// The one read, modify, write of the file, as [`MetaStore::update`] describes it. `change`
     /// answers whether it changed anything; without a change nothing is written, and an error
     /// leaves the file and memory as they are.

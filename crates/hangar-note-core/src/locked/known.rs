@@ -134,6 +134,11 @@ impl Seen {
         }
     }
 
+    /// Whether `hash` is the newest state seen, which only a file that opened here gets to be.
+    pub(super) fn is_newest(&self, vault: &VaultId, id: &str, hash: &str) -> bool {
+        self.note(vault, id).is_some_and(|seen| seen.hash == hash)
+    }
+
     /// Whether `found` is not what is remembered yet.
     pub(super) fn is_news(&self, vault: &VaultId, id: &str, found: &SeenNote) -> bool {
         self.note(vault, id) != Some(found)

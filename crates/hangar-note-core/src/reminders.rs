@@ -331,6 +331,26 @@ pub fn snooze(store: &StateStore, key: &str, now_ms: u64) -> Result<(), DocIo> {
     })
 }
 
+/// The note's part of the keys of every dated open task in `text` ([`Reminder::term`]), whatever
+/// its words are now.
+pub(crate) fn terms_in(scope: &str, id: &str, text: &str) -> Vec<String> {
+    dated(text)
+        .iter()
+        .filter_map(|task| reminder(scope, None, id, "", task))
+        .map(|reminder| reminder.term().to_owned())
+        .collect()
+}
+
+/// Forgets every entry with one of `terms`: its note is locked.
+pub(crate) fn forget(store: &StateStore, terms: &[String]) -> Result<(), DocIo> {
+    let kept = |key: &str| !terms.iter().any(|term| term == term_of(key));
+    store.change(|state: &mut State| {
+        state.sent.retain(|key, _| kept(key));
+        state.snoozed.retain(|key, _| kept(key));
+        Ok(())
+    })
+}
+
 /// Keeps the entries of tasks that still exist and forgets those not seen for 30 days. Only after
 /// a complete look: a folder that is away must not bring its reminders back.
 pub fn sweep(store: &StateStore, present: &[Reminder], now_ms: u64) -> Result<(), DocIo> {

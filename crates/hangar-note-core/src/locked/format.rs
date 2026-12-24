@@ -49,6 +49,10 @@ pub struct LockedMeta {
     /// The note this one holds a second text of.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy_of: Option<String>,
+    /// The id the note had before it was locked, for "Remove lock". Never outside the encryption:
+    /// an id made from a file name confirms a guessed title. Not on copies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
     #[serde(default, deserialize_with = "crate::color::lenient")]
     pub color: NoteColor,
     /// Fields of a later version, kept as they are, within [`MAX_LINE_BYTES`].
@@ -71,6 +75,7 @@ impl LockedMeta {
             scope: None,
             path: None,
             copy_of: None,
+            source: None,
             color: NoteColor::default(),
             rest: serde_json::Map::new(),
         })
@@ -90,6 +95,7 @@ impl Drop for LockedMeta {
         self.title.zeroize();
         self.scope.zeroize();
         self.path.zeroize();
+        self.source.zeroize();
     }
 }
 

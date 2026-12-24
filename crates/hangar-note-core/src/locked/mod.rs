@@ -14,22 +14,28 @@
 //!   locked-seen.json        the newest state seen of every note
 //!   lock-slots.json         what opens a vault with this device ([`slots`])
 //!   locked-rescue/<vault>/  text that could not be saved while locking, sealed
+//!   locked-moves/           "Lock" and "Remove lock" under way ([`moves`])
+//!   locked-away/            which plain notes were locked, one empty file each
 //! ```
 //!
 //! The key ring is never held here: every call gets it from the lock state ([`state`]), the only
 //! place that keeps one. Decrypted text and titles are never
 //! written to disk, logged or put into an error or a `Debug` output.
 
+pub(crate) mod away;
 mod datafile;
 pub mod draft;
 pub mod format;
 pub mod known;
+pub mod moves;
 pub mod outbox;
 pub mod slots;
 pub mod state;
-mod steps;
+pub(crate) mod steps;
 pub mod store;
 
+#[cfg(test)]
+mod moves_tests;
 #[cfg(test)]
 mod slots_tests;
 #[cfg(test)]
@@ -44,6 +50,7 @@ use hangar_team_crypto::notes::NotesCryptoError;
 pub use draft::{CopyNames, SealedDraft};
 pub use format::{LockedMeta, LockedPlain, NoteState};
 pub use known::Freshness;
+pub use moves::{Left, MoveError, Moved, Moves, Outcome, Places, Resumed, Way};
 pub use outbox::{seal_open_notes, OpenNote, Outbox};
 pub use slots::{DeviceError, DeviceSlots, DeviceUnlock, Hardware, NewVault, SlotError};
 pub use state::{Finished, IdleLimit, LockReason, LockState, Now, Phase, Refused, Step};
