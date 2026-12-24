@@ -1004,11 +1004,13 @@ Trash copies go only with the note's present text, repeated saves do not hold of
 
 ## [2026-12-24] update | ADR 0053: a text belongs to the version it was typed into
 Every answer with a locked note's text has a number that goes along with each text typed into it, a view survives a failed read, and an empty new note is discarded only while nobody wrote in it anywhere. Pages changed: decisions/0053-locked-notes.md.
+
 ## [2026-12-24] update | ADR 0001, ADR 0046: security audit of the app layer
 The app writes its own quoted Run value for this user, only the notes area receives the whole settings, the installer embeds the WebView2 bootstrapper, and reminders name the lock screen. Pages changed: decisions/0001-foundation.md, decisions/0046-reminders-and-repeating-tasks.md.
 
 ## [2026-12-24] update | ADR 0001: bootstrapper check, file drops, drive status, Linux autostart
 The release checks the cached WebView2 setup, no window has the file drop handler, drive-sync-changed carries nothing, and the unquoted Linux autostart entry is listed as work before a Linux release. Pages changed: decisions/0001-foundation.md.
+
 ## [2026-12-24] update | ADR 0021, 0019, 0005: security check of the core
 Which vault belongs to a repository is remembered and another one opens only after a yes; an older note put back and the plain text a move leaves are named as residual risks; a clock that jumps removes no earlier versions; file names are limited in bytes and long existing ones are read. Pages changed: decisions/0021-solo-vaults.md, decisions/0019-earlier-versions.md, decisions/0005-shared-notes-folder.md.
 

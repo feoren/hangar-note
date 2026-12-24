@@ -226,6 +226,34 @@
         "ru": "Наборы рабочего стола: сохрани стикеры с их местами и вкладками под названием и переключайся одним щелчком.",
         "tr": "Masaüstü setleri: yapışkan notlarını yerleri ve sekmeleriyle bir adla kaydet ve tek tıkla değiştir.",
         "zh": "桌面组合：把便签连同位置和标签页按名称保存，一键切换。"
+      },
+      {
+        "de": "Schreiben zwei PCs an derselben Notiz, geht kein Text mehr verloren: Bei einer Änderung von außen bleibt deiner stehen, und die Notiz fragt dich.",
+        "en": "When two PCs write in the same note, no text gets lost any more: after a change from outside, yours stays and the note asks you.",
+        "el": "Όταν δύο υπολογιστές γράφουν στην ίδια σημείωση, δεν χάνεται πια κείμενο: το δικό σου μένει και η σημείωση σε ρωτά.",
+        "es": "Si dos PC escriben en la misma nota, ya no se pierde texto: tras un cambio externo, el tuyo se queda y la nota te pregunta.",
+        "fr": "Quand deux PC écrivent dans la même note, aucun texte ne se perd plus : après une modification externe, le tien reste et la note te demande.",
+        "it": "Se due PC scrivono nella stessa nota, non si perde più testo: dopo una modifica esterna il tuo resta e la nota ti chiede cosa fare.",
+        "ja": "2 台の PC で同じメモを書いても、文章が失われなくなりました。外部で変更されたときは自分の文章が残り、どうするかを確認します。",
+        "pl": "Gdy dwa komputery piszą w tej samej notatce, tekst już nie ginie: po zmianie z zewnątrz twój zostaje, a notatka pyta, co zrobić.",
+        "pt": "Quando dois PCs escrevem na mesma nota, já não se perde texto: após uma alteração externa, o teu fica e a nota pergunta-te.",
+        "ru": "Если два ПК пишут в одну заметку, текст больше не теряется: после изменения извне твой остаётся, и заметка спрашивает, что делать.",
+        "tr": "İki bilgisayar aynı nota yazdığında artık metin kaybolmaz: dışarıdan bir değişiklikten sonra seninki kalır ve not sana sorar.",
+        "zh": "两台电脑写同一条笔记时，文字不再丢失：外部更改后，你的文字会保留，笔记会询问你如何处理。"
+      },
+      {
+        "de": "Sicherer: Taucht in einem Projekt ein fremder Schlüssel für geteilte Notizen auf, öffnet er sich erst nach deinem Ja. Sehr lange Absätze bremsen nicht mehr.",
+        "en": "Safer: if another key for shared notes turns up in a project, it opens only after your yes. Very long paragraphs no longer slow the editor down.",
+        "el": "Πιο ασφαλές: αν σε έργο εμφανιστεί άλλο κλειδί κοινών σημειώσεων, ανοίγει μόνο με το ναι σου. Οι τεράστιες παράγραφοι δεν καθυστερούν πια.",
+        "es": "Más seguro: si aparece otra clave de notas compartidas en un proyecto, solo se abre con tu sí. Los párrafos muy largos ya no frenan el editor.",
+        "fr": "Plus sûr : si une autre clé de notes partagées apparaît dans un projet, elle ne s’ouvre qu’avec ton accord. Les très longs paragraphes ne ralentissent plus.",
+        "it": "Più sicuro: se in un progetto compare un’altra chiave per le note condivise, si apre solo con il tuo sì. I paragrafi molto lunghi non rallentano più.",
+        "ja": "より安全に: プロジェクトに別の共有メモの鍵が現れたときは、承認するまで開きません。とても長い段落でも動作が重くなりません。",
+        "pl": "Bezpieczniej: gdy w projekcie pojawi się inny klucz udostępnionych notatek, otworzy się dopiero za twoją zgodą. Bardzo długie akapity już nie spowalniają.",
+        "pt": "Mais seguro: se surgir outra chave de notas partilhadas num projeto, só abre com o teu sim. Parágrafos muito longos já não atrasam o editor.",
+        "ru": "Безопаснее: если в проекте появится другой ключ общих заметок, он откроется только с твоего согласия. Очень длинные абзацы больше не тормозят.",
+        "tr": "Daha güvenli: bir projede paylaşılan notlar için başka bir anahtar belirirse ancak onayınla açılır. Çok uzun paragraflar artık yavaşlatmaz.",
+        "zh": "更安全：项目中出现其他共享笔记密钥时，只有你同意后才会打开。很长的段落不再拖慢编辑器。"
       }
     ]
   },
