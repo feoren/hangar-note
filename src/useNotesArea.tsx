@@ -23,6 +23,7 @@ import {
   createNote,
   createTodayNote,
   deleteCategory,
+  deleteEmptyNote,
   deleteNote,
   exportNote,
   findBranchNote,
@@ -663,9 +664,16 @@ export function useNotesArea(app: AppSettings) {
   const sharedLeaveAnyway = useRef(createLeaveAnyway());
   /** The warning in the notices is a shared note's that cannot be saved, cleared when it goes. */
   const sharedWarned = useRef(false);
-  const pending = useRef<{ folder: NoteFolder; id: string; text: string } | null>(null);
-  /** The version each note was last read or saved with (`noteKey`), sent as `expected`. */
-  const versions = useRef(new Map<string, string>());
+  /**
+   * Typed text on its way to its file, with the version it was typed on (`base`, sent as
+   * `expected`). It carries that version itself: a reading of the note meanwhile, by whatever
+   * path, never makes the save pass over a text that came from outside.
+   */
+  const pending = useRef<{ folder: NoteFolder; id: string; text: string; base: string } | null>(
+    null,
+  );
+  /** The version the text in the editor rests on: as it was read, or as its last save left it. */
+  const base = useRef<{ key: string; version: string } | null>(null);
   /**
    * The note whose file was changed outside (`noteKey`): nothing more is written to it until the
    * person reloads it or leaves it, since every save would be refused the same way.
@@ -1067,12 +1075,8 @@ export function useNotesArea(app: AppSettings) {
 
   // ---- Saving ----------------------------------------------------------------------------------
 
-  const hasPending = () => pending.current !== null;
-
-  /** Remembers the version a note was read with, for its next save. */
-  const remember = useCallback((note: OpenedNote) => {
-    versions.current.set(noteKey({ folder: { path: note.path }, id: note.id }), note.version);
-  }, []);
+  const typed = useCallback(() => pending.current, []);
+  const hasPending = useCallback(() => pending.current !== null, []);
 
   const flushNow = useCallback(async (): Promise<boolean> => {
     const job = pending.current;
@@ -1088,8 +1092,11 @@ export function useNotesArea(app: AppSettings) {
       return false;
     }
     try {
-      const version = await writeNote(job.folder, job.id, job.text, versions.current.get(key));
-      versions.current.set(key, version);
+      const version = await writeNote(job.folder, job.id, job.text, job.base);
+      // What was typed meanwhile, and what is typed next, continues the text just saved.
+      if (base.current?.key === key) base.current = { key, version };
+      const newer = typed();
+      if (newer !== null && noteKey(newer) === key) newer.base = version;
       setUnsaved(false);
       setNotices((slots) => clearNotice(slots, "unsaved"));
       // Typed meanwhile: that text is still on its way. Read through a call, since the await above
@@ -1133,7 +1140,7 @@ export function useNotesArea(app: AppSettings) {
       else report(toNotice(message, "save"));
       return false;
     }
-  }, [fail, report, toNotice, t]);
+  }, [fail, hasPending, report, toNotice, typed, t]);
 
   const flush = useCallback((): Promise<boolean> => {
     if (saveTimer.current !== null) {
@@ -1181,7 +1188,6 @@ export function useNotesArea(app: AppSettings) {
           );
           return false;
         }
-        remember(made);
         // A note of the day or of the branch that was there already (made elsewhere meanwhile,
         // or found by its title) keeps its text: what was typed here goes below it, and it is no
         // new note, so emptying it never deletes it (ADR 0015, ADR 0027).
@@ -1196,6 +1202,10 @@ export function useNotesArea(app: AppSettings) {
         // The window may already show another note; then the new one is only saved.
         if (noteRef.current === draft) {
           noteRef.current = created;
+          base.current = {
+            key: noteKey({ folder: created.folder, id: made.id }),
+            version: made.version,
+          };
           setNote(created);
           setHeld(false);
           if (existed) {
@@ -1204,7 +1214,7 @@ export function useNotesArea(app: AppSettings) {
           }
         }
         if (existed && text === made.text) return true;
-        pending.current = { folder: created.folder, id: made.id, text };
+        pending.current = { folder: created.folder, id: made.id, text, base: made.version };
         const saved = await flush();
         // Creating a note is not announced by the backend (the notes area made it itself).
         reloadFolders();
@@ -1221,7 +1231,7 @@ export function useNotesArea(app: AppSettings) {
     const made = await work;
     creating.current = null;
     return made;
-  }, [fail, flush, reloadFolders, remember, t]);
+  }, [fail, flush, reloadFolders, t]);
 
   /**
    * Leaving the open note: save, give a new note its title from the first line, and drop a new
@@ -1249,7 +1259,9 @@ export function useNotesArea(app: AppSettings) {
         content.trim() === "" &&
         (open.autoTitled || open.today !== undefined || open.branch !== undefined)
       ) {
-        await deleteNote(open.folder, open.id);
+        // Only while its file is still empty: another computer may have written into it, and this
+        // window has not read that yet.
+        if (!(await deleteEmptyNote(open.folder, open.id))) void reloadRef.current();
         return true;
       }
       const title = nextAutoTitle(open, content, UNTITLED_BASES);
@@ -1380,7 +1392,17 @@ export function useNotesArea(app: AppSettings) {
         void ensureCreated();
         return;
       }
-      pending.current = { folder: open.folder, id: open.id, text: next };
+      const key = noteKey({ folder: open.folder, id: open.id });
+      const waiting = pending.current;
+      const version =
+        waiting !== null && noteKey(waiting) === key
+          ? waiting.base
+          : base.current?.key === key
+            ? base.current.version
+            : null;
+      // Every note in the editor was put there with its version (`showNote`).
+      if (version === null) return;
+      pending.current = { folder: open.folder, id: open.id, text: next, base: version };
       setDirty(true);
       if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
       saveTimer.current = window.setTimeout(() => void flush(), SAVE_DELAY_MS);
@@ -1511,6 +1533,31 @@ export function useNotesArea(app: AppSettings) {
     [computeStats, ensureEditor],
   );
 
+  /** Puts a note into the editor as it was just read; its next save goes against that version. */
+  const showNote = useCallback(
+    (fresh: OpenedNote, focus: boolean) => {
+      const open = current(fresh);
+      base.current = {
+        key: noteKey({ folder: open.folder, id: fresh.id }),
+        version: fresh.version,
+      };
+      show(open, fresh.text, focus);
+    },
+    [show],
+  );
+
+  /** Typed text waits for its save, or a save was refused: the text here wins over a reading. */
+  const textWaits = useCallback(() => pending.current !== null || conflict.current !== null, []);
+
+  /**
+   * The open note's text could not be saved, so what was asked for does not happen and the text
+   * stays. After a change outside nothing is sent again, so nothing else says why: the notice
+   * comes back in case it was closed.
+   */
+  const textStays = useCallback(() => {
+    if (conflict.current !== null) report(changedNotice.current());
+  }, [report]);
+
   useEffect(() => {
     editor.current?.setReadOnly(!writable);
   }, [writable]);
@@ -1602,15 +1649,18 @@ export function useNotesArea(app: AppSettings) {
       setListFailed(false);
       // The titles for links follow every list (ADR 0016): made, renamed, deleted notes.
       reloadTargets();
-      // The open note's sticky note was closed elsewhere: edit it here again, fresh from disk.
+      // The open note's sticky note was closed elsewhere: edit it here again, fresh from disk, once
+      // a save on its way has landed.
+      const run = saving.current;
+      await run;
       const open = noteRef.current;
       if (open?.id != null) {
         const row = next.find((r) => sameNote(r, { folder: open.folder, id: open.id ?? "" }));
-        if (row && row.onDesktop !== open.onDesktop) {
+        // Never over text that waits or was refused: the next list after it settled shows it.
+        if (row && row.onDesktop !== open.onDesktop && !textWaits()) {
           const fresh = await readNote(open.folder, open.id);
-          if (noteRef.current === open) {
-            remember(fresh);
-            show(current(fresh), fresh.text, false);
+          if (noteRef.current === open && !textWaits() && saving.current === run) {
+            showNote(fresh, false);
           }
         }
       }
@@ -1626,7 +1676,7 @@ export function useNotesArea(app: AppSettings) {
       }
     }
     // `listKey` names the folders in `foldersRef`.
-  }, [listKey, fail, remember, show, reloadTargets, cardsLoading, cardsLoaded]);
+  }, [listKey, fail, showNote, textWaits, reloadTargets, cardsLoading, cardsLoaded]);
 
   useEffect(() => {
     reloadRef.current = reloadList;
@@ -1638,12 +1688,10 @@ export function useNotesArea(app: AppSettings) {
    * unsaved text the next save is refused as `changed`, and that notice asks first.
    */
   const refreshOpen = useCallback(async () => {
-    /** Typed text waits for its save, or a save was refused: the text here wins. */
-    const busy = () => pending.current !== null || conflict.current !== null;
     const run = saving.current;
     await run;
     const open = noteRef.current;
-    if (open?.id == null || open.onDesktop || creating.current !== null || busy()) return;
+    if (open?.id == null || open.onDesktop || creating.current !== null || textWaits()) return;
     const key = noteKey({ folder: open.folder, id: open.id });
     let fresh: OpenedNote;
     try {
@@ -1654,11 +1702,10 @@ export function useNotesArea(app: AppSettings) {
     }
     // A save that started while the note was read has taken its text out of `pending`; the text
     // in the editor is newer than the file read here.
-    if (noteRef.current !== open || busy() || saving.current !== run) return;
-    if (versions.current.get(key) === fresh.version) return;
-    remember(fresh);
-    show(current(fresh), fresh.text, editorFocused.current);
-  }, [remember, show]);
+    if (noteRef.current !== open || textWaits() || saving.current !== run) return;
+    if (base.current?.key === key && base.current.version === fresh.version) return;
+    showNote(fresh, editorFocused.current);
+  }, [showNote, textWaits]);
   const refreshRef = useRef(refreshOpen);
   useEffect(() => {
     refreshRef.current = refreshOpen;
@@ -1810,8 +1857,16 @@ export function useNotesArea(app: AppSettings) {
       // A shared note's page first: its text is saved before another note shows.
       if (!(await leaveShared(byPerson)) || mine !== generation.current) return;
       const open = noteRef.current;
-      if (open?.id != null && sameNote({ folder: open.folder, id: open.id }, ref)) {
-        await flush();
+      const same = open?.id != null && sameNote({ folder: open.folder, id: open.id }, ref);
+      if (same) {
+        if (!(await flush())) {
+          // Not saved: reading the note again would put another text over the one typed here.
+          if (mine !== generation.current) return;
+          textStays();
+          setPane("note");
+          setView("browse");
+          return;
+        }
       } else if (!(await (byPerson ? leaveByPerson() : leave()))) {
         // Not saved: switching would lose the text. The note stays open and says so.
         return;
@@ -1820,17 +1875,19 @@ export function useNotesArea(app: AppSettings) {
       await taskQueue.current;
       if (mine !== generation.current) return;
       try {
+        const run = saving.current;
         const opened = await readNote(ref.folder, ref.id);
         if (mine !== generation.current) return;
-        remember(opened);
-        show(current(opened), opened.text, focus);
+        // Typed into the open note while it was read: that text stays and is saved as usual.
+        const typedOn = same && noteRef.current === open && (textWaits() || saving.current !== run);
+        if (!typedOn) showNote(opened, focus);
         setPane("note");
         setView("browse");
       } catch (e) {
         if (mine === generation.current && !quiet) fail(e);
       }
     },
-    [fail, flush, leave, leaveByPerson, leaveShared, remember, show],
+    [fail, flush, leave, leaveByPerson, leaveShared, showNote, textStays, textWaits],
   );
 
   /**
@@ -2384,7 +2441,11 @@ export function useNotesArea(app: AppSettings) {
         noteRef.current?.id != null &&
         sameNote(ref, { ...noteRef.current, id: noteRef.current.id })
       ) {
-        await flush();
+        // The trash would hold the note without the text that could not be saved.
+        if (!(await flush())) {
+          textStays();
+          return false;
+        }
         show(null, "", false);
         setPane("list");
       }
@@ -2914,10 +2975,9 @@ export function useNotesArea(app: AppSettings) {
         saveTimer.current = null;
       }
       pending.current = null;
-      remember(fresh);
       leaveAnyway.current.reset();
       setNotices((slots) => clearNotice(clearNotice(slots, "unsaved"), "error"));
-      show(current(fresh), fresh.text, true);
+      showNote(fresh, true);
       void reloadRef.current();
     } catch (e) {
       fail(e);
@@ -4802,10 +4862,14 @@ export function useNotesArea(app: AppSettings) {
     expected: string,
   ): Promise<RestoreResult> => {
     try {
+      // Text typed here goes first, so the backend keeps it as a version; refused, it stays.
+      if (isOpen(ref) && !(await flush())) {
+        textStays();
+        return "failed";
+      }
       const fresh = await restoreVersion(ref.folder, ref.id, row.id, expected);
-      remember(fresh);
       if (isOpen(ref)) {
-        show(current(fresh), fresh.text, true);
+        showNote(fresh, true);
         setPane("note");
         setView("browse");
       } else {

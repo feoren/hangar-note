@@ -33,6 +33,7 @@ import {
   NO_ANSWER_ERROR,
   noteTabs,
   onTabsChanged,
+  deleteEmptyNote,
   deleteNote,
   followLink,
   getStatus,
@@ -533,8 +534,9 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
           open.autoTitled &&
           textRef.current.trim() === ""
         ) {
-          // A new note left empty is not kept (Hangar's quick note).
-          await deleteNote(folder(open), open.id);
+          // A new note left empty is not kept (Hangar's quick note), unless another computer
+          // wrote into it meanwhile: then only the window closes.
+          if (!(await deleteEmptyNote(folder(open), open.id))) await closeNote();
           saver.dispose();
           return;
         }

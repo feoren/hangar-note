@@ -44,6 +44,7 @@ const api = vi.hoisted(() => {
     renameNote: vi.fn(),
     writeSticky: vi.fn(),
     deleteNote: vi.fn(),
+    deleteEmptyNote: vi.fn(),
     noteFlushed: vi.fn(),
     closeNote: vi.fn(),
     copyText: vi.fn(),
@@ -100,6 +101,7 @@ vi.mock("./api", async (importOriginal) => ({
   renameNote: api.renameNote,
   writeSticky: api.writeSticky,
   deleteNote: api.deleteNote,
+  deleteEmptyNote: api.deleteEmptyNote,
   noteFlushed: api.noteFlushed,
   closeNote: api.closeNote,
   onCloseRequested: api.onCloseRequested,
@@ -304,6 +306,7 @@ beforeEach(() => {
   api.writeSticky.mockResolvedValue("v2");
   api.renameNote.mockResolvedValue(null);
   api.deleteNote.mockResolvedValue(null);
+  api.deleteEmptyNote.mockResolvedValue(true);
   api.noteFlushed.mockResolvedValue(null);
   api.closeNote.mockResolvedValue(null);
   api.copyText.mockResolvedValue(true);
@@ -501,7 +504,7 @@ describe("note window", () => {
     api.getSticky.mockResolvedValue({ ...note, title: "Notiz 2", autoTitled: true, text: "" });
     await render();
     await request("close");
-    expect(api.deleteNote).toHaveBeenCalledWith(GENERAL, ID);
+    expect(api.deleteEmptyNote).toHaveBeenCalledWith(GENERAL, ID);
     expect(api.closeNote).not.toHaveBeenCalled();
   });
 
@@ -517,9 +520,18 @@ describe("note window", () => {
     await render();
     await type("   ");
     await request("close");
-    expect(api.deleteNote).toHaveBeenCalledWith(GENERAL, ID);
+    expect(api.deleteEmptyNote).toHaveBeenCalledWith(GENERAL, ID);
     expect(api.renameNote).not.toHaveBeenCalled();
     expect(api.closeNote).not.toHaveBeenCalled();
+  });
+
+  it("only closes a new empty note another computer wrote into meanwhile", async () => {
+    api.getSticky.mockResolvedValue({ ...note, title: "Notiz 2", autoTitled: true, text: "" });
+    api.deleteEmptyNote.mockResolvedValue(false);
+    await render();
+    await request("close");
+    expect(api.deleteNote).not.toHaveBeenCalled();
+    expect(api.closeNote).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a note of its own title and stays read only while the notes are read only", async () => {

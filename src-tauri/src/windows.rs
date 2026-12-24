@@ -2006,6 +2006,41 @@ pub fn delete_note<R: Runtime>(
     Ok(())
 }
 
+/// Removes a new note its editor leaves empty, with its sticky window, only while its file still
+/// holds nothing (`NotesService::remove_if_empty_new`): the editor knows only its own text, and
+/// another computer may have written into the note. `false`, and nothing changes, when it stays.
+pub fn remove_empty_note<R: Runtime>(
+    app: &AppHandle<R>,
+    service: &NotesService,
+    saver: &BoundsSaver,
+    replies: &Replies,
+    caller: &str,
+    key: &NoteKey,
+) -> Result<bool, AppError> {
+    let label = sticky_label(key);
+    // On the desktop its sticky note is the only editor and decides itself.
+    if caller != label && app.get_webview_window(&label).is_some() {
+        return Ok(false);
+    }
+    saver.flush(Some(&label));
+    let mut kept = false;
+    let closed = sticky_tabs::close_and_hand_on(app, service, key, || {
+        if !service.remove_if_empty_new(key) {
+            kept = true;
+            // Ends the closing before the window goes; never leaves this function.
+            return Err(AppError::NotSaved);
+        }
+        replies.answer(&label, NoteReply::Deleted);
+        Ok(())
+    });
+    if kept {
+        return Ok(false);
+    }
+    closed?;
+    notify_hub(app);
+    Ok(true)
+}
+
 /// Every editor that may hold unsaved text: the sticky notes and the notes area.
 fn editors<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
     app.webview_windows()

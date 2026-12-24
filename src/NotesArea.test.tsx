@@ -86,6 +86,7 @@ const api = vi.hoisted(() => ({
   createNote: vi.fn(),
   renameNote: vi.fn(),
   deleteNote: vi.fn(),
+  deleteEmptyNote: vi.fn(),
   fromDesktop: vi.fn(),
   toDesktop: vi.fn(),
   attachTab: vi.fn(),
@@ -198,6 +199,7 @@ vi.mock("./api", async (importOriginal) => ({
   createNote: api.createNote,
   renameNote: api.renameNote,
   deleteNote: api.deleteNote,
+  deleteEmptyNote: api.deleteEmptyNote,
   restoreNote: api.restoreNote,
   listTrash: api.listTrash,
   setNoteColor: api.setNoteColor,
@@ -712,6 +714,7 @@ beforeEach(() => {
   api.writeNote.mockResolvedValue("v-saved");
   api.renameNote.mockResolvedValue(null);
   api.deleteNote.mockResolvedValue(null);
+  api.deleteEmptyNote.mockResolvedValue(true);
   api.fromDesktop.mockResolvedValue(null);
   api.toDesktop.mockResolvedValue(null);
   api.attachTab.mockResolvedValue(null);
@@ -1072,7 +1075,32 @@ describe("notes area", () => {
     await settle();
     expect(api.noteFlushed).toHaveBeenCalledWith(true);
     await click(button(t("notes.backToList")));
-    expect(api.deleteNote).toHaveBeenCalledWith(GENERAL, A);
+    // Checked by the backend: only while the file is still empty.
+    expect(api.deleteEmptyNote).toHaveBeenCalledWith(GENERAL, A);
+    expect(api.deleteNote).not.toHaveBeenCalled();
+  });
+
+  it("keeps a new empty note another computer wrote into meanwhile", async () => {
+    api.takeHubRequests.mockResolvedValue([{ kind: "quick" }]);
+    await render();
+    await act(async () => {
+      editor.options?.onChange("x");
+      await Promise.resolve();
+    });
+    await settle();
+    await act(async () => {
+      editor.options?.onChange("");
+      await Promise.resolve();
+    });
+    await settle();
+    // The backend finds the other text and leaves the note alone.
+    api.deleteEmptyNote.mockResolvedValue(false);
+    api.listNotes.mockResolvedValue([row(A, "Notiz 1", "mint", { preview: "fremder Text" })]);
+    await click(button(t("notes.backToList")));
+    await frames();
+    expect(api.deleteNote).not.toHaveBeenCalled();
+    expect(api.renameNote).not.toHaveBeenCalled();
+    expect(titles()).toEqual(["Notiz 1"]);
   });
 });
 
@@ -2100,7 +2128,7 @@ describe("notes area, the archive (ADR 0032), follow-up of the review", () => {
     await render("hangar");
     await openNoteMenu("Projekt");
     await click(menuItem(t("archive.move")));
-    expect(api.deleteNote).toHaveBeenCalledWith(GENERAL, B);
+    expect(api.deleteEmptyNote).toHaveBeenCalledWith(GENERAL, B);
     expect(api.setNoteArchived).not.toHaveBeenCalled();
     expect(container.textContent).not.toContain(t("archive.archived", { title: "Notiz 1" }));
   });
@@ -3452,6 +3480,99 @@ describe("notes area: a note changed outside", () => {
     await type("Einkaufen\nneu");
     await flushHub();
     expect(api.writeNote).toHaveBeenLastCalledWith(GENERAL, A, "Einkaufen\nneu", `v-${A}`);
+  });
+
+  /** Types this person's text; the stand-in editor is told that it holds it. */
+  async function typeMine() {
+    editor.text = "Einkaufen\nmeine Fassung";
+    await type(editor.text);
+  }
+
+  /** The note as another program left it: every reading answers this text and version. */
+  function changedByOthers() {
+    api.readNote.mockResolvedValue(
+      opened(A, "Einkaufen", { text: "Einkaufen\nfremder Text", version: "v-9" }),
+    );
+    api.writeNote.mockRejectedValue("changed");
+  }
+
+  /** The person's text still stands with its warning, and nothing went over the other text. */
+  async function keepsTheText(writes: number) {
+    expect(editor.text).toBe("Einkaufen\nmeine Fassung");
+    expect(alertText()).toContain(t("error.changed"));
+    expect(container.querySelector(".note-unsaved")).not.toBeNull();
+    // Even a backend that took a save now would get none: the text rests on the old version.
+    api.writeNote.mockResolvedValue("v-10");
+    await flushHub();
+    expect(api.writeNote).toHaveBeenCalledTimes(writes);
+    for (const call of api.writeNote.mock.calls) expect(call[3]).toBe(`v-${A}`);
+  }
+
+  it("keeps the refused text when the open note's row is clicked again", async () => {
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    changedByOthers();
+    await typeMine();
+    await flushHub();
+    expect(alertText()).toContain(t("error.changed"));
+    await click(rowButton("Einkaufen"));
+    await keepsTheText(1);
+  });
+
+  it("keeps the text when only the click on the open note's row finds the change", async () => {
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    changedByOthers();
+    await typeMine();
+    expect(api.writeNote).not.toHaveBeenCalled();
+    await click(rowButton("Einkaufen"));
+    await keepsTheText(1);
+  });
+
+  it("keeps words typed while the click on the open note reads it again", async () => {
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    let answer: (note: OpenedNote) => void = () => undefined;
+    api.readNote.mockReturnValue(
+      new Promise<OpenedNote>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await click(rowButton("Einkaufen"));
+    await typeMine();
+    api.writeNote.mockRejectedValue("changed");
+    await act(async () => {
+      answer(opened(A, "Einkaufen", { text: "Einkaufen\nfremder Text", version: "v-9" }));
+      await Promise.resolve();
+    });
+    await flushHub();
+    await keepsTheText(1);
+  });
+
+  it("keeps the refused text when the list says the note is on the desktop now", async () => {
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    changedByOthers();
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint", { onDesktop: true }),
+      row(B, "Projekt", "sky"),
+    ]);
+    // The refused save loads the list again, which shows the note as opened elsewhere.
+    await typeMine();
+    await flushHub();
+    await frames();
+    await keepsTheText(1);
+  });
+
+  it("deletes no note whose text could not be saved", async () => {
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    changedByOthers();
+    await typeMine();
+    await openRowMenu("Einkaufen");
+    await click(menuItem(t("notes.delete")));
+    expect(api.deleteNote).not.toHaveBeenCalled();
+    await keepsTheText(1);
   });
 
   it("does not set a tick on a card whose note changed outside, and shows it as it is now", async () => {
@@ -5137,7 +5258,7 @@ describe("notes area: the note of a branch (ADR 0027)", () => {
     // Emptied again and left, the new note held nothing and goes.
     await type("");
     await click(button(t("notes.backToList")));
-    expect(api.deleteNote).toHaveBeenCalledWith({ path: SHOP }, C);
+    expect(api.deleteEmptyNote).toHaveBeenCalledWith({ path: SHOP }, C);
     expect(api.renameNote).not.toHaveBeenCalled();
   });
 
@@ -6900,6 +7021,27 @@ describe("notes area: earlier versions (ADR 0019)", () => {
     await type("!");
     await flushHub();
     expect(api.writeNote).toHaveBeenLastCalledWith(GENERAL, A, expect.any(String), "v-restored");
+  });
+
+  it("brings no version back over a text that could not be saved", async () => {
+    await render("hangar");
+    await openVersions();
+    api.writeNote.mockRejectedValue("changed");
+    await type("Einkaufen\nmeine Fassung");
+    await click(button(t("versions.restore")));
+    await frames();
+    expect(api.restoreVersion).not.toHaveBeenCalled();
+    expect(editor.text).not.toContain("Milch und Eier");
+    expect(alertText()).toContain(t("error.changed"));
+    api.writeNote.mockResolvedValue("v-10");
+    await flushHub();
+    expect(api.writeNote).toHaveBeenCalledTimes(1);
+    expect(api.writeNote).toHaveBeenCalledWith(
+      GENERAL,
+      A,
+      "Einkaufen\nmeine Fassung",
+      expect.not.stringContaining("restored"),
+    );
   });
 
   it("says calmly when the note changed meanwhile and loads the page again", async () => {

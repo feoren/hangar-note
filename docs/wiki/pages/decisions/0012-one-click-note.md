@@ -84,6 +84,8 @@ goes to the trash (`src/NoteWindow.tsx`). That path is reused, not built again.
      deleted or quit empty (`NotesStore::discard_empty_note`, only while its file is still empty
      under the scope lock): there is nothing to lose, and the trash does not fill with empty
      notes. Once it had text, it goes into the trash as every note does, also when emptied again.
+   - The editor asks for that with `delete_note` and `onlyEmpty` (2026-12-24): the backend reads the
+     file once more, and a note another computer wrote into meanwhile stays.
    - Quitting removes notes that are empty and still auto titled, after every editor saved
      (`NotesService::remove_empty_new_notes` before `app.exit`), so a one-click note left open
      and empty does not stay for good: "auto titled" lives only in memory.

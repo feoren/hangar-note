@@ -553,20 +553,18 @@ pub async fn delete_note(
     service: Service<'_>,
     folder: NoteFolder,
     id: String,
-) -> Result<(), AppError> {
-    checked_key(window.label(), &folder, &id)?;
+    only_empty: bool,
+) -> Result<bool, AppError> {
+    let key = checked_key(window.label(), &folder, &id)?;
     let label = window.label().to_owned();
     let service = Arc::clone(service.inner());
     waiting_for_views(move || {
-        windows::delete_note(
-            &app,
-            &service,
-            &app.state::<BoundsSaver>(),
-            &app.state::<Replies>(),
-            &label,
-            &folder,
-            &id,
-        )
+        let (saver, replies) = (app.state::<BoundsSaver>(), app.state::<Replies>());
+        if only_empty {
+            return windows::remove_empty_note(&app, &service, &saver, &replies, &label, &key);
+        }
+        windows::delete_note(&app, &service, &saver, &replies, &label, &folder, &id)?;
+        Ok(true)
     })
     .await
 }

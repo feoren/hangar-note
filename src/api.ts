@@ -1070,7 +1070,13 @@ export const newSticky = (base: string) => invoke<OpenedNote>("new_sticky", { ba
 export const renameNote = (folder: NoteFolder, id: string, title: string, byPerson: boolean) =>
   invoke<Renamed | null>("rename_note", { folder, id, title, byPerson });
 export const deleteNote = (folder: NoteFolder, id: string) =>
-  invoke<null>("delete_note", { folder, id });
+  invoke<boolean>("delete_note", { folder, id, onlyEmpty: false });
+/**
+ * Removes a new note that was left empty, only while its file still holds nothing: checked by the
+ * backend, since another computer may have written into it. `false` when the note stays.
+ */
+export const deleteEmptyNote = (folder: NoteFolder, id: string) =>
+  invoke<boolean>("delete_note", { folder, id, onlyEmpty: true });
 /** The open tasks of the notes in `folders` (ADR 0016). */
 export const openTasks = (folders: NoteFolder[]) => invoke<OpenTasks>("open_tasks", { folders });
 /** The notes of `folders` that have an open task, archived ones included (ADR 0025). */
