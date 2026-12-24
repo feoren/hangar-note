@@ -985,7 +985,7 @@
   "locked.introKeep": "コードを書き留めるか、この PC 以外の場所に保存してください。",
   "locked.setUp": "設定する",
   "locked.codeTitle": "あなたのコード",
-  "locked.codeText": "表示されるのは今だけです。コピーしたコードは 1 分後に消えます。PC が異常終了すると残ることがあります。",
+  "locked.codeText": "表示されるのは今だけです。コピーしたコードは 1 分後にクリップボードから消えます。PC が異常終了すると残ることがあります。",
   "locked.codeHeading": "Hangar Note のロックしたメモのコード",
   "locked.codeNotThere": "そこには保存できません。このフォルダーは Hangar Note か Git のもの、または同期されています。USB メモリなどを使ってください。",
   "locked.checkTitle": "かんたんな確認",

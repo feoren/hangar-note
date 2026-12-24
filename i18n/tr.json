@@ -985,7 +985,7 @@
   "locked.introKeep": "Kodu bir yere yaz ya da bu bilgisayarda olmayan bir yere kaydet.",
   "locked.setUp": "Kur",
   "locked.codeTitle": "Kodun",
-  "locked.codeText": "Onu yalnızca şimdi görürsün. Kopyalanan kod bir dakika sonra kaybolur. Bilgisayar çökerse orada kalabilir.",
+  "locked.codeText": "Onu yalnızca şimdi görürsün. Kopyalarsan bir dakika sonra panodan kaybolur. Bilgisayar çökerse orada kalabilir.",
   "locked.codeHeading": "Hangar Note içindeki kilitli notların kodu",
   "locked.codeNotThere": "Oraya olmaz: bu klasör Hangar Note’a ya da Git’e ait veya eşitleniyor. Örneğin bir USB bellek kullan.",
   "locked.checkTitle": "Kısa bir kontrol",

@@ -985,7 +985,7 @@
   "locked.introKeep": "Write the code down, or save it somewhere that is not on this PC.",
   "locked.setUp": "Set up",
   "locked.codeTitle": "Your code",
-  "locked.codeText": "You only see it now. A copied code is gone after a minute. If the PC crashes, it may stay there.",
+  "locked.codeText": "You only see it now. Copied, it leaves the clipboard after a minute. If the PC crashes, it may stay there.",
   "locked.codeHeading": "Code for your locked notes in Hangar Note",
   "locked.codeNotThere": "Not there: this folder belongs to Hangar Note or to Git, or it is synced. Use a USB stick, for example.",
   "locked.checkTitle": "A quick check",

@@ -985,7 +985,7 @@
   "locked.introKeep": "Zapisz kod na kartce albo w miejscu, które nie leży na tym komputerze.",
   "locked.setUp": "Skonfiguruj",
   "locked.codeTitle": "Twój kod",
-  "locked.codeText": "Widzisz go tylko teraz. Skopiowany kod znika po minucie. Jeśli komputer się zawiesi, może tam zostać.",
+  "locked.codeText": "Widzisz go tylko teraz. Po skopiowaniu znika ze schowka po minucie. Jeśli komputer się zawiesi, może tam zostać.",
   "locked.codeHeading": "Kod do zablokowanych notatek w Hangar Note",
   "locked.codeNotThere": "Nie tam: ten folder należy do Hangar Note, do Gita albo jest synchronizowany. Weź na przykład pendrive.",
   "locked.checkTitle": "Krótkie sprawdzenie",
