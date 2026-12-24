@@ -1332,42 +1332,108 @@ fn a_move_that_waits_for_an_old_vault_can_be_given_up_for_the_new_one() {
     assert_eq!(w.notes().list(session).unwrap().rows.len(), 1);
 }
 
-/// Its sealed copy cannot be reached or changed; giving up leaves it as it is.
+/// "Remove lock" stopped at `step` in a vault that is an old one by now, and is missing or read only.
+fn stuck_unlock(at: &'static str, missing: bool) -> (World, String) {
+    let mut w = World::new("session-other-unlock");
+    let id = w.note();
+    let hook = move |name: &'static str, _: &std::path::Path| {
+        assert!(name != at, "crash");
+        Ok(())
+    };
+    let run =
+        std::panic::AssertUnwindSafe(|| with_hook(hook, || w.notes().remove_lock(w.session, &id)));
+    assert!(std::panic::catch_unwind(run).is_err());
+    let aside = w.dir.path().join("away");
+    fs::rename(w.old_folder(), &aside).unwrap();
+    w.app = start(&w.dir, FakeShell::default());
+    w.start_over();
+    if !missing {
+        fs::rename(&aside, w.old_folder()).unwrap();
+    }
+    let moves = w.notes().resume_moves();
+    let [stopped] = &moves.open[..] else {
+        panic!("not one move: {moves:?}");
+    };
+    assert!(matches!(stopped.outcome, Outcome::Stopped { .. }));
+    let journal = stopped.journal.clone();
+    (w, journal)
+}
+
+/// Its sealed copy cannot be reached or changed; giving up leaves it as it is, also after the plain
+/// note was edited or renamed.
 #[test]
 fn removing_a_lock_in_an_old_vault_can_be_given_up() {
-    for missing in [false, true] {
-        let mut w = World::new("session-other-unlock");
-        let general = NoteFolder::general();
-        let id = w.note();
-        // A file another program holds: the plaintext is there, the sealed one still too.
-        let hook = |name: &'static str, _: &std::path::Path| {
-            assert!(name != "sealed-hide", "crash");
-            Ok(())
-        };
-        let run = std::panic::AssertUnwindSafe(|| {
-            with_hook(hook, || w.notes().remove_lock(w.session, &id))
-        });
-        assert!(std::panic::catch_unwind(run).is_err());
-        let aside = w.dir.path().join("away");
-        fs::rename(w.old_folder(), &aside).unwrap();
-        w.app = start(&w.dir, FakeShell::default());
-        let (_, open) = w.start_over();
-        if !missing {
-            fs::rename(&aside, w.old_folder()).unwrap();
-        }
-        let moves = w.notes().resume_moves();
-        let [stopped] = &moves.open[..] else {
-            panic!("not one move: {moves:?}");
-        };
-        assert!(matches!(stopped.outcome, Outcome::Stopped { .. }));
-        w.notes().discard(&stopped.journal).unwrap();
-        assert!(w.status().news.moves.open.is_empty());
-        assert_eq!(w.app.service.list_notes(&general).unwrap().len(), 1);
-        assert!(w.notes().is_open(open.session));
-        if !missing {
-            assert!(w.old_folder().join(format!("{id}.note")).exists());
+    let general = NoteFolder::general();
+    for at in ["sealed-hide", "sealed-check"] {
+        for missing in [false, true] {
+            for change in ["none", "edited", "renamed"] {
+                let (w, journal) = stuck_unlock(at, missing);
+                let service = &w.app.service;
+                let id = service.list_notes(&general).unwrap()[0].id.clone();
+                match change {
+                    "edited" => {
+                        service
+                            .write(crate::service::Editor::Hub, &general, &id, "edited", None)
+                            .unwrap();
+                    }
+                    "renamed" => {
+                        service.rename(&general, &id, "Other", true).unwrap();
+                    }
+                    _ => {}
+                }
+                let old = w.old_folder();
+                let before = (!missing).then(|| snapshot(&old));
+                w.notes().discard(&journal).unwrap();
+                assert_eq!((!missing).then(|| snapshot(&old)), before);
+                assert!(w.status().news.moves.open.is_empty());
+                assert_eq!(service.list_notes(&general).unwrap().len(), 1);
+                // The note can be locked into the new place.
+                let session = w.status().session.unwrap();
+                let moved = w.notes().lock_note(session, &general, &id).unwrap();
+                assert!(matches!(moved.moved.unwrap().outcome, Outcome::Done { .. }));
+            }
         }
     }
+}
+
+/// Without the plain note the sealed one may be the last: hidden, or nobody can tell.
+#[test]
+fn removing_a_lock_is_not_given_up_when_the_plain_note_is_gone() {
+    let general = NoteFolder::general();
+    for missing in [false, true] {
+        let (w, journal) = stuck_unlock("sealed-check", missing);
+        let service = &w.app.service;
+        let id = service.list_notes(&general).unwrap()[0].id.clone();
+        service.delete(&general, &id).unwrap();
+        let refused = w.notes().discard(&journal);
+        let expected = if missing { "no-vault" } else { "unconfirmed" };
+        assert_eq!(code(refused), expected);
+        assert_eq!(w.status().news.moves.open.len(), 1);
+    }
+    // In its place under its own name it is safe: nothing is lost by giving up.
+    let (w, journal) = stuck_unlock("sealed-hide", false);
+    let service = &w.app.service;
+    let id = service.list_notes(&general).unwrap()[0].id.clone();
+    service.delete(&general, &id).unwrap();
+    let before = snapshot(&w.old_folder());
+    w.notes().discard(&journal).unwrap();
+    assert_eq!(snapshot(&w.old_folder()), before);
+}
+
+/// Another computer's place whose notes have not arrived yet: hidden, a second place would be set
+/// up beside it unnoticed.
+#[test]
+fn an_empty_vault_shows_while_there_is_no_place_for_new_notes() {
+    let w = World::new("session-empty-first");
+    fs::remove_dir_all(w.data()).unwrap();
+    let app = start(&w.dir, FakeShell::default());
+    let status = app.notes.status().unwrap();
+    assert_eq!(status.home, Home::None);
+    let [found] = &status.vaults[..] else {
+        panic!("not one vault");
+    };
+    assert_eq!((found.trust, found.notes), (Trust::Unknown, 0));
+    app.notes.unlock_with_code(None, &w.code).unwrap();
 }
 
 /// The last step went through, and only then a lock or the end of the watch came.

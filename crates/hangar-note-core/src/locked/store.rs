@@ -681,9 +681,14 @@ impl LockedStore {
         Ok(vaults)
     }
 
-    /// The vaults worth showing: a set-up that was given up leaves an empty one nobody knows.
+    /// The vaults worth showing: a set-up that was given up leaves an empty one nobody knows. Without
+    /// a home it shows all the same: it may be another computer's, whose notes are still to come,
+    /// and hiding it would have the person set up a second one beside it.
     pub fn vaults_to_show(&self) -> Result<Vec<FoundVault>, LockedError> {
         let mut found = self.vaults()?;
+        if !found.iter().any(|found| found.trust == Trust::Home) {
+            return Ok(found);
+        }
         found.retain(|found| {
             let trash = || trash_files(&self.root().join(found.vault.to_hex()).join(TRASH_DIR));
             found.trust != Trust::Unknown || found.notes > 0 || !trash().is_empty()

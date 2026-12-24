@@ -454,10 +454,12 @@ Linux. The code works everywhere. Lock events of each platform feed the same sta
   notes here" lets it be written to again. Moves of the old place stay recorded and go on then; those
   that need no key and no write there end by themselves. A move names its vault (`Moved.vault`): one that
   waits for the old place can be given up, also if that place is missing or read only, which leaves
-  every copy as it is. Until then the note cannot be locked into the new place (`waits-for-other-vault`).
+  every copy as it is. "Remove lock" is then given up as long as the plain note is in the list and
+  opens, edited or not; without it only if the sealed file has its own name. Until then the note cannot be locked into the new place (`waits-for-other-vault`).
   Rescued text of the old place is announced (`rescuedWaiting`) and comes back with "put new notes
   here". A list nobody can read or a missing folder can be started over as well. The empty folder of a
-  set-up that was given up is not listed.
+  set-up that was given up is not listed once there is a home. Without one it is: it may be another
+  computer's place whose notes are still to come.
 - **A set-up that went through counts**, also if a lock or the end of the watch turned its answer into an
   error: `SetUp.vault` names the new place, and once the state names it as the home the code is valid.
   Trying again succeeds then; it makes nothing anew.

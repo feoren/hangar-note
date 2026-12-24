@@ -1149,10 +1149,10 @@ impl Moves<'_> {
                 );
                 // A vault that is gone or may not be written, an old one above all, would hold the
                 // move forever. Nothing is lost if the sealed file has its own name, or the plain
-                // one still has the same text.
+                // note is there: edited since, its text is the newer one.
                 if let Err(error) = back {
                     let named = matches!(self.locked.is_hidden(&vault, &journal.hidden), Ok(false));
-                    if !named && !self.service.store().is_unchanged(journal.plain())? {
+                    if !named && !self.is_readable(&journal) {
                         return Err(error);
                     }
                 }
@@ -1161,6 +1161,14 @@ impl Moves<'_> {
         }
         self.drop_record(&journal)?;
         Ok(remains)
+    }
+
+    /// Whether the plain note is in the list and opens, whatever its name and text are by now.
+    fn is_readable(&self, journal: &Journal) -> bool {
+        let store = self.service.store();
+        store
+            .folder_for_key(&journal.scope)
+            .is_some_and(|folder| store.read_note_versioned(&folder, &journal.note).is_ok())
     }
 
     // ----- Plaintext that comes back ---------------------------------------------------------------
