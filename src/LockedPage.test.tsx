@@ -213,6 +213,14 @@ it("lets no title or earlier version out by a selection that starts beside the p
   expect(fromBeside(versions, "dragstart")).toBe(true);
 });
 
+it("names the editor of a locked note a note, not a shared one", async () => {
+  const { area } = await page(opened());
+  await act(() => area.open(NOTE_ID));
+  await settle();
+  const label = document.querySelector(".cm-content")?.getAttribute("aria-label");
+  expect(label).toBe(t("note.editorLabel"));
+});
+
 it("locks at once from the earlier versions too", async () => {
   const { backend, area } = await page(opened());
   await act(() => area.open(NOTE_ID));

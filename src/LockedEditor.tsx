@@ -41,7 +41,7 @@ export function LockedEditor(props: Props) {
     const made = createNoteEditor(element, {
       secret: { copy: (text) => latest.current.copy(text) },
       text: latest.current.text(),
-      label: t("sharedNotes.editorLabel"),
+      label: t("note.editorLabel"),
       placeholder: t("note.placeholder"),
       taskLabel: t("note.task"),
       readOnly: latest.current.readOnly,
