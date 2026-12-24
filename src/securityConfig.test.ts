@@ -150,6 +150,14 @@ describe("the updater", () => {
 });
 
 /** ADR 0017: the quick search window may search, open one note, close itself and show itself. */
+/** The installer starts nothing it fetched itself: Microsoft's WebView2 bootstrapper is inside it. */
+describe("the Windows installer", () => {
+  it("carries the WebView2 bootstrapper", () => {
+    const windows = field(field(readConfig("tauri.conf.json"), "bundle"), "windows");
+    expect(field(field(windows, "webviewInstallMode"), "type")).toBe("embedBootstrapper");
+  });
+});
+
 describe("the quick search window's capability", () => {
   it("grants only its own commands, and only to the window labelled search", () => {
     const capability = readConfig("capabilities/search.json");
