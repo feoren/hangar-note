@@ -527,48 +527,27 @@ impl Watch {
         created && self.looked.is_some_and(|looked| at <= looked)
     }
 
-    /// A task whose words changed: in a note read again, a key is gone and another one of the
-    /// same day and time is new, on the same line or as the only such pair.
+    /// [`renames`] of every note read again.
     fn note_renames(&mut self, scan: &Scan) {
+        // Grouped once: many notes times many tasks otherwise.
+        let mut by_note: HashMap<(&str, &str), Vec<(String, usize)>> = HashMap::new();
+        for r in &scan.found {
+            by_note
+                .entry((&r.scope, &r.id))
+                .or_default()
+                .push((r.key.clone(), r.line));
+        }
         for note in scan.read.keys() {
-            let current: Vec<(String, usize)> = scan
-                .found
-                .iter()
-                .filter(|r| r.scope == note.0 && r.id == note.1)
-                .map(|r| (r.key.clone(), r.line))
-                .collect();
-            let earlier = self.earlier.insert(note.clone(), current.clone());
-            let Some(earlier) = earlier else {
-                continue;
-            };
-            let missing = |from: &[(String, usize)], in_: &[(String, usize)]| {
-                from.iter()
-                    .filter(|(key, _)| in_.iter().all(|(other, _)| other != key))
-                    .cloned()
-                    .collect::<Vec<_>>()
-            };
-            let gone = missing(&earlier, &current);
-            let mut new = missing(&current, &earlier);
-            let mut left = Vec::new();
-            for (old, line) in gone {
-                let same = new
-                    .iter()
-                    .position(|(key, at)| *at == line && term_of(key) == term_of(&old));
-                match same {
-                    Some(index) => self.renamed_to(old, new.remove(index).0),
-                    None => left.push(old),
-                }
-            }
-            for old in &left {
-                let term = term_of(old);
-                let of_term: Vec<usize> = (0..new.len())
-                    .filter(|&i| term_of(&new[i].0) == term)
-                    .collect();
-                if let [index] = of_term[..] {
-                    if left.iter().filter(|key| term_of(key) == term).count() == 1 {
-                        self.renamed_to(old.clone(), new.remove(index).0);
-                    }
-                }
+            let current = by_note
+                .remove(&(note.0.as_str(), note.1.as_str()))
+                .unwrap_or_default();
+            let changed = self
+                .earlier
+                .get(note)
+                .map(|earlier| renames(earlier, &current));
+            self.earlier.insert(note.clone(), current);
+            for (old, new) in changed.unwrap_or_default() {
+                self.renamed_to(old, new);
             }
         }
     }
@@ -578,6 +557,54 @@ impl Watch {
         self.renamed.remove(&new);
         self.renamed.insert(old, new);
     }
+}
+
+/// The tasks of one note whose words changed, old key and new one: a key is gone and another one
+/// of the same day and time is new, on the same line or as the only such pair. `earlier` and
+/// `current`: key and line of each task, one per line. Linear: one note holds many thousands.
+fn renames(earlier: &[(String, usize)], current: &[(String, usize)]) -> Vec<(String, String)> {
+    let keys = |of: &[(String, usize)]| -> HashSet<String> {
+        of.iter().map(|(key, _)| key.clone()).collect()
+    };
+    let (before, now) = (keys(earlier), keys(current));
+    let new: Vec<&(String, usize)> = current
+        .iter()
+        .filter(|(key, _)| !before.contains(key))
+        .collect();
+    let at_place: HashMap<(usize, &str), usize> = new
+        .iter()
+        .enumerate()
+        .map(|(index, (key, line))| ((*line, term_of(key)), index))
+        .collect();
+    let mut taken = vec![false; new.len()];
+    let mut found = Vec::new();
+    let mut left = Vec::new();
+    for (old, line) in earlier.iter().filter(|(key, _)| !now.contains(key)) {
+        match at_place.get(&(*line, term_of(old))) {
+            Some(&index) => {
+                taken[index] = true;
+                found.push((old.clone(), new[index].0.clone()));
+            }
+            None => left.push(old),
+        }
+    }
+    // For each day and time: how many are left on either side, and the new one.
+    let mut pairs: HashMap<&str, (usize, usize, usize)> = HashMap::new();
+    for old in &left {
+        pairs.entry(term_of(old)).or_default().0 += 1;
+    }
+    for (index, (key, _)) in new.iter().enumerate().filter(|(index, _)| !taken[*index]) {
+        if let Some(pair) = pairs.get_mut(term_of(key)) {
+            pair.1 += 1;
+            pair.2 = index;
+        }
+    }
+    for old in left {
+        if let Some(&(1, 1, index)) = pairs.get(term_of(old)) {
+            found.push((old.clone(), new[index].0.clone()));
+        }
+    }
+    found
 }
 
 /// What was shown and put off goes with an edited task to its new key, also an entry made under
@@ -1201,5 +1228,98 @@ mod tests {
         assert_eq!(xml.matches("<text>").count(), 3);
         assert!(xml.contains("arguments=\"done:ab\""));
         assert!(!xml.contains("<image"));
+    }
+
+    #[test]
+    fn a_large_note_read_again_takes_one_pass() {
+        // Half a megabyte of dated tasks, read once, again as it was, and with every word new.
+        let note = |word: &str| all(&format!("- [ ] {word} @2026-12-24\n").repeat(20_000));
+        let before = note("a");
+        let after = note("b");
+        let mut watch = Watch::default();
+        let started = std::time::Instant::now();
+        for found in [before.clone(), before, after] {
+            let read = found
+                .iter()
+                .map(|r| ((r.scope.clone(), r.id.clone()), 0))
+                .collect();
+            watch.note_renames(&Scan {
+                found,
+                read,
+                ..Scan::default()
+            });
+        }
+        assert_eq!(watch.renamed.len(), 20_000);
+        // Far beyond one pass; comparing every task with every other takes much longer.
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    /// The pairing as first written: every task compared with every other.
+    fn renames_slowly(
+        earlier: &[(String, usize)],
+        current: &[(String, usize)],
+    ) -> Vec<(String, String)> {
+        let missing = |from: &[(String, usize)], in_: &[(String, usize)]| {
+            from.iter()
+                .filter(|(key, _)| in_.iter().all(|(other, _)| other != key))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let gone = missing(earlier, current);
+        let mut new = missing(current, earlier);
+        let mut found = Vec::new();
+        let mut left = Vec::new();
+        for (old, line) in gone {
+            let same = new
+                .iter()
+                .position(|(key, at)| *at == line && term_of(key) == term_of(&old));
+            match same {
+                Some(index) => found.push((old, new.remove(index).0)),
+                None => left.push(old),
+            }
+        }
+        for old in &left {
+            let term = term_of(old);
+            let of_term: Vec<usize> = (0..new.len())
+                .filter(|&i| term_of(&new[i].0) == term)
+                .collect();
+            if let [index] = of_term[..] {
+                if left.iter().filter(|key| term_of(key) == term).count() == 1 {
+                    found.push((old.clone(), new.remove(index).0));
+                }
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn renames_are_those_of_comparing_every_pair() {
+        let mut seed = 7_u64;
+        let mut roll = move |below: u64| {
+            seed = seed * 48_271 % 2_147_483_647;
+            seed % below
+        };
+        let mut any = 0;
+        for _ in 0..5_000 {
+            let mut note = || -> Vec<(String, usize)> {
+                let mut tasks: Vec<(String, usize)> = Vec::new();
+                for line in 0..7 {
+                    let key = format!("t{}:{}", roll(4), roll(6));
+                    if roll(3) > 0 && tasks.iter().all(|(known, _)| *known != key) {
+                        tasks.push((key, line));
+                    }
+                }
+                tasks
+            };
+            let (earlier, current) = (note(), note());
+            let slow = renames_slowly(&earlier, &current);
+            any += slow.len();
+            assert_eq!(renames(&earlier, &current), slow, "{earlier:?} {current:?}");
+        }
+        assert!(any > 500);
     }
 }
