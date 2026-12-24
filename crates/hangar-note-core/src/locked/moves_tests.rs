@@ -2106,3 +2106,38 @@ fn a_copy_that_reads_like_an_earlier_version_stays_whatever_the_names_are() {
     assert_eq!(left.unclear_trash, 1);
     assert_eq!(holding(&w, "first note, draft"), 1);
 }
+
+/// Titles whose file name is cut to the bytes Hangar allows (security audit M2): the note comes
+/// back under its whole title, with its id and its text.
+#[test]
+fn a_long_title_of_wide_characters_comes_back_whole() {
+    for (name, title) in [
+        ("locked-title-cjk", "\u{6F22}".repeat(80)),
+        ("locked-title-emoji", "\u{1F600}".repeat(80)),
+    ] {
+        let (mut w, app) = World::new(name);
+        let general = NoteFolder::general();
+        // A young temporary file of another note, which would keep this move unfinished.
+        fs::remove_file(w.scope().join(format!(".{FILE}.123.4.tmp"))).unwrap();
+        w.id = app
+            .service
+            .create_with_text(&general, &title, TEXT, COLOR)
+            .unwrap();
+        let moved = app.lock(&w).unwrap();
+        assert!(is_done(&moved), "{:?}", moved.outcome);
+        assert_eq!(app.locked_note(&w).plain.meta.title, title);
+        let moved = app.unlock(&w).unwrap();
+        assert!(nothing_left(&moved), "{:?}", moved.outcome);
+        assert_eq!(moved.note, w.id);
+        // Opened anew, as after a start: what counts is what lies on disk.
+        let app = App::open(w.dir.path());
+        assert_eq!(app.service.store().title(&general, &w.id).unwrap(), title);
+        let (text, _) = app
+            .service
+            .store()
+            .read_note_versioned(&general, &w.id)
+            .unwrap();
+        assert_eq!(text, TEXT);
+        assert!(app.locked_notes(&w).is_empty());
+    }
+}
