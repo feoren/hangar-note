@@ -23,6 +23,8 @@ pub const HANDOVER_MS: u64 = 2_000;
 /// The same before standby: Windows waits about two seconds in all, and sealing and writing have
 /// to fit in as well.
 pub const STANDBY_HANDOVER_MS: u64 = 250;
+/// The same before Windows ends: it calls a program that takes five seconds hung.
+pub const ENDING_HANDOVER_MS: u64 = 1_000;
 
 /// A moment on both clocks. A computer that slept, or a clock that somebody turned back, moves
 /// only one of them; the one that says "later" counts.
@@ -82,21 +84,25 @@ pub enum LockReason {
     /// Windows locked, switched the user or lost the remote desktop.
     Session,
     Standby,
+    /// The person signs out or Windows shuts down.
+    Ending,
     Quit,
 }
 
 impl LockReason {
-    /// How long the views may take. On standby wait for it inside the system's call: no timer
-    /// runs any more once that has returned.
+    /// How long the views may take. On standby and at the end of Windows wait for it inside the
+    /// system's call: no timer runs any more once that has returned.
     pub const fn handover_ms(self) -> u64 {
         match self {
             Self::Standby => STANDBY_HANDOVER_MS,
+            Self::Ending => ENDING_HANDOVER_MS,
             _ => HANDOVER_MS,
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Phase {
     Locked,
     Unlocking,
@@ -205,6 +211,15 @@ impl<K, V> LockState<K, V> {
             State::Unlocked { .. } => Phase::Unlocked,
             State::Locking { .. } => Phase::Locking,
         }
+    }
+
+    pub fn limit(&self) -> IdleLimit {
+        self.limit
+    }
+
+    /// The session that is open now.
+    pub fn open_session(&self) -> Option<u64> {
+        matches!(self.state, State::Unlocked { .. }).then_some(self.session)
     }
 
     /// The setting changed; counts from the last input on.
@@ -320,6 +335,34 @@ impl<K, V> LockState<K, V> {
         .get_mut(view)
         .map(|view| change(&mut view.content))
         .ok_or(Refused::UnknownView)
+    }
+
+    /// Works on what a view holds with the key, in memory: seals its text for a save.
+    pub fn seal_view<R>(
+        &mut self,
+        session: u64,
+        now: Now,
+        view: &str,
+        work: impl FnOnce(&K, &mut V) -> R,
+    ) -> Result<R, Refused> {
+        self.check(session, now)?;
+        let State::Unlocked { keys, views, .. } = &mut self.state else {
+            return Err(Refused::Locked);
+        };
+        let held = views.get_mut(view).ok_or(Refused::UnknownView)?;
+        Ok(work(keys, &mut held.content))
+    }
+
+    /// The open views whose content is `wanted`.
+    pub fn views_with(&self, wanted: impl Fn(&V) -> bool) -> Vec<String> {
+        match &self.state {
+            State::Unlocked { views, .. } => views
+                .iter()
+                .filter(|(_, view)| wanted(&view.content))
+                .map(|(name, _)| name.clone())
+                .collect(),
+            _ => Vec::new(),
+        }
     }
 
     /// The view closes: `seal` turns what it still holds into sealed bytes, in memory. The view

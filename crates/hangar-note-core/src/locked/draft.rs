@@ -5,7 +5,7 @@
 use hangar_team_crypto::notes::{KeyRing, VaultId};
 use zeroize::Zeroizing;
 
-use super::format::{self, LockedPlain};
+use super::format::{self, LockedMeta, LockedPlain};
 use super::known::writing_print;
 use super::store::{open, seal, LockedNote};
 use super::LockedError;
@@ -20,6 +20,13 @@ pub struct CopyNames<'a> {
     pub label: &'a str,
     /// For a note whose title cannot be read.
     pub untitled: &'a str,
+}
+
+/// The metadata inside the two sealed files of a [`SealedDraft`].
+#[derive(Debug, Clone)]
+pub(super) struct Metas {
+    pub(super) over: LockedMeta,
+    pub(super) copy: LockedMeta,
 }
 
 /// An edited text, sealed twice: over the version it was made from, and as a second note in case
@@ -58,6 +65,17 @@ impl SealedDraft {
         text: &str,
         names: CopyNames<'_>,
     ) -> Result<Self, LockedError> {
+        Self::seal_with_metas(ring, note, text, names).map(|(draft, _)| draft)
+    }
+
+    /// Also what the note, or the second one, says about itself once the draft is written: for
+    /// the view that goes on with it, never kept with the draft.
+    pub(super) fn seal_with_metas(
+        ring: &KeyRing,
+        note: &LockedNote,
+        text: &str,
+        names: CopyNames<'_>,
+    ) -> Result<(Self, Metas), LockedError> {
         if text.len() > MAX_NOTE_BYTES {
             return Err(LockedError::TooLarge);
         }
@@ -73,6 +91,7 @@ impl SealedDraft {
         let rev = next.meta.rev;
         format::fit(&mut next);
         let over = seal(ring, &note.vault, &note.id, &next)?;
+        let over_meta = next.meta.clone();
         let copy_id = uuid::Uuid::new_v4().to_string();
         next.meta.title = copy_title(&note.plain.meta.title, label, "");
         next.meta.created = now;
@@ -81,7 +100,11 @@ impl SealedDraft {
         next.meta.source = None;
         format::fit(&mut next);
         let copy = seal(ring, &note.vault, &copy_id, &next)?;
-        Ok(Self {
+        let metas = Metas {
+            over: over_meta,
+            copy: next.meta.clone(),
+        };
+        let draft = Self {
             vault: note.vault,
             id: note.id.clone(),
             expected: note.version.clone(),
@@ -93,7 +116,8 @@ impl SealedDraft {
             copy,
             blank: note.plain.body.trim().is_empty(),
             cut: crate::history::big_cut(&note.plain.body, text),
-        })
+        };
+        Ok((draft, metas))
     }
 
     pub fn vault(&self) -> &VaultId {

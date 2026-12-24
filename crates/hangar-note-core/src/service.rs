@@ -536,7 +536,7 @@ pub struct Excerpt {
 }
 
 /// A note, named by scope key and ID: what sticky windows and `meta.json` know.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub struct NoteKey {
     pub scope: String,
     pub id: String,

@@ -15,6 +15,7 @@
 //!   lock-slots.json         what opens a vault with this device ([`slots`])
 //!   locked-rescue/<vault>/  text that could not be saved while locking, sealed
 //!   locked-moves/           "Lock" and "Remove lock" under way ([`moves`])
+//!   locked-desk.json        which locked notes lie on the desktop ([`desk`])
 //!   locked-away/            which plain notes were locked, one empty file each
 //! ```
 //!
@@ -24,19 +25,24 @@
 
 pub(crate) mod away;
 mod datafile;
+mod desk;
 pub mod draft;
 pub mod format;
 pub mod known;
 pub mod loan;
 pub mod moves;
 pub mod outbox;
+pub mod session;
 pub mod slots;
 pub mod state;
 pub(crate) mod steps;
 pub mod store;
+pub mod views;
 
 #[cfg(test)]
 mod moves_tests;
+#[cfg(test)]
+mod session_tests;
 #[cfg(test)]
 mod slots_tests;
 #[cfg(test)]
@@ -48,12 +54,14 @@ use std::io;
 
 use hangar_team_crypto::notes::NotesCryptoError;
 
+pub use desk::{Sticky, DESK_FILE, STICKY_PREFIX};
 pub use draft::{CopyNames, SealedDraft};
 pub use format::{LockedMeta, LockedPlain, NoteState};
 pub use known::Freshness;
 pub use loan::RingAccess;
 pub use moves::{Left, MoveError, Moved, Moves, Outcome, Places, Remains, Resumed, Stranded, Way};
 pub use outbox::{seal_open_notes, OpenNote, Outbox};
+pub use session::{LockedNotes, PlainSide, Shell};
 pub use slots::{DeviceError, DeviceSlots, DeviceUnlock, Hardware, NewVault, SlotError};
 pub use state::{Finished, IdleLimit, LockReason, LockState, Now, Phase, Refused, Step};
 pub use store::{

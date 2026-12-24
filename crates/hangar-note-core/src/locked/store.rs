@@ -30,7 +30,7 @@ use super::steps::{io_step, step, touches_disk};
 use super::{CopyNames, LockedError, LOCKED_DIR, LOCKED_SCOPE_PREFIX, RESCUE_DIR};
 use crate::color::NoteColor;
 use crate::fsio::{self, lock, now_ms};
-use crate::history::HistoryStore;
+use crate::history::{HistoryError, HistoryStore, VersionId, VersionKind};
 use crate::notes::away::Gone;
 use crate::notes::{content_version, MAX_NOTE_BYTES};
 use crate::vault::format::{
@@ -87,11 +87,12 @@ pub struct Opened {
     /// [`LockedStore::reinstate_vault_file`].
     pub vault_file_changed: bool,
     /// Which slot the code opened ([`slot_hash`]).
-    slot: String,
+    pub(super) slot: String,
 }
 
 /// What this computer knows about a vault.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Trust {
     /// New notes go here.
     Home,
@@ -264,6 +265,30 @@ impl Files {
             batch.push(BatchFile { id, at, bytes });
         }
         (!batch.is_empty()).then_some(Batch(batch))
+    }
+}
+
+impl Batch {
+    /// The ids of the live notes whose title or text has `query` (from
+    /// [`crate::notes::validate_query`], in lower case). Touches no disk.
+    pub(super) fn matching(
+        self,
+        files: &Files,
+        ring: &KeyRing,
+        query: &str,
+        untitled: &str,
+    ) -> Result<Vec<String>, LockedError> {
+        files.gate.check(&files.vault, ring)?;
+        let has = |text: &str| zeroize::Zeroizing::new(text.to_lowercase()).contains(query);
+        let found = self
+            .0
+            .into_iter()
+            .filter_map(|BatchFile { id, bytes, .. }| {
+                let plain = open(ring, &files.vault, &id, &bytes.ok()?, untitled).ok()?;
+                let live = plain.meta.state == NoteState::Live;
+                (live && (has(&plain.meta.title) || has(&plain.body))).then_some(id)
+            });
+        Ok(found.collect())
     }
 }
 
@@ -851,12 +876,21 @@ impl LockedStore {
         vault: &VaultId,
         opened: &Opened,
     ) -> Result<(), LockedError> {
+        self.reinstate_lent(vault, &opened.slot, &InHand(&opened.ring))
+    }
+
+    /// [`Self::reinstate_vault_file`] with a lent ring; `slot` is [`Opened::slot`].
+    pub(super) fn reinstate_lent(
+        &self,
+        vault: &VaultId,
+        slot: &str,
+        keys: &dyn RingAccess,
+    ) -> Result<(), LockedError> {
         self.check_writable()?;
         let known = self.known.load()?;
         let entry = known.vault(vault).ok_or(LockedError::Unconfirmed)?;
-        if slot_hash(&entry.code_slot) != opened.slot
-            || entry.keys != key_prints(vault, &opened.ring)
-        {
+        let prints = with_ring(keys, |ring| key_prints(vault, ring))?;
+        if slot_hash(&entry.code_slot) != slot || entry.keys != prints {
             return Err(LockedError::AccessChanged);
         }
         self.write_vault_file(vault, &entry.code_slot, true)
@@ -1277,6 +1311,7 @@ impl LockedStore {
             if found.as_ref() == Some(&draft.expected)
                 && self.seen().freshness(vault, id, &base) == Freshness::Current
             {
+                step("over-write", &path)?;
                 fsio::write_atomic(&path, draft.over.as_bytes())
                     .map_err(LockedError::io("locked note"))?;
                 return Ok((done, current));
@@ -1379,6 +1414,72 @@ impl LockedStore {
             now_ms(),
         ) {
             eprintln!("hangar-note: no earlier version of a locked note was kept: {error}");
+        }
+    }
+
+    // ----- Earlier versions ----------------------------------------------------------------
+
+    /// The earlier versions of a note that open, the newest first, each beside what it says:
+    /// `row` makes of it what the caller shows, with the ring lent.
+    pub(super) fn versions<T>(
+        &self,
+        keys: &dyn RingAccess,
+        vault: &VaultId,
+        id: &str,
+        untitled: &str,
+        mut row: impl FnMut(VersionId, &[u8], &LockedPlain) -> T,
+    ) -> Result<Vec<T>, LockedError> {
+        let id = check_id(id)?;
+        let mut files = Vec::new();
+        if let Some(history) = &self.history {
+            history
+                .sealed(&scope_of(vault), &id, |version, bytes| {
+                    files.push((version, bytes.to_vec()));
+                })
+                .map_err(history_error)?;
+        }
+        let mut rows = Vec::new();
+        for (version, bytes) in files {
+            // One at a time: locking never waits for a whole list.
+            let made = with_ring(keys, |ring| {
+                open(ring, vault, &id, &bytes, untitled)
+                    .ok()
+                    .map(|plain| row(version, &bytes, &plain))
+            })?;
+            rows.extend(made);
+        }
+        Ok(rows)
+    }
+
+    /// One earlier version.
+    pub(super) fn version(
+        &self,
+        keys: &dyn RingAccess,
+        vault: &VaultId,
+        id: &str,
+        version: &str,
+        untitled: &str,
+    ) -> Result<LockedPlain, LockedError> {
+        let id = check_id(id)?;
+        let history = self.history.as_ref().ok_or(LockedError::UnknownNote)?;
+        let bytes = history
+            .read_sealed(&scope_of(vault), &id, version)
+            .map_err(history_error)?;
+        with_ring(keys, |ring| open(ring, vault, &id, &bytes, untitled))?
+    }
+
+    /// Keeps the note's file as it is now as an earlier version, before another one takes its
+    /// place. `false` with keeping switched off: then nothing may take its place.
+    pub(super) fn keep_version(&self, vault: &VaultId, id: &str) -> Result<bool, LockedError> {
+        let Some(history) = &self.history else {
+            return Ok(false);
+        };
+        let file = self.fetch(vault, id)?;
+        let kind = VersionKind::Restore;
+        match history.keep_sealed(&scope_of(vault), &file.id, &file.bytes, kind, now_ms()) {
+            Ok(_) => Ok(true),
+            Err(HistoryError::Off) => Ok(false),
+            Err(error) => Err(history_error(error)),
         }
     }
 
@@ -1626,6 +1727,13 @@ impl LockedStore {
                 return Ok(Some((id, seen_note(&next, &version))));
             }
         })
+    }
+}
+
+fn history_error(error: HistoryError) -> LockedError {
+    match error {
+        HistoryError::Unknown | HistoryError::InvalidId => LockedError::UnknownNote,
+        other => LockedError::io("earlier version")(io::Error::other(other)),
     }
 }
 

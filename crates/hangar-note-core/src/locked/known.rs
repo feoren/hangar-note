@@ -107,7 +107,8 @@ pub(super) struct SeenNote {
 }
 
 /// How a file relates to the newest state this computer has seen of its note.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Freshness {
     Current,
     /// An older state came back (a sync, a restored copy). Never overwritten and never adopted

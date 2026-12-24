@@ -1176,6 +1176,21 @@ impl SharedNotes {
             .cloned()
     }
 
+    /// Whether `vault` belongs to project notes this computer opened: other people may know its
+    /// code, so it never becomes a vault of locked notes (ADR 0053). Reads no project folder.
+    pub fn is_project_vault(&self, vault: &VaultId) -> bool {
+        if lock(&self.state).rings.contains_key(vault) {
+            return true;
+        }
+        match self.stored(vault) {
+            Ok(stored) => !matches!(stored, Stored::Nothing),
+            Err(error) => {
+                eprintln!("hangar-note: not known whether a vault is a project's: {error}");
+                false
+            }
+        }
+    }
+
     /// The key ring of a vault as this run holds it already; never read from the keychain.
     pub(super) fn cached_ring(&self, vault: &VaultId) -> Option<KeyRing> {
         lock(&self.state).rings.get(vault).cloned()
