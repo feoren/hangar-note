@@ -452,6 +452,11 @@ export interface SettingsView extends Settings {
   updateChecks?: boolean;
   /** Whether earlier versions of the notes are kept (ADR 0019); left out by an older backend. */
   keepVersions?: boolean;
+  /**
+   * After how many minutes without input the locked notes lock (ADR 0053): 1, 5 or 15. Changed
+   * only through `lockedSetMinutes`; left out by an older backend.
+   */
+  lockedMinutes?: number;
 }
 
 export interface TrayLabels {

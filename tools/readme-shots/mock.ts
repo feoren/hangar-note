@@ -882,6 +882,7 @@ const settings: SettingsView = {
   clipboardNoteShortcutState: "active",
   updateChecks: true,
   keepVersions: true,
+  lockedMinutes: 5,
   ownColors: [
     { color: RASPBERRY, name: "Raspberry" },
     { color: LAGOON, name: "Lagoon" },

@@ -228,6 +228,12 @@ function versionRow(value: unknown): VersionRow | null {
   return { id: value.id, at, kind, bytes, preview, same: value.same };
 }
 
+/** The rows of a list of versions, `null` when it is none; a row that is not one is left out. */
+export function parseVersionRows(value: unknown): VersionRow[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.map(versionRow).filter((row) => row !== null);
+}
+
 /** A shared note's earlier versions with its text now; `null` when the answer is not one. */
 export function parseSharedVersions(value: unknown): NoteVersions | null {
   if (!isRecord(value) || typeof value.title !== "string" || typeof value.text !== "string") {
@@ -235,12 +241,8 @@ export function parseSharedVersions(value: unknown): NoteVersions | null {
   }
   const version = parseVersion(value.version);
   if (version === null || typeof value.onDesktop !== "boolean") return null;
-  if (typeof value.enabled !== "boolean" || !Array.isArray(value.versions)) return null;
-  const versions: VersionRow[] = [];
-  for (const item of value.versions) {
-    const row = versionRow(item);
-    if (row !== null) versions.push(row);
-  }
+  const versions = parseVersionRows(value.versions);
+  if (typeof value.enabled !== "boolean" || versions === null) return null;
   return {
     title: value.title,
     text: value.text,
