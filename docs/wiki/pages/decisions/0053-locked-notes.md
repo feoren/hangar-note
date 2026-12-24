@@ -83,7 +83,8 @@ The number of locked notes, their IDs, times and sizes (in steps of 256 bytes) s
 - The vault ID in the path keeps two PCs that both start one from overwriting each other. Several
   vaults are shown as one list.
 - **The home vault is remembered, not guessed.** `locked-vaults.json` in the data folder holds the
-  vault new notes go to and, per vault opened here, its code slot and key IDs. Only solo mode, only
+  vault new notes go to and, per vault opened here, its code slot and a fingerprint of every key (a
+  key's ID is public and could be copied). Only solo mode, only
   with a folder name equal to the vault ID, never a vault known as a project's or team's. A vault
   opened by its code is read only until the person says "put new notes here"; one never opened is
   not counted. A missing home vault is reported, never replaced.
@@ -124,6 +125,11 @@ The number of locked notes, their IDs, times and sizes (in steps of 256 bytes) s
   written from the copy only when the person asks for it. The writing key always comes from the
   confirmed slot; foreign rings are never merged (`KeyRing::merge` makes the last key the writing
   one).
+- **The right code always opens.** If `vault.json` is damaged, exchanged or gone, the code is tried on
+  the copy: the notes can be read, and the app says that the file was changed. Writing waits until
+  the person has the own file put back; the other one is set aside beside it, a newer format is
+  never replaced. A code that opens a ring without the known keys is somebody else's and changes
+  nothing.
 - **Hello slot**, per PC, in the data folder (`lock-slots.json`, readable by its owner only), never
   in the shared folder and not at all if the data folder is synced:
   - The key signs `"hangar-note/locked/v1/hello-sign" || 0x00 || vault || slot ID || 32 random bytes`.
@@ -140,8 +146,9 @@ The number of locked notes, their IDs, times and sizes (in steps of 256 bytes) s
     local and can be made again.
   - Key names carry vault, build kind and slot ID. Made with `FailIfExists`, never
     `ReplaceExisting`.
-  - Signature, derived bytes and ring are wiped after use. Windows' own buffers (`IBuffer`) cannot
-    be wiped reliably.
+  - Signature, derived bytes, HKDF's intermediate key and the ring are wiped after use. Windows' own
+    buffers (`IBuffer`) and copies the hash functions leave on the stack cannot be wiped reliably.
+  - A new slot is written as pending and replaces the old one only after it was opened once.
 - **Hardware or not:** set-up asks `GetAttestationAsync`. Only `Success` counts as a hint of a TPM (no
   proof without checking the certificates); everything else means "not confirmed", not "no TPM".
   Then Hello is not preselected and needs a yes after this text: "This PC cannot show that it
@@ -222,14 +229,17 @@ hash of the sealed file and the hidden name of step 4.
   `WTS_REMOTE_DISCONNECT`, S8), standby, quitting, and by "Lock now". The minutes are a
   setting (1, 5, 15); there is no "never".
 - `Locking`: text is covered at once and the views hand over their last characters, for at most two
-  seconds; they pass on drafts all the time (every 500 ms at most). Then every text is **sealed in
-  memory and the key goes, whatever the disk does**. The sealed bytes are written to the note, or
+  seconds, before standby 250 ms, since Windows itself waits only about two; they pass on drafts all
+  the time (every 500 ms at most). Then every text is **sealed in memory and the key goes, whatever
+  the disk does**. The sealed bytes are written to the note, or
   to a rescue file in the data folder, and tried again until one works; quitting warns before that.
   The size limit applies while typing, so that sealing cannot fail for it.
 - A view that does not answer in time is destroyed. Its last draft is kept, and the app says "The
   last characters may be missing." Without that message nothing is dropped.
 - Every unlock has a session number and every lock raises it. A late Hello result, read or save
   with an old number is refused.
+- The state's mutex is never held over a disk access: files are read before the key is used and
+  written after it, long lists in batches, and the session is checked again each time.
 - The limit is checked in every backend command, not only by a timer, by the monotonic and the
   system clock; the earlier one wins. On wake-up too.
 - If Windows cannot report session changes yet (`RPC_S_INVALID_BINDING`), the registration is tried

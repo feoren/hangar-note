@@ -46,6 +46,9 @@ const MAX_NOTES: usize = 5000;
 const MAX_DIR_ENTRIES: usize = 4 * MAX_NOTES;
 /// Bytes one listing reads at most; files beyond that count as unread.
 const MAX_SCAN_BYTES: u64 = 256 * 1024 * 1024;
+/// Opened under the lock state's mutex in one go: a few milliseconds.
+const MAX_BATCH_FILES: usize = 64;
+const MAX_BATCH_BYTES: usize = 4 * 1024 * 1024;
 
 /// The scope name of a vault's notes in Hangar Note's own data.
 pub fn scope_of(vault: &VaultId) -> String {
@@ -130,6 +133,173 @@ pub struct Listing {
     pub foreign: Vec<String>,
     /// A deleted note's file outside the trash; [`LockedStore::accept`] takes it back.
     pub misplaced: Vec<String>,
+    /// States newer than the remembered ones ([`LockedStore::seen_in`]).
+    news: Vec<(String, SeenNote)>,
+}
+
+impl Listing {
+    /// Opens a batch; touches no disk.
+    pub fn add(
+        &mut self,
+        files: &Files,
+        ring: &KeyRing,
+        batch: Batch,
+        untitled: &str,
+    ) -> Result<(), LockedError> {
+        files.gate.check(&files.vault, ring)?;
+        let (vault, seen) = (&files.vault, &files.seen);
+        for BatchFile { id, bytes, .. } in batch.0 {
+            let opened = bytes.and_then(|bytes| {
+                open(ring, vault, &id, &bytes, untitled)
+                    .map(|plain| (content_version(&bytes), plain))
+            });
+            match opened {
+                Ok((_, plain)) if plain.meta.state != NoteState::Live => self.misplaced.push(id),
+                Ok((version, plain)) => {
+                    let found = seen_note(&plain, &version);
+                    let freshness = seen.freshness(vault, &id, &found);
+                    if freshness == Freshness::Current && seen.is_news(vault, &id, &found) {
+                        self.news.push((id.clone(), found));
+                    }
+                    self.rows.push(LockedRow {
+                        vault: *vault,
+                        title: plain.meta.title.clone(),
+                        created: plain.meta.created,
+                        updated: plain.meta.updated,
+                        color: plain.meta.color,
+                        freshness,
+                        id,
+                    });
+                }
+                Err(LockedError::NewerFormat) => self.newer.push(id),
+                Err(LockedError::Foreign) => self.foreign.push(id),
+                Err(_) => self.damaged.push(id),
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Who may read in a vault's folder.
+#[derive(Debug)]
+enum Gate {
+    Open,
+    /// `vault.json` is damaged or gone: only the ring confirmed on this computer.
+    Confirmed {
+        keys: Vec<String>,
+        gone: bool,
+    },
+}
+
+impl Gate {
+    fn check(&self, vault: &VaultId, ring: &KeyRing) -> Result<(), LockedError> {
+        match self {
+            Self::Confirmed { keys, gone } if *keys != key_prints(vault, ring) => Err(if *gone {
+                LockedError::NoVault
+            } else {
+                LockedError::Damaged
+            }),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Files of a vault still to be read, and what is known about them. Reading needs no key, so it
+/// happens without the lock state's mutex.
+#[derive(Debug)]
+pub struct Files {
+    vault: VaultId,
+    gate: Gate,
+    seen: Seen,
+    left: std::vec::IntoIter<(PathBuf, String, u64)>,
+    budget: u64,
+}
+
+/// Sealed files read together: opened under the mutex, so few enough for locking to wait.
+#[derive(Debug)]
+pub struct Batch(Vec<BatchFile>);
+
+#[derive(Debug)]
+struct BatchFile {
+    id: String,
+    at: u64,
+    bytes: Result<Vec<u8>, LockedError>,
+}
+
+impl Files {
+    fn new(vault: &VaultId, gate: Gate, seen: Seen, left: Vec<(PathBuf, String, u64)>) -> Self {
+        Self {
+            vault: *vault,
+            gate,
+            seen,
+            left: left.into_iter(),
+            budget: MAX_SCAN_BYTES,
+        }
+    }
+
+    /// Reads the next files; `None` when there are no more.
+    pub fn next_batch(&mut self) -> Option<Batch> {
+        let mut batch = Vec::new();
+        let mut size = 0;
+        while batch.len() < MAX_BATCH_FILES && size < MAX_BATCH_BYTES {
+            let Some((path, id, at)) = self.left.next() else {
+                break;
+            };
+            let len = fs::symlink_metadata(&path).map_or(0, |meta| meta.len());
+            let bytes = match self.budget.checked_sub(len) {
+                None => Err(LockedError::TooLarge),
+                Some(rest) => {
+                    self.budget = rest;
+                    match read_file(&path) {
+                        // Gone since the folder was listed.
+                        Ok(None) => continue,
+                        Ok(Some(bytes)) => Ok(bytes),
+                        Err(error) => Err(error),
+                    }
+                }
+            };
+            size += bytes.as_ref().map_or(0, Vec::len);
+            batch.push(BatchFile { id, at, bytes });
+        }
+        (!batch.is_empty()).then_some(Batch(batch))
+    }
+}
+
+/// A note's file as read; opened without touching a disk.
+#[derive(Debug)]
+pub struct SealedFile {
+    vault: VaultId,
+    id: String,
+    bytes: Vec<u8>,
+    gate: Gate,
+    seen: Seen,
+}
+
+impl SealedFile {
+    /// Remember it with [`LockedStore::seen_note`] afterwards.
+    pub fn open(&self, ring: &KeyRing, untitled: &str) -> Result<LockedNote, LockedError> {
+        let note = self.open_any(ring, untitled)?;
+        if note.plain.meta.state == NoteState::Live {
+            Ok(note)
+        } else {
+            Err(LockedError::Misplaced)
+        }
+    }
+
+    /// Whatever the file's state says.
+    fn open_any(&self, ring: &KeyRing, untitled: &str) -> Result<LockedNote, LockedError> {
+        self.gate.check(&self.vault, ring)?;
+        let plain = open(ring, &self.vault, &self.id, &self.bytes, untitled)?;
+        let version = content_version(&self.bytes);
+        let found = seen_note(&plain, &version);
+        Ok(LockedNote {
+            vault: self.vault,
+            id: self.id.clone(),
+            freshness: self.seen.freshness(&self.vault, &self.id, &found),
+            plain,
+            version,
+        })
+    }
 }
 
 /// A deleted note. `Debug` leaves the title out.
@@ -141,6 +311,32 @@ pub struct TrashRow {
     pub color: NoteColor,
     /// A live note's file somebody else moved into the trash, or a crash left there.
     pub moved: bool,
+}
+
+impl TrashRow {
+    /// Opens a batch of deleted notes; touches no disk. What does not open has no row.
+    pub fn add(
+        rows: &mut Vec<Self>,
+        files: &Files,
+        ring: &KeyRing,
+        batch: Batch,
+        untitled: &str,
+    ) -> Result<(), LockedError> {
+        files.gate.check(&files.vault, ring)?;
+        for BatchFile { id, at, bytes } in batch.0 {
+            let Ok(bytes) = bytes else { continue };
+            if let Ok(plain) = open(ring, &files.vault, &id, &bytes, untitled) {
+                rows.push(Self {
+                    title: plain.meta.title.clone(),
+                    color: plain.meta.color,
+                    moved: plain.meta.state != NoteState::Trash,
+                    id,
+                    deleted_at: at,
+                });
+            }
+        }
+        Ok(())
+    }
 }
 
 impl std::fmt::Debug for TrashRow {
@@ -280,21 +476,23 @@ impl LockedStore {
         }
     }
 
-    /// The vault's folder for reading with `ring`. A damaged or lost `vault.json` keeps nobody
-    /// from reading with the ring confirmed on this computer; a newer one does.
-    fn readable_dir(&self, vault: &VaultId, ring: &KeyRing) -> Result<PathBuf, LockedError> {
+    /// The vault's folder for reading, and who may read there. Needs no key.
+    fn readable_dir(&self, vault: &VaultId) -> Result<(PathBuf, Gate), LockedError> {
         let dir = self.real_dir(Some(vault))?.ok_or(LockedError::NoVault)?;
-        let error = match Self::vault_state(&dir, vault)? {
-            VaultState::Usable { .. } => return Ok(dir),
+        let reason = match Self::vault_state(&dir, vault)? {
+            VaultState::Usable { .. } => return Ok((dir, Gate::Open)),
             VaultState::NewerFormat => return Err(LockedError::NewerFormat),
             VaultState::Damaged => LockedError::Damaged,
             VaultState::Missing => LockedError::NoVault,
         };
-        if self.is_confirmed_ring(vault, ring)? {
-            Ok(dir)
-        } else {
-            Err(error)
-        }
+        let keys = self
+            .known
+            .load()?
+            .vault(vault)
+            .map(|entry| entry.keys.clone())
+            .unwrap_or_default();
+        let gone = matches!(reason, LockedError::NoVault);
+        Ok((dir, Gate::Confirmed { keys, gone }))
     }
 
     /// What `vault.json` in `dir` says. A team vault, or one with another id than its folder, is
@@ -702,64 +900,81 @@ impl LockedStore {
 
     // ----- Notes ---------------------------------------------------------------------------
 
-    /// The notes of a vault whose key ring is `ring`.
+    /// The notes of a vault whose key ring is `ring`. All at once; with the lock state's mutex
+    /// use [`Self::files`], [`Files::next_batch`], [`Listing::add`] and [`Self::seen_in`].
     pub fn list(
         &self,
         ring: &KeyRing,
         vault: &VaultId,
         untitled: &str,
     ) -> Result<Listing, LockedError> {
-        let dir = self.readable_dir(vault, ring)?;
-        let seen = self.seen();
-        let mut news = Vec::new();
+        let mut files = self.files(vault)?;
+        files.gate.check(vault, ring)?;
         let mut listing = Listing::default();
-        let mut budget = MAX_SCAN_BYTES;
-        for id in note_ids(&dir)? {
-            let path = note_file(&dir, &id);
-            let len = fs::symlink_metadata(&path).map_or(0, |meta| meta.len());
-            let Some(rest) = budget.checked_sub(len) else {
-                listing.damaged.push(id);
-                continue;
-            };
-            budget = rest;
-            let opened = match read_file(&path) {
-                Ok(None) => continue,
-                Ok(Some(bytes)) => open(ring, vault, &id, &bytes, untitled)
-                    .map(|plain| (plain, content_version(&bytes))),
-                Err(error) => Err(error),
-            };
-            match opened {
-                Ok((plain, _)) if plain.meta.state != NoteState::Live => {
-                    listing.misplaced.push(id);
-                }
-                Ok((plain, version)) => {
-                    let found = seen_note(&plain, &version);
-                    let freshness = seen.freshness(vault, &id, &found);
-                    if freshness == Freshness::Current && seen.is_news(vault, &id, &found) {
-                        news.push((id.clone(), found));
-                    }
-                    listing.rows.push(LockedRow {
-                        vault: *vault,
-                        title: plain.meta.title.clone(),
-                        created: plain.meta.created,
-                        updated: plain.meta.updated,
-                        color: plain.meta.color,
-                        freshness,
-                        id,
-                    });
-                }
-                Err(LockedError::NewerFormat) => listing.newer.push(id),
-                Err(LockedError::Foreign) => listing.foreign.push(id),
-                Err(_) => listing.damaged.push(id),
-            }
+        while let Some(batch) = files.next_batch() {
+            listing.add(&files, ring, batch, untitled)?;
         }
-        self.remember(vault, news);
-        listing
-            .rows
-            .sort_by(|a, b| b.updated.cmp(&a.updated).then_with(|| a.id.cmp(&b.id)));
+        self.seen_in(vault, &mut listing);
         Ok(listing)
     }
 
+    /// The vault's note files, to be read in batches. Needs no key.
+    pub fn files(&self, vault: &VaultId) -> Result<Files, LockedError> {
+        let (dir, gate) = self.readable_dir(vault)?;
+        let left = note_ids(&dir)?
+            .into_iter()
+            .map(|id| (note_file(&dir, &id), id, 0))
+            .collect();
+        Ok(Files::new(vault, gate, self.seen(), left))
+    }
+
+    /// The vault's deleted notes' files, the newest of each, for [`TrashRow::add`].
+    pub fn trash_files(&self, vault: &VaultId) -> Result<Files, LockedError> {
+        let (dir, gate) = self.readable_dir(vault)?;
+        let left = trash_files(&dir.join(TRASH_DIR))
+            .into_iter()
+            .filter_map(|(id, files)| {
+                let (at, path) = files.into_iter().next()?;
+                Some((path, id, at))
+            })
+            .collect();
+        Ok(Files::new(vault, gate, Seen::default(), left))
+    }
+
+    /// Sorts a finished list and remembers the states it found.
+    pub fn seen_in(&self, vault: &VaultId, listing: &mut Listing) {
+        listing
+            .rows
+            .sort_by(|a, b| b.updated.cmp(&a.updated).then_with(|| a.id.cmp(&b.id)));
+        self.remember(vault, std::mem::take(&mut listing.news));
+    }
+
+    /// The bytes of a note; needs no key. [`SealedFile::open`] opens them.
+    pub fn fetch(&self, vault: &VaultId, id: &str) -> Result<SealedFile, LockedError> {
+        let id = check_id(id)?;
+        let (dir, gate) = self.readable_dir(vault)?;
+        let bytes = read_file(&note_file(&dir, &id))?.ok_or(LockedError::UnknownNote)?;
+        Ok(SealedFile {
+            vault: *vault,
+            id,
+            bytes,
+            gate,
+            seen: self.seen(),
+        })
+    }
+
+    /// Remembers the state of an opened note as seen here.
+    pub fn seen_note(&self, note: &LockedNote) {
+        let found = seen_note(&note.plain, &note.version);
+        if note.freshness == Freshness::Current
+            && self.seen().is_news(&note.vault, &note.id, &found)
+        {
+            self.remember(&note.vault, vec![(note.id.clone(), found)]);
+        }
+    }
+
+    /// [`Self::fetch`], [`SealedFile::open`] and [`Self::seen_note`] in one, for a caller that
+    /// holds no mutex.
     pub fn read(
         &self,
         ring: &KeyRing,
@@ -767,40 +982,9 @@ impl LockedStore {
         id: &str,
         untitled: &str,
     ) -> Result<LockedNote, LockedError> {
-        let note = self.read_any(ring, vault, id, untitled)?;
-        if note.plain.meta.state != NoteState::Live {
-            return Err(LockedError::Misplaced);
-        }
-        let found = seen_note(&note.plain, &note.version);
-        if note.freshness == Freshness::Current && self.seen().is_news(vault, &note.id, &found) {
-            self.remember(vault, vec![(note.id.clone(), found)]);
-        }
+        let note = self.fetch(vault, id)?.open(ring, untitled)?;
+        self.seen_note(&note);
         Ok(note)
-    }
-
-    /// [`Self::read`] whatever the file's state says, remembering nothing.
-    fn read_any(
-        &self,
-        ring: &KeyRing,
-        vault: &VaultId,
-        id: &str,
-        untitled: &str,
-    ) -> Result<LockedNote, LockedError> {
-        let id = check_id(id)?;
-        let dir = self.readable_dir(vault, ring)?;
-        let bytes = read_file(&note_file(&dir, &id))?.ok_or(LockedError::UnknownNote)?;
-        let plain = open(ring, vault, &id, &bytes, untitled)?;
-        let version = content_version(&bytes);
-        let freshness = self
-            .seen()
-            .freshness(vault, &id, &seen_note(&plain, &version));
-        Ok(LockedNote {
-            vault: *vault,
-            id,
-            plain,
-            version,
-            freshness,
-        })
     }
 
     /// The person takes the file as it is: an older state, one of two that conflict, or a
@@ -813,7 +997,7 @@ impl LockedStore {
         expected: &str,
         untitled: &str,
     ) -> Result<String, LockedError> {
-        let note = self.read_any(ring, vault, id, untitled)?;
+        let note = self.fetch(vault, id)?.open_any(ring, untitled)?;
         if note.version != expected {
             return Err(LockedError::Changed);
         }
@@ -839,6 +1023,7 @@ impl LockedStore {
         }
         let mut plain = plain.clone();
         plain.meta.state = NoteState::Live;
+        format::fit(&mut plain);
         let key = writing_print(vault, ring);
         let (id, version) = self.locked(vault, Some(&key), |dir| {
             if note_ids(dir)?.len() >= MAX_NOTES {
@@ -913,7 +1098,11 @@ impl LockedStore {
             }
             let copy = note_file(dir, &draft.copy_id);
             match write_new(&copy, draft.copy.as_bytes(), "locked note") {
-                Ok(()) | Err(LockedError::Exists) => {}
+                Ok(()) => {}
+                // An earlier try got this far; anything else under the name is not this text.
+                Err(LockedError::Exists)
+                    if read_file(&copy).ok().flatten().as_deref()
+                        == Some(draft.copy.as_bytes()) => {}
                 Err(error) => return Err(error),
             }
             Ok((
@@ -1028,6 +1217,7 @@ impl LockedStore {
             let trash = dir.join(TRASH_DIR);
             Self::make_dir(&trash)?;
             let to = trash.join(format!("{}-{id}{NOTE_EXTENSION}", now_ms()));
+            step("delete-move", &from)?;
             fsio::rename_no_replace(&from, &to).map_err(LockedError::io("trash"))?;
             let moved = read_file(&to)?;
             if moved.as_deref().map(content_version).as_ref() != Some(&note.version) {
@@ -1052,29 +1242,11 @@ impl LockedStore {
         vault: &VaultId,
         untitled: &str,
     ) -> Result<Vec<TrashRow>, LockedError> {
-        let trash = self.readable_dir(vault, ring)?.join(TRASH_DIR);
-        let mut budget = MAX_SCAN_BYTES;
+        let mut files = self.trash_files(vault)?;
+        files.gate.check(vault, ring)?;
         let mut rows = Vec::new();
-        for (id, files) in trash_files(&trash) {
-            let Some((deleted_at, path)) = files.into_iter().next() else {
-                continue;
-            };
-            let Ok(Some(bytes)) = read_file(&path) else {
-                continue;
-            };
-            let Some(rest) = budget.checked_sub(bytes.len() as u64) else {
-                break;
-            };
-            budget = rest;
-            if let Ok(plain) = open(ring, vault, &id, &bytes, untitled) {
-                rows.push(TrashRow {
-                    title: plain.meta.title.clone(),
-                    color: plain.meta.color,
-                    moved: plain.meta.state != NoteState::Trash,
-                    id,
-                    deleted_at,
-                });
-            }
+        while let Some(batch) = files.next_batch() {
+            TrashRow::add(&mut rows, &files, ring, batch, untitled)?;
         }
         rows.sort_by_key(|row| std::cmp::Reverse(row.deleted_at));
         Ok(rows)
@@ -1105,8 +1277,12 @@ impl LockedStore {
                 let sealed = seal(ring, vault, &id, &plain)?;
                 match write_new(&note_file(dir, &id), sealed.as_bytes(), "locked note") {
                     Ok(()) => {
-                        // Left behind, it is a second deleted copy, never a lost note.
-                        fs::remove_file(&from).map_err(LockedError::io("trash"))?;
+                        // The note is back. Left behind, this is a second deleted copy.
+                        if let Err(error) = step("restore-clean", &from)
+                            .and_then(|()| fs::remove_file(&from).map_err(LockedError::io("trash")))
+                        {
+                            eprintln!("hangar-note: a restored note stays in the trash: {error}");
+                        }
                         let version = content_version(sealed.as_bytes());
                         return Ok((id, seen_note(&plain, &version)));
                     }
@@ -1188,10 +1364,11 @@ impl LockedStore {
                     self.read(ring, vault, source, untitled)
                         .is_ok_and(|note| note.plain.body == plain.body)
                 });
-                if !stored && self.adopt(ring, vault, &id, &bytes)? {
-                    let version = content_version(&bytes);
-                    self.remember(vault, vec![(id.clone(), seen_note(&plain, &version))]);
-                    made.push(id.clone());
+                if !stored {
+                    if let Some((id, seen)) = self.adopt(ring, vault, &id, &plain, untitled)? {
+                        self.remember(vault, vec![(id.clone(), seen)]);
+                        made.push(id);
+                    }
                 }
                 fs::remove_file(&path).map_err(LockedError::io("rescue file"))?;
             }
@@ -1199,29 +1376,53 @@ impl LockedStore {
         Ok(made)
     }
 
-    /// Puts a rescued file into the vault and reads it back; `false` if an earlier try did (the
-    /// id is random, so a file or a deleted note with it is that one).
+    /// Puts a rescued text into the vault and reads it back; `None` if an earlier try did, else
+    /// the note's id and state. Another file under its name is no proof of that: the text then
+    /// goes under a new id.
     fn adopt(
         &self,
         ring: &KeyRing,
         vault: &VaultId,
         id: &str,
-        bytes: &[u8],
-    ) -> Result<bool, LockedError> {
+        plain: &LockedPlain,
+        untitled: &str,
+    ) -> Result<Option<(String, SeenNote)>, LockedError> {
         self.locked(vault, Some(&writing_print(vault, ring)), |dir| {
-            if trash_files(&dir.join(TRASH_DIR)).contains_key(id) {
-                return Ok(false);
-            }
+            let holds = |path: &Path| {
+                read_file(path)
+                    .ok()
+                    .flatten()
+                    .and_then(|bytes| open(ring, vault, id, &bytes, untitled).ok())
+                    .is_some_and(|found| found.body == plain.body)
+            };
+            let deleted = trash_files(&dir.join(TRASH_DIR)).remove(id);
             let path = note_file(dir, id);
-            match write_new(&path, bytes, "locked note") {
-                Ok(()) => {}
-                Err(LockedError::Exists) => return Ok(false),
-                Err(error) => return Err(error),
+            if deleted.iter().flatten().any(|(_, path)| holds(path)) || holds(&path) {
+                return Ok(None);
             }
-            if read_file(&path)?.as_deref() == Some(bytes) {
-                Ok(true)
-            } else {
-                Err(LockedError::Unreadable)
+            let mut next = plain.clone();
+            let mut id = id.to_owned();
+            if deleted.is_some() {
+                id = uuid::Uuid::new_v4().to_string();
+            }
+            loop {
+                next.meta.rev = self.seen().rev(vault, &id).saturating_add(1);
+                let sealed = seal(ring, vault, &id, &next)?;
+                let path = note_file(dir, &id);
+                match write_new(&path, sealed.as_bytes(), "locked note") {
+                    Ok(()) => {}
+                    Err(LockedError::Exists) => {
+                        id = uuid::Uuid::new_v4().to_string();
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                }
+                step("adopt-check", &path)?;
+                if read_file(&path)?.as_deref() != Some(sealed.as_bytes()) {
+                    return Err(LockedError::Unreadable);
+                }
+                let version = content_version(sealed.as_bytes());
+                return Ok(Some((id, seen_note(&next, &version))));
             }
         })
     }

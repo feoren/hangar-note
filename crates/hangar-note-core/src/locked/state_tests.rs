@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 
 use hangar_team_crypto::notes::KeyRing;
 
-use super::state::HANDOVER_MS;
+use super::state::{HANDOVER_MS, STANDBY_HANDOVER_MS};
 use super::tests::{Setup, BODY, NAMES, UNTITLED};
 use super::*;
 
@@ -133,7 +133,10 @@ fn every_reason_locks_and_the_key_goes_after_the_handover() {
 #[test]
 fn without_a_view_there_is_nothing_to_wait_for() {
     let (mut state, session, gone) = open();
-    assert_eq!(state.close_view(session, "note").as_deref(), Some("old"));
+    assert_eq!(
+        state.close_view(session, at(0), "note", |_, text| Ok::<_, ()>(text.clone())),
+        Ok(Ok("old".to_owned()))
+    );
     let _ = state.lock(LockReason::Person, at(1));
     assert_eq!(state.tick(at(1)), Step::Finish);
     assert!(texts(state.finish(|_, texts| texts)).is_empty());
@@ -183,7 +186,12 @@ fn a_failing_or_panicking_seal_does_not_keep_the_key() {
 #[test]
 fn every_command_checks_the_limit_and_input_does_not_bring_it_back() {
     type Call = fn(&mut State, u64, Now) -> Result<(), Refused>;
-    let calls: [Call; 3] = [
+    let calls: [Call; 4] = [
+        |state, session, now| {
+            state
+                .close_view(session, now, "note", |_, _| Err::<(), _>(()))
+                .map(drop)
+        },
         |state, session, now| state.keys(session, now).map(drop),
         |state, session, now| state.input(session, now),
         |state, session, now| state.open_view(session, now, "b", String::new()),
@@ -263,7 +271,10 @@ fn calls_of_an_ended_session_are_late_in_the_next_one() {
         state.update_view(old, "note", |text| text.clear()),
         Err(Refused::Late)
     );
-    assert_eq!(state.close_view(old, "note"), None);
+    assert_eq!(
+        state.close_view(old, at(3), "note", |_, _| Ok::<_, ()>(())),
+        Err(Refused::Late)
+    );
     let _ = state.lock(LockReason::Person, at(4));
     // An old view's answer does not count for the new one.
     assert_eq!(state.answered(old, "note", at(4)), Step::Nothing);
@@ -390,12 +401,116 @@ fn a_draft_is_limited_while_typing_and_survives_a_save_of_an_earlier_one() {
     let big = "x".repeat(crate::notes::MAX_NOTE_BYTES + 1);
     assert!(matches!(open.set_draft(&big), Err(LockedError::TooLarge)));
     assert_eq!(open.draft(), Some("first"));
-    s.saved("first");
+    let first = open.begin_save(&s.ring, NAMES).unwrap().unwrap();
+    assert!(open.begin_save(&s.ring, NAMES).unwrap().is_none());
     open.set_draft("second").unwrap();
+    s.store.write(&first).unwrap();
     open.saved(s.note());
     assert_eq!(open.draft(), Some("second"));
-    s.saved("second");
+    let second = open.begin_save(&s.ring, NAMES).unwrap().unwrap();
+    s.store.write(&second).unwrap();
     open.saved(s.note());
     assert_eq!(open.draft(), None);
     assert_eq!(open.note().plain.body.as_str(), "second");
+}
+
+// ----- Conditions of the second review ---------------------------------------------------------
+
+#[test]
+fn standby_waits_less_also_while_locking_for_another_reason() {
+    for reason in [
+        LockReason::Person,
+        LockReason::Idle,
+        LockReason::Session,
+        LockReason::Standby,
+        LockReason::Quit,
+    ] {
+        let wait = reason.handover_ms();
+        let expected = if reason == LockReason::Standby {
+            STANDBY_HANDOVER_MS
+        } else {
+            HANDOVER_MS
+        };
+        assert_eq!(wait, expected);
+        let (mut state, _, _) = open();
+        let _ = state.lock(reason, at(0));
+        assert_eq!(state.tick(at(wait - 1)), Step::Nothing);
+        assert_eq!(state.tick(at(wait)), Step::Finish);
+    }
+    let (mut state, _, _) = open();
+    let _ = state.lock(LockReason::Person, at(0));
+    assert_eq!(
+        state.lock(LockReason::Standby, at(100)),
+        Step::Cover(LockReason::Standby)
+    );
+    // Never longer again.
+    assert_eq!(state.lock(LockReason::Quit, at(200)), Step::Nothing);
+    assert_eq!(state.tick(at(100 + STANDBY_HANDOVER_MS)), Step::Finish);
+    // Nor does standby near the end add time.
+    let (mut state, _, _) = open();
+    let _ = state.lock(LockReason::Person, at(0));
+    assert_eq!(
+        state.lock(LockReason::Standby, at(HANDOVER_MS - 10)),
+        Step::Nothing
+    );
+    assert_eq!(state.tick(at(HANDOVER_MS)), Step::Finish);
+}
+
+#[test]
+fn a_view_that_closes_loses_its_text_neither_to_the_limit_nor_to_a_failed_seal() {
+    let s = Setup::new("lock-close");
+    let (mut state, session) = open_store(&s);
+    state
+        .update_view(session, "note", |open| open.set_draft("typed"))
+        .unwrap()
+        .unwrap();
+    let failed = state.close_view(session, at(1), "note", |_, _| Err::<(), _>("full"));
+    assert_eq!(failed, Ok(Err("full")));
+    let late = state.close_view(session, at(5 * MINUTE), "note", |_, _| Ok::<_, ()>(()));
+    assert_eq!(late, Err(Refused::Expired));
+    let finished = state
+        .finish(|ring, views| seal_open_notes(|_| Some(ring), &views, NAMES))
+        .unwrap();
+    assert_eq!(finished.sealed.0.len(), 1);
+}
+
+#[test]
+fn a_view_with_a_text_is_not_opened_over() {
+    let (mut state, session, _) = open();
+    assert_eq!(
+        state.open_view(session, at(1), "note", "other".to_owned()),
+        Err(Refused::Taken)
+    );
+    let _ = state.lock(LockReason::Person, at(1));
+    assert_eq!(
+        texts(state.finish(|_, texts| texts)),
+        [("note".to_owned(), "old".to_owned())]
+    );
+}
+
+#[test]
+fn a_text_undone_during_a_save_is_still_a_text_to_save() {
+    let s = Setup::new("lock-undo");
+    s.create();
+    let mut open = OpenNote::new(s.note());
+    open.set_draft("typed").unwrap();
+    let saving = open.begin_save(&s.ring, NAMES).unwrap().unwrap();
+    // Already on its way: locking does not seal it a second time.
+    assert_eq!(open.draft(), None);
+    open.set_draft(BODY).unwrap();
+    assert_eq!(open.draft(), Some(BODY));
+    s.store.write(&saving).unwrap();
+    open.saved(s.note());
+    assert_eq!(open.draft(), Some(BODY));
+    let undone = open.begin_save(&s.ring, NAMES).unwrap().unwrap();
+    s.store.write(&undone).unwrap();
+    open.saved(s.note());
+    assert_eq!(open.draft(), None);
+    assert_eq!(s.note().plain.body.as_str(), BODY);
+
+    // A save that failed: its text can be saved again.
+    open.set_draft("again").unwrap();
+    open.begin_save(&s.ring, NAMES).unwrap().unwrap();
+    open.save_ended();
+    assert_eq!(open.draft(), Some("again"));
 }

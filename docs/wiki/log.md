@@ -971,3 +971,6 @@ Decided how a private note is locked, what opens it and what happens to its plai
 
 ## [2026-12-24] schema | ADR 0053: security review follow-ups
 Locking drops the key even when saving fails, the home vault and the newest states are remembered in the data folder, locked notes name their kind, the journal is written first, and "New code" waits for a real rotation; the text says what Hello does not protect without a TPM. Pages changed: decisions/0053-locked-notes.md.
+
+## [2026-12-24] update | ADR 0053: second security review, first part
+The right code opens the notes whatever became of `vault.json`, a stranger's code replaces nothing, standby waits 250 ms, no disk under the lock state's mutex, and what cannot be wiped is named. Pages changed: decisions/0053-locked-notes.md.

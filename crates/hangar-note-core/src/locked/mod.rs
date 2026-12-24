@@ -48,8 +48,8 @@ pub use outbox::{seal_open_notes, OpenNote, Outbox};
 pub use slots::{DeviceError, DeviceSlots, DeviceUnlock, Hardware, NewVault, SlotError};
 pub use state::{Finished, IdleLimit, LockReason, LockState, Now, Phase, Refused, Step};
 pub use store::{
-    FoundVault, Kept, Listing, LockedNote, LockedRow, LockedStore, Opened, Saved, TrashRow, Trust,
-    VaultState,
+    FoundVault, Kept, Listing, LockedNote, LockedRow, LockedStore, Opened, Saved, SealedFile,
+    TrashRow, Trust, VaultState,
 };
 
 use crate::fsio::{self, StorageCode};

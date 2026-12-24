@@ -14,6 +14,7 @@ use zeroize::Zeroizing;
 
 use super::format::{decode, encode};
 use super::known::{writing_print, Known};
+use super::steps::with_hook;
 use super::store::scope_of;
 use super::*;
 use crate::categories::CategoryStore;
@@ -1134,4 +1135,199 @@ fn the_plaintext_format_refuses_what_is_not_its_own() {
     assert_eq!(plain.meta.title, UNTITLED);
     assert_eq!(plain.body.as_str(), "x\ny");
     assert_eq!(decode(&encode(&plain).unwrap(), UNTITLED).unwrap(), plain);
+}
+
+// ----- Conditions of the second review ---------------------------------------------------------
+
+#[test]
+fn what_stands_under_the_second_notes_name_does_not_count_as_saved() {
+    let s = Setup::new("locked-m4-write");
+    s.create();
+    let draft = s.draft(&s.note(), "typed");
+    s.saved("theirs");
+    let copy = s.file(&draft.copy_id);
+    fs::write(&copy, b"something else").unwrap();
+    assert!(matches!(s.store.write(&draft), Err(LockedError::Exists)));
+    assert_eq!(s.store.keep(&draft).unwrap(), Kept::Rescued);
+    // Neither does it when the rescued text comes back.
+    let made = s.store.recover(&s.ring, &s.vault, UNTITLED).unwrap();
+    assert_eq!(made.len(), 1);
+    assert_ne!(made[0], draft.copy_id);
+    assert_eq!(s.read(&made[0]).unwrap().plain.body.as_str(), "typed");
+    assert!(!s.store.has_rescued(&s.vault));
+    assert_eq!(fs::read(&copy).unwrap(), b"something else");
+}
+
+/// Rescues "typed" from a note; the draft.
+fn rescued(s: &Setup) -> SealedDraft {
+    s.create();
+    let draft = s.draft(&s.note(), "typed");
+    s.writable.store(false, Ordering::SeqCst);
+    assert_eq!(s.store.keep(&draft).unwrap(), Kept::Rescued);
+    s.writable.store(true, Ordering::SeqCst);
+    draft
+}
+
+#[test]
+fn a_rescue_file_goes_only_after_its_text_was_read_back() {
+    let s = Setup::new("locked-m4-readback");
+    let draft = rescued(&s);
+    let spoiled = with_hook(
+        |name, path| {
+            if name == "adopt-check" {
+                fs::write(path, b"cut").unwrap();
+            }
+            Ok(())
+        },
+        || s.store.recover(&s.ring, &s.vault, UNTITLED),
+    );
+    assert!(spoiled.is_err());
+    assert!(s.store.has_rescued(&s.vault));
+    // The spoiled file has the name now; the text gets another one.
+    let made = s.store.recover(&s.ring, &s.vault, UNTITLED).unwrap();
+    assert_ne!(made[0], draft.copy_id);
+    assert_eq!(s.read(&made[0]).unwrap().plain.body.as_str(), "typed");
+    assert!(!s.store.has_rescued(&s.vault));
+}
+
+#[test]
+fn a_recovered_text_that_was_deleted_since_does_not_come_back() {
+    let s = Setup::new("locked-m4-deleted");
+    let draft = rescued(&s);
+    let file = fs::read_dir(s.rescue_folder())
+        .unwrap()
+        .flatten()
+        .next()
+        .unwrap()
+        .path();
+    let bytes = fs::read(&file).unwrap();
+    let made = s.store.recover(&s.ring, &s.vault, UNTITLED).unwrap();
+    assert_eq!(made, [draft.copy_id]);
+    s.store.delete(&s.ring, &s.read(&made[0]).unwrap()).unwrap();
+    // The rescue file could not be removed that time.
+    fs::write(&file, bytes).unwrap();
+    assert!(s
+        .store
+        .recover(&s.ring, &s.vault, UNTITLED)
+        .unwrap()
+        .is_empty());
+    assert!(!s.store.has_rescued(&s.vault));
+}
+
+#[test]
+fn a_file_changed_right_before_it_is_deleted_comes_back() {
+    let s = Setup::new("locked-delete-race");
+    s.create();
+    let read = s.note();
+    let theirs = {
+        s.saved("theirs");
+        fs::read(s.file(ID)).unwrap()
+    };
+    fs::write(s.file(ID), seal_as_read(&s, &read)).unwrap();
+    let read = s.note();
+    let bytes = theirs.clone();
+    let result = with_hook(
+        move |name, path| {
+            if name == "delete-move" {
+                fs::write(path, &bytes).unwrap();
+            }
+            Ok(())
+        },
+        || s.store.delete(&s.ring, &read),
+    );
+    assert!(matches!(result, Err(LockedError::Changed)));
+    assert_eq!(fs::read(s.file(ID)).unwrap(), theirs);
+    assert!(s.trash().is_empty());
+}
+
+/// Bytes that hold `note` as it was read.
+fn seal_as_read(s: &Setup, note: &LockedNote) -> Vec<u8> {
+    let bytes = encode(&note.plain).unwrap();
+    seal_note(&s.ring, &s.vault, &note.id, &bytes, &mut OsEntropy)
+        .unwrap()
+        .into_bytes()
+}
+
+#[test]
+fn a_restored_note_is_restored_though_its_deleted_file_stays() {
+    let s = Setup::new("locked-n4");
+    s.create();
+    s.store.delete(&s.ring, &s.note()).unwrap();
+    let id = with_hook(
+        |name, _| match name {
+            "restore-clean" => Err(LockedError::Busy),
+            _ => Ok(()),
+        },
+        || s.store.restore(&s.ring, &s.vault, ID, UNTITLED),
+    );
+    assert_eq!(id.unwrap(), ID);
+    assert_eq!(s.note().plain.body.as_str(), BODY);
+    assert_eq!(s.trash().len(), 1);
+}
+
+#[test]
+fn a_full_metadata_line_never_costs_the_text() {
+    let s = Setup::new("locked-n1");
+    let mut full = plain();
+    full.meta.path = None;
+    let used = serde_json::to_vec(&full.meta).unwrap().len();
+    full.meta
+        .rest
+        .insert("later".into(), "x".repeat(48 * 1024 - used - 12).into());
+    assert!(encode(&full).is_ok());
+    s.store.create(&s.ring, &s.vault, ID, &full).unwrap();
+    // The second note's line is longer, by the note it stands for.
+    let draft = s.draft(&s.note(), "typed");
+    let copy = store::open(
+        &s.ring,
+        &s.vault,
+        &draft.copy_id,
+        draft.copy.as_bytes(),
+        UNTITLED,
+    )
+    .unwrap();
+    assert!(copy.meta.rest.is_empty());
+    assert_eq!(copy.body.as_str(), "typed");
+    s.store.write(&draft).unwrap();
+    assert_eq!(s.note().plain.body.as_str(), "typed");
+
+    // A folder's path alone can fill it too.
+    let mut deep = plain();
+    deep.meta.path = Some("\\".repeat(30_000));
+    let id = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4e";
+    s.store.create(&s.ring, &s.vault, id, &deep).unwrap();
+    let note = s.read(id).unwrap();
+    assert_eq!(note.plain.meta.path, None);
+    assert_eq!(note.plain.meta.scope, deep.meta.scope);
+}
+
+#[test]
+fn a_late_report_does_not_make_an_older_state_the_newest() {
+    let s = Setup::new("locked-n2");
+    s.create();
+    let old = fs::read(s.file(ID)).unwrap();
+    let early = s.note();
+    s.saved("second");
+    s.store.seen_note(&early);
+    fs::write(s.file(ID), old).unwrap();
+    assert_eq!(s.note().freshness, Freshness::Older);
+}
+
+#[test]
+fn a_list_is_read_in_batches_without_the_key() {
+    let s = Setup::new("locked-batches");
+    for n in 0..70 {
+        let id = format!("0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b{n:04}");
+        s.store.create(&s.ring, &s.vault, &id, &plain()).unwrap();
+    }
+    let mut files = s.store.files(&s.vault).unwrap();
+    let mut listing = store::Listing::default();
+    let mut batches = 0;
+    while let Some(batch) = files.next_batch() {
+        listing.add(&files, &s.ring, batch, UNTITLED).unwrap();
+        batches += 1;
+    }
+    s.store.seen_in(&s.vault, &mut listing);
+    assert_eq!((batches, listing.rows.len()), (2, 70));
+    assert_eq!(listing, s.listing());
 }

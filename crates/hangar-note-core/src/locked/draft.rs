@@ -5,7 +5,7 @@
 use hangar_team_crypto::notes::{KeyRing, VaultId};
 use zeroize::Zeroizing;
 
-use super::format::LockedPlain;
+use super::format::{self, LockedPlain};
 use super::known::writing_print;
 use super::store::{open, seal, LockedNote};
 use super::LockedError;
@@ -71,12 +71,14 @@ impl SealedDraft {
         next.meta.touch(now);
         next.meta.rev = note.plain.meta.rev.saturating_add(1);
         let rev = next.meta.rev;
+        format::fit(&mut next);
         let over = seal(ring, &note.vault, &note.id, &next)?;
         let copy_id = uuid::Uuid::new_v4().to_string();
         next.meta.title = copy_title(&note.plain.meta.title, label, "");
         next.meta.created = now;
         next.meta.rev = 1;
         next.meta.copy_of = Some(note.id.clone());
+        format::fit(&mut next);
         let copy = seal(ring, &note.vault, &copy_id, &next)?;
         Ok(Self {
             vault: note.vault,

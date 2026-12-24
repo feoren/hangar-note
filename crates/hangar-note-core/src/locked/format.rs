@@ -132,6 +132,21 @@ pub fn encode(plain: &LockedPlain) -> Result<Zeroizing<Vec<u8>>, LockedError> {
     Ok(out)
 }
 
+/// Makes the metadata fit its line, for a write that must not fail for it: fields this version
+/// does not know go first, then the folder's path. Better those than the text.
+pub(super) fn fit(plain: &mut LockedPlain) {
+    let fits = |meta: &LockedMeta| {
+        serde_json::to_vec(meta).is_ok_and(|line| Zeroizing::new(line).len() <= MAX_LINE_BYTES)
+    };
+    if !fits(&plain.meta) {
+        plain.meta.rest.clear();
+    }
+    if !fits(&plain.meta) {
+        plain.meta.path.zeroize();
+        plain.meta.path = None;
+    }
+}
+
 /// Splits at the first line feed. [`LockedError::Foreign`] for what does not say that it is a
 /// locked note. A title the app would refuse gives way to `untitled`.
 pub fn decode(bytes: &[u8], untitled: &str) -> Result<LockedPlain, LockedError> {

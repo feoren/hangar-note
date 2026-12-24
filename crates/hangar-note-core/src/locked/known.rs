@@ -139,10 +139,14 @@ impl Seen {
         self.note(vault, id) != Some(found)
     }
 
+    /// Only a higher number is news: of two texts with one number the first seen stays, so the
+    /// other one keeps showing as a conflict, and a report that comes late lowers nothing.
     pub(super) fn set(&mut self, vault: &VaultId, id: &str, found: SeenNote) {
-        self.vaults
-            .entry(vault.to_hex())
-            .or_default()
-            .insert(id.to_owned(), found);
+        if self.note(vault, id).is_none_or(|seen| seen.rev < found.rev) {
+            self.vaults
+                .entry(vault.to_hex())
+                .or_default()
+                .insert(id.to_owned(), found);
+        }
     }
 }

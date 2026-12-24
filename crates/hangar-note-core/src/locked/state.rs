@@ -4,8 +4,15 @@
 //!
 //! Locking happens in two steps. [`LockState::lock`] (or the time limit) ends the session at once
 //! and asks the views for their last characters; [`LockState::finish`] seals whatever text there
-//! is and drops the key, after [`HANDOVER_MS`] at the latest and whatever sealing or the disk do.
-//! There is no way for the key to stay.
+//! is and drops the key, after [`LockReason::handover_ms`] at the latest and whatever sealing or
+//! the disk do. There is no way for the key to stay.
+//!
+//! **No disk under the mutex.** Locking has to get at the state at once, whatever a slow or lost
+//! drive does. So whoever needs the key first reads the files without it
+//! ([`super::LockedStore::fetch`], [`super::LockedStore::files`]), opens them with
+//! [`LockState::keys`], a list batch by batch, and writes what it sealed after letting go of the
+//! mutex. Each time the session is checked again. A view being covered must not wait for the
+//! mutex either: cover first, then call [`LockState::lock`].
 //!
 //! `K` is the key, `V` what a view holds: the note it shows and its latest draft.
 
@@ -13,6 +20,9 @@ use std::collections::BTreeMap;
 
 /// How long the views may take to hand over what was typed last.
 pub const HANDOVER_MS: u64 = 2_000;
+/// The same before standby: Windows waits about two seconds in all, and sealing and writing have
+/// to fit in as well.
+pub const STANDBY_HANDOVER_MS: u64 = 250;
 
 /// A moment on both clocks. A computer that slept, or a clock that somebody turned back, moves
 /// only one of them; the one that says "later" counts.
@@ -75,6 +85,17 @@ pub enum LockReason {
     Quit,
 }
 
+impl LockReason {
+    /// How long the views may take. On standby wait for it inside the system's call: no timer
+    /// runs any more once that has returned.
+    pub const fn handover_ms(self) -> u64 {
+        match self {
+            Self::Standby => STANDBY_HANDOVER_MS,
+            _ => HANDOVER_MS,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
     Locked,
@@ -88,7 +109,8 @@ pub enum Phase {
 #[must_use]
 pub enum Step {
     Nothing,
-    /// Cover every view and ask it for its text, then call [`LockState::finish`] when told to.
+    /// Cover every view and ask it for its text, then call [`LockState::finish`] when told to,
+    /// after [`LockReason::handover_ms`] at the latest.
     Cover(LockReason),
     /// Call [`LockState::finish`] now.
     Finish,
@@ -111,6 +133,9 @@ pub enum Refused {
     Expired,
     #[error("the view holds no locked note")]
     UnknownView,
+    /// The view still holds a note, and maybe its unsaved text: [`LockState::close_view`] first.
+    #[error("the view already holds a locked note")]
+    Taken,
 }
 
 /// What [`LockState::finish`] did.
@@ -140,6 +165,7 @@ enum State<K, V> {
     Locking {
         keys: K,
         since: Now,
+        handover: u64,
         /// The session that ended; its views may still hand over.
         ended: u64,
         views: BTreeMap<String, View<V>>,
@@ -230,7 +256,7 @@ impl<K, V> LockState<K, V> {
                 if now.since(*last_input) < self.limit.millis() {
                     return Ok(());
                 }
-                self.end_session(now);
+                self.end_session(LockReason::Idle, now);
                 Err(Refused::Expired)
             }
             State::Locked | State::Unlocking if session == self.session => Err(Refused::Locked),
@@ -238,8 +264,8 @@ impl<K, V> LockState<K, V> {
         }
     }
 
-    /// The key, for one command. Keep the state's mutex until that command has ended: then the
-    /// key is gone when the state says so.
+    /// The key, for opening bytes already read or sealing bytes to be written. Never touch a disk
+    /// while the state's mutex is held (see the module's notes).
     pub fn keys(&mut self, session: u64, now: Now) -> Result<&K, Refused> {
         self.check(session, now)?;
         match &self.state {
@@ -267,6 +293,9 @@ impl<K, V> LockState<K, V> {
     ) -> Result<(), Refused> {
         self.check(session, now)?;
         if let State::Unlocked { views, .. } = &mut self.state {
+            if views.contains_key(view) {
+                return Err(Refused::Taken);
+            }
             let answered = false;
             views.insert(view.to_owned(), View { content, answered });
         }
@@ -293,41 +322,64 @@ impl<K, V> LockState<K, V> {
         .ok_or(Refused::UnknownView)
     }
 
-    /// The view closes and gives back what it held, for a last save. While locking nothing is
-    /// given back: the text is sealed with the others.
-    pub fn close_view(&mut self, session: u64, view: &str) -> Option<V> {
-        match &mut self.state {
-            State::Unlocked { views, .. } if session == self.session => {
-                views.remove(view).map(|view| view.content)
-            }
-            _ => None,
+    /// The view closes: `seal` turns what it still holds into sealed bytes, in memory. The view
+    /// goes only if that worked; refused or failed, its text stays here and is sealed with the
+    /// others when the notes lock.
+    pub fn close_view<T, E>(
+        &mut self,
+        session: u64,
+        now: Now,
+        view: &str,
+        seal: impl FnOnce(&K, &V) -> Result<T, E>,
+    ) -> Result<Result<T, E>, Refused> {
+        self.check(session, now)?;
+        let State::Unlocked { keys, views, .. } = &mut self.state else {
+            return Err(Refused::Locked);
+        };
+        let held = views.get(view).ok_or(Refused::UnknownView)?;
+        let sealed = seal(keys, &held.content);
+        if sealed.is_ok() {
+            views.remove(view);
         }
+        Ok(sealed)
     }
 
     // ----- Locking -------------------------------------------------------------------------
 
     /// Locks now, whatever is going on.
     pub fn lock(&mut self, reason: LockReason, now: Now) -> Step {
-        match self.state {
+        match &mut self.state {
             State::Locked => Step::Nothing,
-            State::Locking { .. } => self.tick(now),
+            State::Locking {
+                since, handover, ..
+            } => {
+                // Standby while locking for another reason: less time from now on.
+                let left = now.since(*since).saturating_add(reason.handover_ms());
+                let sooner = left < *handover;
+                *handover = left.min(*handover);
+                match self.tick(now) {
+                    Step::Nothing if sooner => Step::Cover(reason),
+                    step => step,
+                }
+            }
             State::Unlocking => {
                 self.session += 1;
                 self.state = State::Locked;
                 Step::Locked
             }
             State::Unlocked { .. } => {
-                self.end_session(now);
+                self.end_session(reason, now);
                 Step::Cover(reason)
             }
         }
     }
 
-    fn end_session(&mut self, now: Now) {
+    fn end_session(&mut self, reason: LockReason, now: Now) {
         self.state = match std::mem::replace(&mut self.state, State::Locked) {
             State::Unlocked { keys, views, .. } => State::Locking {
                 keys,
                 since: now,
+                handover: reason.handover_ms(),
                 ended: self.session,
                 views,
             },
@@ -340,12 +392,15 @@ impl<K, V> LockState<K, V> {
     pub fn tick(&mut self, now: Now) -> Step {
         match &self.state {
             State::Unlocked { last_input, .. } if now.since(*last_input) >= self.limit.millis() => {
-                self.end_session(now);
+                self.end_session(LockReason::Idle, now);
                 Step::Cover(LockReason::Idle)
             }
-            State::Locking { since, views, .. }
-                if now.since(*since) >= HANDOVER_MS || views.values().all(|v| v.answered) =>
-            {
+            State::Locking {
+                since,
+                handover,
+                views,
+                ..
+            } if now.since(*since) >= *handover || views.values().all(|v| v.answered) => {
                 Step::Finish
             }
             _ => Step::Nothing,
