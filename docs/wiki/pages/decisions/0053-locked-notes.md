@@ -248,12 +248,10 @@ for good.
 - A locked note cannot be deleted for good while its move is open: only its sealed file proves that
   the plaintext's traces may go. Giving up a move whose plaintext is gone says what stays.
 - **Copies in the trash** go by file name and hash, written into the journal before anything is deleted;
-  a note that gets the ID later is safe. A copy goes only if its text is the present or an earlier one;
-  where the ID may come from a file name, only the present one counts, since notes that had the name
-  share their earlier versions. Limit: if both the note and the deleted one were renamed after they got
-  such an ID, that is not recognized, and a deleted note goes if its text is among those versions.
-  Any other is counted, reported and stays, whatever its ID: the ID of a file found in the folder
-  comes from its name and belongs to every note that had it.
+  a note that gets the ID later is safe. A copy goes only if its text is the note's present one.
+  Any other is counted, reported and stays, whatever its ID, also one with an earlier text of the note:
+  the ID of a file found in the folder comes from its name and belongs to every note that had it, such
+  notes share their earlier versions, and once both were renamed nothing shows that any more.
   **Earlier versions** are kept by ID and cannot be told
   apart: those of a deleted note with the same ID go too, and the dialog has to say so.
 - A temporary file of a write to the note goes at once. One of an index may hold the title and may

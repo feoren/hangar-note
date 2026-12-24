@@ -171,7 +171,7 @@ impl World {
         let general = NoteFolder::general();
         let service = &app.service;
         let deleted = service
-            .create_with_text(&general, TITLE, "marker-body-first", COLOR)
+            .create_with_text(&general, TITLE, TEXT, COLOR)
             .unwrap();
         service.delete(&general, &deleted).unwrap();
         let id = service
@@ -186,7 +186,7 @@ impl World {
             vault,
             id,
         };
-        // A deleted copy with its earlier text under the note's own id, as after a restore that left it.
+        // A deleted copy with its text under the note's own id, as after a restore that left it.
         let index = w.scope().join(".trash").join("trash.json");
         let text = fs::read_to_string(&index).unwrap();
         fs::write(&index, text.replace(&deleted, &w.id)).unwrap();
@@ -594,6 +594,8 @@ fn cleaning_stops_when_the_sealed_copy_is_gone_and_goes_on_after_an_edit() {
 #[test]
 fn a_save_under_way_keeps_no_version_after_the_note_was_locked() {
     let (w, app) = World::new("moves-late-version");
+    // Its deleted copy has the text before this save, so it would stay.
+    fs::remove_dir_all(w.scope().join(".trash")).unwrap();
     let app = Rc::new(app);
     let w = Rc::new(w);
     let (inner, world) = (app.clone(), w.clone());
@@ -2079,4 +2081,28 @@ fn only_the_confirmed_ring_carries_removing_a_lock_on() {
     let resumed = app.moves().resume(Some(&w.ring)).unwrap();
     assert!(is_done(&resumed.moves[0]));
     assert_eq!(app.plain_texts(), [TEXT]);
+}
+
+/// The first of the fifth review: both notes got other names, and the text of the deleted one is
+/// among the earlier versions the two share.
+#[test]
+fn a_copy_that_reads_like_an_earlier_version_stays_whatever_the_names_are() {
+    let (mut w, app) = World::new("moves-renamed-both");
+    let general = NoteFolder::general();
+    let first = drop_in(&app, &w, "first note, draft");
+    for text in ["first note, longer", "first note, draft"] {
+        app.service
+            .write(Editor::Hub, &general, &first, text, None)
+            .unwrap();
+    }
+    app.service.rename(&general, &first, "Other", true).unwrap();
+    app.service.delete(&general, &first).unwrap();
+    w.id = drop_in(&app, &w, "second note");
+    assert_eq!(w.id, first);
+    app.service.rename(&general, &w.id, "Third", true).unwrap();
+    let Outcome::Done { left } = app.lock(&w).unwrap().outcome else {
+        panic!("not done");
+    };
+    assert_eq!(left.unclear_trash, 1);
+    assert_eq!(holding(&w, "first note, draft"), 1);
 }

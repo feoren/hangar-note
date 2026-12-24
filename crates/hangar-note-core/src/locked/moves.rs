@@ -605,12 +605,8 @@ impl Moves<'_> {
             .flat_map(|text| images::named_in(text))
             .map(|image| image.hash().to_owned())
             .collect();
-        let versions: Vec<String> = texts
-            .iter()
-            .map(|text| content_version(text.as_bytes()))
-            .collect();
         let mut trash = Vec::new();
-        for (copy, bytes) in self.service.store().deleted_copies(note, &versions)? {
+        for (copy, bytes) in self.service.store().deleted_copies(note)? {
             if let Ok(text) = std::str::from_utf8(&bytes) {
                 texts.push(Zeroizing::new(text.to_owned()));
             }
