@@ -980,3 +980,6 @@ Locked notes get a random ID, a mark per note stops new versions, and the page n
 
 ## [2026-12-24] update | ADR 0053: Windows parts
 Hello, session watch, cover and clipboard are built but not connected; our own copy is recognized by a mark instead of the sequence number (measured), and WebView2's crash reports cannot be turned off through Tauri. Pages changed: decisions/0053-locked-notes.md.
+
+## [2026-12-24] update | ADR 0053: third security review
+Moves borrow the key instead of holding it, check and delete through one handle on Windows, take only recorded trash copies, keep versions while they are open and report plaintext without a journal; the limits of synced folders and of the journal are named. Pages changed: decisions/0053-locked-notes.md.

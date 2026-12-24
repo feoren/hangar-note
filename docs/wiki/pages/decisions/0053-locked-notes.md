@@ -181,8 +181,10 @@ The number of locked notes, their IDs, times and sizes (in steps of 256 bytes) s
 
 ### Locking a note
 A journal in the data folder (readable by its owner only, since a file name can tell the title) is
-written **before** the sealed file: scope, source ID, file name, plaintext version, vault, target ID,
-hash of the sealed file and the hidden name of step 4.
+written **before** the sealed file: scope, source ID, file name, index record, trash copies with their hashes, plaintext
+version, vault, target ID, hash of the sealed file and the hidden name of step 4. So it usually tells
+the title, until the last step; a move that stopped and is neither carried on nor given up keeps it
+for good.
 
 1. All views save; the note is read with its version. From here on the history refuses versions of
    this note, checked under its own lock, so that a save still running cannot add one afterwards
@@ -192,7 +194,8 @@ hash of the sealed file and the hidden name of step 4.
 3. `sealed`: it was read back from disk and is byte for byte the same.
 4. Under the vault's lock `vault.json` is read again: still the confirmed slot, still its key.
    Otherwise the plaintext stays. Under the scope's lock the `.md` file is renamed to the hidden
-   name, its hash is checked there, it is deleted, **then** the index changes. If the hash differs,
+   name (`.locking-<random>`), its hash is checked there, it is deleted, **then** the index changes.
+   Until then the hidden file is plaintext, and a sync of the folder may upload it. If the hash differs,
    it goes back (`rename_no_replace`) and both stay. The name does not match the pattern that sweeps
    remove. On Unix the target folder is synced first. The sealed file may also be a later state
    that this computer opened (`locked-seen.json`): the person can edit the note before all traces
@@ -203,6 +206,8 @@ hash of the sealed file and the hidden name of step 4.
    keys are unsalted hashes of a task's words (`reminders.rs:93-125`) and confirm a guess.
 6. `cleaned`: only once every place has reported is the journal deleted. Until then the app says
    "not finished yet". Every step can be repeated.
+- If the note cannot be hidden yet or went to the desktop in between, it stays in the list and its
+  versions are kept as before until the move goes on.
 
 | At the start | Then |
 | --- | --- |
@@ -251,7 +256,8 @@ hash of the sealed file and the hidden name of step 4.
 - Dictation, the chat and the answers kept for other programs hold text in memory only. The app
   forgets them, and the shown notifications, when asked (`Places`); the journal waits for that.
 - **"Remove lock"** has its own direction: write the `.md` with a new name if the old one is taken,
-  read it back, compare, only then delete the sealed file and its versions, with the same hidden
+  read it back, compare, only then delete the sealed file and its versions (the sealed earlier
+  versions are gone then, and the dialog has to say so), with the same hidden
   name and check. Until the `.md` is compared, carrying on needs the key: the title and the color come
   from the sealed note, not from the journal. If the scope is gone, General.
 - A note with images cannot be locked in the first version (the image files are plaintext and may
@@ -309,7 +315,8 @@ hash of the sealed file and the hidden name of step 4.
 
 ### What we say at the first locking
 > From now on this note is encrypted. Earlier copies may still exist: in backups, in the Git history,
-> in Hangar Drive (30 days by default) and on your other computers, in chats with an AI program, as a title in links
+> in Hangar Drive (30 days by default), in the version history or trash of services like OneDrive or
+> Dropbox, and on your other computers, in chats with an AI program, as a title in links
 > of other notes, in Windows' shadow copies and
 > as remains on the disk. We cannot delete those. If the note was very secret, change what it
 > contains (passwords) and turn on Windows' drive encryption.
