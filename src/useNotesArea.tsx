@@ -162,6 +162,7 @@ import {
   pinnedFirst,
   sameFolder,
   sameNote,
+  typedBase,
   titleFromText,
   type NoteRef,
 } from "./notes";
@@ -1394,14 +1395,11 @@ export function useNotesArea(app: AppSettings) {
       }
       const key = noteKey({ folder: open.folder, id: open.id });
       const waiting = pending.current;
-      const version =
-        waiting !== null && noteKey(waiting) === key
-          ? waiting.base
-          : base.current?.key === key
-            ? base.current.version
-            : null;
-      // Every note in the editor was put there with its version (`showNote`).
-      if (version === null) return;
+      const version = typedBase(
+        key,
+        waiting === null ? null : { key: noteKey(waiting), version: waiting.base },
+        base.current,
+      );
       pending.current = { folder: open.folder, id: open.id, text: next, base: version };
       setDirty(true);
       if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);

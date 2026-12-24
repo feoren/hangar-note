@@ -117,6 +117,20 @@ export function noteKey(note: NoteRef): string {
   return `${folderId(note.folder)}\n${note.id}`;
 }
 
+/**
+ * The version typed text of the note `key` rests on, sent as `expected` with its save: the one of
+ * text that already waits, else the one the editor's text was read with. Known by neither, it is
+ * empty, which matches no file: the save is refused as changed outside and the text stays.
+ */
+export function typedBase(
+  key: string,
+  waiting: { key: string; version: string } | null,
+  shown: { key: string; version: string } | null,
+): string {
+  if (waiting?.key === key) return waiting.version;
+  return shown?.key === key ? shown.version : "";
+}
+
 /** Most recent change first; notes without a time last, then by title. */
 export function byLastChange<T extends { updatedAt: number | null; title: string }>(
   notes: readonly T[],

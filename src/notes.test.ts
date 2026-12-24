@@ -15,6 +15,7 @@ import {
   sameFolder,
   sameNote,
   titleFromText,
+  typedBase,
 } from "./notes";
 
 describe("scopes", () => {
@@ -163,6 +164,24 @@ describe("pinned notes", () => {
     ];
     expect(pinnedFirst(byLastChange(rows)).map((n) => n.title)).toEqual(["b", "d", "a", "c"]);
     expect(pinnedFirst([])).toEqual([]);
+  });
+});
+
+describe("the version typed text rests on", () => {
+  const shown = { key: "a", version: "v-2" };
+
+  it("stays with text that waits, whatever the editor was given since", () => {
+    expect(typedBase("a", { key: "a", version: "v-1" }, shown)).toBe("v-1");
+  });
+
+  it("is the shown note's, never another note's", () => {
+    expect(typedBase("a", null, shown)).toBe("v-2");
+    expect(typedBase("a", { key: "b", version: "v-1" }, shown)).toBe("v-2");
+  });
+
+  it("matches no file when none is known, so the save is refused and the text stays", () => {
+    expect(typedBase("a", null, null)).toBe("");
+    expect(typedBase("a", { key: "b", version: "v-1" }, { key: "c", version: "v-3" })).toBe("");
   });
 });
 
