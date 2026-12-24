@@ -3,7 +3,10 @@
 //!
 //! Covering takes only this module's own short-lived mutex, never the one of the lock state: that
 //! one may be busy, and the text has to go from the screen before anything else. So whoever locks
-//! calls [`cover`] first and `LockState::lock` after it.
+//! calls [`cover`] first and `LockState::lock` after it, and [`cover`] once more when the state is
+//! locked: an unlock in between may have lifted the first one. [`Covers::unlocked`] in turn is
+//! called only while the lock state's mutex is held, right after the state was unlocked. This
+//! module's mutex is always the inner one.
 //!
 //! The cover has two layers. The backend hides the web view at once, which needs nothing from the
 //! page; the page gets [`COVER_EVENT`], draws its cover, hands over its last text and reports
@@ -74,7 +77,8 @@ impl Covers {
         }
     }
 
-    /// The notes were unlocked: the pages may show text again.
+    /// The notes were unlocked: the pages may show text again. Only while the lock state's mutex
+    /// is held (`Shell::uncover`), so nobody locks between the state's change and this.
     pub fn unlocked(&self) {
         lock(&self.0).covered = false;
     }

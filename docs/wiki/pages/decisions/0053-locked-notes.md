@@ -405,6 +405,8 @@ Linux. The code works everywhere. Lock events of each platform feed the same sta
   which also locks.
 - `locked_windows.rs`: the cover hides the web view first, then tells the page, and shows the view
   when the page reports its cover. It has a mutex of its own and never takes the lock state's.
+  Unlocking lifts the cover while the state's mutex is held, and whoever locks covers a second time
+  once the state is locked, so a lock and an unlock at the same moment always end covered.
 - `secret_clipboard.rs`: text, exclusions and mark are written in one turn. **Measured on Windows 11
   (build 26300, 2026-12-24), on a window station of its own:** the sequence number moved on by one
   with each format (2 to 5) and by three more at closing (8), for the text formats Windows adds. The

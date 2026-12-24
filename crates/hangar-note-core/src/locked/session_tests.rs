@@ -45,6 +45,8 @@ struct FakeShell {
     prompt: Arc<Mutex<Option<Hook>>>,
     /// Runs when the windows are told to show text again.
     uncovering: Mutex<Option<Hook>>,
+    /// Runs the first time the windows are told to cover their text.
+    covering: Mutex<Option<Hook>>,
     projects: Mutex<Vec<VaultId>>,
 }
 
@@ -68,6 +70,10 @@ impl Places for FakeShell {
 impl Shell for FakeShell {
     fn cover(&self) {
         self.call("cover");
+        let hook = lock(&self.covering).take();
+        if let Some(hook) = hook {
+            hook();
+        }
     }
     fn uncover(&self) {
         self.call("uncover");
@@ -379,7 +385,7 @@ fn a_wrong_group_keeps_the_set_up_and_a_lock_ends_it() {
     assert!(app.notes.status().unwrap().setting_up);
     app.shell.take();
     app.notes.lock(LockReason::Session);
-    assert_eq!(app.shell.take(), ["cover", "cancel", "clipboard"]);
+    assert_eq!(app.shell.take(), ["cover", "cancel", "clipboard", "cover"]);
     let right = groups(&set_up);
     assert_eq!(code(app.notes.finish_set_up(typed(&right))), NO_SET_UP_CODE);
     assert_eq!(app.notes.status().unwrap().home, Home::None);
@@ -476,16 +482,92 @@ fn a_lock_during_the_prompt_wins() {
     assert_eq!(w.app.shell.take().last().unwrap(), "cover");
 }
 
+/// T3: the windows show text again only together with the state's change, and whoever locks covers
+/// them once more after the state is locked.
 #[test]
 fn a_lock_while_the_windows_uncover_wins() {
     let w = World::new("session-uncover");
     w.lock();
-    let notes = w.app.notes.clone();
-    *lock(&w.app.shell.uncovering) = Some(Box::new(move || notes.lock(LockReason::Session)));
+    let locking = hold_uncover(&w);
     let answer = w.notes().unlock_with_code(None, &w.code);
-    assert_eq!(code(answer), LATE_CODE);
+    locking.lock().unwrap().take().unwrap().join().unwrap();
+    w.notes().tick();
     assert_eq!(w.status().phase, Phase::Locked);
-    assert_eq!(w.app.shell.take().last().unwrap(), "cover");
+    if let Ok(open) = answer {
+        assert_eq!(code(w.notes().list(open.session)), LATE_CODE);
+    }
+    assert_eq!(covering(&w), ["uncover", "cover", "cover"]);
+}
+
+#[test]
+fn a_lock_while_a_set_up_uncovers_wins() {
+    let dir = TempDir::new("session-set-up-uncover");
+    let app = start(&dir, FakeShell::default());
+    let w = World {
+        dir,
+        app,
+        session: 0,
+        vault: VaultId::generate(&mut hangar_team_crypto::OsEntropy).unwrap(),
+        code: Zeroizing::default(),
+    };
+    let locking = hold_uncover(&w);
+    let answer = w.notes().begin_set_up();
+    locking.lock().unwrap().take().unwrap().join().unwrap();
+    assert!(!w.status().setting_up);
+    if let Ok(set_up) = answer {
+        assert!(w.notes().finish_set_up(typed(&groups(&set_up))).is_err());
+    }
+    assert_eq!(covering(&w), ["uncover", "cover", "cover"]);
+}
+
+/// The other order: covered, unlocked, locked. The cover from before does not count any more.
+#[test]
+fn an_unlock_between_the_cover_and_the_lock_is_covered_again() {
+    let w = World::new("session-cover-unlock");
+    w.lock();
+    w.app.shell.take();
+    let (notes, code) = (w.app.notes.clone(), w.code.clone());
+    *lock(&w.app.shell.covering) = Some(Box::new(move || {
+        notes.unlock_with_code(None, &code).unwrap();
+    }));
+    w.notes().lock(LockReason::Session);
+    assert_eq!(covering(&w), ["cover", "uncover", "cover"]);
+    // And a set-up in between, for which the state has nothing to lock.
+    w.app.shell.take();
+    let dir = TempDir::new("session-cover-set-up");
+    let app = start(&dir, FakeShell::default());
+    let notes = app.notes.clone();
+    *lock(&app.shell.covering) = Some(Box::new(move || {
+        notes.begin_set_up().unwrap();
+    }));
+    app.notes.lock(LockReason::Session);
+    assert_eq!(app.shell.take().last().unwrap(), "cover");
+    assert!(!app.notes.status().unwrap().setting_up);
+}
+
+/// While the windows are told to show text again, somebody locks on another thread, and cannot get
+/// past the state before they were told.
+fn hold_uncover(w: &World) -> Arc<Mutex<Option<std::thread::JoinHandle<()>>>> {
+    w.app.shell.take();
+    let running = Arc::new(Mutex::new(None));
+    let (notes, handle) = (w.app.notes.clone(), running.clone());
+    *lock(&w.app.shell.uncovering) = Some(Box::new(move || {
+        let (tell, told) = std::sync::mpsc::channel();
+        let notes = notes.clone();
+        *lock(&handle) = Some(std::thread::spawn(move || {
+            notes.lock(LockReason::Session);
+            let _ = tell.send(());
+        }));
+        assert!(told.recv_timeout(Duration::from_millis(200)).is_err());
+    }));
+    running
+}
+
+/// What the windows were told about their cover, in order.
+fn covering(w: &World) -> Vec<String> {
+    let mut calls = w.app.shell.take();
+    calls.retain(|call| call == "cover" || call == "uncover");
+    calls
 }
 
 #[test]

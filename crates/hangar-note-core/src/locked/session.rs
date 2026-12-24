@@ -4,6 +4,9 @@
 //! - A call on a note names the session its window got at unlocking. After a lock it is refused,
 //!   whatever the window still shows.
 //! - The key is lent for a moment ([`Lease`]), never held over a disk or a prompt.
+//! - The windows show text again only while the state's mutex is held, right after it was unlocked;
+//!   whoever locks covers them before the state and once more after it. So the last word is always
+//!   the lock's, in whatever order the two arrive.
 //! - A typed text is on disk, in the [`Outbox`], or its loss is told ([`News`]).
 //!
 //! No call here may run on the app's main thread: covering the windows needs its next turn.
@@ -48,11 +51,14 @@ const WORK_ENDS: Duration = Duration::from_secs(2);
 /// Text typed right while its view closes is sealed again this often.
 const CLOSE_TRIES: usize = 4;
 
-/// What the app around does. No call is made with the lock state's mutex held.
+/// What the app around does. No call is made with the lock state's mutex held, but for
+/// [`Shell::uncover`].
 pub trait Shell: Places + Send + Sync {
     /// Takes the text of every locked note off the screen; waits for nothing.
     fn cover(&self);
-    /// The windows may show text again.
+    /// The windows may show text again. Called with the lock state's mutex held, so nobody locks
+    /// between the state's change and this: it may take the cover's own short mutex and nothing
+    /// else, and calls nothing of [`LockedNotes`].
     fn uncover(&self);
     /// Closes the device's prompt, if one is open.
     fn cancel_prompts(&self);
@@ -282,6 +288,8 @@ impl LockedNotes {
             Step::Locked | Step::Nothing => {
                 self.drop_secrets();
                 self.woken.notify_all();
+                // Last: a set-up or an unlock in between may have uncovered the windows.
+                self.shell.cover();
                 self.shell.changed();
             }
         }
@@ -594,12 +602,11 @@ impl LockedNotes {
             }
         };
         let vault = access.vault;
-        // Before the state: a lock right after this covers them again.
-        self.shell.uncover();
-        if let Err(late) = self.with_state(|state, now| state.unlocked(session, access, now)) {
-            self.shell.cover();
-            return Err(late.into());
-        }
+        self.with_state(|state, now| {
+            state.unlocked(session, access, now)?;
+            self.shell.uncover();
+            Ok(())
+        })?;
         lock(&self.news).vault_file_changed = file_changed;
         // In this order: texts that wait, moves under way, and only then the window's list.
         let _work = lock(&self.work);
@@ -666,20 +673,29 @@ impl LockedNotes {
         if self.store.home()?.is_some() {
             return Err(LockedError::Exists.into());
         }
-        // Before the code is there: a lock right after this covers the window again.
-        self.shell.uncover();
         let new = NewVault::generate()?;
         let answer = SetUp {
             code: new.code(),
             asked: new.asked_groups(),
         };
-        let mut set_ups = lock(&self.set_ups);
-        set_ups.number += 1;
-        set_ups.now = Some(SetUpUnderWay {
-            number: set_ups.number,
-            since: Instant::now(),
-            new,
-        });
+        let number = {
+            let mut set_ups = lock(&self.set_ups);
+            set_ups.number += 1;
+            set_ups.now = Some(SetUpUnderWay {
+                number: set_ups.number,
+                since: Instant::now(),
+                new,
+            });
+            set_ups.number
+        };
+        self.with_state(|state, _| {
+            // Locking drops the set-up and gives it another number.
+            if state.phase() != Phase::Locked || lock(&self.set_ups).number != number {
+                return Err(Refused::Late);
+            }
+            self.shell.uncover();
+            Ok(())
+        })?;
         Ok(answer)
     }
 
