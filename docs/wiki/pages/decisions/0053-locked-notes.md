@@ -117,7 +117,8 @@ The number of locked notes, their IDs, times and sizes (in steps of 256 bytes) s
 - One random `KeyRing` per vault. In memory only while unlocked (`Zeroizing`), never in the OS
   keychain, a file, a log or the WebView.
 - **Recovery code**, the existing one ([[0021-solo-vaults]]): 128 random bits, 8 groups of 4 characters. Required: the
-  first note is locked only after the code was saved or printed and two of its groups typed back.
+  first note is locked only after the code was copied, saved as a file or written down and two of its
+  groups typed back. The first version does not print it.
   It is the only slot in the shared folder, so there is nothing weak to guess offline. The code
   counts only after `vault.json` was read from disk and opened with it. The file with the code may
   not lie in the notes folder, the data folder, a Git work tree or a synced folder.

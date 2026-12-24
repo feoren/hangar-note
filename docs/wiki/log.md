@@ -992,3 +992,6 @@ Commands, permissions per window, the start, the end of Windows and quitting are
 
 ## [2026-12-24] update | ADR 0053: starting over
 Whoever has lost both the code and Hello can set up a new place on request; the old one stays the home until that is finished and is read only afterwards. Pages changed: decisions/0053-locked-notes.md.
+
+## [2026-12-24] update | ADR 0053: no printing of the code
+The first version offers the recovery code to be copied, saved as a file or written down, not printed. Pages changed: decisions/0053-locked-notes.md.
