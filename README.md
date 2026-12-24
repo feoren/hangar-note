@@ -175,8 +175,10 @@ On your computer, as plain Markdown files you can open with any editor.
 
 Once a day it asks GitHub whether there is a new version; you can switch that off in the settings.
 If you turn on dictation (it needs a processor with AVX2), it downloads a speech model once, after
-you agree. Nothing about your notes
-or your voice is sent. If you use Hangar Drive, that app syncs your
+you agree; your voice never leaves your PC. The AI chat in a note works through Hangar: only if you
+choose a model in the cloud or on another computer, and agree, do the note, your question and the
+earlier chat go there. The chat never does that with a shared note, and locked notes have no chat.
+_Send to Hangar_ hands a note to Hangar when you ask. If you use Hangar Drive, that app syncs your
 notes to your own server. [More about security](docs/development.md#security)
 
 ### Is the installer safe?

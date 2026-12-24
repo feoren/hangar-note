@@ -28,6 +28,13 @@ redirects to its download host), and the installer from there when you choose to
 sees your IP address, the time and the user agent `tauri-plugin-updater/<version>`; no note, file
 name or setting is sent. Turn the automatic check off under _Settings > Updates_.
 
+The chat in a note and _Send to Hangar_ pass text to the Hangar app on the same computer. Hangar
+passes a chat on to a model in the cloud or on another computer only if you chose that model and
+agreed: the note, your question and the earlier turns of that chat then go there. You are asked
+once per provider or server, and the settings withdraw every agreement. A shared note goes only to
+a model on this computer; a locked note has no chat. _Send to Hangar_ hands a note to a running
+agent session, where you decide when to paste it.
+
 ## Microphone
 
 Dictation is off by default. While it is on, the microphone is open only while you hold the

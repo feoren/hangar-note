@@ -117,6 +117,10 @@ number is the commit count of the built state. The upcoming version and its chan
   _Settings > Updates > Look for updates automatically_; _Check for updates_ (in the settings or
   under _Help_) then asks only when you click. An update is installed only after its signature
   and the version it was signed for check out against the key built into the app.
+- **AI chat through Hangar.** The chat in a note asks Hangar on this computer. The note, the
+  question and the earlier turns leave this computer only for a model in the cloud or on another
+  computer that you chose and agreed to; a shared note never does, and a locked note has no chat.
+  _Send to Hangar_ hands a note to a running agent session in Hangar.
 - **Checked dependencies.** [`src-tauri/deny.toml`](../src-tauri/deny.toml) keeps the license
   allowlist for every crate of the build and checks the RustSec advisories with `cargo deny`.
 
