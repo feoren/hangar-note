@@ -7,6 +7,8 @@ all-features = false
 
 [advisories]
 version = 2
+# A version its author withdrew fails the check.
+yanked = "deny"
 # Each entry is a crate without a maintainer, not a vulnerability, and none has an upgrade. All of
 # them reach the build only on Linux through Tauri itself (GTK bindings, D-Bus), so they leave with
 # a Tauri release, not with a change here. A new advisory of any other kind still fails the check.
