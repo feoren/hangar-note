@@ -22,6 +22,8 @@ const KEPT_OPENINGS: usize = 32;
 pub struct OpenNote {
     /// The number the page was given with this note's text.
     opening: u64,
+    /// The note the page takes its text for: another one once a save made a second note.
+    told: String,
     note: LockedNote,
     /// The latest text the view passed on, while it is not known to be saved.
     draft: Option<Zeroizing<String>>,
@@ -52,6 +54,7 @@ impl OpenNote {
     pub fn new(opening: u64, note: LockedNote) -> Self {
         Self {
             opening,
+            told: note.id.clone(),
             note,
             draft: None,
             writing: None,
@@ -101,15 +104,38 @@ impl OpenNote {
             if text.len() > MAX_NOTE_BYTES {
                 return Some(Err(LockedError::TooLarge));
             }
-            // The same note with the same text, only read again, goes on as it is now.
-            if base.id == self.note.id && base.plain.body == self.note.plain.body {
-                self.opening = opening;
-            } else {
-                *self = self.before.swap_remove(0);
-            }
-            self.before.clear();
+            self.stand_on(0);
         }
         Some(text.map_or(Ok(false), |text| self.set_draft(text)))
+    }
+
+    /// The page goes on with an earlier opening, which counts again.
+    fn stand_on(&mut self, at: usize) {
+        let base = self.before.swap_remove(at);
+        // The same note with the same text, only read again, goes on as it is now.
+        if base.note.id == self.note.id && base.note.plain.body == self.note.plain.body {
+            self.opening = base.opening;
+            self.told = base.told;
+        } else {
+            *self = base;
+        }
+        self.before.clear();
+    }
+
+    /// The second note the text of `opening` is in by now, if its page does not know that yet: it
+    /// may have been saved without the page asking, before the note was read again or for another
+    /// program. The page knows it from here on, and goes on with it.
+    pub fn tell_copy(&mut self, opening: u64) -> Option<String> {
+        if opening != self.opening {
+            let moved = |old: &Self| old.opening == opening && old.told != old.note.id;
+            let at = self.before.iter().position(moved)?;
+            self.stand_on(at);
+        }
+        if self.told == self.note.id {
+            return None;
+        }
+        self.told.clone_from(&self.note.id);
+        Some(self.told.clone())
     }
 
     /// Takes the view's text. One that is too large is refused here, while the person types, so

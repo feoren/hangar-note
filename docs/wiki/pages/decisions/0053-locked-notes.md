@@ -301,9 +301,12 @@ for good.
   changed text under an old number makes that opening count again, so the save finds another file and
   makes a second note; an unchanged one writes nothing. A rename, `accept` or an earlier version that
   comes back moves a view on only if the text is still the same.
+- A save answers `saved-as-copy` whenever the note behind the number is another one than its page was told,
+  also if the text got there earlier (while the note was read again, or for another program). The page saves
+  before it renames, recolors, deletes or moves the open note, so that it never means the other note.
 - Reading a note again saves first and replaces the view only once the file was read. A text for an
   opening the backend does not know is refused with `no-view` and counts as "The last characters may be
-  missing", except what still arrives for one the page closed itself.
+  missing", except what still arrives for one the page closed itself. So does a text too large to hand over.
 - **An empty new note** nobody wrote in goes for good when it is closed, through
   `locked_discard_blank` (notes area only): under the vault's lock, and only with revision 1, no text and
   the very bytes that were looked at. Written, renamed, open or on the desktop, it stays.

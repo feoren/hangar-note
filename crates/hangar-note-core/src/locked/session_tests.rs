@@ -2514,3 +2514,68 @@ fn a_sticky_note_closed_before_it_had_its_text_leaves_no_window_behind() {
         .unwrap();
     assert_eq!(w.text(&id), TEXT);
 }
+
+#[test]
+fn a_text_too_large_to_hand_over_is_told_as_missing() {
+    let mut w = World::new("session-handover-large");
+    let id = w.note();
+    let page = w.notes().opening_of(HUB);
+    w.notes().draft(w.session, HUB, page, "typed").unwrap();
+    let large = "x".repeat(crate::notes::MAX_NOTE_BYTES + 1);
+    // While the notes are open the window shows the error itself.
+    let refused = w.notes().draft(w.session, HUB, page, &large);
+    assert_ne!(code(refused), "ok");
+    assert!(!w.status().news.characters_missing);
+    w.notes().lock(LockReason::Person);
+    let refused = w
+        .notes()
+        .handed_over(w.session, HUB, Some(page), Some(&large));
+    assert_ne!(code(refused), "ok");
+    assert!(w.status().news.characters_missing);
+    assert!(w.notes().lock_and_wait(LockReason::Person));
+    w.unlock();
+    assert_eq!(w.text(&id), "typed");
+}
+
+/// Saved as a second note behind the page's back: its next save says which one, once.
+#[test]
+fn a_page_learns_that_its_text_went_into_a_copy() {
+    for how in ["read again", "flush"] {
+        let w = World::new("session-copy-told");
+        let there = w.other_pc();
+        let id = w.note();
+        let page = w.notes().opening_of(HUB);
+        write_there(&there, &id, "theirs");
+        let theirs = fs::read(w.file(&id)).unwrap();
+        if how == "flush" {
+            w.notes().draft(w.session, HUB, page, "typed").unwrap();
+            assert!(w.notes().save_all());
+        } else {
+            let (notes, session) = (w.app.notes.clone(), w.session);
+            let mut first = true;
+            let hook = move |name: &'static str, _: &std::path::Path| {
+                if name == "reopen-read" && std::mem::take(&mut first) {
+                    notes.draft(session, HUB, page, "typed").unwrap();
+                }
+                Ok(())
+            };
+            let read = with_hook(hook, || w.notes().open(w.session, HUB, &id)).unwrap();
+            assert_eq!(*read.text, "theirs");
+        }
+        let save = |text| w.notes().save(w.session, HUB, page, Some(text)).unwrap();
+        let SaveView::SavedAsCopy { id: copy } = save("typed") else {
+            panic!("{how}: the page takes its text for saved in the other note");
+        };
+        assert_ne!(copy, id);
+        assert_eq!(save("typed"), SaveView::Saved, "{how}");
+        // From here on the page's note is the copy, whatever it does to it.
+        w.notes().rename(w.session, &copy, "Mine").unwrap();
+        assert_eq!(save("typed on"), SaveView::Saved, "{how}");
+        assert_eq!(fs::read(w.file(&id)).unwrap(), theirs, "{how}");
+        let mut all = w.all();
+        all.sort();
+        let wanted = [(TITLE, "theirs"), ("Mine", "typed on")];
+        let wanted = wanted.map(|(title, text)| (title.to_owned(), text.to_owned()));
+        assert_eq!(all, wanted, "{how}");
+    }
+}

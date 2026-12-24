@@ -452,6 +452,11 @@ impl LockedNotes {
         });
         let _step = lock(&self.state).answered(session, view, (self.clock)());
         self.woken.notify_all();
+        // The window is covered and shows no error any more. Whatever else is refused is told by
+        // `take_in`.
+        if let Err(SessionError::Slot(SlotError::Notes(LockedError::TooLarge))) = &taken {
+            lock(&self.news).characters_missing = true;
+        }
         taken
     }
 
@@ -1054,7 +1059,8 @@ impl LockedNotes {
         }
     }
 
-    /// Saves the window's text over its note. An error keeps it in the window: tried again.
+    /// Saves the window's text over its note. An error keeps it in the window: tried again. The
+    /// answer names the second note also when the text got there earlier ([`OpenNote::tell_copy`]).
     pub fn save(
         &self,
         session: u64,
@@ -1066,7 +1072,13 @@ impl LockedNotes {
             self.draft(session, view, opening, text)?;
         }
         let _work = lock(&self.work);
-        self.save_view(session, view)
+        let saved = self.save_view(session, view)?;
+        let copy = lock(&self.state).update_view(session, view, |open| open.tell_copy(opening));
+        Ok(match copy {
+            Ok(Some(id)) => SaveView::SavedAsCopy { id },
+            // Locked meanwhile, or nothing new.
+            Ok(None) | Err(_) => saved,
+        })
     }
 
     fn begin_save(&self, session: u64, view: &str) -> Answer<Option<super::SealedDraft>> {

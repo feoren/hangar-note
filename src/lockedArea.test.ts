@@ -194,6 +194,17 @@ describe("leaving the page", () => {
     expect(backend.lockedLeave).toHaveBeenCalledWith(7);
   });
 
+  it("tells the backend of a text that closing refused, so that it is told as missing", async () => {
+    const { backend, area: made } = await shown();
+    await made.open(NOTE_ID);
+    made.change("changed");
+    backend.lockedClose.mockRejectedValueOnce("too-large");
+    made.hide();
+    await settle();
+    expect(backend.lockedHandedOver.mock.calls).toEqual([[7, 1, "changed"]]);
+    expect(backend.lockedLeave).toHaveBeenCalledWith(7);
+  });
+
   it("drops what arrives afterwards", async () => {
     const { backend, area: made } = await shown();
     const read = later<ReturnType<typeof note>>();
@@ -403,6 +414,38 @@ describe("the open note", () => {
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
     expect(made.get().opened).toMatchObject({ key, note: { id: COPY_ID } });
     expect(made.get().told).toBe("savedAsCopy");
+    expect(made.text()).toBe(`${TEXT}!`);
+  });
+
+  it.each([
+    ["renamed", "lockedRename", (made: LockedArea) => made.rename(NOTE_ID, "Mine")],
+    ["recolored", "lockedSetColor", (made: LockedArea) => made.recolor(NOTE_ID, "mint")],
+    ["deleted", "lockedDelete", (made: LockedArea) => made.delete(NOTE_ID)],
+    ["put on the desktop", "lockedToDesktop", (made: LockedArea) => made.toDesktop(NOTE_ID)],
+    ["given back its text", "lockedRemoveLock", (made: LockedArea) => made.removeLock(NOTE_ID)],
+  ] as const)("is saved before it is %s: the copy is meant, not the other note", async (...one) => {
+    const [, call, work] = one;
+    const { backend, area: made } = await shown();
+    await made.open(NOTE_ID);
+    backend.lockedSave.mockResolvedValueOnce({ is: "saved-as-copy", id: COPY_ID });
+    made.change(`${TEXT}!`);
+    await work(made);
+    const calls: unknown[][] = backend[call].mock.calls;
+    expect(calls.map((sent) => sent[1])).toEqual([COPY_ID]);
+  });
+
+  it.each([
+    ["renamed", "lockedRename", (made: LockedArea) => made.rename(NOTE_ID, "Mine")],
+    ["deleted", "lockedDelete", (made: LockedArea) => made.delete(NOTE_ID)],
+  ] as const)("is not %s while its text cannot be saved", async (...one) => {
+    const [, call, work] = one;
+    const { backend, area: made } = await shown();
+    await made.open(NOTE_ID);
+    backend.lockedSave.mockRejectedValueOnce("not-saved");
+    made.change(`${TEXT}!`);
+    await work(made);
+    expect(backend[call]).not.toHaveBeenCalled();
+    expect(made.get()).toMatchObject({ closing: false, saveProblem: "not-saved" });
     expect(made.text()).toBe(`${TEXT}!`);
   });
 

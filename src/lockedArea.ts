@@ -355,7 +355,12 @@ export class LockedArea {
       if (hello === "unconfirmed") await this.backend.lockedCancelDevice().catch(() => null);
       if (setUp !== null) await this.backend.lockedCancelSetUp().catch(() => null);
       if (session !== null && standing !== null && text !== null) {
-        await this.backend.lockedClose(session, standing, text).catch(() => null);
+        await this.backend.lockedClose(session, standing, text).catch(async (error: unknown) => {
+          // Nobody sees this error any more: handed over, the text counts as missing if it is
+          // refused again. Locked, the cover handed it over.
+          if (isLate(error)) return;
+          await this.backend.lockedHandedOver(session, standing, text).catch(() => null);
+        });
       }
       this.parting = null;
       if (session !== null && blank !== null) await this.throwAway(session, blank);
@@ -787,10 +792,24 @@ export class LockedArea {
     await this.loadList();
   }
 
-  async rename(id: string, title: string): Promise<void> {
+  /**
+   * The note meant by `id` once its text is saved. A save may have moved the text of the open note
+   * into a second one, and `id` is somebody else's then. `null`: not saved, so nothing is done.
+   */
+  private async savedId(session: number, id: string): Promise<string | null> {
+    const { opened } = this.view;
+    if (opened?.note.id !== id) return id;
+    const flushed = await this.writer?.flush();
+    if (flushed !== true || this.view.session !== session) return null;
+    return this.view.opened?.note.id ?? null;
+  }
+
+  async rename(named: string, title: string): Promise<void> {
     const { session } = this.view;
     if (session === null) return;
     this.blank = null;
+    const id = await this.savedId(session, named);
+    if (id === null) return;
     const answer = await this.call(() => this.backend.lockedRename(session, id, title));
     if (answer.ok) {
       this.seenUpdated = null;
@@ -799,10 +818,12 @@ export class LockedArea {
     } else if (!answer.stale) this.set({ problem: answer.code });
   }
 
-  async recolor(id: string, color: NoteColor): Promise<void> {
+  async recolor(named: string, color: NoteColor): Promise<void> {
     const { session } = this.view;
     if (session === null) return;
     this.blank = null;
+    const id = await this.savedId(session, named);
+    if (id === null) return;
     const answer = await this.call(() => this.backend.lockedSetColor(session, id, color));
     if (answer.ok) {
       this.seenUpdated = null;
@@ -841,23 +862,40 @@ export class LockedArea {
   }
 
   async delete(id: string): Promise<void> {
-    await this.withClosed(id, (session) => this.backend.lockedDelete(session, id));
+    await this.withClosed(id, (session, note) => this.backend.lockedDelete(session, note));
   }
 
   async toDesktop(id: string): Promise<void> {
-    await this.withClosed(id, (session) => this.backend.lockedToDesktop(session, id));
+    await this.withClosed(id, (session, note) => this.backend.lockedToDesktop(session, note));
   }
 
-  private async withClosed(id: string, work: (session: number) => Promise<unknown>) {
-    const { session, opened } = this.view;
+  private async withClosed(
+    named: string,
+    work: (session: number, id: string) => Promise<unknown>,
+  ): Promise<void> {
+    const { session } = this.view;
     this.set({ ask: null });
     if (session === null) return;
-    if (opened?.note.id === id) {
-      this.blank = null;
-      if (!(await this.closeNote())) return;
-    }
-    await this.act("note", () => work(session));
+    const id = await this.closed(session, named);
+    if (id === null) return;
+    await this.act("note", () => work(session, id));
     await this.loadList();
+  }
+
+  /** The note meant by `named`, closed if it was open (`savedId`); `null` when it stays open. */
+  private async closed(session: number, named: string): Promise<string | null> {
+    if (this.view.opened?.note.id !== named) return named;
+    this.blank = null;
+    // Read only from here on: what closing it saves would be told to nobody.
+    this.options.commit(() => {
+      this.set({ closing: true });
+    });
+    const id = await this.savedId(session, named);
+    if (id === null) {
+      this.set({ closing: false });
+      return null;
+    }
+    return (await this.closeNote()) ? id : null;
   }
 
   // ----- Trash and earlier versions ---------------------------------------------------------------------------------
@@ -955,13 +993,13 @@ export class LockedArea {
     await this.move((session) => this.backend.lockedLockNote(session, folder, id));
   }
 
-  async removeLock(id: string): Promise<void> {
+  async removeLock(named: string): Promise<void> {
+    const { session } = this.view;
     this.set({ ask: null });
-    if (this.view.opened?.note.id === id) {
-      this.blank = null;
-      if (!(await this.closeNote())) return;
-    }
-    await this.move((session) => this.backend.lockedRemoveLock(session, id));
+    if (session === null) return;
+    const id = await this.closed(session, named);
+    if (id === null) return;
+    await this.move((now) => this.backend.lockedRemoveLock(now, id));
   }
 
   private async move(work: (session: number) => Promise<MoveAnswer>): Promise<void> {
