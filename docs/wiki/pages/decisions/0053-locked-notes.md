@@ -236,7 +236,9 @@ for good.
   memory, never over a disk access; the session is checked each time. Locked before the journal
   exists: an error, nothing happened. Locked later: the move waits for the next unlock.
 - **Check and delete are one** on Windows: both go through one handle that shares only reading, so
-  a program that can still write the file makes the move wait. macOS and Linux have no such handle:
+  a program that can still write the file makes the move wait. Where a drive knows only the older
+  way to delete (FAT, some network drives), a read-only file loses that attribute first, through the
+  same handle, and gets it back if it stays. macOS and Linux have no such handle:
   what a program with the file open writes right between the two is lost there.
 - **Hidden plaintext without a readable journal** (`.locking-*`) is reported with its scope and number
   and offered as a note; its name is lost. Never deleted by the app. After that the person can have
@@ -312,7 +314,7 @@ for good.
 | Hangar, "Send to Hangar", AI chat, local channel, command line | never; the backend refuses, not only the menu. Safe by construction: they read the plaintext store, which no longer has the note |
 | Dictation | only while unlocked and without extra files; locking ends it |
 | Export, print, move to a team | only after "Remove lock" |
-| Copy | every way (keys, menu, dragging) through the backend, kept out of Windows' clipboard history and cloud (S9), cleared after 60 seconds, at locking and at quitting if still ours (by a mark in a clipboard format of our own, no copy of the text to compare); other programs, clipboard tools included, can read it meanwhile |
+| Copy | every way (keys, menu, dragging) through the backend, kept out of Windows' clipboard history and cloud (S9), cleared after 60 seconds, at locking and at quitting if still ours (by a mark in a clipboard format of our own, no copy of the text to compare); other programs, clipboard tools included, can read it meanwhile. After a crash, or when another program holds the clipboard at quitting, the text stays there: nothing of us runs any more that could clear it |
 | Git | only sealed bytes from now on; the older history keeps the plaintext |
 | Hangar Drive | not carried until Drive has a new profile number for `locked/` |
 | Our own files and logs | only sealed bytes; errors name neither title nor text. Memory dumps, WebView2's crash data and the page file are outside that; WebView2 may send its crash data to Microsoft: `IsCustomCrashReportingEnabled` would stop that, but wry 0.57.4 builds the environment options itself and does not set it. Only an environment built by us (`with_environment`) could, and it would have to repeat wry's other options by hand; not done |
@@ -398,7 +400,8 @@ Linux. The code works everywhere. Lock events of each platform feed the same sta
 ### Built: Windows parts (step 5)
 - `hello.rs`: a prompt only out of `Prompts::after_click`, one at a time, never on the main thread.
   "Cancel" gives the answer at once, also if Windows ignores it; a key or signature that comes later
-  is deleted or wiped. The signature check uses Windows' own RSA code. Tested with OpenSSL's and
+  is deleted or wiped. As long as Windows still shows a cancelled prompt, no other action may ask
+  (ten seconds at most), so two never stand next to each other. The signature check uses Windows' own RSA code. Tested with OpenSSL's and
   Windows' own signatures of both kinds; keys below 2048 bits do not count.
 - `session_lock.rs`: a hidden top-level window on a thread of its own. The registration is tried again
   after 1, 2, 4 ... 30 seconds; `may_unlock` is false until it works and after the watch breaks off,
