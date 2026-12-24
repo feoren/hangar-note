@@ -25,7 +25,8 @@ use super::known::{
     key_prints, slot_hash, writing_print, Freshness, Known, KnownVault, Seen, SeenNote, KNOWN_FILE,
     SEEN_FILE,
 };
-use super::steps::step;
+use super::loan::{with_ring, InHand, RingAccess};
+use super::steps::{step, touches_disk};
 use super::{CopyNames, LockedError, LOCKED_DIR, LOCKED_SCOPE_PREFIX, RESCUE_DIR};
 use crate::color::NoteColor;
 use crate::fsio::{self, lock, now_ms};
@@ -887,10 +888,18 @@ impl LockedStore {
 
     /// Whether `ring` is the one its vault's confirmed code slot holds.
     pub fn is_confirmed_ring(&self, vault: &VaultId, ring: &KeyRing) -> Result<bool, LockedError> {
+        self.has_confirmed_ring(vault, &InHand(ring))
+    }
+
+    /// [`Self::is_confirmed_ring`] with a lent ring.
+    pub(super) fn has_confirmed_ring(
+        &self,
+        vault: &VaultId,
+        keys: &dyn RingAccess,
+    ) -> Result<bool, LockedError> {
         let known = self.known.load()?;
-        Ok(known
-            .vault(vault)
-            .is_some_and(|entry| entry.keys == key_prints(vault, ring)))
+        let prints = with_ring(keys, |ring| key_prints(vault, ring))?;
+        Ok(known.vault(vault).is_some_and(|entry| entry.keys == prints))
     }
 
     /// The code slot the vault's confirmed ring was opened from.
@@ -1006,7 +1015,19 @@ impl LockedStore {
         id: &str,
         untitled: &str,
     ) -> Result<LockedNote, LockedError> {
-        let note = self.fetch(vault, id)?.open(ring, untitled)?;
+        self.read_lent(&InHand(ring), vault, id, untitled)
+    }
+
+    /// [`Self::read`] with a lent ring.
+    pub(super) fn read_lent(
+        &self,
+        keys: &dyn RingAccess,
+        vault: &VaultId,
+        id: &str,
+        untitled: &str,
+    ) -> Result<LockedNote, LockedError> {
+        let file = self.fetch(vault, id)?;
+        let note = with_ring(keys, |ring| file.open(ring, untitled))??;
         self.seen_note(&note);
         Ok(note)
     }
@@ -1041,7 +1062,7 @@ impl LockedStore {
         plain: &LockedPlain,
     ) -> Result<(String, String), LockedError> {
         loop {
-            let note = self.prepare_new(ring, vault, id, plain)?;
+            let note = self.prepare_new(&InHand(ring), vault, id, plain)?;
             match self.write_prepared(&note) {
                 Ok(()) => return Ok((note.id, note.state.hash)),
                 // Taken since it was prepared; the next look finds that and picks a new one.
@@ -1055,7 +1076,7 @@ impl LockedStore {
     /// journal of a move can name the file before it exists ([`super::moves`]).
     pub(super) fn prepare_new(
         &self,
-        ring: &KeyRing,
+        keys: &dyn RingAccess,
         vault: &VaultId,
         id: &str,
         plain: &LockedPlain,
@@ -1069,14 +1090,16 @@ impl LockedStore {
         let mut plain = plain.clone();
         plain.meta.state = NoteState::Live;
         format::fit(&mut plain);
-        let key = writing_print(vault, ring);
         let dir = self.real_dir(Some(vault))?.ok_or(LockedError::NoVault)?;
-        self.check_access(&dir, vault, Some(&key))?;
         if taken(&dir, &id) {
             id = uuid::Uuid::new_v4().to_string();
         }
         plain.meta.rev = self.seen().rev(vault, &id).saturating_add(1);
-        let sealed = seal(ring, vault, &id, &plain)?;
+        let (key, sealed) = with_ring(keys, |ring| {
+            (writing_print(vault, ring), seal(ring, vault, &id, &plain))
+        })?;
+        self.check_access(&dir, vault, Some(&key))?;
+        let sealed = sealed?;
         let state = seen_note(&plain, &content_version(sealed.as_bytes()));
         Ok(PreparedNote {
             vault: *vault,
@@ -1648,6 +1671,7 @@ fn trash_files(dir: &Path) -> BTreeMap<String, Vec<(u64, PathBuf)>> {
 /// A regular file of at most [`MAX_FILE_LEN`]; `None` when it is missing, an error for a link, a
 /// folder or a larger file.
 fn read_file(path: &Path) -> Result<Option<Vec<u8>>, LockedError> {
+    touches_disk();
     match fsio::read_capped(path, MAX_FILE_LEN) {
         Ok(Some(bytes)) => Ok(Some(bytes)),
         Ok(None) => Err(LockedError::Unreadable),

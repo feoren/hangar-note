@@ -223,6 +223,9 @@ hash of the sealed file and the hidden name of step 4.
 - **A note on its way counts as present** when the list tidies up versions, marks and categories; with a
   journal that cannot be read nothing is tidied up at all. The journal also holds the note's index
   record until the plaintext is gone, so that a note put back has its title and place again.
+- **The key ring is only lent to a move** (`RingAccess`), for sealing, opening and the key prints in
+  memory, never over a disk access; the session is checked each time. Locked before the journal
+  exists: an error, nothing happened. Locked later: the move waits for the next unlock.
 - **Hidden plaintext without a readable journal** (`.locking-*`) is reported with its scope and number
   and offered as a note; its name is lost. Never deleted by the app. After that the person can have
   the unreadable journal removed.

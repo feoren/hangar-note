@@ -27,6 +27,7 @@ mod datafile;
 pub mod draft;
 pub mod format;
 pub mod known;
+pub mod loan;
 pub mod moves;
 pub mod outbox;
 pub mod slots;
@@ -50,6 +51,7 @@ use hangar_team_crypto::notes::NotesCryptoError;
 pub use draft::{CopyNames, SealedDraft};
 pub use format::{LockedMeta, LockedPlain, NoteState};
 pub use known::Freshness;
+pub use loan::RingAccess;
 pub use moves::{Left, MoveError, Moved, Moves, Outcome, Places, Remains, Resumed, Stranded, Way};
 pub use outbox::{seal_open_notes, OpenNote, Outbox};
 pub use slots::{DeviceError, DeviceSlots, DeviceUnlock, Hardware, NewVault, SlotError};
@@ -134,6 +136,9 @@ pub enum LockedError {
     Changed,
     #[error("the notes cannot be written now")]
     ReadOnly,
+    /// The notes were locked meanwhile, or the time limit has passed.
+    #[error("no key: {0}")]
+    Refused(#[from] Refused),
     #[error("encryption: {0}")]
     Crypto(NotesCryptoError),
     /// `what` names the kind of file, never its path.
@@ -172,6 +177,7 @@ impl LockedError {
             Self::Busy | Self::Moving => vault::BUSY_CODE,
             Self::Changed => notes::CHANGED_CODE,
             Self::ReadOnly => notes::READ_ONLY_CODE,
+            Self::Refused(_) => vault::LOCKED_CODE,
             Self::Crypto(_) => vault::CRYPTO_CODE,
             Self::Io { source, .. } => StorageCode::of(source).as_str(),
         }

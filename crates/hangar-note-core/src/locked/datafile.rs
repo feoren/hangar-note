@@ -54,6 +54,7 @@ impl<T: Default + Serialize + DeserializeOwned> DataFile<T> {
 
     /// A missing file is the default; [`LockedError::Damaged`] for one that cannot be read.
     pub(super) fn load(&self) -> Result<T, LockedError> {
+        super::steps::touches_disk();
         let bytes = match fsio::read_capped(&self.path, MAX_BYTES) {
             Ok(Some(bytes)) => bytes,
             Ok(None) => return Err(LockedError::Damaged),

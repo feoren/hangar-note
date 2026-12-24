@@ -1516,3 +1516,123 @@ fn giving_a_move_up_says_what_stays() {
     assert_eq!(app.moves().discard(name).unwrap(), Remains::default());
     assert_eq!(app.plain_texts(), [TEXT]);
 }
+
+/// The lock state as the app would lend its ring from: refuses once the notes are locked.
+struct Session {
+    state: std::cell::RefCell<super::LockState<KeyRing, ()>>,
+    session: u64,
+    lent: std::cell::Cell<usize>,
+}
+
+const NOW: super::Now = super::Now {
+    monotonic: 1,
+    wall: 1,
+};
+
+impl Session {
+    fn open(ring: &KeyRing) -> Self {
+        let mut state = super::LockState::new(super::IdleLimit::Five);
+        let session = state.begin_unlock().unwrap();
+        state.unlocked(session, ring.clone(), NOW).unwrap();
+        Self {
+            state: RefCell::new(state),
+            session,
+            lent: std::cell::Cell::new(0),
+        }
+    }
+}
+
+impl super::RingAccess for Session {
+    fn lend(&self, work: &mut dyn FnMut(&KeyRing)) -> Result<(), super::Refused> {
+        self.lent.set(self.lent.get() + 1);
+        let mut state = self.state.borrow_mut();
+        work(state.keys(self.session, NOW)?);
+        Ok(())
+    }
+}
+
+/// The notes are locked right before the step `at` of `work`.
+fn locked_before<T>(at: &'static str, keys: &Rc<Session>, work: impl FnOnce() -> T) -> T {
+    let keys = keys.clone();
+    at_step(
+        at,
+        move || {
+            let _ = keys.state.borrow_mut().lock(super::LockReason::Person, NOW);
+        },
+        work,
+    )
+}
+
+#[test]
+fn a_move_waits_when_the_notes_are_locked_in_the_middle() {
+    let general = NoteFolder::general();
+    // Before anything is written: nothing happened.
+    let (w, app) = World::new("moves-session-over");
+    let keys = Session::open(&w.ring);
+    let _ = keys.state.borrow_mut().lock(super::LockReason::Person, NOW);
+    let before = snapshot(&w.scope());
+    assert!(matches!(
+        app.moves().lock_away(&keys, &w.vault, &general, &w.id),
+        Err(MoveError::Locked(LockedError::Refused(_)))
+    ));
+    assert_eq!((snapshot(&w.scope()), w.journals()), (before, 0));
+
+    // Sealed, but not read back yet.
+    let (w, app) = World::new("moves-session");
+    let keys = Rc::new(Session::open(&w.ring));
+    let moved = locked_before("sealed-written", &keys, || {
+        app.moves()
+            .lock_away(&*keys, &w.vault, &general, &w.id)
+            .unwrap()
+    });
+    assert_eq!(moved.outcome, Outcome::Waiting);
+    assert_eq!(app.plain_texts(), [TEXT]);
+    // Carrying on with a session that is over waits as well.
+    let resumed = app.moves().resume(Some(&*keys)).unwrap();
+    assert_eq!(resumed.moves[0].outcome, Outcome::Waiting);
+    assert_eq!(app.plain_texts(), [TEXT]);
+    // Once it was compared, no key is needed any more.
+    let keys = Rc::new(Session::open(&w.ring));
+    let resumed = locked_before("plain-hide", &keys, || {
+        app.moves().resume(Some(&*keys)).unwrap()
+    });
+    assert!(resumed.moves.iter().all(is_done));
+    w.assert_locked(&app);
+
+    // The way back: the key is asked for once, before anything is written.
+    let note = app.locked_note(&w);
+    assert!(matches!(
+        app.moves().remove_lock(&*keys, &note),
+        Err(MoveError::Locked(LockedError::Refused(_)))
+    ));
+    assert_eq!(w.journals(), 0);
+    let keys = Session::open(&w.ring);
+    crash_before("back-write", || {
+        let _ = app.moves().remove_lock(&keys, &note);
+    });
+    let _ = keys.state.borrow_mut().lock(super::LockReason::Person, NOW);
+    let resumed = app.moves().resume(Some(&keys)).unwrap();
+    assert_eq!(resumed.moves[0].outcome, Outcome::Waiting);
+    assert!(app.plain_texts().is_empty());
+    let resumed = app.moves().resume(Some(&Session::open(&w.ring))).unwrap();
+    assert!(resumed.moves.iter().all(is_done));
+    assert_eq!(app.plain_texts(), [TEXT]);
+}
+
+#[test]
+fn locking_borrows_the_ring_twice_and_no_file_is_touched_meanwhile() {
+    let (w, app) = World::new("moves-lent");
+    let keys = Session::open(&w.ring);
+    let general = NoteFolder::general();
+    // `touches_disk` panics in between.
+    let moved = app
+        .moves()
+        .lock_away(&keys, &w.vault, &general, &w.id)
+        .unwrap();
+    assert!(is_done(&moved));
+    assert_eq!(keys.lent.get(), 2);
+    app.moves()
+        .remove_lock(&keys, &app.locked_note(&w))
+        .unwrap();
+    assert_eq!(keys.lent.get(), 3);
+}

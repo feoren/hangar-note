@@ -18,13 +18,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use hangar_team_crypto::notes::{KeyRing, VaultId};
+use hangar_team_crypto::notes::VaultId;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use super::away::LockedAway;
 use super::format::{LockedMeta, LockedPlain};
 use super::known::{writing_print, Freshness};
+use super::loan::{with_ring, RingAccess};
 use super::steps::step;
 use super::store::{scope_of, LockedNote, LockedStore};
 use super::LockedError;
@@ -482,9 +483,13 @@ impl Moves<'_> {
     ///
     /// The locked note gets a random id: that of a note found in the folder without an entry comes
     /// from its file name and would confirm a guessed title in the synced vault.
+    ///
+    /// The ring is only lent, to seal and to open in memory. If the notes are locked before
+    /// anything is written, this is [`LockedError::Refused`] and nothing happened; after that it
+    /// ends as [`Outcome::Waiting`].
     pub fn lock_away(
         &self,
-        ring: &KeyRing,
+        keys: &dyn RingAccess,
         vault: &VaultId,
         folder: &NoteFolder,
         id: &str,
@@ -521,7 +526,7 @@ impl Moves<'_> {
         let traces = self.traces(folder, &note)?;
         loop {
             let target = uuid::Uuid::new_v4().to_string();
-            let prepared = self.locked.prepare_new(ring, vault, &target, &plain)?;
+            let prepared = self.locked.prepare_new(keys, vault, &target, &plain)?;
             let journal = Journal {
                 v: FORMAT,
                 name: uuid::Uuid::new_v4().to_string(),
@@ -544,7 +549,7 @@ impl Moves<'_> {
             };
             self.record(&journal)?;
             match self.locked.write_prepared(&prepared) {
-                Ok(()) => return self.check_sealed(journal, ring, &note),
+                Ok(()) => return self.check_sealed(journal, keys, &note),
                 Err(error) => {
                     // Whatever is there stays; with nothing there the journal has no purpose.
                     if !self
@@ -608,12 +613,16 @@ impl Moves<'_> {
     fn check_sealed(
         &self,
         mut journal: Journal,
-        ring: &KeyRing,
+        keys: &dyn RingAccess,
         note: &PlainNote,
     ) -> Result<Moved, MoveError> {
         let vault = journal.vault()?;
         step("sealed-written", &self.dir())?;
-        let copy = self.locked.read(ring, &vault, &journal.locked, "")?;
+        let copy = match self.locked.read_lent(keys, &vault, &journal.locked, "") {
+            // Locked meanwhile: both copies stay until the next unlock.
+            Err(LockedError::Refused(_)) => return Ok(journal.moved(Outcome::Waiting)),
+            copy => copy?,
+        };
         if copy.version != journal.sealed
             || *copy.plain.body != *note.text
             || copy.plain.meta.title != note.title
@@ -736,7 +745,11 @@ impl Moves<'_> {
     /// Writes a locked note back as a plain one, in the scope it came from or General, and deletes
     /// the sealed file with its earlier versions. `note` is what the person sees; the caller has
     /// saved what its view holds.
-    pub fn remove_lock(&self, ring: &KeyRing, note: &LockedNote) -> Result<Moved, MoveError> {
+    pub fn remove_lock(
+        &self,
+        keys: &dyn RingAccess,
+        note: &LockedNote,
+    ) -> Result<Moved, MoveError> {
         let _run = self.run()?;
         let vault = note.vault;
         self.check_idle(|other| other.locked == note.id && other.vault == vault.to_hex())?;
@@ -770,7 +783,7 @@ impl Moves<'_> {
             vault: vault.to_hex(),
             locked: note.id.clone(),
             sealed: note.version.clone(),
-            key: writing_print(&vault, ring),
+            key: with_ring(keys, |ring| writing_print(&vault, ring))?,
             hidden: hidden_name(),
             entry: None,
             trash: Vec::new(),
@@ -860,9 +873,9 @@ impl Moves<'_> {
 
     // ----- After a crash -------------------------------------------------------------------------
 
-    /// Carries on with every move that did not end. Without `ring` (the notes are locked), those
-    /// that need to open a note wait. One that fails does not keep the others.
-    pub fn resume(&self, ring: Option<&KeyRing>) -> Result<Resumed, MoveError> {
+    /// Carries on with every move that did not end. Without `keys` (the notes are locked), those
+    /// that need to open a note wait; so do they when the notes are locked in the middle. One that fails does not keep the others.
+    pub fn resume(&self, keys: Option<&dyn RingAccess>) -> Result<Resumed, MoveError> {
         let _run = self.run()?;
         let (journals, damaged) = self.journals()?;
         let mut stranded: Vec<Stranded> = Vec::new();
@@ -881,8 +894,12 @@ impl Moves<'_> {
             .into_iter()
             .map(|journal| {
                 let failed = journal.clone();
-                self.carry_on(journal, ring)
-                    .unwrap_or_else(|error| failed.moved(Outcome::Stopped { code: error.code() }))
+                self.carry_on(journal, keys).unwrap_or_else(|error| {
+                    failed.moved(match error {
+                        MoveError::Locked(LockedError::Refused(_)) => Outcome::Waiting,
+                        error => Outcome::Stopped { code: error.code() },
+                    })
+                })
             })
             .collect();
         Ok(Resumed {
@@ -934,11 +951,15 @@ impl Moves<'_> {
         Ok(damaged.len())
     }
 
-    fn carry_on(&self, journal: Journal, ring: Option<&KeyRing>) -> Result<Moved, MoveError> {
+    fn carry_on(
+        &self,
+        journal: Journal,
+        keys: Option<&dyn RingAccess>,
+    ) -> Result<Moved, MoveError> {
         match (journal.way, journal.phase) {
-            (Way::Lock, Phase::Prepared) => self.carry_on_sealing(journal, ring),
+            (Way::Lock, Phase::Prepared) => self.carry_on_sealing(journal, keys),
             (Way::Lock, _) => self.finish_lock(journal),
-            (Way::Unlock, Phase::Prepared) => self.carry_on_writing_back(journal, ring),
+            (Way::Unlock, Phase::Prepared) => self.carry_on_writing_back(journal, keys),
             (Way::Unlock, _) => self.finish_unlock(journal),
         }
     }
@@ -946,7 +967,7 @@ impl Moves<'_> {
     fn carry_on_sealing(
         &self,
         journal: Journal,
-        ring: Option<&KeyRing>,
+        keys: Option<&dyn RingAccess>,
     ) -> Result<Moved, MoveError> {
         let vault = journal.vault()?;
         // Never written, or not as it was sealed: nothing here says that a copy exists.
@@ -957,10 +978,10 @@ impl Moves<'_> {
             }
             Err(error) => return Err(error.into()),
         }
-        let Some(ring) = ring else {
+        let Some(keys) = keys else {
             return Ok(journal.moved(Outcome::Waiting));
         };
-        if !self.locked.is_confirmed_ring(&vault, ring)? {
+        if !self.locked.has_confirmed_ring(&vault, keys)? {
             return Ok(journal.moved(Outcome::Waiting));
         }
         if !self.service.store().is_unchanged(journal.plain())? {
@@ -978,22 +999,22 @@ impl Moves<'_> {
         if note.version != journal.version {
             return self.call_off(&journal, Outcome::BothKept);
         }
-        self.check_sealed(journal, ring, &note)
+        self.check_sealed(journal, keys, &note)
     }
 
     fn carry_on_writing_back(
         &self,
         journal: Journal,
-        ring: Option<&KeyRing>,
+        keys: Option<&dyn RingAccess>,
     ) -> Result<Moved, MoveError> {
         let vault = journal.vault()?;
-        let Some(ring) = ring else {
+        let Some(keys) = keys else {
             return Ok(journal.moved(Outcome::Waiting));
         };
-        if !self.locked.is_confirmed_ring(&vault, ring)? {
+        if !self.locked.has_confirmed_ring(&vault, keys)? {
             return Ok(journal.moved(Outcome::Waiting));
         }
-        let note = match self.locked.read(ring, &vault, &journal.locked, "") {
+        let note = match self.locked.read_lent(keys, &vault, &journal.locked, "") {
             Ok(note) if note.version == journal.sealed => note,
             // Edited or deleted meanwhile: the locked note stays as it is, and so does a file that
             // was written already.
