@@ -188,6 +188,9 @@ pub async fn dictation_start(
     // Closed while the microphone opened: the event that cancels came too early to find it.
     if window.app_handle().get_webview_window(&label).is_none() {
         service.cancel(&label);
+    } else if !window.is_visible().unwrap_or(false) {
+        // Hidden meanwhile: that stop too may have come before there was a recording to end.
+        service.stop(&label);
     }
     Ok(id)
 }

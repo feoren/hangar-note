@@ -43,6 +43,7 @@ use tauri::{
 use crate::sticky_tabs::{self, TabState};
 use crate::tray::untitled_label;
 use hangar_note_core::bounds::{self, Area, Frame, Note, Screen};
+use hangar_note_core::dictation::DictationService;
 use hangar_note_core::export::ExportError;
 use hangar_note_core::family::FamilyError;
 use hangar_note_core::fsio::StorageCode;
@@ -1019,7 +1020,15 @@ pub(crate) fn window_bounds<R: Runtime>(window: &Window<R>) -> Option<Bounds> {
 
 /// Tells the window's WebView that the window was shown or concealed, once per change and always
 /// in pairs (`ui::presence`). Windows only: elsewhere the WebView is left as it is.
+///
+/// A concealed window also stops recording (ADR 0049), since one started without the reported focus
+/// gets no blur. Stopped, not cancelled: what was said is still recognized and written.
 pub fn sight<R: Runtime>(window: &WebviewWindow<R>, sighting: Sighting) {
+    if sighting == Sighting::Concealed {
+        if let Some(dictation) = window.try_state::<DictationService>() {
+            dictation.stop(window.label());
+        }
+    }
     #[cfg(windows)]
     {
         let step = window

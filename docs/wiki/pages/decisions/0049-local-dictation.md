@@ -76,8 +76,11 @@ terminal; Hangar Note has many windows and writes into notes.
   invisible window, not for one without the focus: on Windows the focus usually sits in the web
   view, a child window, and `is_focused()` then answers no (tao 0.37.3 takes `WM_KILLFOCUS` of
   the top window). A recording started without the focus therefore ends by the key or button, at
-  the latest after its 60 seconds. The focus loss itself comes from WebView2's `LostFocus`
-  (tauri-runtime-wry 2.12.5), so moving the focus into the window's own web view is none.
+  the latest after its 60 seconds. A window that is hidden (by its project or program,
+  [[0028-project-sticky]] and [[0052-pinned-to-a-program]], behind another tab, the notes area
+  into the tray) or minimized (Windows) stops its recording, and the words are still written. The
+  focus loss itself comes from WebView2's `LostFocus` (tauri-runtime-wry 2.12.5), so moving the
+  focus into the window's own web view is none.
 - **Cancel** is a backend command; Hangar discards in the window instead (its `DiscardGate`). With
   several windows the recording has to be freed for the others at once.
 - **A missing model** is said in the note ("download one under Settings > Dictation"), the app does
