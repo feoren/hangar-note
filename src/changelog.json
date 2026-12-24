@@ -4,6 +4,34 @@
     "date": null,
     "items": [
       {
+        "de": "Gesperrte Notizen: Sperre private Notizen mit Code oder Windows Hello, auch auf dem Desktop. Nach 5 Minuten ohne Eingabe sperren sie sich selbst.",
+        "en": "Locked notes: lock private notes with a code or Windows Hello, on the desktop too. After 5 minutes without input they lock themselves.",
+        "el": "Κλειδωμένες σημειώσεις: κλείδωσε ιδιωτικές σημειώσεις με κωδικό ή Windows Hello, και στην επιφάνεια εργασίας. Κλειδώνουν μόνες τους μετά από 5 λεπτά.",
+        "es": "Notas bloqueadas: bloquea notas privadas con un código o Windows Hello, también en el escritorio. Tras 5 minutos sin actividad se bloquean solas.",
+        "fr": "Notes verrouillées : verrouille des notes privées avec un code ou Windows Hello, aussi sur le bureau. Après 5 minutes sans saisie, elles se reverrouillent.",
+        "it": "Note bloccate: blocca le note private con un codice o Windows Hello, anche sul desktop. Dopo 5 minuti senza attività si bloccano da sole.",
+        "ja": "ロックしたメモ: プライベートのメモをコードか Windows Hello でロックできます。デスクトップでも使えます。5 分間操作がないと自動でロックします。",
+        "pl": "Zablokowane notatki: zablokuj prywatne notatki kodem lub Windows Hello, także na pulpicie. Po 5 minutach bez aktywności blokują się same.",
+        "pt": "Notas bloqueadas: bloqueia notas privadas com um código ou o Windows Hello, também no ambiente de trabalho. Após 5 minutos sem atividade bloqueiam-se sozinhas.",
+        "ru": "Закрытые заметки: закрой личные заметки кодом или Windows Hello, в том числе на рабочем столе. Через 5 минут без ввода они блокируются сами.",
+        "tr": "Kilitli notlar: özel notlarını kodla ya da Windows Hello ile kilitle, masaüstünde de. 5 dakika işlem yapılmazsa kendiliğinden kilitlenir.",
+        "zh": "锁定的笔记：用代码或 Windows Hello 锁定私人笔记，桌面上的也可以。5 分钟没有操作就会自动锁定。"
+      },
+      {
+        "de": "Gut zu wissen: Ohne Code und Hello sind gesperrte Notizen verloren. Frühere Kopien bleiben lesbar, Bilder gehen nicht, und auf anderen PCs verschwinden sie.",
+        "en": "Good to know: without the code and Hello, locked notes are lost. Earlier copies stay readable, pictures do not work, and they disappear from other PCs.",
+        "el": "Καλό να ξέρεις: χωρίς κωδικό και Hello χάνονται. Παλιότερα αντίγραφα μένουν αναγνώσιμα, χωρίς εικόνες, και εξαφανίζονται από άλλους υπολογιστές.",
+        "es": "Conviene saber: sin el código ni Hello, esas notas se pierden. Las copias anteriores siguen legibles, no admiten imágenes y desaparecen de otros PC.",
+        "fr": "Bon à savoir : sans le code ni Hello, ces notes sont perdues. Les anciennes copies restent lisibles, pas d’images, et elles disparaissent des autres PC.",
+        "it": "Buono a sapersi: senza codice e Hello queste note sono perse. Le copie precedenti restano leggibili, niente immagini, e spariscono dagli altri PC.",
+        "ja": "ご注意: コードも Hello も使えないと、ロックしたメモは開けません。以前のコピーは読めるまま残り、画像は使えず、ほかの PC からは消えます。",
+        "pl": "Warto wiedzieć: bez kodu i Hello te notatki przepadają. Wcześniejsze kopie pozostają czytelne, obrazy nie działają, a z innych komputerów znikają.",
+        "pt": "Bom saber: sem o código e sem o Hello, estas notas perdem-se. As cópias anteriores continuam legíveis, não há imagens e desaparecem dos outros PCs.",
+        "ru": "Важно знать: без кода и Hello такие заметки потеряны. Прежние копии остаются читаемыми, картинки не поддерживаются, а с других ПК заметки исчезают.",
+        "tr": "Bilmekte fayda var: kod ve Hello olmadan bu notlar kaybolur. Eski kopyalar okunur kalır, resim eklenemez ve notlar diğer bilgisayarlardan kaybolur.",
+        "zh": "请注意：没有代码和 Hello，锁定的笔记就无法找回。以前的副本仍可读取，不支持图片，并会从其他电脑上消失。"
+      },
+      {
         "de": "Erinnerungen: Windows meldet sich bei fälligen Aufgaben, mit „Erledigt“ und „Später“. Eine Uhrzeit wählst du nach dem Datum mit @. Die App muss dafür laufen.",
         "en": "Reminders: Windows notifies you of due tasks, with Done and Later. Pick a time after the date with @. The app has to be running.",
         "el": "Υπενθυμίσεις: τα Windows ειδοποιούν για εργασίες που λήγουν, με «Ολοκληρώθηκε» και «Αργότερα». Ώρα μετά την ημερομηνία με @. Με ανοιχτή εφαρμογή.",

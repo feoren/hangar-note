@@ -137,11 +137,13 @@ import {
   DesktopIcon,
   GearIcon,
   HistoryIcon,
+  LockIcon,
   PinIcon,
   SendIcon,
   TemplateIcon,
   PlusIcon,
 } from "./icons";
+import { hasReminders, writableHere } from "./lockedArea";
 import { createLeaveAnyway, leaveStep } from "./leaveAnyway";
 import { backlinkPlaces, linkable, linkSuggestions, normalizeTitle, resolveLink } from "./links";
 import {
@@ -219,6 +221,7 @@ import {
   type SharedHit,
 } from "./sharedNotes";
 import { teamCandidates } from "./teamOverview";
+import { useLocked } from "./useLocked";
 import { useSharedNotes } from "./useSharedNotes";
 import { useTeamLevel } from "./useTeamLevel";
 import {
@@ -386,10 +389,19 @@ function filteredRows<T>(
 
 /**
  * "shared": the page of one shared project note (ADR 0021, SharedPage.tsx); "sharedVersions" its
- * earlier versions (ADR 0023), on the page the private notes' versions use.
+ * earlier versions (ADR 0023), on the page the private notes' versions use. "locked": the locked
+ * private notes (ADR 0053, LockedPage.tsx).
  */
 export type View =
-  "browse" | "trash" | "archive" | "settings" | "tasks" | "versions" | "shared" | "sharedVersions";
+  | "browse"
+  | "trash"
+  | "archive"
+  | "settings"
+  | "tasks"
+  | "versions"
+  | "shared"
+  | "sharedVersions"
+  | "locked";
 
 /**
  * The open menu: the project tab's project switch ("project"), the open note's "…" with or
@@ -426,7 +438,8 @@ export type MenuState =
 export type MenuKind = MenuState["kind"];
 
 /** Where the focus goes back to after the trash, the settings or the open tasks (`data-focus-id`). */
-export type ReturnFocus = "trash" | "archive" | "settings" | "tasks" | "versions" | "shared";
+export type ReturnFocus =
+  "trash" | "archive" | "settings" | "tasks" | "versions" | "shared" | "locked";
 
 /** An entry of the sidebar: "All notes" or one project (which the "Project" level then shows). */
 export interface ScopeEntry {
@@ -453,7 +466,7 @@ export interface LevelTab {
 }
 
 /** The sidebar entry shown as the current place besides the areas. */
-export type Place = "trash" | "archive" | "settings" | "tasks" | null;
+export type Place = "trash" | "archive" | "settings" | "tasks" | "locked" | null;
 
 function current(note: OpenedNote): Current {
   return {
@@ -2830,12 +2843,18 @@ export function useNotesArea(app: AppSettings) {
     }
   };
 
+  const newLockedRef = useRef<() => void>(() => undefined);
   // Shortcuts: Ctrl+Shift+N quick note, F2 rename, and the formatting keys inside the editor.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const hub = matchHubShortcut(event, PLATFORM);
       if (hub === "quickNote") {
         event.preventDefault();
+        // On the page of the locked notes a new note is a locked one, never a readable file.
+        if (view === "locked") {
+          newLockedRef.current();
+          return;
+        }
         // The team level has nowhere to write a note: team notes are written in their project.
         if (writableRef.current && newFolder !== null) {
           setQuery("");
@@ -3832,6 +3851,29 @@ export function useNotesArea(app: AppSettings) {
         ]
       : [];
 
+  /** "Lock note" (ADR 0053): over to the locked notes, which ask first, once they are open. */
+  const lockItem = (ref: NoteRef, title: string): MenuItem[] =>
+    writable
+      ? [
+          {
+            type: "action",
+            key: "lock",
+            label: t("locked.lockNote"),
+            icon: <LockIcon size={14} />,
+            run: () => {
+              void (async () => {
+                if (isOpen(ref) && !(await flush())) return;
+                const { text } = await readNote(ref.folder, ref.id);
+                const reminders = hasReminders(text);
+                openPlace("locked", () => {
+                  locked.aim({ folder: ref.folder, id: ref.id, title, reminders });
+                });
+              })().catch(fail);
+            },
+          },
+        ]
+      : [];
+
   const deleteItem = (run: () => void): MenuItem[] =>
     writable
       ? [
@@ -3938,6 +3980,7 @@ export function useNotesArea(app: AppSettings) {
           ),
           ...templateItem({ folder: note.folder, id: note.id }),
           ...sharedMoveItem({ folder: note.folder, id: note.id }, note.title, note.onDesktop),
+          ...lockItem({ folder: note.folder, id: note.id }, note.title),
           ...fileItems({ folder: note.folder, id: note.id }),
           ...deleteItem(deleteCurrent),
         ];
@@ -3987,6 +4030,7 @@ export function useNotesArea(app: AppSettings) {
     ...hangarItem({ folder: row.folder, id: row.id }, row.folderKey),
     ...templateItem(row),
     ...sharedMoveItem(row, row.title, row.onDesktop),
+    ...lockItem({ folder: row.folder, id: row.id }, row.title),
     ...fileItems(row),
     ...deleteItem(() => {
       void deleteRef(row, row.title);
@@ -4553,6 +4597,14 @@ export function useNotesArea(app: AppSettings) {
    * names (it has one before it has private notes), else the folders list's.
    */
   const projectKey = sharedFolderKey(project, status, folders);
+  /** Closes the private note where this window shows it, so that another way can take it. */
+  const releasePrivate = async (ref: NoteRef): Promise<boolean> => {
+    if (!isOpen(ref)) return true;
+    if (!(await flush())) return false;
+    show(null, "", false);
+    setPane("list");
+    return true;
+  };
   const shared = useSharedNotes({
     folderKey: shownScope.kind === "project" ? projectKey : null,
     projectName: projectName ?? "",
@@ -4576,13 +4628,7 @@ export function useNotesArea(app: AppSettings) {
     openPrivate: (id) => {
       if (project !== null) void openNote({ folder: project, id }, true);
     },
-    releasePrivate: async (ref) => {
-      if (!isOpen(ref)) return true;
-      if (!(await flush())) return false;
-      show(null, "", false);
-      setPane("list");
-      return true;
-    },
+    releasePrivate,
     flushRef: sharedFlush,
     saveWorks: () => {
       // A shared note's save went through again (Hangar answered): its error goes, as here, and
@@ -4602,6 +4648,30 @@ export function useNotesArea(app: AppSettings) {
   useEffect(() => {
     openSharedRef.current = shared.openOnRequest;
   });
+
+  // ---- Locked notes (ADR 0053) ------------------------------------------------------------------
+
+  const locked = useLocked({
+    t,
+    shown: view === "locked",
+    onPlainChanged: () => {
+      void reloadRef.current();
+      reloadFolders();
+    },
+    releasePlain: (folder, id) => releasePrivate({ folder, id }),
+  });
+  const newNoteColor = settings?.newNoteColor ?? "lemon";
+  useEffect(() => {
+    newLockedRef.current = () => {
+      if (writableHere(locked.get().status)) void locked.create(t("notes.untitled"), newNoteColor);
+    };
+  });
+  /** The folder a move's scope names; `null` when nobody knows it here. */
+  const folderOfScope = (key: string): NoteFolder | null => {
+    if (key === "general") return { path: null };
+    const path = folderOfKey(key, status, folders);
+    return path === null ? null : { path };
+  };
 
   /**
    * The shared notes the search found, while it searches; none otherwise. Filters without a text
@@ -5118,6 +5188,9 @@ export function useNotesArea(app: AppSettings) {
 
   return {
     chat,
+    locked,
+    folderOfScope,
+    newNoteColor,
     t,
     theme,
     language,

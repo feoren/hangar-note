@@ -305,6 +305,173 @@ function chatScenes() {
   ]);
 }
 
+/** Check scenes of the locked notes (ADR 0053, lockedMock.ts reads their names). */
+function lockedScenes() {
+  const open = (ready) => ({ run: click('[data-focus-id="locked"]'), ready });
+  const card = (text) => shows(".locked-card", text);
+  const press = (key, ready, values) => ({ run: click("button", uiText(key, values)), ready });
+  const type = (selector, index, value) => `(() => {
+    const input = ${DOC}.querySelectorAll(${JSON.stringify(selector)})[${index}];
+    const win = input.ownerDocument.defaultView;
+    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value").set.call(input, ${JSON.stringify(value)});
+    input.dispatchEvent(new win.Event("input", { bubbles: true }));
+    return true;
+  })()`;
+  const listed = count(".locked-list .note-row", 4);
+  const code = [
+    open(card(uiText("locked.introWhat"))),
+    press("locked.setUp", shows(".locked-code")),
+  ];
+  const check = [...code, press("sharedNotes.continue", count(".locked-groups input", 2))];
+  const hello = [
+    ...check,
+    { run: type(".locked-groups input", 0, "AAAA"), ready: "true" },
+    { run: type(".locked-groups input", 1, "BBBB"), ready: "true" },
+    press("locked.finish", card(uiText("locked.helloTitle"))),
+  ];
+  const note = [
+    open(listed),
+    { run: click(".locked-list .note-row", "Router"), ready: shows(".locked-note .cm-content") },
+  ];
+  const menu = [
+    ...note,
+    {
+      run: click(`.locked-note-bar button[aria-label="${uiText("notes.more")}"]`),
+      ready: shows(".popup-menu"),
+    },
+  ];
+  const pageMenu = {
+    run: click('.shared-page-head button[aria-haspopup="menu"]'),
+    ready: shows(".popup-menu"),
+  };
+  const lock = [open(card(uiText("locked.closed"))), press("locked.unlockHello", listed)];
+  const states = {
+    intro: [open(card(uiText("locked.introWhat")))],
+    elsewhere: [open(card(uiText("locked.already")))],
+    code,
+    check,
+    hello,
+    unconfirmed: [...hello, press("locked.helloUse", card(uiText("locked.helloUnconfirmed")))],
+    unlock: [open(card(uiText("locked.closed")))],
+    "unlock-code": [
+      open(card(uiText("locked.closed"))),
+      press("locked.typeCode", shows(".shared-code-input")),
+      { run: type(".shared-code-input", 0, "WRONG"), ready: "true" },
+      press("sharedNotes.unlockButton", card(uiText("locked.errWrongCode"))),
+      { run: click(".locked-lost summary"), ready: shows(".locked-lost[open]") },
+    ],
+    "unlock-former": [open(card(uiText("locked.closed")))],
+    missing: [open(card(uiText("locked.folderMissing")))],
+    "missing-ask": [
+      open(card(uiText("locked.folderMissing"))),
+      { run: click(".locked-lost summary"), ready: shows(".locked-lost[open]") },
+      press("locked.startOver", shows(".locked-dialog")),
+    ],
+    unwatched: [open(card(uiText("locked.errNotWatched")))],
+    list: lock,
+    empty: [open(shows(".locked-rows", uiText("locked.empty")))],
+    note,
+    menu,
+    versions: [
+      ...menu,
+      press("versions.open", shows(".versions-page, .version-list, .single-main")),
+    ],
+    trash: [open(listed), pageMenu, press("notes.trash", count(".locked-trash-row", 2))],
+    news: [open(listed)],
+    "read-only": [open(listed)],
+    older: [
+      open(listed),
+      { run: click(".locked-list .note-row", "Bank"), ready: shows(".locked-note-line") },
+    ],
+    failed: [
+      ...note,
+      {
+        run: `(() => {
+          ${DOC}.querySelector(".locked-note .cm-content").focus();
+          return ${DOC}.execCommand("insertText", false, " Done.");
+        })()`,
+        ready: shows(".locked-note", uiText("locked.saveFailed")),
+      },
+    ],
+    covered: [
+      ...note,
+      {
+        run: `(() => { ${DOC}.defaultView.lockedCover(); return true; })()`,
+        ready: card(uiText("locked.closed")),
+      },
+    ],
+    ask: [
+      ...openNote("Release checklist"),
+      {
+        run: click(`button[aria-label="${uiText("notes.more")}"]`),
+        ready: shows(".popup-menu"),
+      },
+      press("locked.lockNote", shows(".locked-dialog")),
+    ],
+    settings: [
+      { run: click('[data-focus-id="settings"]'), ready: shows(".settings-tabs, [role=tablist]") },
+      {
+        run: click("[role=tab]", uiText("settings.sectionNotes")),
+        ready: count('input[name="lockedMinutes"]', 3),
+      },
+    ],
+  };
+  const hub = Object.entries(states).map(([state, steps]) => ({
+    name: `locked-${state}`,
+    file: `hangar-note-locked-${state}`,
+    maxBytes: 600 * KB,
+    look: "hangar",
+    check: true,
+    steps: [{ ready: count(".note-row, .card-open", 7) }, ...steps],
+  }));
+  const phone = [
+    "intro",
+    "elsewhere",
+    "code",
+    "unlock",
+    "list",
+    "note",
+    "trash",
+    "news",
+    "ask",
+  ].map((state) => ({
+    ...hub.find((scene) => scene.name === `locked-${state}`),
+    name: `locked-${state}-narrow`,
+    file: `hangar-note-locked-${state}-narrow`,
+    width: 420,
+    boot: count(".note-row", 7),
+    steps: [
+      { ready: count(".note-row, .card-open", 7) },
+      ...(state === "ask" ? [] : [{ run: click(".edge-toggle"), ready: shows(".nav-overlay") }]),
+      ...states[state],
+    ],
+  }));
+  const stickies = ["covered", "open", "other", "asking", "gone"].map((state) => ({
+    name: `locked-sticky-${state}`,
+    file: `hangar-note-locked-sticky-${state}`,
+    maxBytes: 300 * KB,
+    page: "sticky.html?window=locked-note-0",
+    look: "hangar",
+    check: true,
+    boot: state === "open" ? shows(".locked-sticky .cm-content", "Router") : shows(".locked-cover"),
+    steps:
+      state === "asking"
+        ? [press("sharedNotes.unlockButton", shows(".locked-cover", uiText("locked.helloHint")))]
+        : [],
+  }));
+  return [
+    ...hub,
+    ...phone,
+    ...stickies,
+    ...[[200, 160]].map(([width, height]) => ({
+      ...stickies[0],
+      name: `locked-sticky-${width}`,
+      file: `hangar-note-locked-sticky-${width}`,
+      steps: [resizeSticky(width, height)],
+    })),
+  ];
+}
+
 /**
  * The scenes: the README's first, in the order its images appear, then the check scenes. `file`:
  * the image name without scheme; `maxBytes`: the size limit of one image; `page`: the harness page to load (default index.html, the main window); `look`:
@@ -325,6 +492,7 @@ function chatScenes() {
  */
 const SCENES = [
   ...chatScenes(),
+  ...lockedScenes(),
   {
     // The hero: the Hangar look with the sidebar (levels, All notes, the project folders, the
     // colors), the dense list in the "Private" level and the release checklist open beside it in

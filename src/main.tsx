@@ -15,7 +15,7 @@ import { NoteTextControls } from "./NoteTextControls";
 
 // The backend opens every window with the same URL; the label picks the view (windows.rs): `hub`
 // is the notes area, `note-<scope>-<id>` one sticky note, `shared-note-<n>` one shared project
-// note on the desktop (ADR 0021 and 0022), `search` the quick search (ADR 0017). Each view loads
+// note on the desktop (ADR 0021 and 0022), `locked-note-<n>` one locked note (ADR 0053), `search` the quick search (ADR 0017). Each view loads
 // only its own code.
 const NotesArea = lazy(() =>
   import("./NotesArea").then((module) => ({ default: module.NotesArea })),
@@ -23,12 +23,16 @@ const NotesArea = lazy(() =>
 const SharedNoteWindow = lazy(() =>
   import("./SharedNoteWindow").then((module) => ({ default: module.SharedNoteWindow })),
 );
+const LockedNoteWindow = lazy(() =>
+  import("./LockedNoteWindow").then((module) => ({ default: module.LockedNoteWindow })),
+);
 const SearchRoot = lazy(() =>
   import("./SearchWindow").then((module) => ({ default: module.SearchRoot })),
 );
 
 const NOTE_PREFIX = "note-";
 const SHARED_NOTE_PREFIX = "shared-note-";
+const LOCKED_NOTE_PREFIX = "locked-note-";
 const SEARCH_LABEL = "search";
 
 function windowLabel(): string {
@@ -42,7 +46,8 @@ function windowLabel(): string {
 
 const label = windowLabel();
 const sharedSticky = label.startsWith(SHARED_NOTE_PREFIX);
-const sticky = label.startsWith(NOTE_PREFIX) || sharedSticky;
+const lockedSticky = label.startsWith(LOCKED_NOTE_PREFIX);
+const sticky = label.startsWith(NOTE_PREFIX) || sharedSticky || lockedSticky;
 const search = label === SEARCH_LABEL;
 document.documentElement.dataset.window = sticky ? "note" : search ? "search" : "hub";
 
@@ -57,6 +62,22 @@ function Root() {
   // Nothing until the settings and their language's texts are known, so the window never shows
   // the wrong theme or language.
   if (!app.settings || !app.ready) return null;
+  // Its window has none of the commands of other notes: no dictation, no changing the text size.
+  if (lockedSticky) {
+    return (
+      <I18nContext.Provider value={app.t}>
+        <Suspense fallback={null}>
+          <LockedNoteWindow
+            label={label}
+            theme={app.theme}
+            look={app.look}
+            font={app.settings.noteFont}
+            size={app.settings.textSize}
+          />
+        </Suspense>
+      </I18nContext.Provider>
+    );
+  }
   return (
     <I18nContext.Provider value={app.t}>
       <NoteTextControls

@@ -449,6 +449,7 @@ const baseApp: AppSettings = {
   applyShortcut: () => undefined,
   applyUpdateChecks: () => undefined,
   applyKeepVersions: () => undefined,
+  applyLockedMinutes: () => undefined,
   applyTextSize: () => undefined,
 };
 
@@ -4194,6 +4195,8 @@ describe.each(ALL_LOOKS)("notes area, the sidebar in the look %s", (look) => {
       [t("note.allNotes"), "3"],
       // The open tasks of what the list shows (ADR 0016), a place without a count.
       [t("tasks.title"), null],
+      // The locked notes (ADR 0053), counted once there are any.
+      [t("locked.title"), null],
       ["shop", "1"],
     ]);
     // The tooltip names the full path.
@@ -4221,6 +4224,8 @@ describe.each(ALL_LOOKS)("notes area, the sidebar in the look %s", (look) => {
     await press(navItem(t("note.allNotes")), "ArrowDown");
     expect(document.activeElement).toBe(navItem(t("tasks.title")));
     await press(navItem(t("tasks.title")), "ArrowDown");
+    expect(document.activeElement).toBe(navItem(t("locked.title")));
+    await press(navItem(t("locked.title")), "ArrowDown");
     expect(document.activeElement).toBe(navItem("shop"));
     await press(navItem("shop"), "End");
     expect(document.activeElement).toBe(navItem(t("nav.darkTheme")));
@@ -5318,6 +5323,7 @@ describe("notes area: the sidebar's colors", () => {
     expect(order()).toEqual([
       "all",
       "tasks",
+      "locked",
       "categories-new",
       "color:mint",
       "color:sky",
@@ -5329,6 +5335,7 @@ describe("notes area: the sidebar's colors", () => {
     await press(navItem(t("note.allNotes")), "ArrowDown");
     expect(document.activeElement).toBe(navItem(t("tasks.title")));
     await press(navItem(t("tasks.title")), "ArrowDown");
+    await press(navItem(t("locked.title")), "ArrowDown");
     const add = container.querySelector<HTMLElement>('[data-nav="categories-new"]');
     expect(document.activeElement).toBe(add);
     if (!add) throw new Error("new category button missing");

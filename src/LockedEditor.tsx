@@ -1,0 +1,92 @@
+// The editor of a locked note (ADR 0053), in the notes area and on the desktop: the one of every
+// other note without spell check, images and the plain way onto the clipboard. It is made and
+// destroyed with the element it stands in, so a cover that takes the element away takes the text
+// and its undo history too.
+
+import { useLayoutEffect, useRef, type RefObject } from "react";
+
+import { editorDue } from "./dueDates";
+import { createNoteEditor, type NoteEditor } from "./editor";
+import { editorCalc } from "./editorCalc";
+import { formatBarWords } from "./editorFormatBar";
+import { useT } from "./i18n";
+import { currentPlatform, matchNoteShortcut } from "./shortcuts";
+
+const PLATFORM = currentPlatform();
+
+interface Props {
+  className: string;
+  /** Asked once, when the editor is made. */
+  text: () => string;
+  readOnly: boolean;
+  lineNumbers: boolean;
+  onChange: (text: string) => void;
+  copy: (text: string) => Promise<boolean>;
+  onImageRefused: () => void;
+  editorRef: RefObject<NoteEditor | null>;
+}
+
+export function LockedEditor(props: Props) {
+  const { className, readOnly, editorRef } = props;
+  const t = useT();
+  const host = useRef<HTMLDivElement>(null);
+  const latest = useRef(props);
+  useLayoutEffect(() => {
+    latest.current = props;
+  });
+
+  useLayoutEffect(() => {
+    const element = host.current;
+    if (element === null) return;
+    const made = createNoteEditor(element, {
+      secret: { copy: (text) => latest.current.copy(text) },
+      text: latest.current.text(),
+      label: t("sharedNotes.editorLabel"),
+      placeholder: t("note.placeholder"),
+      taskLabel: t("note.task"),
+      readOnly: latest.current.readOnly,
+      lineNumbers: latest.current.lineNumbers,
+      onChange: (text) => {
+        latest.current.onChange(text);
+      },
+      onFocus: () => undefined,
+      codeCopy: {
+        label: t("code.copy"),
+        copied: t("code.copied"),
+        copy: (text) => latest.current.copy(text),
+      },
+      hiddenChar: (code) => t("code.hiddenChar", { code }),
+      due: editorDue(t),
+      calc: editorCalc(t),
+      formatBar: formatBarWords(t, PLATFORM),
+      onImageRefused: () => {
+        latest.current.onImageRefused();
+      },
+    });
+    editorRef.current = made;
+    return () => {
+      made.destroy();
+      if (editorRef.current === made) editorRef.current = null;
+    };
+    // The language of its labels does not make the editor anew.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useLayoutEffect(() => {
+    editorRef.current?.setReadOnly(readOnly);
+  }, [editorRef, readOnly]);
+
+  return (
+    <div
+      className={className}
+      ref={host}
+      onKeyDownCapture={(event) => {
+        const action = matchNoteShortcut(event.nativeEvent, PLATFORM);
+        if (action === null || action === "leave" || action === "newNote") return;
+        event.preventDefault();
+        event.stopPropagation();
+        editorRef.current?.format(action);
+      }}
+    />
+  );
+}

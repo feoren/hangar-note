@@ -5,6 +5,7 @@
 // clicking through the real frontend. Nothing here talks to a real process, file or network, and
 // every name in it is made up.
 
+import { listenLocked, lockedHandlers } from "./lockedMock";
 import type {
   Category,
   DeletedCategory,
@@ -1488,6 +1489,7 @@ const DESK_SETS = [
 ];
 
 const handlers: Record<string, (args: Args) => unknown> = {
+  ...lockedHandlers(SCENE, SHOT_TIME),
   get_status: () => status,
   dictation_prefs: () => DICTATION_OFF,
   dictation_cancel: () => null,
@@ -2085,8 +2087,13 @@ window.__TAURI_INTERNALS__ = {
   },
   convertFileSrc: (path: string) => path,
   invoke(cmd: string, args: unknown): Promise<unknown> {
-    // No scene sends an event: a listener only needs its id.
-    if (cmd === "plugin:event|listen") return Promise.resolve(nextCallback++);
+    // Only the locked notes' events are ever sent (lockedMock.ts); any other listener needs an id.
+    if (cmd === "plugin:event|listen") {
+      const handler = callbacks.get(Number(field(args, "handler")));
+      const event = field(args, "event");
+      if (handler && typeof event === "string") listenLocked(event, handler);
+      return Promise.resolve(nextCallback++);
+    }
     if (cmd.startsWith("plugin:")) return Promise.resolve(null);
     const handler = handlers[cmd];
     if (!handler) {

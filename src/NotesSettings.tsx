@@ -71,6 +71,8 @@ import {
   InfoIcon,
   PlusIcon,
 } from "./icons";
+import { lockedSetMinutes } from "./lockedApi";
+import { LockedSection } from "./LockedSection";
 import { LOOK_HINTS, LOOK_NAMES, LOOKS, type Look } from "./looks";
 import {
   CLIPBOARD_NOTE_SHORTCUTS,
@@ -489,6 +491,24 @@ export function NotesSettings({
                   </div>
                   <p className="field-hint">{t("settings.openStickiesHint")}</p>
                 </fieldset>
+
+                {settings.lockedMinutes !== undefined && (
+                  <LockedSection
+                    minutes={settings.lockedMinutes}
+                    language={app.language}
+                    onMinutes={(minutes) => {
+                      lockedSetMinutes(minutes).then(
+                        (lockedMinutes) => {
+                          setFailed(null);
+                          app.applyLockedMinutes(lockedMinutes);
+                        },
+                        (e: unknown) => {
+                          setFailed(settingsError(e));
+                        },
+                      );
+                    }}
+                  />
+                )}
 
                 <TemplatesSection
                   todayTemplate={settings.todayTemplate ?? "blank"}

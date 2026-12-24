@@ -6,6 +6,7 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 - [Finding and sorting](#finding-and-sorting)
 - [Sticky notes](#sticky-notes)
 - [Shared project notes and team notes](#shared-project-notes-and-team-notes)
+- [Locked notes](#locked-notes)
 - [Look and comfort](#look-and-comfort)
 - [Dictation](#dictation)
 - [Working with Hangar](#working-with-hangar)
@@ -305,6 +306,35 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
   </tr>
 </table>
 
+## Locked notes
+
+Some notes are nobody else's business, even on a shared desk. A locked note is encrypted, and only
+your recovery code or Windows Hello opens it.
+
+- **Set up once.** Open _Locked notes_ on the left and choose _Set up_. Copy the code or save it as
+  a file, somewhere that is not on this PC, type two of its groups back, and add Windows Hello if
+  you like.
+- **Lock a note.** Choose _Lock note_ in the menu of a private note. It leaves the list and moves to
+  _Locked notes_, where you can also write new ones. _Remove lock_ makes it an ordinary note again.
+- **Locks itself.** After 5 minutes without input everything closes again; the settings offer 1, 5
+  or 15 minutes. `Win+L`, standby, signing out and quitting always lock, and so does _Lock now_.
+- **On the desktop too.** A locked note can be a sticky note. While it is locked it shows only a
+  lock and _Unlock_, never its title.
+- **Search, trash and earlier versions** work inside _Locked notes_ while they are open. The search
+  over all notes never finds a locked one.
+
+Good to know before you lock something:
+
+- **Lost code, lost notes.** Without the code and without Hello nobody can open the notes, and we
+  cannot either. _Start over_ gives you a new place with a new code; the old notes stay closed.
+- **Earlier copies stay readable.** Backups, the Git history, the trash of a cloud folder or a chat
+  with an AI may still hold the text from before. If a note held passwords, change them, and turn on
+  drive encryption.
+- **Only on this PC.** The note disappears from Hangar, and with Hangar Drive from your other
+  computers too. Locked notes do not travel with Hangar Drive yet.
+- **What a locked note cannot do:** hold pictures, remind you of due tasks, be printed or exported,
+  go to Hangar or be used in a chat with an AI. A note with pictures cannot be locked.
+
 ## Look and comfort
 
 - **Two looks.** _Hangar_ (the default) shows three columns with everything at a glance, like
@@ -525,6 +555,8 @@ and keeps the text.
   [hangar-notes-format](wiki/pages/concepts/hangar-notes-format.md).
 - **Shared notes:** encrypted in the repository, in `.hangar/notes` of the main worktree, as
   Hangar keeps them.
+- **Locked notes:** encrypted, in the folder `locked` inside the notes folder. Back it up like your
+  notes; without your code a copy opens nothing.
 - **Hangar Note's own data:** colors, color names, categories, sticky note places, settings, the
   earlier versions of your notes and the trash of shared notes, on Windows under `%LOCALAPPDATA%\com.feoren.hangar-note`.
 

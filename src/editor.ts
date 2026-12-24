@@ -100,6 +100,7 @@ import {
   type EditorImages,
 } from "./editorImages";
 import { inCode, quietMarkdown, touchedLines } from "./editorMarks";
+import { SECRET_ATTRIBUTES, secretText, type EditorSecret } from "./editorSecret";
 import {
   codePointName,
   contextualHiddenChars,
@@ -228,6 +229,8 @@ export type EditCommand = "undo" | "redo" | "selectAll";
 const EDIT_COMMANDS = { undo, redo, selectAll } as const;
 
 export interface EditorOptions {
+  /** A locked note (ADR 0053): its own way onto the clipboard, and nothing learns its text. */
+  secret?: EditorSecret;
   text: string;
   label: string;
   placeholder: string;
@@ -1538,7 +1541,11 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
         remeasure,
         placeholder(options.placeholder),
         numbers.of(lineNumberColumn(numbered)),
-        EditorView.contentAttributes.of({ "aria-label": options.label, spellcheck: "true" }),
+        EditorView.contentAttributes.of({
+          "aria-label": options.label,
+          ...(options.secret === undefined ? { spellcheck: "true" } : SECRET_ATTRIBUTES),
+        }),
+        options.secret === undefined ? [] : secretText(options.secret),
         theme,
         EditorView.updateListener.of((update) => {
           const outside = update.transactions.some((tr) => tr.annotation(fromOutside) === true);

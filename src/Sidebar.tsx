@@ -43,7 +43,11 @@ import {
   SunIcon,
   TasksIcon,
   TrashIcon,
+  AlertIcon,
+  LockIcon,
 } from "./icons";
+import { useLockedView } from "./LockedPage";
+import { lockedNotices } from "./lockedTexts";
 import { LevelBar } from "./LevelBar";
 import {
   matchCategoryShortcut,
@@ -140,6 +144,7 @@ export function Sidebar({
     ...categoryKeys,
     ...dots.map((dot) => `color:${dot.color}`),
     "tasks",
+    "locked",
     "archive",
     "trash",
     "settings",
@@ -256,6 +261,9 @@ export function Sidebar({
               <TasksIcon size={16} />
               <span className="nav-label">{t("tasks.title")}</span>
             </button>
+          </li>
+          <li>
+            <LockedEntry m={m} entryProps={entryProps("locked")} onOpened={close} />
           </li>
         </ul>
 
@@ -810,5 +818,45 @@ function CategoryField({
         </span>
       )}
     </span>
+  );
+}
+
+/** "Locked notes" with how many there are, and a mark while something there needs a look. */
+function LockedEntry({
+  m,
+  entryProps,
+  onOpened,
+}: {
+  m: NotesModel;
+  entryProps: { "data-nav": string; tabIndex: number; onFocus: () => void };
+  onOpened: () => void;
+}) {
+  const { t } = m;
+  const { status, session, outcome, remains } = useLockedView(m.locked);
+  const look =
+    status !== null &&
+    lockedNotices({ status, open: session !== null, outcome, remains }).length > 0;
+  return (
+    <button
+      type="button"
+      className="nav-item"
+      data-focus-id="locked"
+      aria-current={m.place === "locked" ? "page" : undefined}
+      {...entryProps}
+      onClick={() => {
+        m.openPlace("locked");
+        onOpened();
+      }}
+    >
+      <LockIcon size={16} />
+      <span className="nav-label">{t("locked.title")}</span>
+      {look && (
+        <span className="nav-look" title={t("locked.look")}>
+          <AlertIcon size={14} />
+          <span className="sr-only">{t("locked.look")}</span>
+        </span>
+      )}
+      {status !== null && status.notes > 0 && <span className="nav-count">{status.notes}</span>}
+    </button>
   );
 }

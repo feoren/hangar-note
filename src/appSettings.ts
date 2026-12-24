@@ -119,6 +119,8 @@ export interface AppSettings {
   applyUpdateChecks: (enabled: boolean) => void;
   /** Keeping earlier versions as the backend stored it (ADR 0019). */
   applyKeepVersions: (enabled: boolean) => void;
+  /** After how many minutes the locked notes lock, as stored (ADR 0053). */
+  applyLockedMinutes: (minutes: number) => void;
   /** The size of the notes' text as the backend took it (ADR 0042). */
   applyTextSize: (size: number) => void;
 }
@@ -225,6 +227,10 @@ export function useAppSettings(): AppSettings {
     setSettingsState((current) => (current ? { ...current, keepVersions: enabled } : current));
   }, []);
 
+  const applyLockedMinutes = useCallback((minutes: number) => {
+    setSettingsState((current) => (current ? { ...current, lockedMinutes: minutes } : current));
+  }, []);
+
   const applyTextSize = useCallback((size: number) => {
     setSettingsState((current) => (current ? { ...current, textSize: size } : current));
   }, []);
@@ -241,6 +247,7 @@ export function useAppSettings(): AppSettings {
     applyShortcut,
     applyUpdateChecks,
     applyKeepVersions,
+    applyLockedMinutes,
     applyTextSize,
   };
 }

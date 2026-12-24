@@ -1,0 +1,357 @@
+// "Locked notes" (ADR 0053): one page of the notes area for everything about them. What it shows
+// follows from the state (lockedArea.ts); what it holds hangs under one key, the epoch, so that a
+// cover takes titles, texts, the code, menus and questions away in one step.
+
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+
+import { useT } from "./i18n";
+import { BackIcon, LockIcon, MoreIcon } from "./icons";
+import {
+  lockedScreen,
+  openPlace,
+  writableHere,
+  type LockedArea,
+  type LockedAsk,
+  type LockedScreen,
+  type LockedView,
+} from "./lockedArea";
+import { LockedClosed } from "./LockedClosed";
+import { copySecret } from "./lockedCopy";
+import { LockedDialog } from "./LockedDialog";
+import { LockedNotices, LockedProblem, LockedToldLine } from "./LockedNotices";
+import { LockedOpen, type OpenLook } from "./LockedOpen";
+import { lockedNotices, type NoticeAction } from "./lockedTexts";
+import { PopupMenu, type MenuItem } from "./PopupMenu";
+import type { NotesModel } from "./useNotesArea";
+import { VersionsPage } from "./VersionsPage";
+
+export const useLockedView = (area: LockedArea): LockedView =>
+  useSyncExternalStore(area.subscribe, area.get);
+
+/** What the page takes from the notes area around it. */
+export type LockedHost = Pick<
+  NotesModel,
+  | "locked"
+  | "language"
+  | "now"
+  | "theme"
+  | "newNoteColor"
+  | "colorNames"
+  | "ownColors"
+  | "folderOfScope"
+  | "openPlace"
+  | "backToNotes"
+>;
+
+export function LockedPage({ m }: { m: LockedHost }) {
+  const t = useT();
+  const area = m.locked;
+  const view = useLockedView(area);
+  const screen = lockedScreen(view);
+  const back = useRef<HTMLButtonElement>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const trash = view.panel !== null && view.panel !== "versions";
+  const open = screen === "open";
+
+  useEffect(() => {
+    back.current?.focus();
+  }, []);
+
+  // The focus follows what the page shows now, but never comes from elsewhere in the window.
+  const asking = view.busy === "device";
+  const listed = view.list !== null;
+  const noteOpen = view.opened !== null;
+  useEffect(() => {
+    const active = document.activeElement;
+    const lost = active === null || active === document.body;
+    if (!lost && page.current?.contains(active) !== true) return;
+    if (!lost && active instanceof HTMLElement && active.matches("input, .cm-content")) return;
+    page.current?.querySelector<HTMLElement>("[data-locked-focus]")?.focus();
+  }, [view.epoch, screen, asking, view.hello, listed, noteOpen]);
+
+  const leave = () => {
+    if (trash) area.closePanel();
+    else m.backToNotes();
+  };
+
+  if (open && view.panel === "versions" && view.opened !== null) {
+    return (
+      <Secret key={view.epoch} area={area}>
+        <Versions area={area} m={m} view={view} />
+      </Secret>
+    );
+  }
+  return (
+    <Secret area={area}>
+      <div
+        className="shared-page"
+        ref={page}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.defaultPrevented) return;
+          // In the text Escape closes a bar or a list; it never leaves the note by accident.
+          if (event.target instanceof Element && event.target.closest(".cm-editor") !== null)
+            return;
+          event.preventDefault();
+          leave();
+        }}
+      >
+        <header className="pane-head shared-page-head full-width">
+          <button
+            ref={back}
+            type="button"
+            className="icon-button"
+            aria-label={t(trash ? "notes.back" : "notes.backToNotes")}
+            title={t(trash ? "notes.back" : "notes.backToNotes")}
+            onClick={leave}
+          >
+            <BackIcon />
+          </button>
+          <h1 className="shared-page-place">{t(trash ? "notes.trash" : "locked.title")}</h1>
+          <span className="shared-page-gap" aria-hidden="true" />
+          {view.session !== null && (
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => {
+                area.lockNow();
+              }}
+            >
+              <LockIcon size={14} />
+              {t("locked.lockNow")}
+            </button>
+          )}
+          {open && !trash && <AreaMenu key={view.epoch} area={area} view={view} />}
+        </header>
+        {/* Stays through every cover, so that a screen reader hears of it. */}
+        <p className="sr-only" role="status">
+          {screen === "unlock" ? t("locked.closed") : ""}
+        </p>
+        <Content key={view.epoch} area={area} m={m} view={view} screen={screen} />
+      </div>
+    </Secret>
+  );
+}
+
+/** What copies, drags or is typed here belongs to locked notes. */
+function Secret({ area, children }: { area: LockedArea; children: React.ReactNode }) {
+  const copy = (event: React.ClipboardEvent) => {
+    copySecret(event, (text) => void area.copy(text));
+  };
+  return (
+    <div
+      className="locked-page"
+      onCopy={copy}
+      onCut={copy}
+      onDragStart={(event) => {
+        event.preventDefault();
+      }}
+      onKeyDownCapture={area.input}
+      onPointerDownCapture={area.input}
+      onWheelCapture={area.input}
+    >
+      {children}
+    </div>
+  );
+}
+
+interface PartProps {
+  area: LockedArea;
+  m: LockedHost;
+  view: LockedView;
+}
+
+function Content({ area, m, view, screen }: PartProps & { screen: LockedScreen }) {
+  const { status, session, ask } = view;
+  const open = screen === "open";
+  const notices =
+    status === null
+      ? []
+      : lockedNotices({
+          status,
+          open: session !== null,
+          outcome: view.outcome,
+          remains: view.remains,
+        });
+  // Before there is anything to unlock, and while a code or a question has the page, they wait.
+  const noticed = screen === "open" || screen === "unlock" || screen === "closed";
+  const folderOf = (scope: string) => m.folderOfScope(scope);
+
+  const can = (action: NoticeAction): boolean =>
+    action.is !== "lockAgain" || (folderOf(action.key.scope) !== null && writableHere(status));
+  const act = (action: NoticeAction) => {
+    switch (action.is) {
+      case "newsRead":
+        return void area.newsRead();
+      case "resume":
+        return void area.resumeMoves();
+      case "giveUp":
+        area.askGiveUp(action.journal);
+        return;
+      case "bringBack":
+        area.ask(action);
+        return;
+      case "openTrash":
+        m.openPlace("trash");
+        return;
+      case "discardRecords":
+        return void area.discardRecords();
+      case "lockAgain": {
+        const folder = folderOf(action.key.scope);
+        if (folder !== null) void area.lockNote(folder, action.key.id);
+        return;
+      }
+      case "leavePlain":
+        return void area.keepPlain(action.key);
+      case "reinstate":
+        return void area.reinstate();
+    }
+  };
+
+  const look: OpenLook = {
+    language: m.language,
+    now: m.now,
+    theme: m.theme,
+    newColor: m.newNoteColor,
+    colorNames: m.colorNames,
+    ownColors: m.ownColors,
+  };
+  return (
+    <div className={open ? "locked-body" : "locked-body locked-body-card"}>
+      {open && (
+        <div className="locked-lines">
+          <LockedToldLine told={view.told} />
+          <LockedProblem code={view.problem} former={openPlace(status)?.trust === "read-only"} />
+        </div>
+      )}
+      {noticed && (
+        <LockedNotices
+          notices={notices}
+          language={m.language}
+          busy={view.busy !== null}
+          can={can}
+          onAction={act}
+        />
+      )}
+      {open ? (
+        <LockedOpen area={area} view={view} look={look} />
+      ) : (
+        <LockedClosed area={area} view={view} screen={screen} />
+      )}
+      {ask !== null && (
+        <LockedDialog
+          key={ask.is}
+          ask={ask}
+          onYes={(answer) => {
+            answerYes(area, ask, answer);
+          }}
+          onClose={() => {
+            area.ask(null);
+            if (ask.is === "folderMissing") void area.refresh();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function answerYes(area: LockedArea, ask: LockedAsk, answer: string): void {
+  switch (ask.is) {
+    case "lock":
+      return void area.lockNote(ask.target.folder, ask.target.id);
+    case "removeLock":
+      return void area.removeLock(ask.id);
+    case "purge":
+      return void area.purge(ask.id);
+    case "giveUp":
+      return void area.giveUp(ask.journal);
+    case "bringBack":
+      return void area.bringBack(ask.scope, answer);
+    case "allowWriting":
+      return void area.allowWriting();
+    case "folderMissing":
+      area.ask({ is: "startOver" });
+      return;
+    case "startOver":
+      return void area.startOver();
+  }
+}
+
+function AreaMenu({ area, view }: { area: LockedArea; view: LockedView }) {
+  const t = useT();
+  const [menu, setMenu] = useState<HTMLElement | null>(null);
+  const device = openPlace(view.status)?.device === true;
+  const items = (): MenuItem[] => [
+    {
+      type: "action",
+      key: "trash",
+      label: t("notes.trash"),
+      run: () => void area.showTrash(),
+    },
+    ...(writableHere(view.status)
+      ? [
+          {
+            type: "action" as const,
+            key: "hello",
+            label: t(device ? "locked.helloRemove" : "locked.helloAdd"),
+            run: () => {
+              if (device) void area.removeHello();
+              else area.offerHello();
+            },
+          },
+        ]
+      : []),
+  ];
+  return (
+    <>
+      <button
+        type="button"
+        className="icon-button"
+        aria-label={t("notes.actionsFor", { title: t("locked.title") })}
+        title={t("notes.more")}
+        aria-haspopup="menu"
+        aria-expanded={menu !== null}
+        onClick={(event) => {
+          setMenu(menu === null ? event.currentTarget : null);
+        }}
+      >
+        <MoreIcon />
+      </button>
+      {menu !== null && (
+        <PopupMenu
+          items={items}
+          label={t("notes.actionsFor", { title: t("locked.title") })}
+          anchor={menu}
+          onClose={() => {
+            setMenu(null);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function Versions({ area, m, view }: PartProps) {
+  const id = view.opened?.note.id ?? "";
+  const source = useMemo(
+    () => ({
+      key: id,
+      list: () => area.versions(),
+      read: (version: string) =>
+        area.versionText(version).then((text) => ({ text, oldKey: false })),
+    }),
+    [area, id],
+  );
+  return (
+    <VersionsPage
+      source={source}
+      language={m.language}
+      now={m.now}
+      writable={writableHere(view.status) && view.opened?.note.freshness === "current"}
+      onRestore={(row) => area.restoreVersion(row.id)}
+      onFromDesktop={null}
+      onBack={() => {
+        area.closePanel();
+      }}
+    />
+  );
+}

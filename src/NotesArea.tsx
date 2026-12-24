@@ -32,6 +32,7 @@ import { DeskSetsDialog } from "./DeskSetsDialog";
 import { KeysDialog } from "./KeysDialog";
 import { LEVEL_PANEL_ID, levelTabId } from "./LevelBar";
 import { layoutFor, narrowRoom, navFolded, type Layout } from "./looks";
+import { LockedPage } from "./LockedPage";
 import { LookSwitch } from "./LookSwitch";
 import { NotesSettings } from "./NotesSettings";
 import { PaperLayout } from "./PaperLayout";
@@ -416,6 +417,16 @@ function View({
   revealUpdates: boolean;
   onUpdatesRevealed: () => void;
 }) {
+  // The locked private notes (ADR 0053), with their own list and editor.
+  if (m.view === "locked") {
+    return (
+      <div className={layout === "paper" ? "notes-area single on-table" : "notes-area single"}>
+        <div className="single-main">
+          <LockedPage m={m} />
+        </div>
+      </div>
+    );
+  }
   // A shared project note (ADR 0021) on its own page, as the earlier versions are.
   if (m.view === "shared") {
     return (
