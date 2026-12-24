@@ -495,9 +495,10 @@ pub fn checked_key(label: &str, folder: &NoteFolder, id: &str) -> Result<NoteKey
 
 /// Whether the window `label` may put `text` on the clipboard (`copy_text`): the notes area and a
 /// sticky note (a private or a shared note's), each for text of at most one note ([`MAX_NOTE_BYTES`]). Only the length is looked
-/// at; the text itself never reaches an error or a log.
-pub fn check_copy(label: &str, text: &str) -> Result<(), AppError> {
-    if label != HUB_LABEL && !is_sticky(label) {
+/// at; the text itself never reaches an error or a log. Never from a window with locked notes
+/// (`shows_locked`): theirs goes through `locked_copy` only, out of the clipboard's history.
+pub fn check_copy(label: &str, text: &str, shows_locked: bool) -> Result<(), AppError> {
+    if shows_locked || (label != HUB_LABEL && !is_sticky(label)) {
         return Err(AppError::NotAllowed);
     }
     if text.len() > MAX_NOTE_BYTES {
@@ -2592,17 +2593,17 @@ mod tests {
     #[test]
     fn only_the_notes_area_and_sticky_notes_copy_text_of_at_most_one_note() {
         let own = sticky_label(&key(GENERAL_KEY, ID));
-        assert!(check_copy(HUB_LABEL, "Text").is_ok());
-        assert!(check_copy(&own, "").is_ok());
-        assert!(check_copy(HUB_LABEL, &"x".repeat(MAX_NOTE_BYTES)).is_ok());
+        assert!(check_copy(HUB_LABEL, "Text", false).is_ok());
+        assert!(check_copy(&own, "", false).is_ok());
+        assert!(check_copy(HUB_LABEL, &"x".repeat(MAX_NOTE_BYTES), false).is_ok());
         for label in ["main", "note-", "note-general-x", ""] {
             assert!(matches!(
-                check_copy(label, "Text"),
+                check_copy(label, "Text", false),
                 Err(AppError::NotAllowed)
             ));
         }
         let large = "x".repeat(MAX_NOTE_BYTES + 1);
-        let error = check_copy(&own, &large).unwrap_err();
+        let error = check_copy(&own, &large, false).unwrap_err();
         assert!(matches!(
             error,
             AppError::Service(ServiceError::Notes(NotesError::TooLarge { .. }))
@@ -3495,9 +3496,9 @@ mod tests {
             assert!(!is_sticky(other), "{other}");
         }
         // Their text may go onto the clipboard as a private sticky note's.
-        assert!(check_copy("shared-note-3", "Text").is_ok());
+        assert!(check_copy("shared-note-3", "Text", false).is_ok());
         assert!(matches!(
-            check_copy("shared-note-x", "Text"),
+            check_copy("shared-note-x", "Text", false),
             Err(AppError::NotAllowed)
         ));
         // A shared sticky note is no private one: none of the private sticky commands take it.

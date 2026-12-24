@@ -280,10 +280,7 @@ pub fn window_gone<R: Runtime>(app: &AppHandle<R>, label: &str) {
 
 /// Whether the window shows locked notes: nothing leaves it by the ways of plain notes.
 pub fn shows<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
-    is_sticky_label(label)
-        || app
-            .try_state::<Covers>()
-            .is_some_and(|covers| covers.has(label))
+    locked_windows::shows(app.try_state::<Covers>().as_deref(), label)
 }
 
 /// Whether the window may record: one with locked notes only while they are open.

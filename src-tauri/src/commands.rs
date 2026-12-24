@@ -1143,11 +1143,8 @@ pub async fn copy_text(
     window: WebviewWindow,
     text: String,
 ) -> Result<(), AppError> {
-    windows::check_copy(window.label(), &text)?;
-    // A locked note's text goes through `locked_copy` only, out of the clipboard's history.
-    if crate::locked::shows(&app, window.label()) {
-        return Err(AppError::NotAllowed);
-    }
+    let label = window.label();
+    windows::check_copy(label, &text, crate::locked::shows(&app, label))?;
     app.clipboard()
         .write_text(text)
         .map_err(|error| AppError::Clipboard(error.to_string()))

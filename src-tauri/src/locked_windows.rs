@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use hangar_note_core::fsio::lock;
+use hangar_note_core::locked::is_sticky_label;
 use hangar_note_core::ui::titles::APP_NAME;
 use tauri::{AppHandle, Emitter as _, Manager as _, Runtime, WebviewWindow};
 
@@ -259,6 +260,11 @@ mod capture {
     }
 }
 
+/// Whether the window shows locked notes, open or under their cover.
+pub fn shows(covers: Option<&Covers>, label: &str) -> bool {
+    is_sticky_label(label) || covers.is_some_and(|covers| covers.has(label))
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -266,11 +272,37 @@ mod tests {
     use hangar_note_core::locked::state::{IdleLimit, LockState};
 
     use super::*;
+    use crate::windows::AppError;
+    use crate::windows::HUB_LABEL;
+    use crate::{chat, windows};
 
     fn covers(labels: &[&str]) -> Covers {
         let covers = Covers::default();
         labels.iter().for_each(|label| covers.enter(label));
         covers
+    }
+
+    /// The text of a locked note comes from its window, so the window is what counts.
+    #[test]
+    fn nothing_leaves_a_window_with_locked_notes_by_the_ways_of_plain_ones() {
+        const PLAIN: &str = "note-general-1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5";
+        let covers = covers(&[HUB_LABEL]);
+        let copy = |label| windows::check_copy(label, "marker", shows(Some(&covers), label));
+        let chat = |label| chat::may_start(label, false, shows(Some(&covers), label));
+        for covered in [false, true] {
+            if covered {
+                covers.cover();
+            }
+            for label in [HUB_LABEL, "locked-note-1"] {
+                assert!(matches!(copy(label), Err(AppError::NotAllowed)), "{label}");
+                assert!(matches!(chat(label), Err(AppError::NotAllowed)), "{label}");
+            }
+            assert!(copy(PLAIN).is_ok() && chat(PLAIN).is_ok());
+        }
+        covers.unlocked();
+        covers.leave(HUB_LABEL);
+        assert!(copy(HUB_LABEL).is_ok() && chat(HUB_LABEL).is_ok());
+        assert!(shows(None, "locked-note-1") && !shows(None, HUB_LABEL));
     }
 
     #[test]

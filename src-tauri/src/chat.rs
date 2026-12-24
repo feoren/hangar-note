@@ -44,11 +44,19 @@ pub fn manage(app: &tauri::App, data_dir: &Path) {
 }
 
 fn may_chat(window: &WebviewWindow) -> Result<(), AppError> {
-    let label = window.label();
-    let shared_sticky = window
+    may_start(window.label(), is_shared_sticky(window), false)
+}
+
+fn is_shared_sticky(window: &WebviewWindow) -> bool {
+    window
         .try_state::<Desk>()
-        .is_some_and(|desk| desk.target(label).is_some());
-    if label == HUB_LABEL || windows::is_sticky(label) || shared_sticky {
+        .is_some_and(|desk| desk.target(window.label()).is_some())
+}
+
+/// Whether a chat may start there. The note itself is read from disk; the text on screen comes from
+/// the window, so never from one with locked notes (`shows_locked`, ADR 0053).
+pub fn may_start(label: &str, shared_sticky: bool, shows_locked: bool) -> Result<(), AppError> {
+    if !shows_locked && (label == HUB_LABEL || windows::is_sticky(label) || shared_sticky) {
         Ok(())
     } else {
         Err(AppError::NotAllowed)
@@ -146,12 +154,8 @@ pub async fn chat_start(
     note: Option<ChatNote>,
     ask: Ask,
 ) -> Result<StartView, AppError> {
-    may_chat(&window)?;
-    // The note itself is read from disk here; the text on screen comes from the window, which
-    // may show a locked one (ADR 0053).
-    if crate::locked::shows(&app, window.label()) {
-        return Err(AppError::NotAllowed);
-    }
+    let shows_locked = crate::locked::shows(&app, window.label());
+    may_start(window.label(), is_shared_sticky(&window), shows_locked)?;
     let chat = Arc::clone(chat.inner());
     let label = window.label().to_owned();
     let ticket = chat.ticket(&label);
