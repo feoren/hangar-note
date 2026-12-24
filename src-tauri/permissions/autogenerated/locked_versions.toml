@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-versions"
+description = "Enables the locked_versions command without any pre-configured scope."
+commands.allow = ["locked_versions"]
+
+[[permission]]
+identifier = "deny-locked-versions"
+description = "Denies the locked_versions command without any pre-configured scope."
+commands.deny = ["locked_versions"]

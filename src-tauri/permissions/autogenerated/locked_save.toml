@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-save"
+description = "Enables the locked_save command without any pre-configured scope."
+commands.allow = ["locked_save"]
+
+[[permission]]
+identifier = "deny-locked-save"
+description = "Denies the locked_save command without any pre-configured scope."
+commands.deny = ["locked_save"]

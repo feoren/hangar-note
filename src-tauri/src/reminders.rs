@@ -6,19 +6,17 @@
 //! changed clock or time zone are noticed without system hooks; only changed note files are read.
 //! Reminders come only while the app runs, in the notification area too. Windows only so far.
 
-use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::Duration;
 
-use hangar_note_core::access::{Access, AccessGate};
+use hangar_note_core::access::AccessGate;
 use hangar_note_core::capture;
 use hangar_note_core::fsio::now_ms;
 use hangar_note_core::i18n::{Key, Language, Translator};
-use hangar_note_core::meta::MetaWrites;
 use hangar_note_core::notes::NotesError;
 use hangar_note_core::reminders::{
-    self, Clock, Reminder, Scanner, Show, StateStore, Watch, MAX_WAIT, STATE_FILE,
+    self, Clock, Reminder, Scanner, Show, StateStore, Watch, MAX_WAIT,
 };
 use hangar_note_core::replies::Replies;
 use hangar_note_core::requests::{HubRequest, Requests};
@@ -32,6 +30,8 @@ use crate::{tray, windows};
 pub const SUPPORTED: bool = cfg!(windows);
 /// After the system refused a notification.
 const RETRY_AFTER: Duration = Duration::from_secs(300);
+
+const SUMMARY_TAG: &str = "summary";
 
 /// What a click on a notification asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,13 +71,32 @@ struct Runner {
     toasts: toast::Toasts,
 }
 
-/// Starts the thread; `data_dir` holds what was shown. Does nothing where unsupported.
-pub fn start(app: &AppHandle, service: Arc<NotesService>, data_dir: &Path) {
+/// Takes down every notification about the tasks `terms` (`Reminder::term`) and the one for several
+/// at once, which may name them: their note is locked (ADR 0053). Also those an earlier run left in
+/// the notification center.
+pub fn forget_shown(app: &AppHandle, terms: &[String]) -> std::io::Result<()> {
+    if terms.is_empty() {
+        return Ok(());
+    }
+    let about = |tag: &str| is_about(tag, terms);
+    if let Some(toasts) = app.try_state::<toast::Toasts>() {
+        toasts.drop_kept(about);
+    }
+    toast::remove_shown(about).map_err(std::io::Error::other)
+}
+
+fn is_about(tag: &str, terms: &[String]) -> bool {
+    let term = tag.split(':').next().unwrap_or(tag);
+    tag == SUMMARY_TAG || terms.iter().any(|gone| gone == term)
+}
+
+/// Starts the thread; `state` holds what was shown. Does nothing where unsupported.
+pub fn start(app: &AppHandle, service: Arc<NotesService>, state: Arc<StateStore>) {
     if !SUPPORTED {
         return;
     }
-    let writes = MetaWrites::for_access(app.state::<AccessGate>().current() == Access::Writable);
-    let state = Arc::new(StateStore::open(&data_dir.join(STATE_FILE), writes));
+    let toasts = toast::Toasts::default();
+    app.manage(toasts.clone());
     let (sender, receiver) = mpsc::channel();
     app.manage(Waker(sender));
     let mut runner = Runner {
@@ -86,7 +105,7 @@ pub fn start(app: &AppHandle, service: Arc<NotesService>, data_dir: &Path) {
         state,
         scanner: Scanner::default(),
         watch: Watch::default(),
-        toasts: toast::Toasts::default(),
+        toasts,
     };
     let started = std::thread::Builder::new()
         .name("reminders".into())
@@ -217,7 +236,7 @@ impl Runner {
             .collect();
         let xml = reminders::toast_xml(&title, &[names.join(" · ")], "open", &[]);
         let app = self.app.clone();
-        self.toasts.show("summary", &xml, move |_| {
+        self.toasts.show(SUMMARY_TAG, &xml, move |_| {
             windows::deliver(
                 &app,
                 &app.state::<Requests>(),
@@ -367,10 +386,46 @@ mod toast {
         }
     }
 
+    /// What the notification center says when it knows no notification of the app.
+    const NOT_FOUND: windows::core::HRESULT = windows::core::HRESULT(0x8007_0490_u32 as i32);
+
+    /// Removes what the notification center holds of ours.
+    pub fn remove_shown(gone: impl Fn(&str) -> bool) -> windows::core::Result<()> {
+        let app = HSTRING::from(app_id());
+        let group = HSTRING::from(GROUP);
+        let history = ToastNotificationManager::History()?;
+        let unless_missing = |error: windows::core::Error| {
+            if error.code() == NOT_FOUND {
+                Ok(())
+            } else {
+                Err(error)
+            }
+        };
+        let shown = match history.GetHistoryWithId(&app) {
+            Ok(shown) => shown,
+            Err(error) => return unless_missing(error),
+        };
+        for index in 0..shown.Size()? {
+            let toast = shown.GetAt(index)?;
+            let tag = toast.Tag()?;
+            if toast.Group()? == group && gone(&tag.to_string()) {
+                history
+                    .RemoveGroupedTagWithId(&tag, &group, &app)
+                    .or_else(unless_missing)?;
+            }
+        }
+        Ok(())
+    }
+
     #[derive(Clone, Default)]
     pub struct Toasts(Arc<Mutex<VecDeque<ToastNotification>>>);
 
     impl Toasts {
+        /// Lets go of those whose buttons nobody presses any more.
+        pub fn drop_kept(&self, gone: impl Fn(&str) -> bool) {
+            lock(&self.0).retain(|toast| toast.Tag().is_ok_and(|tag| !gone(&tag.to_string())));
+        }
+
         /// Shows `xml`; a toast with the same `tag` is replaced. `on_click` gets the argument of
         /// the button, or of the toast itself, on a thread of the system.
         pub fn show(
@@ -419,10 +474,17 @@ mod toast {
 
 #[cfg(not(windows))]
 mod toast {
+    /// None is ever shown.
+    pub fn remove_shown(_gone: impl Fn(&str) -> bool) -> Result<(), std::io::Error> {
+        Ok(())
+    }
+
     #[derive(Clone, Default)]
     pub struct Toasts;
 
     impl Toasts {
+        pub fn drop_kept(&self, _gone: impl Fn(&str) -> bool) {}
+
         pub fn show(
             &self,
             _tag: &str,
@@ -437,6 +499,17 @@ mod toast {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_locked_notes_notifications_are_told_apart() {
+        let terms = ["00ff".to_owned()];
+        for tag in ["00ff:1", "00ff:1:2", "summary"] {
+            assert!(is_about(tag, &terms), "{tag}");
+        }
+        for tag in ["00fe:00ff", "00ffa:1", ""] {
+            assert!(!is_about(tag, &terms), "{tag}");
+        }
+    }
 
     #[test]
     fn only_the_two_buttons_do_more_than_open() {

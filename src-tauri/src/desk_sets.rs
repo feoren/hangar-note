@@ -243,7 +243,7 @@ pub fn switch<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<SwitchReport, 
     let Some(_turn) = gate.enter() else {
         return Err(AppError::NotAllowed);
     };
-    let notes = app.state::<SetStore>().notes(id)?;
+    let notes = app.state::<Arc<SetStore>>().notes(id)?;
     let usable = |key: &NoteKey| service.can_show(key);
     let missing = sets::missing(&notes, usable);
     // Nothing of the set is left to show: the desktop stays as it is.
@@ -355,7 +355,7 @@ async fn change(
 ) -> Result<Vec<SetRow>, AppError> {
     hub_only(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let store = app.state::<SetStore>();
+        let store = app.state::<Arc<SetStore>>();
         work(&app, &store)?;
         crate::tray::refresh(&app);
         Ok(store.list())
@@ -443,8 +443,8 @@ pub async fn switch_desk_set(
 
 /// The sets for the tray menu; none before the store is there.
 pub fn tray_sets<R: Runtime>(app: &AppHandle<R>) -> Vec<SetRow> {
-    app.try_state::<SetStore>()
-        .map(|store: State<'_, SetStore>| store.list())
+    app.try_state::<Arc<SetStore>>()
+        .map(|store: State<'_, Arc<SetStore>>| store.list())
         .unwrap_or_default()
 }
 

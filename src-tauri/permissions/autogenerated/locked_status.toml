@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-status"
+description = "Enables the locked_status command without any pre-configured scope."
+commands.allow = ["locked_status"]
+
+[[permission]]
+identifier = "deny-locked-status"
+description = "Denies the locked_status command without any pre-configured scope."
+commands.deny = ["locked_status"]

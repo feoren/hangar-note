@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-restore-version"
+description = "Enables the locked_restore_version command without any pre-configured scope."
+commands.allow = ["locked_restore_version"]
+
+[[permission]]
+identifier = "deny-locked-restore-version"
+description = "Denies the locked_restore_version command without any pre-configured scope."
+commands.deny = ["locked_restore_version"]

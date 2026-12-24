@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-copy-code"
+description = "Enables the locked_copy_code command without any pre-configured scope."
+commands.allow = ["locked_copy_code"]
+
+[[permission]]
+identifier = "deny-locked-copy-code"
+description = "Denies the locked_copy_code command without any pre-configured scope."
+commands.deny = ["locked_copy_code"]

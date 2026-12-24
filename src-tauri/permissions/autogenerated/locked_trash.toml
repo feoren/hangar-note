@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-trash"
+description = "Enables the locked_trash command without any pre-configured scope."
+commands.allow = ["locked_trash"]
+
+[[permission]]
+identifier = "deny-locked-trash"
+description = "Denies the locked_trash command without any pre-configured scope."
+commands.deny = ["locked_trash"]

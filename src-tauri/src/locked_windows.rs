@@ -48,6 +48,16 @@ impl Covers {
         lock(&self.0).views.remove(label);
     }
 
+    /// As [`Self::leave`], but not while the view waits for its cover.
+    fn leave_drawn(&self, label: &str) -> bool {
+        let mut state = lock(&self.0);
+        if state.covered && state.views.get(label) == Some(&false) {
+            return false;
+        }
+        state.views.remove(label);
+        true
+    }
+
     /// Covers everything; the windows that still have to do so. A second reason to lock names
     /// only those that have not answered yet.
     fn cover(&self) -> Vec<String> {
@@ -83,6 +93,11 @@ impl Covers {
         lock(&self.0).covered = false;
     }
 
+    /// Every window with locked notes.
+    pub fn labels(&self) -> Vec<String> {
+        lock(&self.0).views.keys().cloned().collect()
+    }
+
     /// Whether the window's view has to stay hidden, whatever else wants it shown.
     pub fn hides(&self, label: &str) -> bool {
         let state = lock(&self.0);
@@ -107,12 +122,16 @@ pub fn enter<R: Runtime>(window: &WebviewWindow<R>) -> bool {
     keep_out_of_captures(window, true)
 }
 
-/// The notes area shows other notes again, none of its text is a locked one's.
-pub fn leave<R: Runtime>(window: &WebviewWindow<R>) {
+/// The notes area shows other notes again, none of its text is a locked one's. Refused while its
+/// cover is still to be drawn: the page may show the text yet.
+pub fn leave<R: Runtime>(window: &WebviewWindow<R>) -> bool {
     if let Some(covers) = window.try_state::<Covers>() {
-        covers.leave(window.label());
+        if !covers.leave_drawn(window.label()) {
+            return false;
+        }
     }
     keep_out_of_captures(window, false);
+    true
 }
 
 /// Takes the text of every locked note off the screen. Call it first when locking; it waits for
@@ -308,6 +327,18 @@ mod tests {
         covers.leave("a");
         assert!(!covers.has("a"));
         assert!(covers.cover().is_empty());
+    }
+
+    #[test]
+    fn nobody_leaves_before_the_cover_is_drawn() {
+        let covers = covers(&["a"]);
+        let _ = covers.cover();
+        assert!(!covers.leave_drawn("a"));
+        assert!(covers.hides("a"));
+        assert!(covers.drawn("a"));
+        assert!(covers.leave_drawn("a"));
+        assert!(covers.labels().is_empty());
+        assert!(covers.leave_drawn("a"));
     }
 
     /// M6 of the security review: the cover does not wait for the lock state's mutex.

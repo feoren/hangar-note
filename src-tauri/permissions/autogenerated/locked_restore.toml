@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-restore"
+description = "Enables the locked_restore command without any pre-configured scope."
+commands.allow = ["locked_restore"]
+
+[[permission]]
+identifier = "deny-locked-restore"
+description = "Denies the locked_restore command without any pre-configured scope."
+commands.deny = ["locked_restore"]

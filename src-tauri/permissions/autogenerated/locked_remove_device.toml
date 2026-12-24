@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-remove-device"
+description = "Enables the locked_remove_device command without any pre-configured scope."
+commands.allow = ["locked_remove_device"]
+
+[[permission]]
+identifier = "deny-locked-remove-device"
+description = "Denies the locked_remove_device command without any pre-configured scope."
+commands.deny = ["locked_remove_device"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-begin-set-up"
+description = "Enables the locked_begin_set_up command without any pre-configured scope."
+commands.allow = ["locked_begin_set_up"]
+
+[[permission]]
+identifier = "deny-locked-begin-set-up"
+description = "Denies the locked_begin_set_up command without any pre-configured scope."
+commands.deny = ["locked_begin_set_up"]

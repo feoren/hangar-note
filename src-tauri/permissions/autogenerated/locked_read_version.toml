@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-read-version"
+description = "Enables the locked_read_version command without any pre-configured scope."
+commands.allow = ["locked_read_version"]
+
+[[permission]]
+identifier = "deny-locked-read-version"
+description = "Denies the locked_read_version command without any pre-configured scope."
+commands.deny = ["locked_read_version"]

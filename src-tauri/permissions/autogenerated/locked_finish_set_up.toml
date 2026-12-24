@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-finish-set-up"
+description = "Enables the locked_finish_set_up command without any pre-configured scope."
+commands.allow = ["locked_finish_set_up"]
+
+[[permission]]
+identifier = "deny-locked-finish-set-up"
+description = "Denies the locked_finish_set_up command without any pre-configured scope."
+commands.deny = ["locked_finish_set_up"]

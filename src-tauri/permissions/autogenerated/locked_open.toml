@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-open"
+description = "Enables the locked_open command without any pre-configured scope."
+commands.allow = ["locked_open"]
+
+[[permission]]
+identifier = "deny-locked-open"
+description = "Denies the locked_open command without any pre-configured scope."
+commands.deny = ["locked_open"]

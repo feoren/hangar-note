@@ -104,6 +104,7 @@ fn note_window(label: &str) -> bool {
     label == HUB_LABEL
         || windows::sticky_of(label).is_some()
         || hangar_note_core::vault::desk::is_label(label)
+        || hangar_note_core::locked::is_sticky_label(label)
 }
 
 fn caller(window: &WebviewWindow) -> Result<&str, DictationError> {
@@ -176,6 +177,10 @@ pub async fn dictation_start(
     if !window.is_visible().unwrap_or(false) {
         return Err(DictationError::WrongWindow);
     }
+    // A window that shows locked notes records only while they are open (ADR 0053).
+    if !crate::locked::may_dictate(window.app_handle(), &label) {
+        return Err(DictationError::WrongWindow);
+    }
     let prefs = store.get();
     if !prefs.enabled {
         return Err(DictationError::Disabled);
@@ -186,7 +191,10 @@ pub async fn dictation_start(
         blocking(move || service.start(&label, prefs.model, prefs.language)).await?
     };
     // Closed while the microphone opened: the event that cancels came too early to find it.
-    if window.app_handle().get_webview_window(&label).is_none() {
+    if window.app_handle().get_webview_window(&label).is_none()
+        // Or locked meanwhile, whose cancel came too early as well.
+        || !crate::locked::may_dictate(window.app_handle(), &label)
+    {
         service.cancel(&label);
     } else if !window.is_visible().unwrap_or(false) {
         // Hidden meanwhile: that stop too may have come before there was a recording to end.
@@ -280,6 +288,7 @@ mod tests {
     fn only_windows_with_a_note_may_dictate() {
         assert!(note_window("hub"));
         assert!(note_window("shared-note-1"));
+        assert!(note_window("locked-note-1"));
         assert!(!note_window("search"));
         assert!(!note_window("note-nonsense"));
         assert!(!note_window("other"));

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-resume-moves"
+description = "Enables the locked_resume_moves command without any pre-configured scope."
+commands.allow = ["locked_resume_moves"]
+
+[[permission]]
+identifier = "deny-locked-resume-moves"
+description = "Denies the locked_resume_moves command without any pre-configured scope."
+commands.deny = ["locked_resume_moves"]

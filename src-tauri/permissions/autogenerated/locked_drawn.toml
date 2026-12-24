@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-drawn"
+description = "Enables the locked_drawn command without any pre-configured scope."
+commands.allow = ["locked_drawn"]
+
+[[permission]]
+identifier = "deny-locked-drawn"
+description = "Denies the locked_drawn command without any pre-configured scope."
+commands.deny = ["locked_drawn"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-lock-note"
+description = "Enables the locked_lock_note command without any pre-configured scope."
+commands.allow = ["locked_lock_note"]
+
+[[permission]]
+identifier = "deny-locked-lock-note"
+description = "Denies the locked_lock_note command without any pre-configured scope."
+commands.deny = ["locked_lock_note"]

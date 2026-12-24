@@ -585,6 +585,330 @@
           "markdownDescription": "Enables the list_versions command without any pre-configured scope."
         },
         {
+          "description": "Enables the locked_accept command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-accept",
+          "markdownDescription": "Enables the locked_accept command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_accept_plain command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-accept-plain",
+          "markdownDescription": "Enables the locked_accept_plain command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_add_device command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-add-device",
+          "markdownDescription": "Enables the locked_add_device command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_allow_writing command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-allow-writing",
+          "markdownDescription": "Enables the locked_allow_writing command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_begin_set_up command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-begin-set-up",
+          "markdownDescription": "Enables the locked_begin_set_up command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_bring_back command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-bring-back",
+          "markdownDescription": "Enables the locked_bring_back command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_cancel_device command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-cancel-device",
+          "markdownDescription": "Enables the locked_cancel_device command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_cancel_prompt command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-cancel-prompt",
+          "markdownDescription": "Enables the locked_cancel_prompt command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_cancel_set_up command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-cancel-set-up",
+          "markdownDescription": "Enables the locked_cancel_set_up command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-close",
+          "markdownDescription": "Enables the locked_close command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_copy command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-copy",
+          "markdownDescription": "Enables the locked_copy command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_copy_code command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-copy-code",
+          "markdownDescription": "Enables the locked_copy_code command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_create command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-create",
+          "markdownDescription": "Enables the locked_create command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_delete command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-delete",
+          "markdownDescription": "Enables the locked_delete command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_discard command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-discard",
+          "markdownDescription": "Enables the locked_discard command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_discard_damaged command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-discard-damaged",
+          "markdownDescription": "Enables the locked_discard_damaged command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_draft command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-draft",
+          "markdownDescription": "Enables the locked_draft command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_drawn command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-drawn",
+          "markdownDescription": "Enables the locked_drawn command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_enter command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-enter",
+          "markdownDescription": "Enables the locked_enter command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_finish_set_up command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-finish-set-up",
+          "markdownDescription": "Enables the locked_finish_set_up command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_handed_over command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-handed-over",
+          "markdownDescription": "Enables the locked_handed_over command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_input command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-input",
+          "markdownDescription": "Enables the locked_input command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_leave command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-leave",
+          "markdownDescription": "Enables the locked_leave command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_list command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-list",
+          "markdownDescription": "Enables the locked_list command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_lock command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-lock",
+          "markdownDescription": "Enables the locked_lock command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_lock_note command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-lock-note",
+          "markdownDescription": "Enables the locked_lock_note command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_news_read command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-news-read",
+          "markdownDescription": "Enables the locked_news_read command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-open",
+          "markdownDescription": "Enables the locked_open command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_prepare_device command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-prepare-device",
+          "markdownDescription": "Enables the locked_prepare_device command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_purge command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-purge",
+          "markdownDescription": "Enables the locked_purge command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_read_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-read-version",
+          "markdownDescription": "Enables the locked_read_version command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_reinstate command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-reinstate",
+          "markdownDescription": "Enables the locked_reinstate command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_remove_device command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-remove-device",
+          "markdownDescription": "Enables the locked_remove_device command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_remove_lock command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-remove-lock",
+          "markdownDescription": "Enables the locked_remove_lock command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_rename command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-rename",
+          "markdownDescription": "Enables the locked_rename command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_restore command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-restore",
+          "markdownDescription": "Enables the locked_restore command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_restore_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-restore-version",
+          "markdownDescription": "Enables the locked_restore_version command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_resume_moves command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-resume-moves",
+          "markdownDescription": "Enables the locked_resume_moves command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_save command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-save",
+          "markdownDescription": "Enables the locked_save command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_save_code command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-save-code",
+          "markdownDescription": "Enables the locked_save_code command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-search",
+          "markdownDescription": "Enables the locked_search command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_set_color command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-set-color",
+          "markdownDescription": "Enables the locked_set_color command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_set_minutes command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-set-minutes",
+          "markdownDescription": "Enables the locked_set_minutes command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_set_names command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-set-names",
+          "markdownDescription": "Enables the locked_set_names command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-status",
+          "markdownDescription": "Enables the locked_status command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_sticky_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-sticky-close",
+          "markdownDescription": "Enables the locked_sticky_close command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_sticky_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-sticky-open",
+          "markdownDescription": "Enables the locked_sticky_open command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_sticky_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-sticky-status",
+          "markdownDescription": "Enables the locked_sticky_status command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_sticky_unlock command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-sticky-unlock",
+          "markdownDescription": "Enables the locked_sticky_unlock command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_to_desktop command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-to-desktop",
+          "markdownDescription": "Enables the locked_to_desktop command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_trash command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-trash",
+          "markdownDescription": "Enables the locked_trash command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_unlock_code command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-unlock-code",
+          "markdownDescription": "Enables the locked_unlock_code command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_unlock_device command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-unlock-device",
+          "markdownDescription": "Enables the locked_unlock_device command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the locked_versions command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-locked-versions",
+          "markdownDescription": "Enables the locked_versions command without any pre-configured scope."
+        },
+        {
           "description": "Enables the move_category command without any pre-configured scope.",
           "type": "string",
           "const": "allow-move-category",
@@ -1699,6 +2023,330 @@
           "type": "string",
           "const": "deny-list-versions",
           "markdownDescription": "Denies the list_versions command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_accept command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-accept",
+          "markdownDescription": "Denies the locked_accept command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_accept_plain command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-accept-plain",
+          "markdownDescription": "Denies the locked_accept_plain command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_add_device command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-add-device",
+          "markdownDescription": "Denies the locked_add_device command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_allow_writing command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-allow-writing",
+          "markdownDescription": "Denies the locked_allow_writing command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_begin_set_up command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-begin-set-up",
+          "markdownDescription": "Denies the locked_begin_set_up command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_bring_back command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-bring-back",
+          "markdownDescription": "Denies the locked_bring_back command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_cancel_device command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-cancel-device",
+          "markdownDescription": "Denies the locked_cancel_device command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_cancel_prompt command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-cancel-prompt",
+          "markdownDescription": "Denies the locked_cancel_prompt command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_cancel_set_up command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-cancel-set-up",
+          "markdownDescription": "Denies the locked_cancel_set_up command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-close",
+          "markdownDescription": "Denies the locked_close command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_copy command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-copy",
+          "markdownDescription": "Denies the locked_copy command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_copy_code command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-copy-code",
+          "markdownDescription": "Denies the locked_copy_code command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_create command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-create",
+          "markdownDescription": "Denies the locked_create command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_delete command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-delete",
+          "markdownDescription": "Denies the locked_delete command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_discard command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-discard",
+          "markdownDescription": "Denies the locked_discard command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_discard_damaged command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-discard-damaged",
+          "markdownDescription": "Denies the locked_discard_damaged command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_draft command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-draft",
+          "markdownDescription": "Denies the locked_draft command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_drawn command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-drawn",
+          "markdownDescription": "Denies the locked_drawn command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_enter command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-enter",
+          "markdownDescription": "Denies the locked_enter command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_finish_set_up command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-finish-set-up",
+          "markdownDescription": "Denies the locked_finish_set_up command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_handed_over command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-handed-over",
+          "markdownDescription": "Denies the locked_handed_over command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_input command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-input",
+          "markdownDescription": "Denies the locked_input command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_leave command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-leave",
+          "markdownDescription": "Denies the locked_leave command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_list command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-list",
+          "markdownDescription": "Denies the locked_list command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_lock command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-lock",
+          "markdownDescription": "Denies the locked_lock command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_lock_note command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-lock-note",
+          "markdownDescription": "Denies the locked_lock_note command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_news_read command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-news-read",
+          "markdownDescription": "Denies the locked_news_read command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-open",
+          "markdownDescription": "Denies the locked_open command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_prepare_device command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-prepare-device",
+          "markdownDescription": "Denies the locked_prepare_device command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_purge command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-purge",
+          "markdownDescription": "Denies the locked_purge command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_read_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-read-version",
+          "markdownDescription": "Denies the locked_read_version command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_reinstate command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-reinstate",
+          "markdownDescription": "Denies the locked_reinstate command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_remove_device command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-remove-device",
+          "markdownDescription": "Denies the locked_remove_device command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_remove_lock command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-remove-lock",
+          "markdownDescription": "Denies the locked_remove_lock command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_rename command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-rename",
+          "markdownDescription": "Denies the locked_rename command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_restore command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-restore",
+          "markdownDescription": "Denies the locked_restore command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_restore_version command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-restore-version",
+          "markdownDescription": "Denies the locked_restore_version command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_resume_moves command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-resume-moves",
+          "markdownDescription": "Denies the locked_resume_moves command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_save command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-save",
+          "markdownDescription": "Denies the locked_save command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_save_code command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-save-code",
+          "markdownDescription": "Denies the locked_save_code command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-search",
+          "markdownDescription": "Denies the locked_search command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_set_color command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-set-color",
+          "markdownDescription": "Denies the locked_set_color command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_set_minutes command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-set-minutes",
+          "markdownDescription": "Denies the locked_set_minutes command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_set_names command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-set-names",
+          "markdownDescription": "Denies the locked_set_names command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-status",
+          "markdownDescription": "Denies the locked_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_sticky_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-sticky-close",
+          "markdownDescription": "Denies the locked_sticky_close command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_sticky_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-sticky-open",
+          "markdownDescription": "Denies the locked_sticky_open command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_sticky_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-sticky-status",
+          "markdownDescription": "Denies the locked_sticky_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_sticky_unlock command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-sticky-unlock",
+          "markdownDescription": "Denies the locked_sticky_unlock command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_to_desktop command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-to-desktop",
+          "markdownDescription": "Denies the locked_to_desktop command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_trash command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-trash",
+          "markdownDescription": "Denies the locked_trash command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_unlock_code command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-unlock-code",
+          "markdownDescription": "Denies the locked_unlock_code command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_unlock_device command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-unlock-device",
+          "markdownDescription": "Denies the locked_unlock_device command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the locked_versions command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-locked-versions",
+          "markdownDescription": "Denies the locked_versions command without any pre-configured scope."
         },
         {
           "description": "Denies the move_category command without any pre-configured scope.",

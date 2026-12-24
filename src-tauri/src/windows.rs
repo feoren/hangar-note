@@ -51,6 +51,7 @@ use hangar_note_core::images::{
     ImageError, IMAGE_MISSING_CODE, IMAGE_TOO_LARGE_CODE, IMAGE_TYPE_CODE,
 };
 use hangar_note_core::import::ImportError;
+use hangar_note_core::locked::is_sticky_label;
 use hangar_note_core::meta::{Bounds, MetaError, NoteColor, NoteLook, MAX_SIDE};
 use hangar_note_core::notes::{
     check_id, is_folder_key, NoteFolder, NotesError, GENERAL_KEY, MAX_NOTE_BYTES, READ_ONLY_CODE,
@@ -167,6 +168,9 @@ pub enum AppError {
     /// A desk set (ADR 0048).
     #[error(transparent)]
     Sets(#[from] hangar_note_core::sets::SetError),
+    /// The locked private notes (ADR 0053).
+    #[error(transparent)]
+    Locked(#[from] hangar_note_core::locked::views::SessionError),
     /// The shared project notes (ADR 0021).
     #[error(transparent)]
     Vault(#[from] hangar_note_core::vault::VaultError),
@@ -268,6 +272,7 @@ impl AppError {
             Self::Import(error) => error.code(),
             Self::ImportSession(error) => error.code(),
             Self::Vault(error) => error.code(),
+            Self::Locked(error) => error.code(),
             Self::Sets(error) => error.code(),
             Self::Move(error) => error.code(),
             Self::Update(code) => code.as_str(),
@@ -291,6 +296,9 @@ impl AppError {
             NOT_OPEN_CODE,
             NOT_SAVED_CODE,
             hangar_note_core::notes::CHANGED_CODE,
+            // A window that asked just before the locked notes locked.
+            hangar_note_core::locked::views::LATE_CODE,
+            hangar_note_core::locked::views::NO_VIEW_CODE,
             IMAGE_TYPE_CODE,
             IMAGE_TOO_LARGE_CODE,
             IMAGE_MISSING_CODE,
@@ -440,6 +448,12 @@ pub fn sticky_of(label: &str) -> Option<NoteKey> {
 /// note's (`shared-note-<n>`, ADR 0021 and 0022, `vault::desk`).
 pub fn is_sticky(label: &str) -> bool {
     sticky_of(label).is_some() || desk::is_label(label)
+}
+
+/// Whether the window lies on the desktop as a note of any kind, a locked one too (ADR 0053). That
+/// one saves, closes and is named by commands of its own (`locked`), so [`is_sticky`] leaves it out.
+fn is_on_desktop(label: &str) -> bool {
+    is_sticky(label) || is_sticky_label(label)
 }
 
 /// The `meta.json` entry of the sticky window `label`: a private note's from its label, a shared
@@ -830,7 +844,7 @@ pub fn arrange_stickies<R: Runtime>(app: &AppHandle<R>) {
         .webview_windows()
         .into_iter()
         .filter(|(label, _)| {
-            is_sticky(label)
+            is_on_desktop(label)
                 && !crate::project_sticky::is_hidden(app, label)
                 && !sticky_tabs::is_behind(app, label)
         })
@@ -2038,6 +2052,14 @@ fn show_unsaved<R: Runtime>(app: &AppHandle<R>, unsaved: Vec<String>) {
     }
 }
 
+/// The notes area says that a text of a locked note is on no disk yet (`waitingForDisk` in the
+/// state it asks for).
+fn show_hub_for_unwritten<R: Runtime>(app: &AppHandle<R>) {
+    if let Err(error) = open_hub(app) {
+        eprintln!("hangar-note: notes area not opened: {error}");
+    }
+}
+
 /// "Quit": every editor saves first. One that could not save keeps the app open and comes to the
 /// front; "Quit" again within [`replies::QUIT_ANYWAY_WITHIN`] ends the app anyway. An editor that
 /// does not answer in time does not block, unless a dictated text still waits for it: then the
@@ -2056,6 +2078,14 @@ pub fn quit<R: Runtime>(app: &AppHandle<R>) {
         let memory = app.state::<QuitMemory>();
         match replies::quit_step(results, memory.refused_at(), chosen_at) {
             QuitStep::Quit => {
+                // The locked notes lock now, whatever comes. A text of theirs that no disk takes is
+                // gone with the app, so the first "Quit" stays open for it as well.
+                let written = crate::locked::lock_for_good(&app);
+                if !written && !replies::quits_anyway(memory.refused_at(), chosen_at) {
+                    memory.refused(Instant::now());
+                    show_hub_for_unwritten(&app);
+                    return;
+                }
                 settle_before_exit(&app);
                 app.exit(0);
             }
@@ -2077,6 +2107,10 @@ pub fn save_before_update<R: Runtime>(app: &AppHandle<R>) -> Result<(), AppError
     let results = ask_editors(app);
     match replies::update_step(results) {
         QuitStep::Quit => {
+            if !crate::locked::lock_for_good(app) {
+                show_hub_for_unwritten(app);
+                return Err(AppError::NotSaved);
+            }
             settle_before_exit(app);
             Ok(())
         }
@@ -2141,7 +2175,7 @@ pub fn open_today<R: Runtime>(app: &AppHandle<R>) {
 /// Brings every sticky note to the front; one no monitor shows comes back first (ADR 0018).
 pub fn show_all_stickies<R: Runtime>(app: &AppHandle<R>) {
     for (label, window) in app.webview_windows() {
-        if is_sticky(&label) && !sticky_tabs::is_behind(app, &label) {
+        if is_on_desktop(&label) && !sticky_tabs::is_behind(app, &label) {
             bring_back(&window);
             show_and_focus(&window);
         }
@@ -2268,6 +2302,10 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
                 window
                     .state::<BoundsSaver>()
                     .moved(label.to_owned(), key, bounds, rolled);
+            } else if is_sticky_label(label) {
+                if let Some(bounds) = window_bounds(window) {
+                    crate::locked::moved(window, bounds);
+                }
             }
             if cfg!(windows) && matches!(event, WindowEvent::Resized(_)) {
                 sight_window(window);
@@ -2303,6 +2341,7 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
         }
         WindowEvent::Destroyed => {
             crate::chat::window_gone(window.app_handle(), label);
+            crate::locked::window_gone(window.app_handle(), label);
             if let Some(presences) = window.try_state::<Presences>() {
                 presences.forget(label);
             }
@@ -2353,9 +2392,9 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
                         }
                     }
                 }
-            } else if is_sticky(label) {
+            } else if is_on_desktop(label) {
                 // The note saves its last keystrokes first, then closes itself (`close_note`,
-                // `shared_sticky_close`).
+                // `shared_sticky_close`, `locked_sticky_close`).
                 api.prevent_close();
                 let _ = window.emit_to(label, CLOSE_REQUESTED_EVENT, ());
             }
@@ -2696,6 +2735,8 @@ mod tests {
         assert!(line.starts_with("hangar-note: not-allowed: "), "{line}");
     }
 
+    use hangar_note_core::locked::views::SessionError;
+    use hangar_note_core::locked::{LockedError, MoveError as LockedMoveError, SlotError};
     use hangar_note_core::to_hangar::team::{Refusal, TeamCode, TeamError};
     use hangar_note_core::vault::moves::MoveError;
     use hangar_note_core::vault::NotesCryptoError;
@@ -2872,6 +2913,16 @@ mod tests {
             AppError::ImportSession(ImportCommandError::Busy),
             AppError::ImportSession(ImportCommandError::Unknown),
             AppError::Sets(hangar_note_core::sets::SetError::Exists),
+            AppError::Locked(SessionError::Busy),
+            AppError::Locked(SessionError::NotWatched),
+            AppError::Locked(SessionError::NoSetUp),
+            AppError::Locked(SessionError::Elsewhere),
+            AppError::Locked(SessionError::Unsaved),
+            AppError::Locked(SessionError::VersionsOff),
+            AppError::Locked(SessionError::Query),
+            AppError::Locked(SlotError::WrongCode.into()),
+            AppError::Locked(LockedError::UnknownNote.into()),
+            AppError::Locked(LockedMoveError::HasImages.into()),
         ]
     }
 
@@ -2917,6 +2968,18 @@ mod tests {
             )
             | AppError::Autostart(_)
             | AppError::Sets(_)
+            // Their own codes are the core's to test.
+            | AppError::Locked(
+                SessionError::Slot(_)
+                | SessionError::Move(_)
+                | SessionError::Busy
+                | SessionError::NotWatched
+                | SessionError::NoSetUp
+                | SessionError::Elsewhere
+                | SessionError::Unsaved
+                | SessionError::VersionsOff
+                | SessionError::Query,
+            )
             | AppError::Clipboard(_)
             | AppError::Task(_)
             | AppError::Tauri(_)
@@ -3152,6 +3215,16 @@ mod tests {
             "busy",
             "unknown-import",
             "set-exists",
+            "busy",
+            "session-not-watched",
+            "no-set-up",
+            "open-elsewhere",
+            "not-saved-yet",
+            "versions-off",
+            "invalid",
+            "wrong-code",
+            "not-found",
+            "has-images",
         ];
         let errors = every_error();
         assert_eq!(errors.len(), codes.len());

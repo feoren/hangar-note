@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-enter"
+description = "Enables the locked_enter command without any pre-configured scope."
+commands.allow = ["locked_enter"]
+
+[[permission]]
+identifier = "deny-locked-enter"
+description = "Denies the locked_enter command without any pre-configured scope."
+commands.deny = ["locked_enter"]

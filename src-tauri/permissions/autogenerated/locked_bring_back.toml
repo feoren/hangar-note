@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-bring-back"
+description = "Enables the locked_bring_back command without any pre-configured scope."
+commands.allow = ["locked_bring_back"]
+
+[[permission]]
+identifier = "deny-locked-bring-back"
+description = "Denies the locked_bring_back command without any pre-configured scope."
+commands.deny = ["locked_bring_back"]

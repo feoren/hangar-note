@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-cancel-device"
+description = "Enables the locked_cancel_device command without any pre-configured scope."
+commands.allow = ["locked_cancel_device"]
+
+[[permission]]
+identifier = "deny-locked-cancel-device"
+description = "Denies the locked_cancel_device command without any pre-configured scope."
+commands.deny = ["locked_cancel_device"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-accept-plain"
+description = "Enables the locked_accept_plain command without any pre-configured scope."
+commands.allow = ["locked_accept_plain"]
+
+[[permission]]
+identifier = "deny-locked-accept-plain"
+description = "Denies the locked_accept_plain command without any pre-configured scope."
+commands.deny = ["locked_accept_plain"]

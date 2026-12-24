@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-search"
+description = "Enables the locked_search command without any pre-configured scope."
+commands.allow = ["locked_search"]
+
+[[permission]]
+identifier = "deny-locked-search"
+description = "Denies the locked_search command without any pre-configured scope."
+commands.deny = ["locked_search"]

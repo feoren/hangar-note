@@ -694,6 +694,7 @@ describe("dictation (ADR 0049)", () => {
       "hub",
       "note-*",
       "shared-note-*",
+      "locked-note-*",
     ]);
     expect(permissionsOf("capabilities/dictation.json")).toEqual(
       ["prefs", "start", "stop", "cancel", "take"].map((name) => `allow-dictation-${name}`),

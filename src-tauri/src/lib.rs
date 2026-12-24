@@ -12,6 +12,7 @@ pub mod image_gate;
 pub mod image_text;
 pub mod import;
 pub mod jumplist;
+pub mod locked;
 pub mod locked_windows;
 pub mod ocr;
 pub mod project_sticky;
@@ -36,10 +37,12 @@ use hangar_note_core::after_start::AfterStart;
 use hangar_note_core::channel::{self, Actions, Channel};
 use hangar_note_core::cli::{self, CliCommand};
 use hangar_note_core::hotkey::GlobalAction;
+use hangar_note_core::locked::{LockedNotes, LockedStore, PlainSide};
 use hangar_note_core::meta::MetaWrites;
 use hangar_note_core::notes::{NoteFolder, NotesError, NotesStore};
+use hangar_note_core::reminders::{StateStore, STATE_FILE};
 use hangar_note_core::replies::{QuitMemory, Replies};
-use hangar_note_core::requests::{self, Requests};
+use hangar_note_core::requests::{self, HubAtStart, Requests};
 use hangar_note_core::service::{Excerpt, HitRow, NotesService, ServiceError};
 use hangar_note_core::sets::SetStore;
 use hangar_note_core::settings::SettingsStore;
@@ -67,6 +70,10 @@ fn watch_outside_changes(app: AppHandle, service: Arc<NotesService>, drive: Arc<
                 drive.scopes_changed(&changed);
                 // The shared notes of the projects the notes area showed (ADR 0021).
                 shared::notify_outside(&app);
+                if !changed.is_empty() {
+                    // Hangar Drive may have brought a locked note's plaintext back.
+                    app.state::<Arc<LockedNotes>>().changed_outside();
+                }
             }
         });
     if let Err(error) = started {
@@ -344,6 +351,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             // A page loaded again asks anew; the run of the one before it has no reader.
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
                 chat::window_gone(webview.app_handle(), webview.label());
+                locked::window_gone(webview.app_handle(), webview.label());
             }
         })
         .on_window_event(|window, event| {
@@ -413,6 +421,39 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             // Earlier versions (ADR 0019): the person's switch, then the start's clean up on a
             // thread of its own, so a large tree never holds up the first window.
             service.history().set_enabled(stored.keep_versions);
+            // Locked notes (ADR 0053): moves under way go on before anything reads the notes, their
+            // earlier versions or their windows.
+            let sets = Arc::new(SetStore::open(
+                &hangar_note_core::sets_path(&root, &data_dir),
+                MetaWrites::for_access(writable),
+            ));
+            app.manage(sets.clone());
+            let reminded = Arc::new(StateStore::open(
+                &data_dir.join(STATE_FILE),
+                MetaWrites::for_access(writable),
+            ));
+            app.manage(locked_windows::Covers::default());
+            app.manage(secret_clipboard::SecretClipboard::default());
+            let notes_root = service.store().root().to_path_buf();
+            locked::manage(
+                app,
+                locked::Parts {
+                    store: LockedStore::new(
+                        &notes_root,
+                        &data_dir,
+                        app.state::<AccessGate>().writable_flag(),
+                    )
+                    .with_history(service.history_handle()),
+                    plain: PlainSide {
+                        service: service.clone(),
+                        sets,
+                        reminders: reminded.clone(),
+                    },
+                    notes_root: &notes_root,
+                    data_dir: &data_dir,
+                    minutes: stored.locked_minutes,
+                },
+            );
             clean_up_versions(service.clone());
             app.manage(shortcut::ShortcutStatus::default());
             // The quick search and the note from the clipboard (ADR 0017) before their keys can
@@ -451,10 +492,6 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             app.manage(QuitMemory::default());
             app.manage(Requests::default());
             app.manage(desk_sets::SwitchGate::default());
-            app.manage(SetStore::open(
-                &hangar_note_core::sets_path(&root, &data_dir),
-                MetaWrites::for_access(writable),
-            ));
             app.manage(import::Imports::default());
             app.manage(image_gate::ImageGate::default());
             app.manage(tray::CurrentLabels::default());
@@ -471,8 +508,6 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
                 }
             }
             app.manage(windows::Presences::default());
-            app.manage(locked_windows::Covers::default());
-            app.manage(secret_clipboard::SecretClipboard::default());
             let drive = Arc::new(start_drive_sync(app.handle(), &root, service.store()));
             app.manage(drive.clone());
             watch_outside_changes(app.handle().clone(), service.clone(), drive);
@@ -511,9 +546,13 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             }
             updates::start_background(app.handle());
             // Reminders for due tasks (ADR 0046), after the windows' state they act on.
-            reminders::start(app.handle(), service.clone(), &data_dir);
+            reminders::start(app.handle(), service.clone(), reminded);
             updates::remove_leftovers(app.handle());
-            windows::restore(app.handle(), &service, requests::hub_at_start(&command))?;
+            let mut hub = requests::hub_at_start(&command);
+            if locked::restore(app.handle()) > 0 && hub == HubAtStart::WithoutStickies {
+                hub = HubAtStart::Never;
+            }
+            windows::restore(app.handle(), &service, hub)?;
             if command == (CliCommand::New { folder: None }) {
                 if let Err(error) = windows::new_sticky(app.handle()) {
                     eprintln!("hangar-note: new note not opened: {error}");
@@ -733,6 +772,60 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             shared_desk::shared_sticky_rolled,
             shared_desk::shared_sticky_close,
             shared_desk::send_shared_sticky_to_hangar,
+            locked::locked_status,
+            locked::locked_set_names,
+            locked::locked_news_read,
+            locked::locked_set_minutes,
+            locked::locked_enter,
+            locked::locked_leave,
+            locked::locked_lock,
+            locked::locked_input,
+            locked::locked_drawn,
+            locked::locked_handed_over,
+            locked::locked_unlock_code,
+            locked::locked_unlock_device,
+            locked::locked_cancel_prompt,
+            locked::locked_allow_writing,
+            locked::locked_reinstate,
+            locked::locked_begin_set_up,
+            locked::locked_cancel_set_up,
+            locked::locked_copy_code,
+            locked::locked_save_code,
+            locked::locked_finish_set_up,
+            locked::locked_prepare_device,
+            locked::locked_add_device,
+            locked::locked_cancel_device,
+            locked::locked_remove_device,
+            locked::locked_list,
+            locked::locked_search,
+            locked::locked_open,
+            locked::locked_create,
+            locked::locked_rename,
+            locked::locked_set_color,
+            locked::locked_accept,
+            locked::locked_delete,
+            locked::locked_trash,
+            locked::locked_restore,
+            locked::locked_purge,
+            locked::locked_versions,
+            locked::locked_read_version,
+            locked::locked_restore_version,
+            locked::locked_draft,
+            locked::locked_save,
+            locked::locked_close,
+            locked::locked_copy,
+            locked::locked_to_desktop,
+            locked::locked_sticky_status,
+            locked::locked_sticky_unlock,
+            locked::locked_sticky_open,
+            locked::locked_sticky_close,
+            locked::locked_lock_note,
+            locked::locked_remove_lock,
+            locked::locked_resume_moves,
+            locked::locked_bring_back,
+            locked::locked_discard_damaged,
+            locked::locked_discard,
+            locked::locked_accept_plain,
             dictation::dictation_prefs,
             dictation::set_dictation_prefs,
             dictation::dictation_start,
@@ -764,7 +857,11 @@ pub(crate) fn before_exit<R: Runtime>(handle: &AppHandle<R>) {
     handle.state::<BoundsSaver>().flush(None);
     // A copied recovery code does not outlive the app on the clipboard (ADR 0021).
     shared::clear_copied_code(handle);
-    // Neither does a copied text of a locked note (ADR 0053).
+    // An end nobody asked the windows about: the locked notes lock all the same (ADR 0053).
+    if !locked::lock_for_good(handle) {
+        eprintln!("hangar-note: a text of a locked note is on no disk");
+    }
+    // Neither does a copied text of a locked note.
     if let Some(clipboard) = handle.try_state::<secret_clipboard::SecretClipboard>() {
         clipboard.clear();
     }

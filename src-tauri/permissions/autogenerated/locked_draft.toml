@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-draft"
+description = "Enables the locked_draft command without any pre-configured scope."
+commands.allow = ["locked_draft"]
+
+[[permission]]
+identifier = "deny-locked-draft"
+description = "Denies the locked_draft command without any pre-configured scope."
+commands.deny = ["locked_draft"]

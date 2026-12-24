@@ -298,7 +298,7 @@ for good.
 - Views with text are destroyed or reloaded, also the notes area: an emptied text field keeps its
   undo history. No cache of titles outlives the lock.
 - A sticky note stays on the desktop as a cover with a lock and "Unlock", without title and with a
-  neutral window title. Places are kept in a file of their own, since older versions take an unknown
+  neutral window title. Places are kept in a file of their own (`locked-desk.json`), since older versions take an unknown
   scope in `meta.json` for a deleted note (`src-tauri/src/windows.rs:2163`).
 
 ### Every place text can reach
@@ -415,7 +415,29 @@ Linux. The code works everywhere. Lock events of each platform feed the same sta
   with each format (2 to 5) and by three more at closing (8), for the text formats Windows adds. The
   number of our own copy is therefore only known after closing, when another program may have
   copied something. The mark has no such gap.
-- Nothing calls them yet except the clearing at the end of the app; step 6 connects them.
+
+### Built: connected (step 6)
+- `locked/session.rs` (core) keeps every rule about when something may happen; `src-tauri/src/locked.rs`
+  holds thin commands and what the core needs from the app (`Shell`, `Places`). `views.rs` names every
+  state as a type of its own, errors only as codes.
+- **One vault is open at a time**, not several: one key in memory, one row of notes to cover.
+- **Windows:** the notes area alone gets the code, the set-up, Hello, lists and moves
+  (`capabilities/locked-notes.json`). A sticky note `locked-note-<n>` reads and saves only the note the
+  backend knows it by (`locked-note.json`); the number says nothing, and its file in the data folder,
+  `locked-desk.json`, holds IDs and places only.
+- `copy_text` and the chat refuse a window that shows locked notes. The local channel, the chat, the quick
+  search and "Send to Hangar" read the plain notes' service, which knows no locked one (tested).
+- **Start:** moves under way go on before the first list, the clean-up of versions and every window.
+  After each unlock: rescued texts, moves, then the list.
+- **End of Windows:** the notes lock at `WM_ENDSESSION`, not already at `WM_QUERYENDSESSION`: another
+  program may call the shutdown off, and Windows waits for the answer to both.
+- **Quit:** locks and waits. A text that no disk takes keeps the app open once; a second "Quit" within
+  ten seconds ends it. An update never does.
+- The recovery code goes to the notes area once, in the answer to `locked_begin_set_up`, and into the
+  file the person chose; never into an event, an error or a log. A set-up ends with a lock and with
+  the page that showed the code.
+- Known limit: whoever has lost both the code and Hello cannot set up a new place on this computer
+  while the old one is its home.
 
 ## Evidence
 Read on 2026-12-24.

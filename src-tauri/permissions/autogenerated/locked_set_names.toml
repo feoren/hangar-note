@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-set-names"
+description = "Enables the locked_set_names command without any pre-configured scope."
+commands.allow = ["locked_set_names"]
+
+[[permission]]
+identifier = "deny-locked-set-names"
+description = "Denies the locked_set_names command without any pre-configured scope."
+commands.deny = ["locked_set_names"]

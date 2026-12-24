@@ -147,6 +147,11 @@ pub async fn chat_start(
     ask: Ask,
 ) -> Result<StartView, AppError> {
     may_chat(&window)?;
+    // The note itself is read from disk here; the text on screen comes from the window, which
+    // may show a locked one (ADR 0053).
+    if crate::locked::shows(&app, window.label()) {
+        return Err(AppError::NotAllowed);
+    }
     let chat = Arc::clone(chat.inner());
     let label = window.label().to_owned();
     let ticket = chat.ticket(&label);

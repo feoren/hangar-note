@@ -986,3 +986,6 @@ Moves borrow the key instead of holding it, check and delete through one handle 
 
 ## [2026-12-24] update | ADR 0053: fourth security review
 A new note under the ID of a locked one keeps what is its own, a lock wins against windows that are being uncovered, a cancelled Hello prompt blocks the next one until Windows has ended it, read-only files go on older drives too, and the limits of the clipboard after a crash are named. Pages changed: decisions/0053-locked-notes.md.
+
+## [2026-12-24] update | ADR 0053: connected to the app
+Commands, permissions per window, the start, the end of Windows and quitting are built; the interface is not. One vault is open at a time, and the notes lock at the certain end of Windows, not at the question before it. Pages changed: decisions/0053-locked-notes.md.

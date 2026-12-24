@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-add-device"
+description = "Enables the locked_add_device command without any pre-configured scope."
+commands.allow = ["locked_add_device"]
+
+[[permission]]
+identifier = "deny-locked-add-device"
+description = "Denies the locked_add_device command without any pre-configured scope."
+commands.deny = ["locked_add_device"]

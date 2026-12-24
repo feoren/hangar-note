@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-allow-writing"
+description = "Enables the locked_allow_writing command without any pre-configured scope."
+commands.allow = ["locked_allow_writing"]
+
+[[permission]]
+identifier = "deny-locked-allow-writing"
+description = "Denies the locked_allow_writing command without any pre-configured scope."
+commands.deny = ["locked_allow_writing"]

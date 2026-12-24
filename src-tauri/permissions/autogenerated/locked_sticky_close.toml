@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-sticky-close"
+description = "Enables the locked_sticky_close command without any pre-configured scope."
+commands.allow = ["locked_sticky_close"]
+
+[[permission]]
+identifier = "deny-locked-sticky-close"
+description = "Denies the locked_sticky_close command without any pre-configured scope."
+commands.deny = ["locked_sticky_close"]

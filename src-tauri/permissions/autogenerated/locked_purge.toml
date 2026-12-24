@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-purge"
+description = "Enables the locked_purge command without any pre-configured scope."
+commands.allow = ["locked_purge"]
+
+[[permission]]
+identifier = "deny-locked-purge"
+description = "Denies the locked_purge command without any pre-configured scope."
+commands.deny = ["locked_purge"]

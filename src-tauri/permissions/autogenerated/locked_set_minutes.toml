@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-set-minutes"
+description = "Enables the locked_set_minutes command without any pre-configured scope."
+commands.allow = ["locked_set_minutes"]
+
+[[permission]]
+identifier = "deny-locked-set-minutes"
+description = "Denies the locked_set_minutes command without any pre-configured scope."
+commands.deny = ["locked_set_minutes"]

@@ -1,5 +1,6 @@
 //! When the locked notes have to lock because of Windows (ADR 0053, "Lock state"): the screen is
-//! locked, the user is switched, a remote session is cut off, or the computer goes to standby.
+//! locked, the user is switched, a remote session is cut off, the computer goes to standby, or
+//! Windows ends (once that is certain: another program may still call off a shutdown).
 //!
 //! A hidden window on a thread of its own hears of it, so the app's main thread stays free to
 //! take the views' last characters meanwhile. Windows may refuse the registration while its
@@ -43,9 +44,9 @@ pub struct SessionWatch {
 }
 
 impl SessionWatch {
-    /// `on_event` runs on the watching thread and must not panic. For [`LockReason::Standby`] it
-    /// does everything before it returns, within `handover_ms` for the views: Windows sleeps
-    /// afterwards. For every other reason it covers the views, starts locking and returns at
+    /// `on_event` runs on the watching thread and must not panic. For [`LockReason::Standby`] and
+    /// [`LockReason::Ending`] it does everything before it returns, within `handover_ms` for the
+    /// views: Windows sleeps or ends the app afterwards. For every other reason it covers the views, starts locking and returns at
     /// once, or news of a standby would have to wait for it.
     pub fn start(on_event: impl Fn(Event) + Send + 'static) -> Self {
         let shared = Arc::new(Shared::default());
@@ -96,8 +97,8 @@ mod platform {
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer, PostMessageW,
         PostQuitMessage, SetTimer, DEVICE_NOTIFY_WINDOW_HANDLE, MSG, PBT_APMRESUMEAUTOMATIC,
-        PBT_APMSUSPEND, WINDOW_EX_STYLE, WM_CLOSE, WM_NCDESTROY, WM_POWERBROADCAST, WM_TIMER,
-        WM_WTSSESSION_CHANGE, WS_POPUP, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT,
+        PBT_APMSUSPEND, WINDOW_EX_STYLE, WM_CLOSE, WM_ENDSESSION, WM_NCDESTROY, WM_POWERBROADCAST,
+        WM_TIMER, WM_WTSSESSION_CHANGE, WS_POPUP, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT,
         WTS_SESSION_LOCK,
     };
 
@@ -116,6 +117,8 @@ mod platform {
             ) => Some(Event::Lock(LockReason::Session)),
             (WM_POWERBROADCAST, PBT_APMSUSPEND) => Some(Event::Lock(LockReason::Standby)),
             (WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC) => Some(Event::Woke),
+            // Zero: somebody called it off.
+            (WM_ENDSESSION, 1..) => Some(Event::Lock(LockReason::Ending)),
             _ => None,
         }
     }
@@ -309,7 +312,7 @@ mod platform {
         if let Some(watching) = watching {
             if let Some(event) = event_of(message, wparam.0) {
                 (watching.on_event)(event);
-                return LRESULT(1);
+                return LRESULT(isize::from(message != WM_ENDSESSION));
             }
             match message {
                 WM_TIMER if wparam.0 == RETRY_TIMER => {
@@ -345,8 +348,8 @@ mod platform {
         use std::sync::mpsc::{channel, Receiver};
 
         use windows::Win32::UI::WindowsAndMessaging::{
-            SendMessageW, PBT_APMRESUMESUSPEND, WM_QUIT, WTS_CONSOLE_CONNECT, WTS_REMOTE_CONNECT,
-            WTS_SESSION_LOGON, WTS_SESSION_UNLOCK,
+            SendMessageW, PBT_APMRESUMESUSPEND, WM_QUERYENDSESSION, WM_QUIT, WTS_CONSOLE_CONNECT,
+            WTS_REMOTE_CONNECT, WTS_SESSION_LOGON, WTS_SESSION_UNLOCK,
         };
 
         use super::*;
@@ -451,6 +454,18 @@ mod platform {
             assert_eq!(told.try_recv(), Ok(STANDBY));
             send(window, WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK);
             assert!(told.try_recv().is_err());
+        }
+
+        /// Asked whether Windows may end, nothing locks: another program may still refuse.
+        #[test]
+        fn the_certain_end_of_windows_locks() {
+            let (watch, told, _) = watch(0);
+            let window = window_of(&watch);
+            assert_eq!(send(window, WM_QUERYENDSESSION, 0), 1);
+            assert_eq!(send(window, WM_ENDSESSION, 0), 0);
+            assert!(told.try_recv().is_err());
+            assert_eq!(send(window, WM_ENDSESSION, 1), 0);
+            assert_eq!(told.try_recv(), Ok(Event::Lock(LockReason::Ending)));
         }
 
         #[test]

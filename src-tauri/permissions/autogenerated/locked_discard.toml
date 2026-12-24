@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-discard"
+description = "Enables the locked_discard command without any pre-configured scope."
+commands.allow = ["locked_discard"]
+
+[[permission]]
+identifier = "deny-locked-discard"
+description = "Denies the locked_discard command without any pre-configured scope."
+commands.deny = ["locked_discard"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-sticky-open"
+description = "Enables the locked_sticky_open command without any pre-configured scope."
+commands.allow = ["locked_sticky_open"]
+
+[[permission]]
+identifier = "deny-locked-sticky-open"
+description = "Denies the locked_sticky_open command without any pre-configured scope."
+commands.deny = ["locked_sticky_open"]

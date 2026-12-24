@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-locked-handed-over"
+description = "Enables the locked_handed_over command without any pre-configured scope."
+commands.allow = ["locked_handed_over"]
+
+[[permission]]
+identifier = "deny-locked-handed-over"
+description = "Denies the locked_handed_over command without any pre-configured scope."
+commands.deny = ["locked_handed_over"]
