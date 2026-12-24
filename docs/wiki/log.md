@@ -941,3 +941,9 @@ Decided how a sum in a note is read and shown, and how sets of sticky notes are 
 
 ## [2026-12-24] schema | ADR 0046: reminders and repeating tasks
 Decided the words for time and repeat in a note, what ticking a repeating task writes and how reminders are shown. Pages changed: decisions/0046-reminders-and-repeating-tasks.md (new), index.md.
+
+## [2026-12-24] schema | ADR 0049: local dictation
+Decided how Hangar's dictation is taken over for a notes app with several windows, what happens when the note a dictation started in is gone, and what the build needs. Pages changed: decisions/0049-local-dictation.md (new), index.md.
+
+## [2026-12-24] update | ADR 0049 after acceptance review
+Untaken text counts as busy for 5 s; focus behavior on Windows read from tao and tauri-runtime-wry; sign-out loses a running dictation.

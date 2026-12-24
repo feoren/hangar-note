@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "dictation",
+  "description": "Local dictation (ADR 0049) in every window with a note: reading the choices, starting a recording (the backend refuses while dictation is off), ending or dropping its own recording and taking the text of its own recording. Each command acts for the calling window only.",
+  "windows": ["hub", "note-*", "shared-note-*"],
+  "permissions": [
+    "allow-dictation-prefs",
+    "allow-dictation-start",
+    "allow-dictation-stop",
+    "allow-dictation-cancel",
+    "allow-dictation-take"
+  ]
+}

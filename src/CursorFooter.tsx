@@ -8,6 +8,7 @@
 import { useSyncExternalStore } from "react";
 
 import { footerText, type CursorStore } from "./cursorStats";
+import { DictationButton } from "./DictationButton";
 import { useT, type Language } from "./i18n";
 import { CloudCheckIcon, LineNumbersIcon } from "./icons";
 
@@ -23,6 +24,7 @@ export function CursorFooter({
   position = true,
   synced = false,
   lineNumbers,
+  dictation = false,
   style,
 }: {
   store: CursorStore;
@@ -33,6 +35,8 @@ export function CursorFooter({
   synced?: boolean;
   /** A switch for the line numbers at the line's start (the sticky note only). */
   lineNumbers?: LineNumbersSwitch;
+  /** The note can be dictated into: the microphone button, while dictation is on. */
+  dictation?: boolean;
   style?: React.CSSProperties;
 }) {
   const t = useT();
@@ -65,6 +69,7 @@ export function CursorFooter({
     return (
       <div className="cursor-footer" style={style} aria-hidden={empty ? "true" : undefined}>
         {numbersSwitch}
+        {dictation && <DictationButton />}
         {syncedMark}
       </div>
     );
@@ -79,6 +84,7 @@ export function CursorFooter({
       style={style}
     >
       {numbersSwitch}
+      {dictation && <DictationButton />}
       {syncedMark}
       <span className="cursor-footer-text" aria-hidden="true">
         {(text.position !== null || text.selected !== null) && (

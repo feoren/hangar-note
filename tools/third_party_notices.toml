@@ -30,3 +30,11 @@ ignore-dev-dependencies = true
 # Hangar Note's own crates and the crates under vendor/ (Hangar's code, same author, MIT) carry
 # `publish = false`; they are not third-party software.
 private = { ignore = true }
+
+# The Rust binding of whisper.cpp (local dictation, ADR 0049), accepted for these two crates only:
+# a public domain dedication. whisper.cpp inside is MIT (BUNDLED_LICENSES of the script).
+[whisper-rs]
+accepted = ["Unlicense"]
+
+[whisper-rs-sys]
+accepted = ["Unlicense"]

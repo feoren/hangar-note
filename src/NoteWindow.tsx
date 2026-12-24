@@ -81,6 +81,7 @@ import {
 import { copyText } from "./clipboard";
 import { ColorPicker } from "./ColorPicker";
 import { CursorFooter } from "./CursorFooter";
+import { dictation, useDictationTarget } from "./useDictation";
 import { useNoteSynced } from "./driveSync";
 import { DriveSign } from "./DriveSign";
 import { readStickyLineNumbers, useStickyLineNumbers } from "./stickyLineNumbers";
@@ -462,6 +463,13 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
             : null;
       // An image on its way into the note: waited for, or it would be lost with the window, and a
       // new note would be dropped as empty.
+      // A running dictation ends and is written first, or its words would go with the window. A
+      // failed one and words only kept hold the window once; the note says why.
+      const spoken = dictation.mayClose();
+      if (!(typeof spoken === "boolean" ? spoken : await spoken)) {
+        closing.current = false;
+        return;
+      }
       const images = editor.current?.pendingImages();
       if (images) await images;
       // A failed write (full disk, folder gone) or a text over the limit keeps the window: closing
@@ -515,6 +523,10 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
 
   /** Saves and titles the note before the window shows another one; false when it cannot. */
   const settleText = useCallback(async () => {
+    // Another tab only hides this one: kept words stay with it, a failed recognition is shown.
+    const spoken = dictation.finishing();
+    const how = spoken ? await spoken : "nothing";
+    if (how === "failed" || how === "timeout") return false;
     const images = editor.current?.pendingImages();
     if (images) await images;
     const saved = (await saver.flush()) && utf8Bytes(textRef.current) <= MAX_NOTE_BYTES;
@@ -635,6 +647,12 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
 
   const remove = useCallback(async () => {
     setMenuOpen(false);
+    // Words still being recognized go into the note first: the trash keeps them with it.
+    const spoken = dictation.mayClose();
+    if (!(typeof spoken === "boolean" ? spoken : await spoken)) {
+      void noteFlushed(false).catch(() => null);
+      return;
+    }
     // Saved first, so "Undo" in the notes area brings back every word. A failed write, or a text
     // over the limit that was never sent, keeps the note, as on close: its text exists only here.
     // The notes area, if it asked, learns why.
@@ -665,11 +683,13 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
       }),
       onFlushRequested(label, () => {
         void (async () => {
+          const spoken = dictation.settle();
+          const said = typeof spoken === "boolean" ? spoken : await spoken;
           const images = editor.current?.pendingImages();
           if (images) await images;
           // A text over the limit was never sent: it is not saved, so whoever asks must wait.
           const saved = (await saver.flush()) && utf8Bytes(textRef.current) <= MAX_NOTE_BYTES;
-          await noteFlushed(saved);
+          await noteFlushed(saved && said);
         })().catch(() => null);
       }),
       onChangedOutside(label, () => {
@@ -881,6 +901,15 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
       loadFailed,
     }),
   });
+  // Dictation writes into this note: the window shows no other (a tab is a window of its own).
+  useDictationTarget(() =>
+    editor.current === null || noteRef.current === null || !writable || rolledUp
+      ? null
+      : {
+          insert: (text) => editor.current?.dictate(text) ?? false,
+          anchor: () => host.current,
+        },
+  );
 
   /** The tabs, and what another tab's window handed to this one (ADR 0043). */
   const applyTabs = useCallback(async () => {
@@ -1564,6 +1593,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
         store={cursor}
         language={language}
         synced={synced}
+        dictation={writable}
         lineNumbers={{
           on: lineNumbers,
           onToggle: () => {

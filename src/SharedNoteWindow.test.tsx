@@ -80,6 +80,7 @@ vi.mock("./api", async (importOriginal) => ({
   hangarInstalled: api.hangarInstalled,
   hangarSessions: api.hangarSessions,
   hangarWaiting: api.hangarWaiting,
+  ...(await import("./dictationTestMic")).microphone,
   onHangarSessionsChanged: vi.fn(() => Promise.resolve(() => undefined)),
   onHangarWaitingChanged: vi.fn(() => Promise.resolve(() => undefined)),
 }));
@@ -105,11 +106,13 @@ const editor = vi.hoisted(() => {
     created: number;
     loads: string[];
     unticked: number;
+    refuses: boolean;
   } = {
     options: null,
     created: 0,
     loads: [],
     unticked: 0,
+    refuses: false,
   };
   return state;
 });
@@ -128,6 +131,11 @@ vi.mock("./editor", () => ({
         editor.loads.push(text);
       },
       setLineNumbers: vi.fn(),
+      dictate: (text: string) => {
+        if (editor.refuses) return false;
+        options.onChange(`Plan\n${text}`);
+        return true;
+      },
       untickAll: () => {
         editor.unticked += 1;
         return 1;
@@ -140,6 +148,7 @@ vi.mock("./editor", () => ({
 }));
 
 const { SharedNoteWindow } = await import("./SharedNoteWindow");
+const { forgetDictation, heard, speak } = await import("./dictationTesting");
 
 const t = createTranslator("de");
 let root: Root;
@@ -240,6 +249,8 @@ afterEach(() => {
   editor.created = 0;
   editor.loads = [];
   editor.unticked = 0;
+  editor.refuses = false;
+  forgetDictation();
   vi.clearAllMocks();
 });
 
@@ -562,5 +573,39 @@ describe("images in a shared sticky note (ADR 0038)", () => {
     expect(container.textContent).toContain(t("image.privateOnly"));
     await type("weiter");
     expect(container.textContent).not.toContain(t("image.privateOnly"));
+  });
+});
+
+describe("a shared note and dictation", () => {
+  const words = { kind: "text", id: 1, text: "gesagt" } as const;
+
+  it("saves the words before it closes", async () => {
+    await render();
+    await speak();
+    await request("close");
+    expect(api.close).not.toHaveBeenCalled();
+    await heard(words);
+    expect(api.save).toHaveBeenCalledWith(ID, "Plan\ngesagt", V1, "andere Fassung");
+    expect(api.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the window while words are only kept", async () => {
+    await render();
+    editor.refuses = true;
+    await speak();
+    await request("flush");
+    await heard(words);
+    expect(api.noteFlushed).toHaveBeenLastCalledWith(false);
+    await request("close");
+    expect(api.close).not.toHaveBeenCalled();
+    await request("close");
+    expect(api.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("has its microphone button in the footer, where a narrow note has room for it", async () => {
+    await render();
+    await speak();
+    const button = container.querySelector(".dictation-button");
+    expect(button?.closest(".cursor-footer")).not.toBeNull();
   });
 });

@@ -73,6 +73,21 @@ tauri-plugin-updater = { version = "2.14", default-features = false, features = 
 # so it adds no code (MIT/Apache-2.0, seanmonstar).
 reqwest = { version = "0.13", default-features = false }
 
+# Local dictation (dictation/, ADR 0049): speech to text on this machine, nothing leaves it.
+# whisper.cpp (MIT, ggml-org) through its Rust binding (Unlicense; the GitHub repo is archived,
+# development continues on Codeberg, hence the exact pin), the version Hangar uses. Alternatives:
+# Vosk (weaker in German, no punctuation), the OS dictation services (cloud on Windows, none on
+# Linux). Builds whisper.cpp from source: needs CMake, a C++ compiler and libclang (bindgen); see
+# CONTRIBUTING.md and .cargo/config.toml for the CPU baseline. Adds about 1.2 MB to the binary
+# (Hangar's measurement).
+whisper-rs = "=0.16.0"
+# Microphone capture on all three platforms (WASAPI, CoreAudio, ALSA), the version Hangar uses.
+# RustAudio org, Apache-2.0. Linux builds need the ALSA headers.
+cpal = "0.18"
+# The model download sets rustls's crypto provider before its first request, as the updater does
+# for its own; already in the tree through the updater (MIT/Apache-2.0/ISC), so it adds no code.
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+
 [target.'cfg(windows)'.dependencies]
 # A hidden or minimized window sets its WebView2's memory target to low
 # (`ICoreWebView2_19::put_MemoryUsageTargetLevel`), which Tauri does not offer. Tauri's own
@@ -120,9 +135,6 @@ windows = { version = "0.62", features = [
 # alternative, an Ed25519 check in Python, would need a third-party package and could drift.
 minisign-verify = "0.3"
 base64 = "0.23"
-# The updater test builds the plugin's HTTP client, which needs the crypto provider the plugin
-# installs before its own requests (ring). Already in the tree through the plugin; MIT/Apache-2.0/ISC.
-rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # The same crate with its test helpers (`test_support::TempDir`) for this crate's unit tests.
 hangar-note-core = { path = "../crates/hangar-note-core", features = ["test-support"] }
 

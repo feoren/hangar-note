@@ -117,6 +117,7 @@ import {
 import { createCursorStore } from "./cursorStats";
 import { editorDue, localIso } from "./dueDates";
 import { tickAtLine } from "./recur";
+import { dictation, useDictationTarget } from "./useDictation";
 import { createNoteEditor, type EditCommand, type NoteEditor } from "./editor";
 import { editorCalc } from "./editorCalc";
 import { formatBarWords } from "./editorFormatBar";
@@ -652,6 +653,8 @@ export function useNotesArea(app: AppSettings) {
   const statsTimer = useRef<number | null>(null);
   const creating = useRef<Promise<boolean> | null>(null);
   const generation = useRef(0);
+  /** Counts the notes shown, so a dictation knows whether its note is still the open one. */
+  const shownNotes = useRef(0);
   const editorHost = useRef<HTMLDivElement>(null);
   /** The cursor's numbers for the status line; only the status line renders when they change. */
   const [cursor] = useState(createCursorStore);
@@ -1206,6 +1209,9 @@ export function useNotesArea(app: AppSettings) {
     const empty = noteRef.current?.id === null || textRef.current.trim() === "";
     const images = empty ? editor.current?.pendingImages() : null;
     if (images) await images;
+    // The same for words still being spoken or recognized.
+    const spoken = empty ? dictation.finishing() : null;
+    if (spoken) await spoken;
     await (creating.current ?? Promise.resolve(true));
     const saved = await flush();
     const open = noteRef.current;
@@ -1435,6 +1441,8 @@ export function useNotesArea(app: AppSettings) {
   /** Puts `content` into the editor for `open`. */
   const show = useCallback(
     (open: Current | null, content: string, focus: boolean) => {
+      const same = open?.id != null && noteRef.current?.id === open.id;
+      if (!same) shownNotes.current += 1;
       noteRef.current = open;
       textRef.current = content;
       // A new text in the editor: whatever was refused for the old one is over.
@@ -1493,6 +1501,21 @@ export function useNotesArea(app: AppSettings) {
     fresh?.setReadOnly(!writableRef.current);
     if (focused) fresh?.focus();
     revealPending();
+  });
+
+  // Dictation writes into the note open here, and only while it is still that one (ADR 0049).
+  useDictationTarget(() => {
+    const open = noteRef.current;
+    if (view !== "browse" || preview || !writable || open === null || open.onDesktop) return null;
+    if (editor.current === null || editorHost.current?.isConnected !== true) return null;
+    const shownAt = shownNotes.current;
+    return {
+      insert: (text) =>
+        shownNotes.current === shownAt &&
+        noteRef.current?.onDesktop === false &&
+        (editor.current?.dictate(text) ?? false),
+      anchor: () => editorHost.current,
+    };
   });
 
   // ---- Loading ---------------------------------------------------------------------------------
@@ -2195,10 +2218,12 @@ export function useNotesArea(app: AppSettings) {
   useEffect(() => {
     const unlisten = onFlushRequested(HUB_LABEL, () => {
       void (async () => {
+        const spoken = dictation.settle();
+        const said = typeof spoken === "boolean" ? spoken : await spoken;
         await (creating.current ?? Promise.resolve(true));
         const saved = await flush();
         const sharedSaved = await sharedFlush.current();
-        await noteFlushed(saved && sharedSaved).catch(() => null);
+        await noteFlushed(said && saved && sharedSaved).catch(() => null);
       })();
     }).catch(() => null);
     return () => {
@@ -2384,6 +2409,11 @@ export function useNotesArea(app: AppSettings) {
     if (open?.id == null) return;
     const id = open.id;
     try {
+      // Words still on their way belong into the note before its sticky note takes it over.
+      const shownAt = shownNotes.current;
+      const spoken = dictation.finishing();
+      const how = spoken ? await spoken : "nothing";
+      if (how === "failed" || how === "timeout" || shownNotes.current !== shownAt) return;
       // Saved and titled first: the sticky note reads the note from disk.
       if (!(await leave())) return;
       await place(open.folder, id);

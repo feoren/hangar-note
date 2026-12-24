@@ -49,4 +49,8 @@ unused-allowed-license = "allow"
 exceptions = [
   { crate = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
   { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
+  # The Rust binding of whisper.cpp (local dictation, ADR 0049): public domain dedication, no
+  # obligations; whisper.cpp itself is MIT.
+  { crate = "whisper-rs", allow = ["Unlicense"] },
+  { crate = "whisper-rs-sys", allow = ["Unlicense"] },
 ]

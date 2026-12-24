@@ -6,18 +6,19 @@ Hangar Note's own crates and the crates under vendor/ (copies of Hangar's code b
 
 ## Summary
 
-436 Rust crates and 71 npm packages.
+442 Rust crates and 71 npm packages.
 
 | License | Rust crates | npm packages |
 | --- | ---: | ---: |
-| MIT | 392 | 60 |
+| MIT | 395 | 60 |
 | Unicode-3.0 | 20 | 0 |
 | OFL-1.1 | 0 | 9 |
+| Apache-2.0 | 8 | 0 |
 | BSD-3-Clause | 8 | 0 |
-| Apache-2.0 | 7 | 0 |
 | MPL-2.0 | 5 | 0 |
 | ISC | 4 | 0 |
 | BSL-1.0 | 2 | 0 |
+| Unlicense | 2 | 0 |
 | Zlib | 2 | 0 |
 | BSD-2-Clause | 0 | 1 |
 | CC0-1.0 | 1 | 0 |
@@ -79,6 +80,20 @@ These packages are under the Mozilla Public License 2.0. Hangar Note uses them u
 - Source: <https://github.com/dropbox/rust-alloc-no-stdlib>, <https://crates.io/crates/alloc-stdlib/0.3.0>
 - License text: [BSD-3-Clause 6](#bsd-3-clause-6)
 
+### alsa 0.11.0
+
+- License: Apache-2.0 OR MIT, used under MIT
+- Copyright (c) 2015-2021 David Henningsson, and other contributors.
+- Source: <https://github.com/diwic/alsa-rs>, <https://crates.io/crates/alsa/0.11.0>
+- License text: [MIT 14](#mit-14)
+
+### alsa-sys 0.4.0
+
+- License: MIT
+- Copyright (c) 2018 diwic
+- Source: <https://github.com/diwic/alsa-sys>, <https://crates.io/crates/alsa-sys/0.4.0>
+- License text: [MIT 15](#mit-15)
+
 ### anyhow 1.0.105
 
 - License: MIT OR Apache-2.0, used under MIT
@@ -91,14 +106,14 @@ These packages are under the Mozilla Public License 2.0. Hangar Note uses them u
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2022 The Arboard contributors
 - Source: <https://github.com/1Password/arboard>, <https://crates.io/crates/arboard/3.7.0>
-- License text: [MIT 14](#mit-14)
+- License text: [MIT 16](#mit-16)
 
 ### async-broadcast 0.7.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2020 Yoshua Wuyts
 - Source: <https://github.com/smol-rs/async-broadcast>, <https://crates.io/crates/async-broadcast/0.7.2>
-- License text: [MIT 15](#mit-15)
+- License text: [MIT 17](#mit-17)
 
 ### async-channel 2.5.0
 
@@ -168,7 +183,7 @@ These packages are under the Mozilla Public License 2.0. Hangar Note uses them u
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk3-rs>, <https://crates.io/crates/atk/0.18.2>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 Notice file COPYRIGHT:
 
@@ -194,7 +209,7 @@ library.
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk3-rs>, <https://crates.io/crates/atk-sys/0.18.2>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 ### atomic-waker 1.1.2
 
@@ -202,70 +217,70 @@ library.
 - Copyright (c) 2016 Alex Crichton
 - Copyright (c) 2017 The Tokio Authors
 - Source: <https://github.com/smol-rs/atomic-waker>, <https://crates.io/crates/atomic-waker/1.1.2>
-- License text: [MIT 17](#mit-17)
+- License text: [MIT 19](#mit-19)
 
 ### auto-launch 0.6.0
 
 - License: MIT
 - Copyright (c) 2022 zzzgydi
 - Source: <https://github.com/zzzgydi/auto-launch>, <https://crates.io/crates/auto-launch/0.6.0>
-- License text: [MIT 18](#mit-18)
+- License text: [MIT 20](#mit-20)
 
 ### base64 0.23.1
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2025 Alice Maz, Marshall Pierce
 - Source: <https://github.com/marshallpierce/rust-base64>, <https://crates.io/crates/base64/0.23.1>
-- License text: [MIT 19](#mit-19)
+- License text: [MIT 21](#mit-21)
 
 ### bit-set 0.8.0
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2023 The Rust Project Developers
 - Source: <https://github.com/contain-rs/bit-set>, <https://crates.io/crates/bit-set/0.8.0>
-- License text: [MIT 20](#mit-20)
+- License text: [MIT 22](#mit-22)
 
 ### bit-vec 0.8.0
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2023 The Rust Project Developers
 - Source: <https://github.com/contain-rs/bit-vec>, <https://crates.io/crates/bit-vec/0.8.0>
-- License text: [MIT 20](#mit-20)
+- License text: [MIT 22](#mit-22)
 
 ### bitflags 1.3.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 The Rust Project Developers
 - Source: <https://github.com/bitflags/bitflags>, <https://crates.io/crates/bitflags/1.3.2>
-- License text: [MIT 21](#mit-21)
+- License text: [MIT 23](#mit-23)
 
 ### bitflags 2.13.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 The Rust Project Developers
 - Source: <https://github.com/bitflags/bitflags>, <https://crates.io/crates/bitflags/2.13.2>
-- License text: [MIT 21](#mit-21)
+- License text: [MIT 23](#mit-23)
 
 ### block-buffer 0.10.4
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2018-2019 The RustCrypto Project Developers
 - Source: <https://github.com/RustCrypto/utils>, <https://crates.io/crates/block-buffer/0.10.4>
-- License text: [MIT 22](#mit-22)
+- License text: [MIT 24](#mit-24)
 
 ### block-buffer 0.12.1
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2018-2025 The RustCrypto Project Developers
 - Source: <https://github.com/RustCrypto/utils>, <https://crates.io/crates/block-buffer/0.12.1>
-- License text: [MIT 23](#mit-23)
+- License text: [MIT 25](#mit-25)
 
 ### block-padding 0.4.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2018-2025 The RustCrypto Project Developers
 - Source: <https://github.com/RustCrypto/utils>, <https://crates.io/crates/block-padding/0.4.2>
-- License text: [MIT 23](#mit-23)
+- License text: [MIT 25](#mit-25)
 
 ### blocking 1.7.0
 
@@ -280,7 +295,7 @@ library.
 - Copyright (c) 2016 Dropbox, Inc.
 - Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
 - Source: <https://github.com/dropbox/rust-brotli>, <https://crates.io/crates/brotli/9.1.3>
-- License text: [BSD-3-Clause 1](#bsd-3-clause-1), [MIT 24](#mit-24)
+- License text: [BSD-3-Clause 1](#bsd-3-clause-1), [MIT 26](#mit-26)
 
 ### brotli-decompressor 6.4.0
 
@@ -294,7 +309,7 @@ library.
 - License: Zlib OR Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2019 Daniel "Lokathor" Gee.
 - Source: <https://github.com/Lokathor/bytemuck>, <https://crates.io/crates/bytemuck/1.25.2>
-- License text: [MIT 25](#mit-25)
+- License text: [MIT 27](#mit-27)
 
 ### byteorder 1.5.0
 
@@ -315,14 +330,14 @@ library.
 - License: MIT
 - Copyright (c) 2018 Carl Lerche
 - Source: <https://github.com/tokio-rs/bytes>, <https://crates.io/crates/bytes/1.12.2>
-- License text: [MIT 26](#mit-26)
+- License text: [MIT 28](#mit-28)
 
 ### cairo-rs 0.18.5
 
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk-rs-core>, <https://crates.io/crates/cairo-rs/0.18.5>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 Notice file COPYRIGHT:
 
@@ -348,7 +363,7 @@ library.
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk-rs-core>, <https://crates.io/crates/cairo-sys-rs/0.18.2>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 ### camino 1.2.6
 
@@ -377,42 +392,42 @@ library.
 - Copyright (c) 2018-2022 RustCrypto Developers
 - Copyright (c) 2018 Artyom Pavlov
 - Source: <https://github.com/RustCrypto/block-modes>, <https://crates.io/crates/cbc/0.2.1>
-- License text: [MIT 27](#mit-27)
+- License text: [MIT 29](#mit-29)
 
 ### cfb 0.14.0
 
 - License: MIT
 - Copyright (c) 2017 Matthew D. Steele
 - Source: <https://github.com/mdsteele/rust-cfb>, <https://crates.io/crates/cfb/0.14.0>
-- License text: [MIT 28](#mit-28)
+- License text: [MIT 30](#mit-30)
 
 ### cfg-if 1.0.5
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 Alex Crichton
 - Source: <https://github.com/rust-lang/cfg-if>, <https://crates.io/crates/cfg-if/1.0.5>
-- License text: [MIT 29](#mit-29)
+- License text: [MIT 31](#mit-31)
 
 ### chacha20 0.10.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2019-2026 The RustCrypto Project Developers
 - Source: <https://github.com/RustCrypto/stream-ciphers>, <https://crates.io/crates/chacha20/0.10.2>
-- License text: [MIT 30](#mit-30)
+- License text: [MIT 32](#mit-32)
 
 ### chacha20poly1305 0.11.0
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2019-2026 The RustCrypto Project Developers
 - Source: <https://github.com/RustCrypto/AEADs>, <https://crates.io/crates/chacha20poly1305/0.11.0>
-- License text: [MIT 30](#mit-30)
+- License text: [MIT 32](#mit-32)
 
 ### cipher 0.5.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2016-2025 RustCrypto Developers
 - Source: <https://github.com/RustCrypto/traits>, <https://crates.io/crates/cipher/0.5.2>
-- License text: [MIT 31](#mit-31)
+- License text: [MIT 33](#mit-33)
 
 ### clipboard-win 5.4.3
 
@@ -426,7 +441,7 @@ library.
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2022-2026 The RustCrypto Project Developers
 - Source: <https://github.com/RustCrypto/utils>, <https://crates.io/crates/cmov/0.5.4>
-- License text: [MIT 32](#mit-32)
+- License text: [MIT 34](#mit-34)
 
 ### concurrent-queue 2.5.0
 
@@ -440,7 +455,7 @@ library.
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2020-2026 The RustCrypto Project Developers
 - Source: <https://github.com/RustCrypto/formats>, <https://crates.io/crates/const-oid/0.10.3>
-- License text: [MIT 33](#mit-33)
+- License text: [MIT 35](#mit-35)
 
 ### cookie 0.18.3
 
@@ -448,63 +463,70 @@ library.
 - Copyright (c) 2017 Sergio Benitez
 - Copyright (c) 2014 Alex Crichton
 - Source: <https://github.com/SergioBenitez/cookie-rs>, <https://crates.io/crates/cookie/0.18.3>
-- License text: [MIT 34](#mit-34)
+- License text: [MIT 36](#mit-36)
+
+### cpal 0.18.2
+
+- License: Apache-2.0
+- Copyright: not named in the package's files; see its source
+- Source: <https://github.com/RustAudio/cpal>, <https://crates.io/crates/cpal/0.18.2>
+- License text: [Apache-2.0 1](#apache-20-1)
 
 ### cpubits 0.1.1
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2023-2026 The RustCrypto Project Developers
 - Source: <https://github.com/RustCrypto/utils>, <https://crates.io/crates/cpubits/0.1.1>
-- License text: [MIT 35](#mit-35)
+- License text: [MIT 37](#mit-37)
 
 ### cpufeatures 0.2.17
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2020-2025 The RustCrypto Project Developers
 - Source: <https://github.com/RustCrypto/utils>, <https://crates.io/crates/cpufeatures/0.2.17>
-- License text: [MIT 36](#mit-36)
+- License text: [MIT 38](#mit-38)
 
 ### cpufeatures 0.3.1
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2020-2026 The RustCrypto Project Developers
 - Source: <https://github.com/RustCrypto/utils>, <https://crates.io/crates/cpufeatures/0.3.1>
-- License text: [MIT 33](#mit-33)
+- License text: [MIT 35](#mit-35)
 
 ### crc32fast 1.5.6
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2018 Sam Rijs, Alex Crichton and contributors
 - Source: <https://github.com/srijs/rust-crc32fast>, <https://crates.io/crates/crc32fast/1.5.6>
-- License text: [MIT 37](#mit-37)
+- License text: [MIT 39](#mit-39)
 
 ### crossbeam-channel 0.5.17
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2019 The Crossbeam Project Developers
 - Source: <https://github.com/crossbeam-rs/crossbeam>, <https://crates.io/crates/crossbeam-channel/0.5.17>
-- License text: [MIT 39](#mit-39)
+- License text: [MIT 41](#mit-41)
 
 ### crossbeam-utils 0.8.23
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2019 The Crossbeam Project Developers
 - Source: <https://github.com/crossbeam-rs/crossbeam>, <https://crates.io/crates/crossbeam-utils/0.8.23>
-- License text: [MIT 39](#mit-39)
+- License text: [MIT 41](#mit-41)
 
 ### crypto-common 0.1.7
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2021 RustCrypto Developers
 - Source: <https://github.com/RustCrypto/traits>, <https://crates.io/crates/crypto-common/0.1.7>
-- License text: [MIT 40](#mit-40)
+- License text: [MIT 42](#mit-42)
 
 ### crypto-common 0.2.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2021-2026 RustCrypto Developers
 - Source: <https://github.com/RustCrypto/traits>, <https://crates.io/crates/crypto-common/0.2.2>
-- License text: [MIT 41](#mit-41)
+- License text: [MIT 43](#mit-43)
 
 ### cssparser 0.37.0
 
@@ -525,14 +547,14 @@ library.
 - License: Apache-2.0 OR MIT, used under MIT
 - Authors: Matt Mastracci (no copyright line in the package's files)
 - Source: <https://github.com/mmastrac/linktime>, <https://crates.io/crates/ctor/1.0.14>
-- License text: [MIT 42](#mit-42)
+- License text: [MIT 44](#mit-44)
 
 ### ctutils 0.4.8
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2025-2026 The RustCrypto Project Developers
 - Source: <https://github.com/RustCrypto/utils>, <https://crates.io/crates/ctutils/0.4.8>
-- License text: [MIT 43](#mit-43)
+- License text: [MIT 45](#mit-45)
 
 ### curve25519-dalek 5.1.0
 
@@ -555,21 +577,28 @@ library.
 - License: MIT
 - Copyright (c) 2017 Ted Driggs
 - Source: <https://github.com/TedDriggs/darling>, <https://crates.io/crates/darling/0.24.1>
-- License text: [MIT 44](#mit-44)
+- License text: [MIT 46](#mit-46)
 
 ### darling_core 0.24.1
 
 - License: MIT
 - Copyright (c) 2017 Ted Driggs
 - Source: <https://github.com/TedDriggs/darling>, <https://crates.io/crates/darling_core/0.24.1>
-- License text: [MIT 44](#mit-44)
+- License text: [MIT 46](#mit-46)
 
 ### darling_macro 0.24.1
 
 - License: MIT
 - Copyright (c) 2017 Ted Driggs
 - Source: <https://github.com/TedDriggs/darling>, <https://crates.io/crates/darling_macro/0.24.1>
-- License text: [MIT 44](#mit-44)
+- License text: [MIT 46](#mit-46)
+
+### dasp_sample 0.11.0
+
+- License: MIT OR Apache-2.0, used under MIT
+- Authors: mitchmindtree (no copyright line in the package's files)
+- Source: <https://github.com/rustaudio/sample>, <https://crates.io/crates/dasp_sample/0.11.0>
+- License text: [MIT 196](#mit-196)
 
 ### data-encoding 2.11.1
 
@@ -577,42 +606,42 @@ library.
 - Copyright (c) 2015-2020 Julien Cretin
 - Copyright (c) 2017-2020 Google Inc.
 - Source: <https://github.com/ia0/data-encoding>, <https://crates.io/crates/data-encoding/2.11.1>
-- License text: [MIT 45](#mit-45)
+- License text: [MIT 47](#mit-47)
 
 ### dbus 0.9.12
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2014-2018 David Henningsson \<diwic@ubuntu.com\> and other contributors
 - Source: <https://github.com/diwic/dbus-rs>, <https://crates.io/crates/dbus/0.9.12>
-- License text: [MIT 46](#mit-46)
+- License text: [MIT 48](#mit-48)
 
 ### deranged 0.5.9
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2024 Jacob Pratt et al.
 - Source: <https://github.com/jhpratt/deranged>, <https://crates.io/crates/deranged/0.5.9>
-- License text: [MIT 47](#mit-47)
+- License text: [MIT 49](#mit-49)
 
 ### derive_more 2.1.1
 
 - License: MIT
 - Copyright (c) 2016 Jelte Fennema
 - Source: <https://github.com/JelteF/derive_more>, <https://crates.io/crates/derive_more/2.1.1>
-- License text: [MIT 48](#mit-48)
+- License text: [MIT 50](#mit-50)
 
 ### derive_more-impl 2.1.1
 
 - License: MIT
 - Copyright (c) 2016 Jelte Fennema
 - Source: <https://github.com/JelteF/derive_more>, <https://crates.io/crates/derive_more-impl/2.1.1>
-- License text: [MIT 48](#mit-48)
+- License text: [MIT 50](#mit-50)
 
 ### digest 0.10.7
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2017 Artyom Pavlov
 - Source: <https://github.com/RustCrypto/traits>, <https://crates.io/crates/digest/0.10.7>
-- License text: [MIT 49](#mit-49)
+- License text: [MIT 51](#mit-51)
 
 ### digest 0.11.3
 
@@ -620,28 +649,28 @@ library.
 - Copyright (c) 2017-2025 RustCrypto Developers
 - Copyright (c) 2017 Artyom Pavlov
 - Source: <https://github.com/RustCrypto/traits>, <https://crates.io/crates/digest/0.11.3>
-- License text: [MIT 50](#mit-50)
+- License text: [MIT 52](#mit-52)
 
 ### dirs 6.0.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2018-2019 dirs-rs contributors
 - Source: <https://github.com/soc/dirs-rs>, <https://crates.io/crates/dirs/6.0.0>
-- License text: [MIT 51](#mit-51)
+- License text: [MIT 53](#mit-53)
 
 ### dirs 7.0.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2018-2019 dirs-rs contributors
 - Source: <https://codeberg.org/dirs/dirs-rs>, <https://crates.io/crates/dirs/7.0.0>
-- License text: [MIT 51](#mit-51)
+- License text: [MIT 53](#mit-53)
 
 ### dirs-sys 0.5.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2018-2019 dirs-rs contributors
 - Source: <https://github.com/dirs-dev/dirs-sys-rs>, <https://crates.io/crates/dirs-sys/0.5.0>
-- License text: [MIT 51](#mit-51)
+- License text: [MIT 53](#mit-53)
 
 ### displaydoc 0.2.7
 
@@ -655,28 +684,28 @@ library.
 - License: MIT
 - Authors: Szymon Wieloch, Ahmed Masud, OpenByte (no copyright line in the package's files)
 - Source: <https://github.com/OpenByteDev/dlopen2>, <https://crates.io/crates/dlopen2/0.8.2>
-- License text: [MIT 194](#mit-194)
+- License text: [MIT 196](#mit-196)
 
 ### dlopen2_derive 0.4.3
 
 - License: MIT
 - Authors: Szymon Wieloch, OpenByte (no copyright line in the package's files)
 - Source: <https://github.com/OpenByteDev/dlopen2>, <https://crates.io/crates/dlopen2_derive/0.4.3>
-- License text: [MIT 194](#mit-194)
+- License text: [MIT 196](#mit-196)
 
 ### dom_query 0.28.0
 
 - License: MIT
 - Copyright (c) 2023 Mykola Humanov
 - Source: <https://github.com/niklak/dom_query>, <https://crates.io/crates/dom_query/0.28.0>
-- License text: [MIT 52](#mit-52)
+- License text: [MIT 54](#mit-54)
 
 ### downcast-rs 1.2.1
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2020 Ashish Myles and contributors
 - Source: <https://github.com/marcianx/downcast-rs>, <https://crates.io/crates/downcast-rs/1.2.1>
-- License text: [MIT 53](#mit-53)
+- License text: [MIT 55](#mit-55)
 
 ### dpi 0.1.2
 
@@ -690,7 +719,7 @@ library.
 - Copyright © 2008 Stephen L. Moshier or
 - Copyright © 2017-2018 Arm Limited
 - Source: <https://github.com/rust-windowing/winit>, <https://crates.io/crates/dpi/0.1.2>
-- License text: [Apache-2.0 1](#apache-20-1), [MIT 54](#mit-54)
+- License text: [Apache-2.0 2](#apache-20-2), [MIT 56](#mit-56)
 
 ### dtoa 1.0.11
 
@@ -725,7 +754,7 @@ library.
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2018-2026 RustCrypto Developers
 - Source: <https://github.com/RustCrypto/signatures>, <https://crates.io/crates/ed25519/3.0.0>
-- License text: [MIT 55](#mit-55)
+- License text: [MIT 57](#mit-57)
 
 ### ed25519-dalek 3.0.0
 
@@ -746,21 +775,21 @@ library.
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2017-2023 Maik Klein, Maja Kądziołka
 - Source: <https://github.com/meithecatte/enumflags2>, <https://crates.io/crates/enumflags2/0.7.12>
-- License text: [MIT 56](#mit-56)
+- License text: [MIT 58](#mit-58)
 
 ### enumflags2_derive 0.7.12
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2017 Maik Klein
 - Source: <https://github.com/meithecatte/enumflags2>, <https://crates.io/crates/enumflags2_derive/0.7.12>
-- License text: [MIT 57](#mit-57)
+- License text: [MIT 59](#mit-59)
 
 ### equivalent 1.0.3
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2016--2023
 - Source: <https://github.com/indexmap-rs/equivalent>, <https://crates.io/crates/equivalent/1.0.3>
-- License text: [MIT 58](#mit-58)
+- License text: [MIT 60](#mit-60)
 
 ### erased-serde 0.4.11
 
@@ -774,7 +803,7 @@ library.
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 Chris Wong
 - Source: <https://github.com/lambda-fairy/rust-errno>, <https://crates.io/crates/errno/0.3.15>
-- License text: [MIT 59](#mit-59)
+- License text: [MIT 61](#mit-61)
 
 ### error-code 3.4.0
 
@@ -802,14 +831,14 @@ library.
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2015 The rust-openssl-verify Developers
 - Source: <https://github.com/sfackler/rust-fallible-iterator>, <https://crates.io/crates/fallible-iterator/0.3.0>
-- License text: [MIT 60](#mit-60)
+- License text: [MIT 62](#mit-62)
 
 ### fallible-streaming-iterator 0.1.9
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2016 The fallible-streaming-iterator Developers
 - Source: <https://github.com/sfackler/fallible-streaming-iterator>, <https://crates.io/crates/fallible-streaming-iterator/0.1.9>
-- License text: [MIT 61](#mit-61)
+- License text: [MIT 63](#mit-63)
 
 ### fastrand 2.5.0
 
@@ -823,35 +852,35 @@ library.
 - License: MIT OR Apache-2.0, used under MIT
 - Authors: The image-rs Developers (no copyright line in the package's files)
 - Source: <https://github.com/image-rs/fdeflate>, <https://crates.io/crates/fdeflate/0.3.7>
-- License text: [MIT 62](#mit-62)
+- License text: [MIT 64](#mit-64)
 
 ### field-offset 0.3.6
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2016-2021 Diggory Blake, and other contributors.
 - Source: <https://github.com/Diggsey/rust-field-offset>, <https://crates.io/crates/field-offset/0.3.6>
-- License text: [MIT 63](#mit-63)
+- License text: [MIT 65](#mit-65)
 
 ### fixedbitset 0.5.9
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2015-2017
 - Source: <https://github.com/petgraph/fixedbitset>, <https://crates.io/crates/fixedbitset/0.5.9>
-- License text: [MIT 64](#mit-64)
+- License text: [MIT 66](#mit-66)
 
 ### flate2 1.1.11
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014-2026 Alex Crichton
 - Source: <https://github.com/rust-lang/flate2-rs>, <https://crates.io/crates/flate2/1.1.11>
-- License text: [MIT 65](#mit-65)
+- License text: [MIT 67](#mit-67)
 
 ### fnv 1.0.7
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2017 Contributors
 - Source: <https://github.com/servo/rust-fnv>, <https://crates.io/crates/fnv/1.0.7>
-- License text: [MIT 66](#mit-66)
+- License text: [MIT 68](#mit-68)
 
 ### foldhash 0.1.5
 
@@ -872,7 +901,7 @@ library.
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2013-2016 The rust-url developers
 - Source: <https://github.com/servo/rust-url>, <https://crates.io/crates/form_urlencoded/1.2.3>
-- License text: [MIT 67](#mit-67)
+- License text: [MIT 69](#mit-69)
 
 ### futures-channel 0.3.34
 
@@ -880,7 +909,7 @@ library.
 - Copyright (c) 2016 Alex Crichton
 - Copyright (c) 2017 The Tokio Authors
 - Source: <https://github.com/rust-lang/futures-rs>, <https://crates.io/crates/futures-channel/0.3.34>
-- License text: [MIT 68](#mit-68)
+- License text: [MIT 70](#mit-70)
 
 ### futures-core 0.3.34
 
@@ -888,7 +917,7 @@ library.
 - Copyright (c) 2016 Alex Crichton
 - Copyright (c) 2017 The Tokio Authors
 - Source: <https://github.com/rust-lang/futures-rs>, <https://crates.io/crates/futures-core/0.3.34>
-- License text: [MIT 68](#mit-68)
+- License text: [MIT 70](#mit-70)
 
 ### futures-executor 0.3.34
 
@@ -896,7 +925,7 @@ library.
 - Copyright (c) 2016 Alex Crichton
 - Copyright (c) 2017 The Tokio Authors
 - Source: <https://github.com/rust-lang/futures-rs>, <https://crates.io/crates/futures-executor/0.3.34>
-- License text: [MIT 68](#mit-68)
+- License text: [MIT 70](#mit-70)
 
 ### futures-io 0.3.34
 
@@ -904,7 +933,7 @@ library.
 - Copyright (c) 2016 Alex Crichton
 - Copyright (c) 2017 The Tokio Authors
 - Source: <https://github.com/rust-lang/futures-rs>, <https://crates.io/crates/futures-io/0.3.34>
-- License text: [MIT 68](#mit-68)
+- License text: [MIT 70](#mit-70)
 
 ### futures-lite 2.6.1
 
@@ -912,7 +941,7 @@ library.
 - Copyright (c) 2016 Alex Crichton
 - Copyright (c) 2017 The Tokio Authors
 - Source: <https://github.com/smol-rs/futures-lite>, <https://crates.io/crates/futures-lite/2.6.1>
-- License text: [MIT 17](#mit-17), [MIT 10](#mit-10)
+- License text: [MIT 19](#mit-19), [MIT 10](#mit-10)
 
 ### futures-macro 0.3.34
 
@@ -920,7 +949,7 @@ library.
 - Copyright (c) 2016 Alex Crichton
 - Copyright (c) 2017 The Tokio Authors
 - Source: <https://github.com/rust-lang/futures-rs>, <https://crates.io/crates/futures-macro/0.3.34>
-- License text: [MIT 68](#mit-68)
+- License text: [MIT 70](#mit-70)
 
 ### futures-sink 0.3.34
 
@@ -928,7 +957,7 @@ library.
 - Copyright (c) 2016 Alex Crichton
 - Copyright (c) 2017 The Tokio Authors
 - Source: <https://github.com/rust-lang/futures-rs>, <https://crates.io/crates/futures-sink/0.3.34>
-- License text: [MIT 68](#mit-68)
+- License text: [MIT 70](#mit-70)
 
 ### futures-task 0.3.34
 
@@ -936,7 +965,7 @@ library.
 - Copyright (c) 2016 Alex Crichton
 - Copyright (c) 2017 The Tokio Authors
 - Source: <https://github.com/rust-lang/futures-rs>, <https://crates.io/crates/futures-task/0.3.34>
-- License text: [MIT 68](#mit-68)
+- License text: [MIT 70](#mit-70)
 
 ### futures-util 0.3.34
 
@@ -944,14 +973,14 @@ library.
 - Copyright (c) 2016 Alex Crichton
 - Copyright (c) 2017 The Tokio Authors
 - Source: <https://github.com/rust-lang/futures-rs>, <https://crates.io/crates/futures-util/0.3.34>
-- License text: [MIT 68](#mit-68)
+- License text: [MIT 70](#mit-70)
 
 ### gdk 0.18.2
 
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk3-rs>, <https://crates.io/crates/gdk/0.18.2>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 Notice file COPYRIGHT:
 
@@ -977,7 +1006,7 @@ library.
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk-rs-core>, <https://crates.io/crates/gdk-pixbuf/0.18.5>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 Notice file COPYRIGHT:
 
@@ -1003,28 +1032,28 @@ library.
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk-rs-core>, <https://crates.io/crates/gdk-pixbuf-sys/0.18.0>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 ### gdk-sys 0.18.2
 
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk3-rs>, <https://crates.io/crates/gdk-sys/0.18.2>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 ### gdkwayland-sys 0.18.2
 
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk3-rs>, <https://crates.io/crates/gdkwayland-sys/0.18.2>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 ### gdkx11 0.18.2
 
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk3-rs>, <https://crates.io/crates/gdkx11/0.18.2>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 Notice file COPYRIGHT:
 
@@ -1050,21 +1079,21 @@ library.
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk3-rs>, <https://crates.io/crates/gdkx11-sys/0.18.2>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 ### generic-array 0.14.7
 
 - License: MIT
 - Copyright (c) 2015 Bartłomiej Kamiński
 - Source: <https://github.com/fizyk20/generic-array>, <https://crates.io/crates/generic-array/0.14.7>
-- License text: [MIT 69](#mit-69)
+- License text: [MIT 71](#mit-71)
 
 ### gethostname 1.1.0
 
 - License: Apache-2.0
 - Authors: Sebastian Wiesner (no copyright line in the package's files)
 - Source: <https://codeberg.org/swsnr/gethostname.rs>, <https://crates.io/crates/gethostname/1.1.0>
-- License text: [Apache-2.0 2](#apache-20-2)
+- License text: [Apache-2.0 3](#apache-20-3)
 
 ### getrandom 0.2.17
 
@@ -1072,7 +1101,7 @@ library.
 - Copyright (c) 2018-2024 The rust-random Project Developers
 - Copyright (c) 2014 The Rust Project Developers
 - Source: <https://github.com/rust-random/getrandom>, <https://crates.io/crates/getrandom/0.2.17>
-- License text: [MIT 70](#mit-70)
+- License text: [MIT 72](#mit-72)
 
 ### getrandom 0.3.4
 
@@ -1080,7 +1109,7 @@ library.
 - Copyright (c) 2018-2025 The rust-random Project Developers
 - Copyright (c) 2014 The Rust Project Developers
 - Source: <https://github.com/rust-random/getrandom>, <https://crates.io/crates/getrandom/0.3.4>
-- License text: [MIT 71](#mit-71)
+- License text: [MIT 73](#mit-73)
 
 ### getrandom 0.4.3
 
@@ -1088,14 +1117,14 @@ library.
 - Copyright (c) 2018-2026 The rust-random Project Developers
 - Copyright (c) 2014 The Rust Project Developers
 - Source: <https://github.com/rust-random/getrandom>, <https://crates.io/crates/getrandom/0.4.3>
-- License text: [MIT 72](#mit-72)
+- License text: [MIT 74](#mit-74)
 
 ### gio 0.18.4
 
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk-rs-core>, <https://crates.io/crates/gio/0.18.4>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 Notice file COPYRIGHT:
 
@@ -1121,14 +1150,14 @@ library.
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk-rs-core>, <https://crates.io/crates/gio-sys/0.18.1>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 ### glib 0.18.5
 
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk-rs-core>, <https://crates.io/crates/glib/0.18.5>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 Notice file COPYRIGHT:
 
@@ -1154,7 +1183,7 @@ library.
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk-rs-core>, <https://crates.io/crates/glib-macros/0.18.5>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 Notice file COPYRIGHT:
 
@@ -1180,35 +1209,35 @@ library.
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk-rs-core>, <https://crates.io/crates/glib-sys/0.18.1>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 ### glob 0.3.4
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 The Rust Project Developers
 - Source: <https://github.com/rust-lang/glob>, <https://crates.io/crates/glob/0.3.4>
-- License text: [MIT 21](#mit-21)
+- License text: [MIT 23](#mit-23)
 
 ### global-hotkey 0.8.0
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2022-2022 Tauri Programme within The Commons Conservancy
 - Source: <https://github.com/tauri-apps/global-hotkey>, <https://crates.io/crates/global-hotkey/0.8.0>
-- License text: [MIT 73](#mit-73)
+- License text: [MIT 75](#mit-75)
 
 ### gobject-sys 0.18.0
 
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk-rs-core>, <https://crates.io/crates/gobject-sys/0.18.0>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 ### gtk 0.18.2
 
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk3-rs>, <https://crates.io/crates/gtk/0.18.2>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 Notice file COPYRIGHT:
 
@@ -1234,14 +1263,14 @@ library.
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk3-rs>, <https://crates.io/crates/gtk-sys/0.18.2>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 ### gtk3-macros 0.18.2
 
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk3-rs>, <https://crates.io/crates/gtk3-macros/0.18.2>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 Notice file COPYRIGHT:
 
@@ -1267,28 +1296,28 @@ library.
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2016 Amanieu d'Antras
 - Source: <https://github.com/rust-lang/hashbrown>, <https://crates.io/crates/hashbrown/0.15.5>
-- License text: [MIT 74](#mit-74)
+- License text: [MIT 76](#mit-76)
 
 ### hashbrown 0.17.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2016 Amanieu d'Antras
 - Source: <https://github.com/rust-lang/hashbrown>, <https://crates.io/crates/hashbrown/0.17.2>
-- License text: [MIT 74](#mit-74)
+- License text: [MIT 76](#mit-76)
 
 ### heck 0.4.1
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2015 The Rust Project Developers
 - Source: <https://github.com/withoutboats/heck>, <https://crates.io/crates/heck/0.4.1>
-- License text: [MIT 75](#mit-75)
+- License text: [MIT 77](#mit-77)
 
 ### heck 0.5.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2015 The Rust Project Developers
 - Source: <https://github.com/withoutboats/heck>, <https://crates.io/crates/heck/0.5.0>
-- License text: [MIT 75](#mit-75)
+- License text: [MIT 77](#mit-77)
 
 ### hex 0.4.3
 
@@ -1296,7 +1325,7 @@ library.
 - Copyright (c) 2013-2014 The Rust Project Developers.
 - Copyright (c) 2015-2020 The rust-hex Developers
 - Source: <https://github.com/KokaKiwi/rust-hex>, <https://crates.io/crates/hex/0.4.3>
-- License text: [MIT 76](#mit-76)
+- License text: [MIT 78](#mit-78)
 
 ### hkdf 0.13.0
 
@@ -1304,91 +1333,91 @@ library.
 - Copyright (c) 2015-2018 Vlad Filippov
 - Copyright (c) 2018-2021 RustCrypto Developers
 - Source: <https://github.com/RustCrypto/KDFs>, <https://crates.io/crates/hkdf/0.13.0>
-- License text: [MIT 77](#mit-77)
+- License text: [MIT 79](#mit-79)
 
 ### hmac 0.13.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2017 Artyom Pavlov
 - Source: <https://github.com/RustCrypto/MACs>, <https://crates.io/crates/hmac/0.13.0>
-- License text: [MIT 49](#mit-49)
+- License text: [MIT 51](#mit-51)
 
 ### hpke 0.15.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2020 Michael Rosenberg
 - Source: <https://github.com/rozbb/rust-hpke>, <https://crates.io/crates/hpke/0.15.2>
-- License text: [MIT 78](#mit-78)
+- License text: [MIT 80](#mit-80)
 
 ### html5ever 0.39.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 The html5ever Project Developers
 - Source: <https://github.com/servo/html5ever>, <https://crates.io/crates/html5ever/0.39.0>
-- License text: [MIT 79](#mit-79)
+- License text: [MIT 81](#mit-81)
 
 ### http 1.5.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2017 http-rs authors
 - Source: <https://github.com/hyperium/http>, <https://crates.io/crates/http/1.5.0>
-- License text: [MIT 80](#mit-80)
+- License text: [MIT 82](#mit-82)
 
 ### http-body 1.1.0
 
 - License: MIT
 - Copyright (c) 2019-2026 Sean McArthur & Hyper Contributors
 - Source: <https://github.com/hyperium/http-body>, <https://crates.io/crates/http-body/1.1.0>
-- License text: [MIT 81](#mit-81)
+- License text: [MIT 83](#mit-83)
 
 ### http-body-util 0.1.5
 
 - License: MIT
 - Copyright (c) 2019-2026 Sean McArthur & Hyper Contributors
 - Source: <https://github.com/hyperium/http-body>, <https://crates.io/crates/http-body-util/0.1.5>
-- License text: [MIT 81](#mit-81)
+- License text: [MIT 83](#mit-83)
 
 ### httparse 1.10.1
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2015-2025 Sean McArthur
 - Source: <https://github.com/seanmonstar/httparse>, <https://crates.io/crates/httparse/1.10.1>
-- License text: [MIT 82](#mit-82)
+- License text: [MIT 84](#mit-84)
 
 ### hybrid-array 0.4.15
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2022-2026 The RustCrypto Project Developers
 - Source: <https://github.com/RustCrypto/hybrid-array>, <https://crates.io/crates/hybrid-array/0.4.15>
-- License text: [MIT 32](#mit-32)
+- License text: [MIT 34](#mit-34)
 
 ### hyper 1.13.0
 
 - License: MIT
 - Copyright (c) 2014-2026 Sean McArthur
 - Source: <https://github.com/hyperium/hyper>, <https://crates.io/crates/hyper/1.13.0>
-- License text: [MIT 83](#mit-83)
+- License text: [MIT 85](#mit-85)
 
 ### hyper-rustls 0.27.10
 
 - License: Apache-2.0 OR ISC OR MIT, used under MIT
 - Copyright (c) 2016 Joseph Birr-Pixton \<jpixton@gmail.com\>
 - Source: <https://github.com/rustls/hyper-rustls>, <https://crates.io/crates/hyper-rustls/0.27.10>
-- License text: [MIT 84](#mit-84)
+- License text: [MIT 86](#mit-86)
 
 ### hyper-util 0.1.21
 
 - License: MIT
 - Copyright (c) 2023-2025 Sean McArthur
 - Source: <https://github.com/hyperium/hyper-util>, <https://crates.io/crates/hyper-util/0.1.21>
-- License text: [MIT 85](#mit-85)
+- License text: [MIT 87](#mit-87)
 
 ### ico 0.6.0
 
 - License: MIT
 - Copyright (c) 2018 Matthew D. Steele
 - Source: <https://github.com/mdsteele/rust-ico>, <https://crates.io/crates/ico/0.6.0>
-- License text: [MIT 86](#mit-86)
+- License text: [MIT 88](#mit-88)
 
 ### icu_collections 2.4.0
 
@@ -1444,42 +1473,42 @@ library.
 - License: MIT OR Apache-2.0, used under MIT
 - Authors: Ted Driggs (no copyright line in the package's files)
 - Source: <https://github.com/TedDriggs/ident_case>, <https://crates.io/crates/ident_case/1.0.1>
-- License text: [MIT 87](#mit-87)
+- License text: [MIT 89](#mit-89)
 
 ### idna 1.1.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2013-2025 The rust-url developers
 - Source: <https://github.com/servo/rust-url>, <https://crates.io/crates/idna/1.1.0>
-- License text: [MIT 88](#mit-88)
+- License text: [MIT 90](#mit-90)
 
 ### idna_adapter 1.2.2
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) The rust-url developers
 - Source: <https://github.com/hsivonen/idna_adapter>, <https://crates.io/crates/idna_adapter/1.2.2>
-- License text: [MIT 89](#mit-89)
+- License text: [MIT 91](#mit-91)
 
 ### image 0.25.10
 
 - License: MIT OR Apache-2.0, used under MIT
 - Authors: The image-rs Developers (no copyright line in the package's files)
 - Source: <https://github.com/image-rs/image>, <https://crates.io/crates/image/0.25.10>
-- License text: [MIT 62](#mit-62)
+- License text: [MIT 64](#mit-64)
 
 ### indexmap 2.14.2
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2016--2017
 - Source: <https://github.com/indexmap-rs/indexmap>, <https://crates.io/crates/indexmap/2.14.2>
-- License text: [MIT 90](#mit-90)
+- License text: [MIT 92](#mit-92)
 
 ### infer 0.22.0
 
 - License: MIT
 - Copyright (c) 2019 Bojan
 - Source: <https://github.com/bojand/infer>, <https://crates.io/crates/infer/0.22.0>
-- License text: [MIT 91](#mit-91)
+- License text: [MIT 93](#mit-93)
 
 ### inout 0.2.6
 
@@ -1487,14 +1516,14 @@ library.
 - Copyright (c) 2022-2025 The RustCrypto Project Developers
 - Copyright (c) 2022 Artyom Pavlov
 - Source: <https://github.com/RustCrypto/utils>, <https://crates.io/crates/inout/0.2.6>
-- License text: [MIT 92](#mit-92)
+- License text: [MIT 94](#mit-94)
 
 ### ipnet 2.12.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright 2017 Juniper Networks, Inc.
 - Source: <https://github.com/krisprice/ipnet>, <https://crates.io/crates/ipnet/2.12.2>
-- License text: [MIT 93](#mit-93)
+- License text: [MIT 95](#mit-95)
 
 ### itoa 1.0.19
 
@@ -1509,56 +1538,56 @@ library.
 - Copyright (c) 2013-2021, The Gtk-rs Project Developers.
 - Copyright (c) 2021, Tauri Programme within The Commons Conservancy.
 - Source: <https://github.com/tauri-apps/javascriptcore-rs>, <https://crates.io/crates/javascriptcore-rs/1.1.2>
-- License text: [MIT 94](#mit-94)
+- License text: [MIT 96](#mit-96)
 
 ### javascriptcore-rs-sys 1.1.1
 
 - License: MIT
 - Copyright (c) 2013-2017, The Gtk-rs Project Developers.
 - Source: <https://github.com/tauri-apps/javascriptcore-rs>, <https://crates.io/crates/javascriptcore-rs-sys/1.1.1>
-- License text: [MIT 95](#mit-95)
+- License text: [MIT 97](#mit-97)
 
 ### json-patch 4.2.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2017 Ivan Dubrov
 - Source: <https://github.com/idubrov/json-patch>, <https://crates.io/crates/json-patch/4.2.0>
-- License text: [MIT 96](#mit-96)
+- License text: [MIT 98](#mit-98)
 
 ### jsonptr 0.7.1
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2022 Chance Dinkins
 - Source: <https://github.com/chanced/jsonptr>, <https://crates.io/crates/jsonptr/0.7.1>
-- License text: [MIT 97](#mit-97)
+- License text: [MIT 99](#mit-99)
 
 ### keyboard-types 0.7.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2017 Pyfisch
 - Source: <https://github.com/pyfisch/keyboard-types>, <https://crates.io/crates/keyboard-types/0.7.0>
-- License text: [MIT 98](#mit-98)
+- License text: [MIT 100](#mit-100)
 
 ### keyboard-types 0.8.3
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2017 Pyfisch
 - Source: <https://github.com/rust-windowing/keyboard-types>, <https://crates.io/crates/keyboard-types/0.8.3>
-- License text: [MIT 98](#mit-98)
+- License text: [MIT 100](#mit-100)
 
 ### keyring 4.2.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2016 keyring Developers
 - Source: <https://github.com/open-source-cooperative/keyring-rs>, <https://crates.io/crates/keyring/4.2.0>
-- License text: [MIT 99](#mit-99)
+- License text: [MIT 101](#mit-101)
 
 ### keyring-core 1.1.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2016 keyring Developers
 - Source: <https://github.com/open-source-cooperative/keyring-core>, <https://crates.io/crates/keyring-core/1.1.0>
-- License text: [MIT 99](#mit-99)
+- License text: [MIT 101](#mit-101)
 
 ### libappindicator 0.9.0
 
@@ -1566,28 +1595,28 @@ library.
 - Copyright (c) 2017-2021 qDot
 - Copyright (c) 2021 Tauri Apps Contributors
 - Source: <https://crates.io/crates/libappindicator/0.9.0>
-- License text: [MIT 100](#mit-100)
+- License text: [MIT 102](#mit-102)
 
 ### libappindicator-sys 0.9.0
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright: not named in the package's files; see its source
 - Source: <https://crates.io/crates/libappindicator-sys/0.9.0>
-- License text: [MIT 194](#mit-194)
+- License text: [MIT 196](#mit-196)
 
 ### libc 0.2.191
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) The Rust Project Developers
 - Source: <https://github.com/rust-lang/libc>, <https://crates.io/crates/libc/0.2.191>
-- License text: [MIT 101](#mit-101)
+- License text: [MIT 103](#mit-103)
 
 ### libdbus-sys 0.2.7
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2014-2018 David Henningsson \<diwic@ubuntu.com\> and other contributors
 - Source: <https://github.com/diwic/dbus-rs>, <https://crates.io/crates/libdbus-sys/0.2.7>
-- License text: [MIT 102](#mit-102), [MIT 46](#mit-46)
+- License text: [MIT 104](#mit-104), [MIT 48](#mit-48)
 
 ### libloading 0.7.4
 
@@ -1601,7 +1630,7 @@ library.
 - License: MIT
 - Copyright (c) 2014 The rusqlite developers
 - Source: <https://github.com/rusqlite/rusqlite>, <https://crates.io/crates/libsqlite3-sys/0.41.0>
-- License text: [MIT 103](#mit-103)
+- License text: [MIT 105](#mit-105)
 
 ### linux-raw-sys 0.12.1
 
@@ -1656,21 +1685,21 @@ at your option.
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2016 The Rust Project Developers
 - Source: <https://github.com/Amanieu/parking_lot>, <https://crates.io/crates/lock_api/0.4.14>
-- License text: [MIT 105](#mit-105)
+- License text: [MIT 107](#mit-107)
 
 ### log 0.4.35
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 The Rust Project Developers
 - Source: <https://github.com/rust-lang/log>, <https://crates.io/crates/log/0.4.35>
-- License text: [MIT 21](#mit-21)
+- License text: [MIT 23](#mit-23)
 
 ### markup5ever 0.39.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 The html5ever Project Developers
 - Source: <https://github.com/servo/html5ever>, <https://crates.io/crates/markup5ever/0.39.0>
-- License text: [MIT 79](#mit-79)
+- License text: [MIT 81](#mit-81)
 
 ### memchr 2.8.3
 
@@ -1684,14 +1713,14 @@ at your option.
 - License: MIT
 - Copyright (c) 2017 Gilad Naaman
 - Source: <https://github.com/Gilnaa/memoffset>, <https://crates.io/crates/memoffset/0.9.1>
-- License text: [MIT 108](#mit-108)
+- License text: [MIT 110](#mit-110)
 
 ### mime 0.3.18
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 Sean McArthur
 - Source: <https://github.com/hyperium/mime>, <https://crates.io/crates/mime/0.3.18>
-- License text: [MIT 109](#mit-109)
+- License text: [MIT 111](#mit-111)
 
 ### minisign-verify 0.3.0
 
@@ -1700,7 +1729,7 @@ at your option.
 - Copyright (c) 2006-2009 Graydon Hoare
 - Copyright (c) 2009-2013 Mozilla Foundation
 - Source: <https://github.com/jedisct1/rust-minisign-verify>, <https://crates.io/crates/minisign-verify/0.3.0>
-- License text: [MIT 110](#mit-110)
+- License text: [MIT 112](#mit-112)
 
 ### miniz_oxide 0.8.9
 
@@ -1710,7 +1739,7 @@ at your option.
 - Copyright (c) 2017 Frommi
 - Copyright (c) 2017-2024 oyvindln
 - Source: <https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide>, <https://crates.io/crates/miniz_oxide/0.8.9>
-- License text: [MIT 111](#mit-111), [MIT 112](#mit-112)
+- License text: [MIT 113](#mit-113), [MIT 114](#mit-114)
 
 ### miniz_oxide 0.9.1
 
@@ -1720,105 +1749,105 @@ at your option.
 - Copyright (c) 2017 Frommi
 - Copyright (c) 2017-2024 oyvindln
 - Source: <https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide>, <https://crates.io/crates/miniz_oxide/0.9.1>
-- License text: [MIT 111](#mit-111), [MIT 112](#mit-112)
+- License text: [MIT 113](#mit-113), [MIT 114](#mit-114)
 
 ### mio 1.2.5
 
 - License: MIT
 - Copyright (c) 2014 Carl Lerche and other MIO contributors
 - Source: <https://github.com/tokio-rs/mio>, <https://crates.io/crates/mio/1.2.5>
-- License text: [MIT 113](#mit-113)
+- License text: [MIT 115](#mit-115)
 
 ### moxcms 0.8.1
 
 - License: BSD-3-Clause OR Apache-2.0, used under Apache-2.0
 - Copyright 2024 Radzivon Bartoshyk
 - Source: <https://github.com/awxkee/moxcms>, <https://crates.io/crates/moxcms/0.8.1>
-- License text: [Apache-2.0 3](#apache-20-3)
+- License text: [Apache-2.0 4](#apache-20-4)
 
 ### muda 0.20.0
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2022-2022 Tauri Programme within The Commons Conservancy
 - Source: <https://github.com/tauri-apps/muda>, <https://crates.io/crates/muda/0.20.0>
-- License text: [MIT 73](#mit-73)
+- License text: [MIT 75](#mit-75)
 
 ### new_debug_unreachable 1.0.6
 
 - License: MIT
 - Copyright (c) 2015 Jonathan Reem
 - Source: <https://github.com/mbrubeck/rust-debug-unreachable>, <https://crates.io/crates/new_debug_unreachable/1.0.6>
-- License text: [MIT 114](#mit-114)
+- License text: [MIT 116](#mit-116)
 
 ### nix 0.31.4
 
 - License: MIT
 - Copyright (c) 2015 Carl Lerche + nix-rust Authors
 - Source: <https://github.com/nix-rust/nix>, <https://crates.io/crates/nix/0.31.4>
-- License text: [MIT 115](#mit-115)
+- License text: [MIT 117](#mit-117)
 
 ### nom 8.0.0
 
 - License: MIT
 - Copyright (c) 2014-2019 Geoffroy Couprie
 - Source: <https://github.com/rust-bakery/nom>, <https://crates.io/crates/nom/8.0.0>
-- License text: [MIT 116](#mit-116)
+- License text: [MIT 118](#mit-118)
 
 ### num 0.4.3
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 The Rust Project Developers
 - Source: <https://github.com/rust-num/num>, <https://crates.io/crates/num/0.4.3>
-- License text: [MIT 21](#mit-21)
+- License text: [MIT 23](#mit-23)
 
 ### num-bigint 0.4.8
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 The Rust Project Developers
 - Source: <https://github.com/rust-num/num-bigint>, <https://crates.io/crates/num-bigint/0.4.8>
-- License text: [MIT 21](#mit-21)
+- License text: [MIT 23](#mit-23)
 
 ### num-complex 0.4.6
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 The Rust Project Developers
 - Source: <https://github.com/rust-num/num-complex>, <https://crates.io/crates/num-complex/0.4.6>
-- License text: [MIT 21](#mit-21)
+- License text: [MIT 23](#mit-23)
 
 ### num-conv 0.2.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Jacob Pratt
 - Source: <https://github.com/jhpratt/num-conv>, <https://crates.io/crates/num-conv/0.2.2>
-- License text: [MIT 117](#mit-117)
+- License text: [MIT 119](#mit-119)
 
 ### num-integer 0.1.47
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 The Rust Project Developers
 - Source: <https://github.com/rust-num/num-integer>, <https://crates.io/crates/num-integer/0.1.47>
-- License text: [MIT 21](#mit-21)
+- License text: [MIT 23](#mit-23)
 
 ### num-iter 0.1.46
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 The Rust Project Developers
 - Source: <https://github.com/rust-num/num-iter>, <https://crates.io/crates/num-iter/0.1.46>
-- License text: [MIT 21](#mit-21)
+- License text: [MIT 23](#mit-23)
 
 ### num-rational 0.4.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 The Rust Project Developers
 - Source: <https://github.com/rust-num/num-rational>, <https://crates.io/crates/num-rational/0.4.2>
-- License text: [MIT 21](#mit-21)
+- License text: [MIT 23](#mit-23)
 
 ### num-traits 0.2.19
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 The Rust Project Developers
 - Source: <https://github.com/rust-num/num-traits>, <https://crates.io/crates/num-traits/0.2.19>
-- License text: [MIT 21](#mit-21)
+- License text: [MIT 23](#mit-23)
 
 ### once_cell 1.21.4
 
@@ -1832,7 +1861,7 @@ at your option.
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 Alex Crichton
 - Source: <https://github.com/rustls/openssl-probe>, <https://crates.io/crates/openssl-probe/0.2.2>
-- License text: [MIT 29](#mit-29)
+- License text: [MIT 31](#mit-31)
 
 ### option-ext 0.2.0
 
@@ -1853,21 +1882,21 @@ at your option.
 - License: MIT
 - Copyright (c) 2017 Stanislav Tkach
 - Source: <https://github.com/stanislav-tkach/os_info>, <https://crates.io/crates/os_info/3.15.0>
-- License text: [MIT 118](#mit-118)
+- License text: [MIT 120](#mit-120)
 
 ### os_pipe 1.2.3
 
 - License: MIT
 - Authors: Jack O'Connor (no copyright line in the package's files)
 - Source: <https://github.com/oconnor663/os_pipe.rs>, <https://crates.io/crates/os_pipe/1.2.3>
-- License text: [MIT 119](#mit-119)
+- License text: [MIT 121](#mit-121)
 
 ### pango 0.18.3
 
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk-rs-core>, <https://crates.io/crates/pango/0.18.3>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 Notice file COPYRIGHT:
 
@@ -1893,7 +1922,7 @@ library.
 - License: MIT
 - Authors: The gtk-rs Project Developers (no copyright line in the package's files)
 - Source: <https://github.com/gtk-rs/gtk-rs-core>, <https://crates.io/crates/pango-sys/0.18.0>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 ### parking 2.2.1
 
@@ -1907,56 +1936,56 @@ library.
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2016 The Rust Project Developers
 - Source: <https://github.com/Amanieu/parking_lot>, <https://crates.io/crates/parking_lot/0.12.5>
-- License text: [MIT 105](#mit-105)
+- License text: [MIT 107](#mit-107)
 
 ### parking_lot_core 0.9.12
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2016 The Rust Project Developers
 - Source: <https://github.com/Amanieu/parking_lot>, <https://crates.io/crates/parking_lot_core/0.9.12>
-- License text: [MIT 105](#mit-105)
+- License text: [MIT 107](#mit-107)
 
 ### percent-encoding 2.3.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2013-2025 The rust-url developers
 - Source: <https://github.com/servo/rust-url>, <https://crates.io/crates/percent-encoding/2.3.2>
-- License text: [MIT 88](#mit-88)
+- License text: [MIT 90](#mit-90)
 
 ### petgraph 0.8.3
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2015
 - Source: <https://github.com/petgraph/petgraph>, <https://crates.io/crates/petgraph/0.8.3>
-- License text: [MIT 120](#mit-120)
+- License text: [MIT 122](#mit-122)
 
 ### phf 0.13.1
 
 - License: MIT
 - Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
 - Source: <https://github.com/rust-phf/rust-phf>, <https://crates.io/crates/phf/0.13.1>
-- License text: [MIT 121](#mit-121)
+- License text: [MIT 123](#mit-123)
 
 ### phf_generator 0.13.1
 
 - License: MIT
 - Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
 - Source: <https://github.com/rust-phf/rust-phf>, <https://crates.io/crates/phf_generator/0.13.1>
-- License text: [MIT 121](#mit-121)
+- License text: [MIT 123](#mit-123)
 
 ### phf_macros 0.13.1
 
 - License: MIT
 - Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
 - Source: <https://github.com/rust-phf/rust-phf>, <https://crates.io/crates/phf_macros/0.13.1>
-- License text: [MIT 121](#mit-121)
+- License text: [MIT 123](#mit-123)
 
 ### phf_shared 0.13.1
 
 - License: MIT
 - Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
 - Source: <https://github.com/rust-phf/rust-phf>, <https://crates.io/crates/phf_shared/0.13.1>
-- License text: [MIT 121](#mit-121)
+- License text: [MIT 123](#mit-123)
 
 ### pin-project-lite 0.2.18
 
@@ -1977,14 +2006,14 @@ library.
 - License: MIT
 - Copyright (c) 2015 Edward Barnard
 - Source: <https://github.com/ebarnard/rust-plist>, <https://crates.io/crates/plist/1.10.4>
-- License text: [MIT 122](#mit-122)
+- License text: [MIT 124](#mit-124)
 
 ### png 0.18.1
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2015 nwin
 - Source: <https://github.com/image-rs/image-png>, <https://crates.io/crates/png/0.18.1>
-- License text: [MIT 123](#mit-123)
+- License text: [MIT 125](#mit-125)
 
 ### polling 3.11.0
 
@@ -1998,7 +2027,7 @@ library.
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2015-2026 The RustCrypto Project Developers
 - Source: <https://github.com/RustCrypto/universal-hashes>, <https://crates.io/crates/poly1305/0.9.1>
-- License text: [MIT 124](#mit-124)
+- License text: [MIT 126](#mit-126)
 
 ### potential_utf 0.1.6
 
@@ -2012,14 +2041,14 @@ library.
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2023 Jacob Pratt et al.
 - Source: <https://github.com/jhpratt/powerfmt>, <https://crates.io/crates/powerfmt/0.2.1>
-- License text: [MIT 125](#mit-125)
+- License text: [MIT 127](#mit-127)
 
 ### precomputed-hash 0.1.1
 
 - License: MIT
 - Copyright (c) 2017 Emilio Cobos Álvarez
 - Source: <https://github.com/emilio/precomputed-hash>, <https://crates.io/crates/precomputed-hash/0.1.1>
-- License text: [MIT 126](#mit-126)
+- License text: [MIT 128](#mit-128)
 
 ### proc-macro-crate 1.3.1
 
@@ -2047,14 +2076,14 @@ library.
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2019-2020 CreepySkeleton
 - Source: <https://gitlab.com/CreepySkeleton/proc-macro-error>, <https://crates.io/crates/proc-macro-error/1.0.4>
-- License text: [MIT 127](#mit-127)
+- License text: [MIT 129](#mit-129)
 
 ### proc-macro-error-attr 1.0.4
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2019-2020 CreepySkeleton
 - Source: <https://gitlab.com/CreepySkeleton/proc-macro-error>, <https://crates.io/crates/proc-macro-error-attr/1.0.4>
-- License text: [MIT 127](#mit-127)
+- License text: [MIT 129](#mit-129)
 
 ### proc-macro2 1.0.107
 
@@ -2068,21 +2097,21 @@ library.
 - License: BSD-3-Clause OR Apache-2.0, used under Apache-2.0
 - Copyright 2024 Radzivon Bartoshyk
 - Source: <https://github.com/awxkee/pxfm>, <https://crates.io/crates/pxfm/0.1.30>
-- License text: [Apache-2.0 3](#apache-20-3)
+- License text: [Apache-2.0 4](#apache-20-4)
 
 ### quick-xml 0.41.0
 
 - License: MIT
 - Copyright (c) 2016 Johann Tuffe
 - Source: <https://github.com/tafia/quick-xml>, <https://crates.io/crates/quick-xml/0.41.0>
-- License text: [MIT 129](#mit-129)
+- License text: [MIT 131](#mit-131)
 
 ### quick-xml 0.42.0
 
 - License: MIT
 - Copyright (c) 2016 Johann Tuffe
 - Source: <https://github.com/tafia/quick-xml>, <https://crates.io/crates/quick-xml/0.42.0>
-- License text: [MIT 129](#mit-129)
+- License text: [MIT 131](#mit-131)
 
 ### quote 1.0.47
 
@@ -2096,7 +2125,7 @@ library.
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2018-2026 The Rand Project Developers
 - Source: <https://github.com/rust-random/rand_core>, <https://crates.io/crates/rand_core/0.10.1>
-- License text: [MIT 130](#mit-130)
+- License text: [MIT 132](#mit-132)
 
 Notice file COPYRIGHT:
 
@@ -2117,42 +2146,42 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 - License: MIT OR Apache-2.0 OR Zlib, used under MIT
 - Copyright (c) 2019 Osspial
 - Source: <https://github.com/rust-windowing/raw-window-handle>, <https://crates.io/crates/raw-window-handle/0.6.2>
-- License text: [MIT 131](#mit-131)
+- License text: [MIT 133](#mit-133)
 
 ### regex 1.13.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 The Rust Project Developers
 - Source: <https://github.com/rust-lang/regex>, <https://crates.io/crates/regex/1.13.2>
-- License text: [MIT 21](#mit-21)
+- License text: [MIT 23](#mit-23)
 
 ### regex-automata 0.4.19
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 The Rust Project Developers
 - Source: <https://github.com/rust-lang/regex>, <https://crates.io/crates/regex-automata/0.4.19>
-- License text: [MIT 21](#mit-21)
+- License text: [MIT 23](#mit-23)
 
 ### regex-syntax 0.8.12
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 The Rust Project Developers
 - Source: <https://github.com/rust-lang/regex>, <https://crates.io/crates/regex-syntax/0.8.12>
-- License text: [MIT 21](#mit-21)
+- License text: [MIT 23](#mit-23)
 
 ### reqwest 0.13.5
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2016-2026 Sean McArthur
 - Source: <https://github.com/seanmonstar/reqwest>, <https://crates.io/crates/reqwest/0.13.5>
-- License text: [MIT 133](#mit-133)
+- License text: [MIT 135](#mit-135)
 
 ### rfd 0.17.2
 
 - License: MIT
 - Copyright (c) 2022 Bartłomiej Maryńczak
 - Source: <https://github.com/PolyMeilex/rfd>, <https://crates.io/crates/rfd/0.17.2>
-- License text: [MIT 134](#mit-134)
+- License text: [MIT 136](#mit-136)
 
 ### ring 0.17.14
 
@@ -2161,14 +2190,14 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 - Copyright 2015 The Chromium Authors. All rights reserved.
 - Copyright 2015-2025 Brian Smith.
 - Source: <https://github.com/briansmith/ring>, <https://crates.io/crates/ring/0.17.14>
-- License text: [Apache-2.0 4](#apache-20-4), [ISC 2](#isc-2)
+- License text: [Apache-2.0 5](#apache-20-5), [ISC 2](#isc-2)
 
 ### rusqlite 0.44.0
 
 - License: MIT
 - Copyright (c) 2014 The rusqlite developers
 - Source: <https://github.com/rusqlite/rusqlite>, <https://crates.io/crates/rusqlite/0.44.0>
-- License text: [MIT 103](#mit-103)
+- License text: [MIT 105](#mit-105)
 
 ### rustc-hash 2.1.3
 
@@ -2223,28 +2252,28 @@ at your option.
 - License: Apache-2.0 OR ISC OR MIT, used under MIT
 - Copyright (c) 2016 Joseph Birr-Pixton \<jpixton@gmail.com\>
 - Source: <https://github.com/rustls/rustls>, <https://crates.io/crates/rustls/0.23.46>
-- License text: [MIT 84](#mit-84)
+- License text: [MIT 86](#mit-86)
 
 ### rustls-native-certs 0.8.5
 
 - License: Apache-2.0 OR ISC OR MIT, used under MIT
 - Copyright (c) 2016 Joseph Birr-Pixton \<jpixton@gmail.com\>
 - Source: <https://github.com/rustls/rustls-native-certs>, <https://crates.io/crates/rustls-native-certs/0.8.5>
-- License text: [MIT 84](#mit-84)
+- License text: [MIT 86](#mit-86)
 
 ### rustls-pki-types 1.16.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2023 Dirkjan Ochtman \<dirkjan@ochtman.nl\>
 - Source: <https://github.com/rustls/pki-types>, <https://crates.io/crates/rustls-pki-types/1.16.0>
-- License text: [MIT 135](#mit-135)
+- License text: [MIT 137](#mit-137)
 
 ### rustls-platform-verifier 0.7.1
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2022 1Password
 - Source: <https://github.com/rustls/rustls-platform-verifier>, <https://crates.io/crates/rustls-platform-verifier/0.7.1>
-- License text: [MIT 136](#mit-136)
+- License text: [MIT 138](#mit-138)
 
 ### rustls-webpki 0.103.17
 
@@ -2258,42 +2287,42 @@ at your option.
 - License: Unlicense OR MIT, used under MIT
 - Copyright (c) 2017 Andrew Gallant
 - Source: <https://github.com/BurntSushi/same-file>, <https://crates.io/crates/same-file/1.0.6>
-- License text: [MIT 137](#mit-137)
+- License text: [MIT 139](#mit-139)
 
 ### schannel 0.1.30
 
 - License: MIT
 - Copyright (c) 2015 steffengy
 - Source: <https://github.com/steffengy/schannel-rs>, <https://crates.io/crates/schannel/0.1.30>
-- License text: [MIT 138](#mit-138)
+- License text: [MIT 140](#mit-140)
 
 ### schemars 0.8.22
 
 - License: MIT
 - Copyright (c) 2019 Graham Esau
 - Source: <https://github.com/GREsau/schemars>, <https://crates.io/crates/schemars/0.8.22>
-- License text: [MIT 139](#mit-139)
+- License text: [MIT 141](#mit-141)
 
 ### schemars_derive 0.8.22
 
 - License: MIT
 - Copyright (c) 2019 Graham Esau
 - Source: <https://github.com/GREsau/schemars>, <https://crates.io/crates/schemars_derive/0.8.22>
-- License text: [MIT 140](#mit-140), [MIT 139](#mit-139)
+- License text: [MIT 142](#mit-142), [MIT 141](#mit-141)
 
 ### scopeguard 1.2.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2016-2019 Ulrik Sverdrup "bluss" and scopeguard developers
 - Source: <https://github.com/bluss/scopeguard>, <https://crates.io/crates/scopeguard/1.2.0>
-- License text: [MIT 141](#mit-141)
+- License text: [MIT 143](#mit-143)
 
 ### secret-service 5.2.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2025 secret-service Developers
 - Source: <https://github.com/hwchen/secret-service-rs>, <https://crates.io/crates/secret-service/5.2.0>
-- License text: [MIT 142](#mit-142)
+- License text: [MIT 144](#mit-144)
 
 ### selectors 0.38.0
 
@@ -2363,35 +2392,35 @@ at your option.
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Individual contributors
 - Source: <https://github.com/toml-rs/toml>, <https://crates.io/crates/serde_spanned/1.1.3>
-- License text: [MIT 143](#mit-143)
+- License text: [MIT 145](#mit-145)
 
 ### serde_with 3.25.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2015
 - Source: <https://github.com/jonasbb/serde_with>, <https://crates.io/crates/serde_with/3.25.0>
-- License text: [MIT 120](#mit-120)
+- License text: [MIT 122](#mit-122)
 
 ### serde_with_macros 3.25.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2015
 - Source: <https://github.com/jonasbb/serde_with>, <https://crates.io/crates/serde_with_macros/3.25.0>
-- License text: [MIT 120](#mit-120)
+- License text: [MIT 122](#mit-122)
 
 ### serialize-to-javascript 0.1.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2021 Chip Reed
 - Source: <https://github.com/chippers/serialize-to-javascript>, <https://crates.io/crates/serialize-to-javascript/0.1.2>
-- License text: [MIT 144](#mit-144)
+- License text: [MIT 146](#mit-146)
 
 ### serialize-to-javascript-impl 0.1.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2021 Chip Reed
 - Source: <https://github.com/chippers/serialize-to-javascript>, <https://crates.io/crates/serialize-to-javascript-impl/0.1.2>
-- License text: [MIT 144](#mit-144)
+- License text: [MIT 146](#mit-146)
 
 ### servo_arc 0.4.3
 
@@ -2407,7 +2436,7 @@ at your option.
 - Copyright (c) 2009-2013 Mozilla Foundation
 - Copyright (c) 2016 Artyom Pavlov
 - Source: <https://github.com/RustCrypto/hashes>, <https://crates.io/crates/sha2/0.10.9>
-- License text: [MIT 145](#mit-145)
+- License text: [MIT 147](#mit-147)
 
 ### sha2 0.11.2
 
@@ -2417,91 +2446,91 @@ at your option.
 - Copyright (c) 2009-2013 Mozilla Foundation
 - Copyright (c) 2006-2009 Graydon Hoare
 - Source: <https://github.com/RustCrypto/hashes>, <https://crates.io/crates/sha2/0.11.2>
-- License text: [MIT 146](#mit-146)
+- License text: [MIT 148](#mit-148)
 
 ### signal-hook-registry 1.4.8
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2017 tokio-jsonrpc developers
 - Source: <https://github.com/vorner/signal-hook>, <https://crates.io/crates/signal-hook-registry/1.4.8>
-- License text: [MIT 147](#mit-147)
+- License text: [MIT 149](#mit-149)
 
 ### signature 3.0.0
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2018-2026 RustCrypto Developers
 - Source: <https://github.com/RustCrypto/traits>, <https://crates.io/crates/signature/3.0.0>
-- License text: [MIT 55](#mit-55)
+- License text: [MIT 57](#mit-57)
 
 ### simd-adler32 0.3.10
 
 - License: MIT
 - Copyright (c) \[2021\] \[Marvin Countryman\]
 - Source: <https://github.com/mcountryman/simd-adler32>, <https://crates.io/crates/simd-adler32/0.3.10>
-- License text: [MIT 148](#mit-148)
+- License text: [MIT 150](#mit-150)
 
 ### siphasher 1.0.4
 
 - License: MIT OR Apache-2.0, used under MIT
 - Authors: Frank Denis (no copyright line in the package's files)
 - Source: <https://github.com/jedisct1/rust-siphash>, <https://crates.io/crates/siphasher/1.0.4>
-- License text: [MIT 16](#mit-16)
+- License text: [MIT 18](#mit-18)
 
 ### slab 0.4.12
 
 - License: MIT
 - Copyright (c) 2019 Carl Lerche
 - Source: <https://github.com/tokio-rs/slab>, <https://crates.io/crates/slab/0.4.12>
-- License text: [MIT 149](#mit-149)
+- License text: [MIT 151](#mit-151)
 
 ### smallvec 1.16.6
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2018 The Servo Project Developers
 - Source: <https://github.com/smallvec/smallvec>, <https://crates.io/crates/smallvec/1.16.6>
-- License text: [MIT 150](#mit-150)
+- License text: [MIT 152](#mit-152)
 
 ### socket2 0.6.5
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 Alex Crichton
 - Source: <https://github.com/rust-lang/socket2>, <https://crates.io/crates/socket2/0.6.5>
-- License text: [MIT 29](#mit-29)
+- License text: [MIT 31](#mit-31)
 
 ### softbuffer 0.4.8
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright 2022 Kirill Chibisov
 - Source: <https://github.com/rust-windowing/softbuffer>, <https://crates.io/crates/softbuffer/0.4.8>
-- License text: [MIT 151](#mit-151)
+- License text: [MIT 153](#mit-153)
 
 ### soup3 0.5.0
 
 - License: MIT
 - Copyright (c) 2013-2017, The Gtk-rs Project Developers.
 - Source: <https://gitlab.gnome.org/World/Rust/soup3-rs>, <https://crates.io/crates/soup3/0.5.0>
-- License text: [MIT 95](#mit-95)
+- License text: [MIT 97](#mit-97)
 
 ### soup3-sys 0.5.0
 
 - License: MIT
 - Copyright (c) 2013-2017, The Gtk-rs Project Developers.
 - Source: <https://gitlab.gnome.org/World/Rust/soup3-rs>, <https://crates.io/crates/soup3-sys/0.5.0>
-- License text: [MIT 95](#mit-95)
+- License text: [MIT 97](#mit-97)
 
 ### stable_deref_trait 1.2.1
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2017 Robert Grosse
 - Source: <https://github.com/storyyeller/stable_deref_trait>, <https://crates.io/crates/stable_deref_trait/1.2.1>
-- License text: [MIT 152](#mit-152)
+- License text: [MIT 154](#mit-154)
 
 ### string_cache 0.9.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2012-2013 Mozilla Foundation
 - Source: <https://github.com/servo/string-cache>, <https://crates.io/crates/string_cache/0.9.0>
-- License text: [MIT 153](#mit-153)
+- License text: [MIT 155](#mit-155)
 
 ### strsim 0.11.1
 
@@ -2510,7 +2539,7 @@ at your option.
 - Copyright (c) 2016 Titus Wormer \<tituswormer@gmail.com\>
 - Copyright (c) 2018 Akash Kurdekar
 - Source: <https://github.com/rapidfuzz/strsim-rs>, <https://crates.io/crates/strsim/0.11.1>
-- License text: [MIT 154](#mit-154)
+- License text: [MIT 156](#mit-156)
 
 ### subtle 2.6.1
 
@@ -2546,126 +2575,126 @@ at your option.
 - License: Apache-2.0
 - Authors: Actyx AG (no copyright line in the package's files)
 - Source: <https://github.com/Actyx/sync_wrapper>, <https://crates.io/crates/sync_wrapper/1.0.2>
-- License text: [Apache-2.0 5](#apache-20-5)
+- License text: [Apache-2.0 6](#apache-20-6)
 
 ### synstructure 0.14.0
 
 - License: MIT
 - Copyright 2016 Nika Layzell
 - Source: <https://github.com/mystor/synstructure>, <https://crates.io/crates/synstructure/0.14.0>
-- License text: [MIT 156](#mit-156)
+- License text: [MIT 158](#mit-158)
 
 ### tao 0.37.3
 
 - License: Apache-2.0
 - Authors: Tauri Programme within The Commons Conservancy, The winit contributors (no copyright line in the package's files)
 - Source: <https://github.com/tauri-apps/tao>, <https://crates.io/crates/tao/0.37.3>
-- License text: [Apache-2.0 1](#apache-20-1)
+- License text: [Apache-2.0 2](#apache-20-2)
 
 ### tauri 2.12.7
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2017 - Present Tauri Apps Contributors
 - Source: <https://github.com/tauri-apps/tauri>, <https://crates.io/crates/tauri/2.12.7>
-- License text: [MIT 157](#mit-157)
+- License text: [MIT 159](#mit-159)
 
 ### tauri-codegen 2.7.6
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2017 - Present Tauri Apps Contributors
 - Source: <https://github.com/tauri-apps/tauri>, <https://crates.io/crates/tauri-codegen/2.7.6>
-- License text: [MIT 157](#mit-157)
+- License text: [MIT 159](#mit-159)
 
 ### tauri-macros 2.7.6
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2017 - Present Tauri Apps Contributors
 - Source: <https://github.com/tauri-apps/tauri>, <https://crates.io/crates/tauri-macros/2.7.6>
-- License text: [MIT 157](#mit-157)
+- License text: [MIT 159](#mit-159)
 
 ### tauri-plugin-autostart 2.7.0
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2017 - Present Tauri Apps Contributors
 - Source: <https://github.com/tauri-apps/plugins-workspace>, <https://crates.io/crates/tauri-plugin-autostart/2.7.0>
-- License text: [MIT 157](#mit-157)
+- License text: [MIT 159](#mit-159)
 
 ### tauri-plugin-clipboard-manager 2.5.0
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2017 - Present Tauri Apps Contributors
 - Source: <https://github.com/tauri-apps/plugins-workspace>, <https://crates.io/crates/tauri-plugin-clipboard-manager/2.5.0>
-- License text: [MIT 157](#mit-157)
+- License text: [MIT 159](#mit-159)
 
 ### tauri-plugin-dialog 2.8.4
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2017 - Present Tauri Apps Contributors
 - Source: <https://github.com/tauri-apps/plugins-workspace>, <https://crates.io/crates/tauri-plugin-dialog/2.8.4>
-- License text: [MIT 157](#mit-157)
+- License text: [MIT 159](#mit-159)
 
 ### tauri-plugin-fs 2.7.1
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2017 - Present Tauri Apps Contributors
 - Source: <https://github.com/tauri-apps/plugins-workspace>, <https://crates.io/crates/tauri-plugin-fs/2.7.1>
-- License text: [MIT 157](#mit-157)
+- License text: [MIT 159](#mit-159)
 
 ### tauri-plugin-global-shortcut 2.4.1
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2017 - Present Tauri Apps Contributors
 - Source: <https://github.com/tauri-apps/plugins-workspace>, <https://crates.io/crates/tauri-plugin-global-shortcut/2.4.1>
-- License text: [MIT 157](#mit-157)
+- License text: [MIT 159](#mit-159)
 
 ### tauri-plugin-single-instance 2.5.5
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2017 - Present The Tauri Programme in the Commons Conservancy
 - Source: <https://github.com/tauri-apps/plugins-workspace>, <https://crates.io/crates/tauri-plugin-single-instance/2.5.5>
-- License text: [MIT 158](#mit-158)
+- License text: [MIT 160](#mit-160)
 
 ### tauri-plugin-updater 2.14.1
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2017 - Present Tauri Apps Contributors
 - Source: <https://github.com/tauri-apps/plugins-workspace>, <https://crates.io/crates/tauri-plugin-updater/2.14.1>
-- License text: [MIT 157](#mit-157)
+- License text: [MIT 159](#mit-159)
 
 ### tauri-runtime 2.12.4
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2017 - Present Tauri Apps Contributors
 - Source: <https://github.com/tauri-apps/tauri>, <https://crates.io/crates/tauri-runtime/2.12.4>
-- License text: [MIT 157](#mit-157)
+- License text: [MIT 159](#mit-159)
 
 ### tauri-runtime-wry 2.12.5
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2017 - Present Tauri Apps Contributors
 - Source: <https://github.com/tauri-apps/tauri>, <https://crates.io/crates/tauri-runtime-wry/2.12.5>
-- License text: [MIT 157](#mit-157)
+- License text: [MIT 159](#mit-159)
 
 ### tauri-utils 2.10.4
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2017 - Present Tauri Apps Contributors
 - Source: <https://github.com/tauri-apps/tauri>, <https://crates.io/crates/tauri-utils/2.10.4>
-- License text: [MIT 157](#mit-157)
+- License text: [MIT 159](#mit-159)
 
 ### tempfile 3.27.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2015 Steven Allen
 - Source: <https://github.com/Stebalien/tempfile>, <https://crates.io/crates/tempfile/3.27.0>
-- License text: [MIT 159](#mit-159)
+- License text: [MIT 161](#mit-161)
 
 ### tendril 0.5.1
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2015 Keegan McAllister
 - Source: <https://github.com/servo/html5ever>, <https://crates.io/crates/tendril/0.5.1>
-- License text: [MIT 160](#mit-160)
+- License text: [MIT 162](#mit-162)
 
 ### thiserror 1.0.69
 
@@ -2700,21 +2729,21 @@ at your option.
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Jacob Pratt et al.
 - Source: <https://github.com/time-rs/time>, <https://crates.io/crates/time/0.3.55>
-- License text: [MIT 161](#mit-161)
+- License text: [MIT 163](#mit-163)
 
 ### time-core 0.1.9
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Jacob Pratt et al.
 - Source: <https://github.com/time-rs/time>, <https://crates.io/crates/time-core/0.1.9>
-- License text: [MIT 161](#mit-161)
+- License text: [MIT 163](#mit-163)
 
 ### time-macros 0.2.32
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Jacob Pratt et al.
 - Source: <https://github.com/time-rs/time>, <https://crates.io/crates/time-macros/0.2.32>
-- License text: [MIT 161](#mit-161)
+- License text: [MIT 163](#mit-163)
 
 ### tinystr 0.8.5
 
@@ -2728,126 +2757,126 @@ at your option.
 - License: Zlib OR Apache-2.0 OR MIT, used under MIT
 - Authors: Lokathor (no copyright line in the package's files)
 - Source: <https://github.com/Lokathor/tinyvec>, <https://crates.io/crates/tinyvec/1.13.3>
-- License text: [MIT 42](#mit-42)
+- License text: [MIT 44](#mit-44)
 
 ### tokio 1.54.1
 
 - License: MIT
 - Copyright (c) Tokio Contributors
 - Source: <https://github.com/tokio-rs/tokio>, <https://crates.io/crates/tokio/1.54.1>
-- License text: [MIT 162](#mit-162)
+- License text: [MIT 164](#mit-164)
 
 ### tokio-rustls 0.26.6
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2017 quininer kel
 - Source: <https://github.com/rustls/tokio-rustls>, <https://crates.io/crates/tokio-rustls/0.26.6>
-- License text: [MIT 163](#mit-163)
+- License text: [MIT 165](#mit-165)
 
 ### tokio-util 0.7.20
 
 - License: MIT
 - Copyright (c) Tokio Contributors
 - Source: <https://github.com/tokio-rs/tokio>, <https://crates.io/crates/tokio-util/0.7.20>
-- License text: [MIT 162](#mit-162)
+- License text: [MIT 164](#mit-164)
 
 ### toml 1.2.3+spec-1.1.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Individual contributors
 - Source: <https://github.com/toml-rs/toml>, <https://crates.io/crates/toml/1.2.3+spec-1.1.0>
-- License text: [MIT 143](#mit-143)
+- License text: [MIT 145](#mit-145)
 
 ### toml_datetime 0.6.3
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 Alex Crichton
 - Source: <https://github.com/toml-rs/toml>, <https://crates.io/crates/toml_datetime/0.6.3>
-- License text: [MIT 29](#mit-29)
+- License text: [MIT 31](#mit-31)
 
 ### toml_datetime 1.1.3+spec-1.1.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Individual contributors
 - Source: <https://github.com/toml-rs/toml>, <https://crates.io/crates/toml_datetime/1.1.3+spec-1.1.0>
-- License text: [MIT 143](#mit-143)
+- License text: [MIT 145](#mit-145)
 
 ### toml_edit 0.19.15
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Individual contributors
 - Source: <https://github.com/toml-rs/toml>, <https://crates.io/crates/toml_edit/0.19.15>
-- License text: [MIT 143](#mit-143)
+- License text: [MIT 145](#mit-145)
 
 ### toml_edit 0.20.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Individual contributors
 - Source: <https://github.com/toml-rs/toml>, <https://crates.io/crates/toml_edit/0.20.2>
-- License text: [MIT 143](#mit-143)
+- License text: [MIT 145](#mit-145)
 
 ### toml_edit 0.25.21+spec-1.1.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Individual contributors
 - Source: <https://github.com/toml-rs/toml>, <https://crates.io/crates/toml_edit/0.25.21+spec-1.1.0>
-- License text: [MIT 143](#mit-143)
+- License text: [MIT 145](#mit-145)
 
 ### toml_parser 1.1.7+spec-1.1.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Individual contributors
 - Source: <https://github.com/toml-rs/toml>, <https://crates.io/crates/toml_parser/1.1.7+spec-1.1.0>
-- License text: [MIT 143](#mit-143)
+- License text: [MIT 145](#mit-145)
 
 ### toml_writer 1.2.0+spec-1.1.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Individual contributors
 - Source: <https://github.com/toml-rs/toml>, <https://crates.io/crates/toml_writer/1.2.0+spec-1.1.0>
-- License text: [MIT 143](#mit-143)
+- License text: [MIT 145](#mit-145)
 
 ### tower 0.5.3
 
 - License: MIT
 - Copyright (c) 2019 Tower Contributors
 - Source: <https://github.com/tower-rs/tower>, <https://crates.io/crates/tower/0.5.3>
-- License text: [MIT 164](#mit-164)
+- License text: [MIT 166](#mit-166)
 
 ### tower-http 0.6.11
 
 - License: MIT
 - Copyright (c) 2019-2021 Tower Contributors
 - Source: <https://github.com/tower-rs/tower-http>, <https://crates.io/crates/tower-http/0.6.11>
-- License text: [MIT 165](#mit-165)
+- License text: [MIT 167](#mit-167)
 
 ### tower-layer 0.3.3
 
 - License: MIT
 - Copyright (c) 2019 Tower Contributors
 - Source: <https://github.com/tower-rs/tower>, <https://crates.io/crates/tower-layer/0.3.3>
-- License text: [MIT 164](#mit-164)
+- License text: [MIT 166](#mit-166)
 
 ### tower-service 0.3.3
 
 - License: MIT
 - Copyright (c) 2019 Tower Contributors
 - Source: <https://github.com/tower-rs/tower>, <https://crates.io/crates/tower-service/0.3.3>
-- License text: [MIT 164](#mit-164)
+- License text: [MIT 166](#mit-166)
 
 ### tracing 0.1.44
 
 - License: MIT
 - Copyright (c) 2019 Tokio Contributors
 - Source: <https://github.com/tokio-rs/tracing>, <https://crates.io/crates/tracing/0.1.44>
-- License text: [MIT 166](#mit-166)
+- License text: [MIT 168](#mit-168)
 
 ### tracing-attributes 0.1.31
 
 - License: MIT
 - Copyright (c) 2019 Tokio Contributors
 - Source: <https://github.com/tokio-rs/tracing>, <https://crates.io/crates/tracing-attributes/0.1.31>
-- License text: [MIT 166](#mit-166)
+- License text: [MIT 168](#mit-168)
 
 ### tracing-core 0.1.36
 
@@ -2855,21 +2884,21 @@ at your option.
 - Copyright (c) 2019 Tokio Contributors
 - Copyright (c) 2014 Mathijs van de Nes
 - Source: <https://github.com/tokio-rs/tracing>, <https://crates.io/crates/tracing-core/0.1.36>
-- License text: [MIT 166](#mit-166), [MIT 167](#mit-167)
+- License text: [MIT 168](#mit-168), [MIT 169](#mit-169)
 
 ### tray-icon 0.25.1
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2022-2022 Tauri Programme within The Commons Conservancy
 - Source: <https://github.com/tauri-apps/tray-icon>, <https://crates.io/crates/tray-icon/0.25.1>
-- License text: [MIT 73](#mit-73)
+- License text: [MIT 75](#mit-75)
 
 ### tree_magic_mini 3.2.2
 
 - License: MIT
 - Copyright (c) 2017 Aaron Hancock
 - Source: <https://github.com/mbrubeck/tree_magic>, <https://crates.io/crates/tree_magic_mini/3.2.2>
-- License text: [MIT 168](#mit-168)
+- License text: [MIT 170](#mit-170)
 
 ### try-lock 0.2.5
 
@@ -2877,7 +2906,7 @@ at your option.
 - Copyright (c) 2018-2023 Sean McArthur
 - Copyright (c) 2016 Alex Crichton
 - Source: <https://github.com/seanmonstar/try-lock>, <https://crates.io/crates/try-lock/0.2.5>
-- License text: [MIT 169](#mit-169)
+- License text: [MIT 171](#mit-171)
 
 ### typeid 1.0.3
 
@@ -2891,14 +2920,14 @@ at your option.
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 Paho Lurie-Gregg
 - Source: <https://github.com/paholg/typenum>, <https://crates.io/crates/typenum/1.20.1>
-- License text: [MIT 170](#mit-170)
+- License text: [MIT 172](#mit-172)
 
 ### uds_windows 1.2.1
 
 - License: MIT
 - Copyright (c) Microsoft Corporation. All rights reserved.
 - Source: <https://github.com/haraldh/rust_uds_windows>, <https://crates.io/crates/uds_windows/1.2.1>
-- License text: [MIT 171](#mit-171)
+- License text: [MIT 173](#mit-173)
 
 ### unicode-ident 1.0.27
 
@@ -2913,7 +2942,7 @@ at your option.
 - Copyright (c) 2015 The Rust Project Developers
 - Copyright © 1991-2023 Unicode, Inc.
 - Source: <https://github.com/unicode-rs/unicode-normalization>, <https://crates.io/crates/unicode-normalization/0.1.26>
-- License text: [MIT 75](#mit-75), [Unicode-3.0 2](#unicode-30-2)
+- License text: [MIT 77](#mit-77), [Unicode-3.0 2](#unicode-30-2)
 
 Notice file COPYRIGHT:
 
@@ -2932,7 +2961,7 @@ according to those terms.
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2015 The Rust Project Developers
 - Source: <https://github.com/unicode-rs/unicode-segmentation>, <https://crates.io/crates/unicode-segmentation/1.13.3>
-- License text: [MIT 75](#mit-75)
+- License text: [MIT 77](#mit-77)
 
 Notice file COPYRIGHT:
 
@@ -2951,7 +2980,7 @@ according to those terms.
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2019-2025 RustCrypto Developers
 - Source: <https://github.com/RustCrypto/traits>, <https://crates.io/crates/universal-hash/0.6.1>
-- License text: [MIT 172](#mit-172)
+- License text: [MIT 174](#mit-174)
 
 ### untrusted 0.9.0
 
@@ -2965,21 +2994,21 @@ according to those terms.
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2013-2025 The rust-url developers
 - Source: <https://github.com/servo/rust-url>, <https://crates.io/crates/url/2.5.9>
-- License text: [MIT 88](#mit-88)
+- License text: [MIT 90](#mit-90)
 
 ### urlpattern 0.6.0
 
 - License: MIT
 - Copyright (c) 2021 the Deno authors
 - Source: <https://github.com/denoland/rust-urlpattern>, <https://crates.io/crates/urlpattern/0.6.0>
-- License text: [MIT 173](#mit-173)
+- License text: [MIT 175](#mit-175)
 
 ### utf8_iter 1.1.0
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright Mozilla Foundation
 - Source: <https://github.com/hsivonen/utf8_iter>, <https://crates.io/crates/utf8_iter/1.1.0>
-- License text: [MIT 174](#mit-174)
+- License text: [MIT 176](#mit-176)
 
 Notice file COPYRIGHT:
 
@@ -3033,7 +3062,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright Mozilla Foundation
 - Source: <https://github.com/hsivonen/utf_types>, <https://crates.io/crates/utf_types/1.0.0>
-- License text: [MIT 174](#mit-174)
+- License text: [MIT 176](#mit-176)
 
 Notice file COPYRIGHT:
 
@@ -3066,7 +3095,7 @@ the individual files for PD/CC0-dedicated sections).
 - Copyright (c) 2014 The Rust Project Developers
 - Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
 - Source: <https://github.com/uuid-rs/uuid>, <https://crates.io/crates/uuid/1.29.3>
-- License text: [MIT 175](#mit-175)
+- License text: [MIT 177](#mit-177)
 
 ### walkdir 2.5.1
 
@@ -3080,21 +3109,21 @@ the individual files for PD/CC0-dedicated sections).
 - License: MIT
 - Copyright (c) 2018-2019 Sean McArthur
 - Source: <https://github.com/seanmonstar/want>, <https://crates.io/crates/want/0.3.2>
-- License text: [MIT 177](#mit-177)
+- License text: [MIT 179](#mit-179)
 
 ### wayland-backend 0.3.17
 
 - License: MIT
 - Copyright (c) 2015 Elinor Berger
 - Source: <https://github.com/smithay/wayland-rs>, <https://crates.io/crates/wayland-backend/0.3.17>
-- License text: [MIT 178](#mit-178)
+- License text: [MIT 180](#mit-180)
 
 ### wayland-client 0.31.15
 
 - License: MIT
 - Copyright (c) 2015 Elinor Berger
 - Source: <https://github.com/smithay/wayland-rs>, <https://crates.io/crates/wayland-client/0.31.15>
-- License text: [MIT 178](#mit-178)
+- License text: [MIT 180](#mit-180)
 
 ### wayland-protocols 0.32.13
 
@@ -3109,42 +3138,42 @@ the individual files for PD/CC0-dedicated sections).
 - Copyright © 2014-2015 Collabora, Ltd.
 - Copyright © 2015 Red Hat Inc.
 - Source: <https://github.com/smithay/wayland-rs>, <https://crates.io/crates/wayland-protocols/0.32.13>
-- License text: [MIT 178](#mit-178), [MIT 179](#mit-179)
+- License text: [MIT 180](#mit-180), [MIT 181](#mit-181)
 
 ### wayland-protocols-wlr 0.3.12
 
 - License: MIT
 - Copyright (c) 2015 Elinor Berger
 - Source: <https://github.com/smithay/wayland-rs>, <https://crates.io/crates/wayland-protocols-wlr/0.3.12>
-- License text: [MIT 178](#mit-178)
+- License text: [MIT 180](#mit-180)
 
 ### wayland-scanner 0.31.11
 
 - License: MIT
 - Copyright (c) 2015 Elinor Berger
 - Source: <https://github.com/smithay/wayland-rs>, <https://crates.io/crates/wayland-scanner/0.31.11>
-- License text: [MIT 178](#mit-178)
+- License text: [MIT 180](#mit-180)
 
 ### wayland-sys 0.31.11
 
 - License: MIT
 - Copyright (c) 2015 Elinor Berger
 - Source: <https://github.com/smithay/wayland-rs>, <https://crates.io/crates/wayland-sys/0.31.11>
-- License text: [MIT 178](#mit-178)
+- License text: [MIT 180](#mit-180)
 
 ### web-time 1.1.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2023 dAxpeDDa
 - Source: <https://github.com/daxpedda/web-time>, <https://crates.io/crates/web-time/1.1.0>
-- License text: [MIT 180](#mit-180)
+- License text: [MIT 182](#mit-182)
 
 ### web_atoms 0.2.6
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2014 The html5ever Project Developers
 - Source: <https://github.com/servo/html5ever>, <https://crates.io/crates/web_atoms/0.2.6>
-- License text: [MIT 79](#mit-79)
+- License text: [MIT 81](#mit-81)
 
 ### webkit2gtk 2.0.2
 
@@ -3153,210 +3182,250 @@ the individual files for PD/CC0-dedicated sections).
 - Copyright (c) 2017-2021, The Gtk-rs Project Developers.
 - Copyright (c) 2021, Tauri Programme within The Commons Conservancy
 - Source: <https://github.com/tauri-apps/webkit2gtk-rs>, <https://crates.io/crates/webkit2gtk/2.0.2>
-- License text: [MIT 181](#mit-181)
+- License text: [MIT 183](#mit-183)
 
 ### webkit2gtk-sys 2.0.2
 
 - License: MIT
 - Copyright (c) 2016 Boucher, Antoni \<bouanto@zoho.com\>
 - Source: <https://github.com/tauri-apps/webkit2gtk-rs>, <https://crates.io/crates/webkit2gtk-sys/2.0.2>
-- License text: [MIT 182](#mit-182)
+- License text: [MIT 184](#mit-184)
 
 ### webview2-com 0.39.1
 
 - License: MIT
 - Copyright: not named in the package's files; see its source
 - Source: <https://github.com/wravery/webview2-rs>, <https://crates.io/crates/webview2-com/0.39.1>
-- License text: [MIT 194](#mit-194)
+- License text: [MIT 196](#mit-196)
 
 ### webview2-com-macros 0.8.1
 
 - License: MIT
 - Copyright: not named in the package's files; see its source
 - Source: <https://github.com/wravery/webview2-rs>, <https://crates.io/crates/webview2-com-macros/0.8.1>
-- License text: [MIT 194](#mit-194)
+- License text: [MIT 196](#mit-196)
 
 ### webview2-com-sys 0.39.1
 
 - License: MIT
 - Copyright: not named in the package's files; see its source
 - Source: <https://github.com/wravery/webview2-rs>, <https://crates.io/crates/webview2-com-sys/0.39.1>
-- License text: [MIT 194](#mit-194)
+- License text: [MIT 196](#mit-196)
+
+### whisper-rs 0.16.0
+
+- License: Unlicense
+- Copyright: not named in the package's files; see its source
+- Source: <https://codeberg.org/tazz4843/whisper-rs>, <https://crates.io/crates/whisper-rs/0.16.0>
+- License text: [Unlicense 1](#unlicense-1)
+
+### whisper-rs-sys 0.15.0
+
+- License: Unlicense
+- Copyright (c) 2023-2024 The ggml authors
+- Source: <https://codeberg.org/tazz4843/whisper-rs>, <https://crates.io/crates/whisper-rs-sys/0.15.0>
+- License text: [Unlicense 2](#unlicense-2)
+
+Notice file whisper.cpp and ggml (MIT):
+
+```text
+MIT License
+
+Copyright (c) 2023-2024 The ggml authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ### winapi 0.3.9
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2015-2018 The winapi-rs Developers
 - Source: <https://github.com/retep998/winapi-rs>, <https://crates.io/crates/winapi/0.3.9>
-- License text: [MIT 183](#mit-183)
+- License text: [MIT 185](#mit-185)
 
 ### winapi-util 0.1.11
 
 - License: Unlicense OR MIT, used under MIT
 - Copyright (c) 2017 Andrew Gallant
 - Source: <https://github.com/BurntSushi/winapi-util>, <https://crates.io/crates/winapi-util/0.1.11>
-- License text: [MIT 137](#mit-137)
+- License text: [MIT 139](#mit-139)
 
 ### window-vibrancy 0.8.1
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2020-2022 Tauri Programme within The Commons Conservancy
 - Source: <https://github.com/tauri-apps/tauri-plugin-vibrancy>, <https://crates.io/crates/window-vibrancy/0.8.1>
-- License text: [MIT 184](#mit-184)
+- License text: [MIT 186](#mit-186)
 
 ### windows 0.62.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Microsoft Corporation.
 - Source: <https://github.com/microsoft/windows-rs>, <https://crates.io/crates/windows/0.62.2>
-- License text: [MIT 185](#mit-185)
+- License text: [MIT 187](#mit-187)
 
 ### windows-collections 0.3.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Microsoft Corporation.
 - Source: <https://github.com/microsoft/windows-rs>, <https://crates.io/crates/windows-collections/0.3.2>
-- License text: [MIT 185](#mit-185)
+- License text: [MIT 187](#mit-187)
 
 ### windows-core 0.62.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Microsoft Corporation.
 - Source: <https://github.com/microsoft/windows-rs>, <https://crates.io/crates/windows-core/0.62.2>
-- License text: [MIT 185](#mit-185)
+- License text: [MIT 187](#mit-187)
 
 ### windows-future 0.3.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Microsoft Corporation.
 - Source: <https://github.com/microsoft/windows-rs>, <https://crates.io/crates/windows-future/0.3.2>
-- License text: [MIT 185](#mit-185)
+- License text: [MIT 187](#mit-187)
 
 ### windows-implement 0.60.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Microsoft Corporation.
 - Source: <https://github.com/microsoft/windows-rs>, <https://crates.io/crates/windows-implement/0.60.2>
-- License text: [MIT 185](#mit-185)
+- License text: [MIT 187](#mit-187)
 
 ### windows-interface 0.59.3
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Microsoft Corporation.
 - Source: <https://github.com/microsoft/windows-rs>, <https://crates.io/crates/windows-interface/0.59.3>
-- License text: [MIT 185](#mit-185)
+- License text: [MIT 187](#mit-187)
 
 ### windows-link 0.2.1
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Microsoft Corporation.
 - Source: <https://github.com/microsoft/windows-rs>, <https://crates.io/crates/windows-link/0.2.1>
-- License text: [MIT 185](#mit-185)
+- License text: [MIT 187](#mit-187)
 
 ### windows-native-keyring-store 1.1.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2016 keyring Developers
 - Source: <https://github.com/open-source-cooperative/windows-native-keyring-store>, <https://crates.io/crates/windows-native-keyring-store/1.1.0>
-- License text: [MIT 99](#mit-99)
+- License text: [MIT 101](#mit-101)
 
 ### windows-numerics 0.3.1
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Microsoft Corporation.
 - Source: <https://github.com/microsoft/windows-rs>, <https://crates.io/crates/windows-numerics/0.3.1>
-- License text: [MIT 185](#mit-185)
+- License text: [MIT 187](#mit-187)
 
 ### windows-registry 0.6.1
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Microsoft Corporation.
 - Source: <https://github.com/microsoft/windows-rs>, <https://crates.io/crates/windows-registry/0.6.1>
-- License text: [MIT 185](#mit-185)
+- License text: [MIT 187](#mit-187)
 
 ### windows-result 0.4.1
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Microsoft Corporation.
 - Source: <https://github.com/microsoft/windows-rs>, <https://crates.io/crates/windows-result/0.4.1>
-- License text: [MIT 185](#mit-185)
+- License text: [MIT 187](#mit-187)
 
 ### windows-strings 0.5.1
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Microsoft Corporation.
 - Source: <https://github.com/microsoft/windows-rs>, <https://crates.io/crates/windows-strings/0.5.1>
-- License text: [MIT 185](#mit-185)
+- License text: [MIT 187](#mit-187)
 
 ### windows-sys 0.59.0
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Microsoft Corporation.
 - Source: <https://github.com/microsoft/windows-rs>, <https://crates.io/crates/windows-sys/0.59.0>
-- License text: [MIT 185](#mit-185)
+- License text: [MIT 187](#mit-187)
 
 ### windows-sys 0.61.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Microsoft Corporation.
 - Source: <https://github.com/microsoft/windows-rs>, <https://crates.io/crates/windows-sys/0.61.2>
-- License text: [MIT 185](#mit-185)
+- License text: [MIT 187](#mit-187)
 
 ### windows-targets 0.52.6
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Microsoft Corporation.
 - Source: <https://github.com/microsoft/windows-rs>, <https://crates.io/crates/windows-targets/0.52.6>
-- License text: [MIT 185](#mit-185)
+- License text: [MIT 187](#mit-187)
 
 ### windows-threading 0.2.1
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Microsoft Corporation.
 - Source: <https://github.com/microsoft/windows-rs>, <https://crates.io/crates/windows-threading/0.2.1>
-- License text: [MIT 185](#mit-185)
+- License text: [MIT 187](#mit-187)
 
 ### windows-version 0.1.7
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Microsoft Corporation.
 - Source: <https://github.com/microsoft/windows-rs>, <https://crates.io/crates/windows-version/0.1.7>
-- License text: [MIT 185](#mit-185)
+- License text: [MIT 187](#mit-187)
 
 ### windows_x86_64_gnu 0.52.6
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Microsoft Corporation.
 - Source: <https://github.com/microsoft/windows-rs>, <https://crates.io/crates/windows_x86_64_gnu/0.52.6>
-- License text: [MIT 185](#mit-185)
+- License text: [MIT 187](#mit-187)
 
 ### windows_x86_64_msvc 0.52.6
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) Microsoft Corporation.
 - Source: <https://github.com/microsoft/windows-rs>, <https://crates.io/crates/windows_x86_64_msvc/0.52.6>
-- License text: [MIT 185](#mit-185)
+- License text: [MIT 187](#mit-187)
 
 ### winnow 0.5.40
 
 - License: MIT
 - Copyright: not named in the package's files; see its source
 - Source: <https://github.com/winnow-rs/winnow>, <https://crates.io/crates/winnow/0.5.40>
-- License text: [MIT 186](#mit-186)
+- License text: [MIT 188](#mit-188)
 
 ### winnow 1.0.5
 
 - License: MIT
 - Copyright: not named in the package's files; see its source
 - Source: <https://github.com/winnow-rs/winnow>, <https://crates.io/crates/winnow/1.0.5>
-- License text: [MIT 186](#mit-186)
+- License text: [MIT 188](#mit-188)
 
 ### wl-clipboard-rs 0.9.5
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2019 Ivan Molodetskikh
 - Source: <https://github.com/YaLTeR/wl-clipboard-rs>, <https://crates.io/crates/wl-clipboard-rs/0.9.5>
-- License text: [MIT 187](#mit-187)
+- License text: [MIT 189](#mit-189)
 
 ### writeable 0.6.4
 
@@ -3370,7 +3439,7 @@ the individual files for PD/CC0-dedicated sections).
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2020-2023 Ngo Iok Ui & Tauri Programme within The Commons Conservancy
 - Source: <https://github.com/tauri-apps/wry>, <https://crates.io/crates/wry/0.57.4>
-- License text: [MIT 188](#mit-188)
+- License text: [MIT 190](#mit-190)
 
 ### x11 2.21.0
 
@@ -3391,14 +3460,14 @@ the individual files for PD/CC0-dedicated sections).
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright 2019 x11rb Contributers
 - Source: <https://github.com/psychon/x11rb>, <https://crates.io/crates/x11rb/0.13.2>
-- License text: [MIT 189](#mit-189)
+- License text: [MIT 191](#mit-191)
 
 ### x11rb-protocol 0.13.2
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright 2019 x11rb Contributers
 - Source: <https://github.com/psychon/x11rb>, <https://crates.io/crates/x11rb-protocol/0.13.2>
-- License text: [MIT 189](#mit-189)
+- License text: [MIT 191](#mit-191)
 
 ### x25519-dalek 3.0.0
 
@@ -3413,7 +3482,7 @@ the individual files for PD/CC0-dedicated sections).
 - License: MIT OR Apache-2.0 OR Zlib, used under MIT
 - Copyright (c) 2022-2023 John Nunley
 - Source: <https://github.com/notgull/xkeysym>, <https://crates.io/crates/xkeysym/0.2.1>
-- License text: [MIT 190](#mit-190)
+- License text: [MIT 192](#mit-192)
 
 ### yoke 0.8.4
 
@@ -3434,35 +3503,35 @@ the individual files for PD/CC0-dedicated sections).
 - License: MIT
 - Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 - Source: <https://github.com/z-galaxy/zbus>, <https://crates.io/crates/zbus/5.19.0>
-- License text: [MIT 191](#mit-191)
+- License text: [MIT 193](#mit-193)
 
 ### zbus-secret-service-keyring-store 1.0.1
 
 - License: MIT OR Apache-2.0, used under MIT
 - Copyright (c) 2016 keyring Developers
 - Source: <https://github.com/open-source-cooperative/zbus-secret-service-keyring-store>, <https://crates.io/crates/zbus-secret-service-keyring-store/1.0.1>
-- License text: [MIT 99](#mit-99)
+- License text: [MIT 101](#mit-101)
 
 ### zbus_macros 5.19.0
 
 - License: MIT
 - Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 - Source: <https://github.com/z-galaxy/zbus>, <https://crates.io/crates/zbus_macros/5.19.0>
-- License text: [MIT 191](#mit-191)
+- License text: [MIT 193](#mit-193)
 
 ### zbus_names 4.3.5
 
 - License: MIT
 - Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 - Source: <https://github.com/z-galaxy/zbus>, <https://crates.io/crates/zbus_names/4.3.5>
-- License text: [MIT 191](#mit-191)
+- License text: [MIT 193](#mit-193)
 
 ### zcheapstr 1.4.0
 
 - License: MIT
 - Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors
 - Source: <https://github.com/z-galaxy/zcheapstr>, <https://crates.io/crates/zcheapstr/1.4.0>
-- License text: [MIT 192](#mit-192)
+- License text: [MIT 194](#mit-194)
 
 ### zerofrom 0.1.8
 
@@ -3483,14 +3552,14 @@ the individual files for PD/CC0-dedicated sections).
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2018-2026 The RustCrypto Project Developers
 - Source: <https://github.com/RustCrypto/utils>, <https://crates.io/crates/zeroize/1.9.2>
-- License text: [MIT 193](#mit-193)
+- License text: [MIT 195](#mit-195)
 
 ### zeroize_derive 1.5.0
 
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2019-2026 The RustCrypto Project Developers
 - Source: <https://github.com/RustCrypto/utils>, <https://crates.io/crates/zeroize_derive/1.5.0>
-- License text: [MIT 30](#mit-30)
+- License text: [MIT 32](#mit-32)
 
 ### zerotrie 0.2.5
 
@@ -3525,14 +3594,14 @@ the individual files for PD/CC0-dedicated sections).
 - License: MIT
 - Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 - Source: <https://github.com/z-galaxy/zbus>, <https://crates.io/crates/zvariant/5.15.1>
-- License text: [MIT 191](#mit-191)
+- License text: [MIT 193](#mit-193)
 
 ### zvariant_derive 5.15.1
 
 - License: MIT
 - Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 - Source: <https://github.com/z-galaxy/zbus>, <https://crates.io/crates/zvariant_derive/5.15.1>
-- License text: [MIT 191](#mit-191)
+- License text: [MIT 193](#mit-193)
 
 ### zvariant_utils 4.2.0
 
@@ -3947,7 +4016,7 @@ the individual files for PD/CC0-dedicated sections).
 - License: Apache-2.0 OR MIT, used under MIT
 - Copyright (c) 2017 - Present Tauri Apps Contributors
 - Source: <https://github.com/tauri-apps/tauri>, <https://www.npmjs.com/package/@tauri-apps/api/v/2.12.5>
-- License text: [MIT 157](#mit-157)
+- License text: [MIT 159](#mit-159)
 
 ### argparse 3.0.4
 
@@ -3961,7 +4030,7 @@ the individual files for PD/CC0-dedicated sections).
 - License: MIT
 - Copyright (C) 2020 by Marijn Haverbeke \<marijn@haverbeke.berlin\>
 - Source: <https://code.haverbeke.berlin/marijn/crelt>, <https://www.npmjs.com/package/crelt/v/1.0.7>
-- License text: [MIT 38](#mit-38)
+- License text: [MIT 40](#mit-40)
 
 ### entities 8.1.0
 
@@ -3975,14 +4044,14 @@ the individual files for PD/CC0-dedicated sections).
 - License: MIT
 - Copyright (c) 2015 Vitaly Puzrin.
 - Source: <https://github.com/markdown-it/linkify-it>, <https://www.npmjs.com/package/linkify-it/v/6.1.0>
-- License text: [MIT 104](#mit-104)
+- License text: [MIT 106](#mit-106)
 
 ### markdown-it 15.0.3
 
 - License: MIT
 - Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin.
 - Source: <https://github.com/markdown-it/markdown-it>, <https://www.npmjs.com/package/markdown-it/v/15.0.3>
-- License text: [MIT 106](#mit-106)
+- License text: [MIT 108](#mit-108)
 
 ### mdurl 2.1.0
 
@@ -3990,60 +4059,268 @@ the individual files for PD/CC0-dedicated sections).
 - Copyright (c) 2015 Vitaly Puzrin, Alex Kocharin.
 - Copyright Joyent, Inc. and other Node contributors. All rights reserved.
 - Source: <https://github.com/markdown-it/mdurl>, <https://www.npmjs.com/package/mdurl/v/2.1.0>
-- License text: [MIT 107](#mit-107)
+- License text: [MIT 109](#mit-109)
 
 ### punycode.js 2.3.1
 
 - License: MIT
 - Copyright Mathias Bynens \<https://mathiasbynens.be/\>
 - Source: <https://github.com/mathiasbynens/punycode.js>, <https://www.npmjs.com/package/punycode.js/v/2.3.1>
-- License text: [MIT 128](#mit-128)
+- License text: [MIT 130](#mit-130)
 
 ### react 19.3.1
 
 - License: MIT
 - Copyright (c) Meta Platforms, Inc. and affiliates.
 - Source: <https://github.com/react/react>, <https://www.npmjs.com/package/react/v/19.3.1>
-- License text: [MIT 132](#mit-132)
+- License text: [MIT 134](#mit-134)
 
 ### react-dom 19.3.1
 
 - License: MIT
 - Copyright (c) Meta Platforms, Inc. and affiliates.
 - Source: <https://github.com/react/react>, <https://www.npmjs.com/package/react-dom/v/19.3.1>
-- License text: [MIT 132](#mit-132)
+- License text: [MIT 134](#mit-134)
 
 ### scheduler 0.28.0
 
 - License: MIT
 - Copyright (c) Meta Platforms, Inc. and affiliates.
 - Source: <https://github.com/react/react>, <https://www.npmjs.com/package/scheduler/v/0.28.0>
-- License text: [MIT 132](#mit-132)
+- License text: [MIT 134](#mit-134)
 
 ### style-mod 4.1.5
 
 - License: MIT
 - Copyright (C) 2018 by Marijn Haverbeke \<marijn@haverbeke.berlin\> and others
 - Source: <https://code.haverbeke.berlin/marijn/style-mod>, <https://www.npmjs.com/package/style-mod/v/4.1.5>
-- License text: [MIT 155](#mit-155)
+- License text: [MIT 157](#mit-157)
 
 ### uc.micro 3.0.0
 
 - License: MIT
 - Copyright Mathias Bynens \<https://mathiasbynens.be/\>
 - Source: <https://github.com/markdown-it/uc.micro>, <https://www.npmjs.com/package/uc.micro/v/3.0.0>
-- License text: [MIT 128](#mit-128)
+- License text: [MIT 130](#mit-130)
 
 ### w3c-keyname 2.2.8
 
 - License: MIT
 - Copyright (C) 2016 by Marijn Haverbeke \<marijn@haverbeke.berlin\> and others
 - Source: <https://github.com/marijnh/w3c-keyname>, <https://www.npmjs.com/package/w3c-keyname/v/2.2.8>
-- License text: [MIT 176](#mit-176)
+- License text: [MIT 178](#mit-178)
 
 ## License texts
 
 ### Apache-2.0 1
+
+Used by: cpal 0.18.2
+
+```text
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright [yyyy] [name of copyright owner]
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+```
+
+### Apache-2.0 2
 
 Used by: dpi 0.1.2, tao 0.37.3
 
@@ -4251,7 +4528,7 @@ Apache License
    limitations under the License.
 ```
 
-### Apache-2.0 2
+### Apache-2.0 3
 
 Used by: gethostname 1.1.0
 
@@ -4459,7 +4736,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Apache-2.0 3
+### Apache-2.0 4
 
 Used by: moxcms 0.8.1, pxfm 0.1.30
 
@@ -4667,7 +4944,7 @@ Used by: moxcms 0.8.1, pxfm 0.1.30
    limitations under the License.
 ```
 
-### Apache-2.0 4
+### Apache-2.0 5
 
 Used by: ring 0.17.14
 
@@ -4945,7 +5222,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Apache-2.0 5
+### Apache-2.0 6
 
 Used by: sync\_wrapper 1.0.2
 
@@ -5966,6 +6243,62 @@ THE SOFTWARE.
 
 ### MIT 14
 
+Used by: alsa 0.11.0
+
+```text
+MIT License
+
+Copyright (c) 2015-2021 David Henningsson, and other contributors.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### MIT 15
+
+Used by: alsa-sys 0.4.0
+
+```text
+MIT License
+
+Copyright (c) 2018 diwic
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### MIT 16
+
 Used by: arboard 3.7.0
 
 ```text
@@ -5992,7 +6325,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 15
+### MIT 17
 
 Used by: async-broadcast 0.7.2
 
@@ -6020,7 +6353,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 16
+### MIT 18
 
 Used by: atk 0.18.2, atk-sys 0.18.2, cairo-rs 0.18.5, cairo-sys-rs 0.18.2, gdk 0.18.2, gdk-pixbuf 0.18.5, gdk-pixbuf-sys 0.18.0, gdk-sys 0.18.2, gdkwayland-sys 0.18.2, gdkx11 0.18.2, gdkx11-sys 0.18.2, gio 0.18.4, gio-sys 0.18.1, glib 0.18.5, glib-macros 0.18.5, glib-sys 0.18.1, gobject-sys 0.18.0, gtk 0.18.2, gtk-sys 0.18.2, gtk3-macros 0.18.2, pango 0.18.3, pango-sys 0.18.0, siphasher 1.0.4
 
@@ -6044,7 +6377,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 17
+### MIT 19
 
 Used by: atomic-waker 1.1.2, futures-lite 2.6.1
 
@@ -6096,7 +6429,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 18
+### MIT 20
 
 Used by: auto-launch 0.6.0
 
@@ -6124,7 +6457,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 19
+### MIT 21
 
 Used by: base64 0.23.1
 
@@ -6152,7 +6485,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT 20
+### MIT 22
 
 Used by: bit-set 0.8.0, bit-vec 0.8.0
 
@@ -6184,7 +6517,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 21
+### MIT 23
 
 Used by: bitflags 1.3.2, bitflags 2.13.2, glob 0.3.4, log 0.4.35, num 0.4.3, num-bigint 0.4.8, num-complex 0.4.6, num-integer 0.1.47, num-iter 0.1.46, num-rational 0.4.2, num-traits 0.2.19, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12
 
@@ -6216,7 +6549,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 22
+### MIT 24
 
 Used by: block-buffer 0.10.4
 
@@ -6248,7 +6581,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 23
+### MIT 25
 
 Used by: block-buffer 0.12.1, block-padding 0.4.2
 
@@ -6280,7 +6613,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 24
+### MIT 26
 
 Used by: brotli 9.1.3
 
@@ -6306,7 +6639,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT 25
+### MIT 27
 
 Used by: bytemuck 1.25.2
 
@@ -6322,7 +6655,7 @@ The above copyright notice and this permission notice (including the next paragr
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 26
+### MIT 28
 
 Used by: bytes 1.12.2
 
@@ -6354,7 +6687,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 27
+### MIT 29
 
 Used by: cbc 0.2.1
 
@@ -6387,7 +6720,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 28
+### MIT 30
 
 Used by: cfb 0.14.0
 
@@ -6415,7 +6748,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 29
+### MIT 31
 
 Used by: cfg-if 1.0.5, openssl-probe 0.2.2, socket2 0.6.5, toml\_datetime 0.6.3
 
@@ -6447,7 +6780,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 30
+### MIT 32
 
 Used by: chacha20 0.10.2, chacha20poly1305 0.11.0, zeroize\_derive 1.5.0
 
@@ -6479,7 +6812,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 31
+### MIT 33
 
 Used by: cipher 0.5.2
 
@@ -6511,7 +6844,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 32
+### MIT 34
 
 Used by: cmov 0.5.4, hybrid-array 0.4.15
 
@@ -6543,7 +6876,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 33
+### MIT 35
 
 Used by: const-oid 0.10.3, cpufeatures 0.3.1
 
@@ -6575,7 +6908,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 34
+### MIT 36
 
 Used by: cookie 0.18.3
 
@@ -6608,7 +6941,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 35
+### MIT 37
 
 Used by: cpubits 0.1.1
 
@@ -6640,7 +6973,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 36
+### MIT 38
 
 Used by: cpufeatures 0.2.17
 
@@ -6672,7 +7005,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 37
+### MIT 39
 
 Used by: crc32fast 1.5.6
 
@@ -6700,7 +7033,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 38
+### MIT 40
 
 Used by: crelt 1.0.7
 
@@ -6726,7 +7059,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT 39
+### MIT 41
 
 Used by: crossbeam-channel 0.5.17, crossbeam-utils 0.8.23
 
@@ -6760,7 +7093,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 40
+### MIT 42
 
 Used by: crypto-common 0.1.7
 
@@ -6792,7 +7125,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 41
+### MIT 43
 
 Used by: crypto-common 0.2.2
 
@@ -6824,7 +7157,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 42
+### MIT 44
 
 Used by: ctor 1.0.14, tinyvec 1.13.3
 
@@ -6836,7 +7169,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 43
+### MIT 45
 
 Used by: ctutils 0.4.8
 
@@ -6868,7 +7201,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 44
+### MIT 46
 
 Used by: darling 0.24.1, darling\_core 0.24.1, darling\_macro 0.24.1
 
@@ -6896,7 +7229,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 45
+### MIT 47
 
 Used by: data-encoding 2.11.1
 
@@ -6925,7 +7258,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 46
+### MIT 48
 
 Used by: dbus 0.9.12, libdbus-sys 0.2.7
 
@@ -6951,7 +7284,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 47
+### MIT 49
 
 Used by: deranged 0.5.9
 
@@ -6977,7 +7310,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 48
+### MIT 50
 
 Used by: derive\_more 2.1.1, derive\_more-impl 2.1.1
 
@@ -7005,7 +7338,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 49
+### MIT 51
 
 Used by: digest 0.10.7, hmac 0.13.0
 
@@ -7037,7 +7370,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 50
+### MIT 52
 
 Used by: digest 0.11.3
 
@@ -7070,7 +7403,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 51
+### MIT 53
 
 Used by: dirs 6.0.0, dirs 7.0.0, dirs-sys 0.5.0
 
@@ -7096,7 +7429,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 52
+### MIT 54
 
 Used by: dom\_query 0.28.0
 
@@ -7130,7 +7463,7 @@ derived from the "nipper" project (https://github.com/importcjj/nipper),
 developed by Chen Jiaju, licensed under the MIT License and the Apache License 2.0 (dual licensed).
 ```
 
-### MIT 53
+### MIT 55
 
 Used by: downcast-rs 1.2.1
 
@@ -7162,7 +7495,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 54
+### MIT 56
 
 Used by: dpi 0.1.2
 
@@ -7220,7 +7553,7 @@ have been licensed under extremely permissive terms.
 ------------------------------------------------------------------------------
 ```
 
-### MIT 55
+### MIT 57
 
 Used by: ed25519 3.0.0, signature 3.0.0
 
@@ -7252,7 +7585,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 56
+### MIT 58
 
 Used by: enumflags2 0.7.12
 
@@ -7284,7 +7617,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 57
+### MIT 59
 
 Used by: enumflags2\_derive 0.7.12
 
@@ -7316,7 +7649,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 58
+### MIT 60
 
 Used by: equivalent 1.0.3
 
@@ -7348,7 +7681,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 59
+### MIT 61
 
 Used by: errno 0.3.15
 
@@ -7380,7 +7713,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 60
+### MIT 62
 
 Used by: fallible-iterator 0.3.0
 
@@ -7406,7 +7739,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 61
+### MIT 63
 
 Used by: fallible-streaming-iterator 0.1.9
 
@@ -7432,7 +7765,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 62
+### MIT 64
 
 Used by: fdeflate 0.3.7, image 0.25.10
 
@@ -7464,7 +7797,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 63
+### MIT 65
 
 Used by: field-offset 0.3.6
 
@@ -7492,7 +7825,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 64
+### MIT 66
 
 Used by: fixedbitset 0.5.9
 
@@ -7524,7 +7857,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 65
+### MIT 67
 
 Used by: flate2 1.1.11
 
@@ -7556,7 +7889,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 66
+### MIT 68
 
 Used by: fnv 1.0.7
 
@@ -7588,7 +7921,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 67
+### MIT 69
 
 Used by: form\_urlencoded 1.2.3
 
@@ -7620,7 +7953,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 68
+### MIT 70
 
 Used by: futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, futures-io 0.3.34, futures-macro 0.3.34, futures-sink 0.3.34, futures-task 0.3.34, futures-util 0.3.34
 
@@ -7653,7 +7986,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 69
+### MIT 71
 
 Used by: generic-array 0.14.7
 
@@ -7681,7 +8014,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 70
+### MIT 72
 
 Used by: getrandom 0.2.17
 
@@ -7714,7 +8047,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 71
+### MIT 73
 
 Used by: getrandom 0.3.4
 
@@ -7747,7 +8080,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 72
+### MIT 74
 
 Used by: getrandom 0.4.3
 
@@ -7780,7 +8113,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 73
+### MIT 75
 
 Used by: global-hotkey 0.8.0, muda 0.20.0, tray-icon 0.25.1
 
@@ -7808,7 +8141,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 74
+### MIT 76
 
 Used by: hashbrown 0.15.5, hashbrown 0.17.2
 
@@ -7840,7 +8173,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 75
+### MIT 77
 
 Used by: heck 0.4.1, heck 0.5.0, unicode-normalization 0.1.26, unicode-segmentation 1.13.3
 
@@ -7872,7 +8205,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 76
+### MIT 78
 
 Used by: hex 0.4.3
 
@@ -7899,7 +8232,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 77
+### MIT 79
 
 Used by: hkdf 0.13.0
 
@@ -7932,7 +8265,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 78
+### MIT 80
 
 Used by: hpke 0.15.2
 
@@ -7957,7 +8290,7 @@ OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 79
+### MIT 81
 
 Used by: html5ever 0.39.0, markup5ever 0.39.0, web\_atoms 0.2.6
 
@@ -7989,7 +8322,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 80
+### MIT 82
 
 Used by: http 1.5.0
 
@@ -8021,7 +8354,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 81
+### MIT 83
 
 Used by: http-body 1.1.0, http-body-util 0.1.5
 
@@ -8053,7 +8386,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 82
+### MIT 84
 
 Used by: httparse 1.10.1
 
@@ -8079,7 +8412,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT 83
+### MIT 85
 
 Used by: hyper 1.13.0
 
@@ -8105,7 +8438,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT 84
+### MIT 86
 
 Used by: hyper-rustls 0.27.10, rustls 0.23.46, rustls-native-certs 0.8.5
 
@@ -8137,7 +8470,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 85
+### MIT 87
 
 Used by: hyper-util 0.1.21
 
@@ -8163,7 +8496,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT 86
+### MIT 88
 
 Used by: ico 0.6.0
 
@@ -8191,7 +8524,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 87
+### MIT 89
 
 Used by: ident\_case 1.0.1
 
@@ -8217,7 +8550,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 88
+### MIT 90
 
 Used by: idna 1.1.0, percent-encoding 2.3.2, url 2.5.9
 
@@ -8249,7 +8582,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 89
+### MIT 91
 
 Used by: idna\_adapter 1.2.2
 
@@ -8281,7 +8614,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 90
+### MIT 92
 
 Used by: indexmap 2.14.2
 
@@ -8313,7 +8646,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 91
+### MIT 93
 
 Used by: infer 0.22.0
 
@@ -8341,7 +8674,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 92
+### MIT 94
 
 Used by: inout 0.2.6
 
@@ -8374,7 +8707,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 93
+### MIT 95
 
 Used by: ipnet 2.12.2
 
@@ -8388,7 +8721,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 94
+### MIT 96
 
 Used by: javascriptcore-rs 1.1.2
 
@@ -8417,7 +8750,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 95
+### MIT 97
 
 Used by: javascriptcore-rs-sys 1.1.1, soup3 0.5.0, soup3-sys 0.5.0
 
@@ -8445,7 +8778,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 96
+### MIT 98
 
 Used by: json-patch 4.2.0
 
@@ -8473,7 +8806,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 97
+### MIT 99
 
 Used by: jsonptr 0.7.1
 
@@ -8501,7 +8834,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 98
+### MIT 100
 
 Used by: keyboard-types 0.7.0, keyboard-types 0.8.3
 
@@ -8527,7 +8860,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT 99
+### MIT 101
 
 Used by: keyring 4.2.0, keyring-core 1.1.0, windows-native-keyring-store 1.1.0, zbus-secret-service-keyring-store 1.0.1
 
@@ -8559,7 +8892,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 100
+### MIT 102
 
 Used by: libappindicator 0.9.0
 
@@ -8588,7 +8921,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 101
+### MIT 103
 
 Used by: libc 0.2.191
 
@@ -8620,7 +8953,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 102
+### MIT 104
 
 Used by: libdbus-sys 0.2.7
 
@@ -8663,7 +8996,7 @@ DBUS_END_DECLS
 #endif /* DBUS_SERVER_LAUNCHD_H */
 ```
 
-### MIT 103
+### MIT 105
 
 Used by: libsqlite3-sys 0.41.0, rusqlite 0.44.0
 
@@ -8689,7 +9022,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT 104
+### MIT 106
 
 Used by: linkify-it 6.1.0
 
@@ -8718,7 +9051,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 105
+### MIT 107
 
 Used by: lock\_api 0.4.14, parking\_lot 0.12.5, parking\_lot\_core 0.9.12
 
@@ -8750,7 +9083,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 106
+### MIT 108
 
 Used by: markdown-it 15.0.3
 
@@ -8779,7 +9112,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 107
+### MIT 109
 
 Used by: mdurl 2.1.0
 
@@ -8831,7 +9164,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 IN THE SOFTWARE.
 ```
 
-### MIT 108
+### MIT 110
 
 Used by: memoffset 0.9.1
 
@@ -8857,7 +9190,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 109
+### MIT 111
 
 Used by: mime 0.3.18
 
@@ -8883,7 +9216,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT 110
+### MIT 112
 
 Used by: minisign-verify 0.3.0
 
@@ -8949,70 +9282,70 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 111
-
-Used by: miniz\_oxide 0.8.9, miniz\_oxide 0.9.1
-
-```text
-MIT License
-
-Copyright 2013-2014 RAD Game Tools and Valve Software
-Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
-Copyright (c) 2017 Frommi
-Copyright (c) 2017-2024 oyvindln
-
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### MIT 112
-
-Used by: miniz\_oxide 0.8.9, miniz\_oxide 0.9.1
-
-```text
-MIT License
-
-Copyright 2013-2014 RAD Game Tools and Valve Software
-Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
-Copyright (c) 2017 Frommi
-Copyright (c) 2017-2024 oyvindln
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
 ### MIT 113
+
+Used by: miniz\_oxide 0.8.9, miniz\_oxide 0.9.1
+
+```text
+MIT License
+
+Copyright 2013-2014 RAD Game Tools and Valve Software
+Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
+Copyright (c) 2017 Frommi
+Copyright (c) 2017-2024 oyvindln
+
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### MIT 114
+
+Used by: miniz\_oxide 0.8.9, miniz\_oxide 0.9.1
+
+```text
+MIT License
+
+Copyright 2013-2014 RAD Game Tools and Valve Software
+Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
+Copyright (c) 2017 Frommi
+Copyright (c) 2017-2024 oyvindln
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### MIT 115
 
 Used by: mio 1.2.5
 
@@ -9038,7 +9371,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT 114
+### MIT 116
 
 Used by: new\_debug\_unreachable 1.0.6
 
@@ -9070,7 +9403,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 115
+### MIT 117
 
 Used by: nix 0.31.4
 
@@ -9098,7 +9431,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT 116
+### MIT 118
 
 Used by: nom 8.0.0
 
@@ -9125,7 +9458,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 117
+### MIT 119
 
 Used by: num-conv 0.2.2
 
@@ -9151,7 +9484,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 118
+### MIT 120
 
 Used by: os\_info 3.15.0
 
@@ -9179,7 +9512,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 119
+### MIT 121
 
 Used by: os\_pipe 1.2.3
 
@@ -9205,7 +9538,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT 120
+### MIT 122
 
 Used by: petgraph 0.8.3, serde\_with 3.25.0, serde\_with\_macros 3.25.0
 
@@ -9237,7 +9570,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 121
+### MIT 123
 
 Used by: phf 0.13.1, phf\_generator 0.13.1, phf\_macros 0.13.1, phf\_shared 0.13.1
 
@@ -9264,7 +9597,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 122
+### MIT 124
 
 Used by: plist 1.10.4
 
@@ -9290,7 +9623,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 123
+### MIT 125
 
 Used by: png 0.18.1
 
@@ -9322,7 +9655,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 124
+### MIT 126
 
 Used by: poly1305 0.9.1
 
@@ -9354,7 +9687,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 125
+### MIT 127
 
 Used by: powerfmt 0.2.1
 
@@ -9380,7 +9713,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 126
+### MIT 128
 
 Used by: precomputed-hash 0.1.1
 
@@ -9408,7 +9741,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 127
+### MIT 129
 
 Used by: proc-macro-error 1.0.4, proc-macro-error-attr 1.0.4
 
@@ -9436,7 +9769,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 128
+### MIT 130
 
 Used by: punycode.js 2.3.1, uc.micro 3.0.0
 
@@ -9463,7 +9796,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 129
+### MIT 131
 
 Used by: quick-xml 0.41.0, quick-xml 0.42.0
 
@@ -9493,7 +9826,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT 130
+### MIT 132
 
 Used by: rand\_core 0.10.1
 
@@ -9525,7 +9858,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 131
+### MIT 133
 
 Used by: raw-window-handle 0.6.2
 
@@ -9553,7 +9886,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 132
+### MIT 134
 
 Used by: react 19.3.1, react-dom 19.3.1, scheduler 0.28.0
 
@@ -9581,7 +9914,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 133
+### MIT 135
 
 Used by: reqwest 0.13.5
 
@@ -9607,7 +9940,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT 134
+### MIT 136
 
 Used by: rfd 0.17.2
 
@@ -9635,7 +9968,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 135
+### MIT 137
 
 Used by: rustls-pki-types 1.16.0
 
@@ -9667,7 +10000,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 136
+### MIT 138
 
 Used by: rustls-platform-verifier 0.7.1
 
@@ -9695,7 +10028,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 137
+### MIT 139
 
 Used by: same-file 1.0.6, winapi-util 0.1.11
 
@@ -9723,7 +10056,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT 138
+### MIT 140
 
 Used by: schannel 0.1.30
 
@@ -9737,7 +10070,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 139
+### MIT 141
 
 Used by: schemars 0.8.22, schemars\_derive 0.8.22
 
@@ -9765,7 +10098,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 140
+### MIT 142
 
 Used by: schemars\_derive 0.8.22
 
@@ -9825,7 +10158,7 @@ fn is_meta_character(c: char) -> bool {
 }
 ```
 
-### MIT 141
+### MIT 143
 
 Used by: scopeguard 1.2.0
 
@@ -9857,7 +10190,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 142
+### MIT 144
 
 Used by: secret-service 5.2.0
 
@@ -9889,7 +10222,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 143
+### MIT 145
 
 Used by: serde\_spanned 1.1.3, toml 1.2.3+spec-1.1.0, toml\_datetime 1.1.3+spec-1.1.0, toml\_edit 0.19.15, toml\_edit 0.20.2, toml\_edit 0.25.21+spec-1.1.0, toml\_parser 1.1.7+spec-1.1.0, toml\_writer 1.2.0+spec-1.1.0
 
@@ -9915,7 +10248,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 144
+### MIT 146
 
 Used by: serialize-to-javascript 0.1.2, serialize-to-javascript-impl 0.1.2
 
@@ -9943,7 +10276,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 145
+### MIT 147
 
 Used by: sha2 0.10.9
 
@@ -9977,7 +10310,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 146
+### MIT 148
 
 Used by: sha2 0.11.2
 
@@ -10012,7 +10345,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 147
+### MIT 149
 
 Used by: signal-hook-registry 1.4.8
 
@@ -10044,7 +10377,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 148
+### MIT 150
 
 Used by: simd-adler32 0.3.10
 
@@ -10072,7 +10405,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 149
+### MIT 151
 
 Used by: slab 0.4.12
 
@@ -10104,7 +10437,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 150
+### MIT 152
 
 Used by: smallvec 1.16.6
 
@@ -10136,7 +10469,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 151
+### MIT 153
 
 Used by: softbuffer 0.4.8
 
@@ -10162,7 +10495,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 152
+### MIT 154
 
 Used by: stable\_deref\_trait 1.2.1
 
@@ -10194,7 +10527,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 153
+### MIT 155
 
 Used by: string\_cache 0.9.0
 
@@ -10226,7 +10559,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 154
+### MIT 156
 
 Used by: strsim 0.11.1
 
@@ -10256,7 +10589,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 155
+### MIT 157
 
 Used by: style-mod 4.1.5
 
@@ -10282,7 +10615,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT 156
+### MIT 158
 
 Used by: synstructure 0.14.0
 
@@ -10296,7 +10629,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 157
+### MIT 159
 
 Used by: tauri 2.12.7, tauri-codegen 2.7.6, tauri-macros 2.7.6, tauri-plugin-autostart 2.7.0, tauri-plugin-clipboard-manager 2.5.0, tauri-plugin-dialog 2.8.4, tauri-plugin-fs 2.7.1, tauri-plugin-global-shortcut 2.4.1, tauri-plugin-updater 2.14.1, tauri-runtime 2.12.4, tauri-runtime-wry 2.12.5, tauri-utils 2.10.4, @tauri-apps/api 2.12.5
 
@@ -10324,7 +10657,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 158
+### MIT 160
 
 Used by: tauri-plugin-single-instance 2.5.5
 
@@ -10352,7 +10685,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 159
+### MIT 161
 
 Used by: tempfile 3.27.0
 
@@ -10384,7 +10717,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 160
+### MIT 162
 
 Used by: tendril 0.5.1
 
@@ -10416,7 +10749,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 161
+### MIT 163
 
 Used by: time 0.3.55, time-core 0.1.9, time-macros 0.2.32
 
@@ -10442,7 +10775,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 162
+### MIT 164
 
 Used by: tokio 1.54.1, tokio-util 0.7.20
 
@@ -10470,7 +10803,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 163
+### MIT 165
 
 Used by: tokio-rustls 0.26.6
 
@@ -10502,7 +10835,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 164
+### MIT 166
 
 Used by: tower 0.5.3, tower-layer 0.3.3, tower-service 0.3.3
 
@@ -10534,7 +10867,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 165
+### MIT 167
 
 Used by: tower-http 0.6.11
 
@@ -10566,7 +10899,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 166
+### MIT 168
 
 Used by: tracing 0.1.44, tracing-attributes 0.1.31, tracing-core 0.1.36
 
@@ -10598,7 +10931,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 167
+### MIT 169
 
 Used by: tracing-core 0.1.36
 
@@ -10626,7 +10959,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 168
+### MIT 170
 
 Used by: tree\_magic\_mini 3.2.2
 
@@ -10654,7 +10987,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 169
+### MIT 171
 
 Used by: try-lock 0.2.5
 
@@ -10681,7 +11014,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT 170
+### MIT 172
 
 Used by: typenum 1.20.1
 
@@ -10709,7 +11042,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 171
+### MIT 173
 
 Used by: uds\_windows 1.2.1
 
@@ -10737,7 +11070,7 @@ Used by: uds\_windows 1.2.1
     SOFTWARE
 ```
 
-### MIT 172
+### MIT 174
 
 Used by: universal-hash 0.6.1
 
@@ -10769,7 +11102,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 173
+### MIT 175
 
 Used by: urlpattern 0.6.0
 
@@ -10797,7 +11130,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 174
+### MIT 176
 
 Used by: utf8\_iter 1.1.0, utf\_types 1.0.0
 
@@ -10829,7 +11162,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 175
+### MIT 177
 
 Used by: uuid 1.29.3
 
@@ -10862,7 +11195,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 176
+### MIT 178
 
 Used by: w3c-keyname 2.2.8
 
@@ -10888,7 +11221,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT 177
+### MIT 179
 
 Used by: want 0.3.2
 
@@ -10914,7 +11247,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT 178
+### MIT 180
 
 Used by: wayland-backend 0.3.17, wayland-client 0.31.15, wayland-protocols 0.32.13, wayland-protocols-wlr 0.3.12, wayland-scanner 0.31.11, wayland-sys 0.31.11
 
@@ -10940,7 +11273,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### MIT 179
+### MIT 181
 
 Used by: wayland-protocols 0.32.13
 
@@ -10980,7 +11313,7 @@ The above is the version of the MIT "Expat" License used by X.org:
     http://cgit.freedesktop.org/xorg/xserver/tree/COPYING
 ```
 
-### MIT 180
+### MIT 182
 
 Used by: web-time 1.1.0
 
@@ -11008,7 +11341,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 181
+### MIT 183
 
 Used by: webkit2gtk 2.0.2
 
@@ -11035,7 +11368,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 182
+### MIT 184
 
 Used by: webkit2gtk-sys 2.0.2
 
@@ -11060,7 +11393,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 183
+### MIT 185
 
 Used by: winapi 0.3.9
 
@@ -11086,7 +11419,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 184
+### MIT 186
 
 Used by: window-vibrancy 0.8.1
 
@@ -11114,7 +11447,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 185
+### MIT 187
 
 Used by: windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows-version 0.1.7, windows\_x86\_64\_gnu 0.52.6, windows\_x86\_64\_msvc 0.52.6
 
@@ -11142,7 +11475,7 @@ Used by: windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows
     SOFTWARE
 ```
 
-### MIT 186
+### MIT 188
 
 Used by: winnow 0.5.40, winnow 1.0.5
 
@@ -11167,7 +11500,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 187
+### MIT 189
 
 Used by: wl-clipboard-rs 0.9.5
 
@@ -11199,7 +11532,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 188
+### MIT 190
 
 Used by: wry 0.57.4
 
@@ -11227,7 +11560,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 189
+### MIT 191
 
 Used by: x11rb 0.13.2, x11rb-protocol 0.13.2
 
@@ -11259,7 +11592,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 190
+### MIT 192
 
 Used by: xkeysym 0.2.1
 
@@ -11285,7 +11618,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### MIT 191
+### MIT 193
 
 Used by: zbus 5.19.0, zbus\_macros 5.19.0, zbus\_names 4.3.5, zvariant 5.15.1, zvariant\_derive 5.15.1
 
@@ -11317,7 +11650,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 192
+### MIT 194
 
 Used by: zcheapstr 1.4.0
 
@@ -11349,7 +11682,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 193
+### MIT 195
 
 Used by: zeroize 1.9.2
 
@@ -11381,9 +11714,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### MIT 194
+### MIT 196
 
-Used by: dlopen2 0.8.2, dlopen2\_derive 0.4.3, libappindicator-sys 0.9.0, webview2-com 0.39.1, webview2-com-macros 0.8.1, webview2-com-sys 0.39.1
+Used by: dasp\_sample 0.11.0, dlopen2 0.8.2, dlopen2\_derive 0.4.3, libappindicator-sys 0.9.0, webview2-com 0.39.1, webview2-com-macros 0.8.1, webview2-com-sys 0.39.1
 
 The license's standard text, as these packages ship no license file of their own; its placeholders stand for the copyright lines or authors named with each package.
 
@@ -13221,6 +13554,56 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
+### Unlicense 1
+
+Used by: whisper-rs 0.16.0
+
+```text
+This is free and unencumbered software released into the public domain.
+
+Anyone is free to copy, modify, publish, use, compile, sell, or
+distribute this software, either in source code form or as a compiled
+binary, for any purpose, commercial or non-commercial, and by any
+means.
+
+In jurisdictions that recognize copyright laws, the author or authors
+of this software dedicate any and all copyright interest in the
+software to the public domain. We make this dedication for the benefit
+of the public at large and to the detriment of our heirs and
+successors. We intend this dedication to be an overt act of
+relinquishment in perpetuity of all present and future rights to this
+software under copyright law.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR
+OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.
+
+For more information, please refer to <https://unlicense.org>
+```
+
+### Unlicense 2
+
+Used by: whisper-rs-sys 0.15.0
+
+The license's standard text, as these packages ship no license file of their own; its placeholders stand for the copyright lines or authors named with each package.
+
+```text
+This is free and unencumbered software released into the public domain.
+
+Anyone is free to copy, modify, publish, use, compile, sell, or distribute this software, either in source code form or as a compiled binary, for any purpose, commercial or non-commercial, and by any means.
+
+In jurisdictions that recognize copyright laws, the author or authors of this software dedicate any and all copyright interest in the software to the public domain. We make this dedication for the benefit of the public at large and to the detriment of our heirs and
+successors. We intend this dedication to be an overt act of relinquishment in perpetuity of all present and future rights to this software under copyright law.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+For more information, please refer to <http://unlicense.org/>
+```
+
 ### Zlib 1
 
 Used by: foldhash 0.1.5, foldhash 0.2.0
@@ -13251,4 +13634,4 @@ the following restrictions:
 
 Generated by tools/third_party_notices.py from src-tauri/Cargo.lock (targets x86_64-pc-windows-msvc and x86_64-unknown-linux-gnu, without development and build-only crates) and pnpm-lock.yaml (production packages). Run the script again after a dependency changes; `py -3 tools/third_party_notices.py --check-locks` checks the file against both lock files.
 
-Cargo.lock fingerprint: `17fa2cf4c97df8e183f15468f4a0f57ed49d1d86f3fb00576287f184afe0f92a`
+Cargo.lock fingerprint: `cb9d9a0f601f943d09bfc6cab4af0b8d718cb5fca01d269419d7c25d908f2313`

@@ -87,6 +87,11 @@ COPYRIGHT_PROSE = re.compile(
 )
 MAX_COPYRIGHT_LENGTH = 300
 
+# Code a crate carries inside and compiles into the app under a license of its own, which its own
+# metadata does not name: whisper.cpp and the ggml tree within it (local dictation, ADR 0049).
+# Each file must be there, so a new version of the crate cannot drop the notice unseen.
+BUNDLED_LICENSES = {"whisper-rs-sys": (("whisper.cpp and ggml (MIT)", "whisper.cpp/LICENSE"),)}
+
 # Fingerprints of the license texts packages ship: to pick the right file of an npm package with
 # several, and a crate's own file where cargo-about fell back to the standard text.
 TEXT_MARKERS = (
@@ -284,6 +289,18 @@ def notice_files(folder: Path) -> list[tuple[str, str]]:
 
 # ---------------------------------------------------------------------------------------------
 # Lock files (offline, no third-party module)
+
+
+def bundled_notices(name: str, folder: Path) -> list[tuple[str, str]]:
+    """The license files of the code `name` bundles (BUNDLED_LICENSES), each under its title."""
+    found = []
+    for title, relative in BUNDLED_LICENSES.get(name, ()):
+        entry = folder / relative
+        body = normalize_text(read_small(entry)) if entry.is_file() else ""
+        if not body:
+            raise NoticesError("crate %s ships no %s" % (name, relative))
+        found.append((title, body))
+    return found
 
 
 def cargo_lock_registry(text: str) -> set[tuple[str, str]]:
@@ -594,7 +611,7 @@ def rust_packages(about: dict, preference: list[str] | None = None) -> list[Pack
                 used = (alternative[0],)
                 texts = [Text(alternative[0], normalize_text(body)) for body in alternative[1]]
         texts = sorted(set(texts), key=lambda text: (text.license, text.body))
-        notices = notice_files(folder)
+        notices = notice_files(folder) + bundled_notices(crate["name"], folder)
         own_texts = [text.body for text in texts if not text.standard] + [body for _, body in notices]
         sources = [url for url in (https_url(crate.get("repository")),) if url]
         sources.append("https://crates.io/crates/%s/%s" % (crate["name"], crate["version"]))

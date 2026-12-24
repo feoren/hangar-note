@@ -16,6 +16,12 @@ You need [Git](https://git-scm.com), [Rust](https://rustup.rs) (stable, 1.90 or 
 [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform (on Windows
 the Microsoft C++ Build Tools and WebView2).
 
+The dictation builds [whisper.cpp](https://github.com/ggml-org/whisper.cpp) from source, so you
+also need CMake (on `PATH` or named in `CMAKE`; the Visual Studio Build Tools ship one in
+`Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin`) and libclang (on Windows install
+LLVM, `LIBCLANG_PATH` names its `bin` folder if it is not found). On Linux:
+`cmake clang libclang-dev libasound2-dev`; on macOS Xcode and `brew install cmake`.
+
 ```sh
 git clone https://github.com/feoren/hangar-note.git
 cd hangar-note
@@ -90,6 +96,8 @@ number is the commit count of the built state. The upcoming version and its chan
 
 ## Security
 
+- **The microphone only while you dictate.** It is off by default, audio stays in memory and is
+  never written or logged, and recognition runs on this PC.
 - **Least privilege for the window.** Each window may call only the backend commands granted to it.
   File access, save dialogs and the clipboard stay in the backend.
 - **A strict Content Security Policy.** Scripts and styles come only from the app itself, with no
@@ -100,7 +108,9 @@ number is the commit count of the built state. The upcoming version and its chan
   The app proves itself to a client before any content flows, and browser requests are refused.
 - **No notes in logs.** A note's text never reaches a log. Storage errors are logged with the kind
   of file and the error number only, and the window shows a fixed error code as a plain sentence.
-- **One network request, and you can turn it off.** Ten seconds after the start and then once a
+- **Two kinds of network requests.** A speech model for the dictation is downloaded only after
+  you agree, from Hugging Face, and checked against a pinned size and SHA-256. The other one you
+  can turn off: ten seconds after the start and then once a
   day (an hour later if it could not get through), Hangar Note asks `github.com` over HTTPS for
   `latest.json` of its latest release (GitHub redirects to its download host). GitHub sees your IP address, the time and the user
   agent `tauri-plugin-updater/<version>`; nothing about your notes is sent. Switch it off in

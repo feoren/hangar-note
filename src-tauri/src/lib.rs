@@ -4,6 +4,7 @@
 pub mod clip_note;
 pub mod commands;
 pub mod desk_sets;
+pub mod dictation;
 pub mod hangar;
 pub mod image_gate;
 pub mod import;
@@ -329,7 +330,10 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(shortcut::plugin())
         .plugin(updates::plugin())
-        .on_window_event(windows::on_window_event)
+        .on_window_event(|window, event| {
+            dictation::on_window_event(window, event);
+            windows::on_window_event(window, event);
+        })
         .setup(move |app| {
             // This process is the single instance: whatever comes, it keeps the captured text.
             if let Some(armed) = app.try_state::<CaptureArmed>() {
@@ -423,6 +427,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             })?);
             app.manage(service.clone());
             app.manage(Replies::default());
+            dictation::manage(app, &data_dir, isolated);
             app.manage(hangar_note_core::family::FamilyGate::default());
             app.manage(hangar_note_core::requests::LinkGate::default());
             app.manage(QuitMemory::default());
@@ -689,6 +694,16 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             shared_desk::shared_sticky_rolled,
             shared_desk::shared_sticky_close,
             shared_desk::send_shared_sticky_to_hangar,
+            dictation::dictation_prefs,
+            dictation::set_dictation_prefs,
+            dictation::dictation_start,
+            dictation::dictation_stop,
+            dictation::dictation_cancel,
+            dictation::dictation_take,
+            dictation::dictation_status,
+            dictation::dictation_install_model,
+            dictation::dictation_cancel_install,
+            dictation::dictation_remove_model,
         ])
         .build(tauri::generate_context!())?;
 

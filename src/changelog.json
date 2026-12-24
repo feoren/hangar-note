@@ -32,6 +32,20 @@
         "zh": "重复任务：在 @ 后选择每天、工作日、每周、每月或每年。勾选后下一次日期立即出现。"
       },
       {
+        "de": "Diktieren: Taste halten oder Mikrofon anklicken und sprechen. Erkannt wird nur auf deinem PC. Einschalten: Einstellungen > Diktieren.",
+        "en": "Dictation: hold a key or click the microphone and speak. The text lands in your note, recognition runs on your PC only. Turn it on under Settings > Dictation.",
+        "el": "Υπαγόρευση: κράτα ένα πλήκτρο ή πάτησε το μικρόφωνο και μίλα. Μόνο στον υπολογιστή σου. Ρυθμίσεις > Υπαγόρευση.",
+        "es": "Dictado: mantén una tecla o haz clic en el micrófono y habla. El texto llega a tu nota y el reconocimiento ocurre solo en tu PC. Actívalo en Ajustes > Dictado.",
+        "fr": "Dictée : maintiens une touche ou clique sur le micro et parle. Reconnu sur ton PC seulement. Réglages > Dictée.",
+        "it": "Dettatura: tieni un tasto o clicca il microfono e parla. Riconoscimento solo sul tuo PC. Impostazioni > Dettatura.",
+        "ja": "音声入力：キーを押したままにするかマイクをクリックして話すと、ノートに文章が入ります。認識はこのPC内だけで行われます。「設定 > 音声入力」で有効にします。",
+        "pl": "Dyktowanie: przytrzymaj klawisz lub kliknij mikrofon i mów. Rozpoznawanie tylko na twoim PC. Ustawienia > Dyktowanie.",
+        "pt": "Ditado: mantém uma tecla premida ou clica no microfone e fala. O texto entra na nota e o reconhecimento fica só no teu PC. Ativa em Definições > Ditado.",
+        "ru": "Диктовка: удерживай клавишу или нажми микрофон и говори. Распознаётся только на твоём компьютере. Настройки > Диктовка.",
+        "tr": "Sesle yazma: bir tuşu basılı tut veya mikrofona tıkla ve konuş. Metin notuna yazılır, tanıma yalnızca bilgisayarında yapılır. Ayarlar > Sesle yazma altından aç.",
+        "zh": "听写：按住按键或点击麦克风后说话，文字会进入笔记，识别只在你的电脑上进行。在“设置 > 听写”中开启。"
+      },
+      {
         "de": "Haftnotizen als Tabs: hefte Notizen in einem Fenster an, wechsle mit Strg+Tab und wähle in den Einstellungen, ob neue als Tab öffnen.",
         "en": "Sticky notes as tabs: attach notes to one window, switch with Ctrl+Tab and choose in the settings whether new ones open as tabs.",
         "el": "Σημειώσεις ως καρτέλες: πρόσθεσέ τες σε ένα παράθυρο, άλλαξε με Ctrl+Tab και διάλεξε στις ρυθμίσεις αν οι νέες ανοίγουν ως καρτέλες.",

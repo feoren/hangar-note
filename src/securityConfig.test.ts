@@ -634,3 +634,34 @@ describe("sticky notes as tabs", () => {
     }
   });
 });
+
+describe("dictation (ADR 0049)", () => {
+  // The microphone is opened by the backend alone: no page may ever ask for it or the camera.
+  it("denies the windows the microphone and the camera", () => {
+    expect(field(readSecurity()["headers"], "Permissions-Policy")).toBe("microphone=(), camera=()");
+  });
+
+  const permissionsOf = (name: string): unknown[] => {
+    const permissions = field(readConfig(name), "permissions");
+    return Array.isArray(permissions) ? permissions : [];
+  };
+
+  it("lets every note window record, and only the notes area set it up", () => {
+    expect(field(readConfig("capabilities/dictation.json"), "windows")).toEqual([
+      "hub",
+      "note-*",
+      "shared-note-*",
+    ]);
+    expect(permissionsOf("capabilities/dictation.json")).toEqual(
+      ["prefs", "start", "stop", "cancel", "take"].map((name) => `allow-dictation-${name}`),
+    );
+    expect(field(readConfig("capabilities/dictation-settings.json"), "windows")).toEqual(["hub"]);
+    expect(permissionsOf("capabilities/dictation-settings.json")).toEqual([
+      "allow-set-dictation-prefs",
+      "allow-dictation-status",
+      "allow-dictation-install-model",
+      "allow-dictation-cancel-install",
+      "allow-dictation-remove-model",
+    ]);
+  });
+});

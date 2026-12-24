@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 /// What a note window answers.
@@ -123,7 +123,12 @@ pub fn quit_step(
         .map(|(id, _)| id)
         .collect();
     // A hanging view does not keep the app from quitting: it would never end otherwise.
-    let again = refused_at.is_some_and(|at| now.saturating_duration_since(at) < QUIT_ANYWAY_WITHIN);
+    // A "Quit" chosen before the refusal (a second click while the views were still asked) is not
+    // one that saw it.
+    let again = refused_at.is_some_and(|at| {
+        now.checked_duration_since(at)
+            .is_some_and(|since| since < QUIT_ANYWAY_WITHIN)
+    });
     if unsaved.is_empty() || again {
         QuitStep::Quit
     } else {
@@ -183,7 +188,38 @@ type Waiting = (u64, Receiver<NoteReply>);
 #[derive(Debug, Default)]
 pub struct Replies {
     state: Mutex<(u64, Waiters)>,
+    patience: OnceLock<Patience>,
+    guard: OnceLock<TextGuard>,
+    /// When the last try for a window stayed open because a text waits for it.
+    held_back: Mutex<HashMap<String, Instant>>,
 }
+
+/// For a window whose text is still on its way to it (a dictation, ADR 0049), the usual timeout
+/// is too short: it answers only once the words are written.
+struct Patience {
+    busy: Box<dyn Fn(&str) -> bool + Send + Sync>,
+    limit: Duration,
+}
+
+impl std::fmt::Debug for Patience {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Patience")
+            .field("limit", &self.limit)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Whether a dictated text still waits for a window (ADR 0049), however old it is.
+struct TextGuard(Box<dyn Fn(&str) -> bool + Send + Sync>);
+
+impl std::fmt::Debug for TextGuard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TextGuard")
+    }
+}
+
+/// How often a patient wait looks whether the window is still busy.
+const PATIENCE_STEP: Duration = Duration::from_millis(100);
 
 impl Replies {
     fn register(&self, id: &str) -> (u64, Receiver<NoteReply>) {
@@ -222,6 +258,119 @@ impl Replies {
             .count()
     }
 
+    /// Waits for a window `busy` names at most `limit`; one that still has not answered then
+    /// counts as not saved, so nothing that was said goes with it. Set once, at the start.
+    pub fn be_patient(&self, limit: Duration, busy: impl Fn(&str) -> bool + Send + Sync + 'static) {
+        let patience = Patience {
+            busy: Box::new(busy),
+            limit,
+        };
+        // A second call has nothing to add.
+        let _ = self.patience.set(patience);
+    }
+
+    /// Tells which windows a text still waits for, for [`Replies::ask_before_closing`]. Set once,
+    /// at the start.
+    pub fn guard_texts(&self, holds: impl Fn(&str) -> bool + Send + Sync + 'static) {
+        // A second call has nothing to add.
+        let _ = self.guard.set(TextGuard(Box::new(holds)));
+    }
+
+    /// [`Replies::ask`] before something that ends the window unless it could not save: deleting,
+    /// "Back into the list". A window that does not answer while a text waits for it counts as
+    /// not saved once; a try that follows within [`QUIT_ANYWAY_WITHIN`] gets `NoAnswer` again, so
+    /// a note whose view hangs can still go.
+    pub fn ask_before_closing(
+        &self,
+        id: &str,
+        ask: impl FnOnce(&str) -> bool,
+        timeout: Duration,
+    ) -> Asked {
+        let started = Instant::now();
+        let asked = self.ask(id, ask, timeout);
+        self.hold_back(id, asked, started)
+    }
+
+    /// [`Replies::ask_before_closing`] for every window at once: "Quit".
+    pub fn ask_all_before_closing(
+        &self,
+        ids: &[String],
+        ask: impl FnMut(&str) -> bool,
+        timeout: Duration,
+    ) -> Vec<(String, Asked)> {
+        let started = Instant::now();
+        self.ask_all(ids, ask, timeout)
+            .into_iter()
+            .map(|(id, asked)| {
+                let asked = self.hold_back(&id, asked, started);
+                (id, asked)
+            })
+            .collect()
+    }
+
+    /// The window `id` is gone.
+    pub fn forget_window(&self, id: &str) {
+        self.held_back
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+    }
+
+    /// `started`: when this try was made. One made before the last refusal (a second click while
+    /// the views were still asked) has not seen it, as in [`quit_step`].
+    fn hold_back(&self, id: &str, asked: Asked, started: Instant) -> Asked {
+        let holds = self.guard.get().is_some_and(|guard| (guard.0)(id));
+        let mut held_back = self
+            .held_back
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if !holds {
+            held_back.remove(id);
+            return asked;
+        }
+        let again = held_back.get(id).is_some_and(|at| {
+            started
+                .checked_duration_since(*at)
+                .is_some_and(|since| since < QUIT_ANYWAY_WITHIN)
+        });
+        match asked {
+            Asked::NoAnswer if again => Asked::NoAnswer,
+            // Also a wait that ran out while the window was busy: that try was refused as well.
+            Asked::NoAnswer | Asked::Answered(NoteReply::NotSaved) => {
+                held_back.insert(id.to_owned(), Instant::now());
+                Asked::Answered(NoteReply::NotSaved)
+            }
+            other => other,
+        }
+    }
+
+    fn busy(&self, id: &str) -> bool {
+        self.patience
+            .get()
+            .is_some_and(|patience| (patience.busy)(id))
+    }
+
+    /// The rest of a wait that ran out although the window was busy when asked, or is now.
+    fn keep_waiting(
+        &self,
+        receiver: &Receiver<NoteReply>,
+        id: &str,
+        started: Instant,
+        grace: Duration,
+    ) -> Asked {
+        let limit = self.patience.get().map_or(grace, |patience| patience.limit);
+        while started.elapsed() < limit && self.busy(id) {
+            if let Ok(reply) = receiver.recv_timeout(PATIENCE_STEP) {
+                return Asked::Answered(reply);
+            }
+        }
+        // The words are with the window now: the usual time to save them.
+        match receiver.recv_timeout(grace) {
+            Ok(reply) => Asked::Answered(reply),
+            Err(_) => Asked::Answered(NoteReply::NotSaved),
+        }
+    }
+
     /// Asks one note: see [`Replies::ask_all`].
     pub fn ask(&self, id: &str, ask: impl FnOnce(&str) -> bool, timeout: Duration) -> Asked {
         let mut ask = Some(ask);
@@ -240,28 +389,33 @@ impl Replies {
         mut ask: impl FnMut(&str) -> bool,
         timeout: Duration,
     ) -> Vec<(String, Asked)> {
-        let deadline = Instant::now() + timeout;
-        let asked: Vec<(String, Option<Waiting>)> = ids
+        let started = Instant::now();
+        let deadline = started + timeout;
+        let asked: Vec<(String, Option<Waiting>, bool)> = ids
             .iter()
             .map(|id| {
+                let busy = self.busy(id);
                 let (token, receiver) = self.register(id);
                 if ask(id) {
-                    (id.clone(), Some((token, receiver)))
+                    (id.clone(), Some((token, receiver)), busy)
                 } else {
                     self.forget(id, token);
-                    (id.clone(), None)
+                    (id.clone(), None, busy)
                 }
             })
             .collect();
         asked
             .into_iter()
-            .map(|(id, waiting)| {
+            .map(|(id, waiting, busy)| {
                 let Some((token, receiver)) = waiting else {
                     return (id, Asked::NoWindow);
                 };
                 let left = deadline.saturating_duration_since(Instant::now());
                 let result = match receiver.recv_timeout(left) {
                     Ok(reply) => Asked::Answered(reply),
+                    Err(_) if busy || self.busy(&id) => {
+                        self.keep_waiting(&receiver, &id, started, timeout)
+                    }
                     Err(_) => Asked::NoAnswer,
                 };
                 self.forget(&id, token);
@@ -318,6 +472,56 @@ mod tests {
         note.join().unwrap();
         assert_eq!(asked, Asked::Answered(NoteReply::Deleted));
         assert!(started.elapsed() < LONG);
+    }
+
+    /// Quitting and taking a sticky note back ask with a short timeout; a window that is still
+    /// recognizing speech is waited for, and never counts as merely silent (ADR 0049).
+    #[test]
+    fn a_window_that_is_dictating_is_waited_for() {
+        let replies = Arc::new(Replies::default());
+        replies.be_patient(LONG, |id| id == "a");
+        let note = {
+            let replies = replies.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(SHORT * 4);
+                replies.answer("a", NoteReply::Saved)
+            })
+        };
+        let asked = replies.ask("a", |_| true, SHORT);
+        assert_eq!(note.join().unwrap(), 1);
+        assert_eq!(asked, Asked::Answered(NoteReply::Saved));
+    }
+
+    #[test]
+    fn a_dictation_that_never_answers_keeps_the_app_and_the_sticky_note() {
+        let replies = Replies::default();
+        replies.be_patient(SHORT * 4, |id| id == "a");
+        // As `return_sticky`, which closes the window unless the answer is `NotSaved`.
+        let asked = replies.ask("a", |_| true, SHORT);
+        assert_eq!(asked, Asked::Answered(NoteReply::NotSaved));
+        // As "Quit": the app stays; a window that is not dictating does not block it.
+        let ids = ["a".to_owned(), "b".to_owned()];
+        let results = replies.ask_all(&ids, |_| true, SHORT);
+        assert_eq!(
+            quit_step(results, None, Instant::now()),
+            QuitStep::Stay(vec!["a".to_owned()])
+        );
+        assert_eq!(replies.waiting(), 0);
+    }
+
+    /// ADR 0049: a text still waiting for a silent window refuses the first try. A try that was
+    /// started before that refusal has not seen it, and after 10 seconds it is a new first one.
+    #[test]
+    fn only_a_try_that_follows_the_refusal_goes_through() {
+        let replies = Replies::default();
+        replies.guard_texts(|id| id == "a");
+        let refusal = Asked::Answered(NoteReply::NotSaved);
+        let before = Instant::now();
+        let silent = |started| replies.hold_back("a", Asked::NoAnswer, started);
+        assert_eq!(silent(before), refusal);
+        assert_eq!(silent(before), refusal, "a second click while asked");
+        assert_eq!(silent(Instant::now()), Asked::NoAnswer);
+        assert_eq!(silent(Instant::now() + QUIT_ANYWAY_WITHIN), refusal);
     }
 
     #[test]
@@ -451,6 +655,12 @@ mod tests {
         let refused = Instant::now();
         let soon = refused + QUIT_ANYWAY_WITHIN - Duration::from_millis(1);
         assert_eq!(quit_step(failed(), Some(refused), soon), QuitStep::Quit);
+        // Chosen before the refusal, answered after it: not "again".
+        let before = refused - Duration::from_millis(1);
+        assert!(matches!(
+            quit_step(failed(), Some(refused), before),
+            QuitStep::Stay(_)
+        ));
         // Later, it is a new attempt that stays open again.
         let late = refused + QUIT_ANYWAY_WITHIN;
         assert!(matches!(

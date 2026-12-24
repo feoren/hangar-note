@@ -8,6 +8,7 @@
 //   versions (VersionsSection.tsx, ADR 0019).
 // - Colors: the color of new notes, own colors (ADR 0041), names of the fixed ones (ADR 0002).
 // - Shortcuts: the combinations for the whole system (ADR 0012, ADR 0017).
+// - Dictation: on or off, key, language, speech model (DictationSettings.tsx, ADR 0049).
 // - Sync and apps: where syncing through Hangar Drive stands (shown only, since it is confirmed and
 //   turned off in Hangar Drive) and the Hangar family (FamilySection.tsx, ADR 0013).
 
@@ -34,6 +35,7 @@ import { shippedFont } from "./noteFonts";
 import { TEXT_SIZE_DEFAULT } from "./textSize";
 import { settingsWith, type AppSettings } from "./appSettings";
 import { ColorPicker } from "./ColorPicker";
+import { DictationSettings } from "./DictationSettings";
 import { errorMessage } from "./errors";
 import { FamilySection } from "./FamilySection";
 import {
@@ -715,6 +717,7 @@ export function NotesSettings({
                 )}
               </>
             )}
+            {section === "dictation" && <DictationSettings language={app.language} />}
             {section === "connections" && (
               <>
                 <DriveSyncSection language={app.language} />

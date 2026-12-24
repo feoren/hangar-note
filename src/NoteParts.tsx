@@ -881,6 +881,7 @@ export function NoteFooter({ m }: { m: NotesModel }) {
       store={m.cursor}
       language={m.language}
       position={!m.preview}
+      dictation={!m.preview && m.writable}
       synced={synced}
       style={toneVariables(noteTone(note.color, m.theme))}
     />

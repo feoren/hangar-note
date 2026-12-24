@@ -41,7 +41,10 @@ undated; it is refused while the current top entry is not released.
      installer ships, must match src-tauri/Cargo.lock and pnpm-lock.yaml (the offline check of
      tools/third_party_notices.py --check-locks; ADR 0026).
   2. Dates the changelog entry and writes X.Y.Z+B into the four version files.
-  3. Runs `tauri build --bundles nsis` through node.exe and the CLI's tauri.js directly, never
+  3. Runs `tauri build --bundles nsis` (with CMake from PATH, the variable CMAKE or Visual
+     Studio, for the dictation's whisper.cpp; libclang comes from LLVM; no GGML_*, WHISPER_*,
+     CMAKE_* or RUSTFLAGS of the shell reaches it) and checks that the program imports no
+     Visual C++ runtime DLL. It runs through node.exe and the CLI's tauri.js directly, never
      through the pnpm.cmd shim, so no argument passes cmd.exe. No build process sees a variable
      named like a credential (ending in _TOKEN, _SECRET, _PASSWORD, _API_KEY and the like), a Tauri
      signing key variable or the HANGAR_NOTE_* signing settings; the
@@ -172,6 +175,7 @@ import os
 import re
 import secrets
 import shutil
+import struct
 import ssl
 import stat
 import subprocess
@@ -1896,6 +1900,114 @@ def tauri_command(*args):
     return [node, str(TAURI_JS), *args]
 
 
+# Where Visual Studio (and its Build Tools) keep the CMake they ship, below the Program Files folders.
+VS_CMAKE = "Microsoft Visual Studio/*/*/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"
+
+
+def find_cmake(environ, program_folders=None):
+    """The CMake the local dictation's whisper.cpp is built with (ADR 0049): the one CMAKE names,
+    else the one on PATH, else the newest one Visual Studio ships; None without any."""
+    named = environ.get("CMAKE")
+    if named:
+        return named if Path(named).is_file() else None
+    found = find_tool("cmake")
+    if found is not None:
+        return found
+    if program_folders is None:
+        program_folders = [environ.get(name) for name in ("ProgramFiles", "ProgramFiles(x86)")]
+    shipped = [path for folder in program_folders if folder for path in Path(folder).glob(VS_CMAKE)]
+    return str(max(shipped)) if shipped else None
+
+
+def find_libclang(environ):
+    """The folder of libclang.dll, which bindgen needs for whisper.cpp: the one LIBCLANG_PATH
+    names, else LLVM below the Program Files folders, else beside clang on PATH; None without."""
+    named = environ.get("LIBCLANG_PATH")
+    if named:
+        return named if (Path(named) / "libclang.dll").is_file() else None
+    for name in ("ProgramFiles", "ProgramFiles(x86)"):
+        folder = environ.get(name)
+        if folder and (Path(folder) / "LLVM" / "bin" / "libclang.dll").is_file():
+            return str(Path(folder) / "LLVM" / "bin")
+    clang = find_tool("clang")
+    if clang is not None and (Path(clang).parent / "libclang.dll").is_file():
+        return str(Path(clang).parent)
+    return None
+
+
+# What would change how whisper.cpp or the program is built if the shell had it set: the cmake
+# and whisper-rs-sys crates read these, RUSTFLAGS (also per target) replaces the flags of
+# .cargo/config.toml, and the compiler reads CL, _CL_ and the C and C++ flags.
+BUILD_OVERRIDES = ("GGML_", "WHISPER_", "CMAKE_")
+BUILD_OVERRIDE_NAMES = re.compile(
+    r"(CARGO_(ENCODED_|BUILD_|TARGET_\w+_)?)?RUSTFLAGS|_?CL_?|((HOST|TARGET)_)?C(XX)?FLAGS(_\w+)?"
+)
+
+
+def build_environment(environ, cmake, libclang=None):
+    """The build's environment: without secrets and build overrides, with CMake and libclang,
+    when found, named for the crates that need them."""
+    env = {
+        name: value
+        for name, value in without_secrets(environ).items()
+        if not name.upper().startswith(BUILD_OVERRIDES) and not BUILD_OVERRIDE_NAMES.fullmatch(name.upper())
+    }
+    if cmake is not None:
+        env["CMAKE"] = cmake
+    if libclang is not None:
+        env["LIBCLANG_PATH"] = libclang
+    return env
+
+
+def imported_dlls(path):
+    """The DLLs the Windows program at `path` names in its import and delay import tables."""
+    data = Path(path).read_bytes()
+    try:
+        pe = struct.unpack_from("<I", data, 0x3C)[0]
+        if data[:2] != b"MZ" or data[pe : pe + 4] != b"PE\0\0":
+            raise ValueError("%s is no Windows program" % path)
+        sections, optional_size = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
+        optional = pe + 24
+        directories = optional + {0x20B: 112, 0x10B: 96}[struct.unpack_from("<H", data, optional)[0]]
+        table = [struct.unpack_from("<III", data, optional + optional_size + 40 * index + 12) for index in range(sections)]
+
+        def offset(rva):
+            for address, size, raw in table:
+                if address <= rva < address + size:
+                    return raw + rva - address
+            raise ValueError("%s: an import points outside its sections" % path)
+
+        names = []
+        # (directory, size of one descriptor, where its DLL name's address is)
+        for index, size, at in ((1, 20, 12), (13, 32, 4)):
+            start = struct.unpack_from("<I", data, directories + 8 * index)[0]
+            if not start:
+                continue
+            entry = offset(start)
+            while True:
+                name = struct.unpack_from("<I", data, entry + at)[0]
+                if not name:
+                    break
+                first = offset(name)
+                names.append(data[first : data.index(b"\0", first)].decode("ascii"))
+                entry += size
+        return names
+    except (struct.error, KeyError, IndexError) as error:
+        raise ValueError("%s is no readable Windows program" % path) from error
+
+
+def runtime_problem(program):
+    """Why the built program needs the Visual C++ runtime, which a fresh Windows does not have,
+    or None. It is linked in (.cargo/config.toml, crt-static)."""
+    try:
+        needed = [name for name in imported_dlls(program) if name.lower().startswith(("msvcp140", "vcruntime140"))]
+    except (OSError, ValueError) as error:
+        return str(error)
+    if needed:
+        return "%s needs the Visual C++ runtime (%s); it must be linked statically" % (program, ", ".join(needed))
+    return None
+
+
 def build(signing):
     command = tauri_command("build", "--bundles", "nsis")
     config_file = None
@@ -1908,7 +2020,8 @@ def build(signing):
             with open(config_file, "x", encoding="utf-8") as handle:
                 json.dump(signing, handle)
             command += ["--config", str(config_file)]
-        result = subprocess.run(command, cwd=ROOT, env=without_secrets(os.environ), check=False)
+        env = build_environment(os.environ, find_cmake(os.environ), find_libclang(os.environ))
+        result = subprocess.run(command, cwd=ROOT, env=env, check=False)
     finally:
         if config_file is not None:
             config_file.unlink(missing_ok=True)
@@ -1981,6 +2094,10 @@ def release(version, allow_unsigned, dry_run):
     if working_tree_dirty():
         fail("the working tree is not clean; commit first, so the build number names the built source")
     check_build_inputs()
+    if find_cmake(os.environ) is None:
+        fail("CMake not found (PATH, the variable CMAKE or Visual Studio); whisper.cpp needs it")
+    if find_libclang(os.environ) is None:
+        fail("libclang not found (LIBCLANG_PATH or an LLVM installation); whisper.cpp needs it")
     problem = notices_problem(ROOT)
     if problem:
         fail(problem)
@@ -2022,6 +2139,9 @@ def release(version, allow_unsigned, dry_run):
 
     started = time.time()
     build(signing)
+    problem = runtime_problem(MAIN_EXE)
+    if problem:
+        fail(problem)
     setup = find_setup(started)
     checked_sha256 = sha256_hex(setup)
     if signing is not None:

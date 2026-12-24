@@ -80,6 +80,7 @@ import {
 } from "./dueDates";
 import { roll, setRepeat, setTime, untickOffsets, type LineEdit } from "./recur";
 import { calculations, takeCalculation, type EditorCalc } from "./editorCalc";
+import { dictationInsert } from "./dictation";
 import { formatChange, type Format } from "./editorFormat";
 import { closeFormatBar, formatBar, type EditorFormatBar } from "./editorFormatBar";
 import { cancelImageSize } from "./editorImageSize";
@@ -162,6 +163,11 @@ export interface NoteEditor {
   closeFormatBar: () => boolean;
   /** Ends a change of an image's size (ADR 0038, Escape); `false` when none is under way. */
   cancelImageSize: () => boolean;
+  /**
+   * Writes a dictated text at the cursor, over the selection, as one step of undo (ADR 0049).
+   * `false` while read only.
+   */
+  dictate: (text: string) => boolean;
   destroy: () => void;
 }
 
@@ -1564,6 +1570,23 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
       return offsets.length;
     },
     pendingImages: () => pendingImages(view),
+    dictate: (text) => {
+      if (view.state.readOnly) return false;
+      const { from, to } = view.state.selection.main;
+      const insert = dictationInsert(
+        view.state.sliceDoc(Math.max(0, from - 2), from),
+        view.state.sliceDoc(to, to + 2),
+        text,
+      );
+      view.dispatch({
+        changes: { from, to, insert },
+        selection: EditorSelection.cursor(from + insert.length),
+        userEvent: "input.dictation",
+        annotations: isolateHistory.of("full"),
+        scrollIntoView: true,
+      });
+      return true;
+    },
     closeFormatBar: () => closeFormatBar(view),
     cancelImageSize: () => cancelImageSize(view),
     destroy: () => {

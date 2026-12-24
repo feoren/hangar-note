@@ -1857,7 +1857,8 @@ pub fn close_sticky<R: Runtime>(
 }
 
 /// "Back into the list" from the notes area: the sticky note saves first; if it cannot, it stays
-/// ([`AppError::NotSaved`]). Blocks up to [`NOTE_REPLY_TIMEOUT`], so not on the main thread.
+/// ([`AppError::NotSaved`]). Blocks up to [`NOTE_REPLY_TIMEOUT`], 75 s for a
+/// window that is dictating, so not on the main thread.
 pub fn return_sticky<R: Runtime>(
     app: &AppHandle<R>,
     service: &NotesService,
@@ -1866,7 +1867,7 @@ pub fn return_sticky<R: Runtime>(
     key: &NoteKey,
 ) -> Result<(), AppError> {
     let label = sticky_label(key);
-    let asked = replies.ask(
+    let asked = replies.ask_before_closing(
         &label,
         |_| {
             app.get_webview_window(&label).is_some()
@@ -1889,7 +1890,8 @@ pub fn send_after_flush(asked: &Asked) -> bool {
 
 /// Lets the sticky note of `key` save what was just typed before the notes area sends the note to
 /// Hangar, so the text on disk is the one shown; [`AppError::NotSaved`] when its save failed.
-/// Blocks up to [`NOTE_REPLY_TIMEOUT`], so not on the main thread.
+/// Blocks up to [`NOTE_REPLY_TIMEOUT`], 75 s for a
+/// window that is dictating, so not on the main thread.
 pub fn flush_sticky<R: Runtime>(
     app: &AppHandle<R>,
     replies: &Replies,
@@ -1925,7 +1927,8 @@ pub(crate) fn ask_to_save<R: Runtime>(app: &AppHandle<R>, replies: &Replies, lab
 
 /// Moves a note into the trash and removes its sticky window. Asked by any window but the note's
 /// own while it is on the desktop, the sticky note saves first and deletes itself; if it cannot
-/// save, nothing is deleted ([`AppError::NotSaved`]). Blocks up to [`NOTE_REPLY_TIMEOUT`].
+/// save, nothing is deleted ([`AppError::NotSaved`]). Blocks up to [`NOTE_REPLY_TIMEOUT`], 75 s for a
+/// window that is dictating.
 pub fn delete_note<R: Runtime>(
     app: &AppHandle<R>,
     service: &NotesService,
@@ -1938,7 +1941,7 @@ pub fn delete_note<R: Runtime>(
     let key = NotesService::key(folder, id)?;
     let label = sticky_label(&key);
     if caller != label {
-        let asked = replies.ask(
+        let asked = replies.ask_before_closing(
             &label,
             |_| {
                 app.get_webview_window(&label).is_some()
@@ -2019,13 +2022,19 @@ fn show_unsaved<R: Runtime>(app: &AppHandle<R>, unsaved: Vec<String>) {
 
 /// "Quit": every editor saves first. One that could not save keeps the app open and comes to the
 /// front; "Quit" again within [`replies::QUIT_ANYWAY_WITHIN`] ends the app anyway. An editor that
-/// does not answer in time does not block.
+/// does not answer in time does not block, unless a dictated text still waits for it: then the
+/// first "Quit" stays open (ADR 0049).
 pub fn quit<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
     let chosen_at = Instant::now();
     // Off the main thread: the answers arrive through it.
     std::thread::spawn(move || {
-        let results = ask_editors(&app);
+        let labels = editors(&app);
+        let results = app.state::<Replies>().ask_all_before_closing(
+            &labels,
+            |label| app.emit_to(label, FLUSH_REQUESTED_EVENT, ()).is_ok(),
+            NOTE_REPLY_TIMEOUT,
+        );
         let memory = app.state::<QuitMemory>();
         match replies::quit_step(results, memory.refused_at(), chosen_at) {
             QuitStep::Quit => {
@@ -2044,7 +2053,8 @@ pub fn quit<R: Runtime>(app: &AppHandle<R>) {
 /// and the empty new notes are settled. Unlike "Quit" there is no "anyway": an editor that could
 /// not save, or did not answer in time, comes to the front and the update waits (`Err`), so
 /// nothing typed is lost to the installer (`replies::update_step`). Blocks for up to
-/// [`NOTE_REPLY_TIMEOUT`]; never call it on the main thread, the answers arrive through it.
+/// [`NOTE_REPLY_TIMEOUT`], 75 s for a window that is dictating; never call it on the main
+/// thread, the answers arrive through it.
 pub fn save_before_update<R: Runtime>(app: &AppHandle<R>) -> Result<(), AppError> {
     let results = ask_editors(app);
     match replies::update_step(results) {
@@ -2280,6 +2290,9 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
             if let Some(tabs) = window.try_state::<TabState>() {
                 tabs.recent.forget(label);
                 tabs.unanswered.forget(label);
+            }
+            if let Some(replies) = window.try_state::<Replies>() {
+                replies.forget_window(label);
             }
             if sticky_of(label).is_some() {
                 crate::project_sticky::closed(window.app_handle(), label);

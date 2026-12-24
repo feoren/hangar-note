@@ -14,6 +14,9 @@ Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 Hangar Note is a Tauri 2 app. You need Rust (stable), Node.js and pnpm, plus the
 [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
 
+The dictation also needs CMake and libclang (and on Linux `libasound2-dev`); see
+[Build from source](docs/development.md#build-from-source).
+
 ```sh
 pnpm install
 pnpm tauri dev

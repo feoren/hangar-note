@@ -522,21 +522,34 @@ pub async fn delete_note(
     app: AppHandle,
     window: WebviewWindow,
     service: Service<'_>,
-    saver: State<'_, BoundsSaver>,
-    replies: State<'_, Replies>,
     folder: NoteFolder,
     id: String,
 ) -> Result<(), AppError> {
     checked_key(window.label(), &folder, &id)?;
-    windows::delete_note(
-        &app,
-        &service,
-        &saver,
-        &replies,
-        window.label(),
-        &folder,
-        &id,
-    )
+    let label = window.label().to_owned();
+    let service = Arc::clone(service.inner());
+    waiting_for_views(move || {
+        windows::delete_note(
+            &app,
+            &service,
+            &app.state::<BoundsSaver>(),
+            &app.state::<Replies>(),
+            &label,
+            &folder,
+            &id,
+        )
+    })
+    .await
+}
+
+/// Runs what waits for a view to save, up to 75 s for one that is dictating, off the async
+/// runtime's threads.
+async fn waiting_for_views<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, AppError> + Send + 'static,
+) -> Result<T, AppError> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|error| AppError::Task(error.to_string()))?
 }
 
 /// An editor's answer to `note-delete-requested` or `note-flush-requested`: whether everything
@@ -743,14 +756,22 @@ pub async fn from_desktop(
     app: AppHandle,
     window: WebviewWindow,
     service: Service<'_>,
-    saver: State<'_, BoundsSaver>,
-    replies: State<'_, Replies>,
     folder: NoteFolder,
     id: String,
 ) -> Result<(), AppError> {
     hub_only(&window)?;
     let key = NotesService::key(&folder, &id)?;
-    windows::return_sticky(&app, &service, &saver, &replies, &key)
+    let service = Arc::clone(service.inner());
+    waiting_for_views(move || {
+        windows::return_sticky(
+            &app,
+            &service,
+            &app.state::<BoundsSaver>(),
+            &app.state::<Replies>(),
+            &key,
+        )
+    })
+    .await
 }
 
 /// A sticky note closes itself (its close button, Alt+F4) after it saved.
@@ -1450,8 +1471,6 @@ pub async fn set_note_archived(
     app: AppHandle,
     window: WebviewWindow,
     service: Service<'_>,
-    saver: State<'_, BoundsSaver>,
-    replies: State<'_, Replies>,
     folder: NoteFolder,
     id: String,
     archived: bool,
@@ -1462,12 +1481,22 @@ pub async fn set_note_archived(
         // Read only and a note that does not exist end it before any sticky note is touched.
         service.check_archivable(&folder, &id)?;
     }
-    if archived && service.look(&folder, &id)?.open {
-        windows::return_sticky(&app, &service, &saver, &replies, &key)?;
-    }
-    let archived = service.set_archived(&folder, &id, archived)?;
-    notify_hub(&app);
-    Ok(archived)
+    let service = Arc::clone(service.inner());
+    waiting_for_views(move || {
+        if archived && service.look(&folder, &id)?.open {
+            windows::return_sticky(
+                &app,
+                &service,
+                &app.state::<BoundsSaver>(),
+                &app.state::<Replies>(),
+                &key,
+            )?;
+        }
+        let archived = service.set_archived(&folder, &id, archived)?;
+        notify_hub(&app);
+        Ok(archived)
+    })
+    .await
 }
 
 /// The note of `day` (the window's local day) in General, `null` while there is none

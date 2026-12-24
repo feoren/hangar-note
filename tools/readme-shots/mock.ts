@@ -33,6 +33,7 @@ import { LANGUAGES } from "../../src/i18n";
 import type { NoteVersions, VersionRow } from "../../src/versions";
 import { APP_VERSION } from "../../src/version";
 import thirdPartyNotices from "../../THIRD_PARTY_NOTICES.md?raw";
+import { DICTATION_OFF } from "../../src/dictation";
 
 interface ReadmeShotsControl {
   /** Set by the driver right before the screenshot: the clock stands still. */
@@ -1486,6 +1487,8 @@ const DESK_SETS = [
 
 const handlers: Record<string, (args: Args) => unknown> = {
   get_status: () => status,
+  dictation_prefs: () => DICTATION_OFF,
+  dictation_cancel: () => null,
   take_hub_requests: () => [],
   list_note_folders: () => [null, ATLAS_WEB, ATLAS_API, ORBIT_DOCS].map(folderInfo),
   list_notes: (args) => {

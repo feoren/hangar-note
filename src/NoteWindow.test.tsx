@@ -125,6 +125,7 @@ vi.mock("./api", async (importOriginal) => ({
     return Promise.resolve(() => undefined);
   }),
   windowReady: api.windowReady,
+  ...(await import("./dictationTestMic")).microphone,
 }));
 
 vi.mock("./clipboard", () => ({ copyText: api.copyText }));
@@ -142,6 +143,10 @@ const editor = vi.hoisted(() => {
     unticked: number;
     /** The pasted image on its way, as the real editor answers it. */
     pending: Promise<void> | null;
+    /** What was dictated into the editor. */
+    spoken: string[];
+    /** The editor takes no words, as for a note that is gone. */
+    refuses: boolean;
   } = {
     options: null,
     loads: [],
@@ -151,6 +156,8 @@ const editor = vi.hoisted(() => {
     numbers: [],
     unticked: 0,
     pending: null,
+    spoken: [],
+    refuses: false,
   };
   return state;
 });
@@ -184,6 +191,12 @@ vi.mock("./editor", () => ({
         editor.locks.push(locked);
       },
       pendingImages: () => editor.pending,
+      dictate: (text: string) => {
+        if (editor.refuses) return false;
+        editor.spoken.push(text);
+        options.onChange(`Einkaufen ${text}`);
+        return true;
+      },
       setLineNumbers: (on: boolean) => {
         editor.numbers.push(on);
       },
@@ -195,6 +208,7 @@ vi.mock("./editor", () => ({
 }));
 
 const { NoteWindow } = await import("./NoteWindow");
+const { forgetDictation, heard, speak } = await import("./dictationTesting");
 const { STICKY_LINE_NUMBERS_KEY } = await import("./stickyLineNumbers");
 
 const t = createTranslator("de");
@@ -320,6 +334,9 @@ afterEach(() => {
   editor.locks = [];
   editor.created = 0;
   editor.numbers = [];
+  editor.spoken = [];
+  editor.refuses = false;
+  forgetDictation();
   localStorage.clear();
   vi.clearAllMocks();
 });
@@ -2041,5 +2058,76 @@ describe("sticky note: ready to be shown", () => {
       await vi.advanceTimersByTimeAsync(400);
     });
     expect(api.windowReady).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("note window and dictation", () => {
+  const words = { kind: "text", id: 1, text: "und Brot" } as const;
+  const failed = { kind: "failed", id: 1, reason: "recognition" } as const;
+
+  it("writes the words and saves them before it closes", async () => {
+    await render();
+    await speak();
+    await request("close");
+    expect(api.closeNote).not.toHaveBeenCalled();
+    await heard(words);
+    expect(api.writeSticky).toHaveBeenCalledWith("Einkaufen und Brot", "v1");
+    expect(api.closeNote).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays after a failed recognition and closes when asked again", async () => {
+    await render();
+    await speak();
+    await request("close");
+    await heard(failed);
+    expect(api.closeNote).not.toHaveBeenCalled();
+    await request("close");
+    expect(api.closeNote).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers a flush with 'not saved' while words are only kept, and stays open once", async () => {
+    await render();
+    editor.refuses = true;
+    await speak();
+    await request("flush");
+    expect(api.noteFlushed).not.toHaveBeenCalled();
+    await heard(words);
+    expect(api.noteFlushed).toHaveBeenLastCalledWith(false);
+    await request("close");
+    expect(api.closeNote).not.toHaveBeenCalled();
+    await request("close");
+    expect(api.closeNote).toHaveBeenCalledTimes(1);
+  });
+
+  it("switches the tab only once the words are written", async () => {
+    api.noteTabs.mockResolvedValue({
+      tabs: [
+        { tab: 1, title: "Einkaufen", color: "lemon", active: true, own: true },
+        { tab: 2, title: "Anderes", color: "mint", active: false, own: false },
+      ],
+      onTop: false,
+    });
+    await render();
+    await speak();
+    const other = [...container.querySelectorAll<HTMLElement>('[role="tab"]')][1];
+    await act(async () => {
+      other?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(api.activateTab).not.toHaveBeenCalled();
+    await heard(words);
+    expect(editor.spoken).toEqual(["und Brot"]);
+    expect(api.activateTab).toHaveBeenCalledWith(2);
+  });
+
+  it("goes into the trash only with the words in it", async () => {
+    await render();
+    await speak();
+    await request("delete");
+    expect(api.deleteNote).not.toHaveBeenCalled();
+    await heard(words);
+    expect(api.writeSticky).toHaveBeenCalledWith("Einkaufen und Brot", "v1");
+    expect(api.deleteNote).toHaveBeenCalledTimes(1);
   });
 });

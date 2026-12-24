@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import shutil
+import struct
 import unittest
 import urllib.error
 import urllib.request
@@ -813,6 +814,111 @@ class BuildTest(unittest.TestCase):
         self.assertFalse(seen["config"].exists())
         self.assertEqual(seen["data"], signing)
         self.assertEqual(seen["env"], {"PATH": "p"})
+
+
+class CmakeTest(unittest.TestCase):
+    def test_visual_studios_cmake_is_found_without_one_on_path(self):
+        folder = TMP / "cmake"
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, folder, True)
+        with mock.patch.object(release, "find_tool", return_value=None):
+            self.assertIsNone(release.find_cmake({}, [str(folder)]))
+            shipped = folder / "Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"
+            shipped.parent.mkdir(parents=True)
+            shipped.write_bytes(b"")
+            self.assertEqual(release.find_cmake({}, [str(folder)]), str(shipped))
+            # CMAKE names one; a path that is no file is not used.
+            self.assertEqual(release.find_cmake({"CMAKE": str(shipped)}, []), str(shipped))
+            self.assertIsNone(release.find_cmake({"CMAKE": str(folder / "no.exe")}, [str(folder)]))
+
+    def test_the_build_names_it_and_stays_without_secrets(self):
+        env = release.build_environment({"PATH": "p", "GH_TOKEN": "x"}, "c")
+        self.assertEqual(env, {"PATH": "p", "CMAKE": "c"})
+
+
+def fake_program(imports, delayed=()):
+    """A minimal PE32+ file with one section that names `imports` and `delayed` as DLLs: only
+    what an import table reader looks at."""
+    base = 0x1000
+    names = bytearray()
+
+    def put(name):
+        rva = base + 0x400 + len(names)
+        names.extend(name.encode("ascii") + b"\0")
+        return rva
+
+    normal = b"".join(struct.pack("<IIIII", 1, 0, 0, put(name), 1) for name in imports) + bytes(20)
+    delay = b"".join(struct.pack("<8I", 1, put(name), 0, 0, 0, 0, 0, 0) for name in delayed) + bytes(32)
+    section = bytearray(0x800)
+    section[: len(normal)] = normal
+    section[0x200 : 0x200 + len(delay)] = delay
+    section[0x400 : 0x400 + len(names)] = names
+    optional = bytearray(240)
+    struct.pack_into("<H", optional, 0, 0x20B)
+    struct.pack_into("<II", optional, 112 + 8, base, len(normal))
+    struct.pack_into("<II", optional, 112 + 8 * 13, base + 0x200, len(delay))
+    header = bytearray(64)
+    header[:2] = b"MZ"
+    struct.pack_into("<I", header, 0x3C, 64)
+    coff = b"PE\0\0" + struct.pack("<HHIIIHH", 0x8664, 1, 0, 0, 0, len(optional), 0x22)
+    table = struct.pack("<8sIIIIIIHHI", b".idata", 0x800, base, 0x800, 0x200, 0, 0, 0, 0, 0)
+    start = bytes(header) + coff + bytes(optional) + table
+    return start + bytes(0x200 - len(start)) + bytes(section)
+
+
+class RuntimeImportsTest(unittest.TestCase):
+    def program(self, data):
+        folder = fresh_folder("imports")
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = folder / "app.exe"
+        path.write_bytes(data)
+        return path
+
+    def test_the_import_tables_are_read(self):
+        path = self.program(fake_program(["KERNEL32.dll", "MSVCP140.dll"], ["ole32.dll"]))
+        self.assertEqual(release.imported_dlls(path), ["KERNEL32.dll", "MSVCP140.dll", "ole32.dll"])
+        self.assertIsNone(release.runtime_problem(self.program(fake_program(["KERNEL32.dll"]))))
+
+    def test_the_visual_cpp_runtime_stops_the_release(self):
+        for name in ("MSVCP140.dll", "vcruntime140_1.dll", "MSVCP140D.dll"):
+            problem = release.runtime_problem(self.program(fake_program(["KERNEL32.dll", name])))
+            self.assertIn(name, problem)
+        delayed = self.program(fake_program(["KERNEL32.dll"], ["VCRUNTIME140.dll"]))
+        self.assertIn("VCRUNTIME140.dll", release.runtime_problem(delayed))
+        self.assertIsNotNone(release.runtime_problem(self.program(b"no program")))
+
+
+class BuildEnvironmentTest(unittest.TestCase):
+    def test_nothing_from_outside_changes_how_whisper_is_built(self):
+        environ = {
+            "PATH": "p",
+            "GGML_NATIVE": "ON",
+            "WHISPER_CUBE": "1",
+            "CMAKE_PROJECT_INCLUDE": "other",
+            "cmake_generator": "Ninja",
+            "RUSTFLAGS": "-C target-cpu=native",
+            "CARGO_ENCODED_RUSTFLAGS": "x",
+            "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS": "x",
+            "CL": "/MD",
+            "_CL_": "/MD",
+            "cflags": "/MD",
+            "CXXFLAGS": "/MD",
+            "CFLAGS_x86_64_pc_windows_msvc": "/MD",
+            "TARGET_CXXFLAGS": "/MD",
+        }
+        self.assertEqual(release.build_environment(environ, "c", "l"), {"PATH": "p", "CMAKE": "c", "LIBCLANG_PATH": "l"})
+
+    def test_libclang_is_looked_for_before_anything_changes(self):
+        folder = fresh_folder("llvm")
+        self.addCleanup(shutil.rmtree, folder, True)
+        with mock.patch.object(release, "find_tool", return_value=None):
+            self.assertIsNone(release.find_libclang({"ProgramFiles": str(folder)}))
+            shipped = folder / "LLVM" / "bin"
+            shipped.mkdir(parents=True)
+            (shipped / "libclang.dll").write_bytes(b"")
+            self.assertEqual(release.find_libclang({"ProgramFiles": str(folder)}), str(shipped))
+            self.assertIsNone(release.find_libclang({"LIBCLANG_PATH": str(folder)}))
 
 
 class BuildInputsTest(unittest.TestCase):

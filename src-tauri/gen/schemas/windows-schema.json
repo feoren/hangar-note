@@ -321,6 +321,60 @@
           "markdownDescription": "Enables the detach_tab command without any pre-configured scope."
         },
         {
+          "description": "Enables the dictation_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dictation-cancel",
+          "markdownDescription": "Enables the dictation_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dictation_cancel_install command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dictation-cancel-install",
+          "markdownDescription": "Enables the dictation_cancel_install command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dictation_install_model command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dictation-install-model",
+          "markdownDescription": "Enables the dictation_install_model command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dictation_prefs command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dictation-prefs",
+          "markdownDescription": "Enables the dictation_prefs command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dictation_remove_model command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dictation-remove-model",
+          "markdownDescription": "Enables the dictation_remove_model command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dictation_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dictation-start",
+          "markdownDescription": "Enables the dictation_start command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dictation_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dictation-status",
+          "markdownDescription": "Enables the dictation_status command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dictation_stop command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dictation-stop",
+          "markdownDescription": "Enables the dictation_stop command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the dictation_take command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-dictation-take",
+          "markdownDescription": "Enables the dictation_take command without any pre-configured scope."
+        },
+        {
           "description": "Enables the drive_sync_status command without any pre-configured scope.",
           "type": "string",
           "const": "allow-drive-sync-status",
@@ -745,6 +799,12 @@
           "type": "string",
           "const": "allow-set-clipboard-note-shortcut",
           "markdownDescription": "Enables the set_clipboard_note_shortcut command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_dictation_prefs command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-dictation-prefs",
+          "markdownDescription": "Enables the set_dictation_prefs command without any pre-configured scope."
         },
         {
           "description": "Enables the set_hub_on_top command without any pre-configured scope.",
@@ -1299,6 +1359,60 @@
           "markdownDescription": "Denies the detach_tab command without any pre-configured scope."
         },
         {
+          "description": "Denies the dictation_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dictation-cancel",
+          "markdownDescription": "Denies the dictation_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dictation_cancel_install command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dictation-cancel-install",
+          "markdownDescription": "Denies the dictation_cancel_install command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dictation_install_model command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dictation-install-model",
+          "markdownDescription": "Denies the dictation_install_model command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dictation_prefs command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dictation-prefs",
+          "markdownDescription": "Denies the dictation_prefs command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dictation_remove_model command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dictation-remove-model",
+          "markdownDescription": "Denies the dictation_remove_model command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dictation_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dictation-start",
+          "markdownDescription": "Denies the dictation_start command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dictation_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dictation-status",
+          "markdownDescription": "Denies the dictation_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dictation_stop command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dictation-stop",
+          "markdownDescription": "Denies the dictation_stop command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the dictation_take command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-dictation-take",
+          "markdownDescription": "Denies the dictation_take command without any pre-configured scope."
+        },
+        {
           "description": "Denies the drive_sync_status command without any pre-configured scope.",
           "type": "string",
           "const": "deny-drive-sync-status",
@@ -1723,6 +1837,12 @@
           "type": "string",
           "const": "deny-set-clipboard-note-shortcut",
           "markdownDescription": "Denies the set_clipboard_note_shortcut command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_dictation_prefs command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-dictation-prefs",
+          "markdownDescription": "Denies the set_dictation_prefs command without any pre-configured scope."
         },
         {
           "description": "Denies the set_hub_on_top command without any pre-configured scope.",

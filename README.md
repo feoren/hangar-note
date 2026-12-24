@@ -127,7 +127,8 @@ The [user guide](docs/guide.md) explains every feature.
 5. **Keep it in sight.** Choose _To the desktop_, and the note becomes a sticky note.
 
 You need Windows 10 (version 1809 or later) or Windows 11, 64-bit. Windows 11 has everything it
-needs; on Windows 10 the installer downloads Microsoft's WebView2 if it is missing.
+needs; on Windows 10 the installer downloads Microsoft's WebView2 if it is missing. Dictation also
+needs a processor with AVX2 (most PCs since 2014).
 
 ## Shortcuts worth knowing
 
@@ -172,8 +173,10 @@ On your computer, as plain Markdown files you can open with any editor.
 
 ### Does Hangar Note send anything to the internet?
 
-Only one request: once a day it asks GitHub whether there is a new version. Nothing about your notes
-is sent, and you can switch it off in the settings. If you use Hangar Drive, that app syncs your
+Once a day it asks GitHub whether there is a new version; you can switch that off in the settings.
+If you turn on dictation (it needs a processor with AVX2), it downloads a speech model once, after
+you agree. Nothing about your notes
+or your voice is sent. If you use Hangar Drive, that app syncs your
 notes to your own server. [More about security](docs/development.md#security)
 
 ### Is the installer safe?

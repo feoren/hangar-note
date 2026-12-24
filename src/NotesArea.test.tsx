@@ -17,6 +17,7 @@ import type { SettingsSection } from "./settingsSections";
 import type { AppSettings } from "./appSettings";
 import type { CardPlace } from "./cardLayout";
 import { NOTE_TONES } from "./colors";
+import { DICTATION_OFF } from "./dictation";
 import type { EditorOptions } from "./editor";
 import { HANGAR_MIN_WIDTH, type Look } from "./looks";
 import type { Notice } from "./NoticeSlot";
@@ -25,6 +26,7 @@ import { versionStamp } from "./versions";
 import { createTranslator, I18nContext } from "./i18n";
 import {
   currentPlatform,
+  dictationKeyName,
   matchHubShortcut,
   matchLevelShortcut,
   matchPrintShortcut,
@@ -290,6 +292,7 @@ vi.mock("./api", async (importOriginal) => ({
     drive.handler = handler;
     return Promise.resolve(() => undefined);
   }),
+  ...(await import("./dictationTestMic")).microphone,
 }));
 
 vi.mock("./clipboard", () => ({ copyText: api.copyText }));
@@ -349,6 +352,8 @@ const editor = vi.hoisted(
     edits: unknown[];
     /** The pasted image on its way, as the real editor answers it. */
     pending: Promise<void> | null;
+    /** What was dictated, each with the note's text it went into. */
+    spoken: string[];
   } => ({
     options: null,
     text: "",
@@ -357,6 +362,7 @@ const editor = vi.hoisted(
     formatted: [],
     edits: [],
     pending: null,
+    spoken: [],
   }),
 );
 
@@ -382,6 +388,12 @@ vi.mock("./editor", () => ({
       setReadOnly: vi.fn(),
       setLineNumbers: vi.fn(),
       pendingImages: () => editor.pending,
+      dictate: (text: string) => {
+        editor.text = `${editor.text}${text}`;
+        editor.spoken.push(editor.text);
+        options.onChange(editor.text);
+        return true;
+      },
       refreshLinks: vi.fn(),
       revealLine: (line: number) => {
         editor.revealed = line;
@@ -406,6 +418,8 @@ vi.mock("./editor", () => ({
 }));
 
 const { NotesArea } = await import("./NotesArea");
+const { forgetDictation, heard, speak } = await import("./dictationTesting");
+const { dictation } = await import("./useDictation");
 const { BACKLINKS_DELAY_MS, forgetSession } = await import("./useNotesArea");
 const { restoreSession } = await import("./hubSession");
 const { hubMemory, searchNotes } = await import("./api");
@@ -635,6 +649,11 @@ async function click(element: HTMLElement) {
   });
   await settle();
 }
+
+beforeEach(() => {
+  editor.spoken = [];
+  forgetDictation();
+});
 
 beforeEach(() => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -9458,5 +9477,82 @@ describe("notes area: sticky notes as tabs (ADR 0043)", () => {
     await click(menuItem(t("notes.attachAsTab")));
     expect(api.attachTab).toHaveBeenCalledTimes(1);
     expect(api.toDesktop).not.toHaveBeenCalled();
+  });
+});
+
+describe("notes area and dictation", () => {
+  const words = { kind: "text", id: 1, text: " gesagt" } as const;
+
+  async function openFirst() {
+    api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint"), row(B, "Zweite", "mint")]);
+    api.readNote.mockImplementation((_folder: unknown, id: string) =>
+      Promise.resolve(opened(id, id === A ? "Einkaufen" : "Zweite", { text: "Text" })),
+    );
+    await render();
+    await click(rowButton("Einkaufen"));
+  }
+
+  it("lists the dictation key among the shortcuts only while dictation is on", async () => {
+    await render();
+    await openAppMenu(t("menu.help"));
+    await click(appMenuItem(t("menu.keys")));
+    const listed = () =>
+      Array.from(container.querySelectorAll(".keys-dialog .keys-list > div"))
+        .filter((entry) => entry.querySelector("dd")?.textContent === t("dictation.button"))
+        .map((entry) => entry.querySelector("kbd")?.textContent);
+    const turn = (enabled: boolean) => {
+      act(() => {
+        dictation.setPrefs({ ...DICTATION_OFF, enabled });
+      });
+    };
+    turn(true);
+    expect(listed()).toEqual([dictationKeyName(DICTATION_OFF.key, t)]);
+    turn(false);
+    expect(listed()).toEqual([]);
+  });
+
+  it("answers the flush before quitting only once the words are on disk", async () => {
+    await openFirst();
+    await speak();
+    await act(async () => {
+      api.handlers.get("flush:hub")?.();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(api.noteFlushed).not.toHaveBeenCalled();
+    await heard(words);
+    expect(api.writeNote).toHaveBeenCalledWith(GENERAL, A, "Text gesagt", expect.anything());
+    expect(api.noteFlushed).toHaveBeenCalledWith(true);
+  });
+
+  it("keeps the words instead of writing them into the note switched to", async () => {
+    await openFirst();
+    await speak();
+    await click(rowButton("Zweite"));
+    await heard(words);
+    expect(editor.spoken).toEqual([]);
+    expect(dictation.get().kept).toBe(words.text);
+  });
+
+  it("puts a note on the desktop only once the words are in it", async () => {
+    await openFirst();
+    await speak();
+    await click(button(t("notes.toDesktop")));
+    expect(api.toDesktop).not.toHaveBeenCalled();
+    await heard(words);
+    expect(api.writeNote).toHaveBeenCalledWith(GENERAL, A, "Text gesagt", expect.anything());
+    expect(api.toDesktop).toHaveBeenCalledWith(GENERAL, A);
+  });
+
+  it("writes into a new note that got its identity while the words were spoken", async () => {
+    api.createNote.mockResolvedValue(opened(A, "Notiz 1", { autoTitled: true, text: "" }));
+    await render();
+    await click(button(t("notes.new")));
+    await speak();
+    await type("Neu");
+    expect(api.createNote).toHaveBeenCalled();
+    await heard(words);
+    expect(editor.spoken).toHaveLength(1);
+    expect(dictation.get().kept).toBeNull();
   });
 });

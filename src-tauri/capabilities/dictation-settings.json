@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "dictation-settings",
+  "description": "Settings of the local dictation (ADR 0049), in the notes area alone: turning it on and choosing key, model and language, reading the models' state, downloading a model after consent and removing the app's own model file.",
+  "windows": ["hub"],
+  "permissions": [
+    "allow-set-dictation-prefs",
+    "allow-dictation-status",
+    "allow-dictation-install-model",
+    "allow-dictation-cancel-install",
+    "allow-dictation-remove-model"
+  ]
+}

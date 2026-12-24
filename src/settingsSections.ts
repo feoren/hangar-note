@@ -3,7 +3,7 @@
 import type { MessageKey } from "./i18n";
 
 export type SettingsSection =
-  "general" | "appearance" | "notes" | "colors" | "shortcuts" | "connections";
+  "general" | "appearance" | "notes" | "colors" | "shortcuts" | "dictation" | "connections";
 
 export const SECTION_NAMES: Readonly<Record<SettingsSection, MessageKey>> = {
   general: "settings.sectionGeneral",
@@ -11,6 +11,7 @@ export const SECTION_NAMES: Readonly<Record<SettingsSection, MessageKey>> = {
   notes: "settings.sectionNotes",
   colors: "settings.sectionColors",
   shortcuts: "settings.sectionShortcuts",
+  dictation: "dictation.title",
   connections: "settings.sectionConnections",
 };
 
@@ -20,6 +21,7 @@ const ALL: readonly SettingsSection[] = [
   "notes",
   "colors",
   "shortcuts",
+  "dictation",
   "connections",
 ];
 

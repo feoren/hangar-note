@@ -9,6 +9,7 @@ import { allColorNames } from "./colors";
 import { installBrowserGuard } from "./browserGuard";
 import { reuseRoot } from "./hotRoot";
 import { restoreSession } from "./hubSession";
+import { DictationHost } from "./DictationHost";
 import { I18nContext } from "./i18n";
 import { NoteTextControls } from "./NoteTextControls";
 
@@ -64,6 +65,7 @@ function Root() {
         size={app.settings.textSize}
         onSaved={app.applyTextSize}
       />
+      <DictationHost />
       <Suspense fallback={null}>
         {sharedSticky ? (
           <SharedNoteWindow

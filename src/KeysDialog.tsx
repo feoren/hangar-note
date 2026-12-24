@@ -9,6 +9,7 @@ import { CloseIcon } from "./icons";
 import type { ShortcutState } from "./api";
 import {
   clipboardNoteShortcutLabel,
+  dictationKeyName,
   followLinkLabels,
   levelShortcutLabel,
   moveShortcutLabel,
@@ -19,7 +20,9 @@ import {
   shortcutLabel,
   textSizeShortcutLabel,
   sidebarShortcutLabel,
+  type DictationKey,
 } from "./shortcuts";
+import { useDictationView } from "./useDictation";
 import { PLATFORM, type NotesModel } from "./useNotesArea";
 
 /**
@@ -58,8 +61,21 @@ function anywhereEntry(
   return [{ keys, label, state: shown }];
 }
 
+/** What [`keyList`] reads of the notes area. */
+export type KeyListModel = Pick<
+  NotesModel,
+  | "t"
+  | "quickKeys"
+  | "newNoteShortcut"
+  | "newNoteShortcutState"
+  | "quickSearchShortcut"
+  | "quickSearchShortcutState"
+  | "clipboardNoteShortcut"
+  | "clipboardNoteShortcutState"
+>;
+
 /** The keys and what they do, in the order they matter to someone new. */
-export function keyList(m: NotesModel): KeyEntry[] {
+export function keyList(m: KeyListModel, dictation: DictationKey | null = null): KeyEntry[] {
   const { t } = m;
   const hints = {
     taken: t("keys.newAnywhereTaken"),
@@ -100,6 +116,8 @@ export function keyList(m: NotesModel): KeyEntry[] {
   return [
     fixed(m.quickKeys, t("notes.new")),
     ...anywhere,
+    // Only while dictation is on: the key does nothing otherwise (ADR 0049).
+    ...(dictation === null ? [] : [fixed(dictationKeyName(dictation, t), t("dictation.button"))]),
     fixed("F2", t("notes.rename")),
     fixed(t("key.delete"), t("notes.delete")),
     fixed(
@@ -134,9 +152,10 @@ export function keyList(m: NotesModel): KeyEntry[] {
 }
 
 export function KeysList({ m }: { m: NotesModel }) {
+  const { prefs } = useDictationView();
   return (
     <dl className="keys-list">
-      {keyList(m).map(({ keys, label, state }) => (
+      {keyList(m, prefs.enabled ? prefs.key : null).map(({ keys, label, state }) => (
         <div key={label}>
           {/* Off, taken, unavailable or unreliable: a state, not a key to press. */}
           <dt>

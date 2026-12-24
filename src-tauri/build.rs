@@ -1,7 +1,7 @@
 // The app commands are registered here explicitly. Tauri then generates one permission per
 // command (allow-<command>), and each window may only call what its capability grants
 // (capabilities/hub.json, capabilities/note.json, capabilities/search.json,
-// capabilities/shared-notes.json, capabilities/shared-note.json).
+// capabilities/shared-notes.json, capabilities/shared-note.json, capabilities/dictation*.json).
 const COMMANDS: &[&str] = &[
     "get_status",
     "take_hub_requests",
@@ -166,6 +166,16 @@ const COMMANDS: &[&str] = &[
     "shared_sticky_rolled",
     "shared_sticky_close",
     "send_shared_sticky_to_hangar",
+    "dictation_prefs",
+    "set_dictation_prefs",
+    "dictation_start",
+    "dictation_stop",
+    "dictation_cancel",
+    "dictation_take",
+    "dictation_status",
+    "dictation_install_model",
+    "dictation_cancel_install",
+    "dictation_remove_model",
 ];
 
 fn main() {

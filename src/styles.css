@@ -7837,3 +7837,196 @@ p.shared-line {
 .sets-row-more .field-hint {
   flex: 1;
 }
+
+/* ---- Dictation (ADR 0049) ------------------------------------------------------------------- */
+
+/* Over the note's text (DictationHost.tsx places it), else at the window's top. */
+.dictation-live {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  z-index: 40;
+  max-width: calc(100% - 16px);
+  width: max-content;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.dictation-indicator {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 12px 4px 10px;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+}
+
+.dictation-cancel {
+  padding: 1px 8px;
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  pointer-events: auto;
+}
+
+.dictation-indicator.problem {
+  color: var(--danger);
+  border-radius: 8px;
+}
+
+.dictation-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  background: var(--danger);
+  border-radius: 50%;
+  animation: dictation-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes dictation-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.dictation-level {
+  width: 48px;
+  height: 4px;
+  overflow: hidden;
+  background: var(--border);
+  border-radius: 2px;
+}
+
+.dictation-level > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+  transition: transform 90ms linear;
+}
+
+.dictation-spinner {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: dictation-spin 0.8s linear infinite;
+}
+
+@keyframes dictation-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dictation-dot,
+  .dictation-spinner {
+    animation: none;
+  }
+
+  .dictation-level > span {
+    transition: none;
+  }
+}
+
+.dictation-button[aria-pressed="true"] {
+  color: var(--danger);
+}
+
+.dictation-kept {
+  position: fixed;
+  right: 8px;
+  bottom: 8px;
+  left: 8px;
+  z-index: 41;
+  max-width: 420px;
+  max-height: calc(100% - 16px);
+  margin-inline: auto;
+  padding: 10px 12px;
+  overflow: auto;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 30%);
+}
+
+.dictation-kept p {
+  margin: 0 0 8px;
+}
+
+.dictation-kept-text {
+  max-height: 6em;
+  overflow: auto;
+  user-select: text;
+}
+
+.dictation-kept > div,
+.dictation-consent > div,
+.dictation-model-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.dictation-models {
+  display: grid;
+  gap: 8px;
+}
+
+.dictation-model {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.dictation-model[data-selected="true"] {
+  border-color: var(--accent);
+}
+
+.dictation-model label {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.dictation-model label .field-hint {
+  display: block;
+}
+
+.dictation-consent {
+  display: grid;
+  flex: 1 1 100%;
+  gap: 6px;
+}
+
+.dictation-model > p {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.dictation-model > p:empty {
+  margin-top: -8px;
+}
+
+.dictation-model .error-text,
+.field .error-text {
+  color: var(--danger);
+}

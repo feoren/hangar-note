@@ -100,8 +100,10 @@ import {
 } from "./sharedNotes";
 import { fadeVariables, isFaded } from "./stickyFade";
 import { currentPlatform, matchNoteShortcut, shortcutLabel, type NoteAction } from "./shortcuts";
+import { dictation, useDictationTarget, useDictationView } from "./useDictation";
 import { useHangarInstalled, useHangarWaiting } from "./useHangar";
 import { useImageNotice } from "./useImageNotice";
+import { DictationButton } from "./DictationButton";
 
 interface Props {
   /** The window's label (`shared-note-<n>`); requests to this window carry it. */
@@ -365,6 +367,11 @@ export function SharedNoteWindow({
   const close = useCallback(async () => {
     if (closing.current) return;
     closing.current = true;
+    const spoken = dictation.mayClose();
+    if (!(typeof spoken === "boolean" ? spoken : await spoken)) {
+      closing.current = false;
+      return;
+    }
     const started = session.current;
     const saved = started === null ? true : await started.flush();
     if (!saved && !leaveAnyway.refused()) {
@@ -393,10 +400,12 @@ export function SharedNoteWindow({
         void close();
       }),
       onFlushRequested(label, () => {
-        const started = session.current;
-        void (started === null ? Promise.resolve(true) : started.flush())
-          .then((saved) => noteFlushed(saved))
-          .catch(() => null);
+        void (async () => {
+          const spoken = dictation.settle();
+          const said = typeof spoken === "boolean" ? spoken : await spoken;
+          const saved = (await session.current?.flush()) ?? true;
+          await noteFlushed(saved && said);
+        })().catch(() => null);
       }),
     ].map((listening) => listening.catch(() => null));
     return () => {
@@ -534,6 +543,16 @@ export function SharedNoteWindow({
       saveState === "failed" ||
       stuck ||
       asking,
+  });
+  // Dictation writes into the note this session shows: a session that ended takes no text.
+  const dictationOn = useDictationView().prefs.enabled;
+  useDictationTarget(() => {
+    const started = session.current;
+    if (editor.current === null || started === null || !open || rolledUp) return null;
+    return {
+      insert: (text) => session.current === started && (editor.current?.dictate(text) ?? false),
+      anchor: () => host.current,
+    };
   });
   const faded = isFaded({
     seeThrough: stickyLook.seeThrough,
@@ -953,6 +972,14 @@ export function SharedNoteWindow({
           }}
           returnFocus={() => menuButton.current}
         />
+      )}
+
+      {/* At the foot, as in a private sticky note: the format bar has no room for one more
+          button when the window is at its narrowest. */}
+      {open && dictationOn && (
+        <div key="dictation" className="cursor-footer">
+          <DictationButton />
+        </div>
       )}
 
       {open && (

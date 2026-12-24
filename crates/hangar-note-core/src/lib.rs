@@ -15,6 +15,7 @@ pub mod cli;
 pub mod clip_note;
 pub mod color;
 pub mod desktop;
+pub mod dictation;
 pub mod docfile;
 pub mod drive;
 pub mod export;

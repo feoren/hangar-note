@@ -514,6 +514,17 @@ class RustPackagesTest(unittest.TestCase):
         ]
         return {"crates": crates, "licenses": licenses}
 
+    def test_bundled_code_keeps_its_own_notice(self):
+        folder = self.registry / "src" / "index" / "whisper-rs-sys-1.0.0"
+        (folder / "whisper.cpp").mkdir(parents=True)
+        with self.assertRaises(notices.NoticesError):
+            notices.bundled_notices("whisper-rs-sys", folder)
+        (folder / "whisper.cpp" / "LICENSE").write_text(MIT, encoding="utf-8")
+        [(title, body)] = notices.bundled_notices("whisper-rs-sys", folder)
+        self.assertEqual(title, "whisper.cpp and ggml (MIT)")
+        self.assertIn("Someone", body)
+        self.assertEqual(notices.bundled_notices("serde", folder), [])
+
     def test_the_crates_own_file_replaces_the_standard_text(self):
         crates = [
             self.crate("winlike", "MIT OR Apache-2.0", {"license-mit": MIT.replace("2020 Someone", "Microsoft Corporation."), "license-apache-2.0": self.APACHE}),

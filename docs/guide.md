@@ -7,6 +7,7 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 - [Sticky notes](#sticky-notes)
 - [Shared project notes and team notes](#shared-project-notes-and-team-notes)
 - [Look and comfort](#look-and-comfort)
+- [Dictation](#dictation)
 - [Working with Hangar](#working-with-hangar)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Command line](#command-line)
@@ -356,6 +357,23 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
   </tr>
 </table>
 
+## Dictation
+
+Speak instead of typing. Recognition runs on your PC only; no audio and no text leaves it. On
+Windows and Linux the processor needs AVX2 (most PCs since 2014); without it the settings say so.
+
+- **Turn it on** under _Settings > Dictation_. Choose the key (Right Ctrl, `F8`, `F9`, `F10` or
+  `Ctrl+Shift+Space`), the spoken language (automatic or a fixed one) and a speech model: _Base_
+  (about 60 MB, fast) or _Small_ (about 190 MB, fewer mistakes). The model is downloaded from
+  Hugging Face only after you agree. If Hangar already has the model on this PC, Hangar Note uses
+  that file and never changes it.
+- **Dictate:** hold the key, speak and let go, or click the microphone button by the format bar
+  and click again to finish (or cancel while it is being recognized). The text appears at the cursor and replaces a selection; one undo
+  takes it back. A recording is at most one minute.
+- **The right note.** The text goes into the note you started in. If that note is not open any
+  more when the text is ready, it is shown with _Copy_ and _Discard_ instead of being written
+  anywhere else.
+
 ## Working with Hangar
 
 Hangar Note is built to work next to the Hangar desktop app.
@@ -425,6 +443,7 @@ editor needs for typing.
 - `Ctrl+Shift+S`: show or hide the sidebar
 - `Ctrl+Plus`, `Ctrl+Minus` or `Ctrl` and the mouse wheel over a note: larger or smaller text
 - `Ctrl+0`: normal text size
+- Hold `Right Ctrl` (or the key you chose) in a note: dictate, once it is turned on
 - `Ctrl+B`, `Ctrl+I`, `Ctrl+Shift+X`: bold, italic, strikethrough
 - `Ctrl+Shift+H`: heading
 - `Ctrl+Shift+8`, `Ctrl+Shift+9`: bulleted list, checklist item

@@ -7,6 +7,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import type { CardMode, CardPlace } from "./cardLayout";
+import type {
+  DictationModel,
+  DictationOutcome,
+  DictationPrefs,
+  DictationStatus,
+} from "./dictation";
 import { isNoteColor, type CustomColor, type NoteColor, type OwnColor } from "./colors";
 import type { Language, MessageKey } from "./i18n";
 import type { Look } from "./looks";
@@ -1470,3 +1476,26 @@ export function onLookChanged(
 export function utf8Bytes(text: string): number {
   return new TextEncoder().encode(text).length;
 }
+
+// ---- Dictation (ADR 0049; src-tauri/src/dictation) ----------------------------------------------
+// Each command acts for the calling window: it ends, drops and reads its own recording only.
+
+export const dictationPrefs = () => invoke<DictationPrefs>("dictation_prefs");
+export const setDictationPrefs = (prefs: DictationPrefs) =>
+  invoke<DictationPrefs>("set_dictation_prefs", { prefs });
+export const startDictation = () => invoke<number>("dictation_start");
+export const stopDictation = () => invoke<null>("dictation_stop");
+export const cancelDictation = () => invoke<null>("dictation_cancel");
+export const takeDictation = () => invoke<DictationOutcome[]>("dictation_take");
+export const dictationStatus = (model: DictationModel) =>
+  invoke<DictationStatus>("dictation_status", { model });
+export const installDictationModel = (model: DictationModel) =>
+  invoke<null>("dictation_install_model", { model });
+/** Gives up the running download (the notes area only). */
+export const cancelDictationInstall = () => invoke<null>("dictation_cancel_install");
+export const removeDictationModel = (model: DictationModel) =>
+  invoke<null>("dictation_remove_model", { model });
+
+export const onDictationPrefs = (handler: () => void) =>
+  onSignal("dictation-prefs-changed", handler);
+export const onDictationStatus = (handler: () => void) => onSignal("dictation-status", handler);

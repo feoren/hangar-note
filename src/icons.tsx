@@ -177,6 +177,16 @@ export function LineNumbersIcon(props: IconProps) {
   );
 }
 
+/** A microphone, for dictation. */
+export function MicrophoneIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="6" y="2" width="4" height="7.5" rx="2" />
+      <path d="M3.75 7.5a4.25 4.25 0 0 0 8.5 0M8 11.75V14" />
+    </Svg>
+  );
+}
+
 /** A cloud with a tick: the note is synced to your server through Hangar Drive. */
 export function CloudCheckIcon(props: IconProps) {
   return (

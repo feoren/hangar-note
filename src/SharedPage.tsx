@@ -20,6 +20,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { editorDue } from "./dueDates";
 import { createNoteEditor, type NoteEditor } from "./editor";
 import { editorCalc } from "./editorCalc";
+import { DictationButton } from "./DictationButton";
+import { useDictationTarget } from "./useDictation";
 import { formatBarWords } from "./editorFormatBar";
 import { HangarSendDialog } from "./HangarSendDialog";
 import { sessionLabel } from "./hangarSend";
@@ -71,6 +73,16 @@ export function SharedPage({ m }: { m: NotesModel }) {
   const sharedRef = useRef(shared);
   useEffect(() => {
     sharedRef.current = shared;
+  });
+
+  // Dictation writes into the note of this page's session, while the page shows it.
+  useDictationTarget(() => {
+    const started = session.current;
+    if (started === null || editor.current === null) return null;
+    return {
+      insert: (text) => session.current === started && (editor.current?.dictate(text) ?? false),
+      anchor: () => host.current,
+    };
   });
 
   useEffect(() => {
@@ -317,6 +329,7 @@ export function SharedPage({ m }: { m: NotesModel }) {
             <span className="shared-save-state" role="status">
               {stateText}
             </span>
+            <DictationButton className="icon-button" />
             {editing !== null && (
               <button
                 type="button"
