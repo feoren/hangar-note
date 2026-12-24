@@ -119,14 +119,87 @@ fn brackets<'a>(line: &'a str, found: &mut Found<'a>, counted: &mut HashSet<usiz
     }
 }
 
+/// Longest name before the `@` of an address, and longest host after it.
+const MAX_LOCAL_BYTES: usize = 64;
+const MAX_HOST_BYTES: usize = 253;
+
+fn host_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_')
+}
+
+/// How many bytes of `rest` could name a host.
+fn host_length(rest: &[u8]) -> usize {
+    rest.iter()
+        .take(MAX_HOST_BYTES)
+        .take_while(|byte| host_byte(**byte))
+        .count()
+}
+
 /// The address that begins at `at` of the lowercased word, if one does.
 fn starts_link(lower: &[u8], at: usize) -> bool {
     let rest = &lower[at..];
+    let followed = |scheme: &[u8]| rest.starts_with(scheme) && rest.len() > scheme.len();
+    // Not inside a word, a path or a host.
+    let opens = at == 0 || b"(<\"'=:[".contains(&lower[at - 1]);
     rest.starts_with(b"http://")
         || rest.starts_with(b"https://")
+        || followed(b"ftp://")
+        || followed(b"file://")
+        || followed(b"mailto:")
         // Not the end of another word, and not the host inside an address.
         || (rest.starts_with(b"www.")
             && (at == 0 || !(lower[at - 1].is_ascii_alphanumeric() || lower[at - 1] == b'.')))
+        // `//host/x` or `//host.example`, not the slashes of a comment.
+        || (opens && rest.starts_with(b"//") && {
+            let host = host_length(&rest[2..]);
+            host > 0 && (rest.get(2 + host) == Some(&b'/') || rest[2..2 + host].contains(&b'.'))
+        })
+        // `\\host\x`.
+        || (opens && rest.starts_with(b"\\\\") && {
+            let host = host_length(&rest[2..]);
+            host > 1 && rest.get(2 + host) == Some(&b'\\')
+        })
+}
+
+/// Where the mail address around the `@` at `at` begins; the preview links those too. `floor`:
+/// nothing before it belongs to this one.
+fn mail_start(lower: &[u8], at: usize, floor: usize) -> Option<usize> {
+    if lower[at] != b'@' {
+        return None;
+    }
+    let local = lower[floor..at]
+        .iter()
+        .rev()
+        .take(MAX_LOCAL_BYTES)
+        .take_while(|byte| byte.is_ascii_alphanumeric() || b".-_+%".contains(byte))
+        .count();
+    let host = &lower[at + 1..at + 1 + host_length(&lower[at + 1..])];
+    // The dots that end a sentence are none of the host's.
+    let host = &host[..host.len() - host.iter().rev().take_while(|byte| **byte == b'.').count()];
+    let top = host.rsplit(|byte| *byte == b'.').next()?;
+    (local > 0
+        && top.len() < host.len()
+        && top.len() > 1
+        && top.iter().all(u8::is_ascii_alphabetic))
+    .then_some(at - local)
+}
+
+/// The target of a reference definition, `[label]: target` with at most a title behind it.
+fn definition(line: &str) -> Option<&str> {
+    let line = line.trim_start_matches([' ', '>']);
+    let line = line.strip_prefix('[')?;
+    let (label, rest) = line.split_once("]:")?;
+    if label.trim().is_empty() || label.starts_with('^') || label.contains(['[', ']']) {
+        return None;
+    }
+    let rest = rest.trim();
+    let (target, title) = match rest.strip_prefix('<') {
+        Some(angled) => angled.split_once('>')?,
+        None => rest.split_once(char::is_whitespace).unwrap_or((rest, "")),
+    };
+    let title = title.trim_start();
+    (!target.is_empty() && (title.is_empty() || title.starts_with(['"', '\'', '('])))
+        .then_some(target)
 }
 
 /// Bare addresses anywhere in a word, in any case. One that [`brackets`] counted as a target is
@@ -135,12 +208,15 @@ fn starts_link(lower: &[u8], at: usize) -> bool {
 fn bare<'a>(word: &'a str, from: usize, counted: &HashSet<usize>, found: &mut Found<'a>) {
     let lower = word.to_ascii_lowercase();
     let lower = lower.as_bytes();
-    let mut at = 0;
-    while at < lower.len() {
-        if !starts_link(lower, at) {
-            at += 1;
+    let mut next = 0;
+    // Where the last address ended.
+    let mut floor = 0;
+    while next < lower.len() {
+        let mail = mail_start(lower, next, floor);
+        let Some(at) = mail.or_else(|| starts_link(lower, next).then_some(next)) else {
+            next += 1;
             continue;
-        }
+        };
         // An address starts with ASCII, so `at` is a character boundary.
         let end = word[at..]
             .find(['<', '>', '"'])
@@ -151,7 +227,8 @@ fn bare<'a>(word: &'a str, from: usize, counted: &HashSet<usize>, found: &mut Fo
                 '.', ',', ';', ':', '!', '?', ')', ']', '}', '*', '_', '\'', '`',
             ]));
         }
-        at = end;
+        next = end;
+        floor = end;
     }
 }
 
@@ -176,6 +253,11 @@ fn scan(text: &str) -> Found<'_> {
         }
         let mut counted = HashSet::new();
         brackets(line, &mut found, &mut counted);
+        if let Some(defined) = definition(line) {
+            found.links.push(target(defined, 0, defined.len()));
+            // `defined` is a part of `line`.
+            counted.insert(defined.as_ptr() as usize - line.as_ptr() as usize);
+        }
         for word in line.split_whitespace() {
             // `word` is a part of `line`.
             let from = word.as_ptr() as usize - line.as_ptr() as usize;
@@ -312,6 +394,44 @@ mod tests {
     }
 
     #[test]
+    fn every_kind_of_address_is_named() {
+        for (text, link) in [
+            ("mailto:a@b.example", "mailto:a@b.example"),
+            ("write to a.b+c@d.example.", "a.b+c@d.example"),
+            ("(ftp://a.example/x)", "ftp://a.example/x"),
+            ("FILE:///c:/x", "FILE:///c:/x"),
+            ("//a.example/x", "//a.example/x"),
+            ("see //host/x.", "//host/x"),
+            ("\\\\host\\x", "\\\\host\\x"),
+            ("[t]: https://a.example", "https://a.example"),
+            ("[t]: <../x y> \"title\"", "../x y"),
+            ("> [t]: target", "target"),
+        ] {
+            assert_eq!(lost("a", &format!("a\n{text}")).added, [link], "{text}");
+            assert!(lost(text, text).added.is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn ordinary_text_is_no_link() {
+        for text in [
+            "Notiz: Text",
+            "[Notiz]: ruf Anna an",
+            "[^1]: footnote",
+            "// a comment",
+            "a//b and 1 // 2",
+            "//TODO",
+            "\\\\n and \\\\",
+            "call @2026-12-24 @weekly, a@b, @anna",
+            "profile: file:, ftp: and mailto: are schemes",
+            // Bare domains are plain text in the preview, file names look the same.
+            "readme.md main.rs e.g. example.com",
+        ] {
+            assert!(lost("a", &format!("a\n{text}")).added.is_empty(), "{text}");
+        }
+    }
+
+    #[test]
     fn a_new_image_from_elsewhere_is_named() {
         for (markdown, target) in [
             ("![x](https://a.example/p.png)", "https://a.example/p.png"),
@@ -378,7 +498,20 @@ mod tests {
 
     #[test]
     fn many_addresses_in_one_word_take_linear_time() {
-        in_time(&["www.", "(http://<", "https://)", "](www."].map(filled));
+        in_time(
+            &[
+                "www.",
+                "(http://<",
+                "https://)",
+                "](www.",
+                "a@",
+                "@a.",
+                "//a",
+                "\\\\a",
+                "[a]:",
+            ]
+            .map(filled),
+        );
     }
 
     #[test]
