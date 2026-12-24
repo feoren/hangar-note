@@ -99,12 +99,11 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     }
 }
 
-/// The windows with a note to dictate into.
+/// The windows with a note to dictate into; a locked note on the desktop has no dictation.
 fn note_window(label: &str) -> bool {
     label == HUB_LABEL
         || windows::sticky_of(label).is_some()
         || hangar_note_core::vault::desk::is_label(label)
-        || hangar_note_core::locked::is_sticky_label(label)
 }
 
 fn caller(window: &WebviewWindow) -> Result<&str, DictationError> {
@@ -288,7 +287,8 @@ mod tests {
     fn only_windows_with_a_note_may_dictate() {
         assert!(note_window("hub"));
         assert!(note_window("shared-note-1"));
-        assert!(note_window("locked-note-1"));
+        // A locked note on the desktop has no dictation (ADR 0053).
+        assert!(!note_window("locked-note-1"));
         assert!(!note_window("search"));
         assert!(!note_window("note-nonsense"));
         assert!(!note_window("other"));

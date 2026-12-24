@@ -689,13 +689,13 @@ describe("dictation (ADR 0049)", () => {
     return Array.isArray(permissions) ? permissions : [];
   };
 
-  it("lets every note window record, and only the notes area set it up", () => {
+  it("lets every note window that dictates record, and only the notes area set it up", () => {
     expect(field(readConfig("capabilities/dictation.json"), "windows")).toEqual([
       "hub",
       "note-*",
       "shared-note-*",
-      "locked-note-*",
     ]);
+    // A locked note on the desktop never dictates (ADR 0053).
     expect(permissionsOf("capabilities/dictation.json")).toEqual(
       ["prefs", "start", "stop", "cancel", "take"].map((name) => `allow-dictation-${name}`),
     );
