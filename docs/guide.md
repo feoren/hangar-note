@@ -24,6 +24,13 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 - **Due dates for tasks.** Type `@` in a task and pick _Today_, _Tomorrow_, _Next Monday_ or a day
   of your own. The date stays plain Markdown in the text, such as `@2026-12-01`, and Obsidian's
   calendar dates are read as well.
+- **Times and repeating tasks.** After a date, `@` also offers a time and _Daily_, _Weekdays_,
+  _Weekly_, _Monthly_ or _Yearly_; in the text they read like `@2026-12-01 09:00 @weekly`. Tick a
+  repeating task and the next one appears right above it; one _Undo_ takes both back.
+- **Reminders (Windows).** A due task sends a notification with _Done_ and _Later_ (one hour), at
+  its time or, with only a date, at the time you set under _Settings_, _General_. Hangar Note has to
+  be running, the tray is enough; what you missed comes as one summary at the next start. Shared and
+  team notes do not remind.
 - **Images.** Copy a picture or take a screenshot and press `Ctrl+V`: it shows up below its line, in
   private notes and their sticky notes. PNG, JPEG, GIF and WebP work. A very large picture is scaled
   down as you paste it; one that moves has to stay within 10 MiB and 50 megapixels. Drag an

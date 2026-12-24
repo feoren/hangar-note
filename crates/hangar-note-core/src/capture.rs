@@ -22,12 +22,26 @@ const FALLBACK_LANGUAGE: &str = "en";
 /// A local date and time, as far as the stamp needs it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LocalTime {
+    pub year: u32,
     /// 1 to 12.
     pub month: u32,
     pub day: u32,
     /// 0 to 23.
     pub hour: u32,
     pub minute: u32,
+    pub second: u32,
+}
+
+impl LocalTime {
+    /// The day as `YYYY-MM-DD`.
+    pub fn date(&self) -> String {
+        format!("{:04}-{:02}-{:02}", self.year, self.month, self.day)
+    }
+}
+
+/// Today as `YYYY-MM-DD`.
+pub fn local_today() -> String {
+    local_now().date()
 }
 
 /// The note of a capture: its title and its whole text.
@@ -117,6 +131,7 @@ pub fn capture_stamp(time: LocalTime, language: &str) -> String {
         day,
         hour,
         minute,
+        ..
     } = time;
     let h24 = format!("{hour:02}:{minute:02}");
     let h12 = || {
@@ -334,6 +349,8 @@ mod platform {
         // stack frame for the whole call; it cannot fail.
         unsafe { GetLocalTime(&mut now) };
         LocalTime {
+            year: u32::from(now.wYear),
+            second: u32::from(now.wSecond),
             month: u32::from(now.wMonth),
             day: u32::from(now.wDay),
             hour: u32::from(now.wHour),
@@ -401,6 +418,8 @@ mod platform {
         };
         if !filled {
             return LocalTime {
+                year: 1970,
+                second: 0,
                 month: 1,
                 day: 1,
                 hour: 0,
@@ -409,6 +428,8 @@ mod platform {
         }
         let part = |value: c_int| u32::try_from(value).unwrap_or(0);
         LocalTime {
+            year: part(tm.tm_year) + 1900,
+            second: part(tm.tm_sec),
             month: part(tm.tm_mon) + 1,
             day: part(tm.tm_mday),
             hour: part(tm.tm_hour),
@@ -423,6 +444,8 @@ mod tests {
 
     fn at(month: u32, day: u32, hour: u32, minute: u32) -> LocalTime {
         LocalTime {
+            year: 2026,
+            second: 0,
             month,
             day,
             hour,

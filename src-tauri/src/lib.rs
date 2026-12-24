@@ -9,6 +9,7 @@ pub mod image_gate;
 pub mod import;
 pub mod jumplist;
 pub mod project_sticky;
+pub mod reminders;
 pub mod shared;
 pub mod shared_desk;
 pub mod shortcut;
@@ -478,6 +479,8 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
                 eprintln!("hangar-note: no notification area icon: {error}");
             }
             updates::start_background(app.handle());
+            // Reminders for due tasks (ADR 0046), after the windows' state they act on.
+            reminders::start(app.handle(), service.clone(), &data_dir);
             updates::remove_leftovers(app.handle());
             windows::restore(app.handle(), &service, requests::hub_at_start(&command))?;
             if command == (CliCommand::New { folder: None }) {

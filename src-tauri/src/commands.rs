@@ -14,6 +14,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt as _;
 
 use crate::image_gate::ImageGate;
 use crate::project_sticky::{self, ProjectStickies};
+use crate::reminders;
 use crate::shortcut::{self, ShortcutStatus};
 use crate::sticky_tabs;
 use crate::tray::{self, TrayLabels};
@@ -22,6 +23,7 @@ use crate::windows::{
     self, checked_key, notify_hub, AppError, BoundsSaver, TextSizeSaver, HUB_LABEL, SEARCH_LABEL,
 };
 use hangar_note_core::access::{Access, AccessGate, RootKind};
+use hangar_note_core::capture;
 use hangar_note_core::categories::{Category, DeletedCategory};
 use hangar_note_core::export::{self, ExportError};
 use hangar_note_core::family::{self, FamilyApp, FamilyAppView, FamilyGate};
@@ -40,7 +42,7 @@ use hangar_note_core::requests::{HubRequest, LinkGate, Requests};
 use hangar_note_core::service::{
     BranchCreated, BranchLookup, CardChange, Editor, HitRow, LinkTarget, LinkedNote, NoteRow,
     NoteVersions, NotesService, OpenTasks, OpenedNote, ProjectBranch, Renamed, TaskNotes,
-    TodayCreated, TodayNote, TrashRow,
+    TaskWritten, TodayCreated, TodayNote, TrashRow,
 };
 use hangar_note_core::settings::{
     Accent, Appearance, CardMode, Look, Settings, SettingsStore, Theme,
@@ -59,6 +61,8 @@ pub struct SettingsView {
     #[serde(flatten)]
     pub settings: Settings,
     pub autostart: bool,
+    /// Whether this system shows reminders (ADR 0046).
+    pub reminders_supported: bool,
     pub new_note_shortcut_state: ShortcutState,
     pub quick_search_shortcut_state: ShortcutState,
     pub clipboard_note_shortcut_state: ShortcutState,
@@ -1017,6 +1021,7 @@ pub async fn get_settings(
     Ok(SettingsView {
         settings: settings.get(),
         autostart,
+        reminders_supported: reminders::SUPPORTED,
         new_note_shortcut_state: status.state(GlobalAction::NewNote),
         quick_search_shortcut_state: status.state(GlobalAction::QuickSearch),
         clipboard_note_shortcut_state: status.state(GlobalAction::ClipboardNote),
@@ -1094,6 +1099,7 @@ pub async fn set_settings(
     hub_only(&window)?;
     let saved = settings.set(value)?;
     windows::apply_theme(&app, saved.theme);
+    reminders::wake(&app);
     let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
     Ok(saved)
 }
@@ -1660,7 +1666,8 @@ pub async fn notes_with_open_tasks(
 }
 
 /// Ticks or unticks the task on `line` of a note from the list of open tasks, only while the note
-/// is still at `expected`, the version the list read (ADR 0016); returns the new version.
+/// is still at `expected`, the version the list read (ADR 0016); a repeating task gets its next
+/// turn (ADR 0046).
 #[tauri::command]
 pub async fn set_task_done(
     window: WebviewWindow,
@@ -1670,9 +1677,17 @@ pub async fn set_task_done(
     line: usize,
     done: bool,
     expected: String,
-) -> Result<String, AppError> {
+) -> Result<TaskWritten, AppError> {
     hub_only(&window)?;
-    Ok(service.set_task_done(&folder, &id, line, done, &expected)?)
+    Ok(service.tick_task(
+        Editor::Hub,
+        &folder,
+        &id,
+        line,
+        done,
+        &expected,
+        &capture::local_today(),
+    )?)
 }
 
 /// Every note's title, scope and last change, for links in the notes area (ADR 0016).

@@ -40,6 +40,8 @@ pub mod palette;
 pub mod private_dirs;
 pub mod project_sticky;
 pub mod quick_search;
+pub mod recur;
+pub mod reminders;
 pub mod replies;
 pub mod requests;
 pub mod search_filters;
@@ -298,6 +300,8 @@ mod tests {
             text: String,
         ) -> Result<String, ServiceError> {
             let time = capture::LocalTime {
+                year: 2026,
+                second: 0,
                 month: 11,
                 day: 26,
                 hour: 14,

@@ -4,6 +4,34 @@
     "date": null,
     "items": [
       {
+        "de": "Erinnerungen: Windows meldet sich bei fälligen Aufgaben, mit „Erledigt“ und „Später“. Eine Uhrzeit wählst du nach dem Datum mit @. Die App muss dafür laufen.",
+        "en": "Reminders: Windows notifies you of due tasks, with Done and Later. Pick a time after the date with @. The app has to be running.",
+        "el": "Υπενθυμίσεις: τα Windows ειδοποιούν για εργασίες που λήγουν, με «Ολοκληρώθηκε» και «Αργότερα». Ώρα μετά την ημερομηνία με @. Με ανοιχτή εφαρμογή.",
+        "es": "Recordatorios: Windows te avisa de las tareas que vencen, con «Hecho» y «Más tarde». Elige una hora tras la fecha con @. La app debe estar abierta.",
+        "fr": "Rappels : Windows te prévient des tâches à échéance, avec « Terminé » et « Plus tard ». Choisis une heure après la date avec @. L’app doit être ouverte.",
+        "it": "Promemoria: Windows ti avvisa delle attività in scadenza, con «Fatto» e «Più tardi». Scegli un orario dopo la data con @. L’app deve essere aperta.",
+        "ja": "リマインダー: 期限のタスクを Windows の通知で知らせ、「完了」と「後で」を選べます。日付の後の @ で時刻を指定できます。アプリの起動が必要です。",
+        "pl": "Przypomnienia: Windows informuje o terminach zadań, z przyciskami „Zrobione” i „Później”. Godzinę po dacie wybierzesz przez @. Aplikacja musi działać.",
+        "pt": "Lembretes: o Windows avisa-te das tarefas no prazo, com «Concluído» e «Mais tarde». Escolhe uma hora depois da data com @. A app tem de estar aberta.",
+        "ru": "Напоминания: Windows сообщает о задачах в срок, с кнопками «Готово» и «Позже». Время после даты выбирается через @. Приложение должно быть запущено.",
+        "tr": "Hatırlatıcılar: Windows, zamanı gelen görevleri “Tamamlandı” ve “Sonra” düğmeleriyle bildirir. Tarihten sonra @ ile saat seç. Uygulama açık olmalı.",
+        "zh": "提醒：任务到期时 Windows 会发出通知，带“完成”和“稍后”按钮。在日期后用 @ 选择时间。应用需要保持运行。"
+      },
+      {
+        "de": "Wiederkehrende Aufgaben: nach @ täglich, werktags, wöchentlich, monatlich oder jährlich wählen. Beim Abhaken erscheint gleich der nächste Termin.",
+        "en": "Repeating tasks: after @ choose daily, weekdays, weekly, monthly or yearly. Ticking one brings up the next date right away.",
+        "el": "Επαναλαμβανόμενες εργασίες: μετά το @ διάλεξε καθημερινά, εργάσιμες, εβδομαδιαία, μηνιαία ή ετήσια. Με το τσεκάρισμα εμφανίζεται η επόμενη ημερομηνία.",
+        "es": "Tareas periódicas: tras @ elige diaria, laborables, semanal, mensual o anual. Al marcarla aparece enseguida la siguiente fecha.",
+        "fr": "Tâches répétées : après @, choisis chaque jour, jours ouvrés, chaque semaine, mois ou année. En la cochant, la date suivante apparaît aussitôt.",
+        "it": "Attività ripetute: dopo @ scegli ogni giorno, feriali, settimana, mese o anno. Quando la spunti compare subito la data successiva.",
+        "ja": "繰り返しタスク: @ の後で毎日、平日、毎週、毎月、毎年を選べます。チェックすると次の予定がすぐに現れます。",
+        "pl": "Zadania cykliczne: po @ wybierz codziennie, w dni robocze, co tydzień, miesiąc lub rok. Po odhaczeniu od razu pojawia się następny termin.",
+        "pt": "Tarefas repetidas: depois de @ escolhe diária, dias úteis, semanal, mensal ou anual. Ao marcá-la aparece logo a data seguinte.",
+        "ru": "Повторяющиеся задачи: после @ выберите ежедневно, по будням, еженедельно, ежемесячно или ежегодно. После отметки сразу появляется следующая дата.",
+        "tr": "Yinelenen görevler: @ sonrasında her gün, hafta içi, her hafta, ay veya yıl seç. İşaretleyince sonraki tarih hemen görünür.",
+        "zh": "重复任务：在 @ 后选择每天、工作日、每周、每月或每年。勾选后下一次日期立即出现。"
+      },
+      {
         "de": "Haftnotizen als Tabs: hefte Notizen in einem Fenster an, wechsle mit Strg+Tab und wähle in den Einstellungen, ob neue als Tab öffnen.",
         "en": "Sticky notes as tabs: attach notes to one window, switch with Ctrl+Tab and choose in the settings whether new ones open as tabs.",
         "el": "Σημειώσεις ως καρτέλες: πρόσθεσέ τες σε ένα παράθυρο, άλλαξε με Ctrl+Tab και διάλεξε στις ρυθμίσεις αν οι νέες ανοίγουν ως καρτέλες.",

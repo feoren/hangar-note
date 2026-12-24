@@ -33,6 +33,8 @@ pub enum HubRequest {
     Quick,
     /// Open the note of today (ADR 0015), or start it.
     Today,
+    /// Show the open tasks: a reminder for several of them was clicked (ADR 0046).
+    Tasks,
     /// A link followed in a sticky note (ADR 0016): the notes area resolves `title` from the
     /// sticky note's scope (`folder`, `None` is General) and opens the note it names, or offers to
     /// create it. The title is checked like a note's before it is held here.
@@ -77,6 +79,7 @@ impl std::fmt::Display for HubRequest {
             Self::OpenNote { .. } => "open note",
             Self::Quick => "quick note",
             Self::Today => "note of today",
+            Self::Tasks => "open tasks",
             Self::Link { .. } => "link",
             Self::Versions { .. } => "earlier versions",
             Self::Print { .. } => "print",

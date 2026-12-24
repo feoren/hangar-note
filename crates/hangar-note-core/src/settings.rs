@@ -406,6 +406,39 @@ pub struct Settings {
     /// [`SettingsStore::set_text_size`], kept by [`SettingsStore::set`].
     #[serde(default = "default_text_size")]
     pub text_size: u16,
+    /// Whether tasks with a due date remind (ADR 0046). An older build drops it and the time when
+    /// it writes the file, and the defaults apply.
+    #[serde(default = "open_by_default", deserialize_with = "tolerant_on")]
+    pub reminders: bool,
+    /// When a task without a time reminds, `HH:MM`.
+    #[serde(
+        default = "default_reminder_time",
+        deserialize_with = "tolerant_reminder_time"
+    )]
+    pub reminder_time: String,
+}
+
+pub const REMINDER_TIME_DEFAULT: &str = "09:00";
+
+fn default_reminder_time() -> String {
+    REMINDER_TIME_DEFAULT.to_owned()
+}
+
+/// `HH:MM` of a 24 hour clock.
+pub fn valid_time(time: &str) -> bool {
+    let bytes = time.as_bytes();
+    bytes.len() == 5
+        && bytes[2] == b':'
+        && [0, 1, 3, 4].iter().all(|&at| bytes[at].is_ascii_digit())
+        && &time[..2] < "24"
+        && &time[3..] < "60"
+}
+
+fn tolerant_reminder_time<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    Ok(serde_json::Value::deserialize(deserializer)?
+        .as_str()
+        .filter(|time| valid_time(time))
+        .map_or_else(default_reminder_time, str::to_owned))
 }
 
 fn open_by_default() -> bool {
@@ -503,6 +536,8 @@ impl Default for Settings {
             list_lines: LIST_LINES_DEFAULT,
             note_font: NoteFont::default(),
             text_size: TEXT_SIZE_DEFAULT,
+            reminders: true,
+            reminder_time: default_reminder_time(),
         }
     }
 }
@@ -533,6 +568,8 @@ pub enum SettingsError {
     InvalidColor,
     #[error("Invalid text size")]
     InvalidTextSize,
+    #[error("Invalid time")]
+    InvalidTime,
     #[error("Invalid project: an absolute path of at most {MAX_PROJECT_PATH_CHARS} characters")]
     InvalidProject,
     /// Shown and logged without the path (security review B3).
@@ -553,6 +590,7 @@ impl SettingsError {
             | Self::InvalidColorName
             | Self::InvalidColor
             | Self::InvalidTextSize
+            | Self::InvalidTime
             | Self::InvalidProject => None,
         }
     }
@@ -587,6 +625,9 @@ pub fn validate(settings: &Settings) -> Result<(), SettingsError> {
     }
     if !TEXT_SIZES.contains(&settings.text_size) {
         return Err(SettingsError::InvalidTextSize);
+    }
+    if !valid_time(&settings.reminder_time) {
+        return Err(SettingsError::InvalidTime);
     }
     if let Some(project) = &settings.last_project {
         if !valid_project(project) {
@@ -805,6 +846,8 @@ impl SettingsStore {
             card_mode: _,
             open_stickies,
             list_lines,
+            reminders,
+            reminder_time,
             note_font,
             text_size: _,
         } = tidy(settings);
@@ -823,6 +866,8 @@ impl SettingsStore {
             stored.note_font = note_font;
             stored.open_stickies = open_stickies;
             stored.list_lines = list_lines;
+            stored.reminders = reminders;
+            stored.reminder_time = reminder_time;
         })
     }
 
@@ -1098,6 +1143,8 @@ mod tests {
             card_mode: CardMode::Free,
             open_stickies: StickyOpen::Window,
             list_lines: 3,
+            reminders: false,
+            reminder_time: "07:30".to_owned(),
             note_font: NoteFont::JetbrainsMono,
             text_size: TEXT_SIZE_DEFAULT,
         };
@@ -1117,7 +1164,7 @@ mod tests {
                 "quickSearchShortcut": "win-alt-f", "clipboardNoteShortcut": "win-alt-v",
                 "updateChecks": true,
                 "lastUpdateCheck": null, "todayTemplate": "day-plan",
-                "keepVersions": true, "cardMode": "free", "openStickies": "window", "listLines": 3,
+                "keepVersions": true, "cardMode": "free", "openStickies": "window", "listLines": 3, "reminders": false, "reminderTime": "07:30",
                 "noteFont": "jetbrains-mono", "textSize": 100
             })
         );

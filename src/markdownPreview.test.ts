@@ -346,3 +346,19 @@ describe("due dates in the preview (ADR 0036)", () => {
     expect(html).not.toContain("<b>");
   });
 });
+
+describe("times and repeats in the preview (ADR 0046)", () => {
+  it("badges the date with its time and the repeat word in words", () => {
+    const html = renderMarkdown(
+      "- [ ] call @2026-12-24 09:00 @weekly\n",
+      false,
+      undefined,
+      undefined,
+      undefined,
+      (iso, time) => `${iso}/${String(time)}`,
+      ({ repeat }) => `every:${repeat}`,
+    );
+    expect(html).toContain('title="@2026-12-24 09:00">2026-12-24/09:00</span>');
+    expect(html).toContain('<span class="md-due" title="@weekly">every:weekly</span>');
+  });
+});

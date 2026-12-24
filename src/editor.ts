@@ -67,8 +67,19 @@ import { tags } from "@lezer/highlight";
 
 import { codeInk, codeTint } from "./codeColors";
 import { countChars, countLines, type CursorStats } from "./cursorStats";
+import {
+  dueSuggestions,
+  lineDue,
+  localIso,
+  parseIso,
+  REPEATS,
+  typedDue,
+  type EditorDue,
+  type EditorRepeat,
+  type Rule,
+} from "./dueDates";
+import { roll, setRepeat, setTime, untickOffsets, type LineEdit } from "./recur";
 import { calculations, takeCalculation, type EditorCalc } from "./editorCalc";
-import { dueSuggestions, lineDue, localIso, parseIso, typedDue, type EditorDue } from "./dueDates";
 import { formatChange, type Format } from "./editorFormat";
 import { closeFormatBar, formatBar, type EditorFormatBar } from "./editorFormatBar";
 import { cancelImageSize } from "./editorImageSize";
@@ -79,7 +90,7 @@ import {
   shownImages,
   type EditorImages,
 } from "./editorImages";
-import { inCode, quietMarkdown } from "./editorMarks";
+import { inCode, quietMarkdown, touchedLines } from "./editorMarks";
 import {
   codePointName,
   contextualHiddenChars,
@@ -96,7 +107,7 @@ import {
   typedLink,
   type LinkSpan,
 } from "./links";
-import { editorText, fencedBody, taskMarkOffset, tickedMarkOffsets } from "./noteText";
+import { editorText, fencedBody, taskMarkOffset } from "./noteText";
 import { lineIcon } from "./lineIcon";
 import { lineNumberColumn } from "./lineNumberColumn";
 import { isFollowClick, matchFollowLinkShortcut, type Platform } from "./shortcuts";
@@ -125,8 +136,11 @@ export interface NoteEditor {
    * scroll position and the undo history stay. It is no edit of the person: `onChange` is silent.
    */
   update: (text: string) => void;
-  /** Ticks or unticks the task on line `index` (0-based); from the preview. */
-  toggleTask: (index: number) => void;
+  /**
+   * Ticks or unticks the task on line `index` (0-based); from the preview and the cards. Answers
+   * the next date when a repeating task got its next turn (ADR 0046).
+   */
+  toggleTask: (index: number) => string | null;
   /** Read only: the text can be read, selected and copied, but not changed. */
   setReadOnly: (readOnly: boolean) => void;
   /** Undo, redo or select all from a menu; the editor takes the focus back. */
@@ -361,17 +375,35 @@ function taskDecorations(view: EditorView, label: string): DecorationSet {
   return Decoration.set(ranges, true);
 }
 
-/** Flips "[ ]" and "[x]" at `from` (start of a task marker). */
-function flipTask(view: EditorView, from: number): boolean {
+/**
+ * Flips "[ ]" and "[x]" at `from` (start of a task marker). Ticking a repeating task writes its
+ * next turn above it in the same step, so one undo takes both back (ADR 0046); its next date is
+ * answered.
+ */
+function flipTask(view: EditorView, from: number): { next: string | null } | null {
   // A dispatch is not stopped by `readOnly`, so a read-only note keeps its boxes as they are.
-  if (view.state.readOnly) return false;
+  if (view.state.readOnly) return null;
   const mark = view.state.sliceDoc(from, from + 3);
-  if (!/^\[[ xX]\]$/.test(mark)) return false;
+  if (!/^\[[ xX]\]$/.test(mark)) return null;
+  const text = view.state.doc.toString();
+  const rolled =
+    mark[1] === " "
+      ? roll(text, view.state.doc.lineAt(from).number - 1, localIso(new Date()))
+      : null;
+  const change = rolled === null ? null : changedRange(text, rolled.text);
+  if (rolled !== null && change !== null) {
+    view.dispatch({
+      changes: change,
+      userEvent: "input.toggle",
+      annotations: isolateHistory.of("full"),
+    });
+    return { next: rolled.next };
+  }
   view.dispatch({
     changes: { from: from + 1, to: from + 2, insert: mark[1] === " " ? "x" : " " },
     userEvent: "input.toggle",
   });
-  return true;
+  return { next: null };
 }
 
 function taskPlugin(label: string) {
@@ -403,7 +435,7 @@ function taskPlugin(label: string) {
           // The widget may start at the bullet; the box itself is the "[" on that line.
           const line = view.state.doc.lineAt(view.posAtDOM(target));
           const offset = taskMarkOffset(line.text);
-          return offset !== null && flipTask(view, line.from + offset - 1);
+          return offset !== null && flipTask(view, line.from + offset - 1) !== null;
         },
       },
     },
@@ -632,21 +664,63 @@ function linkSource(suggest: (typed: string) => string[]): CompletionSource {
 
 // ---- Due dates (ADR 0036) ----------------------------------------------------------------------
 
-/** The date in a task line, drawn as a quiet badge; the text itself stays as it is typed. */
+/** A repeat word in words, in place of the word outside the lines being edited. */
+class RepeatWidget extends WidgetType {
+  constructor(readonly words: string) {
+    super();
+  }
+
+  override eq(other: RepeatWidget): boolean {
+    return other.words === this.words;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const badge = view.dom.ownerDocument.createElement("span");
+    badge.className = "cm-due";
+    badge.textContent = this.words;
+    return badge;
+  }
+
+  override ignoreEvent(): boolean {
+    return false;
+  }
+}
+
+/**
+ * The date in a task line, with its time, drawn as a quiet badge over the text as it is typed; a
+ * repeat word shows in words outside the lines being edited (ADR 0046).
+ */
 function dueDecorations(view: EditorView, due: EditorDue): DecorationSet {
   const ranges: Range<Decoration>[] = [];
+  const shown = view.hasFocus && !view.state.readOnly ? touchedLines(view.state) : [];
   for (const { from, to } of view.visibleRanges) {
     let pos = from;
     while (pos <= to) {
       const line = view.state.doc.lineAt(pos);
       const mark = lineDue(line.text);
       if (mark !== null && !inCode(view.state, line.from + mark.from)) {
+        const title = due.title(mark.date, mark.time);
         ranges.push(
-          Decoration.mark({
-            class: "cm-due",
-            attributes: { title: due.title(mark.date) },
-          }).range(line.from + mark.from, line.from + mark.to),
+          Decoration.mark({ class: "cm-due", attributes: { title } }).range(
+            line.from + mark.from,
+            line.from + mark.to,
+          ),
         );
+        const word = mark.repeat;
+        if (word !== null && due.repeat !== undefined) {
+          const editing = shown.some((span) => span.from <= line.to && span.to >= line.from);
+          const range = [line.from + word.from, line.from + word.to] as const;
+          ranges.push(
+            editing
+              ? Decoration.mark({
+                  class: "cm-due",
+                  attributes: { title: due.repeat.label(word) },
+                }).range(...range)
+              : Decoration.replace({
+                  widget: new RepeatWidget(due.repeat.label(word)),
+                }).range(...range),
+          );
+        }
       }
       pos = line.to + 1;
     }
@@ -665,6 +739,8 @@ function duePlugin(due: EditorDue) {
         if (
           update.docChanged ||
           update.viewportChanged ||
+          update.selectionSet ||
+          update.focusChanged ||
           syntaxTree(update.startState) !== syntaxTree(update.state)
         ) {
           this.decorations = dueDecorations(update.view, due);
@@ -676,45 +752,54 @@ function duePlugin(due: EditorDue) {
 }
 
 /**
- * The system's own date field under the cursor, for "Pick a date": a small field with the browser's
- * calendar open; a chosen day is written where the `@` stands, Escape or leaving it closes it
- * and nothing is written. The text stays the single source: the field only hands back a day.
+ * The system's own date or time field under the cursor, for "Pick a date" and "Pick a time": a
+ * small field with the browser's picker open. A typed value is taken with Enter or on leaving
+ * the field, as half of it is a value already; a day picked in the calendar at once. Escape
+ * closes without writing. `chosen` writes the value. The text stays the single source: the
+ * field only hands back a value.
  */
-function pickDate(view: EditorView, at: number, due: EditorDue): void {
+function pickValue(
+  view: EditorView,
+  at: number,
+  type: "date" | "time",
+  label: string,
+  chosen: (value: string) => void,
+): void {
   const doc = view.dom.ownerDocument;
   const input = doc.createElement("input");
-  input.type = "date";
+  input.type = type;
   input.className = "cm-due-picker";
-  input.setAttribute("aria-label", due.pickLabel);
+  input.setAttribute("aria-label", label);
   const place = view.coordsAtPos(at);
   input.style.left = `${String(Math.round(place?.left ?? 0))}px`;
   input.style.top = `${String(Math.round((place?.bottom ?? 0) + 4))}px`;
-  const close = (refocus: boolean) => {
+  const before = view.state.doc;
+  let typing = false;
+  let closed = false;
+  // Removing a focused field blurs it, so only the first call does anything.
+  const close = (take: boolean, refocus: boolean) => {
+    if (closed) return;
+    closed = true;
+    // Not into a text that changed meanwhile: it may be another note's by now.
+    if (take && input.value !== "" && view.state.doc === before) chosen(input.value);
     input.remove();
     if (refocus) view.focus();
   };
   input.addEventListener("change", () => {
-    const day = input.value;
-    if (parseIso(day) === null) return;
-    // The `@` is still where it was unless the text changed meanwhile; then the day goes to the cursor.
-    const anchored = at <= view.state.doc.length && view.state.sliceDoc(at - 1, at) === "@";
-    const head = anchored ? at : view.state.selection.main.head;
-    const prefix = anchored ? "" : "@";
-    view.dispatch({
-      changes: { from: head, insert: prefix + day },
-      selection: EditorSelection.cursor(head + prefix.length + day.length),
-      userEvent: "input.complete",
-    });
-    close(true);
+    // A time's picker reports the hour before the minutes are chosen, so it never counts alone.
+    if (type === "date" && !typing) close(true, true);
   });
   input.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
+    if (event.key !== "Escape" && event.key !== "Enter") {
+      typing = true;
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
-    close(true);
+    close(event.key === "Enter", true);
   });
   input.addEventListener("blur", () => {
-    close(false);
+    close(true, false);
   });
   view.dom.append(input);
   input.focus();
@@ -725,7 +810,107 @@ function pickDate(view: EditorView, at: number, due: EditorDue): void {
   }
 }
 
-/** Offers today, tomorrow, the next Monday and "Pick a date" after `@` in a task line. */
+/** "Pick a date": the chosen day is written where the `@` stands. */
+function pickDate(view: EditorView, at: number, due: EditorDue): void {
+  pickValue(view, at, "date", due.pickLabel, (day) => {
+    if (parseIso(day) === null || view.state.sliceDoc(at - 1, at) !== "@") return;
+    view.dispatch({
+      changes: { from: at, insert: day },
+      selection: EditorSelection.cursor(at + day.length),
+      userEvent: "input.complete",
+    });
+  });
+}
+
+/** The times offered beside a date. */
+const OFFERED_TIMES = ["09:00", "12:00", "18:00"];
+
+/** Writes what `edit` makes of the line at `pos`; `false` when it makes nothing of it. */
+function editLine(
+  view: EditorView,
+  pos: number,
+  edit: (line: string, at: number) => LineEdit | null,
+): boolean {
+  const line = view.state.doc.lineAt(pos);
+  const made = edit(line.text, pos - line.from);
+  if (made === null) return false;
+  view.dispatch({
+    changes: changedRange(line.text, made.line) === null ? [] : offset(line, made.line),
+    selection: EditorSelection.cursor(line.from + made.cursor),
+    userEvent: "input.complete",
+  });
+  return true;
+}
+
+/** The one change that turns the line into `next`. */
+function offset(line: { from: number; text: string }, next: string) {
+  const change = changedRange(line.text, next);
+  return change === null
+    ? []
+    : { from: line.from + change.from, to: line.from + change.to, insert: change.insert };
+}
+
+/**
+ * The times and repeat words after `@` in a task line, in words (ADR 0046): times only beside an
+ * `@` date, repeats also without one (today's date is written with them).
+ */
+function repeatOptions(
+  words: EditorRepeat,
+  dated: boolean,
+  matches: (label: string, word?: string) => boolean,
+): Completion[] {
+  // `from` stands behind the `@`; the typed word goes with it.
+  const times: Completion[] = !dated
+    ? []
+    : [
+        ...OFFERED_TIMES.map((time) => ({ time, label: words.at(time) }))
+          .filter(({ label }) => matches(label))
+          .map(({ time, label }) => ({
+            label,
+            apply: (view: EditorView, _completion: unknown, from: number, to: number) => {
+              editLine(view, from, (line, at) => setTime(line, at - 1, at + to - from, time));
+            },
+          })),
+        ...(matches(words.pickTime)
+          ? [
+              {
+                label: words.pickTime,
+                apply: (view: EditorView, _completion: unknown, from: number, to: number) => {
+                  if (to > from) view.dispatch({ changes: { from, to } });
+                  pickValue(view, from, "time", words.timeLabel, (time) => {
+                    if (
+                      !/^\d{2}:\d{2}$/.test(time) ||
+                      view.state.sliceDoc(from - 1, from) !== "@"
+                    ) {
+                      return;
+                    }
+                    editLine(view, from, (line, at) => setTime(line, at - 1, at, time));
+                  });
+                },
+              },
+            ]
+          : []),
+      ];
+  const rules: Completion[] = REPEATS.map((repeat) => ({
+    repeat,
+    label: words.label({ repeat, day: null } satisfies Rule),
+  }))
+    .filter(({ repeat, label }) => matches(label, repeat))
+    .map(({ repeat, label }) => ({
+      label,
+      apply: (view: EditorView, _completion: unknown, from: number, to: number) => {
+        editLine(view, from, (line, at) =>
+          setRepeat(line, at - 1, at + to - from, repeat, localIso(new Date())),
+        );
+      },
+    }));
+  return [...times, ...rules];
+}
+
+/**
+ * Offers today, tomorrow, the next Monday and "Pick a date" after `@` in a task line, and times
+ * and repeats; where the line has a date already, those come first.
+ */
 function dueSource(due: EditorDue): CompletionSource {
   return (context: CompletionContext) => {
     if (context.state.readOnly) return null;
@@ -735,16 +920,17 @@ function dueSource(due: EditorDue): CompletionSource {
     // lies after the block's last character.
     if (found === null || inCode(context.state, context.pos - found.typed.length - 1)) return null;
     const typed = found.typed.toLowerCase();
-    const matches = (label: string) =>
+    const matches = (label: string, word?: string) =>
       typed === "" ||
+      word?.startsWith(typed) === true ||
       label
         .toLowerCase()
         .split(/\s+/)
-        .some((word) => word.startsWith(typed));
+        .some((part) => part.startsWith(typed));
     const days: Completion[] = dueSuggestions(localIso(new Date()))
       .filter((day) => matches(due.labels[day.kind]))
       .map((day) => ({ label: due.labels[day.kind], detail: day.date, apply: day.date }));
-    const options: Completion[] = matches(due.labels.pick)
+    const dates: Completion[] = matches(due.labels.pick)
       ? [
           ...days,
           {
@@ -757,6 +943,10 @@ function dueSource(due: EditorDue): CompletionSource {
           },
         ]
       : days;
+    const mark = lineDue(line.text);
+    const dated = mark !== null && line.text[mark.from] === "@";
+    const more = due.repeat === undefined ? [] : repeatOptions(due.repeat, dated, matches);
+    const options = dated ? [...more, ...dates] : [...dates, ...more];
     if (options.length === 0) return null;
     return { from: context.pos - found.typed.length, to: context.pos, filter: false, options };
   };
@@ -1326,10 +1516,10 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     },
     toggleTask: (index) => {
       const number = index + 1;
-      if (number < 1 || number > view.state.doc.lines) return;
+      if (number < 1 || number > view.state.doc.lines) return null;
       const line = view.state.doc.line(number);
       const offset = taskMarkOffset(line.text);
-      if (offset !== null) flipTask(view, line.from + offset - 1);
+      return offset === null ? null : (flipTask(view, line.from + offset - 1)?.next ?? null);
     },
     setReadOnly: (next) => {
       if (next === readOnly) return;
@@ -1363,7 +1553,7 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     untickAll: () => {
       // A dispatch is not stopped by `readOnly`, so a read-only note keeps its ticks.
       if (view.state.readOnly) return 0;
-      const offsets = tickedMarkOffsets(view.state.doc.toString());
+      const offsets = untickOffsets(view.state.doc.toString());
       if (offsets.length === 0) return 0;
       view.dispatch({
         changes: offsets.map((at) => ({ from: at, to: at + 1, insert: " " })),

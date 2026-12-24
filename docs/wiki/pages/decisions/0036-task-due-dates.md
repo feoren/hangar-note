@@ -6,7 +6,7 @@ superseded_by:
 tags: [tasks, editor, i18n, search, hangar-compat]
 sources: []
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-24
 ---
 
 # ADR 0036: Due dates for tasks
@@ -17,8 +17,8 @@ them by note. People want to say when a task is due and see what is overdue or c
 
 Constraints:
 
-- **Reminders stay out** ([[0001-foundation]]): no time of day, no repeat, no notification. A date
-  is a label, not an alarm.
+- **Reminders stayed out** when this was decided ([[0001-foundation]]): a date was a label, not an
+  alarm. [[0046-reminders-and-repeating-tasks]] added times, repeats and notifications.
 - **The note is the only store** ([[0005-shared-notes-folder]]): Hangar reads and writes the same
   `.md` files, the notes can be exported and are synced through Git, the Hangar relay and Hangar
   Drive ([[0006-sync-through-hangar-drive]]). Whatever marks a date must survive all of them as
@@ -115,7 +115,8 @@ format. A build before 0.9.0 shows the date as text in the task and lists the ta
 - Two implementations of one rule must stay equal: the shared cases are the guard, and every change
   to the rule starts in `src/dueDates.cases.json`.
 - The search filters may build on `Task.due` later (`due:` or `overdue`); not part of this decision.
-- Reminders, times, repeats and a calendar view remain out of scope ([[0001-foundation]]).
+- A calendar view remains out of scope. Reminders, times and repeats came later with
+  [[0046-reminders-and-repeating-tasks]].
 
 ## Evidence
 - `crates/hangar-note-core/src/tasks.rs` (`due_date`, tests `due_dates_follow_the_shared_cases`),

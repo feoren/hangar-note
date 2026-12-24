@@ -2741,6 +2741,7 @@ mod tests {
             AppError::Settings(SettingsError::InvalidColorName),
             AppError::Settings(SettingsError::InvalidColor),
             AppError::Settings(SettingsError::InvalidTextSize),
+            AppError::Settings(SettingsError::InvalidTime),
             AppError::Settings(SettingsError::InvalidProject),
             AppError::Settings(SettingsError::Io {
                 path: path(),
@@ -2841,6 +2842,7 @@ mod tests {
                 | SettingsError::InvalidColorName
                 | SettingsError::InvalidColor
                 | SettingsError::InvalidTextSize
+                | SettingsError::InvalidTime
                 | SettingsError::InvalidProject
                 | SettingsError::Io { .. },
             )
@@ -3030,6 +3032,7 @@ mod tests {
             "invalid-id",
             "invalid",
             "versions-off",
+            "invalid",
             "invalid",
             "invalid",
             "invalid",

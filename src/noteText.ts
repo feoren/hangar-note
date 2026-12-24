@@ -38,7 +38,7 @@ export function editorText(text: string): string {
 }
 
 /** Calls `visit` for each line outside fenced code blocks (``` or ~~~), with its index. */
-function forEachLine(text: string, visit: (line: string, index: number) => void): void {
+export function forEachLine(text: string, visit: (line: string, index: number) => void): void {
   let fence: string | null = null;
   text.split(/\r?\n/).forEach((line, index) => {
     const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];

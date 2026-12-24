@@ -80,6 +80,7 @@ import {
   type Platform,
 } from "./shortcuts";
 import { SettingsTabs } from "./SettingsTabs";
+import { ReminderSettings } from "./ReminderSettings";
 import { SECTION_NAMES, settingsSections, type SettingsSection } from "./settingsSections";
 import { TemplatesSection } from "./TemplatesSection";
 import { UpdateSection } from "./UpdateSection";
@@ -353,6 +354,15 @@ export function NotesSettings({
                   />
                   {t("settings.autostart")}
                 </label>
+
+                {settings.remindersSupported !== undefined && (
+                  <ReminderSettings
+                    enabled={settings.reminders ?? true}
+                    time={settings.reminderTime ?? "09:00"}
+                    supported={settings.remindersSupported}
+                    onChange={save}
+                  />
+                )}
 
                 <UpdateSection
                   settings={settings}

@@ -11,6 +11,7 @@
 //
 // Loaded only when a note is printed (dynamic import), as it brings the Markdown renderer.
 
+import type { Rule } from "./dueDates";
 import { renderMarkdown } from "./markdownPreview";
 import { loadNoteFont } from "./noteTextStyle";
 import type { ImageSource } from "./noteImages";
@@ -32,8 +33,9 @@ export interface PrintableNote {
 export interface PrintWords {
   /** The name of a hidden character in code, given as `U+202E`. */
   hiddenChar: (code: string) => string;
-  /** A due date in words (ADR 0036). */
-  due: (iso: string) => string;
+  /** A due date in words (ADR 0036), with its time, and a repeat word's (ADR 0046). */
+  due: (iso: string, time: string | null) => string;
+  repeat?: ((rule: Rule) => string) | undefined;
   /** The PDF's file name when the note has no title. */
   untitled: string;
 }
@@ -97,6 +99,7 @@ export function buildSheet(doc: Document, note: PrintableNote, words: PrintWords
     undefined,
     words.hiddenChar,
     words.due,
+    words.repeat,
   );
   sheet.append(body);
   return sheet;

@@ -938,3 +938,6 @@ Added when a sticky note's window is shown and how a change from outside is take
 
 ## [2026-12-24] schema | ADR 0047 and 0048: calculations and desktop sets
 Decided how a sum in a note is read and shown, and how sets of sticky notes are saved and switched. Pages changed: decisions/0047-calculations-in-notes.md (new), decisions/0048-desk-sets.md (new), index.md.
+
+## [2026-12-24] schema | ADR 0046: reminders and repeating tasks
+Decided the words for time and repeat in a note, what ticking a repeating task writes and how reminders are shown. Pages changed: decisions/0046-reminders-and-repeating-tasks.md (new), index.md.

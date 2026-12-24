@@ -5306,6 +5306,11 @@ pre.versions-text {
   max-width: 420px;
 }
 
+/* A time needs no more room than itself. */
+.field input[type="time"] {
+  align-self: flex-start;
+}
+
 .field {
   display: flex;
   flex-direction: column;
@@ -5329,6 +5334,7 @@ pre.versions-text {
 }
 
 .field select,
+.field input[type="time"],
 .color-name input,
 .own-color input,
 .color-hex input {

@@ -12,8 +12,12 @@
 //! Obsidian Tasks form (the calendar emoji U+1F4C5, an optional variation selector, white space,
 //! the date), which is only ever read. The rule lives in [`due_date`]; `src/dueDates.ts` follows
 //! it for the editor, and both test suites read `src/dueDates.cases.json`.
+//!
+//! A date may be followed by a time (`@2026-12-28 09:00`), and a task with a date may carry a
+//! repeat word (`@weekly`, ADR 0046): [`schedule`] finds both, `recur.rs` acts on them.
 
 use crate::images::without_images;
+use crate::recur::Rule;
 
 /// Longest task text handed to a window, in characters; the note keeps the whole line.
 pub const MAX_TASK_CHARS: usize = 300;
@@ -30,17 +34,21 @@ pub struct Task {
     /// The due date as `YYYY-MM-DD` (ADR 0036), found in the whole line, not only the part of it
     /// that fits in `text`.
     pub due: Option<String>,
+    /// The time beside the date as `HH:MM` (ADR 0046).
+    pub time: Option<String>,
+    /// The repeat word of a task with a date (ADR 0046).
+    pub repeat: Option<Rule>,
 }
 
 /// Where a task line's box is: the byte offset of the character inside `[ ]` and its state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct TaskMark {
-    inside: usize,
-    done: bool,
+pub(crate) struct TaskMark {
+    pub(crate) inside: usize,
+    pub(crate) done: bool,
 }
 
 /// The box of a task line, `None` for any other line.
-fn task_mark(line: &str) -> Option<TaskMark> {
+pub(crate) fn task_mark(line: &str) -> Option<TaskMark> {
     let bytes = line.as_bytes();
     let mut at = bytes.iter().take_while(|b| b.is_ascii_whitespace()).count();
     match bytes.get(at)? {
@@ -84,7 +92,7 @@ fn task_mark(line: &str) -> Option<TaskMark> {
 }
 
 /// A fence opening or closing a code block: its character and length.
-fn fence(line: &str) -> Option<(u8, usize)> {
+pub(crate) fn fence(line: &str) -> Option<(u8, usize)> {
     let rest = line.trim_start_matches(|c: char| c.is_ascii_whitespace());
     let first = *rest.as_bytes().first()?;
     if first != b'`' && first != b'~' {
@@ -203,12 +211,45 @@ fn blank(byte: u8) -> bool {
     byte == b' ' || byte == b'\t'
 }
 
-/// The due date in the text of a task, after its box (ADR 0036): `@YYYY-MM-DD` as a word of its
-/// own (white space or the text's edge on both sides), or the Obsidian Tasks form, the calendar
-/// emoji, an optional variation selector, spaces or tabs and the date, followed by white space or
-/// the end. The date must exist in the calendar; a date inside an inline code span does not
-/// count. With several dates the last one counts.
-pub fn due_date(text: &str) -> Option<String> {
+/// When a task is due, as its text says it: byte ranges are into that text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Schedule {
+    pub date: String,
+    /// `HH:MM`, only beside an `@` date.
+    pub time: Option<String>,
+    /// Where the date's ten bytes start.
+    pub date_at: usize,
+    /// The whole token: from the `@` or the calendar emoji to the end of the date or the time.
+    pub range: (usize, usize),
+    /// The repeat word that counts, with its range.
+    pub repeat: Option<((usize, usize), Rule)>,
+}
+
+/// A time `HH:MM` after blanks at `from`, followed by a blank or the end: its start and end.
+fn time_at(bytes: &[u8], from: usize) -> Option<(usize, usize)> {
+    let mut start = from;
+    while bytes.get(start).is_some_and(|byte| blank(*byte)) {
+        start += 1;
+    }
+    let time = bytes.get(start..start + 5)?;
+    let two = |a: u8, b: u8| {
+        (a.is_ascii_digit() && b.is_ascii_digit()).then(|| (a - b'0') * 10 + b - b'0')
+    };
+    let fits = start > from
+        && time[2] == b':'
+        && two(time[0], time[1]).is_some_and(|hour| hour < 24)
+        && two(time[3], time[4]).is_some_and(|minute| minute < 60)
+        && bytes.get(start + 5).is_none_or(|byte| blank(*byte));
+    fits.then_some((start, start + 5))
+}
+
+/// What the text of a task, after its box, says about when it is due (ADR 0036, ADR 0046):
+/// `@YYYY-MM-DD` as a word of its own (white space or the text's edge on both sides), optionally
+/// followed by a time, or the Obsidian Tasks form, the calendar emoji, an optional variation
+/// selector, spaces or tabs and the date, followed by white space or the end. The date must exist
+/// in the calendar; a date inside an inline code span does not count. With several dates the last
+/// one counts, with several repeat words too; a repeat word without a date counts for nothing.
+pub fn schedule(text: &str) -> Option<Schedule> {
     let bytes = text.as_bytes();
     let spans = code_spans(text);
     // The spans are in order and apart, so the one that could hold `at` is the last one before it.
@@ -221,10 +262,11 @@ pub fn due_date(text: &str) -> Option<String> {
         let after = bytes.get(start + 10);
         (valid_date(date.as_bytes()) && after.is_none_or(|byte| blank(*byte))).then_some(date)
     };
-    let mut found = None;
+    let mut found: Option<Schedule> = None;
+    let mut repeat = None;
     for (at, mark) in text.char_indices() {
-        let start = match mark {
-            '@' if at == 0 || blank(bytes[at - 1]) => at + 1,
+        let (start, at_sign) = match mark {
+            '@' if at == 0 || blank(bytes[at - 1]) => (at + 1, true),
             CALENDAR => {
                 let mut start = at + mark.len_utf8();
                 if text[start..].starts_with(VARIATION_SELECTOR) {
@@ -233,18 +275,37 @@ pub fn due_date(text: &str) -> Option<String> {
                 while bytes.get(start).is_some_and(|byte| blank(*byte)) {
                     start += 1;
                 }
-                start
+                (start, false)
             }
             _ => continue,
         };
         if in_code(at) {
             continue;
         }
+        if at_sign {
+            let word = text[start..].split([' ', '\t']).next().unwrap_or_default();
+            if let Some(rule) = Rule::parse(word) {
+                repeat = Some(((at, start + word.len()), rule));
+                continue;
+            }
+        }
         if let Some(date) = date_at(start) {
-            found = Some(date.to_owned());
+            let time = at_sign.then(|| time_at(bytes, start + 10)).flatten();
+            found = Some(Schedule {
+                date: date.to_owned(),
+                time: time.map(|(from, to)| text[from..to].to_owned()),
+                date_at: start,
+                range: (at, time.map_or(start + 10, |(_, to)| to)),
+                repeat: None,
+            });
         }
     }
-    found
+    found.map(|found| Schedule { repeat, ..found })
+}
+
+/// The due date alone ([`schedule`]).
+pub fn due_date(text: &str) -> Option<String> {
+    schedule(text).map(|found| found.date)
 }
 
 /// Every task of `text`, ticked or not, in the order of the lines.
@@ -252,11 +313,14 @@ pub fn tasks(text: &str) -> Vec<Task> {
     let mut found = Vec::new();
     for_each_line(text, |line, index, _| {
         if let Some(mark) = task_mark(line) {
+            let when = schedule(line.get(mark.inside + 2..).unwrap_or_default());
             found.push(Task {
                 line: index,
                 text: task_text(line, mark),
                 done: mark.done,
-                due: due_date(line.get(mark.inside + 2..).unwrap_or_default()),
+                due: when.as_ref().map(|when| when.date.clone()),
+                time: when.as_ref().and_then(|when| when.time.clone()),
+                repeat: when.and_then(|when| when.repeat.map(|(_, rule)| rule)),
             });
         }
     });

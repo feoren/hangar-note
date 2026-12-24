@@ -7,7 +7,15 @@
 
 import type { NoteColor } from "./colors";
 import type { OpenTasks } from "./api";
-import { dueBucket, DUE_BUCKETS, stripDue, type DueBucket, type WeekStart } from "./dueDates";
+import {
+  dueBucket,
+  DUE_BUCKETS,
+  parseRule,
+  stripDue,
+  type DueBucket,
+  type Rule,
+  type WeekStart,
+} from "./dueDates";
 import { withoutImageLinks } from "./noteImages";
 
 export interface TaskItem {
@@ -16,6 +24,9 @@ export interface TaskItem {
   text: string;
   /** The due date as `YYYY-MM-DD` (ADR 0036), `null` without one. */
   due: string | null;
+  /** The time beside the date as `HH:MM` and the repeat word (ADR 0046). */
+  time: string | null;
+  repeat: Rule | null;
   /** Ticked here since the list loaded. */
   done: boolean;
   /** A tick of it is on its way to the backend. */
@@ -58,6 +69,8 @@ export function readyFrom(answer: OpenTasks): TasksLoad {
         line: task.line,
         text: task.text,
         due: task.due ?? null,
+        time: task.time ?? null,
+        repeat: task.repeat == null ? null : parseRule(task.repeat),
         done: false,
         busy: false,
       })),
@@ -135,8 +148,9 @@ export function dueSections(
     for (const group of groups) {
       const tasks = group.tasks.filter((task) => dueBucket(task.due, today, start) === bucket);
       if (tasks.length === 0) continue;
-      // `sort` is stable: equal days keep their lines' order.
-      tasks.sort((a, b) => (a.due ?? "").localeCompare(b.due ?? ""));
+      // `sort` is stable: equal days and times keep their lines' order.
+      const when = (task: TaskItem) => `${task.due ?? ""} ${task.time ?? ""}`;
+      tasks.sort((a, b) => when(a).localeCompare(when(b)));
       members.push({ group: { ...group, tasks }, first: tasks[0]?.due ?? "" });
     }
     if (members.length === 0) continue;

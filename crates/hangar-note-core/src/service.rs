@@ -31,6 +31,7 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::branch::{branch_title, read_head, valid_branch, Head};
+use crate::capture;
 use crate::categories::{Category, CategoryError, CategoryStore, DeletedCategory};
 use crate::fsio::{lock, now_ms};
 use crate::history::{HistoryError, HistoryStore, HistorySummary, VersionKind, VersionRow};
@@ -42,6 +43,7 @@ use crate::notes::{
     check_id, excerpt, folder_key, validate_title, FolderInfo, NoteFolder, NotesError, NotesStore,
     ScanRead, SearchHit, GENERAL_KEY, MAX_NOTE_BYTES, MAX_SCOPES, MAX_SCOPE_NOTES,
 };
+use crate::recur;
 use crate::sets::{self, Applied, SetNote};
 use crate::tasks;
 use crate::templates::{
@@ -410,6 +412,20 @@ pub struct TaskRow {
     pub text: String,
     /// The task's due date as `YYYY-MM-DD` (ADR 0036), `None` without one.
     pub due: Option<String>,
+    /// The time as `HH:MM` and the repeat word without its `@` (ADR 0046).
+    pub time: Option<String>,
+    pub repeat: Option<String>,
+}
+
+/// What ticking a task wrote ([`NotesService::tick_task`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskWritten {
+    pub version: String,
+    /// The text before, for "Undo"; only when a repeating task got its next turn (ADR 0046).
+    pub previous: Option<String>,
+    /// The next turn's date.
+    pub next: Option<String>,
 }
 
 /// A note with its open tasks, as the list of open tasks groups them.
@@ -1967,6 +1983,10 @@ impl NotesService {
                     line: task.line,
                     text: task.text,
                     due: task.due,
+                    time: task.time,
+                    repeat: task
+                        .repeat
+                        .map(|rule| rule.word().trim_start_matches('@').to_owned()),
                 })
                 .collect();
             count += rows.len();
@@ -2069,17 +2089,60 @@ impl NotesService {
         done: bool,
         expected: &str,
     ) -> Result<String, ServiceError> {
+        Ok(self
+            .tick_task(
+                Editor::Hub,
+                folder,
+                id,
+                line,
+                done,
+                expected,
+                &capture::local_today(),
+            )?
+            .version)
+    }
+
+    /// [`Self::set_task_done`] for either editor, on the day `today`: ticking a repeating task
+    /// writes its next turn above it (ADR 0046). [`Editor::Sticky`] only after the sticky note
+    /// saved what was typed.
+    #[allow(clippy::too_many_arguments)]
+    pub fn tick_task(
+        &self,
+        editor: Editor,
+        folder: &NoteFolder,
+        id: &str,
+        line: usize,
+        done: bool,
+        expected: &str,
+        today: &str,
+    ) -> Result<TaskWritten, ServiceError> {
         self.check_writable()?;
         let key = Self::key(folder, id)?;
         let (text, version) = self.store.read_note_versioned(folder, &key.id)?;
         if version != expected {
             return Err(NotesError::Changed.into());
         }
-        let next = tasks::set_done(&text, line, done).ok_or(ServiceError::NotATask)?;
-        if next == text {
-            return Ok(version);
+        let rolled = done.then(|| recur::roll(&text, line, today)).flatten();
+        let (next_text, next) = match rolled {
+            Some(rolled) => (rolled.text, Some(rolled.next)),
+            None => (
+                tasks::set_done(&text, line, done).ok_or(ServiceError::NotATask)?,
+                None,
+            ),
+        };
+        if next_text == text {
+            return Ok(TaskWritten {
+                version,
+                previous: None,
+                next: None,
+            });
         }
-        self.write(Editor::Hub, folder, &key.id, &next, Some(&version))
+        let version = self.write(editor, folder, &key.id, &next_text, Some(&version))?;
+        Ok(TaskWritten {
+            version,
+            previous: next.is_some().then_some(text),
+            next,
+        })
     }
 
     /// Every listed note's title, for resolving and completing links in the notes area.

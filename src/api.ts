@@ -103,6 +103,18 @@ export interface TaskRow {
   text: string;
   /** The due date as `YYYY-MM-DD` (ADR 0036); the core always sends it, `null` without one. */
   due?: string | null;
+  /** `HH:MM` and the repeat word without its `@` (ADR 0046). */
+  time?: string | null;
+  repeat?: string | null;
+}
+
+/** What ticking a task wrote (`TaskWritten`). */
+export interface TaskWritten {
+  version: string;
+  /** The text before, for "Undo"; only when a repeating task got its next turn. */
+  previous: string | null;
+  /** The next turn's date. */
+  next: string | null;
 }
 
 /** A note with its open tasks (`TaskNote`). */
@@ -256,6 +268,8 @@ export type HubRequest =
   | { kind: "openNote"; folder: string | null; id: string }
   | { kind: "quick" }
   | { kind: "today" }
+  /** A reminder for several tasks was clicked (ADR 0046): the open tasks. */
+  | { kind: "tasks" }
   /** A link followed in a sticky note (ADR 0016), to resolve from that note's scope. */
   | { kind: "link"; folder: string | null; title: string }
   /** "Earlier versions" chosen in a sticky note (ADR 0019): the page of that note. */
@@ -359,6 +373,9 @@ export interface Settings {
   listLines?: ListLines;
   /** The font of the notes' text (ADR 0042); left out, the system's. */
   noteFont?: NoteFont;
+  /** Whether due tasks remind (ADR 0046) and when one without a time does, `HH:MM`. */
+  reminders?: boolean;
+  reminderTime?: string;
   /** The size of the notes' text in percent; changed only through `setNoteTextSize`. */
   textSize?: number;
 }
@@ -386,6 +403,8 @@ export type ListLines = 1 | 2 | 3;
 export type TodayTemplate = "blank" | "day-plan";
 
 export interface SettingsView extends Settings {
+  /** Whether this system shows reminders (ADR 0046); left out by an older backend. */
+  remindersSupported?: boolean;
   /** Whether the app starts with the system (the OS state). */
   autostart: boolean;
   /**
@@ -979,7 +998,8 @@ export const notesWithOpenTasks = (folders: NoteFolder[]) =>
   invoke<TaskNotes>("notes_with_open_tasks", { folders });
 /**
  * Ticks (`done`) or unticks the task on `line`, only while the note is still at `expected`;
- * answers the new version, `changed` when the note changed since it was read.
+ * answers the new version, `changed` when the note changed since it was read. A repeating task
+ * gets its next turn (ADR 0046).
  */
 export const setTaskDone = (
   folder: NoteFolder,
@@ -987,7 +1007,7 @@ export const setTaskDone = (
   line: number,
   done: boolean,
   expected: string,
-) => invoke<string>("set_task_done", { folder, id, line, done, expected });
+) => invoke<TaskWritten>("set_task_done", { folder, id, line, done, expected });
 /** Every note's title for links (ADR 0016). */
 export const noteTitles = () => invoke<LinkTarget[]>("note_titles");
 /** The notes that link to the note `id` in `folder`, newest first (ADR 0024). */

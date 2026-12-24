@@ -16,7 +16,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { openTasks, type NoteFolder } from "./api";
 import type { AppSettings } from "./appSettings";
 import { noteTone } from "./colors";
-import { dueLabel, formatDue, weekStartOf } from "./dueDates";
+import { dueLabel, formatDue, repeatLabel, weekStartOf, withTime } from "./dueDates";
 import { useT, type Language } from "./i18n";
 import { BackIcon } from "./icons";
 import type { NoteRef } from "./notes";
@@ -34,9 +34,15 @@ import {
 } from "./openTasks";
 import { useToday } from "./useToday";
 
-/** What a tick came to: written with the new version, refused as changed, or failed otherwise. */
+/**
+ * What a tick came to: written with the new version, written with the next turn of a repeating
+ * task (the list loads again), refused as changed, or failed otherwise.
+ */
 export type TickResult =
-  { kind: "done"; version: string } | { kind: "changed" } | { kind: "failed" };
+  | { kind: "done"; version: string }
+  | { kind: "repeated" }
+  | { kind: "changed" }
+  | { kind: "failed" };
 
 export interface TasksPageProps {
   folders: readonly NoteFolder[];
@@ -132,8 +138,8 @@ export function TasksPage(props: TasksPageProps) {
             result.version,
           ),
         );
-      } else if (result.kind === "changed") {
-        // Changed meanwhile: the list shows the note as it is now.
+      } else if (result.kind === "changed" || result.kind === "repeated") {
+        // Changed meanwhile, or a new turn of the task: the list shows the note as it is now.
         setAttempt((n) => n + 1);
       } else {
         setLoad((old) => withTask(old, noteKey, task.line, { busy: false }));
@@ -209,10 +215,15 @@ export function TasksPage(props: TasksPageProps) {
                   <time
                     className={task.due < today ? "due-badge is-overdue" : "due-badge"}
                     dateTime={task.due}
-                    title={t("tasks.due.title", { date: formatDue(task.due, language, today) })}
+                    title={t("tasks.due.title", {
+                      date: withTime(formatDue(task.due, language, today), task.time, language, t),
+                    })}
                   >
-                    {dueLabel(task.due, today, language, t)}
+                    {withTime(dueLabel(task.due, today, language, t), task.time, language, t)}
                   </time>
+                )}
+                {task.repeat !== null && (
+                  <span className="due-badge">{repeatLabel(task.repeat, t)}</span>
                 )}
               </li>
             );

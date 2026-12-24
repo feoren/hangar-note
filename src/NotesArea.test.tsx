@@ -341,6 +341,8 @@ const editor = vi.hoisted(
     options: EditorOptions | null;
     text: string;
     revealed: number | null;
+    /** What `toggleTask` answers: the next date of a repeating task. */
+    next: string | null;
     /** Every `format` call, with the element of the editor it went to. */
     formatted: { parent: HTMLElement; format: unknown }[];
     /** Every `edit` call (undo, redo, select all). */
@@ -351,6 +353,7 @@ const editor = vi.hoisted(
     options: null,
     text: "",
     revealed: null,
+    next: null,
     formatted: [],
     edits: [],
     pending: null,
@@ -375,7 +378,7 @@ vi.mock("./editor", () => ({
         editor.text = text;
         content.textContent = text;
       },
-      toggleTask: vi.fn(),
+      toggleTask: vi.fn(() => editor.next),
       setReadOnly: vi.fn(),
       setLineNumbers: vi.fn(),
       pendingImages: () => editor.pending,
@@ -636,6 +639,7 @@ async function click(element: HTMLElement) {
 beforeEach(() => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
   editor.pending = null;
+  editor.next = null;
   // A test that needs another width mocks it again; `render` sets the one of its variant.
   vi.spyOn(window, "innerWidth", "get").mockImplementation(() => windowWidth);
   api.getStatus.mockResolvedValue(writable);
@@ -739,7 +743,7 @@ beforeEach(() => {
   editor.edits = [];
   api.openTasks.mockResolvedValue({ notes: [], cut: false } satisfies OpenTasks);
   api.notesWithOpenTasks.mockResolvedValue({ notes: [], cut: false });
-  api.setTaskDone.mockResolvedValue("v-ticked");
+  api.setTaskDone.mockResolvedValue({ version: "v-ticked", previous: null, next: null });
   api.createLinkedNote.mockImplementation((_folder: unknown, title: string) =>
     Promise.resolve({ note: opened(B, title, { text: "" }), existed: false }),
   );
@@ -6384,6 +6388,83 @@ describe("notes area: open tasks and links between notes (ADR 0016)", () => {
     // A second click undoes it, with the version the first tick brought back.
     await click(taskBox());
     expect(api.setTaskDone).toHaveBeenLastCalledWith(GENERAL, A, 2, false, "v-ticked");
+  });
+
+  it("offers the way back after a tick wrote the next turn of a repeating task", async () => {
+    api.openTasks.mockResolvedValue(tasks());
+    api.setTaskDone.mockResolvedValue({
+      version: "v-next",
+      previous: "before",
+      next: "2030-01-02",
+    });
+    await render("hangar");
+    await click(navItem(t("tasks.title")));
+    await click(taskBox());
+    const notice = container.querySelector(".notice-float");
+    expect(api.openTasks).toHaveBeenCalledTimes(2);
+    const undo = Array.from(notice?.querySelectorAll("button") ?? []).find(
+      (button) => button.textContent === t("notes.undo"),
+    );
+    if (!undo) throw new Error("no undo");
+    await click(undo);
+    expect(api.writeNote).toHaveBeenCalledWith(GENERAL, A, "before", "v-next");
+  });
+
+  it("shows every level's tasks after a click on the reminders' summary (ADR 0046)", async () => {
+    api.listNoteFolders.mockResolvedValue([
+      {
+        folderKey: "general",
+        path: null,
+        name: null,
+        noteCount: 1,
+        archivedCount: 0,
+        updatedAt: 1,
+      },
+      {
+        folderKey: "w".repeat(32),
+        path: "C:\\work",
+        name: "work",
+        noteCount: 1,
+        archivedCount: 0,
+        updatedAt: 1,
+      },
+    ]);
+    api.openTasks.mockResolvedValue(tasks());
+    await render("hangar");
+    await click(tab("private"));
+    api.takeHubRequests.mockResolvedValue([{ kind: "tasks" }]);
+    await act(async () => {
+      api.handlers.get("hub-requests")?.();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(currentPlaces()).toEqual([t("tasks.title")]);
+    expect(api.openTasks).toHaveBeenLastCalledWith([GENERAL, { path: "C:\\work" }]);
+  });
+
+  it("says so when a repeating task's tick can no longer be undone", async () => {
+    api.readNote.mockImplementation((_folder: unknown, id: string) =>
+      Promise.resolve(opened(id, "Einkaufen", { text: "- [ ] a @2030-01-01 @daily" })),
+    );
+    await render();
+    await click(rowButton("Einkaufen"));
+    await click(button(t("notes.preview")));
+    await act(async () => {
+      await import("./markdownPreview");
+    });
+    await settle();
+    editor.next = "2030-01-02";
+    const box = container.querySelector<HTMLInputElement>(".note-preview .md-task");
+    if (!box) throw new Error("no box");
+    await click(box);
+    await type("- [ ] a @2030-01-02 @daily\n- [x] a @2030-01-01\nmehr");
+    const undo = Array.from(container.querySelectorAll(".notice-float button")).find(
+      (each) => each.textContent === t("notes.undo"),
+    );
+    if (!(undo instanceof HTMLButtonElement)) throw new Error("no undo");
+    await click(undo);
+    expect(editor.edits).toEqual([]);
+    expect(container.textContent).toContain(t("error.changed"));
   });
 
   it("writes nothing over a note changed meanwhile: it says so and loads again", async () => {

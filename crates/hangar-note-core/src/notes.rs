@@ -3050,6 +3050,26 @@ impl NotesStore {
         Ok(true)
     }
 
+    /// The scope and ID of every note listed now, also of one whose file is not there; `None`
+    /// while the notes folder itself is missing.
+    pub fn listed_ids(&self) -> Result<Option<HashSet<(String, String)>>, NotesError> {
+        if !self.root.is_dir() {
+            return Ok(None);
+        }
+        Ok(Some(
+            self.listed_scopes(None)?
+                .into_iter()
+                .flat_map(|scope| {
+                    let key = scope.key;
+                    scope
+                        .notes
+                        .into_iter()
+                        .map(move |note| (key.clone(), note.id))
+                })
+                .collect(),
+        ))
+    }
+
     /// As [`Self::scan_texts`] over every scope, but a note's text is read only when `visit` asks
     /// for it (ADR 0024): `visit` gets the note, the cheap state of its file ([`state_of`]: its
     /// modification time and length) and a way to read its text, so a caller that keeps what it
@@ -3060,10 +3080,19 @@ impl NotesStore {
     /// every note was looked at.
     pub fn scan_stamped(
         &self,
+        visit: impl FnMut(&ListedNote, &str, &mut dyn FnMut() -> ScanRead) -> bool,
+    ) -> Result<bool, NotesError> {
+        self.scan_stamped_within(None, visit)
+    }
+
+    /// [`Self::scan_stamped`] with its byte budget given, for a test of what lies beyond it.
+    pub(crate) fn scan_stamped_within(
+        &self,
+        budget: Option<usize>,
         mut visit: impl FnMut(&ListedNote, &str, &mut dyn FnMut() -> ScanRead) -> bool,
     ) -> Result<bool, NotesError> {
         let mut files = 0usize;
-        let mut budget = MAX_SEARCH_BYTES;
+        let mut budget = budget.unwrap_or(MAX_SEARCH_BYTES);
         for scope in self.listed_scopes(None)? {
             for note in scope.notes {
                 if files >= MAX_SEARCH_FILES || budget == 0 {

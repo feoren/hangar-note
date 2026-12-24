@@ -1,0 +1,448 @@
+//! Reminders for tasks with a due date (ADR 0046): a thread that looks, sleeps until the next one
+//! is due and shows it as a Windows notification with "Done" and "Later". What is due and what it
+//! says lives in the core (`hangar_note_core::reminders`).
+//!
+//! It wakes at least every [`reminders::MAX_WAIT`], so changed notes, a wake from sleep and a
+//! changed clock or time zone are noticed without system hooks; only changed note files are read.
+//! Reminders come only while the app runs, in the notification area too. Windows only so far.
+
+use std::path::Path;
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::Arc;
+use std::time::Duration;
+
+use hangar_note_core::access::{Access, AccessGate};
+use hangar_note_core::capture;
+use hangar_note_core::fsio::now_ms;
+use hangar_note_core::i18n::{Key, Language, Translator};
+use hangar_note_core::meta::MetaWrites;
+use hangar_note_core::notes::NotesError;
+use hangar_note_core::reminders::{
+    self, Clock, Reminder, Scanner, Show, StateStore, Watch, MAX_WAIT, STATE_FILE,
+};
+use hangar_note_core::replies::Replies;
+use hangar_note_core::requests::{HubRequest, Requests};
+use hangar_note_core::service::{Editor, NotesService, ServiceError};
+use hangar_note_core::settings::SettingsStore;
+use tauri::{AppHandle, Manager as _};
+
+use crate::{tray, windows};
+
+/// Whether this system can show reminders.
+pub const SUPPORTED: bool = cfg!(windows);
+/// After the system refused a notification.
+const RETRY_AFTER: Duration = Duration::from_secs(300);
+
+/// What a click on a notification asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Click {
+    /// The notification itself.
+    Open,
+    Done,
+    Later,
+}
+
+impl Click {
+    fn of(argument: &str) -> Click {
+        match argument {
+            "done" => Click::Done,
+            "later" => Click::Later,
+            _ => Click::Open,
+        }
+    }
+}
+
+/// Wakes the thread, after a setting or a reminder's state changed.
+pub struct Waker(Sender<()>);
+
+pub fn wake(app: &AppHandle) {
+    if let Some(waker) = app.try_state::<Waker>() {
+        // The thread ends only with the process.
+        let _ = waker.0.send(());
+    }
+}
+
+struct Runner {
+    app: AppHandle,
+    service: Arc<NotesService>,
+    state: Arc<StateStore>,
+    scanner: Scanner,
+    watch: Watch,
+    toasts: toast::Toasts,
+}
+
+/// Starts the thread; `data_dir` holds what was shown. Does nothing where unsupported.
+pub fn start(app: &AppHandle, service: Arc<NotesService>, data_dir: &Path) {
+    if !SUPPORTED {
+        return;
+    }
+    let writes = MetaWrites::for_access(app.state::<AccessGate>().current() == Access::Writable);
+    let state = Arc::new(StateStore::open(&data_dir.join(STATE_FILE), writes));
+    let (sender, receiver) = mpsc::channel();
+    app.manage(Waker(sender));
+    let mut runner = Runner {
+        app: app.clone(),
+        service,
+        state,
+        scanner: Scanner::default(),
+        watch: Watch::default(),
+        toasts: toast::Toasts::default(),
+    };
+    let started = std::thread::Builder::new()
+        .name("reminders".into())
+        .spawn(move || loop {
+            let wait = runner.look();
+            match receiver.recv_timeout(wait) {
+                Ok(()) | Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        });
+    if let Err(error) = started {
+        eprintln!("hangar-note: no reminders in this run: {error}");
+    }
+}
+
+fn clock() -> Option<Clock> {
+    let now = capture::local_now();
+    Clock::new(&now.date(), now.hour, now.minute, now.second, now_ms())
+}
+
+fn translator(app: &AppHandle) -> Translator {
+    Translator::new(tray::settings_language(app).unwrap_or(Language::En))
+}
+
+impl Runner {
+    /// Shows what is due and answers how long to sleep.
+    fn look(&mut self) -> Duration {
+        let settings = self.app.state::<SettingsStore>().get();
+        if !settings.reminders {
+            // Switched on again, it starts over, as after a start.
+            self.watch = Watch::default();
+            return MAX_WAIT;
+        }
+        let scan = match self.scanner.scan(&self.service) {
+            Ok(scanned) => scanned,
+            Err(error) => {
+                eprintln!("hangar-note: reminders not read: {}", error.code());
+                return MAX_WAIT;
+            }
+        };
+        let Some(now) = clock() else {
+            return MAX_WAIT;
+        };
+        if scan.complete && scan.listed.is_some() {
+            if let Err(error) = reminders::sweep(&self.state, &scan.found, now.ms) {
+                eprintln!("hangar-note: reminders not tidied: {error}");
+            }
+        }
+        let plan = match self
+            .watch
+            .look(&self.state, &scan, now, &settings.reminder_time)
+        {
+            Ok(plan) => plan,
+            Err(error) => {
+                eprintln!("hangar-note: reminders not recorded, so not shown: {error}");
+                return RETRY_AFTER;
+            }
+        };
+        let (list, summary) = match plan.show {
+            Show::Nothing => return plan.wait,
+            Show::Each(list) => (list, false),
+            Show::Summary(list) => (list, true),
+        };
+        // Claimed before it is shown, so none comes twice; taken back should the system refuse.
+        let list = match reminders::claim(&self.state, list, now.ms) {
+            Ok(list) => list,
+            Err(error) => {
+                eprintln!("hangar-note: reminders not recorded, so not shown: {error}");
+                return RETRY_AFTER;
+            }
+        };
+        let shown = if summary && list.len() > 1 {
+            self.show_summary(&list).map_err(|error| (error, list))
+        } else {
+            let mut result = Ok(());
+            for (index, reminder) in list.iter().enumerate() {
+                if let Err(error) = self.show_one(reminder) {
+                    result = Err((error, list[index..].to_vec()));
+                    break;
+                }
+            }
+            result
+        };
+        match shown {
+            Ok(()) => plan.wait,
+            Err((error, unshown)) => {
+                eprintln!("hangar-note: reminder not shown: {error}");
+                if let Err(error) = reminders::release(&self.state, &unshown) {
+                    eprintln!("hangar-note: reminder stays recorded: {error}");
+                }
+                RETRY_AFTER
+            }
+        }
+    }
+
+    fn show_one(&self, reminder: &Reminder) -> Result<(), String> {
+        let words = translator(&self.app);
+        let text = if reminder.text.is_empty() {
+            words.t(Key::TasksNoText).to_owned()
+        } else {
+            reminder.text.clone()
+        };
+        let xml = reminders::toast_xml(
+            &text,
+            std::slice::from_ref(&reminder.title),
+            "open",
+            &[
+                (words.t(Key::ReminderDone), "done"),
+                (words.t(Key::ReminderLater), "later"),
+            ],
+        );
+        let (app, state, reminder) = (self.app.clone(), Arc::clone(&self.state), reminder.clone());
+        let toasts = self.toasts.clone();
+        let tag = reminder.key.clone();
+        self.toasts.show(&tag, &xml, move |argument| {
+            act(&app, &state, &toasts, &reminder, Click::of(argument));
+        })
+    }
+
+    fn show_summary(&self, list: &[Reminder]) -> Result<(), String> {
+        let words = translator(&self.app);
+        let title = words.t_with(Key::ReminderSummaryTitle, &[("count", &list.len())]);
+        let names: Vec<&str> = list
+            .iter()
+            .map(|r| r.text.as_str())
+            .filter(|text| !text.is_empty())
+            .take(3)
+            .collect();
+        let xml = reminders::toast_xml(&title, &[names.join(" · ")], "open", &[]);
+        let app = self.app.clone();
+        self.toasts.show("summary", &xml, move |_| {
+            windows::deliver(
+                &app,
+                &app.state::<Requests>(),
+                None,
+                vec![HubRequest::Tasks],
+            );
+        })
+    }
+}
+
+/// Opens the note of a reminder, or brings its sticky note to the front.
+fn open(app: &AppHandle, reminder: &Reminder) {
+    let service = app.state::<Arc<NotesService>>().inner().clone();
+    let folder = hangar_note_core::notes::NoteFolder {
+        path: reminder.path.clone(),
+    };
+    if service.is_on_desktop(&folder, &reminder.id) {
+        if let Err(error) = windows::open_sticky(app, &service, &folder, &reminder.id) {
+            eprintln!("hangar-note: note not opened: {error}");
+        }
+        return;
+    }
+    windows::deliver(
+        app,
+        &app.state::<Requests>(),
+        None,
+        vec![HubRequest::OpenNote {
+            folder: reminder.path.clone(),
+            id: reminder.id.clone(),
+        }],
+    );
+}
+
+fn act(
+    app: &AppHandle,
+    state: &StateStore,
+    toasts: &toast::Toasts,
+    reminder: &Reminder,
+    click: Click,
+) {
+    match click {
+        Click::Open => open(app, reminder),
+        Click::Later => {
+            if let Err(error) = reminders::snooze(state, &reminder.key, now_ms()) {
+                eprintln!("hangar-note: reminder not put off: {error}");
+            }
+            wake(app);
+        }
+        Click::Done => {
+            let message = match complete(app, reminder) {
+                Ok(true) => return wake(app),
+                Ok(false) => Key::ReminderChanged,
+                Err(ServiceError::Notes(NotesError::Changed)) => Key::ReminderChanged,
+                Err(error) => {
+                    eprintln!("hangar-note: task not ticked: {}", error.code());
+                    Key::ReminderFailed
+                }
+            };
+            let words = translator(app);
+            let xml = reminders::toast_xml(
+                words.t(Key::ReminderChangedTitle),
+                &[words.t(message).to_owned()],
+                "open",
+                &[],
+            );
+            let (app, reminder) = (app.clone(), reminder.clone());
+            let tag = reminder.key.clone();
+            if let Err(error) = toasts.show(&tag, &xml, move |_| open(&app, &reminder)) {
+                eprintln!("hangar-note: notification not shown: {error}");
+            }
+        }
+    }
+}
+
+/// "Done": the task is ticked the safe way. The note's editor saves first, then the text on disk
+/// is ticked against its version. `false` when the note no longer holds the task.
+fn complete(app: &AppHandle, reminder: &Reminder) -> Result<bool, ServiceError> {
+    let service = app.state::<Arc<NotesService>>().inner().clone();
+    app.state::<AccessGate>().refresh();
+    let folder = hangar_note_core::notes::NoteFolder {
+        path: reminder.path.clone(),
+    };
+    let key = NotesService::key(&folder, &reminder.id)?;
+    let editor = if service.is_on_desktop(&folder, &key.id) {
+        Editor::Sticky
+    } else {
+        Editor::Hub
+    };
+    let window = match editor {
+        Editor::Sticky => windows::sticky_label(&key),
+        Editor::Hub => windows::HUB_LABEL.to_owned(),
+    };
+    // An editor that cannot save keeps its text; nothing is written over it.
+    if windows::flush_window(app, &app.state::<Replies>(), &window).is_err() {
+        return Ok(false);
+    }
+    let Some((folder, line, version)) = reminders::find_now(&service, reminder)? else {
+        return Ok(false);
+    };
+    service.tick_task(
+        editor,
+        &folder,
+        &key.id,
+        line,
+        true,
+        &version,
+        &capture::local_today(),
+    )?;
+    windows::notify_outside(app, &service, &std::iter::once(key.scope).collect());
+    Ok(true)
+}
+
+/// The Windows notification (WinRT toast), as Hangar shows its own.
+#[cfg(windows)]
+mod toast {
+    use std::collections::VecDeque;
+    use std::sync::{Arc, Mutex};
+
+    use hangar_note_core::fsio::lock;
+    use windows::core::{Interface as _, HSTRING};
+    use windows::Data::Xml::Dom::XmlDocument;
+    use windows::Foundation::TypedEventHandler;
+    use windows::UI::Notifications::{
+        ToastActivatedEventArgs, ToastNotification, ToastNotificationManager,
+    };
+
+    const GROUP: &str = "reminders";
+    /// Toasts kept, so their buttons still work from the notification center.
+    const KEPT: usize = 64;
+    /// The id of Windows PowerShell, which toasts of a program without a registered one carry.
+    const POWERSHELL_APP_ID: &str =
+        "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe";
+
+    /// Only the installer registers the app's id with a Start menu shortcut, and Windows drops
+    /// toasts of an unknown one, so a build run from `target` borrows PowerShell's (as Hangar).
+    fn app_id() -> &'static str {
+        let from_target = std::env::current_exe().is_ok_and(|exe| {
+            exe.parent().is_some_and(|dir| {
+                (dir.ends_with("debug") || dir.ends_with("release"))
+                    && dir.ancestors().any(|up| up.ends_with("target"))
+            })
+        });
+        if from_target {
+            POWERSHELL_APP_ID
+        } else {
+            crate::jumplist::APP_ID
+        }
+    }
+
+    #[derive(Clone, Default)]
+    pub struct Toasts(Arc<Mutex<VecDeque<ToastNotification>>>);
+
+    impl Toasts {
+        /// Shows `xml`; a toast with the same `tag` is replaced. `on_click` gets the argument of
+        /// the button, or of the toast itself, on a thread of the system.
+        pub fn show(
+            &self,
+            tag: &str,
+            xml: &str,
+            on_click: impl Fn(&str) + Send + Sync + 'static,
+        ) -> Result<(), String> {
+            self.try_show(tag, xml, on_click)
+                .map_err(|error| error.to_string())
+        }
+
+        fn try_show(
+            &self,
+            tag: &str,
+            xml: &str,
+            on_click: impl Fn(&str) + Send + Sync + 'static,
+        ) -> windows::core::Result<()> {
+            let document = XmlDocument::new()?;
+            document.LoadXml(&HSTRING::from(xml))?;
+            let toast = ToastNotification::CreateToastNotification(&document)?;
+            toast.SetTag(&HSTRING::from(tag))?;
+            toast.SetGroup(&HSTRING::from(GROUP))?;
+            toast.Activated(&TypedEventHandler::new(
+                move |_, args: windows::core::Ref<windows::core::IInspectable>| {
+                    let argument = args
+                        .ok()?
+                        .cast::<ToastActivatedEventArgs>()?
+                        .Arguments()?
+                        .to_string();
+                    on_click(&argument);
+                    Ok(())
+                },
+            ))?;
+            ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id()))?
+                .Show(&toast)?;
+            let mut kept = lock(&self.0);
+            kept.push_back(toast);
+            while kept.len() > KEPT {
+                kept.pop_front();
+            }
+            Ok(())
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod toast {
+    #[derive(Clone, Default)]
+    pub struct Toasts;
+
+    impl Toasts {
+        pub fn show(
+            &self,
+            _tag: &str,
+            _xml: &str,
+            _on_click: impl Fn(&str) + Send + Sync + 'static,
+        ) -> Result<(), String> {
+            Err("not supported".into())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_two_buttons_do_more_than_open() {
+        assert_eq!(Click::of("done"), Click::Done);
+        assert_eq!(Click::of("later"), Click::Later);
+        assert_eq!(Click::of("open"), Click::Open);
+        assert_eq!(Click::of(""), Click::Open);
+    }
+}

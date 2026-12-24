@@ -90,7 +90,13 @@ windows-core = "0.62"
 # sticky notes while they are dragged (`snap.rs`, ADR 0034), window subclassing, monitor work
 # areas, their scale, the Alt key and the cloaked state of a window. `Win32_Globalization` gives
 # `GetUserDefaultUILanguage`, the title of a new note while the settings follow the system.
+# `Data_Xml_Dom`, `Foundation` and `UI_Notifications`: the WinRT toast of a reminder with its
+# buttons (`reminders.rs`, ADR 0046), as Hangar's notify.rs shows its own; bindings only, no new
+# crate. tauri-plugin-notification would add a dependency and hands no button clicks back.
 windows = { version = "0.62", features = [
+  "Data_Xml_Dom",
+  "Foundation",
+  "UI_Notifications",
   "Win32_Foundation",
   "Win32_Globalization",
   "Win32_Graphics_Dwm",

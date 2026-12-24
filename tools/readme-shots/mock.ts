@@ -26,7 +26,7 @@ import type {
 import type { AppearancePrefs } from "../../src/appearance";
 import { drawRouteMap } from "./routeMap";
 import type { CardPlace } from "../../src/cardLayout";
-import { lineDue } from "../../src/dueDates";
+import { lineDue, ruleWord } from "../../src/dueDates";
 import { isNoteColor, type CustomColor, type NoteColor } from "../../src/colors";
 import { resolveLink, textLinks } from "../../src/links";
 import { LANGUAGES } from "../../src/i18n";
@@ -798,7 +798,16 @@ function openTasksOf(paths: (string | null)[]): OpenTasks {
         const open = fence ? null : /^\s*(?:[-*+]|\d+[.)])\s+\[ \](?=\s|$)(.*)$/.exec(line);
         if (open === null) return [];
         const text = (open[1] ?? "").trim();
-        return [{ line: index, text, due: lineDue(line)?.date ?? null }];
+        const due = lineDue(line);
+        return [
+          {
+            line: index,
+            text,
+            due: due?.date ?? null,
+            time: due?.time ?? null,
+            repeat: due?.repeat == null ? null : ruleWord(due.repeat).slice(1),
+          },
+        ];
       });
       return {
         folderKey: folderKeyOf(path),
@@ -851,6 +860,9 @@ const settings: SettingsView = {
   colorNames: {},
   look: LOOK,
   autostart: false,
+  remindersSupported: true,
+  reminders: true,
+  reminderTime: "09:00",
   hubOnTop: false,
   // The board of the README's picture takes the whole window.
   sidebarOpen: !["update-button-folded", "paper", "colors"].includes(SCENE),

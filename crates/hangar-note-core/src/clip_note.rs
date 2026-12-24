@@ -314,6 +314,8 @@ mod tests {
     }
 
     const AT: LocalTime = LocalTime {
+        year: 2026,
+        second: 0,
         month: 11,
         day: 29,
         hour: 14,

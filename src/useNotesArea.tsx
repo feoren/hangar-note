@@ -115,7 +115,8 @@ import {
   type NoteColor,
 } from "./colors";
 import { createCursorStore } from "./cursorStats";
-import { editorDue } from "./dueDates";
+import { editorDue, localIso } from "./dueDates";
+import { tickAtLine } from "./recur";
 import { createNoteEditor, type EditCommand, type NoteEditor } from "./editor";
 import { editorCalc } from "./editorCalc";
 import { formatBarWords } from "./editorFormatBar";
@@ -693,6 +694,7 @@ export function useNotesArea(app: AppSettings) {
   >(() => Promise.resolve());
   /** Shows a note's earlier versions (a sticky note's request); filled below. */
   const openVersionsRef = useRef<(ref: NoteRef) => void>(() => undefined);
+  const openTasksPageRef = useRef<() => void>(() => undefined);
   /** Prints a note (a sticky note's request, ADR 0037); filled below. */
   const printRef = useRef<(ref: NoteRef) => void>(() => undefined);
   /** Prints the open note (Ctrl+P); `null` while none is shown. Filled below. */
@@ -2067,6 +2069,12 @@ export function useNotesArea(app: AppSettings) {
             setQuery("");
             await followLinkFromRef.current(request.title, { path: request.folder }, false);
             break;
+          case "tasks":
+            if (!(await leaveShared(false))) break;
+            // The summary names tasks of every level, so the page shows them all.
+            setScope({ kind: "all" });
+            openTasksPageRef.current();
+            break;
           case "versions":
             // "Earlier versions" in a sticky note (ADR 0019): that note's page here.
             openVersionsRef.current({ folder: { path: request.folder }, id: request.id });
@@ -2231,6 +2239,7 @@ export function useNotesArea(app: AppSettings) {
             t("code.copy"),
             (code) => t("code.hiddenChar", { code }),
             editorDue(t).format,
+            editorDue(t).repeat?.label,
           ),
         );
       })
@@ -2521,9 +2530,60 @@ export function useNotesArea(app: AppSettings) {
       return;
     }
     if (toggleTaskAtLine(textRef.current, line) === textRef.current) return;
-    editor.current?.toggleTask(line);
-    computeStats(textRef.current, noteRef.current);
+    tickOpenNote(line);
     setPreviewTick((tick) => tick + 1);
+  };
+
+  /** "Ticked, next on …" with a way back, after a repeating task got its next turn (ADR 0046). */
+  const sayRepeated = (next: string, undo: () => void) => {
+    const notice: Notice = {
+      message: t("reminder.next", { date: editorDue(t).format(next) }),
+      action: {
+        label: t("notes.undo"),
+        run: () => {
+          setNotices((slots) => clearNotice(slots, "info", notice));
+          undo();
+        },
+      },
+    };
+    inform(notice);
+  };
+
+  /** A tick in the open note, through its editor, so one undo takes it back. */
+  const tickOpenNote = (line: number) => {
+    const open = editor.current;
+    const next = open?.toggleTask(line) ?? null;
+    computeStats(textRef.current, noteRef.current);
+    if (open === null || next === null) return;
+    const after = textRef.current;
+    sayRepeated(next, () => {
+      // Only the tick itself: anything typed since stays as it is.
+      if (editor.current !== open || textRef.current !== after) {
+        // Changed since: the same words as on a card and the tasks page.
+        const message = errorMessage("changed", "save");
+        if (message !== null) report(toNotice(message));
+        return;
+      }
+      open.edit("undo");
+      computeStats(textRef.current, noteRef.current);
+      setPreviewTick((tick) => tick + 1);
+    });
+  };
+
+  /** The text before a tick back, only while nothing changed the note since. */
+  const takeBack = (ref: NoteRef, previous: string, version: string) => {
+    void (async () => {
+      try {
+        await writeNote(ref.folder, ref.id, previous, version);
+      } catch (e) {
+        const message = errorMessage(e, "save");
+        if (message === null) fail(e);
+        else report(toNotice(message, "save"));
+      }
+      setOutsideChanges((n) => n + 1);
+      if (isOpen(ref)) void refreshRef.current();
+      await reloadRef.current();
+    })();
   };
 
   /**
@@ -2535,8 +2595,7 @@ export function useNotesArea(app: AppSettings) {
   const toggleRowTask = (row: Row, line: number, source: string) => {
     if (!writableRef.current || row.onDesktop) return;
     if (isOpen(row)) {
-      editor.current?.toggleTask(line);
-      computeStats(textRef.current, noteRef.current);
+      tickOpenNote(line);
       return;
     }
     taskQueue.current = taskQueue.current.then(async () => {
@@ -2550,7 +2609,8 @@ export function useNotesArea(app: AppSettings) {
           await reloadRef.current();
           return;
         }
-        const next = toggleTaskAtLine(fresh.text, line);
+        const ticked = tickAtLine(fresh.text, line, localIso(new Date()));
+        const next = ticked.text;
         if (next === fresh.text) return;
         setList((old) =>
           old === null
@@ -2570,10 +2630,15 @@ export function useNotesArea(app: AppSettings) {
         );
         // Sent with the version it was read with: changed outside since, it is refused, the list
         // shows the note as it is now, and the tick is not set.
-        await writeNote(row.folder, row.id, next, fresh.version);
+        const version = await writeNote(row.folder, row.id, next, fresh.version);
         setNotices((slots) =>
           slots.error?.source === "save" ? clearNotice(slots, "error") : slots,
         );
+        if (ticked.next !== null) {
+          sayRepeated(ticked.next, () => {
+            takeBack(row, fresh.text, version);
+          });
+        }
       } catch (e) {
         const message = errorMessage(e, "save");
         if (message === null) fail(e);
@@ -2687,9 +2752,14 @@ export function useNotesArea(app: AppSettings) {
   const tickTask = async (group: TaskGroup, line: number, done: boolean): Promise<TickResult> => {
     const ref: NoteRef = { folder: { path: group.path }, id: group.id };
     try {
-      const version = await setTaskDone(ref.folder, ref.id, line, done, group.version);
+      const written = await setTaskDone(ref.folder, ref.id, line, done, group.version);
       if (isOpen(ref)) void refreshRef.current();
-      return { kind: "done", version };
+      const { version, previous, next } = written;
+      if (next === null || previous === null) return { kind: "done", version };
+      sayRepeated(next, () => {
+        takeBack(ref, previous, version);
+      });
+      return { kind: "repeated" };
     } catch (e) {
       if (isChanged(e)) {
         inform({ message: t("tasks.changed", { title: group.title }) });
@@ -4407,6 +4477,11 @@ export function useNotesArea(app: AppSettings) {
     if (view !== next) leaveFor(next, next, shown);
     else shown?.();
   };
+  useEffect(() => {
+    openTasksPageRef.current = () => {
+      openPlace("tasks");
+    };
+  });
   // The earlier versions belong to a note, not to a place of the sidebar.
   const place: Place =
     view === "browse" || view === "versions" || view === "shared" || view === "sharedVersions"
@@ -4570,6 +4645,7 @@ export function useNotesArea(app: AppSettings) {
     const words: PrintWords = {
       hiddenChar: (code) => t("code.hiddenChar", { code }),
       due: editorDue(t).format,
+      repeat: editorDue(t).repeat?.label,
       untitled: t("notes.untitled"),
     };
     void (async () => {

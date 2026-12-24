@@ -1,0 +1,512 @@
+{
+  "about": "Cases of times, repeat words and repeating tasks (ADR 0046), read by src/recur.test.ts and crates/hangar-note-core/src/recur.rs.",
+  "lines": [
+    {
+      "line": "- [ ] call @2026-12-28 09:00",
+      "due": "2026-12-28",
+      "time": "09:00",
+      "repeat": null
+    },
+    {
+      "line": "- [ ] call @2026-12-28\t23:59 then",
+      "due": "2026-12-28",
+      "time": "23:59",
+      "repeat": null
+    },
+    {
+      "line": "- [ ] call @2026-12-28   00:00",
+      "due": "2026-12-28",
+      "time": "00:00",
+      "repeat": null
+    },
+    {
+      "line": "- [ ] hour too high @2026-12-28 24:00",
+      "due": "2026-12-28",
+      "time": null,
+      "repeat": null
+    },
+    {
+      "line": "- [ ] minute too high @2026-12-28 12:60",
+      "due": "2026-12-28",
+      "time": null,
+      "repeat": null
+    },
+    {
+      "line": "- [ ] one digit @2026-12-28 9:00",
+      "due": "2026-12-28",
+      "time": null,
+      "repeat": null
+    },
+    {
+      "line": "- [ ] glued @2026-12-28 09:00h",
+      "due": "2026-12-28",
+      "time": null,
+      "repeat": null
+    },
+    {
+      "line": "- [ ] full stop @2026-12-28 09:00.",
+      "due": "2026-12-28",
+      "time": null,
+      "repeat": null
+    },
+    {
+      "line": "- [ ] time first 09:00 @2026-12-28",
+      "due": "2026-12-28",
+      "time": null,
+      "repeat": null
+    },
+    {
+      "line": "- [ ] no date 09:00",
+      "due": null,
+      "time": null,
+      "repeat": null
+    },
+    {
+      "line": "- [ ] obsidian takes no time 📅 2026-12-28 09:00",
+      "due": "2026-12-28",
+      "time": null,
+      "repeat": null
+    },
+    {
+      "line": "- [ ] water @2026-12-28 @daily",
+      "due": "2026-12-28",
+      "time": null,
+      "repeat": "@daily"
+    },
+    {
+      "line": "- [ ] word before the date @weekdays @2026-12-28",
+      "due": "2026-12-28",
+      "time": null,
+      "repeat": "@weekdays"
+    },
+    {
+      "line": "- [ ] monday @2026-12-28 09:00 @weekly",
+      "due": "2026-12-28",
+      "time": "09:00",
+      "repeat": "@weekly"
+    },
+    {
+      "line": "- [ ] rent @2026-12-28 @monthly",
+      "due": "2026-12-28",
+      "time": null,
+      "repeat": "@monthly"
+    },
+    {
+      "line": "- [ ] rent @2027-02-28 @monthly:31",
+      "due": "2027-02-28",
+      "time": null,
+      "repeat": "@monthly:31"
+    },
+    {
+      "line": "- [ ] leap @2027-02-28 @yearly:29",
+      "due": "2027-02-28",
+      "time": null,
+      "repeat": "@yearly:29"
+    },
+    {
+      "line": "- [ ] no such day @2026-12-28 @monthly:32",
+      "due": "2026-12-28",
+      "time": null,
+      "repeat": null
+    },
+    {
+      "line": "- [ ] no suffix for weeks @2026-12-28 @weekly:29",
+      "due": "2026-12-28",
+      "time": null,
+      "repeat": null
+    },
+    {
+      "line": "- [ ] the last word counts @2026-12-28 @daily @yearly",
+      "due": "2026-12-28",
+      "time": null,
+      "repeat": "@yearly"
+    },
+    {
+      "line": "- [ ] repeat without a date @daily",
+      "due": null,
+      "time": null,
+      "repeat": null
+    },
+    {
+      "line": "- [ ] repeat with an invalid date @2026-02-30 @daily",
+      "due": null,
+      "time": null,
+      "repeat": null
+    },
+    {
+      "line": "- [ ] punctuation @2026-12-28 @daily.",
+      "due": "2026-12-28",
+      "time": null,
+      "repeat": null
+    },
+    {
+      "line": "- [ ] capital @2026-12-28 @Daily",
+      "due": "2026-12-28",
+      "time": null,
+      "repeat": null
+    },
+    {
+      "line": "- [ ] glued @2026-12-28 a@daily",
+      "due": "2026-12-28",
+      "time": null,
+      "repeat": null
+    },
+    {
+      "line": "- [ ] in code @2026-12-28 `@daily`",
+      "due": "2026-12-28",
+      "time": null,
+      "repeat": null
+    },
+    {
+      "line": "- [ ] obsidian repeats 📅 2026-12-28 @weekly",
+      "due": "2026-12-28",
+      "time": null,
+      "repeat": "@weekly"
+    }
+  ],
+  "next": [
+    {
+      "date": "2026-12-24",
+      "word": "@daily",
+      "today": "2026-12-24",
+      "next": "2026-12-25",
+      "then": "@daily"
+    },
+    {
+      "date": "2026-12-01",
+      "word": "@daily",
+      "today": "2026-12-24",
+      "next": "2026-12-25",
+      "then": "@daily"
+    },
+    {
+      "date": "2026-12-30",
+      "word": "@daily",
+      "today": "2026-12-24",
+      "next": "2026-12-31",
+      "then": "@daily"
+    },
+    {
+      "date": "2026-12-31",
+      "word": "@daily",
+      "today": "2026-12-24",
+      "next": "2027-01-01",
+      "then": "@daily"
+    },
+    {
+      "date": "2026-12-24",
+      "word": "@weekdays",
+      "today": "2026-12-24",
+      "next": "2026-12-25",
+      "then": "@weekdays"
+    },
+    {
+      "date": "2026-12-25",
+      "word": "@weekdays",
+      "today": "2026-12-24",
+      "next": "2026-12-28",
+      "then": "@weekdays"
+    },
+    {
+      "date": "2026-12-26",
+      "word": "@weekdays",
+      "today": "2026-12-24",
+      "next": "2026-12-28",
+      "then": "@weekdays"
+    },
+    {
+      "date": "2026-12-28",
+      "word": "@weekly",
+      "today": "2026-12-24",
+      "next": "2027-01-04",
+      "then": "@weekly"
+    },
+    {
+      "date": "2026-12-21",
+      "word": "@weekly",
+      "today": "2026-12-24",
+      "next": "2026-12-28",
+      "then": "@weekly"
+    },
+    {
+      "date": "2026-12-17",
+      "word": "@weekly",
+      "today": "2026-12-24",
+      "next": "2026-12-31",
+      "then": "@weekly"
+    },
+    {
+      "date": "2026-01-05",
+      "word": "@weekly",
+      "today": "2026-12-24",
+      "next": "2026-12-28",
+      "then": "@weekly"
+    },
+    {
+      "date": "2026-12-15",
+      "word": "@monthly",
+      "today": "2026-12-24",
+      "next": "2027-01-15",
+      "then": "@monthly"
+    },
+    {
+      "date": "2026-12-31",
+      "word": "@monthly",
+      "today": "2026-12-24",
+      "next": "2027-01-31",
+      "then": "@monthly"
+    },
+    {
+      "date": "2027-01-31",
+      "word": "@monthly",
+      "today": "2026-12-24",
+      "next": "2027-02-28",
+      "then": "@monthly:31"
+    },
+    {
+      "date": "2027-02-28",
+      "word": "@monthly:31",
+      "today": "2026-12-24",
+      "next": "2027-03-31",
+      "then": "@monthly"
+    },
+    {
+      "date": "2027-03-31",
+      "word": "@monthly",
+      "today": "2026-12-24",
+      "next": "2027-04-30",
+      "then": "@monthly:31"
+    },
+    {
+      "date": "2028-01-30",
+      "word": "@monthly",
+      "today": "2026-12-24",
+      "next": "2028-02-29",
+      "then": "@monthly:30"
+    },
+    {
+      "date": "2027-02-28",
+      "word": "@monthly",
+      "today": "2026-12-24",
+      "next": "2027-03-28",
+      "then": "@monthly"
+    },
+    {
+      "date": "2027-02-15",
+      "word": "@monthly:31",
+      "today": "2026-12-24",
+      "next": "2027-03-15",
+      "then": "@monthly"
+    },
+    {
+      "date": "2026-08-31",
+      "word": "@monthly",
+      "today": "2026-12-24",
+      "next": "2026-12-31",
+      "then": "@monthly"
+    },
+    {
+      "date": "2026-10-24",
+      "word": "@monthly",
+      "today": "2026-12-24",
+      "next": "2027-01-24",
+      "then": "@monthly"
+    },
+    {
+      "date": "2028-02-29",
+      "word": "@yearly",
+      "today": "2026-12-24",
+      "next": "2029-02-28",
+      "then": "@yearly:29"
+    },
+    {
+      "date": "2031-02-28",
+      "word": "@yearly:29",
+      "today": "2026-12-24",
+      "next": "2032-02-29",
+      "then": "@yearly"
+    },
+    {
+      "date": "2027-02-28",
+      "word": "@yearly",
+      "today": "2026-12-24",
+      "next": "2028-02-28",
+      "then": "@yearly"
+    },
+    {
+      "date": "2020-03-01",
+      "word": "@yearly",
+      "today": "2026-12-24",
+      "next": "2027-03-01",
+      "then": "@yearly"
+    },
+    {
+      "date": "2026-12-31",
+      "word": "@yearly",
+      "today": "2026-12-24",
+      "next": "2027-12-31",
+      "then": "@yearly"
+    },
+    {
+      "date": "9999-12-31",
+      "word": "@daily",
+      "today": "2026-12-24",
+      "next": null,
+      "then": null
+    },
+    {
+      "date": "9999-12-01",
+      "word": "@monthly",
+      "today": "2026-12-24",
+      "next": null,
+      "then": null
+    },
+    {
+      "date": "0099-01-31",
+      "word": "@monthly",
+      "today": "0099-01-01",
+      "next": "0099-02-28",
+      "then": "@monthly:31"
+    },
+    {
+      "date": "0050-03-01",
+      "word": "@daily",
+      "today": "0050-01-01",
+      "next": "0050-03-02",
+      "then": "@daily"
+    },
+    {
+      "date": "9999-11-19",
+      "word": "@monthly",
+      "today": "2026-12-24",
+      "next": "9999-12-19",
+      "then": "@monthly"
+    }
+  ],
+  "ticks": [
+    {
+      "name": "a single line",
+      "text": "- [ ] water @2026-12-24 @daily",
+      "line": 0,
+      "today": "2026-12-24",
+      "result": "- [ ] water @2026-12-25 @daily\n- [x] water @2026-12-24"
+    },
+    {
+      "name": "time, ending and CRLF stay",
+      "text": "# T\r\n- [ ] call @2026-12-28 09:00 @weekly\r\nend\r\n",
+      "line": 1,
+      "today": "2026-12-24",
+      "result": "# T\r\n- [ ] call @2027-01-04 09:00 @weekly\r\n- [x] call @2026-12-28 09:00\r\nend\r\n"
+    },
+    {
+      "name": "the word before the date",
+      "text": "* [ ] @weekly pay @2026-12-24",
+      "line": 0,
+      "today": "2026-12-24",
+      "result": "* [ ] @weekly pay @2026-12-31\n* [x] pay @2026-12-24"
+    },
+    {
+      "name": "a month end",
+      "text": "1. [ ] rent @2027-01-31 @monthly\n",
+      "line": 0,
+      "today": "2026-12-24",
+      "result": "1. [ ] rent @2027-02-28 @monthly:31\n1. [x] rent @2027-01-31\n"
+    },
+    {
+      "name": "subtasks go with the new task, unticked",
+      "text": "- [ ] review @2026-12-24 @weekly\n  - [x] mail\n  - [ ] board\n    note\n- [ ] next",
+      "line": 0,
+      "today": "2026-12-24",
+      "result": "- [ ] review @2026-12-31 @weekly\n  - [ ] mail\n  - [ ] board\n    note\n- [x] review @2026-12-24\n- [ ] next"
+    },
+    {
+      "name": "subtasks at the end of the text",
+      "text": "- [ ] a @2026-12-24 @daily\n\t- [x] b",
+      "line": 0,
+      "today": "2026-12-24",
+      "result": "- [ ] a @2026-12-25 @daily\n\t- [ ] b\n- [x] a @2026-12-24"
+    },
+    {
+      "name": "an indented repeating task",
+      "text": "- [ ] top\n  - [ ] sub @2026-12-24 @daily\n  - [ ] other",
+      "line": 1,
+      "today": "2026-12-24",
+      "result": "- [ ] top\n  - [ ] sub @2026-12-25 @daily\n  - [x] sub @2026-12-24\n  - [ ] other"
+    },
+    {
+      "name": "a finished turn among the subtasks stays ticked",
+      "text": "- [ ] p @2026-12-24 @weekly\n  - [ ] s @2026-12-25 @daily\n  - [x] s @2026-12-24",
+      "line": 0,
+      "today": "2026-12-24",
+      "result": "- [ ] p @2026-12-31 @weekly\n  - [ ] s @2027-01-01 @daily\n  - [x] s @2026-12-24\n- [x] p @2026-12-24"
+    },
+    {
+      "name": "subtasks' own dates move by as many days",
+      "text": "- [ ] review @2026-12-24 @weekly\n  - [x] mail @2026-12-23 09:00\n  - [ ] board @2026-12-28\n  - [ ] call 📅 2026-12-23\n- [ ] after @2026-12-24",
+      "line": 0,
+      "today": "2026-12-24",
+      "result": "- [ ] review @2026-12-31 @weekly\n  - [ ] mail @2026-12-30 09:00\n  - [ ] board @2027-01-04\n  - [ ] call 📅 2026-12-30\n- [x] review @2026-12-24\n- [ ] after @2026-12-24"
+    },
+    {
+      "name": "a late tick moves subtasks as far as the task",
+      "text": "- [ ] a @2026-12-01 @weekly\n  - [ ] b @2026-12-01",
+      "line": 0,
+      "today": "2026-12-24",
+      "result": "- [ ] a @2026-12-29 @weekly\n  - [ ] b @2026-12-29\n- [x] a @2026-12-01"
+    },
+    {
+      "name": "no repeat word",
+      "text": "- [ ] once @2026-12-24",
+      "line": 0,
+      "today": "2026-12-24",
+      "result": null
+    },
+    {
+      "name": "no date",
+      "text": "- [ ] once @daily",
+      "line": 0,
+      "today": "2026-12-24",
+      "result": null
+    },
+    {
+      "name": "ticked already",
+      "text": "- [x] done @2026-12-24 @daily",
+      "line": 0,
+      "today": "2026-12-24",
+      "result": null
+    },
+    {
+      "name": "in a code block",
+      "text": "```\n- [ ] c @2026-12-24 @daily\n```",
+      "line": 1,
+      "today": "2026-12-24",
+      "result": null
+    }
+  ],
+  "pastTurns": [
+    {
+      "text": "- [ ] a @2026-12-31 @weekly\n- [x] a @2026-12-24\n- [x] a @2026-12-17",
+      "kept": [1, 2]
+    },
+    {
+      "text": "- [ ] a @2026-12-31 @weekly\n  - [ ] sub\n- [x] a @2026-12-24",
+      "kept": [2]
+    },
+    {
+      "text": "- [ ] a @2026-12-31 @weekly\n\n- [x] a @2026-12-24",
+      "kept": []
+    },
+    {
+      "text": "- [ ] a @2026-12-31 @weekly\n- [x] b @2026-12-24",
+      "kept": []
+    },
+    {
+      "text": "- [ ] a @2026-12-31\n- [x] a @2026-12-24",
+      "kept": []
+    },
+    {
+      "text": "- [x] a @2026-12-31 @weekly\n- [x] a @2026-12-24",
+      "kept": [1]
+    }
+  ]
+}

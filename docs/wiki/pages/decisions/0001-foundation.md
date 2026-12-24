@@ -6,7 +6,7 @@ superseded_by:
 tags: [foundation, scope, tauri, notes, windows, storage]
 sources: []
 created: 2026-11-25
-updated: 2026-11-28
+updated: 2026-12-24
 ---
 
 # ADR 0001: Foundation: sticky notes on the desktop
@@ -203,7 +203,8 @@ number from Git as in Hangar. Updater and release script follow with the first r
 > path: Hangar Drive syncing Hangar's notes folder in place.
 
 - Sync between devices, sharing with a team, encryption.
-- Images, ink, attachments, reminders.
+- Images, ink, attachments, reminders. (Reminders for due tasks came with
+  [[0046-reminders-and-repeating-tasks]].)
 - Reading or writing Hangar's notes or any other Hangar data.
 - Rich text beyond Markdown.
 - Mobile platforms.

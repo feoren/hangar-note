@@ -16,7 +16,11 @@ let root: Root;
 let container: HTMLDivElement;
 const onTick = vi.fn();
 
-function note(id: string, title: string, tasks: { line: number; text: string; due?: string }[]) {
+function note(
+  id: string,
+  title: string,
+  tasks: { line: number; text: string; due?: string; time?: string; repeat?: string }[],
+) {
   return {
     folderKey: "general",
     path: null,
@@ -155,5 +159,39 @@ describe("open tasks by due date (ADR 0036)", () => {
     const [group, line, done] = call;
     expect(group).toMatchObject({ id: "a", version: "v-a" });
     expect([line, done]).toEqual([1, true]);
+  });
+});
+
+describe("times and repeating tasks on the page (ADR 0046)", () => {
+  const repeating: OpenTasks = {
+    cut: false,
+    notes: [
+      note("a", "Pflanzen", [
+        {
+          line: 0,
+          text: "Gießen @2026-12-23 09:00 @daily",
+          due: "2026-12-23",
+          time: "09:00",
+          repeat: "daily",
+        },
+      ]),
+    ],
+  };
+
+  it("shows the time with the day and the repeat in words", async () => {
+    await render(repeating);
+    expect(container.querySelector(".task-text")?.textContent).toBe("Gießen");
+    const badges = Array.from(container.querySelectorAll(".due-badge"), (b) => b.textContent);
+    expect(badges).toEqual(["Heute, 09:00", "Täglich"]);
+  });
+
+  it("loads again after a tick wrote the next turn", async () => {
+    await render(repeating);
+    onTick.mockResolvedValue({ kind: "repeated" });
+    await act(async () => {
+      container.querySelector<HTMLInputElement>(".task-box")?.click();
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    expect(api.openTasks).toHaveBeenCalledTimes(2);
   });
 });

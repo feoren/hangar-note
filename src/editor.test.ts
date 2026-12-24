@@ -889,3 +889,225 @@ describe("due dates (ADR 0036)", () => {
     parent.remove();
   });
 });
+
+describe("times and repeating tasks (ADR 0046)", () => {
+  const due = {
+    labels: { today: "Heute", tomorrow: "Morgen", nextMonday: "Montag", pick: "Datum wählen …" },
+    pickLabel: "Fälligkeitsdatum",
+    title: (iso: string) => `Fällig ${iso}`,
+    format: (iso: string) => iso,
+    repeat: {
+      label: ({ repeat }: { repeat: string }) => `jede:${repeat}`,
+      at: (time: string) => `Um ${time}`,
+      pickTime: "Uhrzeit wählen …",
+      timeLabel: "Uhrzeit",
+    },
+  };
+
+  beforeEach(() => {
+    vi.spyOn(document, "getSelection").mockReturnValue(null);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function open(text: string) {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const editor = createNoteEditor(parent, { ...options, text, due });
+    const content = parent.querySelector(".cm-content");
+    if (!(content instanceof HTMLElement)) throw new Error("no editor");
+    const view = EditorView.findFromDOM(content);
+    if (!view) throw new Error("no view");
+    const close = () => {
+      editor.destroy();
+      parent.remove();
+    };
+    return { parent, editor, view, close };
+  }
+
+  async function choose(view: EditorView, text: string, label: string) {
+    view.focus();
+    const end = view.state.doc.length;
+    view.dispatch({
+      changes: { from: end, insert: text },
+      selection: EditorSelection.cursor(end + text.length),
+      userEvent: "input.type",
+    });
+    startCompletion(view);
+    await vi.waitFor(() => {
+      expect(currentCompletions(view.state).length).toBeGreaterThan(0);
+    });
+    const index = currentCompletions(view.state).findIndex((each) => each.label === label);
+    expect(index).toBeGreaterThanOrEqual(0);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    for (let i = 0; i < index; i += 1) moveCompletionSelection(true)(view);
+    expect(acceptCompletion(view)).toBe(true);
+  }
+
+  it("offers a time and a repeat in words beside a date", async () => {
+    const timed = open("- [ ] call @2027-03-01 ");
+    await choose(timed.view, "@", "Um 09:00");
+    expect(timed.view.state.doc.toString()).toBe("- [ ] call @2027-03-01 09:00");
+    await choose(timed.view, " @", "jede:weekly");
+    expect(timed.view.state.doc.toString()).toBe("- [ ] call @2027-03-01 09:00 @weekly");
+    timed.close();
+  });
+
+  it("writes today with a repeat chosen for a task without a date", async () => {
+    const plain = open("- [ ] water ");
+    await choose(plain.view, "@", "jede:daily");
+    expect(plain.view.state.doc.toString()).toBe(`- [ ] water @${localIso(new Date())} @daily`);
+    plain.close();
+  });
+
+  it("writes the next turn with a tick and takes both back with one undo", () => {
+    const text = "- [ ] a @2020-01-01 @daily\n- [ ] b";
+    const { editor, view, close } = open(text);
+    const next = editor.toggleTask(0);
+    expect(next).not.toBeNull();
+    expect(view.state.doc.toString()).toBe(
+      `- [ ] a @${String(next)} @daily\n- [x] a @2020-01-01\n- [ ] b`,
+    );
+    editor.edit("undo");
+    expect(view.state.doc.toString()).toBe(text);
+    close();
+  });
+
+  it("leaves finished turns ticked when every box is unticked", () => {
+    const text = "- [ ] a @2030-01-02 @daily\n- [x] a @2030-01-01\n- [x] b";
+    const { editor, view, close } = open(text);
+    expect(editor.untickAll()).toBe(1);
+    expect(view.state.doc.toString()).toBe(
+      "- [ ] a @2030-01-02 @daily\n- [x] a @2030-01-01\n- [ ] b",
+    );
+    close();
+  });
+
+  it("shows a repeat word in words outside the line being edited", () => {
+    const { parent, view, close } = open("- [ ] a @2030-01-02 @weekly\n");
+    const badges = () => Array.from(parent.querySelectorAll(".cm-due"), (b) => b.textContent);
+    expect(badges()).toContain("jede:weekly");
+    expect(view.state.doc.toString()).toContain("@weekly");
+    close();
+  });
+});
+
+describe("the date and time fields of the suggestions (ADR 0046)", () => {
+  beforeEach(() => {
+    vi.spyOn(document, "getSelection").mockReturnValue(null);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const due = {
+    labels: { today: "Heute", tomorrow: "Morgen", nextMonday: "Montag", pick: "Datum wählen …" },
+    pickLabel: "Fälligkeitsdatum",
+    title: (iso: string) => iso,
+    format: (iso: string) => iso,
+    repeat: {
+      label: ({ repeat }: { repeat: string }) => repeat,
+      at: (time: string) => `Um ${time}`,
+      pickTime: "Uhrzeit wählen …",
+      timeLabel: "Uhrzeit",
+    },
+  };
+
+  /** A note with the field of `label` open after "@", as a browser behaves when it is removed. */
+  async function field(text: string, label: string) {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const editor = createNoteEditor(parent, { ...options, text, due });
+    const content = parent.querySelector(".cm-content");
+    if (!(content instanceof HTMLElement)) throw new Error("no editor");
+    const view = EditorView.findFromDOM(content);
+    if (!view) throw new Error("no view");
+    view.focus();
+    const end = view.state.doc.length;
+    view.dispatch({
+      changes: { from: end, insert: "@" },
+      selection: EditorSelection.cursor(end + 1),
+      userEvent: "input.type",
+    });
+    startCompletion(view);
+    await vi.waitFor(() => {
+      expect(currentCompletions(view.state).length).toBeGreaterThan(0);
+    });
+    const index = currentCompletions(view.state).findIndex((each) => each.label === label);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    for (let i = 0; i < index; i += 1) moveCompletionSelection(true)(view);
+    acceptCompletion(view);
+    const input = parent.querySelector<HTMLInputElement>("input.cm-due-picker");
+    if (!input) throw new Error("no field");
+    // A browser blurs a focused field once, while it is removed.
+    let blurred = false;
+    const remove = vi.fn(() => {
+      if (!blurred) {
+        blurred = true;
+        input.dispatchEvent(new Event("blur"));
+      }
+      HTMLElement.prototype.remove.call(input);
+    });
+    input.remove = remove;
+    const press = (key: string) => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    };
+    /** The value the field holds after `key`, announced as a browser does. */
+    const typed = (key: string, value: string) => {
+      press(key);
+      input.value = value;
+      input.dispatchEvent(new Event("change"));
+    };
+    const close = () => {
+      editor.destroy();
+      parent.remove();
+    };
+    return { view, input, remove, press, typed, close };
+  }
+
+  const TIMED = "- [ ] call @2030-01-02 ";
+
+  it("writes a typed time only with Enter, once, and gives the text the focus back", async () => {
+    const { view, typed, press, remove, close } = await field(TIMED, "Uhrzeit wählen …");
+    typed("1", "01:00");
+    typed("4", "14:00");
+    typed("3", "14:03");
+    typed("0", "14:30");
+    expect(view.state.doc.toString()).toBe(`${TIMED}@`);
+    press("Enter");
+    expect(view.state.doc.toString()).toBe("- [ ] call @2030-01-02 14:30");
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(view.hasFocus).toBe(true);
+    close();
+  });
+
+  it("writes the time when the field is left", async () => {
+    const { view, input, typed, remove, close } = await field(TIMED, "Uhrzeit wählen …");
+    typed("9", "09:00");
+    input.dispatchEvent(new Event("blur"));
+    expect(view.state.doc.toString()).toBe("- [ ] call @2030-01-02 09:00");
+    expect(remove).toHaveBeenCalledTimes(1);
+    close();
+  });
+
+  it("writes nothing after Escape", async () => {
+    const { view, typed, press, remove, close } = await field(TIMED, "Uhrzeit wählen …");
+    typed("9", "09:00");
+    press("Escape");
+    expect(view.state.doc.toString()).toBe(`${TIMED}@`);
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(view.hasFocus).toBe(true);
+    close();
+  });
+
+  it("waits for a typed date the same way", async () => {
+    const { view, typed, press, close } = await field("- [ ] send ", "Datum wählen …");
+    typed("2", "0002-03-04");
+    expect(view.state.doc.toString()).toBe("- [ ] send @");
+    typed("7", "2027-03-04");
+    press("Enter");
+    expect(view.state.doc.toString()).toBe("- [ ] send @2027-03-04");
+    close();
+  });
+});

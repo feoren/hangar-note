@@ -28,7 +28,7 @@
 
 import MarkdownIt, { type StateCore, type Token } from "markdown-it";
 
-import { lineDue } from "./dueDates";
+import { lineDue, parseRule, ruleWord, type Rule } from "./dueDates";
 import { markHiddenChars } from "./hiddenChars";
 import { lineLinks } from "./links";
 import { splitWidth } from "./imageWidth";
@@ -52,8 +52,9 @@ let rendering: PreviewLinks | undefined;
 let copyLabel: string | undefined;
 /** The tooltip of a hidden character in code for the render in progress (`U+202E` without). */
 let hiddenName: ((code: string) => string) | undefined;
-/** A due date in words for the render in progress; without one the badge shows the source text. */
-let dueWords: ((iso: string) => string) | undefined;
+/** A due date (with its time) and a repeat word in words; without them a badge shows the source. */
+let dueWords: ((iso: string, time: string | null) => string) | undefined;
+let repeatWords: ((rule: Rule) => string) | undefined;
 
 /** The copy icon of the code blocks' button: fixed markup, no data in it. */
 const COPY_ICON =
@@ -74,28 +75,37 @@ function badgeDue(NewToken: StateCore["Token"], inline: Token): void {
   const line = `- ${firstLine}`;
   const mark = lineDue(line);
   if (mark === null) return;
-  const source = line.slice(mark.from, mark.to);
   let end = children.findIndex((child) => child.type === "softbreak" || child.type === "hardbreak");
   if (end < 0) end = children.length;
-  for (let index = end - 1; index >= 0; index -= 1) {
-    const child = children[index];
-    if (child?.type !== "text") continue;
-    const at = child.content.lastIndexOf(source);
-    if (at < 0) continue;
-    const parts: Token[] = [];
-    const text = (content: string) => {
-      if (content === "") return;
-      const token = new NewToken("text", "", 0);
-      token.content = content;
-      parts.push(token);
-    };
-    text(child.content.slice(0, at));
-    const badge = new NewToken("due_badge", "span", 0);
-    badge.meta = { date: mark.date, source };
-    parts.push(badge);
-    text(child.content.slice(at + source.length));
-    children.splice(index, 1, ...parts);
-    return;
+  /** Puts a badge in place of `source` in the last text token of the first line that holds it. */
+  const badgeFor = (source: string, meta: Record<string, unknown>) => {
+    for (let index = end - 1; index >= 0; index -= 1) {
+      const child = children[index];
+      if (child?.type !== "text") continue;
+      const at = child.content.lastIndexOf(source);
+      if (at < 0) continue;
+      const parts: Token[] = [];
+      const text = (content: string) => {
+        if (content === "") return;
+        const token = new NewToken("text", "", 0);
+        token.content = content;
+        parts.push(token);
+      };
+      text(child.content.slice(0, at));
+      const badge = new NewToken("due_badge", "span", 0);
+      badge.meta = { ...meta, source };
+      parts.push(badge);
+      text(child.content.slice(at + source.length));
+      children.splice(index, 1, ...parts);
+      end += parts.length - 1;
+      return;
+    }
+  };
+  badgeFor(line.slice(mark.from, mark.to), { date: mark.date, time: mark.time });
+  if (mark.repeat !== null) {
+    badgeFor(line.slice(mark.repeat.from, mark.repeat.to), {
+      rule: ruleWord(mark.repeat).slice(1),
+    });
   }
 }
 
@@ -218,9 +228,15 @@ function createRenderer(editableTasks: boolean) {
 
   md.renderer.rules["due_badge"] = (tokens, index) => {
     const meta = tokens[index]?.meta;
-    const date = typeof meta?.["date"] === "string" ? meta["date"] : "";
-    const source = typeof meta?.["source"] === "string" ? meta["source"] : "";
-    const words = dueWords === undefined ? source : dueWords(date);
+    const text = (name: string) => (typeof meta?.[name] === "string" ? meta[name] : null);
+    const source = text("source") ?? "";
+    const rule = parseRule(text("rule") ?? "");
+    if (rule !== null) {
+      const words = repeatWords?.(rule) ?? source;
+      return `<span class="md-due" title="${escape(source)}">${escape(words)}</span>`;
+    }
+    const date = text("date") ?? "";
+    const words = dueWords?.(date, text("time")) ?? source;
     return `<span class="md-due" data-due="${escape(date)}" title="${escape(source)}">${escape(words)}</span>`;
   };
 
@@ -251,12 +267,14 @@ export function renderMarkdown(
   links?: PreviewLinks,
   copyCode?: string,
   hiddenChar?: (code: string) => string,
-  dueText?: (iso: string) => string,
+  dueText?: (iso: string, time: string | null) => string,
+  repeatText?: (rule: Rule) => string,
 ): string {
   rendering = links;
   copyLabel = copyCode;
   hiddenName = hiddenChar;
   dueWords = dueText;
+  repeatWords = repeatText;
   try {
     return (readOnlyTasks ? readOnly : editable).render(text);
   } finally {
@@ -264,5 +282,6 @@ export function renderMarkdown(
     copyLabel = undefined;
     hiddenName = undefined;
     dueWords = undefined;
+    repeatWords = undefined;
   }
 }
