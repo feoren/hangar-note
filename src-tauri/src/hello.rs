@@ -3,7 +3,9 @@
 //!
 //! A prompt comes only out of [`Prompts::after_click`], one at a time, and [`Prompts::cancel`]
 //! ends it from any thread: the caller has its answer at once, whatever Windows does with the
-//! prompt, and a key or a signature that still arrives is deleted or wiped. All calls block, so
+//! prompt, and a key or a signature that still arrives is deleted or wiped. Until Windows has ended
+//! that prompt no other action may ask, or two of them would stand next to each other; but only for
+//! [`STRAY_LIMIT`], so one that Windows forgot does not shut the person out. All calls block, so
 //! they belong on a worker thread; the main one is refused.
 //!
 //! What Windows' own prompt looks like, and in which window order it appears, is Windows' matter:
@@ -11,8 +13,9 @@
 //! another program.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::thread::ThreadId;
+use std::time::{Duration, Instant};
 
 use hangar_note_core::fsio::lock;
 use hangar_note_core::locked::slots::{DeviceError, DeviceUnlock, Hardware};
@@ -21,10 +24,39 @@ use zeroize::Zeroizing;
 /// `RPC_E_WRONG_THREAD`: asked on the main thread, whose windows would freeze behind the prompt.
 const WRONG_THREAD: i32 = 0x8001_010E_u32 as i32;
 
+/// How long a prompt that Windows did not end keeps the next action from asking.
+const STRAY_LIMIT: Duration = Duration::from_secs(10);
+
+/// One action of the person. [`Hello`] holds it, and so does every call to Windows that has not
+/// answered yet.
+#[derive(Default)]
+struct Action {
+    cancelled: AtomicBool,
+}
+
+impl Action {
+    fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+}
+
+struct Current {
+    action: Weak<Action>,
+    /// When its [`Hello`] went.
+    ended: Option<Instant>,
+}
+
+impl Current {
+    fn may_be_followed(&self, limit: Duration) -> bool {
+        self.action.strong_count() == 0 || self.ended.is_some_and(|ended| ended.elapsed() >= limit)
+    }
+}
+
 /// The app's Hello prompts, one at a time. Managed state, made on the main thread.
 pub struct Prompts {
     main: ThreadId,
-    current: Mutex<Option<Arc<AtomicBool>>>,
+    stray_limit: Duration,
+    current: Arc<Mutex<Option<Current>>>,
 }
 
 impl Prompts {
@@ -32,74 +64,92 @@ impl Prompts {
     pub fn on_main_thread() -> Self {
         Self {
             main: std::thread::current().id(),
-            current: Mutex::new(None),
+            stray_limit: STRAY_LIMIT,
+            current: Arc::default(),
         }
     }
 
     /// Hello for one action of the person. Only for a command that a click has started, never at
     /// the start of the app, by a timer or as a repetition. `None` while another one is asked.
-    pub fn after_click(&self) -> Option<Hello<'_>> {
+    pub fn after_click(&self) -> Option<Hello> {
         let mut current = lock(&self.current);
-        if current.is_some() {
+        if current
+            .as_ref()
+            .is_some_and(|current| !current.may_be_followed(self.stray_limit))
+        {
             return None;
         }
-        let cancelled = Arc::new(AtomicBool::new(false));
-        *current = Some(cancelled.clone());
+        let action = Arc::new(Action::default());
+        *current = Some(Current {
+            action: Arc::downgrade(&action),
+            ended: None,
+        });
         Some(Hello {
-            prompts: self,
-            cancelled,
+            main: self.main,
+            current: self.current.clone(),
+            action,
         })
     }
 
     /// "Cancel", or the notes lock: the running action ends as cancelled, further prompts of it
     /// included.
     pub fn cancel(&self) {
-        if let Some(cancelled) = lock(&self.current).as_ref() {
-            cancelled.store(true, Ordering::SeqCst);
+        let current = lock(&self.current);
+        if let Some(action) = current
+            .as_ref()
+            .and_then(|current| current.action.upgrade())
+        {
+            action.cancelled.store(true, Ordering::SeqCst);
         }
     }
 }
 
 /// Windows Hello for one action of the person.
-pub struct Hello<'a> {
-    prompts: &'a Prompts,
-    cancelled: Arc<AtomicBool>,
+pub struct Hello {
+    main: ThreadId,
+    current: Arc<Mutex<Option<Current>>>,
+    action: Arc<Action>,
 }
 
-impl Hello<'_> {
+impl Hello {
     fn may_ask(&self) -> Result<(), DeviceError> {
-        if std::thread::current().id() == self.prompts.main {
+        if std::thread::current().id() == self.main {
             return Err(DeviceError::Failed(WRONG_THREAD));
         }
-        if self.cancelled.load(Ordering::SeqCst) {
+        if self.action.is_cancelled() {
             return Err(DeviceError::Cancelled);
         }
         Ok(())
     }
 }
 
-impl Drop for Hello<'_> {
+impl Drop for Hello {
     fn drop(&mut self) {
-        lock(&self.prompts.current).take();
+        if let Some(current) = lock(&self.current).as_mut() {
+            // Not the one of a later action, which followed after the limit.
+            if current.action.as_ptr() == Arc::as_ptr(&self.action) {
+                current.ended = Some(Instant::now());
+            }
+        }
     }
 }
 
-impl DeviceUnlock for Hello<'_> {
+impl DeviceUnlock for Hello {
     fn create(&self, name: &str) -> Result<Vec<u8>, DeviceError> {
         self.may_ask()?;
-        platform::create(name, &self.cancelled)
+        platform::create(name, &self.action)
     }
 
     fn hardware(&self, name: &str) -> Hardware {
         match self.may_ask() {
-            Ok(()) => platform::hardware(name, &self.cancelled),
+            Ok(()) => platform::hardware(name, &self.action),
             Err(_) => Hardware::Unconfirmed,
         }
     }
 
     fn sign(&self, name: &str, message: &[u8]) -> Result<Zeroizing<Vec<u8>>, DeviceError> {
         self.may_ask()?;
-        platform::sign(name, message, &self.cancelled)
+        platform::sign(name, message, &self.action)
     }
 
     fn verify(&self, public_key: &[u8], message: &[u8], signature: &[u8]) -> bool {
@@ -115,15 +165,15 @@ impl DeviceUnlock for Hello<'_> {
 mod platform {
     use super::*;
 
-    pub fn create(_: &str, _: &AtomicBool) -> Result<Vec<u8>, DeviceError> {
+    pub fn create(_: &str, _: &Arc<Action>) -> Result<Vec<u8>, DeviceError> {
         Err(DeviceError::NotSetUp)
     }
 
-    pub fn hardware(_: &str, _: &AtomicBool) -> Hardware {
+    pub fn hardware(_: &str, _: &Arc<Action>) -> Hardware {
         Hardware::Unconfirmed
     }
 
-    pub fn sign(_: &str, _: &[u8], _: &AtomicBool) -> Result<Zeroizing<Vec<u8>>, DeviceError> {
+    pub fn sign(_: &str, _: &[u8], _: &Arc<Action>) -> Result<Zeroizing<Vec<u8>>, DeviceError> {
         Err(DeviceError::NotSetUp)
     }
 
@@ -137,7 +187,6 @@ mod platform {
 #[cfg(windows)]
 mod platform {
     use std::sync::{Condvar, PoisonError};
-    use std::time::{Duration, Instant};
 
     use windows::core::{Interface as _, RuntimeType, HRESULT, HSTRING};
     use windows::Security::Credentials::{
@@ -215,18 +264,22 @@ mod platform {
         Here(windows::core::Result<T>),
     }
 
-    /// Waits for `work` until it answers, `cancelled` is set or `limit` has passed. In the last
-    /// two cases it returns at once; a result that is there or still comes goes to `late`.
+    /// Waits for `work` until it answers, `action` is cancelled or `limit` has passed. In the last
+    /// two cases it returns at once; a result that is there or still comes goes to `late`, and until
+    /// then `work` counts as part of `action`.
     fn wait<T: RuntimeType + Send + 'static>(
         work: &IAsyncOperation<T>,
-        cancelled: &AtomicBool,
+        action: &Arc<Action>,
         limit: Option<Duration>,
         late: impl Fn(T) + Send + Sync + 'static,
     ) -> Result<T, DeviceError> {
         let shared = Arc::new((Mutex::new(Answer::Waiting), Condvar::new()));
         let late = Arc::new(late);
         let (for_handler, late_handler) = (shared.clone(), late.clone());
+        let asking = action.clone();
         work.when(move |result| {
+            // Windows has answered, so its prompt is gone.
+            drop(asking);
             let mut slot = lock(&for_handler.0);
             if matches!(*slot, Answer::Abandoned) {
                 drop(slot);
@@ -243,7 +296,7 @@ mod platform {
         let started = Instant::now();
         let mut slot = lock(&shared.0);
         loop {
-            let stop = if cancelled.load(Ordering::SeqCst) {
+            let stop = if action.is_cancelled() {
                 Some(DeviceError::Cancelled)
             } else if limit.is_some_and(|limit| started.elapsed() >= limit) {
                 Some(DeviceError::Failed(E_ABORT.0))
@@ -286,9 +339,9 @@ mod platform {
         let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
     }
 
-    pub fn create(name: &str, cancelled: &AtomicBool) -> Result<Vec<u8>, DeviceError> {
+    pub fn create(name: &str, action: &Arc<Action>) -> Result<Vec<u8>, DeviceError> {
         let supported = KeyCredentialManager::IsSupportedAsync().map_err(error_of)?;
-        if !wait(&supported, cancelled, Some(QUIET_LIMIT), drop)? {
+        if !wait(&supported, action, Some(QUIET_LIMIT), drop)? {
             return Err(DeviceError::NotSetUp);
         }
         let_the_prompt_front();
@@ -298,7 +351,7 @@ mod platform {
         )
         .map_err(error_of)?;
         let unwanted = name.to_owned();
-        let made = wait(&work, cancelled, None, move |made| {
+        let made = wait(&work, action, None, move |made| {
             // Confirmed after "Cancel". Only if this call made it: a taken name stays untouched.
             if is_success(&made) {
                 forget(&unwanted);
@@ -324,19 +377,19 @@ mod platform {
             .is_ok_and(|status| status == KeyCredentialStatus::Success)
     }
 
-    fn open(name: &str, cancelled: &AtomicBool) -> Result<KeyCredential, DeviceError> {
+    fn open(name: &str, action: &Arc<Action>) -> Result<KeyCredential, DeviceError> {
         let work = KeyCredentialManager::OpenAsync(&HSTRING::from(name)).map_err(error_of)?;
-        let found = wait(&work, cancelled, Some(QUIET_LIMIT), drop)?;
+        let found = wait(&work, action, Some(QUIET_LIMIT), drop)?;
         outcome(Asked::Use, found.Status().map_err(error_of)?)?;
         found.Credential().map_err(error_of)
     }
 
-    pub fn hardware(name: &str, cancelled: &AtomicBool) -> Hardware {
+    pub fn hardware(name: &str, action: &Arc<Action>) -> Hardware {
         let status = || {
-            let work = open(name, cancelled)?
+            let work = open(name, action)?
                 .GetAttestationAsync()
                 .map_err(error_of)?;
-            wait(&work, cancelled, Some(QUIET_LIMIT), drop)?
+            wait(&work, action, Some(QUIET_LIMIT), drop)?
                 .Status()
                 .map_err(error_of)
         };
@@ -346,13 +399,13 @@ mod platform {
     pub fn sign(
         name: &str,
         message: &[u8],
-        cancelled: &AtomicBool,
+        action: &Arc<Action>,
     ) -> Result<Zeroizing<Vec<u8>>, DeviceError> {
-        let key = open(name, cancelled)?;
+        let key = open(name, action)?;
         let data = CryptographicBuffer::CreateFromByteArray(message).map_err(error_of)?;
         let_the_prompt_front();
         let work = key.RequestSignAsync(&data).map_err(error_of)?;
-        let signed = wait(&work, cancelled, None, |signed| {
+        let signed = wait(&work, action, None, |signed| {
             let _ = signature_of(&signed);
         })?;
         outcome(Asked::Use, signed.Status().map_err(error_of)?)?;
@@ -564,7 +617,7 @@ mod platform {
 
         #[test]
         fn an_answer_is_waited_for() {
-            let never = AtomicBool::new(false);
+            let never = Arc::new(Action::default());
             let ready = IAsyncOperation::ready(Ok(3));
             assert_eq!(wait(&ready, &never, None, |_| panic!("late")), Ok(3));
             let (go, work) = held();
@@ -579,13 +632,13 @@ mod platform {
 
         #[test]
         fn cancelling_returns_at_once_and_a_late_answer_is_cleared_away() {
-            let cancelled = Arc::new(AtomicBool::new(false));
+            let cancelled = Arc::new(Action::default());
             let (go, work) = held();
             let (late, cleared) = mpsc::channel();
             let from_elsewhere = cancelled.clone();
             let other = std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(80));
-                from_elsewhere.store(true, Ordering::SeqCst);
+                from_elsewhere.cancelled.store(true, Ordering::SeqCst);
             });
             // The operation ignores `Cancel`, as Windows' prompt might.
             let answer = wait(&work, &cancelled, None, move |value| {
@@ -598,9 +651,35 @@ mod platform {
             other.join().unwrap();
         }
 
+        /// T6: Windows may leave the prompt of a cancelled action standing for a while.
+        #[test]
+        fn nobody_else_asks_while_a_cancelled_prompt_still_stands() {
+            for (limit, forgotten) in [(LONG, false), (Duration::from_millis(1), true)] {
+                let mut prompts = Prompts::on_main_thread();
+                prompts.stray_limit = limit;
+                let hello = prompts.after_click().unwrap();
+                let (go, work) = held();
+                prompts.cancel();
+                let (late, cleared) = mpsc::channel();
+                let answer = wait(&work, &hello.action, None, move |value: i32| {
+                    late.send(value).unwrap();
+                });
+                assert_eq!(answer, Err(DeviceError::Cancelled));
+                drop(hello);
+                std::thread::sleep(Duration::from_millis(20));
+                let next = prompts.after_click();
+                assert_eq!(next.is_some(), forgotten);
+                go.send(()).unwrap();
+                assert_eq!(cleared.recv_timeout(LONG), Ok(7));
+                // The late answer of the first frees no place that is another's by now.
+                assert_eq!(prompts.after_click().is_none(), forgotten);
+            }
+        }
+
         #[test]
         fn an_answer_together_with_cancel_is_cleared_away() {
-            let cancelled = AtomicBool::new(true);
+            let cancelled = Arc::new(Action::default());
+            cancelled.cancelled.store(true, Ordering::SeqCst);
             let (late, cleared) = mpsc::channel();
             let ready = IAsyncOperation::ready(Ok(3));
             let answer = wait(&ready, &cancelled, None, move |value| {
@@ -612,7 +691,7 @@ mod platform {
 
         #[test]
         fn what_asks_nobody_has_a_time_limit() {
-            let never = AtomicBool::new(false);
+            let never = Arc::new(Action::default());
             let (_go, work) = held();
             let answer = wait(&work, &never, Some(Duration::from_millis(60)), drop);
             assert_eq!(answer, Err(DeviceError::Failed(E_ABORT.0)));
@@ -642,13 +721,29 @@ mod tests {
         let prompts = Prompts::on_main_thread();
         // Nothing runs: nothing is remembered either.
         prompts.cancel();
-        let of_worker = |hello: Hello<'_>| {
+        let of_worker = |hello: Hello| {
             std::thread::scope(|scope| scope.spawn(move || hello.may_ask()).join().unwrap())
         };
         let hello = prompts.after_click().unwrap();
         prompts.cancel();
         assert_eq!(of_worker(hello), Err(DeviceError::Cancelled));
         assert_eq!(of_worker(prompts.after_click().unwrap()), Ok(()));
+    }
+
+    #[test]
+    fn an_action_that_ends_late_frees_no_place_of_the_next() {
+        let mut prompts = Prompts::on_main_thread();
+        prompts.stray_limit = Duration::ZERO;
+        let first = prompts.after_click().unwrap();
+        // Still running: no limit counts.
+        assert!(prompts.after_click().is_none());
+        let asked = first.action.clone();
+        drop(first);
+        let second = prompts.after_click().unwrap();
+        drop(asked);
+        assert!(prompts.after_click().is_none());
+        drop(second);
+        assert!(prompts.after_click().is_some());
     }
 
     #[test]
