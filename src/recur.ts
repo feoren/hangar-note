@@ -85,28 +85,41 @@ function bare(line: string): string | null {
     .replace(/\s+/g, " ");
 }
 
+/** The last task-level line of one indentation, as a later line of the same one sees it. */
+interface Above {
+  level: number;
+  name: string | null;
+  /** A later line of this name and level belongs to a series. */
+  series: boolean;
+}
+
 /**
- * Whether the ticked task on `lines[at]` is a finished turn of a series: above it, at its own
- * indentation, stands the same task with a repeat word, past finished turns in between.
+ * The indices of `lines` that hold a finished turn of a series: a ticked task above which, at its
+ * own indentation, stands the same task with a repeat word, past finished turns in between. One
+ * pass, since a note holds many thousands of lines.
  */
-export function isPastTurn(lines: readonly string[], at: number): boolean {
-  const line = lines[at];
-  if (line === undefined) return false;
-  const own = lineDue(line);
-  if (own === null || own.repeat !== null) return false;
-  const level = indent(line);
-  const name = bare(line);
-  for (let index = at - 1; index >= 0; index -= 1) {
-    const other = lines[index] ?? "";
-    if (other.trim() === "" || indent(other) < level) return false;
-    if (indent(other) > level) continue;
-    if (bare(other) !== name) return false;
-    const found = lineDue(other);
-    if (found !== null && found.repeat !== null) return true;
-    const box = taskMarkOffset(other);
-    if (found === null || box === null || other[box] === " ") return false;
-  }
-  return false;
+export function pastTurns(lines: readonly string[]): Set<number> {
+  const past = new Set<number>();
+  // By rising indentation: a blank or less indented line ends what a later one can reach.
+  const open: Above[] = [];
+  lines.forEach((line, at) => {
+    if (line.trim() === "") {
+      open.length = 0;
+      return;
+    }
+    const level = indent(line);
+    while ((open.at(-1)?.level ?? -1) > level) open.pop();
+    const same = open.at(-1)?.level === level ? open.pop() : undefined;
+    const name = bare(line);
+    const due = lineDue(line);
+    const box = taskMarkOffset(line);
+    const continues = same !== undefined && same.series && same.name === name;
+    const repeats = due !== null && due.repeat !== null;
+    const ticked = due !== null && box !== null && line[box] !== " ";
+    if (continues && due !== null && !repeats) past.add(at);
+    open.push({ level, name, series: repeats || (ticked && continues) });
+  });
+  return past;
 }
 
 /**
@@ -114,10 +127,17 @@ export function isPastTurn(lines: readonly string[], at: number): boolean {
  * come back as second open tasks.
  */
 export function untickOffsets(text: string): number[] {
-  const lines = text.split("\n").map((line) => line.replace(/\r$/, ""));
-  return tickedMarkOffsets(text).filter(
-    (at) => !isPastTurn(lines, text.slice(0, at).split("\n").length - 1),
-  );
+  const past = pastTurns(text.split("\n").map((line) => line.replace(/\r$/, "")));
+  // The offsets rise, so the line numbers are counted along.
+  let line = 0;
+  let end = text.indexOf("\n");
+  return tickedMarkOffsets(text).filter((at) => {
+    while (end >= 0 && end < at) {
+      line += 1;
+      end = text.indexOf("\n", end + 1);
+    }
+    return !past.has(line);
+  });
 }
 
 function daysBetween(from: string, to: string): number {
@@ -197,10 +217,11 @@ export function roll(text: string, at: number, today: string): Rolled | null {
   }
   const eol = ending(at) === "" ? "\n" : ending(at);
   const moved = daysBetween(mark.date, found.date);
+  const past = pastTurns(lines);
   const children = lines.slice(at + 1, end).map((child, offset) => {
     const index = at + 1 + offset;
     const inside = taskMarkOffset(child);
-    const moves = inside !== null && tasks.has(index) && !isPastTurn(lines, index);
+    const moves = inside !== null && tasks.has(index) && !past.has(index);
     const next = moves
       ? shiftDate(`${child.slice(0, inside)} ${child.slice(inside + 1)}`, moved)
       : child;
