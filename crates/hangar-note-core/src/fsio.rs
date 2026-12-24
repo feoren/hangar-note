@@ -534,6 +534,100 @@ pub fn open_regular(path: &Path) -> io::Result<File> {
     }
 }
 
+/// Deletes the regular file `path` if `same` says so about its bytes; `false` when it does not, or
+/// for something that is no regular file or is larger than `max`. An error means the file is still
+/// there and unread or undeleted, on Windows also because another program can write it.
+///
+/// - Windows: reading and deleting go through one handle that shares reading only. So nobody can
+///   write the file or put another one in its place between the two.
+/// - Unix: has no such handle. What a program writes right between `same` and the unlink is lost.
+pub fn delete_checked(
+    path: &Path,
+    max: usize,
+    same: impl FnOnce(&[u8]) -> io::Result<bool>,
+) -> io::Result<bool> {
+    #[cfg(windows)]
+    let file = {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        use windows_sys::Win32::Foundation::GENERIC_READ;
+        use windows_sys::Win32::Storage::FileSystem::{
+            DELETE, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
+        };
+        let file = OpenOptions::new()
+            .access_mode(GENERIC_READ | DELETE)
+            .share_mode(FILE_SHARE_READ)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)?;
+        let meta = file.metadata()?;
+        if !meta.is_file() || is_link_meta(&meta) {
+            return Ok(false);
+        }
+        file
+    };
+    #[cfg(not(windows))]
+    let file = {
+        if !fs::symlink_metadata(path)?.file_type().is_file() {
+            return Ok(false);
+        }
+        open_regular(path)?
+    };
+    let mut bytes = Vec::new();
+    let limit = u64::try_from(max).unwrap_or(u64::MAX).saturating_add(1);
+    (&file).take(limit).read_to_end(&mut bytes)?;
+    if bytes.len() > max || !same(&bytes)? {
+        return Ok(false);
+    }
+    #[cfg(windows)]
+    delete_open(&file)?;
+    #[cfg(not(windows))]
+    fs::remove_file(path)?;
+    Ok(true)
+}
+
+/// Deletes the file behind a handle opened with `DELETE`: its name goes at once, as with
+/// [`fs::remove_file`], or where the file system cannot do that when the handle closes.
+#[cfg(windows)]
+fn delete_open(file: &File) -> io::Result<()> {
+    use std::os::windows::io::AsRawHandle as _;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileDispositionInfo, FileDispositionInfoEx, SetFileInformationByHandle,
+        FILE_DISPOSITION_FLAG_DELETE, FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE,
+        FILE_DISPOSITION_FLAG_POSIX_SEMANTICS, FILE_DISPOSITION_INFO, FILE_DISPOSITION_INFO_EX,
+        FILE_INFO_BY_HANDLE_CLASS,
+    };
+    fn set<T>(file: &File, class: FILE_INFO_BY_HANDLE_CLASS, info: &T) -> io::Result<()> {
+        let size = u32::try_from(std::mem::size_of::<T>()).map_err(io::Error::other)?;
+        // SAFETY: the handle belongs to the borrowed file and is open; `info` is a plain struct of
+        // `size` bytes that is only read during the call, and both callers pass the class it is
+        // meant for.
+        let done = unsafe {
+            SetFileInformationByHandle(
+                file.as_raw_handle(),
+                class,
+                std::ptr::from_ref(info).cast(),
+                size,
+            )
+        };
+        if done == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+    let posix = FILE_DISPOSITION_INFO_EX {
+        Flags: FILE_DISPOSITION_FLAG_DELETE
+            | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS
+            | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE,
+    };
+    // FAT and some network drives know only the older way.
+    set(file, FileDispositionInfoEx, &posix).or_else(|_| {
+        set(
+            file,
+            FileDispositionInfo,
+            &FILE_DISPOSITION_INFO { DeleteFile: true },
+        )
+    })
+}
+
 /// How many names (hard links) the open file has. A file with a second name may be a name for a
 /// file outside the folder it was found in (`lock_file_info` reads the same for a lock file).
 pub fn name_count(file: &File) -> io::Result<u64> {

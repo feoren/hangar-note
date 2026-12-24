@@ -168,6 +168,16 @@ fn temps(dir: &Path) -> Result<Vec<String>, NotesError> {
         .collect())
 }
 
+/// Deletes the file if it holds the text with this hash; `step` lies between the two.
+fn delete_if(path: &Path, version: &str, step: &'static str) -> io::Result<bool> {
+    fsio::delete_checked(path, MAX_NOTE_BYTES, |bytes| {
+        if content_version(bytes) != version {
+            return Ok(false);
+        }
+        io_step(step, path).map(|()| true)
+    })
+}
+
 fn remove(path: &Path) -> Result<(), NotesError> {
     match std::fs::remove_file(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(io_error(path)(error)),
@@ -280,13 +290,13 @@ impl NotesStore {
             }
         }
         io_step("plain-check", &aside).map_err(stopped(&aside))?;
-        if !matches!(holds(&aside, note.version), Ok(true)) {
-            self.unhide(&mut opened, note, hidden)?;
-            return Ok(Gone::Changed);
-        }
-        io_step("plain-delete", &aside).map_err(stopped(&aside))?;
-        if remove(&aside).is_err() {
-            return Ok(Gone::NotYet);
+        match delete_if(&aside, note.version, "plain-delete") {
+            Ok(true) => {}
+            Ok(false) => {
+                self.unhide(&mut opened, note, hidden)?;
+                return Ok(Gone::Changed);
+            }
+            Err(_) => return Ok(Gone::NotYet),
         }
         io_step("plain-index", &path).map_err(stopped(&path))?;
         if !present(&path) {
@@ -445,9 +455,11 @@ impl NotesStore {
             rest.set_aside += usize::from(has_set_aside(&trash, TRASH_META_FILE));
             for copy in deleted {
                 let path = trash.join(&copy.file);
-                if matches!(holds(&path, &copy.version), Ok(true)) {
-                    io_step("trash-file", &path).map_err(stopped(&path))?;
-                    remove(&path)?;
+                match delete_if(&path, &copy.version, "trash-file") {
+                    Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                        return Err(io_error(&path)(error))
+                    }
+                    _ => {}
                 }
                 names.push(copy.file.clone());
             }

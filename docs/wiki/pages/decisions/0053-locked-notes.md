@@ -226,6 +226,9 @@ hash of the sealed file and the hidden name of step 4.
 - **The key ring is only lent to a move** (`RingAccess`), for sealing, opening and the key prints in
   memory, never over a disk access; the session is checked each time. Locked before the journal
   exists: an error, nothing happened. Locked later: the move waits for the next unlock.
+- **Check and delete are one** on Windows: both go through one handle that shares only reading, so
+  a program that can still write the file makes the move wait. macOS and Linux have no such handle:
+  what a program with the file open writes right between the two is lost there.
 - **Hidden plaintext without a readable journal** (`.locking-*`) is reported with its scope and number
   and offered as a note; its name is lost. Never deleted by the app. After that the person can have
   the unreadable journal removed.

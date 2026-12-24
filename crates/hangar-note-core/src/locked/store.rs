@@ -26,7 +26,7 @@ use super::known::{
     SEEN_FILE,
 };
 use super::loan::{with_ring, InHand, RingAccess};
-use super::steps::{step, touches_disk};
+use super::steps::{io_step, step, touches_disk};
 use super::{CopyNames, LockedError, LOCKED_DIR, LOCKED_SCOPE_PREFIX, RESCUE_DIR};
 use crate::color::NoteColor;
 use crate::fsio::{self, lock, now_ms};
@@ -1214,14 +1214,18 @@ impl LockedStore {
                 }
             }
             step("sealed-check", &aside)?;
-            let same = read_file(&aside)?.is_some_and(|bytes| content_version(&bytes) == hash);
-            if !same {
-                fsio::rename_no_replace(&aside, &path).map_err(io("locked note"))?;
-                return Ok(Gone::Changed);
-            }
-            step("sealed-delete", &aside)?;
-            Ok(match fs::remove_file(&aside) {
-                Ok(()) => Gone::Removed,
+            let gone = fsio::delete_checked(&aside, MAX_FILE_LEN, |bytes| {
+                if content_version(bytes) != hash {
+                    return Ok(false);
+                }
+                io_step("sealed-delete", &aside).map(|()| true)
+            });
+            Ok(match gone {
+                Ok(true) => Gone::Removed,
+                Ok(false) => {
+                    fsio::rename_no_replace(&aside, &path).map_err(io("locked note"))?;
+                    Gone::Changed
+                }
                 Err(_) => Gone::NotYet,
             })
         })

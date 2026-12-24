@@ -1636,3 +1636,63 @@ fn locking_borrows_the_ring_twice_and_no_file_is_touched_meanwhile() {
         .unwrap();
     assert_eq!(keys.lent.get(), 3);
 }
+
+#[cfg(windows)]
+#[test]
+fn nobody_can_write_between_the_check_and_the_delete() {
+    fn kept_out<T>(work: impl FnOnce() -> T) -> (T, Vec<&'static str>) {
+        let tried = Rc::new(RefCell::new(Vec::new()));
+        let seen = tried.clone();
+        let done = with_hook(
+            move |name, path| {
+                if ["trash-file", "plain-delete", "sealed-delete"].contains(&name) {
+                    assert!(fs::write(path, "last words").is_err(), "{name}");
+                    assert!(fs::rename(path, path.with_extension("x")).is_err());
+                    seen.borrow_mut().push(name);
+                }
+                Ok(())
+            },
+            work,
+        );
+        let tried = tried.borrow().clone();
+        (done, tried)
+    }
+    let (w, app) = World::new("moves-exclusive");
+    let (moved, tried) = kept_out(|| app.lock(&w).unwrap());
+    assert!(is_done(&moved));
+    assert_eq!(tried, ["plain-delete", "trash-file"]);
+    w.assert_locked(&app);
+    let note = app.locked_note(&w);
+    let (moved, tried) = kept_out(|| app.moves().remove_lock(&w.ring, &note).unwrap());
+    assert!(is_done(&moved));
+    assert_eq!(tried, ["sealed-delete"]);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_program_that_can_still_write_the_hidden_file_makes_the_delete_wait() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let (w, app) = World::new("moves-writer");
+    // Everything is shared, so the file can be renamed below it.
+    let mut held = fs::OpenOptions::new()
+        .append(true)
+        .share_mode(7)
+        .open(w.file())
+        .unwrap();
+    assert_eq!(app.lock(&w).unwrap().outcome, Outcome::NotFinished);
+    std::io::Write::write_all(&mut held, b"last words").unwrap();
+    drop(held);
+    let resumed = app.moves().resume(None).unwrap();
+    assert_eq!(resumed.moves[0].outcome, Outcome::BothKept);
+    assert_eq!(app.plain_texts(), [format!("{TEXT}last words")]);
+}
+
+#[test]
+fn a_read_only_note_is_deleted_as_well() {
+    let (w, app) = World::new("moves-readonly");
+    let mut rights = fs::metadata(w.file()).unwrap().permissions();
+    rights.set_readonly(true);
+    fs::set_permissions(w.file(), rights).unwrap();
+    assert!(is_done(&app.lock(&w).unwrap()));
+    w.assert_locked(&app);
+}
