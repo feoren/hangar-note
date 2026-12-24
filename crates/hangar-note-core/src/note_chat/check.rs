@@ -135,13 +135,32 @@ fn host_length(rest: &[u8]) -> usize {
         .count()
 }
 
+/// Longest scheme of an address in angle brackets (CommonMark).
+const MAX_SCHEME_BYTES: usize = 32;
+
+/// Whether `rest` follows a `<` as `scheme:something`: any scheme makes that a link.
+fn angled_scheme(rest: &[u8]) -> bool {
+    let scheme = rest
+        .iter()
+        .take(MAX_SCHEME_BYTES)
+        .take_while(|byte| byte.is_ascii_alphanumeric() || b"+.-".contains(byte))
+        .count();
+    scheme > 1
+        && rest[0].is_ascii_alphabetic()
+        && rest.get(scheme) == Some(&b':')
+        && rest
+            .get(scheme + 1)
+            .is_some_and(|byte| !b"<>".contains(byte))
+}
+
 /// The address that begins at `at` of the lowercased word, if one does.
 fn starts_link(lower: &[u8], at: usize) -> bool {
     let rest = &lower[at..];
     let followed = |scheme: &[u8]| rest.starts_with(scheme) && rest.len() > scheme.len();
-    // Not inside a word, a path or a host.
-    let opens = at == 0 || b"(<\"'=:[".contains(&lower[at - 1]);
-    rest.starts_with(b"http://")
+    // Not inside a word, a path or a host; marks of emphasis and bars of a table may precede.
+    let opens = at == 0 || b"(<\"'=:[*_|".contains(&lower[at - 1]);
+    (at > 0 && lower[at - 1] == b'<' && angled_scheme(rest))
+        || rest.starts_with(b"http://")
         || rest.starts_with(b"https://")
         || followed(b"ftp://")
         || followed(b"file://")
@@ -184,10 +203,26 @@ fn mail_start(lower: &[u8], at: usize, floor: usize) -> Option<usize> {
     .then_some(at - local)
 }
 
+/// `line` without the quote marks and list markers before its text.
+fn unquoted(mut line: &str) -> &str {
+    loop {
+        line = line.trim_start_matches([' ', '\t', '>']);
+        let number = line.len() - line.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        let marker = if number > 0 {
+            line[number..].strip_prefix(['.', ')'])
+        } else {
+            line.strip_prefix(['-', '*', '+'])
+        };
+        match marker.filter(|rest| rest.starts_with([' ', '\t'])) {
+            Some(rest) => line = rest,
+            None => return line,
+        }
+    }
+}
+
 /// The target of a reference definition, `[label]: target` with at most a title behind it.
 fn definition(line: &str) -> Option<&str> {
-    let line = line.trim_start_matches([' ', '>']);
-    let line = line.strip_prefix('[')?;
+    let line = unquoted(line).strip_prefix('[')?;
     let (label, rest) = line.split_once("]:")?;
     if label.trim().is_empty() || label.starts_with('^') || label.contains(['[', ']']) {
         return None;
@@ -224,7 +259,7 @@ fn bare<'a>(word: &'a str, from: usize, counted: &HashSet<usize>, found: &mut Fo
         let angled = at > 0 && lower[at - 1] == b'<' && counted.contains(&(from + at - 1));
         if !(angled || counted.contains(&(from + at))) {
             found.links.push(word[at..end].trim_end_matches([
-                '.', ',', ';', ':', '!', '?', ')', ']', '}', '*', '_', '\'', '`',
+                '.', ',', ';', ':', '!', '?', ')', ']', '}', '*', '_', '|', '\'', '`',
             ]));
         }
         next = end;
@@ -406,6 +441,13 @@ mod tests {
             ("[t]: https://a.example", "https://a.example"),
             ("[t]: <../x y> \"title\"", "../x y"),
             ("> [t]: target", "target"),
+            ("- [t]: target", "target"),
+            ("12) > [t]: target", "target"),
+            ("<tel:123>", "tel:123"),
+            ("<search-ms:x>", "search-ms:x"),
+            ("*//host.example/x*", "//host.example/x"),
+            ("_//host.example/x_", "//host.example/x"),
+            ("|\\\\host\\x|", "\\\\host\\x"),
         ] {
             assert_eq!(lost("a", &format!("a\n{text}")).added, [link], "{text}");
             assert!(lost(text, text).added.is_empty(), "{text}");
@@ -418,6 +460,7 @@ mod tests {
             "Notiz: Text",
             "[Notiz]: ruf Anna an",
             "[^1]: footnote",
+            "<note: remember> a<b:c and < d: e",
             "// a comment",
             "a//b and 1 // 2",
             "//TODO",
