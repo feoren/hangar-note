@@ -790,6 +790,72 @@ class ReleaseDirTest(unittest.TestCase):
             self.assertIsNone(release.RELEASE_DIR)
 
 
+def report(status="Valid", signer="Microsoft Corporation"):
+    return json.dumps({"Status": status, "Timestamped": True, "Signer": signer})
+
+
+class WebviewBootstrapperTest(unittest.TestCase):
+    """The setup the bundler embeds comes from its cache, which it never checks."""
+
+    def build(self, after=None, verdict=report()):
+        """Runs release.build over a made-up cache with an old file in it; `after` is what the
+        bundler leaves there. Returns the file and whether the old one was still there."""
+        cache = fresh_folder("webview2-cache")
+        file = release.webview2_bootstrapper(cache)
+        file.parent.mkdir(parents=True)
+        file.write_bytes(b"old")
+        neighbor = file.parent / "other.exe"
+        neighbor.write_bytes(b"kept")
+        seen = {}
+
+        def fake_run(command, cwd, env, check):
+            seen["old"] = file.exists()
+            if after is not None:
+                file.write_bytes(after)
+            return mock.Mock(returncode=0)
+
+        def fake_check(path, signer=None):
+            seen["checked"] = (path, signer)
+            return release.signature_problem(verdict, signer)
+
+        with mock.patch.object(release, "tauri_command", return_value=["node"]), mock.patch.object(
+            release.subprocess, "run", fake_run
+        ), mock.patch.object(release, "webview2_bootstrapper", return_value=file), mock.patch.object(
+            release, "authenticode_problem", fake_check
+        ):
+            release.build(None)
+        self.assertEqual(neighbor.read_bytes(), b"kept")
+        return file, seen
+
+    def test_the_file_is_where_the_bundler_keeps_it(self):
+        self.assertEqual(
+            release.webview2_bootstrapper(Path("cache")), Path("cache/tauri/MicrosoftEdgeWebview2Setup.exe")
+        )
+        conf = json.loads(release.TAURI_CONF.read_text(encoding="utf-8"))
+        # With it the bundler would keep its tools under target/.tauri instead.
+        self.assertNotIn("useLocalToolsDir", conf["bundle"])
+
+    def test_the_old_file_is_gone_before_the_build_and_the_new_one_checked(self):
+        file, seen = self.build(after=b"new")
+        self.assertFalse(seen["old"])
+        self.assertEqual(seen["checked"], (file, "Microsoft Corporation"))
+
+    def test_another_signer_an_unsigned_or_a_missing_file_abort(self):
+        for after, verdict, reason in (
+            (b"new", report(signer="Somebody Else"), "Somebody Else"),
+            (b"new", report(status="NotSigned", signer=None), "NotSigned"),
+            (None, report(), "missing"),
+        ):
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit):
+                self.build(after=after, verdict=verdict)
+            self.assertIn(reason, stderr.getvalue())
+
+    def test_the_check_asks_powershell_for_the_signer_and_hands_the_path_in_the_environment(self):
+        self.assertIn("Signer", release.VERIFY_SCRIPT)
+        self.assertIn("$env:HANGAR_NOTE_VERIFY_PATH", release.VERIFY_SCRIPT)
+
+
 class BuildTest(unittest.TestCase):
     def test_signing_config_stays_out_of_the_release_folder_and_the_build_sees_no_secret(self):
         folder = fresh_folder("build-signing-config")
@@ -806,6 +872,8 @@ class BuildTest(unittest.TestCase):
         with mock.patch.object(release, "tauri_command", return_value=["node", "tauri.js", "build"]), mock.patch.object(
             release.subprocess, "run", fake_run
         ), mock.patch.object(release, "SIGNING_CONFIG_DIR", folder), mock.patch.object(
+            release, "webview2_bootstrapper", return_value=mock.Mock(is_file=lambda: True)
+        ), mock.patch.object(release, "authenticode_problem", return_value=None), mock.patch.object(
             release, "RELEASE_DIR", releases
         ), mock.patch.dict(release.os.environ, environ, clear=True):
             release.build(signing)

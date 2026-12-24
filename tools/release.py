@@ -356,18 +356,20 @@ def unsigned_build_problem(signing, allow_unsigned):
     return None
 
 
-# Prints only the status and whether a timestamp is present. The path comes in through the
+# Prints only the status, whether a timestamp is present and the signer's name. The path comes in through the
 # environment so it never has to be spliced into PowerShell source and quoted.
 VERIFY_SCRIPT = (
     "$s = Get-AuthenticodeSignature -LiteralPath $env:HANGAR_NOTE_VERIFY_PATH; "
     "[pscustomobject]@{ Status = [string]$s.Status; "
-    "Timestamped = [bool]$s.TimeStamperCertificate } | ConvertTo-Json -Compress"
+    "Timestamped = [bool]$s.TimeStamperCertificate; "
+    "Signer = [string]$(if ($s.SignerCertificate) { $s.SignerCertificate.GetNameInfo('SimpleName', $false) }) } "
+    "| ConvertTo-Json -Compress"
 )
 
 
-def signature_problem(report_text):
-    """Evaluates the JSON output of VERIFY_SCRIPT: None for a valid, timestamped signature,
-    otherwise the reason."""
+def signature_problem(report_text, signer=None):
+    """Evaluates the JSON output of VERIFY_SCRIPT: None for a valid, timestamped signature (of
+    `signer`, when one is named), otherwise the reason."""
     try:
         report = json.loads(report_text)
     except ValueError:
@@ -379,11 +381,14 @@ def signature_problem(report_text):
         return "signature status %s instead of Valid" % (status if isinstance(status, str) else "unknown")
     if report.get("Timestamped") is not True:
         return "signature without timestamp (becomes invalid when the certificate expires)"
+    if signer is not None and report.get("Signer") != signer:
+        return "signed by %r instead of %r" % (report.get("Signer"), signer)
     return None
 
 
-def authenticode_problem(path):
-    """None when `path` carries a valid, timestamped Authenticode signature, otherwise why not."""
+def authenticode_problem(path, signer=None):
+    """None when `path` carries a valid, timestamped Authenticode signature (of `signer`, when one
+    is named), otherwise why not."""
     if os.name != "nt":
         return "Authenticode can only be checked on Windows"
     shell = find_tool("pwsh", "powershell")
@@ -401,7 +406,43 @@ def authenticode_problem(path):
     )
     if result.returncode != 0:
         return "Get-AuthenticodeSignature failed: %s" % result.stderr.strip()
-    return signature_problem(result.stdout.strip())
+    return signature_problem(result.stdout.strip(), signer)
+
+
+# The WebView2 setup the installer carries (`webviewInstallMode: embedBootstrapper`). The Tauri
+# bundler (tauri-cli 2.12.6, crates/tauri-bundler, `download_webview2_bootstrapper` and
+# `tools_directory`) downloads it to <local app data>\tauri only when it is not there, and embeds
+# whatever lies there without a check.
+BOOTSTRAPPER_NAME = "MicrosoftEdgeWebview2Setup.exe"
+BOOTSTRAPPER_SIGNER = "Microsoft Corporation"
+
+
+def local_app_data():
+    """The known folder the bundler's `dirs::cache_dir` asks Windows for, not the variable."""
+    # FOLDERID_LocalAppData, {F1B32785-6FBA-4FCF-9D55-7B8E7F157091}
+    folder_id = (ctypes.c_byte * 16).from_buffer_copy(
+        bytes.fromhex("8527b3f1ba6fcf4f9d557b8e7f157091")
+    )
+    found = ctypes.c_wchar_p()
+    result = ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(folder_id), 0, None, ctypes.byref(found))
+    try:
+        if result != 0 or not found.value:
+            fail("the local app data folder cannot be determined")
+        return Path(found.value)
+    finally:
+        ctypes.windll.ole32.CoTaskMemFree(found)
+
+
+def webview2_bootstrapper(cache_dir=None):
+    return (local_app_data() if cache_dir is None else cache_dir) / "tauri" / BOOTSTRAPPER_NAME
+
+
+def bootstrapper_problem(path):
+    """Why the setup the bundler just embedded must not ship, or None."""
+    if not path.is_file():
+        return "%s is missing, so what the installer carries is unknown" % path.name
+    problem = authenticode_problem(path, signer=BOOTSTRAPPER_SIGNER)
+    return None if problem is None else "%s: %s" % (path.name, problem)
 
 
 def require_signature(path, allow_unsigned):
@@ -2010,6 +2051,9 @@ def runtime_problem(program):
 
 def build(signing):
     command = tauri_command("build", "--bundles", "nsis")
+    # Gone before the build, so the bundler has to fetch it anew; checked after it.
+    bootstrapper = webview2_bootstrapper()
+    bootstrapper.unlink(missing_ok=True)
     config_file = None
     try:
         if signing is not None:
@@ -2027,6 +2071,9 @@ def build(signing):
             config_file.unlink(missing_ok=True)
     if result.returncode != 0:
         fail("tauri build failed (exit code %d)" % result.returncode)
+    problem = bootstrapper_problem(bootstrapper)
+    if problem:
+        fail(problem)
 
 
 def find_setup(built_after):
