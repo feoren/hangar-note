@@ -69,6 +69,29 @@ describe("heavyParagraph", () => {
     expect(heavy(`<pre>\nx\n\ny\n</pre>\n${rest}`)).toBe(false);
   });
 
+  it("goes on in one paragraph below an item whose text starts further in", () => {
+    // Too deep for the outer list, too shallow for a child: the parser reads one paragraph.
+    expect(heavy(`   1. x\n${fill(`    - ${"[](".repeat(630)}\n`, 128 * KB)}`)).toBe(true);
+  });
+
+  it.each([
+    ["bullets", `- a\n${fill(`  - ${"[](".repeat(30)}\n`, 64 * KB)}`],
+    ["numbers", `1. a\n${fill(`   - ${"[](".repeat(30)}\n`, 64 * KB)}`],
+    ["a wide gap", `-     a\n${fill(`  - ${"[](".repeat(30)}\n`, 64 * KB)}`],
+    ["nested lists", fill("1. a\n   - b\n     * c\n       10) d\n   - e\n2. f\n", 64 * KB)],
+  ])("leaves lists with %s alone", (_name, text) => {
+    expect(heavy(text)).toBe(false);
+  });
+
+  it("adds up the rows of a table, which the parser reads in one step", () => {
+    const row = `|x${" ".repeat(MAX_LENGTH - 8)}x|\n`;
+    expect(heavy(`|a|\n|-|\n${row.repeat(16)}`)).toBe(true);
+    const brackets = `|${"[".repeat(1900)}|\n`;
+    expect(heavy(`|a|\n|-|\n${brackets.repeat(16)}`)).toBe(true);
+    const rows = "| [a name](http://example.com) | *some* words about it |\n".repeat(800);
+    expect(heavy(`| a | b |\n| - | - |\n${rows}`)).toBe(false);
+  });
+
   it("asks for less to switch back than to switch off", () => {
     const text = "[".repeat(1900);
     expect(heavy(text)).toBe(false);
@@ -128,5 +151,36 @@ describe("the limit on a paragraph", () => {
       expect(longest, JSON.stringify(text.slice(0, 120))).toBeLessThanOrEqual(MAX_LENGTH);
     }
     expect(passed).toBeGreaterThan(300);
+  }, 60_000);
+});
+
+// Lists are where the check starts anew within a text without blank lines. Against the parser, at
+// a small share of the limits, so that a few lines reach them.
+describe("a new list item", () => {
+  const markers = ["- ", "* ", "1. ", "2. ", "1) ", "-  ", "-    ", "-     ", "-\t", "10. ", ""];
+  const texts = ["x", "a [b](c) d", "some more words here", "===", "|a|", "# h"];
+
+  it("is one for the parser too wherever the check takes it for one", () => {
+    let seed = 11;
+    const below = (count: number) => (seed = (seed * 48271) % 2147483647) % count;
+    const pick = (list: readonly string[]) => list[below(list.length)] ?? "";
+    const share = 120 / MAX_LENGTH;
+    let passed = 0;
+    for (let round = 0; round < 20000; round += 1) {
+      const lines = Array.from({ length: 4 + below(24) }, () =>
+        below(12) === 0 ? "" : `${" ".repeat(below(9))}${pick(markers)}${pick(texts)}`,
+      );
+      if (heavyParagraph(lines, share)) continue;
+      passed += 1;
+      const text = lines.join("\n");
+      markdownLanguage.parser.parse(text).iterate({
+        enter: (node) => {
+          if (node.name === "Paragraph") {
+            expect(node.to - node.from, JSON.stringify(text)).toBeLessThanOrEqual(120);
+          }
+        },
+      });
+    }
+    expect(passed).toBeGreaterThan(500);
   }, 60_000);
 });

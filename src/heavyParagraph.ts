@@ -18,8 +18,8 @@ const MARKS = /[[\]*_~>]|www\.|:\/\/|(?<![^\s>])(?:[-+]|\d{1,9}[.)])(?=\s)/g;
 /** A blank line, also in a quote. Longer runs of `>` are nesting and count as text. */
 const BLANK = /^(?:(?: {0,3}>){0,8}[ \t]*)$/;
 const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
-/** A list item with text: its indentation, its number and what follows the number. */
-const ITEM = /^( *)(?:[-+*]|(\d{1,9})([.)]))[ \t]+\S/;
+/** A list item with text: its indentation, its marker, the number in it and the gap after it. */
+const ITEM = /^( *)([-+*]|(\d{1,9})([.)]))([ \t]+)\S/;
 /** A fence at the left edge: no list or quote can hold it. */
 const FENCE = /^(?:(`{3,})([^`]*)|(~{3,})(.*))$/;
 /** After one of these a line that looks like a fence or a table may be none. */
@@ -59,6 +59,8 @@ function plainCode(info: string): boolean {
 /** The list item of the line before, when that line certainly is one. */
 interface Item {
   indent: number;
+  /** The column its text starts in, where a child begins; null behind a tab. */
+  content: number | null;
   /** `.` or `)` of a numbered one. */
   delimiter: string | undefined;
 }
@@ -70,16 +72,22 @@ interface Item {
 function itemOf(line: string, before: Item | null, first: boolean): Item | null {
   const found = ITEM.exec(line);
   if (found === null) return null;
-  const [, space = "", number, delimiter] = found;
+  const [, space = "", marker = "", number, delimiter, gap = ""] = found;
   const indent = space.length;
+  // Behind more than four blanks the text is code and counts from the first of them.
+  const content = gap.includes("\t")
+    ? null
+    : indent + marker.length + (gap.length > 4 ? 1 : gap.length);
   // A number other than 1 opens no list below a paragraph; it goes on one only right below.
   const opens = number === undefined || number === "1";
   const top = indent <= 3 && (opens || first);
+  // A sibling or a child. Between the two the line only goes on in the text of `before`.
   const next =
     before !== null &&
-    indent <= before.indent + 3 &&
+    (indent === before.indent ||
+      (before.content !== null && indent >= before.content && indent <= before.content + 3)) &&
     (opens || (indent === before.indent && delimiter === before.delimiter));
-  return top || next ? { indent, delimiter } : null;
+  return top || next ? { indent, content, delimiter } : null;
 }
 
 /**
@@ -96,8 +104,11 @@ export function heavyParagraph(lines: Iterable<string>, share = 1): boolean {
   let item: Item | null = null;
   /** The bars of a line that may head a table. */
   let head = 0;
-  /** Inside a table: the parser reads each of its rows by itself. */
+  /** Inside a table: each of its rows starts anew, but the parser reads all of them in one step. */
   let table = false;
+  /** The squares of the lengths and of the marks of its rows, added up. */
+  let rowLengths = 0;
+  let rowMarks = 0;
   /** Inside an HTML block, what closes it. */
   let html: RegExp | null = null;
   const start = () => {
@@ -137,9 +148,13 @@ export function heavyParagraph(lines: Iterable<string>, share = 1): boolean {
     item = itemOf(line, item, first);
     if (!inHtml && (table || item !== null || HEADING.test(line))) start();
     first = false;
-    marks += line.match(MARKS)?.length ?? 0;
+    const found = line.match(MARKS)?.length ?? 0;
+    marks += found;
     length += line.length + 1;
     if (marks > MAX_MARKS * share || length > MAX_LENGTH * share) return true;
+    rowLengths = table ? rowLengths + line.length ** 2 : 0;
+    rowMarks = table ? rowMarks + found ** 2 : 0;
+    if (rowLengths > (MAX_LENGTH * share) ** 2 || rowMarks > (MAX_MARKS * share) ** 2) return true;
   }
   return false;
 }
