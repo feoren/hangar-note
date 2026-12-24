@@ -920,6 +920,33 @@ const SCENES = [
     ],
   },
   {
+    // Check only: desk sets (ADR 0048) with the line an update leaves, and its Undo.
+    name: "sets",
+    file: "hangar-note-sets",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      {
+        run: click(".nav-head .menu-button"),
+        ready: shows(".menu-panel .menu-label", uiText("menu.view")),
+      },
+      {
+        run: click(".menu-panel button", uiText("menu.view")),
+        ready: shows(".menu-panel .menu-label", uiText("sets.menu")),
+      },
+      {
+        run: click(".menu-panel button", uiText("sets.menu")),
+        ready: count(".sets-row", 2),
+      },
+      {
+        run: click(".sets-row-more button", uiText("sets.update")),
+        ready: shows(".sets-dialog [role=status] button"),
+      },
+    ],
+  },
+  {
     // Check only (ADR 0033): beside an open note, three notes chosen with Ctrl+click and
     // Shift+click, each with its check mark, the selection's bar at the foot of the list, and the
     // toast with "Undo" after pinning them.

@@ -935,3 +935,6 @@ Decided how Hangar's color sets and accents are taken over, how they are stored 
 
 ## [2026-12-24] schema | ADR 0043: windows without a jump
 Added when a sticky note's window is shown and how a change from outside is taken over. Pages changed: decisions/0043-sticky-note-tabs.md.
+
+## [2026-12-24] schema | ADR 0047 and 0048: calculations and desktop sets
+Decided how a sum in a note is read and shown, and how sets of sticky notes are saved and switched. Pages changed: decisions/0047-calculations-in-notes.md (new), decisions/0048-desk-sets.md (new), index.md.

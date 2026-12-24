@@ -236,6 +236,11 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 - **Back where you left it.** Sticky notes reopen at their last position and size when the app
   starts again. A position that is no longer on any screen moves onto the main screen, and
   _Arrange sticky notes_ in the notification area and the View menu lines them all up.
+- **Desktop sets.** _Desktop sets_ in the View menu saves which sticky notes lie where, with
+  their sizes and tabs, under a name such as "Work". _Show_ there, or the set's name in the
+  notification area, brings that arrangement back; the other sticky notes go back into the list,
+  saved first. One that cannot save stays. Deleted or archived notes of a set are left out, and
+  the dialog says how many. Shared notes stay as they are.
 - **One editor per note.** While a note sits on the desktop, its sticky note is the only place that
   edits it, so two windows never overwrite each other. _Edit here_ takes it back into the notes
   area.

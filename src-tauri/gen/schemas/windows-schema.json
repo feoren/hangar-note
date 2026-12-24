@@ -291,6 +291,12 @@
           "markdownDescription": "Enables the delete_category command without any pre-configured scope."
         },
         {
+          "description": "Enables the delete_desk_set command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-desk-set",
+          "markdownDescription": "Enables the delete_desk_set command without any pre-configured scope."
+        },
+        {
           "description": "Enables the delete_note command without any pre-configured scope.",
           "type": "string",
           "const": "allow-delete-note",
@@ -439,6 +445,12 @@
           "type": "string",
           "const": "allow-list-categories",
           "markdownDescription": "Enables the list_categories command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_desk_sets command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-desk-sets",
+          "markdownDescription": "Enables the list_desk_sets command without any pre-configured scope."
         },
         {
           "description": "Enables the list_note_folders command without any pre-configured scope.",
@@ -609,6 +621,12 @@
           "markdownDescription": "Enables the remove_own_color command without any pre-configured scope."
         },
         {
+          "description": "Enables the rename_desk_set command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-rename-desk-set",
+          "markdownDescription": "Enables the rename_desk_set command without any pre-configured scope."
+        },
+        {
           "description": "Enables the rename_note command without any pre-configured scope.",
           "type": "string",
           "const": "allow-rename-note",
@@ -625,6 +643,12 @@
           "type": "string",
           "const": "allow-restore-category",
           "markdownDescription": "Enables the restore_category command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the restore_desk_set command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-restore-desk-set",
+          "markdownDescription": "Enables the restore_desk_set command without any pre-configured scope."
         },
         {
           "description": "Enables the restore_note command without any pre-configured scope.",
@@ -655,6 +679,12 @@
           "type": "string",
           "const": "allow-reveal-notes-folder",
           "markdownDescription": "Enables the reveal_notes_folder command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the save_desk_set command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-desk-set",
+          "markdownDescription": "Enables the save_desk_set command without any pre-configured scope."
         },
         {
           "description": "Enables the save_template command without any pre-configured scope.",
@@ -1053,6 +1083,12 @@
           "markdownDescription": "Enables the show_versions command without any pre-configured scope."
         },
         {
+          "description": "Enables the switch_desk_set command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-switch-desk-set",
+          "markdownDescription": "Enables the switch_desk_set command without any pre-configured scope."
+        },
+        {
           "description": "Enables the take_hub_requests command without any pre-configured scope.",
           "type": "string",
           "const": "allow-take-hub-requests",
@@ -1075,6 +1111,12 @@
           "type": "string",
           "const": "allow-update-category",
           "markdownDescription": "Enables the update_category command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the update_desk_set command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-update-desk-set",
+          "markdownDescription": "Enables the update_desk_set command without any pre-configured scope."
         },
         {
           "description": "Enables the update_own_color command without any pre-configured scope.",
@@ -1227,6 +1269,12 @@
           "markdownDescription": "Denies the delete_category command without any pre-configured scope."
         },
         {
+          "description": "Denies the delete_desk_set command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-desk-set",
+          "markdownDescription": "Denies the delete_desk_set command without any pre-configured scope."
+        },
+        {
           "description": "Denies the delete_note command without any pre-configured scope.",
           "type": "string",
           "const": "deny-delete-note",
@@ -1375,6 +1423,12 @@
           "type": "string",
           "const": "deny-list-categories",
           "markdownDescription": "Denies the list_categories command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_desk_sets command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-desk-sets",
+          "markdownDescription": "Denies the list_desk_sets command without any pre-configured scope."
         },
         {
           "description": "Denies the list_note_folders command without any pre-configured scope.",
@@ -1545,6 +1599,12 @@
           "markdownDescription": "Denies the remove_own_color command without any pre-configured scope."
         },
         {
+          "description": "Denies the rename_desk_set command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-rename-desk-set",
+          "markdownDescription": "Denies the rename_desk_set command without any pre-configured scope."
+        },
+        {
           "description": "Denies the rename_note command without any pre-configured scope.",
           "type": "string",
           "const": "deny-rename-note",
@@ -1561,6 +1621,12 @@
           "type": "string",
           "const": "deny-restore-category",
           "markdownDescription": "Denies the restore_category command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the restore_desk_set command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-restore-desk-set",
+          "markdownDescription": "Denies the restore_desk_set command without any pre-configured scope."
         },
         {
           "description": "Denies the restore_note command without any pre-configured scope.",
@@ -1591,6 +1657,12 @@
           "type": "string",
           "const": "deny-reveal-notes-folder",
           "markdownDescription": "Denies the reveal_notes_folder command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_desk_set command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-desk-set",
+          "markdownDescription": "Denies the save_desk_set command without any pre-configured scope."
         },
         {
           "description": "Denies the save_template command without any pre-configured scope.",
@@ -1989,6 +2061,12 @@
           "markdownDescription": "Denies the show_versions command without any pre-configured scope."
         },
         {
+          "description": "Denies the switch_desk_set command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-switch-desk-set",
+          "markdownDescription": "Denies the switch_desk_set command without any pre-configured scope."
+        },
+        {
           "description": "Denies the take_hub_requests command without any pre-configured scope.",
           "type": "string",
           "const": "deny-take-hub-requests",
@@ -2011,6 +2089,12 @@
           "type": "string",
           "const": "deny-update-category",
           "markdownDescription": "Denies the update_category command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the update_desk_set command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-update-desk-set",
+          "markdownDescription": "Denies the update_desk_set command without any pre-configured scope."
         },
         {
           "description": "Denies the update_own_color command without any pre-configured scope.",

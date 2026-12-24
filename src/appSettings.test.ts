@@ -27,6 +27,7 @@ describe("settings", () => {
       today: "Notiz für heute",
       showAll: "Alle Notizen anzeigen",
       arrange: "Haftnotizen ordnen",
+      deskSets: "Schreibtisch-Sets",
       quit: "Beenden",
       tooltip: "Hangar Note",
       untitled: "Notiz",

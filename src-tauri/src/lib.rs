@@ -3,6 +3,7 @@
 
 pub mod clip_note;
 pub mod commands;
+pub mod desk_sets;
 pub mod hangar;
 pub mod image_gate;
 pub mod import;
@@ -26,10 +27,12 @@ use hangar_note_core::after_start::AfterStart;
 use hangar_note_core::channel::{self, Actions, Channel};
 use hangar_note_core::cli::{self, CliCommand};
 use hangar_note_core::hotkey::GlobalAction;
+use hangar_note_core::meta::MetaWrites;
 use hangar_note_core::notes::{NoteFolder, NotesError, NotesStore};
 use hangar_note_core::replies::{QuitMemory, Replies};
 use hangar_note_core::requests::{self, Requests};
 use hangar_note_core::service::{Excerpt, HitRow, NotesService, ServiceError};
+use hangar_note_core::sets::SetStore;
 use hangar_note_core::settings::SettingsStore;
 use hangar_note_core::{capture, capture_note, drive, fsio, install, watch};
 use tauri::plugin::TauriPlugin;
@@ -362,6 +365,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
                 &hangar_note_core::import::sticky::scratch_parent(&data_dir),
             );
             let (gate, service) = hangar_note_core::open_notes(&root, &data_dir);
+            let writable = gate.current() == access::Access::Writable;
             let service = Arc::new(service);
             // Shared project notes (ADR 0021): a debug build never touches the keychain unless
             // asked to (`HANGAR_NOTE_REAL_KEYCHAIN=1`). Their earlier versions live in the private
@@ -422,6 +426,11 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             app.manage(hangar_note_core::requests::LinkGate::default());
             app.manage(QuitMemory::default());
             app.manage(Requests::default());
+            app.manage(desk_sets::SwitchGate::default());
+            app.manage(SetStore::open(
+                &hangar_note_core::sets_path(&root, &data_dir),
+                MetaWrites::for_access(writable),
+            ));
             app.manage(import::Imports::default());
             app.manage(image_gate::ImageGate::default());
             app.manage(tray::CurrentLabels::default());
@@ -545,6 +554,13 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::set_note_project_only,
             commands::hidden_stickies,
             commands::arrange_stickies,
+            desk_sets::list_desk_sets,
+            desk_sets::save_desk_set,
+            desk_sets::update_desk_set,
+            desk_sets::rename_desk_set,
+            desk_sets::delete_desk_set,
+            desk_sets::restore_desk_set,
+            desk_sets::switch_desk_set,
             commands::to_desktop,
             commands::from_desktop,
             commands::close_note,

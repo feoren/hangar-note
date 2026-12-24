@@ -434,6 +434,8 @@ export interface TrayLabels {
   quit: string;
   tooltip: string;
   untitled: string;
+  /** The submenu of the desk sets (ADR 0048). */
+  deskSets: string;
   /** "Install update {version}": the tray's item while an update is on offer (ADR 0014). */
   installUpdate: string;
 }
@@ -854,6 +856,9 @@ export const COMMAND_ERRORS = [
   "invalid",
   "category-exists",
   "category-limit",
+  "set-exists",
+  "set-limit",
+  "set-empty",
   "template-exists",
   "template-limit",
   "template-too-large",
@@ -1015,6 +1020,36 @@ export const setNoteProjectOnly = (projectOnly: boolean) =>
   invoke<boolean>("set_note_project_only", { projectOnly });
 /** Every sticky note in columns on the primary monitor, lost ones included (ADR 0018). */
 export const arrangeStickies = () => invoke<null>("arrange_stickies");
+
+/** A desk set (ADR 0048): never which notes it holds. */
+export interface DeskSet {
+  id: string;
+  name: string;
+  count: number;
+}
+
+export const listDeskSets = () => invoke<DeskSet[]>("list_desk_sets");
+/** Saves the sticky notes on the desktop under `name`; this and the next ones answer all sets. */
+export const saveDeskSet = (name: string) => invoke<DeskSet[]>("save_desk_set", { name });
+export const updateDeskSet = (id: string) => invoke<DeskSet[]>("update_desk_set", { id });
+export const renameDeskSet = (id: string, name: string) =>
+  invoke<DeskSet[]>("rename_desk_set", { id, name });
+export const deleteDeskSet = (id: string) => invoke<DeskSet[]>("delete_desk_set", { id });
+/** "Undo" of the last update or delete of that set. */
+export const restoreDeskSet = (id: string) => invoke<DeskSet[]>("restore_desk_set", { id });
+/** What a switch to a set came to, in numbers of sticky notes. */
+export interface SwitchReport {
+  /** Notes of the set that are on the desktop now. */
+  shown: number;
+  /** Could not save and are still on the desktop. */
+  stayed: number;
+  /** Of the set, deleted or archived. */
+  missing: number;
+  /** Of the set, whose window could not be opened. */
+  failed: number;
+}
+/** Shows the set. */
+export const switchDeskSet = (id: string) => invoke<SwitchReport>("switch_desk_set", { id });
 export const toDesktop = (folder: NoteFolder, id: string) =>
   invoke<null>("to_desktop", { folder, id });
 export const fromDesktop = (folder: NoteFolder, id: string) =>

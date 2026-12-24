@@ -897,8 +897,9 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
       noteRef.current = { ...open, onTop: view.onTop };
       setNote(noteRef.current);
     }
-    if (had < 2 && view.tabs.length < 2) return true;
+    // A desk set may have rolled an ordinary sticky note up or out (ADR 0048).
     refreshRolled();
+    if (had < 2 && view.tabs.length < 2) return true;
     // Just switched to: the keys go to the text, not to the strip left behind. Anything else
     // that changes the tabs leaves the focus where it is.
     const at = document.activeElement;

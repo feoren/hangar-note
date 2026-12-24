@@ -64,6 +64,7 @@ export function appMenuGroups(
   side: SidebarState,
   look: Look,
   help: HelpActions,
+  openDeskSets: () => void,
 ): AppMenuGroup[] {
   const { t } = m;
   const separator = (key: string): AppMenuItem => ({ type: "separator", key });
@@ -189,6 +190,7 @@ export function appMenuGroups(
     separator("sep-stickies"),
     // Every sticky note on the desktop, not this window (ADR 0018).
     { type: "action", label: t("tray.arrange"), run: m.arrangeStickyNotes },
+    { type: "action", label: t("sets.menu"), run: openDeskSets },
   ];
 
   return [

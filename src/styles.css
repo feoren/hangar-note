@@ -7806,3 +7806,28 @@ p.shared-line {
     border-top: 1px solid #d0d7de;
   }
 }
+
+/* Desktop sets (ADR 0048): the dialog of the keys, with a row per set. */
+.sets-dialog .keys-box {
+  display: grid;
+  gap: 12px;
+}
+
+.sets-dialog .keys-box > p {
+  margin: 0;
+}
+
+.sets-row {
+  display: grid;
+  gap: 4px;
+}
+
+.sets-row-more {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sets-row-more .field-hint {
+  flex: 1;
+}

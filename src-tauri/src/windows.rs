@@ -161,6 +161,9 @@ pub enum AppError {
     /// An image pasted into a private note or linked by one (ADR 0038).
     #[error(transparent)]
     Image(#[from] ImageError),
+    /// A desk set (ADR 0048).
+    #[error(transparent)]
+    Sets(#[from] hangar_note_core::sets::SetError),
     /// The shared project notes (ADR 0021).
     #[error(transparent)]
     Vault(#[from] hangar_note_core::vault::VaultError),
@@ -262,6 +265,7 @@ impl AppError {
             Self::Import(error) => error.code(),
             Self::ImportSession(error) => error.code(),
             Self::Vault(error) => error.code(),
+            Self::Sets(error) => error.code(),
             Self::Move(error) => error.code(),
             Self::Update(code) => code.as_str(),
             Self::Autostart(_) => AUTOSTART_CODE,
@@ -1051,7 +1055,9 @@ pub fn show_and_focus<R: Runtime>(window: &WebviewWindow<R>) {
 
 /// [`show_and_focus`] without bringing back a sticky note hidden by its project.
 fn show_focused<R: Runtime>(window: &WebviewWindow<R>) {
-    if !may_show(window.app_handle(), window.label()) {
+    if !may_show(window.app_handle(), window.label())
+        || sticky_tabs::is_leaving(window.app_handle(), window.label())
+    {
         return;
     }
     // The WebView first, so the window never shows an invisible one.
@@ -1066,6 +1072,9 @@ fn show_focused<R: Runtime>(window: &WebviewWindow<R>) {
 /// whose project became active again (ADR 0028), so the person keeps typing where they were.
 /// Elsewhere than on Windows a plain show.
 pub(crate) fn show_quietly<R: Runtime>(window: &WebviewWindow<R>) {
+    if sticky_tabs::is_leaving(window.app_handle(), window.label()) {
+        return;
+    }
     sight(window, Sighting::Shown);
     #[cfg(windows)]
     match window.hwnd() {
@@ -1115,6 +1124,7 @@ fn show_later<R: Runtime>(window: WebviewWindow<R>) {
                 .is_some_and(|life| life.with(|cycle| cycle.phase()) != HubPhase::Open);
         if closed_meanwhile
             || window.is_visible().unwrap_or(true)
+            || sticky_tabs::is_leaving(window.app_handle(), window.label())
             || crate::project_sticky::is_hidden(window.app_handle(), window.label())
             || sticky_tabs::is_behind(window.app_handle(), window.label())
         {
@@ -2814,6 +2824,7 @@ mod tests {
             ))),
             AppError::ImportSession(ImportCommandError::Busy),
             AppError::ImportSession(ImportCommandError::Unknown),
+            AppError::Sets(hangar_note_core::sets::SetError::Exists),
         ]
     }
 
@@ -2857,6 +2868,7 @@ mod tests {
                 | UpdateCode::NotSaved,
             )
             | AppError::Autostart(_)
+            | AppError::Sets(_)
             | AppError::Clipboard(_)
             | AppError::Task(_)
             | AppError::Tauri(_)
@@ -3090,6 +3102,7 @@ mod tests {
             "read-only",
             "busy",
             "unknown-import",
+            "set-exists",
         ];
         let errors = every_error();
         assert_eq!(errors.len(), codes.len());

@@ -1,6 +1,7 @@
 //! The icon in the notification area (ADR 0001): "All notes" (the notes area), "New note" (a
 //! sticky note in General), "Note for today" (ADR 0015), "Show all notes" (every sticky note to
-//! the front, a lost one back on the primary monitor), "Arrange sticky notes" (ADR 0018), "Quit".
+//! the front, a lost one back on the primary monitor), "Arrange sticky notes" (ADR 0018), the desk sets
+//! once there are some (ADR 0048), "Quit".
 //! A left click opens a new sticky note (ADR 0012), the one thing the icon is clicked for most; the gate
 //! of `windows::new_sticky` lets the second half of a double click open nothing more. "Quit" lets
 //! every editor save first (`windows::quit`). While an update of the app is on offer, the menu
@@ -23,10 +24,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde::Deserialize;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager as _, Runtime};
 
+use crate::desk_sets;
 use crate::jumplist::JumpList;
 use crate::updates::{self, Updates};
 use crate::windows;
@@ -44,6 +46,8 @@ const SHOW_ALL_ITEM: &str = "show-all";
 const ARRANGE_ITEM: &str = "arrange";
 const QUIT_ITEM: &str = "quit";
 const UPDATE_ITEM: &str = "update";
+/// Before the ID of a desk set in its menu item's ID.
+const SET_ITEM: &str = "set:";
 /// Where the update's version goes in [`TrayLabels::install_update`].
 pub const VERSION_PLACEHOLDER: &str = "{version}";
 /// Menu texts and tooltip are UI texts; a longer one is a mistake, not a translation.
@@ -59,6 +63,8 @@ pub struct TrayLabels {
     pub show_all: String,
     /// "Arrange sticky notes" (ADR 0018): every sticky note in columns on the primary monitor.
     pub arrange: String,
+    /// The submenu of the desk sets (ADR 0048).
+    pub desk_sets: String,
     pub quit: String,
     pub tooltip: String,
     /// The provisional title of a new note ("Note" becomes "Note 3").
@@ -75,6 +81,7 @@ impl Default for TrayLabels {
             today: "Note for today".into(),
             show_all: "Show all notes".into(),
             arrange: "Arrange sticky notes".into(),
+            desk_sets: "Desktop sets".into(),
             quit: "Quit".into(),
             tooltip: "Hangar Note".into(),
             untitled: "Note".into(),
@@ -107,6 +114,7 @@ impl TrayLabels {
             today: clean(&self.today, fallback.today),
             show_all: clean(&self.show_all, fallback.show_all),
             arrange: clean(&self.arrange, fallback.arrange),
+            desk_sets: clean(&self.desk_sets, fallback.desk_sets),
             quit: clean(&self.quit, fallback.quit),
             tooltip: clean(&self.tooltip, fallback.tooltip),
             untitled: clean(&self.untitled, fallback.untitled),
@@ -392,6 +400,29 @@ fn menu<R: Runtime>(app: &AppHandle<R>, labels: &TrayLabels) -> tauri::Result<Me
             .iter()
             .map(|item| *item as &dyn tauri::menu::IsMenuItem<R>),
     );
+    // The desk sets (ADR 0048), only once there is one.
+    let sets = desk_sets::tray_sets(app)
+        .into_iter()
+        .map(|set| {
+            // `&` marks a shortcut letter in a menu; doubled, it shows as itself.
+            MenuItem::with_id(
+                app,
+                format!("{SET_ITEM}{}", set.id),
+                set.name.replace('&', "&&"),
+                true,
+                None::<&str>,
+            )
+        })
+        .collect::<tauri::Result<Vec<_>>>()?;
+    let submenu;
+    if !sets.is_empty() {
+        let items: Vec<&dyn tauri::menu::IsMenuItem<R>> = sets
+            .iter()
+            .map(|item| item as &dyn tauri::menu::IsMenuItem<R>)
+            .collect();
+        submenu = Submenu::with_items(app, &labels.desk_sets, true, &items)?;
+        entries.push(&submenu);
+    }
     entries.push(&separator);
     entries.push(&quit);
     Menu::with_items(app, &entries)
@@ -435,7 +466,12 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, item: &str) {
             install_update(app);
             Ok(())
         }
-        _ => Ok(()),
+        _ => {
+            if let Some(id) = item.strip_prefix(SET_ITEM) {
+                desk_sets::switch_from_tray(app, id);
+            }
+            Ok(())
+        }
     };
     if let Err(error) = result {
         eprintln!("hangar-note: tray action failed: {error}");
@@ -515,6 +551,7 @@ mod tests {
             today: "Notiz für heute".into(),
             show_all: "x".repeat(200),
             arrange: "Haftnotizen ordnen".into(),
+            desk_sets: "Sets".into(),
             quit: " ".into(),
             tooltip: String::new(),
             untitled: "Notiz".into(),
@@ -603,7 +640,8 @@ mod tests {
     fn labels_arrive_as_in_the_contract() {
         let labels: TrayLabels = serde_json::from_value(serde_json::json!({
             "allNotes": "a", "newNote": "b", "showAll": "c", "quit": "d", "tooltip": "e",
-            "untitled": "f", "installUpdate": "g {version}", "today": "h", "arrange": "i"
+            "untitled": "f", "installUpdate": "g {version}", "today": "h", "arrange": "i",
+            "deskSets": "j"
         }))
         .unwrap();
         assert_eq!(labels.show_all, "c");

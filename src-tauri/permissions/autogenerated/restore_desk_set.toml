@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-restore-desk-set"
+description = "Enables the restore_desk_set command without any pre-configured scope."
+commands.allow = ["restore_desk_set"]
+
+[[permission]]
+identifier = "deny-restore-desk-set"
+description = "Denies the restore_desk_set command without any pre-configured scope."
+commands.deny = ["restore_desk_set"]

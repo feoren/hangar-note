@@ -44,6 +44,7 @@ pub mod replies;
 pub mod requests;
 pub mod search_filters;
 pub mod service;
+pub mod sets;
 pub mod settings;
 pub mod snap;
 pub mod sync_root;
@@ -80,6 +81,8 @@ const DEV_CATEGORIES_FILE: &str = ".hangar-note-categories.json";
 /// `marks.json` and `templates.json` of a development root, for the same reason (ADR 0015).
 const DEV_MARKS_FILE: &str = ".hangar-note-marks.json";
 const DEV_TEMPLATES_FILE: &str = ".hangar-note-templates.json";
+/// `sets.json` of a development root (ADR 0048), for the same reason.
+const DEV_SETS_FILE: &str = ".hangar-note-sets.json";
 
 /// Hangar Note's local data folder, without Tauri (for the `capture` client): the one the app's
 /// setup resolves, so a debug client with [`access::DATA_ENV`] talks to the isolated app only.
@@ -153,6 +156,14 @@ pub fn open_notes(root: &NotesRoot, data_dir: &Path) -> (AccessGate, NotesServic
         )
         .with_history(history::HistoryStore::open(&history_dir(root, data_dir))),
     )
+}
+
+/// Where the desk sets of `root` live (ADR 0048): beside the other data of this app's own.
+pub fn sets_path(root: &NotesRoot, data_dir: &Path) -> PathBuf {
+    match root.kind {
+        RootKind::Hangar => data_dir.join(sets::SETS_FILE),
+        RootKind::Development => root.path.join(DEV_SETS_FILE),
+    }
 }
 
 /// Where the earlier versions of `root`'s notes live (ADR 0019): always in Hangar Note's own data

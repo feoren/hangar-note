@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-rename-desk-set"
+description = "Enables the rename_desk_set command without any pre-configured scope."
+commands.allow = ["rename_desk_set"]
+
+[[permission]]
+identifier = "deny-rename-desk-set"
+description = "Denies the rename_desk_set command without any pre-configured scope."
+commands.deny = ["rename_desk_set"]

@@ -100,6 +100,20 @@
         "ru": "Вычисления в заметке: закончи пример знаком =, и результат бледно появится рядом; Tab или щелчок впишет его.",
         "tr": "Notta hesap: işlemi = ile bitir, sonuç arkasında soluk görünür; Tab veya tıklama yazar.",
         "zh": "笔记中的计算：算式以 = 结尾，结果会在后面淡色显示；按 Tab 或点击即可写入。"
+      },
+      {
+        "de": "Schreibtisch-Sets: Speichere deine Haftnotizen mit Plätzen und Tabs unter einem Namen und wechsle mit einem Klick, im Menü Ansicht oder im Infobereich.",
+        "en": "Desktop sets: save your sticky notes with their places and tabs under a name and switch with one click, in the View menu or the notification area.",
+        "el": "Σύνολα επιφάνειας: αποθήκευσε τις σημειώσεις σου με θέσεις και καρτέλες με ένα όνομα και άλλαξε με ένα κλικ.",
+        "es": "Conjuntos del escritorio: guarda tus notas con sus sitios y pestañas bajo un nombre y cambia con un clic.",
+        "fr": "Ensembles du bureau : enregistre tes notes avec leurs places et onglets sous un nom et change d’un clic.",
+        "it": "Set del desktop: salva le note adesive con posizioni e schede sotto un nome e cambia con un clic.",
+        "ja": "デスクトップセット：付箋を位置やタブごと名前を付けて保存し、ワンクリックで切り替えられます。",
+        "pl": "Zestawy pulpitu: zapisz karteczki z ich miejscami i kartami pod nazwą i przełączaj jednym kliknięciem.",
+        "pt": "Conjuntos do ambiente de trabalho: guarda as notas com os lugares e separadores sob um nome e muda com um clique.",
+        "ru": "Наборы рабочего стола: сохрани стикеры с их местами и вкладками под названием и переключайся одним щелчком.",
+        "tr": "Masaüstü setleri: yapışkan notlarını yerleri ve sekmeleriyle bir adla kaydet ve tek tıkla değiştir.",
+        "zh": "桌面组合：把便签连同位置和标签页按名称保存，一键切换。"
       }
     ]
   },

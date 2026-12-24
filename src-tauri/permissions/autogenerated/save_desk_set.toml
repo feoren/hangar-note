@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-desk-set"
+description = "Enables the save_desk_set command without any pre-configured scope."
+commands.allow = ["save_desk_set"]
+
+[[permission]]
+identifier = "deny-save-desk-set"
+description = "Denies the save_desk_set command without any pre-configured scope."
+commands.deny = ["save_desk_set"]

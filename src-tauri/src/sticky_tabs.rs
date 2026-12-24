@@ -45,6 +45,9 @@ pub struct TabState {
     quiet: Mutex<HashSet<String>>,
     /// Sticky windows whose view has not rendered yet: they show themselves once it has.
     loading: Mutex<HashSet<String>>,
+    /// Windows a desk set has taken off the screen while it switches (ADR 0048): nothing shows
+    /// them until it is over.
+    leaving: Mutex<HashSet<String>>,
     /// Windows with a tab action of theirs under way.
     busy: Mutex<HashSet<String>>,
     /// Held while tabs change; see the module's head.
@@ -68,7 +71,8 @@ impl TabState {
             .contains(label)
     }
 
-    fn ops(&self) -> MutexGuard<'_, ()> {
+    /// Also held while a desk set rebuilds the windows (ADR 0048).
+    pub(crate) fn ops(&self) -> MutexGuard<'_, ()> {
         self.ops.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -96,6 +100,22 @@ pub fn begin<R: Runtime>(app: &AppHandle<R>, label: &str) -> Result<Turn<R>, App
         app: app.clone(),
         label: label.to_owned(),
     })
+}
+
+pub(crate) fn is_loading<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
+    app.try_state::<TabState>()
+        .is_some_and(|state| TabState::has(&state.loading, label))
+}
+
+pub(crate) fn is_leaving<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
+    app.try_state::<TabState>()
+        .is_some_and(|state| TabState::has(&state.leaving, label))
+}
+
+pub(crate) fn set_leaving<R: Runtime>(app: &AppHandle<R>, label: &str, leaving: bool) {
+    if let Some(state) = app.try_state::<TabState>() {
+        TabState::set(&state.leaving, label, leaving);
+    }
 }
 
 /// Whether the view of the sticky window `label` is still to render.
@@ -231,7 +251,7 @@ pub fn conceal_others<R: Runtime>(app: &AppHandle<R>, label: &str) {
 /// `meta.json` holds for it; builds it first when this run has none. `focus`: it takes the focus.
 /// `over`: the window it takes over, whose place in physical pixels is exact also across monitors
 /// with different scaling.
-fn present<R: Runtime>(
+pub(crate) fn present<R: Runtime>(
     app: &AppHandle<R>,
     service: &NotesService,
     key: &NoteKey,

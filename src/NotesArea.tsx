@@ -28,6 +28,7 @@ import {
   SIDEBAR_WIDTH_DEFAULT,
 } from "./columnWidth";
 import { ArchivePage } from "./ArchivePage";
+import { DeskSetsDialog } from "./DeskSetsDialog";
 import { KeysDialog } from "./KeysDialog";
 import { LEVEL_PANEL_ID, levelTabId } from "./LevelBar";
 import { layoutFor, narrowRoom, navFolded, type Layout } from "./looks";
@@ -128,6 +129,7 @@ export function NotesArea({ app }: { app: AppSettings }) {
   const opener = useRef<HTMLElement | null>(null);
 
   const [keysShown, setKeysShown] = useState(false);
+  const [setsShown, setSetsShown] = useState(false);
   const [licensesShown, setLicensesShown] = useState(false);
   const updates = useUpdate();
   /**
@@ -253,20 +255,28 @@ export function NotesArea({ app }: { app: AppSettings }) {
   /** Built when the menu opens, so it always shows the current state. */
   const menu = () => fromOverlay(menuGroups());
   const menuGroups = (): AppMenuGroup[] =>
-    appMenuGroups(m, { shown: folded ? shownOverlay : side.open, toggle: toggleSide }, m.look, {
-      showKeys: () => {
-        setKeysShown(true);
+    appMenuGroups(
+      m,
+      { shown: folded ? shownOverlay : side.open, toggle: toggleSide },
+      m.look,
+      {
+        showKeys: () => {
+          setKeysShown(true);
+        },
+        showLicenses: () => {
+          setLicensesShown(true);
+        },
+        updates: updates.enabled,
+        checkUpdates: () => {
+          m.openPlace("settings", () => {
+            setUpdatesAsked(true);
+          });
+        },
       },
-      showLicenses: () => {
-        setLicensesShown(true);
+      () => {
+        setSetsShown(true);
       },
-      updates: updates.enabled,
-      checkUpdates: () => {
-        m.openPlace("settings", () => {
-          setUpdatesAsked(true);
-        });
-      },
-    });
+    );
   /** Whether the sidebar is shown beside the notes, where the edge button folds it away. */
   const besideShown = !folded && side.open;
 
@@ -352,6 +362,13 @@ export function NotesArea({ app }: { app: AppSettings }) {
             m={m}
             onClose={() => {
               setKeysShown(false);
+            }}
+          />
+        )}
+        {setsShown && (
+          <DeskSetsDialog
+            onClose={() => {
+              setSetsShown(false);
             }}
           />
         )}

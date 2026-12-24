@@ -1467,6 +1467,11 @@ const STICKY_PREVIEW = {
   problemCount: 1,
 };
 
+const DESK_SETS = [
+  { id: "work", name: "Work", count: 4 },
+  { id: "trip", name: "Trip planning", count: 2 },
+];
+
 const handlers: Record<string, (args: Args) => unknown> = {
   get_status: () => status,
   take_hub_requests: () => [],
@@ -1517,6 +1522,9 @@ const handlers: Record<string, (args: Args) => unknown> = {
   write_note: () => "v2",
   write_sticky: () => "v2",
   list_trash: () => [],
+  // Desk sets (check scene sets): an update answers the same list, so the line with Undo shows.
+  list_desk_sets: () => DESK_SETS,
+  update_desk_set: () => DESK_SETS,
   get_settings: () => settings,
   set_settings: (args) => {
     const value = args.value;

@@ -42,6 +42,7 @@ use crate::notes::{
     check_id, excerpt, folder_key, validate_title, FolderInfo, NoteFolder, NotesError, NotesStore,
     ScanRead, SearchHit, GENERAL_KEY, MAX_NOTE_BYTES, MAX_SCOPES, MAX_SCOPE_NOTES,
 };
+use crate::sets::{self, Applied, SetNote};
 use crate::tasks;
 use crate::templates::{
     name_from_title, DeletedTemplate, DeletedTemplateRef, TemplateError, TemplateStore,
@@ -512,7 +513,7 @@ pub struct Excerpt {
 }
 
 /// A note, named by scope key and ID: what sticky windows and `meta.json` know.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NoteKey {
     pub scope: String,
     pub id: String,
@@ -1389,6 +1390,35 @@ impl NotesService {
         let _editors = lock(&self.editors);
         tabs::drop_gone(&self.meta, gone)?;
         Ok(())
+    }
+
+    /// Whether a desk set can put `key` on the desktop: the note is there and not archived.
+    pub fn can_show(&self, key: &NoteKey) -> bool {
+        !self
+            .marks
+            .with(|marks| marks.is_archived(&key.scope, &key.id))
+            && self
+                .store
+                .folder_for_key(&key.scope)
+                .is_some_and(|folder| self.store.title(&folder, &key.id).is_ok())
+    }
+
+    /// Puts the desktop as the set's `notes` say (`sets::apply`, ADR 0048) under the editor lock
+    /// (B2); of the other sticky notes only those in `saved` leave, and an empty new one of them
+    /// goes, as closing it does.
+    pub fn switch_desk(
+        &self,
+        notes: &[SetNote],
+        saved: &HashSet<NoteKey>,
+    ) -> Result<Applied, ServiceError> {
+        let applied = {
+            let _editors = lock(&self.editors);
+            sets::apply(&self.meta, notes, |key| self.can_show(key), saved)?
+        };
+        for key in &applied.left {
+            self.remove_if_empty_new(key);
+        }
+        Ok(applied)
     }
 
     /// Closing one new note nobody wrote into removes it, as closing it in its window does
@@ -2439,6 +2469,29 @@ mod tests {
         // `create_with_text` is no new note a person has yet to write in.
         assert!(!service.remove_if_empty_new(&old));
         assert!(service.store().title(&folder, &old.id).is_ok());
+    }
+
+    #[test]
+    fn a_switch_removes_a_new_note_only_while_it_is_still_empty() {
+        let dir = TempDir::new("service-switch-empty");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let new = |service: &NotesService| {
+            let (note, _) = service
+                .create_untitled_on_desktop(&folder, "New note", NoteColor::Lemon, |_| {})
+                .unwrap();
+            NotesService::key(&folder, &note.id).unwrap()
+        };
+        let empty = new(&service);
+        let typed = new(&service);
+        service
+            .write(Editor::Sticky, &folder, &typed.id, "milk", None)
+            .unwrap();
+        let saved = HashSet::from([empty.clone(), typed.clone()]);
+        let applied = service.switch_desk(&[], &saved).unwrap();
+        assert_eq!(applied.left.len(), 2);
+        assert!(service.store().title(&folder, &empty.id).is_err());
+        assert!(service.store().title(&folder, &typed.id).is_ok());
     }
 
     #[test]
