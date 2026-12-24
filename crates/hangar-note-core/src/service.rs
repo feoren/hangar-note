@@ -38,6 +38,7 @@ use crate::history::{HistoryError, HistoryStore, HistorySummary, VersionKind, Ve
 use crate::images::without_images_cut;
 use crate::links::{self, Candidate};
 use crate::locked::moves::under_way;
+use crate::locked::steps::io_step;
 use crate::marks::{valid_day, MarkError, MarkStore, Marks};
 use crate::meta::{CardPlace, MetaError, MetaStore, NoteColor, NoteLook};
 use crate::notes::away::{Gone, PlainFile};
@@ -1363,12 +1364,22 @@ impl NotesService {
         // A look at the links that is under way would put the note's back.
         self.backlinks_generation.fetch_add(1, Ordering::Relaxed);
         lock(&self.link_cache).remove(&(key.scope.clone(), key.id.clone()));
+        let between = |name| {
+            let path = std::path::Path::new(&key.id);
+            io_step(name, path).map_err(|source| NotesError::Io {
+                path: path.to_path_buf(),
+                source,
+            })
+        };
         tabs::leave(&self.meta, key, None)?;
+        between("looks-meta")?;
         self.meta.forget_note(&key.scope, &key.id)?;
+        between("looks-marks")?;
         self.marks.change(|marks| {
             marks.forget_note(&key.scope, &key.id);
             Ok::<_, MarkError>(())
         })?;
+        between("looks-categories")?;
         self.categories.forget_note(&key.scope, &key.id)?;
         Ok(())
     }

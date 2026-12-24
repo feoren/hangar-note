@@ -462,6 +462,17 @@ impl Moves<'_> {
             .map_err(LockedError::io("the mark of a locked note"))
     }
 
+    /// Until the move goes on, a note that is still in the list as it was keeps versions again. Not
+    /// worth another error: the next run marks it anew.
+    fn unmark_if_there(&self, journal: &Journal) {
+        let there = self.service.store().is_unchanged(journal.plain());
+        if there.unwrap_or(false) {
+            if let Err(error) = self.unmark(journal) {
+                eprintln!("hangar-note: the mark of a note was not removed: {error}");
+            }
+        }
+    }
+
     fn unmark(&self, journal: &Journal) -> Result<(), LockedError> {
         step("unmark", &self.data_dir.join(&journal.note))?;
         self.away()
@@ -656,7 +667,10 @@ impl Moves<'_> {
             match gone {
                 Ok(Gone::Removed) => {}
                 Ok(Gone::Changed) => return self.call_off(&journal, Outcome::BothKept),
-                Ok(Gone::NotYet) => return Ok(journal.moved(Outcome::NotFinished)),
+                Ok(Gone::NotYet) => {
+                    self.unmark_if_there(&journal);
+                    return Ok(journal.moved(Outcome::NotFinished));
+                }
                 Err(MoveError::Locked(error)) => {
                     // The plaintext is the only copy that counts now: back where it was.
                     let store = self.service.store();
@@ -672,7 +686,10 @@ impl Moves<'_> {
                     }
                     return Ok(journal.moved(Outcome::Stopped { code: error.code() }));
                 }
-                Err(error) => return Err(error),
+                Err(error) => {
+                    self.unmark_if_there(&journal);
+                    return Err(error);
+                }
             }
             journal.phase = Phase::Removed;
             journal.entry = None;

@@ -1340,6 +1340,7 @@ fn forget_dir(dir: &Path, space: Space) -> io::Result<usize> {
             break;
         }
         for entry in &found {
+            crate::locked::steps::io_step("version-file", dir)?;
             remove(entry)?;
             removed += 1;
         }
@@ -1356,6 +1357,7 @@ fn forget_dir(dir: &Path, space: Space) -> io::Result<usize> {
                 .to_str()
                 .is_some_and(crate::fsio::is_atomic_temp_name);
             if is_temp && entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                crate::locked::steps::io_step("version-file", dir)?;
                 fs::remove_file(entry.path())?;
             }
         }

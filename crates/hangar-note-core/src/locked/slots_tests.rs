@@ -847,3 +847,30 @@ fn a_new_slot_that_does_not_read_back_leaves_the_old_one() {
         .contains("pending"));
     slots.unlock(&s.store, &device, &s.vault).unwrap();
 }
+
+#[test]
+fn a_set_up_does_not_end_with_an_access_file_that_was_changed() {
+    let f = fresh("slots-new-changed");
+    let new = NewVault::generate().unwrap();
+    let [first, second] = groups(&new);
+    let none = HashSet::new();
+    // It stopped after the file was written, and the code was confirmed since.
+    let blocker = f.dir.path().join("data").join(".locked-vaults.json.lock");
+    fs::create_dir_all(&blocker).unwrap();
+    assert!(new.finish(&f.store, &none, [&first, &second]).is_err());
+    fs::remove_dir(&blocker).unwrap();
+    unlock_with_code(&f.store, new.vault(), &none, &new.code()).unwrap();
+    let file = f
+        .dir
+        .path()
+        .join("notes")
+        .join(LOCKED_DIR)
+        .join(new.vault().to_hex())
+        .join("vault.json");
+    fs::write(&file, "{").unwrap();
+    assert!(matches!(
+        new.finish(&f.store, &none, [&first, &second]),
+        Err(SlotError::Notes(LockedError::AccessChanged))
+    ));
+    assert_eq!(f.store.home().unwrap(), None);
+}

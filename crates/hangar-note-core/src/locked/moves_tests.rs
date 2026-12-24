@@ -389,6 +389,10 @@ fn a_crash_at_any_step_of_locking_loses_and_leaves_nothing() {
         "trash-index",
         "temp-file",
         "versions",
+        "version-file",
+        "looks-meta",
+        "looks-marks",
+        "looks-categories",
         "places",
         "journal-delete",
         "journal-deleted",
@@ -814,6 +818,10 @@ fn a_journal_that_is_damaged_or_points_elsewhere_deletes_nothing() {
         good.replace("\"general\"", "\"../data\""),
         good.replace(".locking-", "../"),
         good.replace("\"v\":1", "\"v\":2"),
+        good.replace(
+            &format!("\"entry\":{{\"id\":\"{}\"", w.id),
+            "\"entry\":{\"id\":\"1c5b9f3e-4d2e-4f60-9bac-2d3e4f5a6b7c\"",
+        ),
     ] {
         assert_ne!(bad, good);
         fs::write(&journal, &bad).unwrap();
@@ -1695,4 +1703,209 @@ fn a_read_only_note_is_deleted_as_well() {
     fs::set_permissions(w.file(), rights).unwrap();
     assert!(is_done(&app.lock(&w).unwrap()));
     w.assert_locked(&app);
+}
+
+/// Without the earlier version first: two edits within minutes make one version.
+fn assert_versions_are_kept(w: &World, app: &App) {
+    app.service.history().forget("general", &w.id).unwrap();
+    let general = NoteFolder::general();
+    app.service
+        .write(Editor::Hub, &general, &w.id, "marker-body later", None)
+        .unwrap();
+    assert_eq!(app.versions(w), 1);
+}
+
+fn put_on_the_desktop(app: &App, id: &str, open: bool) {
+    app.service
+        .meta()
+        .update("general", id, |look| look.open = open)
+        .unwrap();
+}
+
+#[test]
+fn a_note_put_on_the_desktop_in_the_middle_stays_and_keeps_its_versions() {
+    let (w, app) = World::new("moves-opened");
+    let (w, app) = (Rc::new(w), Rc::new(app));
+    let (world, inner) = (w.clone(), app.clone());
+    let error = at_step(
+        "mark",
+        move || put_on_the_desktop(&inner, &world.id, true),
+        || app.lock(&w).unwrap_err(),
+    );
+    assert_eq!(error.code(), "on-desktop");
+    assert_eq!(app.plain_texts(), [TEXT]);
+    assert!(w.file().is_file());
+    assert_eq!(app.versions(&w), 1);
+    put_on_the_desktop(&app, &w.id, false);
+    assert_versions_are_kept(&w, &app);
+    let resumed = app.moves().resume(Some(&w.ring)).unwrap();
+    assert_eq!(resumed.moves[0].outcome, Outcome::BothKept);
+    assert_eq!(app.versions(&w), 1);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_note_that_cannot_be_hidden_yet_keeps_its_versions() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let (w, app) = World::new("moves-held-versions");
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(w.file())
+        .unwrap();
+    assert_eq!(app.lock(&w).unwrap().outcome, Outcome::NotFinished);
+    drop(held);
+    assert_versions_are_kept(&w, &app);
+}
+
+#[test]
+fn only_the_confirmed_ring_carries_a_move_on() {
+    let (w, app) = World::new("moves-other-ring");
+    crash_before("sealed-written", || {
+        let _ = app.lock(&w);
+    });
+    let app = App::open(w.dir.path());
+    let other = KeyRing::generate(&mut OsEntropy).unwrap();
+    let resumed = app.moves().resume(Some(&other)).unwrap();
+    assert_eq!(resumed.moves[0].outcome, Outcome::Waiting);
+    assert_eq!(app.plain_texts(), [TEXT]);
+}
+
+#[test]
+fn the_lock_is_removed_from_the_newest_state_only() {
+    let (w, app) = World::new("moves-older");
+    assert!(is_done(&app.lock(&w).unwrap()));
+    for freshness in [super::Freshness::Older, super::Freshness::Conflict] {
+        let mut note = app.locked_note(&w);
+        note.freshness = freshness;
+        assert!(matches!(
+            app.moves().remove_lock(&w.ring, &note),
+            Err(MoveError::Locked(LockedError::Changed))
+        ));
+    }
+    assert_eq!(w.journals(), 0);
+    w.assert_locked(&app);
+}
+
+#[test]
+fn the_text_written_back_is_compared_before_the_sealed_one_goes() {
+    let (w, app) = World::new("moves-back-compared");
+    assert!(is_done(&app.lock(&w).unwrap()));
+    let file = w.file();
+    let steps = Rc::new(RefCell::new(Vec::new()));
+    let seen = steps.clone();
+    let moved = with_hook(
+        move |name, _| {
+            if name == "back-index" {
+                fs::write(&file, "marker-body cut").unwrap();
+            }
+            seen.borrow_mut().push(name);
+            Ok(())
+        },
+        || app.unlock(&w).unwrap(),
+    );
+    assert_eq!(moved.outcome, Outcome::BothKept);
+    assert!(!steps.borrow().contains(&"color") && !steps.borrow().contains(&"sealed-hide"));
+    assert_eq!(app.locked_note(&w).plain.body.as_str(), TEXT);
+    assert_eq!(app.plain_texts(), ["marker-body cut"]);
+}
+
+#[test]
+fn the_id_of_a_deleted_note_is_not_given_again() {
+    let (w, app) = World::new("moves-back-id");
+    assert!(is_done(&app.lock(&w).unwrap()));
+    let general = NoteFolder::general();
+    let deleted = app
+        .service
+        .create_with_text(&general, "Other", "marker-body-other", COLOR)
+        .unwrap();
+    app.service.delete(&general, &deleted).unwrap();
+    let index = w.scope().join(".trash").join("trash.json");
+    let text = fs::read_to_string(&index).unwrap();
+    fs::write(&index, text.replace(&deleted, &w.id)).unwrap();
+    let moved = app.unlock(&w).unwrap();
+    assert!(is_done(&moved));
+    assert_ne!(moved.note, w.id);
+    let rows = app.service.list_notes(&general).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, moved.note);
+}
+
+#[test]
+fn a_locked_note_leaves_its_window_of_tabs() {
+    let (w, app) = World::new("moves-tabs");
+    let general = NoteFolder::general();
+    let beside = app
+        .service
+        .create_with_text(&general, "Other", "beside", COLOR)
+        .unwrap();
+    let key = |id: &str| NoteKey {
+        scope: "general".to_owned(),
+        id: id.to_owned(),
+    };
+    put_on_the_desktop(&app, &beside, true);
+    put_on_the_desktop(&app, &w.id, true);
+    let meta = app.service.meta();
+    assert!(crate::ui::tabs::join(meta, &key(&beside), &key(&w.id), None).unwrap());
+    put_on_the_desktop(&app, &w.id, false);
+    // An older Hangar Note running beside this one opens it once more when its file is gone.
+    let (w, app) = (Rc::new(w), Rc::new(app));
+    let (world, inner) = (w.clone(), app.clone());
+    let moved = at_step(
+        "looks",
+        move || put_on_the_desktop(&inner, &world.id, true),
+        || app.lock(&w).unwrap(),
+    );
+    assert!(is_done(&moved));
+    let look = app.service.meta().get("general", &beside);
+    assert!(look.open && look.tabs.is_none());
+    w.assert_locked(&app);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_store_that_cannot_be_written_is_cleaned_up_later() {
+    for name in [
+        "meta.json",
+        "marks.json",
+        "categories.json",
+        "sets.json",
+        "reminders.json",
+    ] {
+        let (w, app) = World::new("moves-store-refused");
+        let path = app.data.join(name);
+        let rights = fs::metadata(&path).unwrap().permissions();
+        let mut read_only = rights.clone();
+        read_only.set_readonly(true);
+        fs::set_permissions(&path, read_only).unwrap();
+        assert!(app.lock(&w).is_err(), "{name}");
+        assert_eq!(w.journals(), 1, "{name}");
+        fs::set_permissions(&path, rights).unwrap();
+        let resumed = app.moves().resume(None).unwrap();
+        assert!(is_done(&resumed.moves[0]), "{name}");
+        w.assert_locked(&app);
+    }
+}
+
+#[test]
+fn a_file_changed_after_it_was_put_back_is_not_taken_for_the_note() {
+    let (w, app) = crashed_before("plain-delete", "moves-put-back-changed");
+    remove_sealed(&w, &app.locked_note(&w).id);
+    crash_before("plain-back-index", || {
+        let _ = app.moves().resume(None);
+    });
+    let app = App::open(w.dir.path());
+    fs::write(w.file(), "marker-body of another").unwrap();
+    app.moves().resume(None).unwrap();
+    let general = NoteFolder::general();
+    let rows = app.service.list_notes(&general).unwrap();
+    assert_eq!(rows.len(), 1);
+    app.moves().resume(None).unwrap();
+    let rows = app.service.list_notes(&general).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_ne!(rows[0].id, w.id);
+    assert_eq!(
+        fs::read_to_string(w.file()).unwrap(),
+        "marker-body of another"
+    );
 }
