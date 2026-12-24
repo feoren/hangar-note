@@ -450,7 +450,12 @@ impl NoteChat {
                 };
             }
         }
-        let messages = prompt::build(read, selection, question, &ask.history);
+        // Without randomness for the marks around the note, nothing is sent.
+        let Ok(messages) = prompt::build(read, selection, question, &ask.history) else {
+            return StartView::Unavailable {
+                reason: Unavailable::Refused,
+            };
+        };
         let part = Zeroizing::new(match selection {
             Some((from, to)) => base[from..to].to_owned(),
             None => read.to_string(),
