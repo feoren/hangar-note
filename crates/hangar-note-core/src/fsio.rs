@@ -548,16 +548,7 @@ pub fn delete_checked(
 ) -> io::Result<bool> {
     #[cfg(windows)]
     let file = {
-        use std::os::windows::fs::OpenOptionsExt as _;
-        use windows_sys::Win32::Foundation::GENERIC_READ;
-        use windows_sys::Win32::Storage::FileSystem::{
-            DELETE, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
-        };
-        let file = OpenOptions::new()
-            .access_mode(GENERIC_READ | DELETE)
-            .share_mode(FILE_SHARE_READ)
-            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(path)?;
+        let file = open_to_delete(path)?;
         let meta = file.metadata()?;
         if !meta.is_file() || is_link_meta(&meta) {
             return Ok(false);
@@ -584,48 +575,118 @@ pub fn delete_checked(
     Ok(true)
 }
 
+/// Reading and deleting, shared for reading only, a link itself instead of its target.
+#[cfg(windows)]
+fn open_to_delete(path: &Path) -> io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use windows_sys::Win32::Foundation::GENERIC_READ;
+    use windows_sys::Win32::Storage::FileSystem::{
+        DELETE, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, FILE_WRITE_ATTRIBUTES,
+    };
+    let open = |access| {
+        OpenOptions::new()
+            .access_mode(access)
+            .share_mode(FILE_SHARE_READ)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)
+    };
+    // The attributes only for `delete_older`; whoever may not change them can still delete.
+    match open(GENERIC_READ | DELETE | FILE_WRITE_ATTRIBUTES) {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            open(GENERIC_READ | DELETE)
+        }
+        opened => opened,
+    }
+}
+
+/// Sets one of the file's properties through its handle.
+#[cfg(windows)]
+fn set_info<T>(
+    file: &File,
+    class: windows_sys::Win32::Storage::FileSystem::FILE_INFO_BY_HANDLE_CLASS,
+    info: &T,
+) -> io::Result<()> {
+    use std::os::windows::io::AsRawHandle as _;
+    use windows_sys::Win32::Storage::FileSystem::SetFileInformationByHandle;
+    let size = u32::try_from(std::mem::size_of::<T>()).map_err(io::Error::other)?;
+    // SAFETY: the handle belongs to the borrowed file and is open; `info` is a plain struct of
+    // `size` bytes that is only read during the call, and every caller passes the class it is meant
+    // for.
+    let done = unsafe {
+        SetFileInformationByHandle(
+            file.as_raw_handle(),
+            class,
+            std::ptr::from_ref(info).cast(),
+            size,
+        )
+    };
+    if done == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 /// Deletes the file behind a handle opened with `DELETE`: its name goes at once, as with
 /// [`fs::remove_file`], or where the file system cannot do that when the handle closes.
 #[cfg(windows)]
 fn delete_open(file: &File) -> io::Result<()> {
-    use std::os::windows::io::AsRawHandle as _;
+    delete_posix(file).or_else(|_| delete_older(file))
+}
+
+#[cfg(windows)]
+fn delete_posix(file: &File) -> io::Result<()> {
     use windows_sys::Win32::Storage::FileSystem::{
-        FileDispositionInfo, FileDispositionInfoEx, SetFileInformationByHandle,
-        FILE_DISPOSITION_FLAG_DELETE, FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE,
-        FILE_DISPOSITION_FLAG_POSIX_SEMANTICS, FILE_DISPOSITION_INFO, FILE_DISPOSITION_INFO_EX,
-        FILE_INFO_BY_HANDLE_CLASS,
+        FileDispositionInfoEx, FILE_DISPOSITION_FLAG_DELETE,
+        FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE, FILE_DISPOSITION_FLAG_POSIX_SEMANTICS,
+        FILE_DISPOSITION_INFO_EX,
     };
-    fn set<T>(file: &File, class: FILE_INFO_BY_HANDLE_CLASS, info: &T) -> io::Result<()> {
-        let size = u32::try_from(std::mem::size_of::<T>()).map_err(io::Error::other)?;
-        // SAFETY: the handle belongs to the borrowed file and is open; `info` is a plain struct of
-        // `size` bytes that is only read during the call, and both callers pass the class it is
-        // meant for.
-        let done = unsafe {
-            SetFileInformationByHandle(
-                file.as_raw_handle(),
-                class,
-                std::ptr::from_ref(info).cast(),
-                size,
-            )
-        };
-        if done == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(())
-    }
     let posix = FILE_DISPOSITION_INFO_EX {
         Flags: FILE_DISPOSITION_FLAG_DELETE
             | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS
             | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE,
     };
-    // FAT and some network drives know only the older way.
-    set(file, FileDispositionInfoEx, &posix).or_else(|_| {
-        set(
+    set_info(file, FileDispositionInfoEx, &posix)
+}
+
+/// FAT and some network drives know only this way, which refuses a read-only file: the attribute
+/// goes first, through the same handle, and comes back if the file stays.
+#[cfg(windows)]
+fn delete_older(file: &File) -> io::Result<()> {
+    use std::os::windows::fs::MetadataExt as _;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileDispositionInfo, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY, FILE_DISPOSITION_INFO,
+    };
+    let before = file.metadata()?.file_attributes();
+    let read_only = before & FILE_ATTRIBUTE_READONLY != 0;
+    if read_only {
+        // Zero would mean "leave them as they are".
+        let others = before & !FILE_ATTRIBUTE_READONLY;
+        set_attributes(
             file,
-            FileDispositionInfo,
-            &FILE_DISPOSITION_INFO { DeleteFile: true },
-        )
+            if others == 0 {
+                FILE_ATTRIBUTE_NORMAL
+            } else {
+                others
+            },
+        )?;
+    }
+    let gone = FILE_DISPOSITION_INFO { DeleteFile: true };
+    set_info(file, FileDispositionInfo, &gone).inspect_err(|_| {
+        if read_only {
+            let _ = set_attributes(file, before);
+        }
     })
+}
+
+/// The times stay: zero means unchanged.
+#[cfg(windows)]
+fn set_attributes(file: &File, attributes: u32) -> io::Result<()> {
+    use windows_sys::Win32::Storage::FileSystem::{FileBasicInfo, FILE_BASIC_INFO};
+    let info = FILE_BASIC_INFO {
+        FileAttributes: attributes,
+        ..Default::default()
+    };
+    set_info(file, FileBasicInfo, &info)
 }
 
 /// How many names (hard links) the open file has. A file with a second name may be a name for a
@@ -1160,6 +1221,57 @@ pub fn try_set_aside(path: &Path) -> io::Result<std::path::PathBuf> {
 mod tests {
     use super::*;
     use crate::test_support::TempDir;
+
+    /// T5: what FAT and some network drives need, tried here where both ways exist.
+    #[cfg(windows)]
+    #[test]
+    fn the_older_way_to_delete_takes_a_read_only_file_too() {
+        let dir = TempDir::new("fsio-older");
+        for read_only in [false, true] {
+            let path = dir.path().join("a.md");
+            fs::write(&path, b"marker").unwrap();
+            let mut permissions = fs::metadata(&path).unwrap().permissions();
+            permissions.set_readonly(read_only);
+            fs::set_permissions(&path, permissions).unwrap();
+            let file = open_to_delete(&path).unwrap();
+            delete_older(&file).unwrap();
+            drop(file);
+            assert!(!path.exists(), "{read_only}");
+        }
+    }
+
+    /// A file that cannot be deleted after all is read-only as before.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_the_older_way_leaves_stays_read_only() {
+        let dir = TempDir::new("fsio-older-stays");
+        let path = dir.path().join("a.md");
+        fs::write(&path, b"marker").unwrap();
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(true);
+        let modified = fs::metadata(&path).unwrap().modified().unwrap();
+        fs::set_permissions(&path, permissions).unwrap();
+        let file = without_delete(&path);
+        assert!(delete_older(&file).is_err());
+        drop(file);
+        let now = fs::metadata(&path).unwrap();
+        assert!(now.permissions().readonly());
+        assert_eq!(now.modified().unwrap(), modified);
+        assert_eq!(fs::read(&path).unwrap(), b"marker");
+    }
+
+    /// May change the attributes and not delete.
+    #[cfg(windows)]
+    fn without_delete(path: &Path) -> File {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_READ_ATTRIBUTES, FILE_WRITE_ATTRIBUTES,
+        };
+        OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES)
+            .open(path)
+            .unwrap()
+    }
 
     #[test]
     fn a_new_file_never_replaces_one_already_there() {
