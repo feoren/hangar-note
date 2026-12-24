@@ -102,6 +102,19 @@ impl Serialize for SessionError {
     }
 }
 
+/// What saving the recovery code as a file did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "is", rename_all = "kebab-case")]
+pub enum CodeFile {
+    Saved {
+        path: String,
+    },
+    Cancelled,
+    /// The place is the notes folder, the app's data folder, a Git work tree or a synced folder;
+    /// nothing was written.
+    NotThere,
+}
+
 // ----- State ---------------------------------------------------------------------------------
 
 /// Everything the notes area may know while the notes are locked, and what a person has to be

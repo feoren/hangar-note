@@ -269,6 +269,12 @@ impl LockedNotes {
         self.vault_of(session).is_ok()
     }
 
+    /// Whether some session is open right now.
+    pub fn is_unlocked(&self) -> bool {
+        let session = lock(&self.state).open_session();
+        session.is_some_and(|session| self.is_open(session))
+    }
+
     /// The person typed or clicked in a window with a locked note.
     pub fn input(&self, session: u64) -> Answer<()> {
         self.active(session).map(drop)
@@ -576,6 +582,14 @@ impl LockedNotes {
         })
     }
 
+    /// "Unlock" on a sticky note's cover, with the device's sign-in. What is told once waits for the
+    /// notes area.
+    pub fn unlock_sticky(&self, label: &str) -> Answer<()> {
+        let sticky = self.desk.of(label).ok_or(LockedError::UnknownNote)?;
+        self.unlock_with_device(Some(&sticky.vault.to_hex()))
+            .map(drop)
+    }
+
     fn device(&self) -> Answer<Box<dyn DeviceUnlock>> {
         self.shell.device().ok_or(SessionError::Busy)
     }
@@ -716,6 +730,21 @@ impl LockedNotes {
     /// Whether a file with the code may lie there.
     pub fn code_file_allowed(&self, path: &Path) -> bool {
         slots::code_file_allowed(&self.notes_root, &self.data_dir, path)
+    }
+
+    /// Writes the code of the set-up under way to `path`, which the person chose, readable by the
+    /// owner only. `heading` is the first line, in the person's language.
+    pub fn save_code_file(&self, path: &Path, heading: &str) -> Answer<CodeFile> {
+        let code = self.set_up_code()?;
+        let text = code_file_text(heading, &code)?;
+        if !self.code_file_allowed(path) {
+            return Ok(CodeFile::NotThere);
+        }
+        crate::fsio::write_atomic_owner_only(path, text.as_bytes())
+            .map_err(LockedError::io("file with the recovery code"))?;
+        Ok(CodeFile::Saved {
+            path: path.display().to_string(),
+        })
     }
 
     /// The two groups are typed back: the vault is made, and it is open. A wrong group keeps the
@@ -991,6 +1020,17 @@ impl LockedNotes {
             }
         }
         Err(SessionError::Unsaved)
+    }
+
+    /// The window is gone. What it passed on is saved; locked, there is nothing left of it.
+    pub fn window_gone(&self, view: &str) {
+        let session = lock(&self.state).open_session();
+        let Some(session) = session else {
+            return;
+        };
+        if let Err(error) = self.close(session, view, None) {
+            eprintln!("hangar-note: a locked note's window is gone, its note not closed: {error}");
+        }
     }
 
     // ----- Changing notes --------------------------------------------------------------------------
@@ -1425,6 +1465,12 @@ impl LockedNotes {
         self.changed_outside();
         Ok(())
     }
+}
+
+pub(super) fn code_file_text(heading: &str, code: &str) -> Answer<Zeroizing<String>> {
+    let heading = crate::notes::validate_title(heading)
+        .map_err(|_| LockedError::InvalidTitle("no heading of one line"))?;
+    Ok(Zeroizing::new(format!("{heading}\n\n{code}\n")))
 }
 
 /// Neither key, title nor text.

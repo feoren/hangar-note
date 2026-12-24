@@ -48,7 +48,7 @@ mod versions_tests;
 
 use std::io;
 
-pub use hangar_team_crypto::notes::NotesCryptoError;
+pub use hangar_team_crypto::notes::{NotesCryptoError, VaultId};
 use serde::Serialize;
 
 pub use format::{Vault, VaultFile, VaultMode};

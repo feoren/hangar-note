@@ -18,6 +18,14 @@ pub const DESK_FILE: &str = "locked-desk.json";
 /// The windows' labels: `locked-note-<number>`, given out per run. A window never says which note
 /// it shows; only this module knows.
 pub const STICKY_PREFIX: &str = "locked-note-";
+/// Whether a window of this label shows a locked note. Which one, and whether it is on the desktop
+/// at all, only [`Desk`] knows.
+pub fn is_sticky_label(label: &str) -> bool {
+    label
+        .strip_prefix(STICKY_PREFIX)
+        .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// More is a file somebody else wrote.
 const MAX_STICKIES: usize = 200;
 

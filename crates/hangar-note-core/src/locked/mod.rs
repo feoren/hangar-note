@@ -54,7 +54,7 @@ use std::io;
 
 use hangar_team_crypto::notes::NotesCryptoError;
 
-pub use desk::{Sticky, DESK_FILE, STICKY_PREFIX};
+pub use desk::{is_sticky_label, Sticky, DESK_FILE, STICKY_PREFIX};
 pub use draft::{CopyNames, SealedDraft};
 pub use format::{LockedMeta, LockedPlain, NoteState};
 pub use known::Freshness;
@@ -68,6 +68,7 @@ pub use store::{
     FoundVault, Kept, Listing, LockedNote, LockedRow, LockedStore, Opened, Saved, SealedFile,
     TrashRow, Trust, VaultState,
 };
+pub use views::CodeFile;
 
 use crate::fsio::{self, StorageCode};
 use crate::notes;

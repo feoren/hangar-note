@@ -255,6 +255,19 @@ impl Requests {
         lock(&self.memory).clone()
     }
 
+    /// Nothing that waits here names the note any more: it is being locked away (ADR 0053).
+    pub fn forget_note(&self, note: &str) {
+        lock(&self.pending).retain(|request| {
+            !matches!(
+                request,
+                HubRequest::OpenNote { id, .. }
+                    | HubRequest::Versions { id, .. }
+                    | HubRequest::Print { id, .. } if id == note
+            )
+        });
+        lock(&self.memory).take_if(|memory| memory.contains(note));
+    }
+
     /// Returns whether it changed.
     pub fn set_project(&self, folder: PathBuf) -> bool {
         let mut project = lock(&self.project);
@@ -270,6 +283,41 @@ mod tests {
 
     fn abs() -> PathBuf {
         PathBuf::from(if cfg!(windows) { r"C:\p" } else { "/p" })
+    }
+
+    /// A locked note is named nowhere any more (ADR 0053).
+    #[test]
+    fn a_forgotten_note_is_in_no_request_and_no_memory() {
+        let requests = Requests::default();
+        let id = "marker-id";
+        for id in [id, "other-id"] {
+            for request in [
+                HubRequest::OpenNote {
+                    folder: None,
+                    id: id.into(),
+                },
+                HubRequest::Versions {
+                    folder: None,
+                    id: id.into(),
+                },
+                HubRequest::Print {
+                    folder: None,
+                    id: id.into(),
+                },
+            ] {
+                requests.push(request);
+            }
+        }
+        requests.push(HubRequest::Quick);
+        requests.remember(r#"{"open":"other-id"}"#.into()).unwrap();
+        requests.forget_note(id);
+        assert!(requests.memory().is_some());
+        requests.remember(r#"{"open":"marker-id"}"#.into()).unwrap();
+        requests.forget_note(id);
+        assert_eq!(requests.memory(), None);
+        let left = requests.take();
+        assert_eq!(left.len(), 4);
+        assert!(!format!("{left:?}").contains(id));
     }
 
     #[test]

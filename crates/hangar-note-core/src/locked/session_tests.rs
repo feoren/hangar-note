@@ -1114,3 +1114,129 @@ fn plaintext_that_comes_back_is_told_and_only_that_can_be_taken() {
     w.notes().accept_plain(&found[0]).unwrap();
     assert!(w.status().news.moves.reappeared.is_empty());
 }
+
+// ----- For the app's windows --------------------------------------------------------------------------
+
+#[test]
+fn a_windows_label_is_a_prefix_and_a_number() {
+    for label in ["locked-note-1", "locked-note-42"] {
+        assert!(is_sticky_label(label), "{label}");
+    }
+    for label in [
+        "locked-note-",
+        "locked-note-x",
+        "locked-note-1x",
+        "locked-note-+1",
+        "note-1",
+        "shared-note-1",
+        "xlocked-note-1",
+        "hub",
+        "",
+    ] {
+        assert!(!is_sticky_label(label), "{label}");
+    }
+}
+
+/// "Unlock" on a sticky note names its window, never a vault or a note.
+#[test]
+fn a_sticky_note_unlocks_with_the_device() {
+    let mut w = World::new("session-sticky-unlock");
+    let id = w.note();
+    let label = w.notes().to_desktop(w.session, &id).unwrap().label;
+    w.lock();
+    assert!(!w.notes().is_unlocked());
+    assert_eq!(code(w.notes().unlock_sticky(&label)), "no-device-slot");
+    w.unlock();
+    w.notes().prepare_device(w.session).unwrap();
+    w.notes().add_device(w.session, false).unwrap();
+    assert_eq!(code(w.notes().unlock_sticky(&label)), BUSY_CODE);
+    w.lock();
+    assert_eq!(code(w.notes().unlock_sticky("locked-note-99")), "not-found");
+    w.notes().unlock_sticky(&label).unwrap();
+    assert!(w.notes().is_unlocked());
+    let session = w.notes().sticky_status(&label).unwrap().session.unwrap();
+    let note = w.notes().open_sticky(session, &label).unwrap();
+    assert_eq!(*note.text, *TEXT);
+}
+
+#[test]
+fn a_window_that_goes_leaves_its_text_on_disk() {
+    let w = World::new("session-gone");
+    let id = w.note();
+    w.notes().draft(w.session, HUB, "marker typed").unwrap();
+    w.notes().window_gone(HUB);
+    assert_eq!(code(w.notes().save(w.session, HUB, None)), NO_VIEW_CODE);
+    assert_eq!(w.text(&id), "marker typed");
+    w.notes().window_gone("locked-note-99");
+    w.lock();
+    w.notes().window_gone(HUB);
+}
+
+#[test]
+fn the_code_is_written_only_during_a_set_up_and_only_where_it_may_lie() {
+    let dir = TempDir::new("session-code-file");
+    let elsewhere = TempDir::new("session-code-elsewhere");
+    let app = start(&dir, FakeShell::default());
+    let file = elsewhere.path().join("code.txt");
+    assert_eq!(
+        code(app.notes.save_code_file(&file, "Marker")),
+        NO_SET_UP_CODE
+    );
+    let set_up = app.notes.begin_set_up().unwrap();
+    let beside = dir.path().join("notes").join("code.txt");
+    fs::create_dir_all(beside.parent().unwrap()).unwrap();
+    let refused = app.notes.save_code_file(&beside, "Marker").unwrap();
+    assert_eq!(refused, CodeFile::NotThere);
+    assert!(!beside.exists());
+    assert_eq!(
+        code(app.notes.save_code_file(&file, "two\nlines")),
+        crate::notes::INVALID_TITLE_CODE
+    );
+    // The tests' folders lie in a Git work tree, so nothing may be written there either.
+    let refused = app.notes.save_code_file(&file, "Marker").unwrap();
+    assert_eq!(refused, CodeFile::NotThere);
+    assert!(!file.exists());
+    let text = super::session::code_file_text("Marker", &set_up.code).unwrap();
+    assert_eq!(*text, format!("Marker\n\n{}\n", *set_up.code));
+    assert!(!format!("{refused:?}").contains(&*set_up.code));
+}
+
+/// The ways of the local channel, a chat, the search and "Send to Hangar" into the notes: each
+/// goes through the plain notes' service, which knows none of the locked ones, open or not.
+#[test]
+fn the_plain_notes_side_never_sees_a_locked_note() {
+    let mut w = World::new("session-other-ways");
+    let general = NoteFolder::general();
+    let id = w
+        .app
+        .service
+        .create_with_text(&general, TITLE, TEXT, COLOR)
+        .unwrap();
+    let source = w.app.service.open_note(&general, &id).unwrap();
+    assert_eq!(source.title, TITLE);
+    let moved = w.notes().lock_note(w.session, &general, &id).unwrap();
+    assert_eq!(moved.error, None);
+    let locked = w.notes().list(w.session).unwrap().rows[0].id.clone();
+    for open in [true, false] {
+        if !open {
+            w.lock();
+        }
+        for query in ["Marker-Title-7f3a", "marker-body-91c4", &locked] {
+            assert!(w.app.service.search(query).unwrap().is_empty(), "{query}");
+        }
+        assert!(w.app.service.excerpts(&general, 50).unwrap().is_empty());
+        for id in [&id, &locked] {
+            assert!(w.app.service.open_note(&general, id).is_err());
+            assert!(w.app.service.store().read_note(&general, id).is_err());
+        }
+        let hex = w.vault.to_hex();
+        for scope in ["locked", &hex, &scope_of(&w.vault)] {
+            assert!(
+                w.app.service.store().folder_for_key(scope).is_none(),
+                "{scope}"
+            );
+        }
+        assert!(w.app.service.list_trash(&general).unwrap().is_empty());
+    }
+    w.unlock();
+}

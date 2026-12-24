@@ -111,6 +111,16 @@ pub enum QuitStep {
 /// note that can never save (folder gone, disk full) cannot trap the user in the app.
 pub const QUIT_ANYWAY_WITHIN: Duration = Duration::from_secs(10);
 
+/// Whether a "Quit" chosen at `now` follows one that stayed open, and so ends the app whatever is
+/// unsaved. One chosen before the refusal (a second click while the views were still asked) has
+/// not seen it.
+pub fn quits_anyway(refused_at: Option<Instant>, now: Instant) -> bool {
+    refused_at.is_some_and(|at| {
+        now.checked_duration_since(at)
+            .is_some_and(|since| since < QUIT_ANYWAY_WITHIN)
+    })
+}
+
 /// `refused_at`: when the last "Quit" stayed open, if one did; `now`: when this "Quit" was chosen.
 pub fn quit_step(
     results: Vec<(String, Asked)>,
@@ -123,13 +133,7 @@ pub fn quit_step(
         .map(|(id, _)| id)
         .collect();
     // A hanging view does not keep the app from quitting: it would never end otherwise.
-    // A "Quit" chosen before the refusal (a second click while the views were still asked) is not
-    // one that saw it.
-    let again = refused_at.is_some_and(|at| {
-        now.checked_duration_since(at)
-            .is_some_and(|since| since < QUIT_ANYWAY_WITHIN)
-    });
-    if unsaved.is_empty() || again {
+    if unsaved.is_empty() || quits_anyway(refused_at, now) {
         QuitStep::Quit
     } else {
         QuitStep::Stay(unsaved)

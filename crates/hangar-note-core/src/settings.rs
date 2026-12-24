@@ -26,6 +26,7 @@ use crate::fsio::{
     lock, lock_path_beside, read_capped, take_lock, try_set_aside, write_atomic, StorageCode,
 };
 use crate::hotkey::{ClipboardNoteShortcut, NewNoteShortcut, QuickSearchShortcut};
+use crate::locked::IdleLimit;
 use crate::meta::NoteColor;
 use crate::palette::{self, OwnColor, Palette, PaletteRead};
 
@@ -416,6 +417,14 @@ pub struct Settings {
         deserialize_with = "tolerant_reminder_time"
     )]
     pub reminder_time: String,
+    /// After how many minutes without input the locked notes lock (ADR 0053): 1, 5 or 15; any other
+    /// value is the default. Changed only through `set_locked_minutes`, kept by
+    /// [`SettingsStore::set`].
+    #[serde(
+        default = "default_locked_minutes",
+        deserialize_with = "tolerant_locked_minutes"
+    )]
+    pub locked_minutes: u64,
 }
 
 pub const REMINDER_TIME_DEFAULT: &str = "09:00";
@@ -439,6 +448,15 @@ fn tolerant_reminder_time<'de, D: Deserializer<'de>>(deserializer: D) -> Result<
         .as_str()
         .filter(|time| valid_time(time))
         .map_or_else(default_reminder_time, str::to_owned))
+}
+
+fn default_locked_minutes() -> u64 {
+    IdleLimit::default().minutes()
+}
+
+fn tolerant_locked_minutes<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
+    let minutes = serde_json::Value::deserialize(deserializer)?.as_u64();
+    Ok(IdleLimit::from_minutes(minutes.unwrap_or_default()).minutes())
 }
 
 fn open_by_default() -> bool {
@@ -538,6 +556,7 @@ impl Default for Settings {
             text_size: TEXT_SIZE_DEFAULT,
             reminders: true,
             reminder_time: default_reminder_time(),
+            locked_minutes: default_locked_minutes(),
         }
     }
 }
@@ -817,7 +836,7 @@ impl SettingsStore {
     /// [`Settings::list_width`], [`Settings::last_project`], [`Settings::new_note_shortcut`],
     /// [`Settings::quick_search_shortcut`], [`Settings::clipboard_note_shortcut`],
     /// [`Settings::update_checks`], [`Settings::last_update_check`], [`Settings::keep_versions`],
-    /// [`Settings::card_mode`]): those keep their stored values, since the settings page sends its
+    /// [`Settings::card_mode`], [`Settings::locked_minutes`]): those keep their stored values, since the settings page sends its
     /// settings without them.
     /// The fields are named one by one, so a new field has to be sorted to one side or the other.
     pub fn set(&self, settings: Settings) -> Result<Settings, SettingsError> {
@@ -844,6 +863,7 @@ impl SettingsStore {
             today_template,
             keep_versions: _,
             card_mode: _,
+            locked_minutes: _,
             open_stickies,
             list_lines,
             reminders,
@@ -1092,6 +1112,12 @@ impl SettingsStore {
         self.update(|settings| settings.keep_versions = enabled)
     }
 
+    /// Stores the locked notes' time limit; a number that is none is the default.
+    pub fn set_locked_minutes(&self, minutes: u64) -> Result<Settings, SettingsError> {
+        let minutes = IdleLimit::from_minutes(minutes).minutes();
+        self.update(|settings| settings.locked_minutes = minutes)
+    }
+
     /// Stores how the paper look's cards behave when they are moved; no card's place changes.
     pub fn set_card_mode(&self, mode: CardMode) -> Result<Settings, SettingsError> {
         self.update(|settings| settings.card_mode = mode)
@@ -1145,6 +1171,7 @@ mod tests {
             list_lines: 3,
             reminders: false,
             reminder_time: "07:30".to_owned(),
+            locked_minutes: 5,
             note_font: NoteFont::JetbrainsMono,
             text_size: TEXT_SIZE_DEFAULT,
         };
@@ -1159,7 +1186,8 @@ mod tests {
                 "lightAppearance": "paper", "darkAppearance": "plum", "accent": "blue",
                 "newNoteColor": "mint",
                 "colorNames": { "sky": "Arbeit" }, "hubOnTop": false, "look": "paper",
-                "sidebarOpen": true, "sidebarWidth": 248, "listWidth": null,
+                "sidebarOpen": true, "sidebarWidth": 248, "lockedMinutes": 5,
+                "listWidth": null,
                 "lastProject": null, "newNoteShortcut": "win-alt-n",
                 "quickSearchShortcut": "win-alt-f", "clipboardNoteShortcut": "win-alt-v",
                 "updateChecks": true,
@@ -1252,6 +1280,34 @@ mod tests {
             .unwrap();
         assert!(!saved.keep_versions);
         assert!(!SettingsStore::open(dir.path()).get().keep_versions);
+    }
+
+    /// ADR 0053: 1, 5 or 15 minutes, never "never"; only its own command changes it.
+    #[test]
+    fn the_locked_notes_time_limit_has_its_own_command() {
+        let read = |json: &str| {
+            serde_json::from_str::<Settings>(json)
+                .unwrap()
+                .locked_minutes
+        };
+        for json in [
+            "{}",
+            r#"{"lockedMinutes":0}"#,
+            r#"{"lockedMinutes":-1}"#,
+            r#"{"lockedMinutes":7}"#,
+            r#"{"lockedMinutes":"never"}"#,
+            r#"{"lockedMinutes":null}"#,
+        ] {
+            assert_eq!(read(json), 5, "{json}");
+        }
+        assert_eq!(read(r#"{"lockedMinutes":15}"#), 15);
+        let dir = TempDir::new("settings-locked-minutes");
+        let store = SettingsStore::open(dir.path());
+        assert_eq!(store.set_locked_minutes(1).unwrap().locked_minutes, 1);
+        let saved = store.set(Settings::default()).unwrap();
+        assert_eq!(saved.locked_minutes, 1);
+        assert_eq!(SettingsStore::open(dir.path()).get().locked_minutes, 1);
+        assert_eq!(store.set_locked_minutes(900).unwrap().locked_minutes, 5);
     }
 
     /// ADR 0043: one window per note unless the person chose tabs; an unknown value and a file
