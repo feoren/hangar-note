@@ -995,3 +995,6 @@ Whoever has lost both the code and Hello can set up a new place on request; the 
 
 ## [2026-12-24] update | ADR 0053: no printing of the code
 The first version offers the recovery code to be copied, saved as a file or written down, not printed. Pages changed: decisions/0053-locked-notes.md.
+
+## [2026-12-24] update | ADR 0053: fifth security review
+Trash copies go only with the note's present text, repeated saves do not hold off the time limit, a move that waits for an old vault can be given up, a set-up that went through is recognized, sticky notes keep their place when Windows ends, and `flush` counts locked notes. Pages changed: decisions/0053-locked-notes.md.

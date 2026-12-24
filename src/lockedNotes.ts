@@ -60,6 +60,8 @@ export interface Move {
   scope: string;
   note: string;
   locked: string;
+  /** The locked note's vault: only its code carries a waiting move on. */
+  vault: string;
   outcome: MoveOutcome;
 }
 
@@ -81,6 +83,8 @@ export interface LockedNews {
   waitingForDisk: boolean;
   recovered: number;
   vaultFileChanged: boolean;
+  /** Rescued text comes back once new notes may go into the open vault. */
+  rescuedWaiting: boolean;
   moves: Moves;
 }
 
@@ -109,6 +113,8 @@ export interface SetUp {
   code: string;
   /** The two groups to type back, counted from 0. */
   asked: [number, number];
+  /** The new vault. Once it is the home, the set-up went through, whatever its end answered. */
+  vault: string;
 }
 
 export type CodeFile = { is: "saved"; path: string } | { is: "cancelled" | "not-there" };
@@ -284,6 +290,7 @@ const readMove = (value: unknown): Move => {
     scope: string(move.scope),
     note: string(move.note),
     locked: string(move.locked),
+    vault: name(move.vault),
     outcome: readOutcome(move.outcome),
   };
 };
@@ -316,6 +323,7 @@ const readNews = (value: unknown): LockedNews => {
     waitingForDisk: boolean(news.waitingForDisk),
     recovered: number(news.recovered),
     vaultFileChanged: boolean(news.vaultFileChanged),
+    rescuedWaiting: boolean(news.rescuedWaiting),
     moves: readMoves(news.moves),
   };
 };
@@ -351,7 +359,7 @@ export const parseSetUp = parser((value): SetUp => {
   const [first, second, ...more] = list(setUp.asked, number);
   if (first === undefined || second === undefined || more.length > 0 || first === second) fail();
   const code = string(setUp.code);
-  return code === "" ? fail() : { code, asked: [first, second] };
+  return code === "" ? fail() : { code, asked: [first, second], vault: name(setUp.vault) };
 });
 
 export const parseCodeFile = parser((value): CodeFile => {

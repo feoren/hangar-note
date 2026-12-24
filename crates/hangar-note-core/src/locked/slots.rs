@@ -239,7 +239,10 @@ impl NewVault {
         if !right {
             return Err(SlotError::GroupsDiffer);
         }
+        // An earlier try got through, and only what came after it failed.
+        let there = store.home_entry()? == Some(self.vault.to_hex());
         let (free, before) = match &self.takes {
+            _ if there => (true, None),
             Takes::FreePlace => (store.home()?.is_none(), None),
             Takes::PlaceOf(home) => (store.home_entry()? == *home, home.as_deref()),
         };
@@ -248,10 +251,12 @@ impl NewVault {
         }
         let slot = crypto::seal_code_slot(&self.ring, &self.vault, &self.code, &mut OsEntropy)
             .map_err(LockedError::Crypto)?;
-        match store.make_vault(&self.vault, &slot) {
-            // An earlier try of this very vault got this far.
-            Ok(()) | Err(LockedError::Exists) => {}
-            Err(error) => return Err(error.into()),
+        if !there {
+            match store.make_vault(&self.vault, &slot) {
+                // An earlier try of this very vault got this far.
+                Ok(()) | Err(LockedError::Exists) => {}
+                Err(error) => return Err(error.into()),
+            }
         }
         let opened = store.confirm(&self.vault, projects, |slot| {
             let ring = open_slot(slot, &self.vault, &self.code)?;
@@ -265,7 +270,9 @@ impl NewVault {
         if opened.vault_file_changed {
             return Err(LockedError::AccessChanged.into());
         }
-        store.take_home(&self.vault, before)?;
+        if !there {
+            store.take_home(&self.vault, before)?;
+        }
         Ok(opened.ring)
     }
 }

@@ -25,6 +25,7 @@ use super::moves::{MoveError, Moves, Outcome, Places, Remains};
 use super::outbox::{seal_open_notes, OpenNote, Outbox};
 use super::slots::{self, DeviceSlots, DeviceUnlock, NewVault, PendingSlot, SlotError};
 use super::state::{IdleLimit, LockReason, LockState, Now, Phase, Refused, Step};
+use super::steps::step;
 use super::store::{Kept, Listing, LockedNote, LockedStore, Saved, TrashRow, Trust};
 use super::views::*;
 use super::{CopyNames, LockedError};
@@ -45,7 +46,7 @@ const SETTLE: Duration = Duration::from_millis(25);
 /// somebody's until they are ten minutes old.
 const MOVES_AGAIN: Duration = Duration::from_secs(11 * 60);
 /// A new recovery code that nobody typed back goes from memory after this long.
-const SET_UP_LIFE: Duration = Duration::from_secs(20 * 60);
+const SET_UP_LIFE_MS: u64 = 20 * 60 * 1000;
 /// How long quitting waits for a save or a move under way.
 const WORK_ENDS: Duration = Duration::from_secs(2);
 /// Text typed right while its view closes is sealed again this often.
@@ -109,7 +110,7 @@ impl Names {
 struct SetUpUnderWay {
     /// Told apart from a later one by who puts it back after a failed try.
     number: u64,
-    since: Instant,
+    since: Now,
     new: NewVault,
 }
 
@@ -292,6 +293,8 @@ impl LockedNotes {
             // An unlock in between may have uncovered the windows again.
             Step::Cover(_) | Step::Finish => self.lock_began(),
             Step::Locked | Step::Nothing => {
+                // An unlock that began right after the first time may have opened a prompt.
+                self.shell.cancel_prompts();
                 self.drop_secrets();
                 self.woken.notify_all();
                 // Last: a set-up or an unlock in between may have uncovered the windows.
@@ -330,6 +333,8 @@ impl LockedNotes {
         self.shell.cover();
         self.shell.cancel_prompts();
         self.drop_secrets();
+        // Told again after the next unlock.
+        lock(&self.news).rescued_waiting = false;
         self.woken.notify_all();
         self.shell.changed();
     }
@@ -384,8 +389,9 @@ impl LockedNotes {
         for (_, error) in lost {
             eprintln!("hangar-note: a text of a locked note could not be sealed: {error}");
         }
+        // At the end of Windows no page can answer: the notes lie there again after the next start.
         for label in &finished.unanswered {
-            self.desk.remove(label);
+            self.desk.window_closed(label);
         }
         self.shell.destroy(&finished.unanswered);
         self.flush();
@@ -415,9 +421,10 @@ impl LockedNotes {
             self.lock_began();
         }
         self.settle();
+        let now = (self.clock)();
         let old = lock(&self.set_ups)
             .now
-            .take_if(|set_up| set_up.since.elapsed() >= SET_UP_LIFE);
+            .take_if(|set_up| now.since(set_up.since) >= SET_UP_LIFE_MS);
         if old.is_some() {
             self.shell.changed();
         }
@@ -425,10 +432,38 @@ impl LockedNotes {
 
     /// A covered window has handed over what was typed last, or had nothing.
     pub fn handed_over(&self, session: u64, view: &str, text: Option<&str>) -> Answer<()> {
-        let taken = text.map_or(Ok(()), |text| self.take_in(session, view, text));
+        let taken = text.map_or(Ok(()), |text| self.take_in(session, view, text).map(drop));
         let _step = lock(&self.state).answered(session, view, (self.clock)());
         self.woken.notify_all();
         taken
+    }
+
+    /// Saves what the windows passed on, for another program that asks: not the person's input.
+    /// Whether every text is on a disk now; not while the windows still hand over at a lock.
+    pub fn save_all(&self) -> bool {
+        let _work = lock(&self.work);
+        let unsaved =
+            |state: &LockState<Access, OpenNote>| state.views_with(|open| open.draft().is_some());
+        let (session, views) = {
+            let state = lock(&self.state);
+            (state.open_session(), unsaved(&state))
+        };
+        for view in views {
+            if let Err(error) = session.map_or(Ok(SaveView::Saved), |id| self.save_view(id, &view))
+            {
+                eprintln!("hangar-note: a locked note was not saved: {error}");
+            }
+        }
+        self.flush();
+        {
+            let state = lock(&self.state);
+            if state.phase() == Phase::Locking || !unsaved(&state).is_empty() {
+                return false;
+            }
+        }
+        // A lock that just ended may still be handing its texts to the outbox.
+        let _settled = lock(&self.settling);
+        self.outbox.is_empty()
     }
 
     /// Tries to write what no disk has taken yet.
@@ -485,7 +520,7 @@ impl LockedNotes {
             },
             Err(error) => Home::Trouble { code: error.code() },
         };
-        let found = self.store.vaults()?;
+        let found = self.store.vaults_to_show()?;
         let notes = found
             .iter()
             .filter(|found| matches!(found.trust, Trust::Home | Trust::Writable))
@@ -537,7 +572,7 @@ impl LockedNotes {
         if let Some(vault) = vault {
             return Ok(VaultId::from_hex(vault).ok_or(LockedError::NoVault)?);
         }
-        let found = self.store.vaults()?;
+        let found = self.store.vaults_to_show()?;
         let home = found.iter().find(|found| found.trust == Trust::Home);
         match (home, &found[..]) {
             (Some(home), _) => Ok(home.vault),
@@ -626,6 +661,10 @@ impl LockedNotes {
         let _work = lock(&self.work);
         self.flush();
         let trouble = self.recover(session).err().map(|error| error.code());
+        let read_only = LockedError::Unconfirmed.code();
+        let rescued_waiting = trouble == Some(read_only) && self.store.has_rescued(&vault);
+        lock(&self.news).rescued_waiting = rescued_waiting;
+        let trouble = trouble.filter(|_| !rescued_waiting);
         self.resume(Some(session));
         self.shell.changed();
         Ok(Unlocked {
@@ -646,6 +685,7 @@ impl LockedNotes {
                 .recover(&self.lease(session), &vault, &untitled)?;
             lock(&self.news).recovered += made.len();
         }
+        lock(&self.news).rescued_waiting = false;
         lock(&self.chores).rescued = false;
         Ok(())
     }
@@ -654,6 +694,11 @@ impl LockedNotes {
     pub fn allow_writing(&self, session: u64) -> Answer<()> {
         let vault = self.active(session)?;
         self.store.allow_writing(&vault)?;
+        // Its rescued texts and moves waited for this.
+        *lock(&self.chores) = Chores {
+            rescued: self.store.has_rescued(&vault),
+            moves_at: None,
+        };
         self.shell.changed();
         Ok(())
     }
@@ -696,13 +741,15 @@ impl LockedNotes {
         let answer = SetUp {
             code: new.code(),
             asked: new.asked_groups(),
+            vault: new.vault().to_hex(),
         };
+        let since = (self.clock)();
         let number = {
             let mut set_ups = lock(&self.set_ups);
             set_ups.number += 1;
             set_ups.now = Some(SetUpUnderWay {
                 number: set_ups.number,
-                since: Instant::now(),
+                since,
                 new,
             });
             set_ups.number
@@ -913,15 +960,20 @@ impl LockedNotes {
 
     // ----- Texts --------------------------------------------------------------------------------
 
-    /// What the window holds now, passed on at least twice a second.
+    /// What the window holds now, passed on at least twice a second. Only another text than before
+    /// is the person's doing: a page repeats what a disk refused for as long as it takes.
     pub fn draft(&self, session: u64, view: &str, text: &str) -> Answer<()> {
         // First the text: the time limit may have passed before it came.
-        self.take_in(session, view, text)?;
-        self.input(session)
+        if self.take_in(session, view, text)? {
+            self.input(session)
+        } else {
+            self.vault_of(session).map(drop)
+        }
     }
 
-    /// Also while the session's notes are being locked.
-    fn take_in(&self, session: u64, view: &str, text: &str) -> Answer<()> {
+    /// Also while the session's notes are being locked. Whether the text is another one than the
+    /// view had.
+    fn take_in(&self, session: u64, view: &str, text: &str) -> Answer<bool> {
         let set = lock(&self.state).update_view(session, view, |open| open.set_draft(text));
         match set {
             Ok(set) => Ok(set?),
@@ -1108,7 +1160,7 @@ impl LockedNotes {
 
     /// Every window of the note closes, its text saved first; its sticky note goes.
     fn close_everywhere(&self, session: u64, vault: &VaultId, id: &str) -> Answer<()> {
-        let sticky = self.desk.label_of(vault, id);
+        let sticky = self.desk.entry_of(vault, id);
         for view in self.views_of(vault, id) {
             self.close_view(session, &view)?;
         }
@@ -1143,6 +1195,7 @@ impl LockedNotes {
             })??;
         }
         rows.sort_by_key(|row| std::cmp::Reverse(row.deleted_at));
+        step("read-ends", &self.data_dir)?;
         self.vault_of(session)?;
         Ok(rows.into_iter().map(TrashView::from).collect())
     }
@@ -1197,6 +1250,7 @@ impl LockedNotes {
         let plain =
             self.store
                 .version(&self.lease(session), &vault, id, version, &self.untitled())?;
+        step("read-ends", &self.data_dir)?;
         self.vault_of(session)?;
         Ok(VersionText {
             text: plain.body.clone(),
@@ -1305,11 +1359,7 @@ impl LockedNotes {
                 Err(error) if error.code() == NO_VIEW_CODE => {}
                 closed => closed?,
             }
-        } else if lock(&self.state)
-            .views_with(|_| true)
-            .iter()
-            .any(|view| view == label)
-        {
+        } else if lock(&self.state).has_view(label) {
             return Err(SessionError::Unsaved);
         }
         self.desk.remove(label);

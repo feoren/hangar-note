@@ -53,14 +53,18 @@ impl OpenNote {
     }
 
     /// Takes the view's text. One that is too large is refused here, while the person types, so
-    /// that sealing it at locking cannot fail for its size; the draft before it stays.
-    pub fn set_draft(&mut self, text: &str) -> Result<(), LockedError> {
+    /// that sealing it at locking cannot fail for its size; the draft before it stays. Whether the
+    /// text is another one than the view had.
+    pub fn set_draft(&mut self, text: &str) -> Result<bool, LockedError> {
         if text.len() > MAX_NOTE_BYTES {
             return Err(LockedError::TooLarge);
         }
+        let writing = self.writing.as_ref().map(|writing| &writing.text);
+        let before = self.draft.as_ref().or(writing);
+        let changed = before.unwrap_or(&self.note.plain.body).as_str() != text;
         // Kept also when it is the note's own text: a save of another one may be on its way.
         self.draft = Some(Zeroizing::new(text.into()));
-        Ok(())
+        Ok(changed)
     }
 
     /// The text nobody has sealed yet, if any.

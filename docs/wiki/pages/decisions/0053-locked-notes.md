@@ -291,12 +291,19 @@ for good.
   with an old number is refused.
 - The state's mutex is never held over a disk access: files are read before the key is used and
   written after it, long lists in batches, and the session is checked again each time.
+- **Input** is what the person does: a draft or a save counts only if its text is another one than the
+  view had. The page repeats a save the disk refuses, and that must not keep the notes open.
 - The limit is checked in every backend command, not only by a timer, by the monotonic and the
   system clock; the earlier one wins. On wake-up too.
 - If Windows cannot report session changes yet (`RPC_S_INVALID_BINDING`), the registration is tried
   again; until it works there is no unlocking.
 - Views with text are destroyed or reloaded, also the notes area: an emptied text field keeps its
   undo history. No cache of titles outlives the lock.
+- A sticky note whose window did not answer loses the window, not its place: it is in the list of the
+  next start. At the end of Windows no page can answer, since the main thread waits then. What was typed
+  in the last 500 ms may be missing, and "The last characters may be missing" is held in memory only,
+  so after such an end nobody says it.
+- Prompts are cancelled before and after the state changes: an unlock may begin in between.
 - A sticky note stays on the desktop as a cover with a lock and "Unlock", without title and with a
   neutral window title. Places are kept in a file of their own (`locked-desk.json`), since older versions take an unknown
   scope in `meta.json` for a deleted note (`src-tauri/src/windows.rs:2163`).
@@ -433,6 +440,8 @@ Linux. The code works everywhere. Lock events of each platform feed the same sta
   program may call the shutdown off, and Windows waits for the answer to both.
 - **Quit:** locks and waits. A text that no disk takes keeps the app open once; a second "Quit" within
   ten seconds ends it. An update never does.
+- **`flush` of the local channel** also saves the open locked notes and answers "saved" only if none of
+  their texts waits; that is no input. The pages are not asked: up to 500 ms of typing may still come.
 - The recovery code goes to the notes area once, in the answer to `locked_begin_set_up`, and into the
   file the person chose; never into an event, an error or a log. A set-up ends with a lock and with
   the page that showed the code.
@@ -443,8 +452,15 @@ Linux. The code works everywhere. Lock events of each platform feed the same sta
   the old vault read only; it is refused with `exists` if the home is no longer the one the person was
   asked about. With its code, or Hello after all, the old place can still be read, and only "put new
   notes here" lets it be written to again. Moves of the old place stay recorded and go on then; those
-  that need no key and no write there end by themselves. A list nobody can read or a missing folder
-  can be started over as well.
+  that need no key and no write there end by themselves. A move names its vault (`Moved.vault`): one that
+  waits for the old place can be given up, also if that place is missing or read only, which leaves
+  every copy as it is. Until then the note cannot be locked into the new place (`waits-for-other-vault`).
+  Rescued text of the old place is announced (`rescuedWaiting`) and comes back with "put new notes
+  here". A list nobody can read or a missing folder can be started over as well. The empty folder of a
+  set-up that was given up is not listed.
+- **A set-up that went through counts**, also if a lock or the end of the watch turned its answer into an
+  error: `SetUp.vault` names the new place, and once the state names it as the home the code is valid.
+  Trying again succeeds then; it makes nothing anew.
 
 ## Evidence
 Read on 2026-12-24.

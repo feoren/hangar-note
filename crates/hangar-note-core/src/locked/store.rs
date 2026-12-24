@@ -681,6 +681,16 @@ impl LockedStore {
         Ok(vaults)
     }
 
+    /// The vaults worth showing: a set-up that was given up leaves an empty one nobody knows.
+    pub fn vaults_to_show(&self) -> Result<Vec<FoundVault>, LockedError> {
+        let mut found = self.vaults()?;
+        found.retain(|found| {
+            let trash = || trash_files(&self.root().join(found.vault.to_hex()).join(TRASH_DIR));
+            found.trust != Trust::Unknown || found.notes > 0 || !trash().is_empty()
+        });
+        Ok(found)
+    }
+
     /// How many notes the row shows while locked: those of confirmed vaults.
     pub fn count(&self) -> Result<usize, LockedError> {
         Ok(self
@@ -1257,6 +1267,12 @@ impl LockedStore {
     pub(super) fn holds(&self, vault: &VaultId, id: &str, hash: &str) -> Result<bool, LockedError> {
         let dir = self.real_dir(Some(vault))?.ok_or(LockedError::NoVault)?;
         Ok(read_file(&note_file(&dir, id))?.is_some_and(|bytes| content_version(&bytes) == hash))
+    }
+
+    /// Whether a note's file still has the name it gets right before it goes.
+    pub(super) fn is_hidden(&self, vault: &VaultId, hidden: &str) -> Result<bool, LockedError> {
+        let dir = self.real_dir(Some(vault))?.ok_or(LockedError::NoVault)?;
+        Ok(fs::symlink_metadata(dir.join(hidden)).is_ok())
     }
 
     /// Removes a live note for good, after "Remove lock" wrote it back: only the file with `hash`,

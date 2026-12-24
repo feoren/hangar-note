@@ -2,7 +2,7 @@
 //! file of its own, since older versions of Hangar Note drop what `meta.json` says about a scope
 //! they do not know. Random ids and places only.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -56,6 +56,9 @@ pub struct Sticky {
 struct Windows {
     next: u64,
     by_label: BTreeMap<String, Sticky>,
+    /// Labels whose window was destroyed, since it did not answer when the notes were locked. The
+    /// note stays in the list and gets its window at the next start, or when the person asks.
+    closed: BTreeSet<String>,
 }
 
 #[derive(Debug)]
@@ -91,12 +94,14 @@ impl Desk {
     /// The window of the note, the one it has or a new one.
     fn enter(&self, vault: VaultId, id: String, bounds: Option<Bounds>) -> Sticky {
         let mut windows = lock(&self.windows);
-        if let Some(there) = windows
+        let there = windows
             .by_label
             .values()
             .find(|sticky| sticky.vault == vault && sticky.id == id)
-        {
-            return there.clone();
+            .cloned();
+        if let Some(there) = there {
+            windows.closed.remove(&there.label);
+            return there;
         }
         windows.next += 1;
         let sticky = Sticky {
@@ -125,7 +130,14 @@ impl Desk {
         lock(&self.windows).by_label.get(label).cloned()
     }
 
+    /// The window that shows the note.
     pub(super) fn label_of(&self, vault: &VaultId, id: &str) -> Option<String> {
+        self.entry_of(vault, id)
+            .filter(|label| !lock(&self.windows).closed.contains(label))
+    }
+
+    /// As [`Self::label_of`], also if the window is closed.
+    pub(super) fn entry_of(&self, vault: &VaultId, id: &str) -> Option<String> {
         lock(&self.windows)
             .by_label
             .values()
@@ -141,8 +153,20 @@ impl Desk {
         self.write();
     }
 
+    /// The window is gone, the note stays in the list.
+    pub(super) fn window_closed(&self, label: &str) {
+        let mut windows = lock(&self.windows);
+        if windows.by_label.contains_key(label) {
+            windows.closed.insert(label.to_owned());
+        }
+    }
+
     pub(super) fn remove(&self, label: &str) -> bool {
-        let gone = lock(&self.windows).by_label.remove(label).is_some();
+        let gone = {
+            let mut windows = lock(&self.windows);
+            windows.closed.remove(label);
+            windows.by_label.remove(label).is_some()
+        };
         if gone {
             self.write();
         }

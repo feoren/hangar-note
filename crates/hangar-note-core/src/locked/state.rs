@@ -37,7 +37,7 @@ pub struct Now {
 }
 
 impl Now {
-    fn since(self, earlier: Self) -> u64 {
+    pub(super) fn since(self, earlier: Self) -> u64 {
         self.monotonic
             .saturating_sub(earlier.monotonic)
             .max(self.wall.saturating_sub(earlier.wall))
@@ -362,6 +362,16 @@ impl<K, V> LockState<K, V> {
                 .map(|(name, _)| name.clone())
                 .collect(),
             _ => Vec::new(),
+        }
+    }
+
+    /// Whether the view still holds a note, also while the notes are being locked.
+    pub fn has_view(&self, view: &str) -> bool {
+        match &self.state {
+            State::Unlocked { views, .. } | State::Locking { views, .. } => {
+                views.contains_key(view)
+            }
+            State::Locked | State::Unlocking => false,
         }
     }
 

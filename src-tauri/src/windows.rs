@@ -51,7 +51,7 @@ use hangar_note_core::images::{
     ImageError, IMAGE_MISSING_CODE, IMAGE_TOO_LARGE_CODE, IMAGE_TYPE_CODE,
 };
 use hangar_note_core::import::ImportError;
-use hangar_note_core::locked::is_sticky_label;
+use hangar_note_core::locked::{is_sticky_label, LockedNotes};
 use hangar_note_core::meta::{Bounds, MetaError, NoteColor, NoteLook, MAX_SIDE};
 use hangar_note_core::notes::{
     check_id, is_folder_key, NoteFolder, NotesError, GENERAL_KEY, MAX_NOTE_BYTES, READ_ONLY_CODE,
@@ -2021,16 +2021,23 @@ fn ask_editors<R: Runtime>(app: &AppHandle<R>) -> Vec<(String, Asked)> {
     )
 }
 
-/// Hangar's `flush`: every editor saves. `true` once all answered that everything is on disk.
+/// Hangar's `flush`: every editor saves. `true` once all answered that everything is on disk, the
+/// texts of locked notes included, as far as their windows have passed them on.
 pub fn flush_all<R: Runtime>(app: &AppHandle<R>) -> bool {
     let results = ask_editors(app);
     app.state::<BoundsSaver>().flush(None);
-    results.iter().all(|(_, asked)| {
-        matches!(
-            asked,
-            Asked::NoWindow | Asked::Answered(NoteReply::Saved | NoteReply::Deleted)
-        )
-    })
+    let locked = app.try_state::<Arc<LockedNotes>>();
+    everything_saved(&results, locked.is_none_or(|locked| locked.save_all()))
+}
+
+fn everything_saved(results: &[(String, Asked)], locked: bool) -> bool {
+    locked
+        && results.iter().all(|(_, asked)| {
+            matches!(
+                asked,
+                Asked::NoWindow | Asked::Answered(NoteReply::Saved | NoteReply::Deleted)
+            )
+        })
 }
 
 /// The last steps once every editor saved: the places are written, and a new note left empty
@@ -2520,6 +2527,16 @@ mod tests {
         assert!(send_after_flush(&Asked::NoAnswer));
         assert!(send_after_flush(&Asked::Answered(NoteReply::Saved)));
         assert!(!send_after_flush(&Asked::Answered(NoteReply::NotSaved)));
+        // `flush` for another program: one text on no disk is enough for a no.
+        let asked = |asked| [("notes".to_owned(), asked)];
+        let saved = asked(Asked::Answered(NoteReply::Saved));
+        assert!(everything_saved(&saved, true));
+        assert!(!everything_saved(&saved, false));
+        assert!(!everything_saved(&asked(Asked::NoAnswer), true));
+        assert!(!everything_saved(
+            &asked(Asked::Answered(NoteReply::NotSaved)),
+            true
+        ));
     }
     use hangar_note_core::categories::CategoryError;
     use hangar_note_core::docfile::DocIo;
@@ -2924,6 +2941,7 @@ mod tests {
             AppError::Locked(SlotError::WrongCode.into()),
             AppError::Locked(LockedError::UnknownNote.into()),
             AppError::Locked(LockedMoveError::HasImages.into()),
+            AppError::Locked(LockedMoveError::OtherVault.into()),
         ]
     }
 
@@ -3226,6 +3244,7 @@ mod tests {
             "wrong-code",
             "not-found",
             "has-images",
+            "waits-for-other-vault",
         ];
         let errors = every_error();
         assert_eq!(errors.len(), codes.len());

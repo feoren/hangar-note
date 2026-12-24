@@ -66,6 +66,10 @@ pub enum MoveError {
     /// This note is on its way already; [`Moves::resume`] carries on.
     #[error("the note is being locked or unlocked already")]
     Moving,
+    /// As [`Self::Moving`], but only the code of another vault carries that move on, mostly one
+    /// the person started over from: [`Moves::discard`] frees the note.
+    #[error("a move of the note waits for another vault")]
+    OtherVault,
 }
 
 impl From<NotesError> for MoveError {
@@ -89,6 +93,7 @@ impl MoveError {
             Self::Sets(error) => error.code(),
             Self::HasImages => HAS_IMAGES_CODE,
             Self::Moving => crate::vault::BUSY_CODE,
+            Self::OtherVault => WAITS_FOR_OTHER_VAULT_CODE,
         }
     }
 }
@@ -137,6 +142,9 @@ pub enum Outcome {
     },
 }
 
+/// Another move of the note waits for another vault than the one it should go to now.
+pub const WAITS_FOR_OTHER_VAULT_CODE: &str = "waits-for-other-vault";
+
 /// How a move ended or stands.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -147,8 +155,9 @@ pub struct Moved {
     /// The plain note.
     pub scope: String,
     pub note: String,
-    /// The locked note.
+    /// The locked note, and its vault: only that one's code carries a waiting move on.
     pub locked: String,
+    pub vault: String,
     pub outcome: Outcome,
 }
 
@@ -281,6 +290,7 @@ impl Journal {
             scope: self.scope.clone(),
             note: self.note.clone(),
             locked: self.locked.clone(),
+            vault: self.vault.clone(),
             outcome,
         }
     }
@@ -489,11 +499,17 @@ impl Moves<'_> {
             .map_err(LockedError::io("the mark of a locked note"))
     }
 
-    fn check_idle(&self, busy: impl Fn(&Journal) -> bool) -> Result<(), MoveError> {
-        if self.journals()?.0.iter().any(busy) {
-            return Err(MoveError::Moving);
+    /// Refused while a move of the note is open; `vault` is the one the new move is about.
+    fn check_idle(
+        &self,
+        vault: &VaultId,
+        is_same: impl Fn(&Journal) -> bool,
+    ) -> Result<(), MoveError> {
+        match self.journals()?.0.iter().find(|other| is_same(other)) {
+            None => Ok(()),
+            Some(other) if other.vault == vault.to_hex() => Err(MoveError::Moving),
+            Some(_) => Err(MoveError::OtherVault),
         }
-        Ok(())
     }
 
     // ----- Lock ----------------------------------------------------------------------------------
@@ -516,7 +532,9 @@ impl Moves<'_> {
     ) -> Result<Moved, MoveError> {
         let _run = self.run()?;
         let key = NotesService::key(folder, id)?;
-        self.check_idle(|other| other.scope == key.scope && other.note == key.id)?;
+        self.check_idle(vault, |other| {
+            other.scope == key.scope && other.note == key.id
+        })?;
         let look = self.service.look(folder, id)?;
         if look.open {
             return Err(ServiceError::OnDesktop.into());
@@ -800,7 +818,9 @@ impl Moves<'_> {
     ) -> Result<Moved, MoveError> {
         let _run = self.run()?;
         let vault = note.vault;
-        self.check_idle(|other| other.locked == note.id && other.vault == vault.to_hex())?;
+        self.check_idle(&vault, |other| {
+            other.locked == note.id && other.vault == vault.to_hex()
+        })?;
         if note.freshness != Freshness::Current {
             return Err(LockedError::Changed.into());
         }
@@ -1119,13 +1139,23 @@ impl Moves<'_> {
                 self.unmark(&journal)?;
             }
             (Way::Unlock, Phase::Checked) => {
-                self.locked.remove_live(
-                    &journal.vault()?,
+                let vault = journal.vault()?;
+                let back = self.locked.remove_live(
+                    &vault,
                     &journal.locked,
                     &journal.sealed,
                     &journal.hidden,
                     || Ok::<_, MoveError>(false),
-                )?;
+                );
+                // A vault that is gone or may not be written, an old one above all, would hold the
+                // move forever. Nothing is lost if the sealed file has its own name, or the plain
+                // one still has the same text.
+                if let Err(error) = back {
+                    let named = matches!(self.locked.is_hidden(&vault, &journal.hidden), Ok(false));
+                    if !named && !self.service.store().is_unchanged(journal.plain())? {
+                        return Err(error);
+                    }
+                }
             }
             (Way::Unlock, Phase::Prepared) => {}
         }

@@ -33,6 +33,7 @@ const MINUTE: u64 = 60_000;
 const COLOR: NoteColor = NoteColor::Own([1, 2, 3]);
 
 type Hook = Box<dyn Fn() + Send + Sync>;
+type TimeHook = Box<dyn Fn() -> bool + Send + Sync>;
 
 /// The windows and the device, as a list of what was asked of them.
 #[derive(Default)]
@@ -41,12 +42,14 @@ struct FakeShell {
     unwatched: AtomicBool,
     keys: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
     unconfirmed: bool,
-    /// Runs while the device's prompt is open.
+    /// Runs while the device makes its key or its prompt is open.
     prompt: Arc<Mutex<Option<Hook>>>,
     /// Runs when the windows are told to show text again.
     uncovering: Mutex<Option<Hook>>,
     /// Runs the first time the windows are told to cover their text.
     covering: Mutex<Option<Hook>>,
+    /// Runs the first time prompts are cancelled.
+    cancelling: Mutex<Option<Hook>>,
     projects: Mutex<Vec<VaultId>>,
 }
 
@@ -84,6 +87,10 @@ impl Shell for FakeShell {
     }
     fn cancel_prompts(&self) {
         self.call("cancel");
+        let hook = lock(&self.cancelling).take();
+        if let Some(hook) = hook {
+            hook();
+        }
     }
     fn clear_clipboard(&self) {
         self.call("clipboard");
@@ -121,6 +128,10 @@ fn hash(parts: &[&[u8]]) -> Vec<u8> {
 
 impl DeviceUnlock for FakeDevice {
     fn create(&self, name: &str) -> Result<Vec<u8>, DeviceError> {
+        let hook = lock(&self.prompt).take();
+        if let Some(hook) = hook {
+            hook();
+        }
         let secret = name.as_bytes().to_vec();
         let public = hash(&[b"public", &secret]);
         lock(&self.keys).insert(name.to_owned(), secret);
@@ -161,6 +172,8 @@ impl DeviceUnlock for FakeDevice {
 struct App {
     shell: Arc<FakeShell>,
     time: Arc<AtomicU64>,
+    /// Runs whenever the notes ask what time it is, until it says it is done.
+    asked_time: Arc<Mutex<Option<TimeHook>>>,
     writable: Arc<AtomicBool>,
     notes: Arc<LockedNotes>,
     service: Arc<NotesService>,
@@ -202,8 +215,17 @@ fn start(dir: &TempDir, shell: FakeShell) -> App {
     let shell = Arc::new(shell);
     let time = Arc::new(AtomicU64::new(0));
     let clock = time.clone();
+    let asked_time: Arc<Mutex<Option<TimeHook>>> = Arc::default();
+    let asked = asked_time.clone();
     let notes = LockedNotes::new(store, plain, &root, &data, IdleLimit::Five, shell.clone())
         .with_clock(move || {
+            // Taken out while it runs: it may ask for the time itself.
+            let hook = lock(&asked).take();
+            if let Some(hook) = hook {
+                if !hook() {
+                    *lock(&asked) = Some(hook);
+                }
+            }
             let monotonic = clock.load(Ordering::SeqCst);
             Now {
                 monotonic,
@@ -215,6 +237,7 @@ fn start(dir: &TempDir, shell: FakeShell) -> App {
     App {
         shell,
         time,
+        asked_time,
         writable,
         notes: Arc::new(notes),
         service,
@@ -385,7 +408,10 @@ fn a_wrong_group_keeps_the_set_up_and_a_lock_ends_it() {
     assert!(app.notes.status().unwrap().setting_up);
     app.shell.take();
     app.notes.lock(LockReason::Session);
-    assert_eq!(app.shell.take(), ["cover", "cancel", "clipboard", "cover"]);
+    assert_eq!(
+        app.shell.take(),
+        ["cover", "cancel", "cancel", "clipboard", "cover"]
+    );
     let right = groups(&set_up);
     assert_eq!(code(app.notes.finish_set_up(typed(&right))), NO_SET_UP_CODE);
     assert_eq!(app.notes.status().unwrap().home, Home::None);
@@ -1233,6 +1259,464 @@ fn moves_under_way_wait_for_the_old_place() {
             assert_eq!(count(), 1, "{removing} {crash}");
         }
         assert!(waited > 0, "{removing}");
+    }
+}
+
+// ----- Fifth security review ----------------------------------------------------------------------
+
+/// The page repeats a save the disk refuses; that is not the person.
+#[test]
+fn repeated_saves_of_the_same_text_do_not_keep_the_notes_open() {
+    for again in [Some("typed"), None] {
+        let w = World::new("session-idle-save");
+        w.note();
+        w.notes().draft(w.session, HUB, "typed").unwrap();
+        w.app.writable.store(false, Ordering::SeqCst);
+        for minute in 1..5 {
+            w.at(minute * MINUTE);
+            let refused = w.notes().save(w.session, HUB, again);
+            assert_eq!(code(refused), crate::notes::READ_ONLY_CODE);
+        }
+        w.at(5 * MINUTE);
+        assert_eq!(code(w.notes().save(w.session, HUB, again)), LATE_CODE);
+        assert_eq!(w.status().phase, Phase::Locking);
+    }
+    // The text the note had when it was opened is no input either.
+    let w = World::new("session-idle-same");
+    w.note();
+    w.at(4 * MINUTE);
+    w.notes().draft(w.session, HUB, TEXT).unwrap();
+    w.at(5 * MINUTE);
+    assert_eq!(code(w.notes().draft(w.session, HUB, TEXT)), LATE_CODE);
+    assert!(!w.notes().is_unlocked());
+}
+
+/// A move that waits for the old vault, with its plaintext in the list.
+fn stuck(name: &str) -> (World, String, u64) {
+    let mut w = World::new(name);
+    let general = NoteFolder::general();
+    let service = &w.app.service;
+    let id = service
+        .create_with_text(&general, TITLE, TEXT, COLOR)
+        .unwrap();
+    let hook = |name: &'static str, _: &std::path::Path| {
+        assert!(name != "sealed-written", "crash");
+        Ok(())
+    };
+    let run = std::panic::AssertUnwindSafe(|| {
+        with_hook(hook, || w.notes().lock_note(w.session, &general, &id))
+    });
+    assert!(std::panic::catch_unwind(run).is_err());
+    w.app = start(&w.dir, FakeShell::default());
+    let (_, open) = w.start_over();
+    (w, id, open.session)
+}
+
+#[test]
+fn a_move_that_waits_for_an_old_vault_can_be_given_up_for_the_new_one() {
+    let (w, id, session) = stuck("session-other-vault");
+    let general = NoteFolder::general();
+    let view = w.notes().lock_note(session, &general, &id).unwrap();
+    assert_eq!(view.error, Some(WAITS_FOR_OTHER_VAULT_CODE));
+    let [waiting] = &view.moves.open[..] else {
+        panic!("not one move");
+    };
+    assert_eq!(waiting.outcome, Outcome::Waiting);
+    assert_eq!(waiting.vault, w.vault.to_hex());
+    let before = snapshot(&w.old_folder());
+    w.notes().discard(&waiting.journal).unwrap();
+    assert_eq!(snapshot(&w.old_folder()), before);
+    assert_eq!(w.app.service.list_notes(&general).unwrap().len(), 1);
+    let done = w.notes().lock_note(session, &general, &id).unwrap();
+    assert!(matches!(done.moved.unwrap().outcome, Outcome::Done { .. }));
+    assert_eq!(w.notes().list(session).unwrap().rows.len(), 1);
+}
+
+/// Its sealed copy cannot be reached or changed; giving up leaves it as it is.
+#[test]
+fn removing_a_lock_in_an_old_vault_can_be_given_up() {
+    for missing in [false, true] {
+        let mut w = World::new("session-other-unlock");
+        let general = NoteFolder::general();
+        let id = w.note();
+        // A file another program holds: the plaintext is there, the sealed one still too.
+        let hook = |name: &'static str, _: &std::path::Path| {
+            assert!(name != "sealed-hide", "crash");
+            Ok(())
+        };
+        let run = std::panic::AssertUnwindSafe(|| {
+            with_hook(hook, || w.notes().remove_lock(w.session, &id))
+        });
+        assert!(std::panic::catch_unwind(run).is_err());
+        let aside = w.dir.path().join("away");
+        fs::rename(w.old_folder(), &aside).unwrap();
+        w.app = start(&w.dir, FakeShell::default());
+        let (_, open) = w.start_over();
+        if !missing {
+            fs::rename(&aside, w.old_folder()).unwrap();
+        }
+        let moves = w.notes().resume_moves();
+        let [stopped] = &moves.open[..] else {
+            panic!("not one move: {moves:?}");
+        };
+        assert!(matches!(stopped.outcome, Outcome::Stopped { .. }));
+        w.notes().discard(&stopped.journal).unwrap();
+        assert!(w.status().news.moves.open.is_empty());
+        assert_eq!(w.app.service.list_notes(&general).unwrap().len(), 1);
+        assert!(w.notes().is_open(open.session));
+        if !missing {
+            assert!(w.old_folder().join(format!("{id}.note")).exists());
+        }
+    }
+}
+
+/// The last step went through, and only then a lock or the end of the watch came.
+#[test]
+fn a_set_up_that_went_through_is_not_called_failed() {
+    for over in [false, true] {
+        for lock_it in [false, true] {
+            let dir = TempDir::new("session-late-set-up");
+            let app = start(&dir, FakeShell::default());
+            if over {
+                let first = app.notes.begin_set_up(false).unwrap();
+                app.notes.finish_set_up(typed(&groups(&first))).unwrap();
+                assert!(app.notes.lock_and_wait(LockReason::Quit));
+            }
+            let set_up = app.notes.begin_set_up(over).unwrap();
+            let (notes, shell) = (app.notes.clone(), app.shell.clone());
+            let hook = move |name: &'static str, _: &std::path::Path| {
+                if name == "vault-home" {
+                    if lock_it {
+                        notes.lock(LockReason::Session);
+                    } else {
+                        shell.unwatched.store(true, Ordering::SeqCst);
+                    }
+                }
+                Ok(())
+            };
+            let groups = groups(&set_up);
+            let first = with_hook(hook, || app.notes.finish_set_up(typed(&groups)));
+            let expected = if lock_it { LATE_CODE } else { NOT_WATCHED_CODE };
+            assert_eq!(code(first), expected);
+            app.shell.unwatched.store(false, Ordering::SeqCst);
+            // How the page can tell.
+            let home = home_of(&app.notes);
+            let vault = set_up.vault.clone();
+            assert_eq!(home, Home::Ready { vault });
+            let again = app.notes.finish_set_up(typed(&groups));
+            if lock_it {
+                assert_eq!(code(again), NO_SET_UP_CODE);
+                app.notes.unlock_with_code(None, &set_up.code).unwrap();
+            } else {
+                assert_eq!(again.unwrap().vault, set_up.vault);
+                assert_eq!(code(app.notes.set_up_code()), NO_SET_UP_CODE);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_sticky_note_whose_window_never_answered_lies_there_again_after_a_start() {
+    let mut w = World::new("session-sticky-ending");
+    let id = w.note();
+    let label = w.notes().to_desktop(w.session, &id).unwrap().label;
+    w.notes().open_sticky(w.session, &label).unwrap();
+    w.notes().draft(w.session, &label, "typed").unwrap();
+    w.notes().lock(LockReason::Ending);
+    w.at(2_100);
+    w.notes().tick();
+    assert_eq!(w.status().phase, Phase::Locked);
+    let destroyed = format!("destroy {label}");
+    assert_eq!(w.app.shell.take().last(), Some(&destroyed));
+
+    let next = start(&w.dir, FakeShell::default());
+    let [back] = &next.notes.stickies()[..] else {
+        panic!("not one sticky note");
+    };
+    assert_eq!(back.id, id);
+    // Without a start: its window is gone, so the notes area may open it, or bring it back.
+    w.unlock();
+    let on_desktop = |w: &World| w.notes().list(w.session).unwrap().rows[0].on_desktop;
+    assert!(!on_desktop(&w));
+    assert_eq!(w.text(&id), "typed");
+    assert_eq!(w.notes().to_desktop(w.session, &id).unwrap().label, label);
+    assert!(on_desktop(&w));
+    w.notes().open_sticky(w.session, &label).unwrap();
+}
+
+#[test]
+fn deleting_a_note_whose_window_is_gone_takes_it_off_the_desktop() {
+    let mut w = World::new("session-sticky-gone-delete");
+    let id = w.note();
+    let label = w.notes().to_desktop(w.session, &id).unwrap().label;
+    w.notes().open_sticky(w.session, &label).unwrap();
+    w.notes().lock(LockReason::Person);
+    w.at(2_100);
+    w.notes().tick();
+    assert_eq!(w.notes().stickies().len(), 1);
+    w.unlock();
+    w.notes().delete(w.session, &id).unwrap();
+    assert!(w.notes().stickies().is_empty());
+}
+
+#[test]
+fn rescued_text_of_an_old_vault_comes_back_with_the_yes_to_writing() {
+    let w = World::new("session-over-rescued");
+    let id = w.note();
+    w.notes().draft(w.session, HUB, "marker typed").unwrap();
+    w.app.writable.store(false, Ordering::SeqCst);
+    assert!(w.lock_for(LockReason::Person));
+    w.app.writable.store(true, Ordering::SeqCst);
+    let (_, open) = w.start_over();
+    assert!(!open.news.rescued_waiting);
+    assert!(w.notes().lock_and_wait(LockReason::Quit));
+    let old = w.vault.to_hex();
+    let open = w.notes().unlock_with_code(Some(&old), &w.code).unwrap();
+    assert_eq!(open.trouble, None);
+    assert!(open.news.rescued_waiting);
+    assert!(w.status().news.rescued_waiting);
+    w.notes().do_chores();
+    assert_eq!(w.status().news.recovered, 0);
+    w.notes().allow_writing(open.session).unwrap();
+    w.notes().do_chores();
+    let news = w.status().news;
+    assert_eq!((news.recovered, news.rescued_waiting), (1, false));
+    assert_eq!(w.notes().list(open.session).unwrap().rows.len(), 2);
+    let note = w.notes().open(open.session, HUB, &id).unwrap();
+    assert_eq!(*note.text, *TEXT);
+}
+
+#[test]
+fn an_unknown_vault_shows_only_with_notes() {
+    let w = World::new("session-empty-vault");
+    w.note();
+    w.lock();
+    let locked = w.old_folder().parent().unwrap().to_path_buf();
+    let empty = locked.join("00ff".repeat(8));
+    fs::create_dir_all(&empty).unwrap();
+    let slot = w.old_folder().join("vault.json");
+    fs::copy(slot, empty.join("vault.json")).unwrap();
+    assert_eq!(w.status().vaults.len(), 1);
+    let id = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d";
+    fs::write(empty.join(format!("{id}.note")), "x").unwrap();
+    assert_eq!(w.status().vaults.len(), 2);
+}
+
+/// The unlock begins after the prompts were cancelled and before the state is locked.
+#[test]
+fn a_prompt_that_opens_while_the_notes_lock_is_cancelled_too() {
+    let w = World::new("session-late-prompt");
+    w.notes().prepare_device(w.session).unwrap();
+    w.notes().add_device(w.session, false).unwrap();
+    w.lock();
+    w.app.shell.take();
+    let (tell, told) = std::sync::mpsc::channel();
+    let (tell, told) = (Mutex::new(tell), Mutex::new(told));
+    let shell = w.app.shell.clone();
+    let stuck = Arc::new(AtomicBool::new(false));
+    let waited = stuck.clone();
+    *lock(&w.app.shell.prompt) = Some(Box::new(move || {
+        lock(&tell).send(()).unwrap();
+        let start = std::time::Instant::now();
+        let cancels = || lock(&shell.calls).iter().filter(|c| *c == "cancel").count();
+        while cancels() < 2 {
+            if start.elapsed() > Duration::from_secs(3) {
+                waited.store(true, Ordering::SeqCst);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }));
+    let unlocking = Arc::new(Mutex::new(None));
+    let (notes, handle) = (w.app.notes.clone(), unlocking.clone());
+    *lock(&w.app.shell.cancelling) = Some(Box::new(move || {
+        let notes = notes.clone();
+        let run = move || code(notes.unlock_with_device(None));
+        *lock(&handle) = Some(std::thread::spawn(run));
+        lock(&told).recv().unwrap();
+    }));
+    w.notes().lock(LockReason::Session);
+    let unlocking = lock(&unlocking).take().unwrap();
+    assert_eq!(unlocking.join().unwrap(), LATE_CODE);
+    assert!(!stuck.load(Ordering::SeqCst));
+    assert_eq!(w.status().phase, Phase::Locked);
+}
+
+/// `flush` of the local channel.
+#[test]
+fn saving_everything_says_whether_every_text_is_on_a_disk() {
+    let mut w = World::new("session-save-all");
+    assert!(w.notes().save_all());
+    let id = w.note();
+    let other = w.notes().create(w.session, "Other", "else", COLOR).unwrap();
+    let label = w.notes().to_desktop(w.session, &other).unwrap().label;
+    w.notes().open_sticky(w.session, &label).unwrap();
+    w.notes().draft(w.session, &label, "sticky typed").unwrap();
+    w.no_disk();
+    assert!(!w.notes().save_all());
+    // The outbox alone, with nothing open.
+    assert!(!w.lock_for(LockReason::Person));
+    assert!(!w.notes().save_all());
+    w.disk_again();
+    assert!(w.notes().save_all());
+    w.unlock();
+    w.notes().open(w.session, HUB, &id).unwrap();
+    w.at(4 * MINUTE);
+    w.notes().draft(w.session, HUB, "typed").unwrap();
+    w.at(8 * MINUTE);
+    assert!(w.notes().save_all());
+    assert_eq!(code(w.notes().draft(w.session, HUB, "typed")), "ok");
+    // Another program asked, not the person.
+    w.at(9 * MINUTE);
+    assert!(!w.notes().is_unlocked());
+    // The windows still have to hand over.
+    assert!(!w.notes().save_all());
+    w.lock();
+    w.unlock();
+    assert_eq!(w.text(&id), "typed");
+}
+
+// Checks nothing noticed when they were switched off.
+
+#[test]
+fn quitting_waits_for_a_save_that_still_writes() {
+    let w = World::new("session-quit-in-save");
+    w.note();
+    let (tell, told) = std::sync::mpsc::channel();
+    let written = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut first = true;
+            let hook = move |name: &'static str, _: &std::path::Path| {
+                if name == "over-write" && std::mem::take(&mut first) {
+                    tell.send(()).unwrap();
+                    std::thread::sleep(Duration::from_millis(300));
+                }
+                Ok(())
+            };
+            let save = || w.notes().save(w.session, HUB, Some("typed"));
+            with_hook(hook, save).unwrap();
+            written.store(true, Ordering::SeqCst);
+        });
+        told.recv().unwrap();
+        w.notes().lock(LockReason::Quit);
+        w.notes().handed_over(w.session, HUB, None).unwrap();
+        assert!(w.notes().lock_and_wait(LockReason::Quit));
+        // The save lets go of its work right before it ends.
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(written.load(Ordering::SeqCst));
+    });
+}
+
+#[test]
+fn a_set_up_that_was_ended_does_not_come_back() {
+    // While its last step fails.
+    let dir = TempDir::new("session-set-up-ended");
+    let app = start(&dir, FakeShell::default());
+    let set_up = app.notes.begin_set_up(false).unwrap();
+    let notes = app.notes.clone();
+    let hook = move |name: &'static str, _: &std::path::Path| {
+        if name == "vault-file" {
+            notes.cancel_set_up();
+            return Err(LockedError::Busy);
+        }
+        Ok(())
+    };
+    let groups = groups(&set_up);
+    let failed = with_hook(hook, || app.notes.finish_set_up(typed(&groups)));
+    assert!(failed.is_err());
+    assert_eq!(code(app.notes.set_up_code()), NO_SET_UP_CODE);
+    // Right after its code was made, before the windows show anything.
+    app.shell.take();
+    let notes = app.notes.clone();
+    *lock(&app.asked_time) = Some(Box::new(move || {
+        let there = notes.set_up_code().is_ok();
+        if there {
+            notes.lock(LockReason::Session);
+        }
+        there
+    }));
+    assert_eq!(code(app.notes.begin_set_up(false)), LATE_CODE);
+    assert!(lock(&app.asked_time).is_none());
+    assert!(!app.shell.take().contains(&"uncover".to_owned()));
+}
+
+#[test]
+fn a_code_nobody_typed_back_goes_after_twenty_minutes() {
+    let dir = TempDir::new("session-set-up-old");
+    let app = start(&dir, FakeShell::default());
+    app.notes.begin_set_up(false).unwrap();
+    app.time.store(20 * MINUTE - 1, Ordering::SeqCst);
+    app.notes.tick();
+    assert!(app.notes.status().unwrap().setting_up);
+    app.time.store(20 * MINUTE, Ordering::SeqCst);
+    app.notes.tick();
+    assert!(!app.notes.status().unwrap().setting_up);
+    assert_eq!(code(app.notes.set_up_code()), NO_SET_UP_CODE);
+}
+
+#[test]
+fn a_finished_set_up_takes_its_code_off_the_clipboard() {
+    let dir = TempDir::new("session-set-up-clipboard");
+    let app = start(&dir, FakeShell::default());
+    let set_up = app.notes.begin_set_up(false).unwrap();
+    app.shell.take();
+    app.notes.finish_set_up(typed(&groups(&set_up))).unwrap();
+    assert_eq!(app.shell.take(), ["uncover", "clipboard"]);
+}
+
+#[test]
+fn a_device_key_made_across_a_lock_is_thrown_away() {
+    let w = World::new("session-device-late");
+    let notes = w.app.notes.clone();
+    *lock(&w.app.shell.prompt) = Some(Box::new(move || notes.lock(LockReason::Session)));
+    let answer = w.notes().prepare_device(w.session);
+    assert_eq!(answer.unwrap_err().code(), LATE_CODE);
+    assert!(lock(&w.app.shell.keys).is_empty());
+}
+
+#[test]
+fn a_sticky_note_stays_while_its_text_is_not_handed_over() {
+    let w = World::new("session-sticky-close");
+    let id = w.note();
+    let label = w.notes().to_desktop(w.session, &id).unwrap().label;
+    w.notes().open_sticky(w.session, &label).unwrap();
+    w.notes().lock(LockReason::Person);
+    assert_eq!(
+        code(w.notes().close_sticky(None, &label, None)),
+        UNSAVED_CODE
+    );
+    assert!(w.notes().is_sticky(&label));
+    w.lock();
+    w.notes().close_sticky(None, &label, None).unwrap();
+    assert!(!w.notes().is_sticky(&label));
+}
+
+#[test]
+fn nothing_read_goes_out_once_the_notes_are_locked() {
+    let mut w = World::new("session-read-late");
+    let id = w.note();
+    w.notes().save(w.session, HUB, Some("newer")).unwrap();
+    let gone = w.notes().create(w.session, "Other", "else", COLOR).unwrap();
+    w.notes().delete(w.session, &gone).unwrap();
+    let version = w.notes().versions(w.session, &id).unwrap().versions[0]
+        .id
+        .clone();
+    for read in ["trash", "version"] {
+        let notes = w.app.notes.clone();
+        let hook = move |name: &'static str, _: &std::path::Path| {
+            if name == "read-ends" {
+                notes.lock(LockReason::Session);
+            }
+            Ok(())
+        };
+        let answer = with_hook(hook, || match read {
+            "trash" => code(w.notes().trash(w.session)),
+            _ => code(w.notes().read_version(w.session, &id, &version)),
+        });
+        assert_eq!(answer, LATE_CODE, "{read}");
+        w.lock();
+        w.unlock();
     }
 }
 

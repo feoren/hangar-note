@@ -37,6 +37,7 @@ const move = (outcome: unknown) => ({
   scope: "general",
   note: ID,
   locked: ID,
+  vault: VAULT,
   outcome,
 });
 const moves = {
@@ -53,6 +54,7 @@ const news = {
   waitingForDisk: false,
   recovered: 0,
   vaultFileChanged: true,
+  rescuedWaiting: false,
   moves,
 };
 const status = {
@@ -126,13 +128,15 @@ describe("the answers", () => {
   });
 
   it("wants two different groups of the code", () => {
-    expect(parseSetUp({ code: "marker", asked: [1, 6] })).toEqual({
+    expect(parseSetUp({ code: "marker", asked: [1, 6], vault: VAULT })).toEqual({
       code: "marker",
       asked: [1, 6],
+      vault: VAULT,
     });
     for (const asked of [[1], [1, 1], [1, 2, 3], [1, -2], "12"]) {
-      expect(parseSetUp({ code: "marker", asked })).toBeNull();
+      expect(parseSetUp({ code: "marker", asked, vault: VAULT })).toBeNull();
     }
+    expect(parseSetUp({ code: "marker", asked: [1, 6], vault: "../x" })).toBeNull();
   });
 });
 
@@ -148,7 +152,7 @@ describe("the commands", () => {
   });
 
   it("start over only when told to", async () => {
-    const setUp = { code: "marker", asked: [1, 6] };
+    const setUp = { code: "marker", asked: [1, 6], vault: VAULT };
     backend.answer = setUp;
     for (const startOver of [false, true]) {
       await expect(api.lockedBeginSetUp(startOver)).resolves.toEqual(setUp);

@@ -32,6 +32,9 @@ pub const ELSEWHERE_CODE: &str = "open-elsewhere";
 /// A text typed into the note is on no disk yet, or lies as a rescue file.
 pub const UNSAVED_CODE: &str = "not-saved-yet";
 
+/// A move of this note waits for another vault, mostly an old one: give it up first.
+pub const WAITS_FOR_OTHER_VAULT_CODE: &str = super::moves::WAITS_FOR_OTHER_VAULT_CODE;
+
 /// No variant carries a title, a text, a code or a path.
 #[derive(Debug, thiserror::Error)]
 pub enum SessionError {
@@ -201,6 +204,9 @@ pub struct News {
     /// The code was right, but the file with the access is not the known one: reading works,
     /// writing only after `reinstate`.
     pub vault_file_changed: bool,
+    /// Rescued text waits in the open vault, which is read only: it comes back with "put new notes
+    /// here".
+    pub rescued_waiting: bool,
     pub moves: MovesView,
 }
 
@@ -268,6 +274,9 @@ pub struct SetUp {
     pub code: Zeroizing<String>,
     /// The two groups to type back, counted from 0.
     pub asked: [usize; 2],
+    /// The new vault. Once it is the home, the set-up went through, whatever its last call
+    /// answered.
+    pub vault: String,
 }
 
 /// The device's key is made. With [`Hardware::Unconfirmed`] warn first, and do not preselect it.
