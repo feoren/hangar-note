@@ -2019,3 +2019,64 @@ fn versions_that_stay_for_a_new_note_are_counted() {
     };
     assert_eq!((left.versions, app.versions(&w)), (1, 1));
 }
+
+/// T4: what stands in the file is what counts, not that a sealed file is there.
+#[test]
+fn a_note_goes_only_when_its_sealed_file_holds_this_very_note() {
+    let changes: [fn(&mut super::LockedPlain); 2] = [
+        |plain| *plain.body = "marker-body of another".to_owned(),
+        |plain| plain.meta.title = "Marker-Title-other".to_owned(),
+    ];
+    for change in changes {
+        let (w, app) = World::new("moves-sealed-other");
+        let (dir, ring, vault) = (w.dir.path().to_path_buf(), w.ring.clone(), w.vault);
+        let moved = at_step(
+            "sealed-written",
+            move || {
+                let app = App::open(&dir);
+                let listed = app.locked.list(&ring, &vault, "").unwrap();
+                let id = &listed.rows[0].id;
+                let mut plain = app.locked.read(&ring, &vault, id, "").unwrap().plain;
+                change(&mut plain);
+                let sealed = super::store::seal(&ring, &vault, id, &plain).unwrap();
+                let (path, _) = snapshot(&dir.join("notes"))
+                    .into_iter()
+                    .find(|(path, _)| path.to_string_lossy().contains(id.as_str()))
+                    .unwrap();
+                fs::write(path, sealed).unwrap();
+            },
+            || app.lock(&w).unwrap(),
+        );
+        assert_eq!(moved.outcome, Outcome::BothKept);
+        assert_eq!(app.plain_texts(), [TEXT]);
+        assert_eq!((app.locked_notes(&w).len(), w.journals()), (1, 0));
+    }
+}
+
+/// The way back asks for the confirmed ring as well.
+#[test]
+fn only_the_confirmed_ring_carries_removing_a_lock_on() {
+    let (w, app) = World::new("moves-back-other-ring");
+    assert!(is_done(&app.lock(&w).unwrap()));
+    // Dies once the plain note stands and the locked one still does.
+    let died = catch_unwind(AssertUnwindSafe(|| {
+        with_hook(
+            |name, _| {
+                assert_ne!(name, "color", "crash");
+                Ok(())
+            },
+            || app.unlock(&w),
+        )
+    }));
+    assert!(died.is_err());
+    assert_eq!(w.journals(), 1);
+    let app = App::open(w.dir.path());
+    let before = snapshot(w.dir.path());
+    let other = KeyRing::generate(&mut OsEntropy).unwrap();
+    let resumed = app.moves().resume(Some(&other)).unwrap();
+    assert_eq!(resumed.moves[0].outcome, Outcome::Waiting);
+    assert_eq!(snapshot(w.dir.path()), before);
+    let resumed = app.moves().resume(Some(&w.ring)).unwrap();
+    assert!(is_done(&resumed.moves[0]));
+    assert_eq!(app.plain_texts(), [TEXT]);
+}

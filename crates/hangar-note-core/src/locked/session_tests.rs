@@ -647,8 +647,11 @@ fn whoever_waits_for_a_lock_also_waits_for_the_disk() {
         let time = &w.app.time;
         let ticker = scope.spawn(move || notes.wait_and_tick());
         scope.spawn(move || {
-            std::thread::sleep(Duration::from_millis(60));
-            time.store(300, Ordering::SeqCst);
+            // On and on: how late the lock begins is the machine's matter.
+            while notes.is_open(session) || notes.status().unwrap().phase != Phase::Locked {
+                std::thread::sleep(Duration::from_millis(20));
+                time.fetch_add(100, Ordering::SeqCst);
+            }
             // Too late, or just in time: both are fine.
             let _ = notes.handed_over(session, HUB, None);
         });
