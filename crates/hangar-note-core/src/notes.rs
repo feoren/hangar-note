@@ -73,7 +73,7 @@ use crate::fsio::{
 };
 use crate::images::{without_images, IMAGES_DIR};
 use crate::naming::{
-    is_reserved_on_windows, is_title_control, without_invisible, FORBIDDEN_CHARS, JOINERS,
+    cut_name, is_reserved_on_windows, is_title_control, without_invisible, FORBIDDEN_CHARS, JOINERS,
 };
 use crate::watch::{stat_version, state_of, Watch};
 use zeroize::Zeroizing;
@@ -91,6 +91,9 @@ const MAX_META_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_TITLE_CHARS: usize = 200;
 /// Short enough that even deep profile paths on Windows stay below 260 characters.
 const MAX_STEM_CHARS: usize = 80;
+/// A stem's longest form in UTF-8 bytes, as Hangar limits it: with ` (n).md` and the trash's
+/// `<millis>-` in front a name stays within the 255 bytes Linux, macOS and Hangar allow.
+const MAX_STEM_BYTES: usize = 200;
 const FALLBACK_STEM: &str = "Note";
 const TRASH_META_FILE: &str = "trash.json";
 const TRASH_META_VERSION: u32 = 1;
@@ -578,7 +581,8 @@ pub fn validate_title(title: &str) -> Result<String, NotesError> {
 /// File name (without `.md`) from a title, safe on all platforms by the shared naming rule
 /// (`naming.rs`): no path parts, forbidden or invisible characters, no dot or space at the end
 /// (Windows strips them), no dot at the start (hidden, and `.trash` stays unambiguous), no
-/// reserved device names, limited length. Sanitized rather than refused: the title stays as
+/// reserved device names, limited length in characters and in bytes, with emoji of several
+/// characters left whole ([`cut_name`]). Sanitized rather than refused: the title stays as
 /// given, only its file name differs.
 pub fn file_stem(title: &str) -> String {
     let cleaned: String = without_invisible(title)
@@ -590,8 +594,8 @@ pub fn file_stem(title: &str) -> String {
                 c
             }
         })
-        .take(MAX_STEM_CHARS)
         .collect();
+    let cleaned = cut_name(&cleaned, MAX_STEM_CHARS, MAX_STEM_BYTES);
     // A joiner the length limit cut off from its second character would end the name unseen.
     let mut stem = cleaned
         .trim_start()
@@ -622,13 +626,17 @@ pub fn untitled_title(base: &str, existing: &[String]) -> String {
         .unwrap_or_else(|| base.to_owned())
 }
 
-/// The longest file name taken from an index entry, in bytes; every file system Hangar runs on
-/// allows 255 characters at most, and the store never makes a longer one.
+/// The longest file name the store writes, in bytes: what Linux and macOS allow, and what Hangar
+/// takes up from the folder (contract "notes-shared 1").
 const MAX_ENTRY_NAME_BYTES: usize = 255;
+/// The longest file name taken from the folder or an index, in UTF-16 units: what Windows allows.
+/// Longer in bytes than the store writes on purpose. Names of up to 80 emoji were made before the
+/// limit in bytes; refusing those here hid the notes, and their earlier versions went with them.
+const MAX_READ_NAME_UNITS: usize = 255;
 
 /// A plain `.md` file name: a single path component, no folder, no `..`, no root or drive, none
 /// of the characters Windows refuses in a name, no control character, no leading dot (hidden and
-/// temporary files, [`is_hidden_or_temp`]), at most [`MAX_ENTRY_NAME_BYTES`] and no device name
+/// temporary files, [`is_hidden_or_temp`]), at most [`MAX_READ_NAME_UNITS`] and no device name
 /// Windows reserves (`CON.md`, `COM1.md`).
 /// Metadata on disk (`folder.json`, `trash.json`) comes from a shared folder and is untrusted; an
 /// entry naming anything else must never make the store read, rename or write outside its folder,
@@ -650,7 +658,7 @@ pub(crate) fn plain_markdown_name(name: &str) -> bool {
         .unwrap_or_default();
     single
         && clean
-        && name.len() <= MAX_ENTRY_NAME_BYTES
+        && name.encode_utf16().count() <= MAX_READ_NAME_UNITS
         && !is_hidden_or_temp(name)
         && !stem.is_empty()
         && !is_reserved_on_windows(stem)
@@ -1299,6 +1307,7 @@ fn create_free_file_with(
     let mut last = None;
     for _ in 0..MAX_MOVE_ATTEMPTS {
         let name = pick();
+        check_new_name(&name)?;
         let mut options = fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -1336,14 +1345,42 @@ const MAX_MOVE_ATTEMPTS: usize = 16;
 /// Moves `from` into `dir` under the name `pick` returns, never over a file that is already there
 /// (security review L3): a name found free can be taken before the rename, by Hangar or another
 /// program, and `fs::rename` would replace that file. On [`io::ErrorKind::AlreadyExists`] `pick`
-/// is asked again (it sees the new file), at most [`MAX_MOVE_ATTEMPTS`] times.
+/// is asked again (it sees the new file), at most [`MAX_MOVE_ATTEMPTS`] times. For a note file: a
+/// name [`check_new_name`] refuses moves nothing.
 fn move_to_free_name(
     from: &Path,
     dir: &Path,
     mut pick: impl FnMut() -> String,
 ) -> io::Result<String> {
-    for _ in 0..MAX_MOVE_ATTEMPTS {
+    move_any_to_free_name(from, dir, || {
         let name = pick();
+        check_new_name(&name)?;
+        Ok(name)
+    })
+}
+
+/// A note file is written only under a name every reader takes up again, this app and Hangar: any
+/// other would hide the note, and its marks and earlier versions would go as those of a note that
+/// is gone.
+fn check_new_name(name: &str) -> io::Result<()> {
+    if plain_markdown_name(name) && name.len() <= MAX_ENTRY_NAME_BYTES {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a note file name",
+        ))
+    }
+}
+
+/// [`move_to_free_name`] for any file, whatever its name (the old layout's migration).
+fn move_any_to_free_name(
+    from: &Path,
+    dir: &Path,
+    mut pick: impl FnMut() -> io::Result<String>,
+) -> io::Result<String> {
+    for _ in 0..MAX_MOVE_ATTEMPTS {
+        let name = pick()?;
         match rename_no_replace(from, &dir.join(&name)) {
             Ok(()) => return Ok(name),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -1356,7 +1393,28 @@ fn move_to_free_name(
     ))
 }
 
-/// `name` in `dir` if free, otherwise `stem (2).ext`, `stem (3).ext` and so on.
+/// The name a note's file gets in the trash: `<millis>-<file>`, its stem cut where the name would
+/// grow beyond [`MAX_ENTRY_NAME_BYTES`] with a ` (nn)` that [`free_name`] may add.
+fn trash_file_name(stamp: u64, file: &str) -> String {
+    let prefix = format!("{stamp}-");
+    let path = Path::new(file);
+    let stem = path
+        .file_stem()
+        .map_or_else(|| file.to_owned(), |s| s.to_string_lossy().into_owned());
+    let ext = path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    let room = MAX_ENTRY_NAME_BYTES.saturating_sub(prefix.len() + ext.len() + 8);
+    let cut = cut_name(&stem, usize::MAX, room);
+    if cut.len() == stem.len() {
+        return format!("{prefix}{file}");
+    }
+    format!("{prefix}{}{ext}", cut.trim_end_matches(['.', ' ']))
+}
+
+/// `name` in `dir` if free, otherwise `stem (2).ext`, `stem (3).ext` and so on; the stem is cut
+/// where the number would make the name too long.
 fn free_name(dir: &Path, name: &str) -> String {
     if !present(&dir.join(name)) {
         return name.to_owned();
@@ -1369,6 +1427,9 @@ fn free_name(dir: &Path, name: &str) -> String {
         .extension()
         .map(|e| format!(".{}", e.to_string_lossy()))
         .unwrap_or_default();
+    // Room for a ` (9999)`.
+    let room = MAX_ENTRY_NAME_BYTES.saturating_sub(ext.len() + 7);
+    let stem = cut_name(&stem, usize::MAX, room);
     (2u32..)
         .map(|n| format!("{stem} ({n}){ext}"))
         .find(|candidate| !present(&dir.join(candidate)))
@@ -1389,16 +1450,16 @@ fn merge_dir(old: &Path, new: &Path, skip: &[&str]) -> io::Result<Vec<(String, S
     for name in names {
         let from = old.join(&name);
         // Without following links: a link stays where it is, its target is never touched.
-        let kind = fs::symlink_metadata(&from)?.file_type();
-        if kind.is_symlink() {
+        let meta = fs::symlink_metadata(&from)?;
+        if is_link_meta(&meta) {
             log_link(&from);
             continue;
         }
-        if kind.is_dir() {
+        if meta.is_dir() {
             move_dir(&from, &new.join(&name))?;
             continue;
         }
-        let target = move_to_free_name(&from, new, || free_name(new, &name))?;
+        let target = move_any_to_free_name(&from, new, || Ok(free_name(new, &name)))?;
         moved.push((name, target));
     }
     Ok(moved)
@@ -2539,7 +2600,7 @@ impl NotesStore {
         // Whatever the file holds now goes to the trash, also a text Hangar saved a moment ago:
         // nothing is lost, and restoring brings that text back.
         let from = opened.file(&entry);
-        let wanted = format!("{stamp}-{}", entry.file);
+        let wanted = trash_file_name(stamp, &entry.file);
         // Read here, under the scope lock that `opened` holds, and checked before anything moves
         // (review of N2): a record the trash cannot take refuses the delete with `too-large`, so
         // the note stays in its list instead of going without a record. An unreadable trash.json
@@ -3584,7 +3645,8 @@ mod tests {
         // A cut at the length limit never leaves a joiner at the end of the name.
         let start = "a".repeat(MAX_STEM_CHARS - 2);
         let cut = format!("{start}\u{1F468}\u{200D}\u{1F4BB}");
-        assert_eq!(file_stem(&cut), format!("{start}\u{1F468}"));
+        // Nor half of an emoji made of several characters.
+        assert_eq!(file_stem(&cut), start);
         assert_eq!(validate_title("COM\u{B9}").unwrap(), "COM\u{B9}");
     }
 
@@ -6220,5 +6282,84 @@ mod tests {
             ScanRead::Text("foreign".into())
         );
         assert_eq!(budget, 84);
+    }
+
+    /// Titles in scripts of three and four bytes per character, and emoji of several characters:
+    /// a file name counts in bytes on Linux and macOS, and the trash adds its time stamp.
+    fn long_titles() -> [String; 4] {
+        [
+            "\u{6F22}".repeat(MAX_TITLE_CHARS),
+            "\u{1F600}".repeat(MAX_TITLE_CHARS),
+            "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}".repeat(40),
+            format!("a{}", "\u{1F1E9}\u{1F1EA}".repeat(99)),
+        ]
+    }
+
+    #[test]
+    fn a_note_with_a_long_title_of_wide_characters_stays_through_its_whole_life() {
+        let folder = general();
+        for title in long_titles() {
+            let t = TempNotes::new("wide-titles");
+            let dir = t.0.root().join(GENERAL_KEY);
+            let ids = || -> Vec<String> {
+                let listed = t.0.list_notes(&folder).unwrap();
+                listed.into_iter().map(|note| note.id).collect()
+            };
+            // Twice, so the second gets a ` (2)`.
+            let id = t.0.create_note(&folder, &title).unwrap();
+            let second = t.0.create_note(&folder, &title).unwrap();
+            t.0.write_note(&folder, &id, "marker-wide").unwrap();
+            assert_eq!(ids(), [id.clone(), second.clone()], "{title}");
+            let made =
+                t.0.create_notes(&folder, &[(title.clone(), "imported".to_owned())])
+                    .unwrap();
+            let third = made[0].as_ref().unwrap().clone();
+            assert!(ids().contains(&third));
+            t.0.rename_note(&folder, &id, "Plan").unwrap();
+            t.0.rename_note(&folder, &id, &title).unwrap();
+            assert!(ids().contains(&id));
+            t.0.delete_note(&folder, &id).unwrap();
+            let trash = t.0.list_trash(&folder).unwrap();
+            assert_eq!(trash.len(), 1, "{title}");
+            assert_eq!(trash[0].id, id);
+            for name in names(&dir).iter().chain(&names(&dir.join(TRASH_DIR))) {
+                assert!(name.len() <= 255, "{} bytes", name.len());
+            }
+            assert_eq!(t.0.restore_note(&folder, &id).unwrap(), id);
+            assert_eq!(t.0.read_note(&folder, &id).unwrap(), "marker-wide");
+        }
+    }
+
+    /// A file the app made before names were limited in bytes: it shows up again under its ID and
+    /// title, and can be deleted, restored and renamed.
+    #[cfg(windows)]
+    #[test]
+    fn a_long_file_from_before_the_byte_limit_shows_up_again() {
+        let t = TempNotes::new("wide-existing");
+        let folder = general();
+        let id = t.0.create_note(&folder, "Plan").unwrap();
+        t.0.write_note(&folder, &id, "marker-old-wide").unwrap();
+        let dir = t.0.root().join(GENERAL_KEY);
+        let old = format!("{}.md", "\u{1F600}".repeat(MAX_STEM_CHARS));
+        assert!(old.len() > 255);
+        fs::rename(dir.join("Plan.md"), dir.join(&old)).unwrap();
+        let index = fs::read_to_string(dir.join(META_FILE)).unwrap();
+        fs::write(dir.join(META_FILE), index.replace("Plan.md", &old)).unwrap();
+        let listed = t.0.list_notes(&folder).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(
+            (listed[0].id.as_str(), listed[0].title.as_str()),
+            (&*id, "Plan")
+        );
+        // Reading renames nothing: Hangar may have the file open.
+        assert!(dir.join(&old).is_file());
+        t.0.delete_note(&folder, &id).unwrap();
+        assert_eq!(t.0.list_trash(&folder).unwrap()[0].id, id);
+        assert!(names(&dir.join(TRASH_DIR))
+            .iter()
+            .all(|name| name.len() <= 255));
+        t.0.restore_note(&folder, &id).unwrap();
+        assert_eq!(t.0.read_note(&folder, &id).unwrap(), "marker-old-wide");
+        assert!(dir.join("Plan.md").is_file());
     }
 }

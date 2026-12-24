@@ -5,19 +5,23 @@
 use std::path::Path;
 
 use crate::fsio::{write_atomic, StorageCode};
-use crate::naming::{is_reserved_on_windows, without_invisible, FORBIDDEN_CHARS, JOINERS};
+use crate::naming::{
+    cut_name, is_reserved_on_windows, without_invisible, FORBIDDEN_CHARS, JOINERS,
+};
 use crate::notes::MAX_NOTE_BYTES;
 
 pub const NOTE_EXTENSION: &str = "md";
 pub const NOTE_FILTER: &str = "Markdown";
 /// File name without extension, in characters.
 const MAX_STEM_CHARS: usize = 100;
+/// And in UTF-8 bytes: Linux and macOS allow 255 for the whole name.
+const MAX_STEM_BYTES: usize = 240;
 const FALLBACK_STEM: &str = "note";
 
 /// A file name for a note title that is valid on Windows, macOS and Linux, by the shared naming
 /// rule (`naming.rs`): no path separators or characters Windows forbids, no control or invisible
 /// characters, no leading or trailing dots and spaces, no reserved device name, at most
-/// [`MAX_STEM_CHARS`], then `.md`.
+/// [`MAX_STEM_CHARS`] and [`MAX_STEM_BYTES`], then `.md`.
 pub fn note_file_name(title: &str) -> String {
     let mut stem: String = without_invisible(title)
         .chars()
@@ -31,16 +35,10 @@ pub fn note_file_name(title: &str) -> String {
     if stem.to_ascii_lowercase().ends_with(&suffix) {
         stem.truncate(stem.len() - suffix.len());
     }
-    let mut stem: String = stem
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .trim_matches(|c: char| c == '.' || c.is_whitespace())
-        .chars()
-        .take(MAX_STEM_CHARS)
-        .collect();
+    let stem = stem.split_whitespace().collect::<Vec<_>>().join(" ");
+    let stem = stem.trim_matches(|c: char| c == '.' || c.is_whitespace());
     // A joiner the length limit cut off from its second character would end the name unseen.
-    stem = stem
+    let mut stem = cut_name(stem, MAX_STEM_CHARS, MAX_STEM_BYTES)
         .trim_end_matches(|c: char| c == '.' || c == ' ' || JOINERS.contains(&c))
         .to_owned();
     if stem.is_empty() {
@@ -120,7 +118,11 @@ mod tests {
         let start = "x".repeat(MAX_STEM_CHARS - 2);
         assert_eq!(
             note_file_name(&format!("{start}\u{1F468}\u{200D}\u{1F4BB}")),
-            format!("{start}\u{1F468}.md")
+            format!("{start}.md")
+        );
+        assert_eq!(
+            note_file_name(&"\u{1F600}".repeat(200)),
+            format!("{}.md", "\u{1F600}".repeat(60))
         );
         for reserved in ["CON", "nul", "Com1", "LPT9", "aux.tar"] {
             assert!(note_file_name(reserved).starts_with('_'), "{reserved}");

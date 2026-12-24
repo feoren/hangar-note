@@ -6,7 +6,7 @@ superseded_by:
 tags: [hangar, notes, storage, locking, sync, compatibility]
 sources: []
 created: 2026-11-26
-updated: 2026-12-18
+updated: 2026-12-24
 ---
 
 # ADR 0005: Hangar and Hangar Note share the private notes folder
@@ -408,6 +408,21 @@ could write over a Hangar Note change in that one situation.
 > That the Hangar release builds named above behave as the code reads: no Hangar build was run
 > and no test of Hangar was executed for this amendment. That every `write` of the frontend passes
 > a non-null version was read at the four call sites in `src/noteSaves.ts`, not tested.
+
+### 2026-12-24: file names in bytes
+A stem was limited to 80 characters only, while the check of an index entry refused more than 255
+bytes. A title of 80 emoji made a name of 323 bytes, so its entry was skipped at the next read, and
+80 Chinese characters passed as a note but not with the trash's `<millis>-` in front. The note was
+gone from the list or the trash, and the clean up then removed its earlier versions.
+- **Writing:** a stem has at most 80 characters and 200 bytes of UTF-8, as Hangar's
+  `MAX_STEM_BYTES`, cut between visible characters (`naming::cut_name`); the name in the trash is
+  cut so that it stays within 255 bytes. Every way that makes, renames, moves or restores a note
+  file refuses a name the readers would not take.
+- **Reading:** a name counts up to 255 UTF-16 units, what Windows allows, so long files from before
+  show up again under their ID. They are not renamed while reading; a rename or the trash gives
+  them a short name.
+- **Hangar** writes the same limits (since its 0.21.0, read in its code) and keeps longer entries
+  it already lists, but does not take up a longer file it has no entry for.
 
 ## Evidence
 - Code: `crates/hangar-note-core/src/access.rs` (access without marker), `crates/hangar-note-core/src/notes.rs` (`lock_scope`,

@@ -5639,4 +5639,34 @@ mod tests {
         let history = HistoryStore::open(&dir.path().join("data").join("history"));
         assert!(!history.enabled());
     }
+
+    /// A note whose file name the index reader once refused lost its entry, and with it its
+    /// earlier versions: the clean up took it for a note that is gone.
+    #[test]
+    fn a_long_title_of_wide_characters_keeps_its_earlier_versions() {
+        let dir = TempDir::new("service-history-wide");
+        let service = service_with_history(&dir);
+        let folder = NoteFolder::general();
+        let title = "\u{6F22}".repeat(120);
+        let id = service
+            .create_with_text(&folder, &title, "mine", NoteColor::Sky)
+            .unwrap();
+        service
+            .history()
+            .keep(
+                GENERAL_KEY,
+                &id,
+                "before",
+                VersionKind::Edit,
+                crate::fsio::now_ms(),
+            )
+            .unwrap();
+        service.list_notes(&folder).unwrap();
+        service.clean_up_versions();
+        assert_eq!(service.versions_summary().count, 1);
+        service.delete(&folder, &id).unwrap();
+        service.list_notes(&folder).unwrap();
+        service.clean_up_versions();
+        assert_eq!(service.versions_summary().count, 1);
+    }
 }

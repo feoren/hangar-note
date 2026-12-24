@@ -106,6 +106,56 @@ fn takes_emoji_variation(c: char) -> bool {
         && !c.is_control()
 }
 
+/// The longest start of `text` with at most `max_chars` characters and `max_bytes` bytes of UTF-8,
+/// cut where the text shows a boundary: an emoji of several characters (a family, a flag, a skin
+/// tone, a keycap) and a letter with its combining marks stay whole or go whole. One that is
+/// longer than the limit on its own is cut between two of its characters.
+pub fn cut_name(text: &str, max_chars: usize, max_bytes: usize) -> &str {
+    let hard = text
+        .char_indices()
+        .take(max_chars)
+        .map(|(at, c)| at + c.len_utf8())
+        .take_while(|end| *end <= max_bytes)
+        .last()
+        .unwrap_or(0);
+    let mut end = hard;
+    while end > 0 && end < text.len() && !separates(&text[..end], &text[end..]) {
+        end -= text[..end].chars().next_back().map_or(0, char::len_utf8);
+    }
+    &text[..if end == 0 { hard } else { end }]
+}
+
+/// Whether a text may be cut between `before` and `after` without taking a visible character
+/// apart. The cases of Unicode's grapheme clusters that file names meet, by hand: the standard
+/// library has none of them, and a name cut wrongly still works, it only looks odd.
+fn separates(before: &str, after: &str) -> bool {
+    let (Some(last), Some(next)) = (before.chars().next_back(), after.chars().next()) else {
+        return true;
+    };
+    let flag = |c: &char| matches!(c, '\u{1F1E6}'..='\u{1F1FF}');
+    if flag(&next) && before.chars().rev().take_while(flag).count() % 2 == 1 {
+        return false;
+    }
+    last != '\u{200D}' && !joins_the_one_before(next)
+}
+
+/// Joiners, variation selectors, skin tones, the keycap mark and combining marks.
+fn joins_the_one_before(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200C}'..='\u{200D}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{1F3FB}'..='\u{1F3FF}'
+            | '\u{0300}'..='\u{036F}'
+            | '\u{1AB0}'..='\u{1AFF}'
+            | '\u{1DC0}'..='\u{1DFF}'
+            | '\u{20D0}'..='\u{20FF}'
+            | '\u{3099}'..='\u{309A}'
+            | '\u{FE20}'..='\u{FE2F}'
+            | '\u{FF9E}'..='\u{FF9F}'
+    )
+}
+
 /// Whether Windows reserves `stem` for a device in every folder: `CON`, `PRN`, `AUX`, `NUL`,
 /// `CONIN$`, `CONOUT$`, `COM` and `LPT` with a digit or a superscript `¹²³`, in any case, also
 /// with an extension and with trailing dots or spaces (`con .txt`, `COM¹..`), which Windows strips
@@ -133,6 +183,39 @@ pub fn is_reserved_on_windows(stem: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cut_name_keeps_whole_characters() {
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+        assert_eq!(cut_name("Plan", 80, 200), "Plan");
+        assert_eq!(cut_name("Plan", 3, 200), "Pla");
+        assert_eq!(cut_name("", 3, 3), "");
+        // Bytes count too, never inside a character.
+        assert_eq!(cut_name("\u{6F22}\u{6F22}", 80, 5), "\u{6F22}");
+        for whole in [
+            family,
+            "\u{1F44B}\u{1F3FD}",
+            "\u{2764}\u{FE0F}",
+            "1\u{FE0F}\u{20E3}",
+            "e\u{0301}\u{0323}",
+            "\u{304B}\u{3099}",
+            "\u{1F1E9}\u{1F1EA}",
+        ] {
+            let text = format!("ab{whole}");
+            let chars = text.chars().count();
+            for max in 3..chars {
+                assert_eq!(cut_name(&text, max, 200), "ab", "{max} of {text}");
+            }
+            assert_eq!(cut_name(&text, chars, 200), text);
+            assert_eq!(cut_name(&text, 80, text.len() - 1), "ab");
+        }
+        // Flags pair up from the start of their run.
+        let flags = "\u{1F1E9}\u{1F1EA}\u{1F1EB}\u{1F1F7}";
+        assert_eq!(cut_name(flags, 3, 200), "\u{1F1E9}\u{1F1EA}");
+        // Longer than the limit on its own: cut between two of its characters.
+        assert_eq!(cut_name(family, 80, 8), "\u{1F468}\u{200D}");
+        assert_eq!(cut_name(family, 80, 3), "");
+    }
 
     #[test]
     fn device_names_are_reserved_in_every_spelling() {

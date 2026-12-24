@@ -64,12 +64,12 @@ against the layout of a real notes folder (read only: keys and formatting checke
   resolution, no canonicalization. A known value: `C:\x` hashes to
   `6e6ef9e1f001ea8d5164e716aaf511bf` (computed independently with Python's hashlib).
 - File names follow titles (`file_stem`: forbidden characters to `_`, no leading dot, reserved
-  device names prefixed, at most 80 characters, duplicates get ` (2)`); IDs (UUID v4) live only in
+  device names prefixed, at most 80 characters and 200 bytes, duplicates get ` (2)`); IDs (UUID v4) live only in
   `folder.json`.
 - The folder is untrusted. Entries naming anything but a plain `.md` file of the folder (a path,
   root or drive, `..`, a separator or forbidden character, a control character, a leading dot, a
-  Windows device name such as `CON.md`, more than 255 bytes) or carrying an ID that is not a
-  canonical lowercase UUID are skipped on read with a log line that names no title, and dropped on
+  Windows device name such as `CON.md`, more than 255 UTF-16 units; written names stay within 255
+  bytes) or carrying an ID that is not a canonical lowercase UUID are skipped on read with a log line that names no title, and dropped on
   the next rewrite, so an edited index cannot point the store at a foreign file. Files are adopted
   only under names that pass the same check.
 - Links are never followed: symbolic links, junctions and on Windows every reparse point count as
