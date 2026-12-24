@@ -200,15 +200,14 @@ Not yet. macOS 13 or later and Linux x64 are planned, as are signed installers.
 
 Hangar is at the center, alongside apps for notes, files and backups and a server of your own for
 teams. Hangar, Hangar Note, Hangar Drive and Hangar Backup are open source (MIT); Hangar Server is
-source-available (Elastic License 2.0). Hangar Backup is at an early stage of development with no
-release yet; the others are in beta.
+source-available (Elastic License 2.0). All of them are in beta.
 
 | App                                                          | What it does                                                                                     | Runs on                                 |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | --------------------------------------- |
 | **[Hangar](https://github.com/feoren/hangar)**               | Run AI coding agents in parallel and as a team, all in one window                                | Windows, Linux                          |
 | **Hangar Note**                                              | Notes for your projects and your desktop                                                         | Windows                                 |
 | **[Hangar Drive](https://github.com/feoren/hangar-drive)**   | Keeps your folders the same on all your computers, end-to-end encrypted, through your own server | Windows                                 |
-| **[Hangar Backup](https://github.com/feoren/hangar-backup)** | Backs up your computers to your own server (early development, no release yet)                   | Windows, Linux, macOS; server in Docker |
+| **[Hangar Backup](https://github.com/feoren/hangar-backup)** | Backs up your computers to your own server                                                       | Windows, Linux, macOS; server in Docker |
 | **[Hangar Server](https://github.com/feoren/hangar-server)** | Your team's own server, end-to-end encrypted. Free for one person, teams need a license          | Linux                                   |
 
 ## Help and contribute
