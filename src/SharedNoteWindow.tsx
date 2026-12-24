@@ -46,6 +46,7 @@ import {
 import { ColorPicker } from "./ColorPicker";
 import { editorDue } from "./dueDates";
 import { createNoteEditor, type NoteEditor } from "./editor";
+import { editorCalc } from "./editorCalc";
 import type { Format } from "./editorFormat";
 import { formatBarWords } from "./editorFormatBar";
 import { HangarSendDialog } from "./HangarSendDialog";
@@ -288,6 +289,7 @@ export function SharedNoteWindow({
       },
       hiddenChar: (code) => latest.current.t("code.hiddenChar", { code }),
       due: editorDue(latest.current.t),
+      calc: editorCalc(latest.current.t),
       formatBar: { ...formatBarWords(latest.current.t, PLATFORM), onShown: setSelecting },
       onImageRefused: () => {
         showImageNotice("image.privateOnly");

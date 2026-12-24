@@ -777,5 +777,6 @@
   "textSize.shown": "Text size {percent}",
   "key.plus": "Plus",
   "key.minus": "Minus",
-  "key.wheel": "wheel"
+  "key.wheel": "wheel",
+  "calc.hint": "Result {result}. Tab or click inserts it."
 }

@@ -777,5 +777,6 @@
   "textSize.shown": "文字サイズ {percent}",
   "key.plus": "プラス",
   "key.minus": "マイナス",
-  "key.wheel": "ホイール"
+  "key.wheel": "ホイール",
+  "calc.hint": "計算結果 {result}。Tab キーかクリックで挿入します。"
 }

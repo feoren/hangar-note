@@ -777,5 +777,6 @@
   "textSize.shown": "Μέγεθος κειμένου {percent}",
   "key.plus": "Συν",
   "key.minus": "Πλην",
-  "key.wheel": "ροδέλα"
+  "key.wheel": "ροδέλα",
+  "calc.hint": "Αποτέλεσμα {result}. Με Tab ή κλικ εισάγεται."
 }

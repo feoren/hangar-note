@@ -777,5 +777,6 @@
   "textSize.shown": "Rozmiar tekstu {percent}",
   "key.plus": "Plus",
   "key.minus": "Minus",
-  "key.wheel": "kółko myszy"
+  "key.wheel": "kółko myszy",
+  "calc.hint": "Wynik {result}. Tab lub kliknięcie go wstawia."
 }

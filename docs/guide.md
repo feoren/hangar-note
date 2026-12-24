@@ -31,6 +31,13 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
   With the keyboard, the arrow keys on the corner do the same, `Enter` keeps the size, `Escape`
   takes it back. The width stands in the text, as in `![Name|400](...)`.
   The images lie in the folder `assets` beside your notes, and an export takes them along.
+- **Calculations.** End a sum with `=`, as in `Rent: 3 * 450 =`, and its result stands pale
+  behind it. `Tab` right behind the `=`, or a click, writes it into the note; otherwise the note
+  stays as it is. `+ - * / × ÷ ^`, brackets, percent (`200 + 19 % =` is 238) and currency signs
+  work, with a comma or a point as the decimal sign; `10 : 2`, with spaces, divides. A number like
+  `1.234` could mean two things, so nothing shows until another number in the sum makes it clear.
+  Nothing shows either when words or signs that are not understood stand inside the sum, as in
+  `3 times 4 + 1 =`.
 - **Code blocks.** Fenced code shows the colors of its language, and a small button copies the
   block without its fences.
 - **A format bar and shortcuts.** Select some text and a small bar appears above it: bold, italic,

@@ -86,6 +86,20 @@
         "ru": "Слишком длинный текст больше не пропадает при выходе молча: стикер остаётся открытым и объясняет почему.",
         "tr": "Çok uzun metin artık çıkışta sessizce kaybolmuyor: yapışkan not açık kalır ve nedenini söyler.",
         "zh": "过长的文本在退出时不再悄悄丢失：便签保持打开并说明原因。"
+      },
+      {
+        "de": "Rechnen in der Notiz: Endet eine Rechnung mit =, steht das Ergebnis blass dahinter; Tab oder ein Klick übernimmt es.",
+        "en": "Calculations in a note: end a sum with = and its result shows pale behind it; Tab or a click writes it.",
+        "el": "Υπολογισμοί στη σημείωση: τελείωσε μια πράξη με = και το αποτέλεσμα φαίνεται αχνά δίπλα· με Tab ή κλικ γράφεται.",
+        "es": "Cálculos en la nota: termina una cuenta con = y el resultado aparece atenuado detrás; Tab o un clic lo escribe.",
+        "fr": "Des calculs dans la note : termine une opération par = et le résultat s’affiche en estompé derrière ; Tab ou un clic l’écrit.",
+        "it": "Calcoli nella nota: chiudi un’operazione con = e il risultato appare sbiadito accanto; Tab o un clic lo scrive.",
+        "ja": "ノート内の計算：式を = で終えると結果が後ろに薄く表示され、Tab かクリックで書き込めます。",
+        "pl": "Obliczenia w notatce: zakończ działanie znakiem =, a wynik pojawi się blado obok; Tab lub kliknięcie go wpisze.",
+        "pt": "Contas na nota: termina uma conta com = e o resultado aparece esbatido atrás; Tab ou um clique escreve-o.",
+        "ru": "Вычисления в заметке: закончи пример знаком =, и результат бледно появится рядом; Tab или щелчок впишет его.",
+        "tr": "Notta hesap: işlemi = ile bitir, sonuç arkasında soluk görünür; Tab veya tıklama yazar.",
+        "zh": "笔记中的计算：算式以 = 结尾，结果会在后面淡色显示；按 Tab 或点击即可写入。"
       }
     ]
   },

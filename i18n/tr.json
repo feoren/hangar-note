@@ -777,5 +777,6 @@
   "textSize.shown": "Metin boyutu {percent}",
   "key.plus": "Artı",
   "key.minus": "Eksi",
-  "key.wheel": "tekerlek"
+  "key.wheel": "tekerlek",
+  "calc.hint": "Sonuç {result}. Tab veya tıklama ile eklenir."
 }

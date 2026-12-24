@@ -777,5 +777,6 @@
   "textSize.shown": "Dimensione del testo {percent}",
   "key.plus": "Più",
   "key.minus": "Meno",
-  "key.wheel": "rotellina"
+  "key.wheel": "rotellina",
+  "calc.hint": "Risultato {result}. Tab o clic per inserirlo."
 }

@@ -117,6 +117,7 @@ import {
 import { createCursorStore } from "./cursorStats";
 import { editorDue } from "./dueDates";
 import { createNoteEditor, type EditCommand, type NoteEditor } from "./editor";
+import { editorCalc } from "./editorCalc";
 import { formatBarWords } from "./editorFormatBar";
 import { errorActionLabel, errorMessage, type ErrorAction, type ErrorMessage } from "./errors";
 import { captureStamp } from "./format";
@@ -1402,6 +1403,7 @@ export function useNotesArea(app: AppSettings) {
       codeCopy: { label: t("code.copy"), copied: t("code.copied"), copy: copyText },
       hiddenChar: (code) => tRef.current("code.hiddenChar", { code }),
       due: editorDue(t),
+      calc: editorCalc(t),
       formatBar: formatBarWords(t, PLATFORM),
       images: {
         scope: () => imagesOf(noteRef.current?.folder ?? GENERAL_FOLDER),

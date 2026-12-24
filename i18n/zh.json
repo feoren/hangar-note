@@ -777,5 +777,6 @@
   "textSize.shown": "文字大小 {percent}",
   "key.plus": "加号",
   "key.minus": "减号",
-  "key.wheel": "滚轮"
+  "key.wheel": "滚轮",
+  "calc.hint": "结果 {result}。按 Tab 键或点击即可插入。"
 }

@@ -6,6 +6,7 @@ Catalog of all wiki pages. Updated on every ingest.
 - [[overview]]: state of knowledge, open risks and questions (sources: 14, updated: 2026-12-22)
 
 ## Decisions
+- [[0047-calculations-in-notes]]: accepted: a line ending in `=` shows its result pale, taken with Tab or a click; own exact parser, nothing shown in doubt (sources: 0, updated: 2026-12-24)
 - [[0040-simpler-writing]]: accepted: simpler writing and a calmer sidebar: Markdown marks hidden outside the line being edited, a small format bar at a selection, the colors as one row of dots, and the update button beside the app's name in the sidebar's head (top right only while the sidebar is folded) (sources: 0, updated: 2026-12-22)
 - [[0045-color-sets]]: accepted: Hangar's twelve color sets and five accents, one set per mode, stored beside the mode (sources: 0, updated: 2026-12-24)
 - [[0044-settings-menu-and-list-lines]]: accepted: the settings as a menu of six sections beside their content, and 1, 2 or 3 lines per note in the list (sources: 0, updated: 2026-12-24)

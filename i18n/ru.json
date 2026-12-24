@@ -777,5 +777,6 @@
   "textSize.shown": "Размер текста {percent}",
   "key.plus": "Плюс",
   "key.minus": "Минус",
-  "key.wheel": "колёсико"
+  "key.wheel": "колёсико",
+  "calc.hint": "Результат {result}. Tab или щелчок вставит его."
 }

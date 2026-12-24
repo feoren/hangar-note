@@ -777,5 +777,6 @@
   "textSize.shown": "Taille du texte {percent}",
   "key.plus": "Plus",
   "key.minus": "Moins",
-  "key.wheel": "molette"
+  "key.wheel": "molette",
+  "calc.hint": "Résultat {result}. Tab ou clic pour l’insérer."
 }

@@ -67,6 +67,7 @@ import { tags } from "@lezer/highlight";
 
 import { codeInk, codeTint } from "./codeColors";
 import { countChars, countLines, type CursorStats } from "./cursorStats";
+import { calculations, takeCalculation, type EditorCalc } from "./editorCalc";
 import { dueSuggestions, lineDue, localIso, parseIso, typedDue, type EditorDue } from "./dueDates";
 import { formatChange, type Format } from "./editorFormat";
 import { closeFormatBar, formatBar, type EditorFormatBar } from "./editorFormatBar";
@@ -212,6 +213,8 @@ export interface EditorOptions {
    * suggestions today, tomorrow, next Monday and "Pick a date". Without it, both are off.
    */
   due?: EditorDue;
+  /** Results of calculations behind their `=` (ADR 0047); without it, none show. */
+  calc?: EditorCalc;
   /** Images in the text (ADR 0038): shown below their line and taken from a paste. */
   images?: EditorImages;
   /** Instead of `images`, for a note that takes none: called when an image is pasted. */
@@ -1259,6 +1262,9 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
         nonce,
         history(),
         keymap.of([
+          ...(options.calc === undefined
+            ? []
+            : [{ key: "Tab", run: takeCalculation(options.calc) }]),
           { key: "Tab", run: indentList(true), shift: indentList(false) },
           ...defaultKeymap,
           ...historyKeymap,
@@ -1273,6 +1279,7 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
         options.links === undefined ? [] : linkPlugin(options.links),
         options.due === undefined ? [] : duePlugin(options.due),
         completions(options.links?.suggest, options.due),
+        options.calc === undefined ? [] : calculations(options.calc),
         images(),
         quietMarkdown({
           links: options.links !== undefined,

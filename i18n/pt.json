@@ -777,5 +777,6 @@
   "textSize.shown": "Tamanho do texto {percent}",
   "key.plus": "Mais",
   "key.minus": "Menos",
-  "key.wheel": "roda"
+  "key.wheel": "roda",
+  "calc.hint": "Resultado {result}. Tab ou clique para inserir."
 }
