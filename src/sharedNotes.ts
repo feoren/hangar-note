@@ -643,9 +643,9 @@ export function viewOfError(error: unknown): SharedView {
       return { kind: "downgraded" };
     case "newer-format":
       return { kind: "newerFormat" };
-    // Another vault than the one confirmed here, a solo step met a team's vault, the vault changed between two questions, or it was locked
-    // meanwhile (the code does not say why: not in the team, not linked, waiting, an old server):
-    // asked again, the status says what it is now.
+    // Another vault than the one confirmed here, a solo step met a team's vault, the vault changed
+    // between two questions, or it was locked meanwhile (the code does not say why: not in the
+    // team, not linked, waiting, an old server): asked again, the status says what it is now.
     case "vault-unconfirmed":
     case "team-vault":
     case "vault-changed":
@@ -751,9 +751,10 @@ export function followsTeam(view: SharedView): boolean {
 
 /**
  * Whether the group asks for its state and list again when the notes area gets the focus back:
- * without a vault or with another one than confirmed (either can change with a pull), a team's notes (Hangar may have changed), and
- * while one of its notes sits on the desktop, whose saves the watch leaves out as Hangar Note's
- * own, so its row's time and old-key mark are current again once the person looks.
+ * without a vault or with another one than confirmed (either can change with a pull), a team's
+ * notes (Hangar may have changed), and while one of its notes sits on the desktop, whose saves the
+ * watch leaves out as Hangar Note's own, so its row's time and old-key mark are current again once
+ * the person looks.
  */
 export function asksOnFocus(view: SharedView, rows: readonly { onDesktop: boolean }[] | null) {
   return (

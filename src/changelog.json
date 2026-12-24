@@ -242,18 +242,18 @@
         "zh": "两台电脑写同一条笔记时，文字不再丢失：外部更改后，你的文字会保留，笔记会询问你如何处理。"
       },
       {
-        "de": "Sicherer: Taucht in einem Projekt ein fremder Schlüssel für geteilte Notizen auf, öffnet er sich erst nach deinem Ja. Sehr lange Absätze bremsen nicht mehr.",
-        "en": "Safer: if another key for shared notes turns up in a project, it opens only after your yes. Very long paragraphs no longer slow the editor down.",
-        "el": "Πιο ασφαλές: αν σε έργο εμφανιστεί άλλο κλειδί κοινών σημειώσεων, ανοίγει μόνο με το ναι σου. Οι τεράστιες παράγραφοι δεν καθυστερούν πια.",
-        "es": "Más seguro: si aparece otra clave de notas compartidas en un proyecto, solo se abre con tu sí. Los párrafos muy largos ya no frenan el editor.",
-        "fr": "Plus sûr : si une autre clé de notes partagées apparaît dans un projet, elle ne s’ouvre qu’avec ton accord. Les très longs paragraphes ne ralentissent plus.",
-        "it": "Più sicuro: se in un progetto compare un’altra chiave per le note condivise, si apre solo con il tuo sì. I paragrafi molto lunghi non rallentano più.",
-        "ja": "より安全に: プロジェクトに別の共有メモの鍵が現れたときは、承認するまで開きません。とても長い段落でも動作が重くなりません。",
-        "pl": "Bezpieczniej: gdy w projekcie pojawi się inny klucz udostępnionych notatek, otworzy się dopiero za twoją zgodą. Bardzo długie akapity już nie spowalniają.",
-        "pt": "Mais seguro: se surgir outra chave de notas partilhadas num projeto, só abre com o teu sim. Parágrafos muito longos já não atrasam o editor.",
-        "ru": "Безопаснее: если в проекте появится другой ключ общих заметок, он откроется только с твоего согласия. Очень длинные абзацы больше не тормозят.",
-        "tr": "Daha güvenli: bir projede paylaşılan notlar için başka bir anahtar belirirse ancak onayınla açılır. Çok uzun paragraflar artık yavaşlatmaz.",
-        "zh": "更安全：项目中出现其他共享笔记密钥时，只有你同意后才会打开。很长的段落不再拖慢编辑器。"
+        "de": "Sicherer: Liegen in einem Projekt plötzlich andere geteilte Notizen, öffnen sie sich erst nach deinem Ja. Sehr lange Absätze bremsen nicht mehr.",
+        "en": "Safer: if a project suddenly holds other shared notes, they open only after your yes. Very long paragraphs no longer slow the editor down.",
+        "el": "Πιο ασφαλές: αν ένα έργο έχει ξαφνικά άλλες κοινές σημειώσεις, ανοίγουν μόνο με το ναι σου. Οι τεράστιες παράγραφοι δεν καθυστερούν πια.",
+        "es": "Más seguro: si un proyecto tiene de pronto otras notas compartidas, solo se abren con tu sí. Los párrafos muy largos ya no frenan el editor.",
+        "fr": "Plus sûr : si un projet contient soudain d’autres notes partagées, elles ne s’ouvrent qu’avec ton accord. Les très longs paragraphes ne ralentissent plus.",
+        "it": "Più sicuro: se un progetto contiene all’improvviso altre note condivise, si aprono solo con il tuo sì. I paragrafi molto lunghi non rallentano più.",
+        "ja": "より安全に: プロジェクトの共有メモが別のものに変わっていたときは、承認するまで開きません。とても長い段落でも動作が重くなりません。",
+        "pl": "Bezpieczniej: gdy w projekcie nagle są inne udostępnione notatki, otworzą się dopiero za twoją zgodą. Bardzo długie akapity już nie spowalniają.",
+        "pt": "Mais seguro: se um projeto tiver de repente outras notas partilhadas, só abrem com o teu sim. Parágrafos muito longos já não atrasam o editor.",
+        "ru": "Безопаснее: если в проекте вдруг окажутся другие общие заметки, они откроются только с твоего согласия. Очень длинные абзацы больше не тормозят.",
+        "tr": "Daha güvenli: bir projede birden başka paylaşılan notlar varsa ancak onayınla açılırlar. Çok uzun paragraflar artık yavaşlatmaz.",
+        "zh": "更安全：如果项目中突然换成了其他共享笔记，只有你同意后才会打开。很长的段落不再拖慢编辑器。"
       }
     ]
   },

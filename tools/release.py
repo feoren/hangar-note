@@ -356,8 +356,8 @@ def unsigned_build_problem(signing, allow_unsigned):
     return None
 
 
-# Prints only the status, whether a timestamp is present and the signer's name. The path comes in through the
-# environment so it never has to be spliced into PowerShell source and quoted.
+# Prints only the status, whether a timestamp is present and the signer's name. The path comes in
+# through the environment so it never has to be spliced into PowerShell source and quoted.
 VERIFY_SCRIPT = (
     "$s = Get-AuthenticodeSignature -LiteralPath $env:HANGAR_NOTE_VERIFY_PATH; "
     "[pscustomobject]@{ Status = [string]$s.Status; "
