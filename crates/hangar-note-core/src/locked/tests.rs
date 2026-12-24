@@ -13,7 +13,7 @@ use serde_json::json;
 use zeroize::Zeroizing;
 
 use super::format::{decode, encode};
-use super::known::Known;
+use super::known::{writing_print, Known};
 use super::store::scope_of;
 use super::*;
 use crate::categories::CategoryStore;
@@ -165,7 +165,7 @@ pub(super) fn confirm(
     store: &LockedStore,
     vault: &VaultId,
     ring: &KeyRing,
-) -> Result<KeyRing, LockedError> {
+) -> Result<Opened, LockedError> {
     store.confirm(vault, &HashSet::new(), |_| Ok(ring.clone()))
 }
 
@@ -542,7 +542,7 @@ fn a_lost_or_changed_vault_file_stops_every_write() {
 }
 
 #[test]
-fn a_confirmed_code_replaces_what_was_remembered_and_never_merges() {
+fn a_confirmed_ring_with_all_known_keys_replaces_what_was_remembered_and_never_merges() {
     let s = Setup::new("locked-confirm");
     let mut newer = s.ring.clone();
     newer.add_generated(&mut OsEntropy).unwrap();
@@ -563,7 +563,7 @@ fn a_confirmed_code_replaces_what_was_remembered_and_never_merges() {
     let entry = known.vault(&s.vault).unwrap();
     assert!(entry.writable && known.is_home(&s.vault));
     assert_eq!(entry.keys.len(), 2);
-    assert_eq!(entry.keys.last(), Some(&newer.newest().id().to_hex()));
+    assert_eq!(entry.keys.last(), Some(&writing_print(&s.vault, &newer)));
 }
 
 #[test]

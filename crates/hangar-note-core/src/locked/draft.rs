@@ -6,6 +6,7 @@ use hangar_team_crypto::notes::{KeyRing, VaultId};
 use zeroize::Zeroizing;
 
 use super::format::LockedPlain;
+use super::known::writing_print;
 use super::store::{open, seal, LockedNote};
 use super::LockedError;
 use crate::fsio::now_ms;
@@ -29,6 +30,8 @@ pub struct SealedDraft {
     pub(super) id: String,
     /// The version of the file the text was made from, and its number.
     pub(super) expected: String,
+    /// The fingerprint of the key it is sealed with.
+    pub(super) key: String,
     pub(super) base_rev: u64,
     pub(super) rev: u64,
     pub(super) over: String,
@@ -79,6 +82,7 @@ impl SealedDraft {
             vault: note.vault,
             id: note.id.clone(),
             expected: note.version.clone(),
+            key: writing_print(&note.vault, ring),
             base_rev: note.plain.meta.rev,
             rev,
             over,

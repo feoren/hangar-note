@@ -5,13 +5,14 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use hangar_team_crypto::notes::{KeyRing, NotesRecoveryCode, VaultId};
+use hangar_team_crypto::notes::{seal_code_slot, KeyRing, NotesRecoveryCode, VaultId};
 use hangar_team_crypto::OsEntropy;
 use sha2_for_hkdf::{Digest as _, Sha256};
 use zeroize::Zeroizing;
 
 use super::slots::{code_file_allowed, is_apart, probe, unlock_with_code};
-use super::tests::{confirm, slot, snapshot, Setup};
+use super::steps::with_hook;
+use super::tests::{confirm, slot, snapshot, Setup, BODY, NAMES, UNTITLED};
 use super::*;
 use crate::test_support::TempDir;
 use crate::vault::format::{vault_json, Vault, VaultMode};
@@ -255,7 +256,7 @@ fn the_vault_is_there_only_after_the_groups_and_opens_with_the_code() {
     );
     let code = new.code();
     let opened = unlock_with_code(&other, new.vault(), &none, &code.to_lowercase()).unwrap();
-    assert!(same(&opened, &ring));
+    assert!(same(&opened.ring, &ring) && !opened.vault_file_changed);
     assert!(other.is_confirmed_ring(new.vault(), &ring).unwrap());
     // Opening is not yet the yes to writing.
     assert_eq!(other.home().unwrap(), None);
@@ -343,8 +344,10 @@ fn the_code_file_stays_away_from_what_it_opens() {
     assert!(apart(elsewhere.clone()));
     let gone = dir.path().join("gone");
     assert!(is_apart(&[&gone], &elsewhere));
-    // Every test folder lies in this repository's work tree, where no code may be saved.
-    let file = elsewhere.join("code.txt");
+    // A work tree of its own, so the test says the same wherever it runs.
+    at("tree/.git");
+    assert!(apart(at("tree/sub")));
+    let file = at("tree/sub").join("code.txt");
     assert!(!code_file_allowed(&notes, &data, &file));
 }
 
@@ -575,14 +578,12 @@ fn after_a_changed_vault_json_the_code_is_needed_once() {
     assert!(matches!(s.store.home(), Err(LockedError::AccessChanged)));
 
     // Confirmed with its code: the old slot no longer counts, and nobody is asked for nothing.
-    for ring in [&foreign, &s.ring] {
-        write_vault_json(&s, slot(ring, &s.vault));
-        confirm(&s.store, &s.vault, ring).unwrap();
-        let prompts = device.prompts.get();
-        let error = slots.unlock(&s.store, &device, &s.vault).unwrap_err();
-        assert_eq!(error.code(), "device-slot-outdated");
-        assert_eq!(device.prompts.get(), prompts);
-    }
+    write_vault_json(&s, slot(&s.ring, &s.vault));
+    confirm(&s.store, &s.vault, &s.ring).unwrap();
+    let prompts = device.prompts.get();
+    let error = slots.unlock(&s.store, &device, &s.vault).unwrap_err();
+    assert_eq!(error.code(), "device-slot-outdated");
+    assert_eq!(device.prompts.get(), prompts);
     add(&s, &slots, &device).unwrap();
     slots.unlock(&s.store, &device, &s.vault).unwrap();
 
@@ -618,4 +619,231 @@ fn errors_and_debug_hide_codes() {
         serde_json::to_string(&error).unwrap(),
         r#""device-key-gone""#
     );
+}
+
+// ----- Conditions of the second review ---------------------------------------------------------
+
+/// A setup whose `vault.json` opens with a code; that code.
+fn with_code(name: &str) -> (Setup, NotesRecoveryCode) {
+    let s = Setup::new(name);
+    let code = NotesRecoveryCode::generate(&mut OsEntropy).unwrap();
+    let slot = seal_code_slot(&s.ring, &s.vault, &code, &mut OsEntropy).unwrap();
+    write_vault_json(&s, slot);
+    typed(&s, &code).unwrap();
+    s.create();
+    (s, code)
+}
+
+fn typed(s: &Setup, code: &NotesRecoveryCode) -> Result<Opened, SlotError> {
+    unlock_with_code(&s.store, &s.vault, &HashSet::new(), &code.reveal())
+}
+
+#[test]
+fn the_right_code_opens_whatever_became_of_vault_json() {
+    let (s, code) = with_code("slots-m1");
+    let file = s.folder().join("vault.json");
+    let own = fs::read(&file).unwrap();
+    let foreign = KeyRing::generate(&mut OsEntropy).unwrap();
+    let conflict = [b"<<<<<<< HEAD\n".as_slice(), &own].concat();
+    write_vault_json(&s, slot(&foreign, &s.vault));
+    let exchanged = fs::read(&file).unwrap();
+    for state in [Some(conflict), Some(exchanged), None] {
+        match &state {
+            Some(bytes) => fs::write(&file, bytes).unwrap(),
+            None => fs::remove_file(&file).unwrap(),
+        }
+        let opened = typed(&s, &code).unwrap();
+        assert!(opened.vault_file_changed && same(&opened.ring, &s.ring));
+        // Reading goes on, writing does not.
+        assert_eq!(s.rows().len(), 1);
+        assert_eq!(s.note().plain.body.as_str(), BODY);
+        assert!(s.store.save(&s.ring, &s.note(), "typed", NAMES).is_err());
+        assert!(s.store.home().is_err());
+        // A stranger's ring reads nothing, and a wrong code says what is wrong.
+        if state.is_none() {
+            assert!(s.store.list(&foreign, &s.vault, UNTITLED).is_err());
+        }
+        let wrong = NotesRecoveryCode::generate(&mut OsEntropy).unwrap();
+        assert!(typed(&s, &wrong).is_err());
+
+        s.store.reinstate_vault_file(&s.vault, &opened).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), own);
+        s.saved("typed");
+        s.saved(BODY);
+        // Again with the file in place: nothing to do.
+        s.store.reinstate_vault_file(&s.vault, &opened).unwrap();
+    }
+    // What was there lies beside it.
+    let aside = fs::read_dir(s.folder())
+        .unwrap()
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().contains(".replaced-"));
+    assert_eq!(aside.count(), 2);
+}
+
+#[test]
+fn vault_json_is_only_replaced_by_the_copy_the_code_just_opened() {
+    let (s, code) = with_code("slots-m1-replace");
+    let file = s.folder().join("vault.json");
+    let own = fs::read(&file).unwrap();
+    let opened = typed(&s, &code).unwrap();
+
+    // A newer format is never replaced, in the file as in its slot.
+    let newer_slot = data_encoding::BASE64URL_NOPAD.encode(&[9; 80]);
+    write_vault_json(&s, newer_slot);
+    let newer = fs::read(&file).unwrap();
+    for bytes in [newer, br#"{"format":99}"#.to_vec()] {
+        fs::write(&file, &bytes).unwrap();
+        assert!(matches!(
+            typed(&s, &code),
+            Err(SlotError::Notes(LockedError::NewerFormat))
+        ));
+        assert!(matches!(
+            s.store.reinstate_vault_file(&s.vault, &opened),
+            Err(LockedError::NewerFormat)
+        ));
+        assert_eq!(fs::read(&file).unwrap(), bytes);
+    }
+
+    // The write fails: the old file is back.
+    fs::write(&file, b"{}").unwrap();
+    let failed = with_hook(
+        |name, _| match name {
+            "vault-file" => Err(LockedError::Busy),
+            _ => Ok(()),
+        },
+        || s.store.reinstate_vault_file(&s.vault, &opened),
+    );
+    assert!(failed.is_err());
+    assert_eq!(fs::read(&file).unwrap(), b"{}");
+
+    // Opened from another slot than the one remembered by now.
+    fs::write(&file, &own).unwrap();
+    write_vault_json(&s, slot(&s.ring, &s.vault));
+    confirm(&s.store, &s.vault, &s.ring).unwrap();
+    let before = fs::read(&file).unwrap();
+    assert!(matches!(
+        s.store.reinstate_vault_file(&s.vault, &opened),
+        Err(LockedError::AccessChanged)
+    ));
+    assert_eq!(fs::read(&file).unwrap(), before);
+}
+
+#[test]
+fn somebody_elses_code_replaces_nothing() {
+    let (s, code) = with_code("slots-m2");
+    let known = data_dir(&s).join("locked-vaults.json");
+    let before = fs::read(&known).unwrap();
+    let own = fs::read(s.folder().join("vault.json")).unwrap();
+    let foreign = KeyRing::generate(&mut OsEntropy).unwrap();
+    // The same key id with other bytes: ids are public and bound to nothing.
+    let id = s.ring.newest().id().to_hex();
+    let forged = KeyRing::from_keychain(&format!("v1 {id}:{}", "ab".repeat(32))).unwrap();
+    for ring in [&foreign, &forged] {
+        let theirs = NotesRecoveryCode::generate(&mut OsEntropy).unwrap();
+        let slot = seal_code_slot(ring, &s.vault, &theirs, &mut OsEntropy).unwrap();
+        write_vault_json(&s, slot);
+        assert_eq!(typed(&s, &theirs).unwrap_err().code(), "other-key");
+        assert_eq!(fs::read(&known).unwrap(), before);
+        assert!(!s.store.is_confirmed_ring(&s.vault, ring).unwrap());
+        assert!(typed(&s, &code).unwrap().vault_file_changed);
+    }
+    // Nor does such a ring seal anything once the file is right again.
+    fs::write(s.folder().join("vault.json"), own).unwrap();
+    assert_eq!(s.store.home().unwrap(), Some(s.vault));
+    assert!(matches!(
+        s.store.save(&forged, &s.note(), "typed", NAMES),
+        Err(LockedError::AccessChanged)
+    ));
+}
+
+#[test]
+fn a_set_up_does_not_count_with_another_file_in_its_place() {
+    let f = fresh("slots-new-other");
+    let new = NewVault::generate().unwrap();
+    let [first, second] = groups(&new);
+    let other = NotesRecoveryCode::generate(&mut OsEntropy).unwrap();
+    let ring = KeyRing::generate(&mut OsEntropy).unwrap();
+    // Under another code, and another ring under this very code.
+    let mine = NotesRecoveryCode::parse(&new.code()).unwrap();
+    for code in [other, mine] {
+        let slot = seal_code_slot(&ring, new.vault(), &code, &mut OsEntropy).unwrap();
+        let _ = f.store.create_vault(new.vault(), &slot);
+        let file = f.dir.path().join("notes").join(LOCKED_DIR);
+        let file = file.join(new.vault().to_hex()).join("vault.json");
+        let text = vault_json(&Vault {
+            vault: *new.vault(),
+            mode: VaultMode::Solo { code_slot: slot },
+        });
+        fs::write(&file, &text).unwrap();
+        assert!(matches!(
+            new.finish(&f.store, &HashSet::new(), [&first, &second]),
+            Err(SlotError::WrongCode)
+        ));
+        assert_eq!(f.store.home().unwrap(), None);
+        assert_eq!(fs::read_to_string(&file).unwrap(), text);
+    }
+}
+
+/// The code a slot's ring is sealed under, as whoever can use the device could make it.
+fn inner_code_of(s: &Setup, device: &FakeDevice) -> NotesRecoveryCode {
+    let json: serde_json::Value =
+        serde_json::from_slice(&fs::read(slots_file(s)).unwrap()).unwrap();
+    let slot = &json["slots"][0];
+    let bytes = |name: &str| {
+        data_encoding::HEXLOWER
+            .decode(slot[name].as_str().unwrap().as_bytes())
+            .unwrap()
+    };
+    let id = bytes("id").try_into().unwrap();
+    let random = bytes("random").try_into().unwrap();
+    let message = probe::message(&s.vault, id, random);
+    let signature = device
+        .sign(slot["keyName"].as_str().unwrap(), &message)
+        .unwrap();
+    let key = probe::derive(&s.vault, id, random, &signature, &bytes("publicKey"));
+    NotesRecoveryCode::parse(&probe::inner(key)).unwrap()
+}
+
+#[test]
+fn a_device_slot_with_another_ring_does_not_open() {
+    let (s, slots, device) = with_slot("slots-other-ring");
+    let code = inner_code_of(&s, &device);
+    let foreign = KeyRing::generate(&mut OsEntropy).unwrap();
+    let sealed = seal_code_slot(&foreign, &s.vault, &code, &mut OsEntropy).unwrap();
+    edit_slot(&s, "ring", &sealed);
+    assert!(matches!(
+        slots.unlock(&s.store, &device, &s.vault),
+        Err(SlotError::Outdated)
+    ));
+}
+
+#[test]
+fn a_new_slot_that_does_not_read_back_leaves_the_old_one() {
+    let (s, slots, device) = with_slot("slots-readback");
+    let before = device.names();
+    let spoil = |_: &'static str, path: &std::path::Path| {
+        let mut json: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert_eq!(json["slots"][1]["pending"], true);
+        json["slots"][1]["ring"] = json["slots"][0]["ring"].clone();
+        fs::write(path, serde_json::to_vec(&json).unwrap()).unwrap();
+        Ok(())
+    };
+    let result = with_hook(spoil, || add(&s, &slots, &device));
+    assert!(matches!(result, Err(SlotError::NotVerified)));
+    assert_eq!(device.names(), before);
+    slots.unlock(&s.store, &device, &s.vault).unwrap();
+
+    // Neither tried nor cleaned up: pending, so the old one still opens.
+    let result = with_hook(|_, _| Err(LockedError::Busy), || add(&s, &slots, &device));
+    assert!(result.is_err());
+    assert!(fs::read_to_string(slots_file(&s))
+        .unwrap()
+        .contains("pending"));
+    slots.unlock(&s.store, &device, &s.vault).unwrap();
+    add(&s, &slots, &device).unwrap();
+    assert!(!fs::read_to_string(slots_file(&s))
+        .unwrap()
+        .contains("pending"));
+    slots.unlock(&s.store, &device, &s.vault).unwrap();
 }

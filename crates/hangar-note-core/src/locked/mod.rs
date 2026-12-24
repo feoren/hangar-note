@@ -27,6 +27,7 @@ pub mod known;
 pub mod outbox;
 pub mod slots;
 pub mod state;
+mod steps;
 pub mod store;
 
 #[cfg(test)]
@@ -47,7 +48,7 @@ pub use outbox::{seal_open_notes, OpenNote, Outbox};
 pub use slots::{DeviceError, DeviceSlots, DeviceUnlock, Hardware, NewVault, SlotError};
 pub use state::{Finished, IdleLimit, LockReason, LockState, Now, Phase, Refused, Step};
 pub use store::{
-    FoundVault, Kept, Listing, LockedNote, LockedRow, LockedStore, Saved, TrashRow, Trust,
+    FoundVault, Kept, Listing, LockedNote, LockedRow, LockedStore, Opened, Saved, TrashRow, Trust,
     VaultState,
 };
 
@@ -77,6 +78,8 @@ pub const MISPLACED_CODE: &str = "misplaced";
 pub const UNCONFIRMED_CODE: &str = "unconfirmed";
 /// `vault.json` or the key is not the one confirmed here: the recovery code is needed.
 pub const ACCESS_CHANGED_CODE: &str = "access-changed";
+/// Not the vault this computer knows, though the typed code opens it.
+pub const OTHER_KEY_CODE: &str = "other-key";
 
 /// No variant carries a title, a text or a path.
 #[derive(Debug, thiserror::Error)]
@@ -101,6 +104,9 @@ pub enum LockedError {
     Unconfirmed,
     #[error("the vault's access is not the one confirmed on this computer")]
     AccessChanged,
+    /// A code opened `vault.json`, but its ring lacks keys this computer knows: somebody else's.
+    #[error("the code opens other keys than the ones known on this computer")]
+    OtherKey,
     #[error("invalid note id")]
     InvalidId,
     #[error("invalid title: {0}")]
@@ -147,6 +153,7 @@ impl LockedError {
             Self::Misplaced => MISPLACED_CODE,
             Self::Unconfirmed => UNCONFIRMED_CODE,
             Self::AccessChanged => ACCESS_CHANGED_CODE,
+            Self::OtherKey => OTHER_KEY_CODE,
             Self::InvalidId => notes::INVALID_ID_CODE,
             Self::InvalidTitle(_) => notes::INVALID_TITLE_CODE,
             Self::TooLarge => StorageCode::TooLarge.as_str(),

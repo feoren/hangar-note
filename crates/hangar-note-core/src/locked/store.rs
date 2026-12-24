@@ -21,7 +21,11 @@ use hangar_team_crypto::OsEntropy;
 use super::datafile::DataFile;
 use super::draft::SealedDraft;
 use super::format::{self, checked_title, LockedMeta, LockedPlain, NoteState};
-use super::known::{key_ids, Freshness, Known, KnownVault, Seen, SeenNote, KNOWN_FILE, SEEN_FILE};
+use super::known::{
+    key_prints, slot_hash, writing_print, Freshness, Known, KnownVault, Seen, SeenNote, KNOWN_FILE,
+    SEEN_FILE,
+};
+use super::steps::step;
 use super::{CopyNames, LockedError, LOCKED_DIR, LOCKED_SCOPE_PREFIX, RESCUE_DIR};
 use crate::color::NoteColor;
 use crate::fsio::{self, lock, now_ms};
@@ -67,6 +71,18 @@ pub enum VaultState {
     Damaged,
     /// `vault.json` is gone; [`LockedStore::restore_vault_file`] brings it back.
     Missing,
+}
+
+/// A vault opened with its recovery code ([`LockedStore::confirm`]).
+#[derive(Debug)]
+pub struct Opened {
+    pub ring: KeyRing,
+    /// The code is right, but `vault.json` is damaged, exchanged or gone and the ring comes from
+    /// this computer's copy: say so. Reading works, writing does not until
+    /// [`LockedStore::reinstate_vault_file`].
+    pub vault_file_changed: bool,
+    /// Which slot the code opened ([`slot_hash`]).
+    slot: String,
 }
 
 /// What this computer knows about a vault.
@@ -264,14 +280,20 @@ impl LockedStore {
         }
     }
 
-    /// The vault's folder with a `vault.json` this version may use, for reading.
-    fn usable_dir(&self, vault: &VaultId) -> Result<PathBuf, LockedError> {
+    /// The vault's folder for reading with `ring`. A damaged or lost `vault.json` keeps nobody
+    /// from reading with the ring confirmed on this computer; a newer one does.
+    fn readable_dir(&self, vault: &VaultId, ring: &KeyRing) -> Result<PathBuf, LockedError> {
         let dir = self.real_dir(Some(vault))?.ok_or(LockedError::NoVault)?;
-        match Self::vault_state(&dir, vault)? {
-            VaultState::Usable { .. } => Ok(dir),
-            VaultState::NewerFormat => Err(LockedError::NewerFormat),
-            VaultState::Damaged => Err(LockedError::Damaged),
-            VaultState::Missing => Err(LockedError::NoVault),
+        let error = match Self::vault_state(&dir, vault)? {
+            VaultState::Usable { .. } => return Ok(dir),
+            VaultState::NewerFormat => return Err(LockedError::NewerFormat),
+            VaultState::Damaged => LockedError::Damaged,
+            VaultState::Missing => LockedError::NoVault,
+        };
+        if self.is_confirmed_ring(vault, ring)? {
+            Ok(dir)
+        } else {
+            Err(error)
         }
     }
 
@@ -293,6 +315,10 @@ impl LockedStore {
             VaultFile::Known(Vault {
                 vault: found,
                 mode: VaultMode::Solo { code_slot },
+            }) if found == *vault && slot_is_newer(&code_slot, vault) => VaultState::NewerFormat,
+            VaultFile::Known(Vault {
+                vault: found,
+                mode: VaultMode::Solo { code_slot },
             }) if found == *vault => VaultState::Usable { code_slot },
             VaultFile::Newer => VaultState::NewerFormat,
             _ => VaultState::Damaged,
@@ -300,8 +326,8 @@ impl LockedStore {
     }
 
     /// Runs `work` in the vault's folder with its lock held; checked again under it, since the
-    /// folder can go or change while the caller sealed. `key` is the id of the key the caller
-    /// sealed with.
+    /// folder can go or change while the caller sealed. `key` is the fingerprint of the key the
+    /// caller sealed with.
     fn locked<T>(
         &self,
         vault: &VaultId,
@@ -446,10 +472,16 @@ impl LockedStore {
         if self.home()?.is_some() {
             return Err(LockedError::Exists);
         }
-        self.write_vault_file(vault, code_slot)
+        self.write_vault_file(vault, code_slot, false)
     }
 
-    fn write_vault_file(&self, vault: &VaultId, code_slot: &str) -> Result<(), LockedError> {
+    /// With `replace`, what stands there is set aside first, beside it; a newer format never.
+    fn write_vault_file(
+        &self,
+        vault: &VaultId,
+        code_slot: &str,
+        replace: bool,
+    ) -> Result<(), LockedError> {
         let _queue = lock(&self.io);
         fsio::create_private_dir(&self.notes_root)
             .map_err(LockedError::io("locked notes folder"))?;
@@ -464,7 +496,33 @@ impl LockedStore {
                 code_slot: code_slot.to_owned(),
             },
         });
-        write_new(&dir.join(VAULT_FILE), text.as_bytes(), "vault.json")?;
+        let path = dir.join(VAULT_FILE);
+        let mut aside = None;
+        if replace {
+            match Self::vault_state(&dir, vault)? {
+                VaultState::Usable { code_slot: found } if found == code_slot => return Ok(()),
+                VaultState::NewerFormat => return Err(LockedError::NewerFormat),
+                VaultState::Missing => {}
+                VaultState::Usable { .. } | VaultState::Damaged => {
+                    let to = dir.join(format!("{VAULT_FILE}.replaced-{}", now_ms()));
+                    fsio::rename_no_replace(&path, &to).map_err(LockedError::io("vault.json"))?;
+                    aside = Some(to);
+                }
+            }
+        }
+        let written = step("vault-file", &path)
+            .and_then(|()| write_new(&path, text.as_bytes(), "vault.json"))
+            .and_then(|()| match Self::vault_state(&dir, vault)? {
+                VaultState::Usable { code_slot: found } if found == code_slot => Ok(()),
+                _ => Err(LockedError::Unreadable),
+            });
+        if let Err(error) = written {
+            if let Some(aside) = aside {
+                // As it was, unless something stands there by now.
+                let _ = fsio::rename_no_replace(&aside, &path);
+            }
+            return Err(error);
+        }
         match write_new(
             &dir.join(ATTRIBUTES_FILE),
             ATTRIBUTES.as_bytes(),
@@ -480,6 +538,12 @@ impl LockedStore {
     /// ring's keys, so a key never gets here another way and rings are never merged (the last
     /// key added would become the writing one).
     ///
+    /// If `vault.json` is damaged, exchanged or gone, `open` is tried on this computer's copy:
+    /// the code is right then, the notes can be read, and [`Opened::vault_file_changed`] says
+    /// what is wrong. A ring that lacks a key known here is somebody else's: it is refused with
+    /// [`LockedError::OtherKey`] and changes nothing, whoever talked the person into typing its
+    /// code.
+    ///
     /// A new vault is read only until [`Self::allow_writing`]; one that was writable stays so.
     /// `projects` are the vaults of shared project notes known on this computer: they have the
     /// same format, and other people know their code.
@@ -487,33 +551,97 @@ impl LockedStore {
         &self,
         vault: &VaultId,
         projects: &HashSet<VaultId>,
-        open: impl FnOnce(&str) -> Result<KeyRing, E>,
-    ) -> Result<KeyRing, E> {
+        open: impl Fn(&str) -> Result<KeyRing, E>,
+    ) -> Result<Opened, E> {
         if projects.contains(vault) {
             return Err(LockedError::Foreign.into());
         }
-        let dir = self
-            .real_dir(Some(vault))
-            .and_then(|dir| dir.ok_or(LockedError::NoVault))?;
-        let code_slot = match Self::vault_state(&dir, vault)? {
-            VaultState::Usable { code_slot } => code_slot,
-            VaultState::NewerFormat => return Err(LockedError::NewerFormat.into()),
-            VaultState::Damaged => return Err(LockedError::Damaged.into()),
-            VaultState::Missing => return Err(LockedError::NoVault.into()),
+        let state = match self.real_dir(Some(vault))? {
+            Some(dir) => Self::vault_state(&dir, vault)?,
+            None => VaultState::Missing,
         };
-        let ring = open(&code_slot)?;
-        self.known.change(|known| {
-            let writable = known.vault(vault).is_some_and(|entry| entry.writable);
-            known
-                .vaults
-                .insert(vault.to_hex(), KnownVault::new(&code_slot, &ring, writable));
-            Ok(())
-        })?;
-        Ok(ring)
+        let known = match self.known.load() {
+            // Trusted again from scratch; the change sets the file aside.
+            Err(LockedError::Damaged) => Known::default(),
+            known => known?,
+        };
+        let entry = known.vault(vault);
+        let failed = match state {
+            VaultState::Usable { code_slot } => match open(&code_slot) {
+                Ok(ring) => return Ok(self.trust(vault, code_slot, ring)?),
+                Err(error) if entry.is_some_and(|entry| entry.code_slot == code_slot) => {
+                    return Err(error)
+                }
+                Err(error) => error,
+            },
+            VaultState::NewerFormat => return Err(LockedError::NewerFormat.into()),
+            VaultState::Damaged => LockedError::Damaged.into(),
+            VaultState::Missing => LockedError::NoVault.into(),
+        };
+        let Some(entry) = entry else {
+            return Err(failed);
+        };
+        match open(&entry.code_slot) {
+            Ok(ring) if entry.keys == key_prints(vault, &ring) => Ok(Opened {
+                ring,
+                vault_file_changed: true,
+                slot: slot_hash(&entry.code_slot),
+            }),
+            _ => Err(failed),
+        }
     }
 
-    /// The person said "put new notes here": the vault becomes the home. Only for one opened
-    /// with its code before.
+    /// Remembers the slot and the keys it held, unless a key known here is not among them.
+    fn trust(
+        &self,
+        vault: &VaultId,
+        code_slot: String,
+        ring: KeyRing,
+    ) -> Result<Opened, LockedError> {
+        let slot = slot_hash(&code_slot);
+        self.known.change(|known| {
+            let old = known.vault(vault);
+            let new = KnownVault::new(
+                vault,
+                &code_slot,
+                &ring,
+                old.is_some_and(|entry| entry.writable),
+            );
+            if old.is_some_and(|old| old.keys.iter().any(|key| !new.keys.contains(key))) {
+                return Err(LockedError::OtherKey);
+            }
+            known.vaults.insert(vault.to_hex(), new);
+            Ok(())
+        })?;
+        Ok(Opened {
+            ring,
+            vault_file_changed: false,
+            slot,
+        })
+    }
+
+    /// Puts this computer's `vault.json` back in place of a damaged, exchanged or lost one, when
+    /// the person asks for it, and only with what the code just opened from that very copy: a
+    /// copy no known code opens is never put anywhere. The other file is set aside beside it.
+    pub fn reinstate_vault_file(
+        &self,
+        vault: &VaultId,
+        opened: &Opened,
+    ) -> Result<(), LockedError> {
+        self.check_writable()?;
+        let known = self.known.load()?;
+        let entry = known.vault(vault).ok_or(LockedError::Unconfirmed)?;
+        if slot_hash(&entry.code_slot) != opened.slot
+            || entry.keys != key_prints(vault, &opened.ring)
+        {
+            return Err(LockedError::AccessChanged);
+        }
+        self.write_vault_file(vault, &entry.code_slot, true)
+    }
+
+    /// The person said "put new notes here": the vault may be written to **and** becomes the
+    /// home. With another vault as the home until now, the question has to say both. Only for
+    /// one opened with its code before.
     pub fn allow_writing(&self, vault: &VaultId) -> Result<(), LockedError> {
         self.known.change(|known| {
             known
@@ -532,7 +660,7 @@ impl LockedStore {
         self.check_writable()?;
         let known = self.known.load()?;
         let entry = known.vault(vault).ok_or(LockedError::Unconfirmed)?;
-        self.write_vault_file(vault, &entry.code_slot)
+        self.write_vault_file(vault, &entry.code_slot, false)
     }
 
     /// Whether `ring` is the one its vault's confirmed code slot holds.
@@ -540,7 +668,7 @@ impl LockedStore {
         let known = self.known.load()?;
         Ok(known
             .vault(vault)
-            .is_some_and(|entry| entry.keys == key_ids(ring)))
+            .is_some_and(|entry| entry.keys == key_prints(vault, ring)))
     }
 
     /// The code slot the vault's confirmed ring was opened from.
@@ -581,7 +709,7 @@ impl LockedStore {
         vault: &VaultId,
         untitled: &str,
     ) -> Result<Listing, LockedError> {
-        let dir = self.usable_dir(vault)?;
+        let dir = self.readable_dir(vault, ring)?;
         let seen = self.seen();
         let mut news = Vec::new();
         let mut listing = Listing::default();
@@ -659,7 +787,7 @@ impl LockedStore {
         untitled: &str,
     ) -> Result<LockedNote, LockedError> {
         let id = check_id(id)?;
-        let dir = self.usable_dir(vault)?;
+        let dir = self.readable_dir(vault, ring)?;
         let bytes = read_file(&note_file(&dir, &id))?.ok_or(LockedError::UnknownNote)?;
         let plain = open(ring, vault, &id, &bytes, untitled)?;
         let version = content_version(&bytes);
@@ -711,7 +839,7 @@ impl LockedStore {
         }
         let mut plain = plain.clone();
         plain.meta.state = NoteState::Live;
-        let key = writing_key(ring);
+        let key = writing_print(vault, ring);
         let (id, version) = self.locked(vault, Some(&key), |dir| {
             if note_ids(dir)?.len() >= MAX_NOTES {
                 return Err(LockedError::TooMany);
@@ -760,8 +888,7 @@ impl LockedStore {
             hash: draft.expected.clone(),
         };
         let version = draft.version();
-        let key = sealed_with(&draft.over)?;
-        let (saved, old) = self.locked(vault, Some(&key), |dir| {
+        let (saved, old) = self.locked(vault, Some(&draft.key), |dir| {
             let path = note_file(dir, id);
             let current = match read_file(&path) {
                 Ok(current) => current,
@@ -842,7 +969,7 @@ impl LockedStore {
         accepted: bool,
     ) -> Result<String, LockedError> {
         let (vault, id) = (&note.vault, note.id.as_str());
-        let version = self.locked(vault, Some(&writing_key(ring)), |dir| {
+        let version = self.locked(vault, Some(&writing_print(vault, ring)), |dir| {
             let path = note_file(dir, id);
             let same = match read_file(&path) {
                 Ok(Some(bytes)) => content_version(&bytes) == note.version,
@@ -889,7 +1016,7 @@ impl LockedStore {
         let (vault, id) = (&note.vault, note.id.as_str());
         let mut next = note.plain.clone();
         next.meta.state = NoteState::Trash;
-        let version = self.locked(vault, Some(&writing_key(ring)), |dir| {
+        let version = self.locked(vault, Some(&writing_print(vault, ring)), |dir| {
             let from = note_file(dir, id);
             let bytes = read_file(&from)?.ok_or(LockedError::UnknownNote)?;
             if content_version(&bytes) != note.version {
@@ -925,7 +1052,7 @@ impl LockedStore {
         vault: &VaultId,
         untitled: &str,
     ) -> Result<Vec<TrashRow>, LockedError> {
-        let trash = self.usable_dir(vault)?.join(TRASH_DIR);
+        let trash = self.readable_dir(vault, ring)?.join(TRASH_DIR);
         let mut budget = MAX_SCAN_BYTES;
         let mut rows = Vec::new();
         for (id, files) in trash_files(&trash) {
@@ -962,7 +1089,7 @@ impl LockedStore {
         untitled: &str,
     ) -> Result<String, LockedError> {
         let id = check_id(id)?;
-        let (id, seen) = self.locked(vault, Some(&writing_key(ring)), |dir| {
+        let (id, seen) = self.locked(vault, Some(&writing_print(vault, ring)), |dir| {
             let from = trash_files(&dir.join(TRASH_DIR))
                 .remove(&id)
                 .and_then(|files| files.into_iter().next())
@@ -1081,7 +1208,7 @@ impl LockedStore {
         id: &str,
         bytes: &[u8],
     ) -> Result<bool, LockedError> {
-        self.locked(vault, Some(&writing_key(ring)), |dir| {
+        self.locked(vault, Some(&writing_print(vault, ring)), |dir| {
             if trash_files(&dir.join(TRASH_DIR)).contains_key(id) {
                 return Ok(false);
             }
@@ -1205,16 +1332,14 @@ pub(super) fn open(
     format::decode(&plain, untitled)
 }
 
-/// The id of the key a sealed file names.
-fn sealed_with(file: &str) -> Result<String, LockedError> {
-    crypto::note_header(file.as_bytes())
-        .map(|header| header.key.to_hex())
-        .map_err(LockedError::Crypto)
-}
-
-/// The id of the key a ring seals with.
-fn writing_key(ring: &KeyRing) -> String {
-    ring.newest().id().to_hex()
+/// Whether a code slot is of a later format; its version is read before any code is tried.
+fn slot_is_newer(code_slot: &str, vault: &VaultId) -> bool {
+    crypto::NotesRecoveryCode::generate(&mut OsEntropy).is_ok_and(|any| {
+        matches!(
+            crypto::open_code_slot(code_slot, vault, &any),
+            Err(NotesCryptoError::NewerFormat(_))
+        )
+    })
 }
 
 fn seen_note(plain: &LockedPlain, version: &str) -> SeenNote {

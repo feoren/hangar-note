@@ -22,11 +22,12 @@ use hangar_team_crypto::{Entropy, EntropyError, OsEntropy};
 use hkdf::Hkdf;
 use serde::{Deserialize, Serialize};
 use sha2_for_hkdf::{Digest as _, Sha256};
-use zeroize::Zeroizing;
+use zeroize::{Zeroize as _, Zeroizing};
 
 use super::datafile::DataFile;
 use super::known::slot_hash;
-use super::{LockedError, LockedStore};
+use super::steps::step;
+use super::{LockedError, LockedStore, Opened};
 use crate::sync_root::{in_sync_root, MARKER};
 
 const SLOTS_FILE: &str = "lock-slots.json";
@@ -226,16 +227,20 @@ impl NewVault {
             Ok(()) | Err(LockedError::Exists) => {}
             Err(error) => return Err(error.into()),
         }
-        let ring = store.confirm(&self.vault, projects, |slot| {
+        let opened = store.confirm(&self.vault, projects, |slot| {
             let ring = open_slot(slot, &self.vault, &self.code)?;
+            // Another ring under this code would be somebody else's file.
             if ring.contains_all(&self.ring) && self.ring.contains_all(&ring) {
                 Ok(ring)
             } else {
                 Err(SlotError::WrongCode)
             }
         })?;
+        if opened.vault_file_changed {
+            return Err(LockedError::AccessChanged.into());
+        }
         store.allow_writing(&self.vault)?;
-        Ok(ring)
+        Ok(opened.ring)
     }
 }
 
@@ -258,13 +263,14 @@ fn open_slot(slot: &str, vault: &VaultId, code: &NotesRecoveryCode) -> Result<Ke
 }
 
 /// Opens a vault with a typed code, against the `vault.json` that is there now, and remembers
-/// it: the way in on another computer, after a PIN reset and after a changed `vault.json`.
+/// it: the way in on another computer and after a PIN reset. A `vault.json` that was changed is
+/// answered from this computer's copy ([`LockedStore::confirm`]).
 pub fn unlock_with_code(
     store: &LockedStore,
     vault: &VaultId,
     projects: &HashSet<VaultId>,
     typed: &str,
-) -> Result<KeyRing, SlotError> {
+) -> Result<Opened, SlotError> {
     let code = NotesRecoveryCode::parse(typed).map_err(|error| match error {
         RecoveryError::Version(_) | RecoveryError::Format | RecoveryError::Checksum => {
             SlotError::CodeTypo
@@ -326,6 +332,9 @@ struct Slot {
     code_slot: String,
     /// The ring, sealed.
     ring: String,
+    /// Written, but not opened once yet: counts for nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pending: bool,
     #[serde(flatten)]
     rest: serde_json::Map<String, serde_json::Value>,
 }
@@ -361,9 +370,11 @@ impl Binding<'_> {
         let mut info = self.labelled(LABEL_KEY)?;
         info.extend_from_slice(&Sha256::digest(public_key));
         let mut key = Zeroizing::new([0u8; CODE_LEN]);
+        // `new` would drop the pseudorandom key unwiped; with the slot's file it opens the ring.
+        let (mut prk, hkdf) = Hkdf::<Sha256>::extract(Some(&self.random), signature);
+        prk.as_mut_slice().zeroize();
         // Fails only beyond 255 blocks of output; a key left at zero must never seal anything.
-        Hkdf::<Sha256>::new(Some(&self.random), signature)
-            .expand(&info, &mut *key)
+        hkdf.expand(&info, &mut *key)
             .map_err(|_| LockedError::Damaged)?;
         Ok(key)
     }
@@ -439,16 +450,20 @@ impl DeviceSlots {
     }
 
     fn find(&self, vault: &VaultId) -> Result<Slot, SlotError> {
+        let hex = vault.to_hex();
+        self.find_by(|slot| slot.vault == hex && !slot.pending)
+    }
+
+    fn find_by(&self, wanted: impl Fn(&Slot) -> bool) -> Result<Slot, SlotError> {
         let file = match self.file.load() {
             Ok(file) => file,
             Err(LockedError::Damaged) => return Err(SlotError::NoSlot),
             Err(error) => return Err(error.into()),
         };
-        let hex = vault.to_hex();
         file.slots
             .into_iter()
             .rev()
-            .find(|slot| slot.kind == KIND_HELLO && slot.vault == hex)
+            .find(|slot| slot.kind == KIND_HELLO && wanted(slot))
             .ok_or(SlotError::NoSlot)
     }
 
@@ -540,32 +555,37 @@ impl DeviceSlots {
             hardware: pending.hardware,
             code_slot: slot_hash(&code_slot),
             ring: sealed,
+            pending: true,
             rest: serde_json::Map::new(),
         };
         self.file.change(|file| {
             file.slots.push(slot);
             Ok(())
         })?;
+        step("slot-check", self.file.path())?;
+        let own = |slot: &Slot| slot.key_name == pending.key_name;
         let opens = self
-            .find(&pending.vault)
+            .find_by(own)
             .and_then(|slot| open_slot(&slot.ring, &pending.vault, &code))
             .is_ok_and(|read| read.contains_all(ring) && ring.contains_all(&read));
-        // Only the slot that was tried stays: the new one, or on failure the earlier ones.
-        let own = |slot: &Slot| slot.key_name == pending.key_name;
-        let removed = self.file.change(|file| {
-            let (keep, go): (Vec<Slot>, Vec<Slot>) = std::mem::take(&mut file.slots)
+        // The new slot replaces the earlier ones only once it was tried; until this is written
+        // it is pending, and they still count.
+        let removed: Vec<String> = self.file.change(|file| {
+            let (mut keep, go): (Vec<Slot>, Vec<Slot>) = std::mem::take(&mut file.slots)
                 .into_iter()
                 .partition(|slot| {
                     slot.kind != KIND_HELLO || slot.vault != hex || own(slot) == opens
                 });
+            for slot in keep.iter_mut().filter(|slot| own(slot)) {
+                slot.pending = false;
+            }
             file.slots = keep;
             Ok(go.into_iter().map(|slot| slot.key_name).collect())
-        });
-        match removed {
-            _ if !opens => Err(SlotError::NotVerified),
-            Ok(removed) => Ok(removed),
-            // The new slot is there and works; it comes before the earlier ones.
-            Err(_) => Ok(Vec::new()),
+        })?;
+        if opens {
+            Ok(removed)
+        } else {
+            Err(SlotError::NotVerified)
         }
     }
 

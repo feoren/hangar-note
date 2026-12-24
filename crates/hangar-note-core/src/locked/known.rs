@@ -7,8 +7,10 @@ use std::collections::BTreeMap;
 
 use hangar_team_crypto::notes::{KeyRing, VaultId};
 use serde::{Deserialize, Serialize};
+use sha2_for_hkdf::{Digest as _, Sha256};
 
 pub(super) const KNOWN_FILE: &str = "locked-vaults.json";
+const LABEL_KEY_PRINT: &str = "hangar-note/locked/v1/key-print";
 pub(super) const SEEN_FILE: &str = "locked-seen.json";
 
 /// The vaults opened with their recovery code on this computer.
@@ -31,7 +33,7 @@ pub(super) struct KnownVault {
     /// A copy of the code slot the ring was opened from, in case `vault.json` gets lost. As safe
     /// as the one in the notes folder: only the recovery code opens it.
     pub code_slot: String,
-    /// The ids of that ring's keys, the writing one last.
+    /// The fingerprints of that ring's keys ([`key_prints`]), the writing one last.
     pub keys: Vec<String>,
     /// Whether the person let notes be written here; a vault opened by its code is read only.
     #[serde(default)]
@@ -41,10 +43,10 @@ pub(super) struct KnownVault {
 }
 
 impl KnownVault {
-    pub(super) fn new(code_slot: &str, ring: &KeyRing, writable: bool) -> Self {
+    pub(super) fn new(vault: &VaultId, code_slot: &str, ring: &KeyRing, writable: bool) -> Self {
         Self {
             code_slot: code_slot.to_owned(),
-            keys: key_ids(ring),
+            keys: key_prints(vault, ring),
             writable,
             rest: serde_json::Map::new(),
         }
@@ -61,8 +63,28 @@ impl Known {
     }
 }
 
-pub(super) fn key_ids(ring: &KeyRing) -> Vec<String> {
-    ring.ids().iter().map(|id| id.to_hex()).collect()
+/// One fingerprint per key of `ring`: SHA-256 over a label, the vault, the key's id and its
+/// bytes. A key's id alone says nothing: it is random and stands in every file, so somebody else's
+/// key can carry it. The bytes are 256 random bits, so the fingerprint gives nothing away.
+pub(super) fn key_prints(vault: &VaultId, ring: &KeyRing) -> Vec<String> {
+    let text = ring.to_keychain();
+    // "v1 <id>:<key> <id>:<key>", oldest first.
+    text.split(' ')
+        .skip(1)
+        .map(|key| {
+            let mut hash = Sha256::new();
+            for part in [LABEL_KEY_PRINT, &vault.to_hex(), key] {
+                hash.update(part.as_bytes());
+                hash.update([0]);
+            }
+            data_encoding::HEXLOWER.encode(&hash.finalize())
+        })
+        .collect()
+}
+
+/// The fingerprint of the key `ring` writes with.
+pub(super) fn writing_print(vault: &VaultId, ring: &KeyRing) -> String {
+    key_prints(vault, ring).pop().unwrap_or_default()
 }
 
 /// The fingerprint a device slot names its vault's code slot by.

@@ -48,6 +48,10 @@ impl<T: Default + Serialize + DeserializeOwned> DataFile<T> {
         }
     }
 
+    pub(super) fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+
     /// A missing file is the default; [`LockedError::Damaged`] for one that cannot be read.
     pub(super) fn load(&self) -> Result<T, LockedError> {
         let bytes = match fsio::read_capped(&self.path, MAX_BYTES) {
