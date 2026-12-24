@@ -106,7 +106,8 @@ pub const NOTES_CHANGED_EVENT: &str = "notes-changed";
 /// To every window, with the new `drive::DriveSyncView`: Hangar Drive's sync status changed
 /// (ADR 0006). Sent only when the view differs from the last one.
 pub const DRIVE_SYNC_CHANGED_EVENT: &str = "drive-sync-changed";
-/// To every window, with the new settings.
+/// To every window, without payload: the settings changed. Each reads its own view again
+/// (`settings_view.rs` says why nothing is sent along).
 pub const SETTINGS_CHANGED_EVENT: &str = "settings-changed";
 /// To the notes area: requests wait (`take_hub_requests`), or "This project" changed.
 pub const HUB_REQUESTS_EVENT: &str = "hub-requests";

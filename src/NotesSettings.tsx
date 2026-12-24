@@ -245,10 +245,10 @@ export function NotesSettings({
   };
 
   /** A change of the palette: taken over, and a failure said like any other change's. */
-  const changePalette = (change: Promise<Settings>) =>
+  const changePalette = (change: Promise<Settings | null>) =>
     change.then(
       (saved) => {
-        applySaved(saved);
+        if (saved) applySaved(saved);
         setFailed(null);
         return saved;
       },
@@ -265,6 +265,7 @@ export function NotesSettings({
       // With the palette full the tile is gone: then the new color's row.
       if (own.length + 1 >= MAX_OWN_COLORS) backTo.current = picked;
       // The new color is chosen at once.
+      if (!saved) return;
       setSettings(settingsWith(saved, app.look, { newNoteColor: picked }))
         .then(applySaved)
         .catch((e: unknown) => {
@@ -359,6 +360,9 @@ export function NotesSettings({
                   />
                   {t("settings.autostart")}
                 </label>
+                {settings.autostartAllUsers && (
+                  <p className="field-hint">{t("settings.autostartAllUsers")}</p>
+                )}
 
                 {settings.remindersSupported !== undefined && (
                   <ReminderSettings

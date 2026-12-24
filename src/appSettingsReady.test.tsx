@@ -15,14 +15,14 @@ const settings: SettingsView = {
   autostart: false,
 };
 
-type Changed = (next: { language: "fr" }) => void;
+type Changed = () => void;
 const changed = vi.hoisted(() => {
   const slot: { handler: Changed | null } = { handler: null };
   return slot;
 });
 
 vi.mock("./api", () => ({
-  getSettings: vi.fn(() => Promise.resolve(settings)),
+  getSettings: vi.fn(() => Promise.resolve({ ...settings })),
   onSettingsChanged: vi.fn((handler: Changed) => {
     changed.handler = handler;
     return Promise.resolve(() => undefined);
@@ -56,7 +56,9 @@ describe("useAppSettings", () => {
     // Switched to French: German stays until French has loaded, never English in between.
     seen.length = 0;
     await act(async () => {
-      changed.handler?.({ language: "fr" });
+      // The event carries nothing: the window reads the settings again.
+      settings.language = "fr";
+      changed.handler?.();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(seen.at(-1)).toBe("fr");

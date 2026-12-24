@@ -1,6 +1,6 @@
-// Settings every window shares: language, theme and the tray texts. Each window reads them from
-// the backend once and follows the `settings-changed` event; "All notes" is the only window that
-// changes them.
+// Settings every window shares: language, theme and the tray texts. Each window reads its view of
+// them from the backend and reads it again on every `settings-changed` event; "All notes" is the
+// only window that changes them.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 
@@ -8,6 +8,7 @@ import {
   getSettings,
   onSettingsChanged,
   setTrayLabels,
+  type AnySettingsView,
   type Settings,
   type SettingsView,
   type ClipboardNoteShortcutView,
@@ -90,7 +91,7 @@ export function settingsWith(view: Settings, look: Look, change: Partial<Setting
  * `current` with the settings the backend saved. It leaves an empty palette out (the file has no
  * such field), so a missing one empties it here too.
  */
-export function withSaved(current: SettingsView, saved: Settings): SettingsView {
+export function withSaved<S extends AnySettingsView>(current: S, saved: Settings): S {
   return { ...current, ownColors: [], ...saved };
 }
 
@@ -100,9 +101,10 @@ function systemPrefersDark(): boolean {
   return typeof window !== "undefined" && window.matchMedia(DARK_QUERY).matches;
 }
 
-export interface AppSettings {
+/** `View` is what the window's settings hold: all of them in the notes area. */
+export interface AppSettings<View extends AnySettingsView = SettingsView> {
   /** `null` until the backend answered. */
-  settings: SettingsView | null;
+  settings: View | null;
   /** The settings are known and the dictionary of their language has loaded. */
   ready: boolean;
   theme: Theme;
@@ -125,31 +127,39 @@ export interface AppSettings {
   applyTextSize: (size: number) => void;
 }
 
-export function useAppSettings(): AppSettings {
-  const [settings, setSettingsState] = useState<SettingsView | null>(null);
+export function useAppSettings(): AppSettings<AnySettingsView> {
+  const [settings, setSettingsState] = useState<AnySettingsView | null>(null);
   const [systemDark, setSystemDark] = useState(systemPrefersDark);
 
   useEffect(() => {
     let cancelled = false;
-    getSettings()
-      .then((value) => {
-        if (!cancelled) setSettingsState(value);
-      })
-      .catch(() => {
-        // Without the backend (a plain browser) the defaults apply.
-        if (!cancelled) {
-          setSettingsState({
-            language: null,
-            theme: "system",
-            newNoteColor: "lemon",
-            colorNames: {},
-            look: DEFAULT_LOOK,
-            autostart: false,
-          });
-        }
+    // Only the answer to the newest read counts: an older one may arrive after it.
+    let asked = 0;
+    const read = () => {
+      const mine = ++asked;
+      return getSettings().then((value) => {
+        if (!cancelled && mine === asked) setSettingsState(value);
       });
-    const unlisten = onSettingsChanged((next) => {
-      setSettingsState((current) => (current ? withSaved(current, next) : current));
+    };
+    read().catch(() => {
+      // Without the backend (a plain browser) the defaults apply.
+      if (!cancelled) {
+        setSettingsState(
+          (current) =>
+            current ?? {
+              language: null,
+              theme: "system",
+              newNoteColor: "lemon",
+              colorNames: {},
+              look: DEFAULT_LOOK,
+              autostart: false,
+            },
+        );
+      }
+    });
+    const unlisten = onSettingsChanged(() => {
+      // A failed read keeps what is shown.
+      void read().catch(() => null);
     }).catch(() => null);
     const media = window.matchMedia(DARK_QUERY);
     const follow = (event: MediaQueryListEvent) => {

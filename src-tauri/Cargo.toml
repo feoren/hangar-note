@@ -25,11 +25,6 @@ tauri = { version = "2.12", features = ["tray-icon"] }
 # uses. The alternative, a named mutex plus a message window on Windows, a D-Bus name on Linux and
 # a socket on macOS, is the code the plugin already maintains per platform.
 tauri-plugin-single-instance = "2.5"
-# "Start with the system" (ADR 0001): the OS state itself (Run key on Windows, a Launch Agent on
-# macOS, an XDG autostart entry on Linux). Official Tauri plugin (MIT/Apache-2.0,
-# plugins-workspace); adds auto-launch (MIT) and, on Windows, winreg (MIT). Only the Rust side is
-# used, through the app's own settings commands, so the frontend needs no plugin permission.
-tauri-plugin-autostart = "2.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -88,6 +83,13 @@ cpal = "0.18"
 # for its own; already in the tree through the updater (MIT/Apache-2.0/ISC), so it adds no code.
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
+# "Start with the system" (ADR 0001) on macOS (a Launch Agent) and Linux (an XDG autostart entry).
+# Official Tauri plugin (MIT/Apache-2.0, plugins-workspace); adds auto-launch (MIT). Only the Rust
+# side is used, so the frontend needs no plugin permission. Windows writes its `Run` value itself
+# (`autostart.rs`): the plugin writes it unquoted and for all users when it may.
+[target.'cfg(not(windows))'.dependencies]
+tauri-plugin-autostart = "2.7"
+
 [target.'cfg(windows)'.dependencies]
 # A hidden or minimized window sets its WebView2's memory target to low
 # (`ICoreWebView2_19::put_MemoryUsageTargetLevel`), which Tauri does not offer. Tauri's own
@@ -133,6 +135,7 @@ windows = { version = "0.62", features = [
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_Power",
+  "Win32_System_Registry",
   "Win32_System_RemoteDesktop",
   "Win32_System_Variant",
   "Win32_System_WinRT",

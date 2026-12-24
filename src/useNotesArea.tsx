@@ -3414,7 +3414,7 @@ export function useNotesArea(app: AppSettings) {
   /** Stores the picked color in the palette, then gives it to what the menu was opened for. */
   const savePicked = async (color: CustomColor) => {
     const saved = await addOwnColor(color);
-    app.applySaved(saved);
+    if (saved) app.applySaved(saved);
     picking?.pick(color);
   };
 

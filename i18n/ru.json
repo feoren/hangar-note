@@ -124,6 +124,7 @@
   "settings.accentOrange": "Оранжевый",
   "settings.accentPink": "Розовый",
   "settings.autostart": "Запускать вместе с системой",
+  "settings.autostartAllUsers": "Hangar Note запускает и запись для всех пользователей этого компьютера. Удалить её может только администратор.",
   "drive.title": "Hangar Drive",
   "drive.synced": "На твоём сервере",
   "drive.active": "Твои заметки синхронизируются с Hangar Drive. Общие заметки и заметки команды идут через Git.",

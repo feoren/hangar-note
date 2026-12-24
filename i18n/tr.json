@@ -124,6 +124,7 @@
   "settings.accentOrange": "Turuncu",
   "settings.accentPink": "Pembe",
   "settings.autostart": "Sistemle birlikte başlat",
+  "settings.autostartAllUsers": "Bu bilgisayarın tüm kullanıcıları için olan bir kayıt da Hangar Note'u başlatır. Onu yalnızca yönetici kaldırabilir.",
   "drive.title": "Hangar Drive",
   "drive.synced": "Sunucunda",
   "drive.active": "Notların Hangar Drive ile eşitleniyor. Paylaşılan notlar ve ekip notları Git üzerinden gider.",

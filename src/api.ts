@@ -419,6 +419,8 @@ export interface SettingsView extends Settings {
   remindersSupported?: boolean;
   /** Whether the app starts with the system (the OS state). */
   autostart: boolean;
+  /** Because of an entry for all users, which only an administrator can remove (Windows). */
+  autostartAllUsers?: boolean;
   /**
    * Whether the notes area stays above other windows (`settings.json`). Optional: a backend
    * without the setting leaves it out, and the switch starts off.
@@ -458,6 +460,23 @@ export interface SettingsView extends Settings {
    */
   lockedMinutes?: number;
 }
+
+/**
+ * What a note window gets instead: what it shows, never a path (settings_view.rs). A locked note's
+ * window gets no color names and no own colors.
+ */
+export type WindowSettingsView = Pick<
+  SettingsView,
+  "language" | "theme" | "look" | "lightAppearance" | "darkAppearance" | "accent"
+> &
+  Pick<SettingsView, "noteFont" | "textSize"> &
+  Partial<Pick<SettingsView, "colorNames" | "ownColors">>;
+
+/** What `get_settings` answers, by the calling window. */
+export type AnySettingsView = SettingsView | WindowSettingsView;
+
+export const isNotesAreaSettings = (view: AnySettingsView): view is SettingsView =>
+  "autostart" in view;
 
 export interface TrayLabels {
   allNotes: string;
@@ -1202,10 +1221,14 @@ export const copyNote = (folder: NoteFolder, id: string) =>
 /** Text that exists only in this window onto the clipboard (at most one note, `MAX_NOTE_BYTES`). */
 export const copyTextToClipboard = (text: string) => invoke<null>("copy_text", { text });
 export const openHub = () => invoke<null>("open_hub");
-export const getSettings = () => invoke<SettingsView>("get_settings");
+export const getSettings = () => invoke<AnySettingsView>("get_settings");
 export const setSettings = (value: Settings) => invoke<Settings>("set_settings", { value });
-/** Adds an own color to the palette; answers the settings with it. */
-export const addOwnColor = (color: CustomColor) => invoke<Settings>("add_own_color", { color });
+/**
+ * Adds an own color to the palette. The notes area gets the settings with it back, a sticky note
+ * `null`.
+ */
+export const addOwnColor = (color: CustomColor) =>
+  invoke<Settings | null>("add_own_color", { color });
 /** A new value or name for an own color; no note changes its color. */
 export const updateOwnColor = (color: CustomColor, next: CustomColor, name: string) =>
   invoke<Settings>("update_own_color", { color, next, name });
@@ -1471,11 +1494,8 @@ export const onHangarWaitingChanged = (handler: () => void) =>
 export const onStickyHiddenChanged = (handler: () => void) =>
   onSignal(STICKY_HIDDEN_CHANGED_EVENT, handler);
 
-export function onSettingsChanged(handler: (settings: Settings) => void): Promise<UnlistenFn> {
-  return listen<Settings>(SETTINGS_CHANGED_EVENT, (event) => {
-    handler(event.payload);
-  });
-}
+/** The settings changed: the event carries nothing, each window reads its own view again. */
+export const onSettingsChanged = (handler: () => void) => onSignal(SETTINGS_CHANGED_EVENT, handler);
 
 export function onUpdateChanged(handler: (view: UpdateView) => void): Promise<UnlistenFn> {
   return listen<unknown>(UPDATE_CHANGED_EVENT, (event) => {

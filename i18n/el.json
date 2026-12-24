@@ -124,6 +124,7 @@
   "settings.accentOrange": "Πορτοκαλί",
   "settings.accentPink": "Ροζ",
   "settings.autostart": "Εκκίνηση με το σύστημα",
+  "settings.autostartAllUsers": "Το Hangar Note ξεκινά και από μια καταχώριση για όλους τους χρήστες αυτού του υπολογιστή. Μόνο διαχειριστής μπορεί να την αφαιρέσει.",
   "drive.title": "Hangar Drive",
   "drive.synced": "Στον διακομιστή σου",
   "drive.active": "Οι σημειώσεις σου συγχρονίζονται με το Hangar Drive. Οι κοινόχρηστες σημειώσεις και οι σημειώσεις ομάδας περνούν μέσω Git.",

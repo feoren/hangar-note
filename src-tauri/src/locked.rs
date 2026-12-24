@@ -463,7 +463,7 @@ pub async fn locked_set_minutes(
     only(&window, &locked, Place::Hub)?;
     let saved = settings.set_locked_minutes(minutes)?;
     locked.set_limit(IdleLimit::from_minutes(saved.locked_minutes));
-    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    crate::commands::announce_settings(&app);
     Ok(saved.locked_minutes)
 }
 

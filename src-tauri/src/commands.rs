@@ -9,13 +9,14 @@ use std::time::Instant;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter as _, Manager as _, State, WebviewWindow};
-use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_clipboard_manager::ClipboardExt as _;
 
+use crate::autostart;
 use crate::image_gate::ImageGate;
 use crate::image_text;
 use crate::project_sticky::{self, HiddenSticky, ProjectStickies};
 use crate::reminders;
+use crate::settings_view::{self, WindowSettings};
 use crate::shortcut::{self, ShortcutStatus};
 use crate::sticky_tabs;
 use crate::tray::{self, TrayLabels};
@@ -64,6 +65,8 @@ pub struct SettingsView {
     #[serde(flatten)]
     pub settings: Settings,
     pub autostart: bool,
+    /// Because of an entry for all users, which only an administrator can remove.
+    pub autostart_all_users: bool,
     /// Whether this system shows reminders (ADR 0046).
     pub reminders_supported: bool,
     pub new_note_shortcut_state: ShortcutState,
@@ -125,6 +128,23 @@ pub struct StatusView {
 /// The scope key of "This project", computed here so the window never has to.
 fn project_key(project: Option<&std::path::Path>) -> Option<String> {
     hangar_note_core::notes::folder_key(&NoteFolder::at(project?)).ok()
+}
+
+/// The project folder and its key for the notes area alone: a sticky note only asks whether it
+/// may write.
+fn status_view(
+    label: &str,
+    access: Access,
+    root_kind: RootKind,
+    project: Option<PathBuf>,
+) -> StatusView {
+    let project = project.filter(|_| label == HUB_LABEL);
+    StatusView {
+        access,
+        root_kind,
+        project_key: project_key(project.as_deref()),
+        project,
+    }
 }
 
 fn hub_only(window: &WebviewWindow) -> Result<(), AppError> {
@@ -228,16 +248,17 @@ pub async fn close_search(app: AppHandle, window: WebviewWindow) -> Result<(), A
 
 #[tauri::command]
 pub async fn get_status(
+    window: WebviewWindow,
     access: State<'_, AccessGate>,
     requests: State<'_, Requests>,
 ) -> Result<StatusView, AppError> {
-    Ok(StatusView {
+    Ok(status_view(
+        window.label(),
         // The other writer may have ended since the last look.
-        access: access.refresh(),
-        root_kind: access.root().kind,
-        project_key: project_key(requests.project().as_deref()),
-        project: requests.project(),
-    })
+        access.refresh(),
+        access.root().kind,
+        requests.project(),
+    ))
 }
 
 #[tauri::command]
@@ -1155,22 +1176,44 @@ pub async fn open_hub(app: AppHandle) -> Result<(), AppError> {
     windows::open_hub(&app)
 }
 
+/// The settings changed: every window reads its view of them again (`settings_view.rs`).
+pub(crate) fn announce_settings(app: &AppHandle) {
+    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, ());
+}
+
+/// What `get_settings` answers: everything for the notes area, a window's view for the others.
+#[derive(Debug, Clone, Serialize)]
+#[serde(untagged)]
+pub enum SettingsAnswer {
+    Hub(Box<SettingsView>),
+    Window(WindowSettings),
+}
+
 #[tauri::command]
 pub async fn get_settings(
     app: AppHandle,
+    window: WebviewWindow,
     settings: State<'_, SettingsStore>,
     status: State<'_, ShortcutStatus>,
-) -> Result<SettingsView, AppError> {
+) -> Result<SettingsAnswer, AppError> {
+    let settings = settings.get();
+    if window.label() != HUB_LABEL {
+        return Ok(SettingsAnswer::Window(settings_view::for_window(
+            window.label(),
+            &settings,
+        )));
+    }
     // A platform without autostart support reads as "off" rather than failing the settings.
-    let autostart = app.autolaunch().is_enabled().unwrap_or(false);
-    Ok(SettingsView {
-        settings: settings.get(),
-        autostart,
+    let autostart = autostart::state(&app).unwrap_or_default();
+    Ok(SettingsAnswer::Hub(Box::new(SettingsView {
+        settings,
+        autostart: autostart.enabled,
+        autostart_all_users: autostart.all_users,
         reminders_supported: reminders::SUPPORTED,
         new_note_shortcut_state: status.state(GlobalAction::NewNote),
         quick_search_shortcut_state: status.state(GlobalAction::QuickSearch),
         clipboard_note_shortcut_state: status.state(GlobalAction::ClipboardNote),
-    })
+    })))
 }
 
 /// The key combination for a new note (ADR 0012): stored, then registered in place of the old
@@ -1185,7 +1228,7 @@ pub async fn set_new_note_shortcut(
     hub_only(&window)?;
     let saved = settings.set_new_note_shortcut(choice)?;
     let state = shortcut::apply(&app, GlobalAction::NewNote, saved.new_note_shortcut);
-    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    announce_settings(&app);
     Ok(ShortcutView {
         new_note_shortcut: saved.new_note_shortcut,
         new_note_shortcut_state: state,
@@ -1204,7 +1247,7 @@ pub async fn set_quick_search_shortcut(
     hub_only(&window)?;
     let saved = settings.set_quick_search_shortcut(choice)?;
     let state = shortcut::apply(&app, GlobalAction::QuickSearch, saved.quick_search_shortcut);
-    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    announce_settings(&app);
     Ok(QuickSearchShortcutView {
         quick_search_shortcut: saved.quick_search_shortcut,
         quick_search_shortcut_state: state,
@@ -1227,7 +1270,7 @@ pub async fn set_clipboard_note_shortcut(
         GlobalAction::ClipboardNote,
         saved.clipboard_note_shortcut,
     );
-    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    announce_settings(&app);
     Ok(ClipboardNoteShortcutView {
         clipboard_note_shortcut: saved.clipboard_note_shortcut,
         clipboard_note_shortcut_state: state,
@@ -1245,7 +1288,7 @@ pub async fn set_settings(
     let saved = settings.set(value)?;
     windows::apply_theme(&app, saved.theme);
     reminders::wake(&app);
-    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    announce_settings(&app);
     Ok(saved)
 }
 
@@ -1257,13 +1300,14 @@ pub async fn add_own_color(
     window: WebviewWindow,
     settings: State<'_, SettingsStore>,
     color: NoteColor,
-) -> Result<Settings, AppError> {
+) -> Result<Option<Settings>, AppError> {
     if window.label() != HUB_LABEL && !windows::is_sticky(window.label()) {
         return Err(AppError::NotAllowed);
     }
     let saved = settings.add_own_color(color)?;
-    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
-    Ok(saved)
+    announce_settings(&app);
+    // A sticky note reads its view again; only the notes area takes the settings from here.
+    Ok((window.label() == HUB_LABEL).then_some(saved))
 }
 
 /// A new value or name for an own color; the notes keep the color they have. Notes area only.
@@ -1278,7 +1322,7 @@ pub async fn update_own_color(
 ) -> Result<Settings, AppError> {
     hub_only(&window)?;
     let saved = settings.update_own_color(color, next, &name)?;
-    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    announce_settings(&app);
     Ok(saved)
 }
 
@@ -1292,7 +1336,7 @@ pub async fn remove_own_color(
 ) -> Result<Settings, AppError> {
     hub_only(&window)?;
     let saved = settings.remove_own_color(color)?;
-    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    announce_settings(&app);
     Ok(saved)
 }
 
@@ -1308,7 +1352,7 @@ pub async fn set_hub_on_top(
     hub_only(&window)?;
     let saved = settings.set_hub_on_top(on_top)?;
     window.set_always_on_top(saved.hub_on_top)?;
-    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    announce_settings(&app);
     Ok(saved.hub_on_top)
 }
 
@@ -1323,7 +1367,7 @@ pub async fn set_sidebar_open(
 ) -> Result<bool, AppError> {
     hub_only(&window)?;
     let saved = settings.set_sidebar_open(open)?;
-    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    announce_settings(&app);
     Ok(saved.sidebar_open)
 }
 
@@ -1338,7 +1382,7 @@ pub async fn set_card_mode(
 ) -> Result<CardMode, AppError> {
     hub_only(&window)?;
     let saved = settings.set_card_mode(mode)?;
-    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    announce_settings(&app);
     Ok(saved.card_mode)
 }
 
@@ -1356,8 +1400,8 @@ pub async fn set_note_text_size(
     if label != windows::HUB_LABEL && !windows::is_sticky(label) {
         return Err(AppError::NotAllowed);
     }
-    if let Some(shown) = settings.set_text_size(size)? {
-        let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &shown);
+    if settings.set_text_size(size)?.is_some() {
+        announce_settings(&app);
         saver.changed();
     }
     Ok(size)
@@ -1374,7 +1418,7 @@ pub async fn set_sidebar_width(
 ) -> Result<u32, AppError> {
     hub_only(&window)?;
     let saved = settings.set_sidebar_width(width)?;
-    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    announce_settings(&app);
     Ok(saved.sidebar_width)
 }
 
@@ -1389,7 +1433,7 @@ pub async fn set_list_width(
 ) -> Result<Option<u32>, AppError> {
     hub_only(&window)?;
     let saved = settings.set_list_width(width)?;
-    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    announce_settings(&app);
     Ok(saved.list_width)
 }
 
@@ -1404,7 +1448,7 @@ pub async fn set_last_project(
 ) -> Result<Option<PathBuf>, AppError> {
     hub_only(&window)?;
     let saved = settings.set_last_project(folder)?;
-    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    announce_settings(&app);
     Ok(saved.last_project)
 }
 
@@ -1415,16 +1459,9 @@ pub async fn set_autostart(
     enabled: bool,
 ) -> Result<bool, AppError> {
     hub_only(&window)?;
-    let autolaunch = app.autolaunch();
-    let result = if enabled {
-        autolaunch.enable()
-    } else {
-        autolaunch.disable()
-    };
-    result.map_err(|error| AppError::Autostart(error.to_string()))?;
-    autolaunch
-        .is_enabled()
-        .map_err(|error| AppError::Autostart(error.to_string()))
+    autostart::set(&app, enabled)
+        .map(|state| state.enabled)
+        .map_err(AppError::Autostart)
 }
 
 #[tauri::command]
@@ -2014,7 +2051,7 @@ pub async fn set_keep_versions(
     hub_only(&window)?;
     let saved = settings.set_keep_versions(enabled)?;
     service.history().set_enabled(saved.keep_versions);
-    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    announce_settings(&app);
     Ok(saved.keep_versions)
 }
 
@@ -2170,7 +2207,7 @@ pub async fn set_update_checks(
 ) -> Result<bool, AppError> {
     hub_only(&window)?;
     let saved = settings.set_update_checks(enabled)?;
-    let _ = app.emit(windows::SETTINGS_CHANGED_EVENT, &saved);
+    announce_settings(&app);
     Ok(saved.update_checks)
 }
 
@@ -2316,6 +2353,45 @@ pub async fn hangar_waiting(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_notes_area_learns_this_project_from_the_status() {
+        let project = PathBuf::from(if cfg!(windows) {
+            r"C:\work\secret-project"
+        } else {
+            "/work/secret-project"
+        });
+        let status = |label: &str| {
+            serde_json::to_value(status_view(
+                label,
+                Access::Writable,
+                RootKind::Hangar,
+                Some(project.clone()),
+            ))
+            .unwrap()
+        };
+        assert!(status(HUB_LABEL).to_string().contains("secret-project"));
+        let sticky = status("note-general-00000000-0000-4000-8000-000000000001");
+        assert_eq!(sticky["project"], serde_json::Value::Null);
+        assert_eq!(sticky["projectKey"], serde_json::Value::Null);
+    }
+
+    /// The settings name a project folder, and a window hears the events of every other one if it
+    /// likes (`settings_view.rs`): the change is announced without them, in one place.
+    #[test]
+    fn a_change_of_the_settings_is_announced_without_them() {
+        let announce = "emit(windows::SETTINGS_CHANGED_EVENT, ())";
+        let sources = [include_str!("commands.rs"), include_str!("locked.rs")];
+        let uses: Vec<&str> = sources
+            .iter()
+            .flat_map(|source| source.lines())
+            .filter(|line| line.contains("emit") && line.contains("SETTINGS_CHANGED_EVENT"))
+            .filter(|line| !line.trim_start().starts_with("let announce"))
+            .filter(|line| !line.contains(".filter("))
+            .collect();
+        assert_eq!(uses.len(), 1, "{uses:?}");
+        assert!(uses[0].contains(announce), "{uses:?}");
+    }
 
     /// ADR 0021: "This project" reaches the window with the scope key the shared notes commands
     /// take, never only as a path to hash there.

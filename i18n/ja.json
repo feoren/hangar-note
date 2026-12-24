@@ -124,6 +124,7 @@
   "settings.accentOrange": "オレンジ",
   "settings.accentPink": "ピンク",
   "settings.autostart": "システムと同時に起動",
+  "settings.autostartAllUsers": "このコンピューターの全ユーザー向けの登録からも Hangar Note が起動します。削除できるのは管理者だけです。",
   "drive.title": "Hangar Drive",
   "drive.synced": "サーバーに同期済み",
   "drive.active": "メモは Hangar Drive と同期されています。共有メモとチームのメモは Git でやり取りします。",

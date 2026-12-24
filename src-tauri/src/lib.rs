@@ -1,6 +1,7 @@
 //! Hangar Note: Hangar's notes area as an app of its own, with sticky notes on the desktop
 //! (ADR 0001, ADR 0002 in `docs/wiki/pages/decisions/`).
 
+pub mod autostart;
 pub mod chat;
 pub mod clip_note;
 pub mod commands;
@@ -19,6 +20,7 @@ pub mod project_sticky;
 pub mod reminders;
 pub mod secret_clipboard;
 pub mod session_lock;
+pub mod settings_view;
 pub mod shared;
 pub mod shared_desk;
 pub mod shortcut;
@@ -323,6 +325,11 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
     if capture_text.is_some() {
         builder = builder.plugin(capture_guard());
     }
+    // Windows writes its `Run` entry itself (`autostart.rs`).
+    #[cfg(not(windows))]
+    {
+        builder = builder.plugin(tauri_plugin_autostart::Builder::new().build());
+    }
     let app = builder
         // Before the plugins, whose callbacks may come while the app still starts.
         .manage(AfterStart::<Outside>::default())
@@ -342,7 +349,6 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
                 }
             },
         ))
-        .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(shortcut::plugin())
@@ -545,6 +551,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
                 eprintln!("hangar-note: no notification area icon: {error}");
             }
             updates::start_background(app.handle());
+            autostart::repair(app.handle());
             // Reminders for due tasks (ADR 0046), after the windows' state they act on.
             reminders::start(app.handle(), service.clone(), reminded);
             updates::remove_leftovers(app.handle());

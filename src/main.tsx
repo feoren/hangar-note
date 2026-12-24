@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 
+import { isNotesAreaSettings } from "./api";
 import { useAppSettings } from "./appSettings";
 import { allColorNames } from "./colors";
 import { installBrowserGuard } from "./browserGuard";
@@ -92,7 +93,7 @@ function Root() {
           <SharedNoteWindow
             label={label}
             theme={app.theme}
-            colorNames={allColorNames(app.settings.colorNames, app.settings.ownColors ?? [])}
+            colorNames={allColorNames(app.settings.colorNames ?? {}, app.settings.ownColors ?? [])}
             ownColors={app.settings.ownColors ?? []}
             look={app.look}
             language={app.language}
@@ -101,14 +102,14 @@ function Root() {
           <NoteWindow
             label={label}
             theme={app.theme}
-            colorNames={allColorNames(app.settings.colorNames, app.settings.ownColors ?? [])}
+            colorNames={allColorNames(app.settings.colorNames ?? {}, app.settings.ownColors ?? [])}
             ownColors={app.settings.ownColors ?? []}
             look={app.look}
             language={app.language}
           />
-        ) : (
-          <NotesArea app={app} />
-        )}
+        ) : isNotesAreaSettings(app.settings) ? (
+          <NotesArea app={{ ...app, settings: app.settings }} />
+        ) : null}
       </Suspense>
     </I18nContext.Provider>
   );

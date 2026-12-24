@@ -110,8 +110,21 @@ Under `app_local_data_dir()/notes/` (Windows `%LOCALAPPDATA%\<identifier>\notes`
   Writes are debounced in the frontend (500 ms after the last keystroke and on blur or close).
 - Note content is never logged; error messages never contain content.
 - `settings.json` next to it: `{ version: 1, language: null | <code>, theme: "system" | "light" |
-  "dark", newNoteColor }`. "Start with the system" is the OS state itself (autostart plugin), not a
-  stored copy.
+  "dark", newNoteColor }`. "Start with the system" is the OS state itself, not a stored copy: on macOS and
+  Linux through the autostart plugin.
+- **Changed on 2026-12-24 (security audit):** on Windows the app writes the `Run` value itself
+  (`autostart.rs`), under the same name (the uninstaller deletes it), in `HKCU` only and with the
+  program's path in quotes. The plugin (auto-launch 0.6.0, mode `Dynamic` by default) wrote the
+  path bare, which lets a `Hangar.exe` beside the folder `Hangar Note` run in its place, and tried
+  `HKLM` first. A start repairs a bare entry that names exactly this program; Task Manager's switch
+  stays as it is. An `HKLM` entry is never changed, the settings only say that it is there. Debug
+  builds neither read nor write the entry.
+- **Changed on 2026-12-24 (security audit):** only the notes area receives the whole settings,
+  which name the last project folder. `get_settings` answers every other window with what it shows
+  (`settings_view.rs`), and `settings-changed` carries nothing: a webview chooses what it listens
+  for, so a payload per window would be no boundary.
+- The installer embeds Microsoft's WebView2 bootstrapper (`embedBootstrapper`, about 1.8 MB)
+  instead of downloading it when the runtime is missing.
 
 ### Colors
 Eight own-named note colors, each with a light and a dark variant that keeps text at 4.5 : 1:

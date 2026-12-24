@@ -124,6 +124,7 @@
   "settings.accentOrange": "橙色",
   "settings.accentPink": "粉色",
   "settings.autostart": "随系统启动",
+  "settings.autostartAllUsers": "本机面向所有用户的启动项也会启动 Hangar Note。只有管理员可以删除它。",
   "drive.title": "Hangar Drive",
   "drive.synced": "已同步到你的服务器",
   "drive.active": "你的笔记正在与 Hangar Drive 同步。共享笔记和团队笔记通过 Git 同步。",

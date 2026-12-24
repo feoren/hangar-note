@@ -124,6 +124,7 @@
   "settings.accentOrange": "Orange",
   "settings.accentPink": "Rosa",
   "settings.autostart": "Mit dem System starten",
+  "settings.autostartAllUsers": "Auch ein Eintrag für alle Benutzer dieses Computers startet Hangar Note. Entfernen kann ihn nur ein Administrator.",
   "drive.title": "Hangar Drive",
   "drive.synced": "Auf deinem Server",
   "drive.active": "Deine Notizen werden mit Hangar Drive synchronisiert. Geteilte Notizen und Team-Notizen laufen über Git.",
