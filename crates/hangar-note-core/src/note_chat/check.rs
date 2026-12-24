@@ -138,7 +138,8 @@ fn host_length(rest: &[u8]) -> usize {
 /// Longest scheme of an address in angle brackets (CommonMark).
 const MAX_SCHEME_BYTES: usize = 32;
 
-/// Whether `rest` follows a `<` as `scheme:something`: any scheme makes that a link.
+/// Whether `rest` follows a `<` as `scheme:something>`: any scheme makes that a link. A path
+/// like `io::Error` in a generic type is none.
 fn angled_scheme(rest: &[u8]) -> bool {
     let scheme = rest
         .iter()
@@ -150,7 +151,11 @@ fn angled_scheme(rest: &[u8]) -> bool {
         && rest.get(scheme) == Some(&b':')
         && rest
             .get(scheme + 1)
-            .is_some_and(|byte| !b"<>".contains(byte))
+            .is_some_and(|byte| !b":<>".contains(byte))
+        && rest[scheme + 1..]
+            .iter()
+            .find(|byte| byte.is_ascii_whitespace() || b"<>".contains(byte))
+            == Some(&b'>')
 }
 
 /// The address that begins at `at` of the lowercased word, if one does.
@@ -461,6 +466,8 @@ mod tests {
             "[Notiz]: ruf Anna an",
             "[^1]: footnote",
             "<note: remember> a<b:c and < d: e",
+            "Vec<io::Error> and std::vector<foo::bar> and a<ab:c",
+            "HashMap<string::String, u8>",
             "// a comment",
             "a//b and 1 // 2",
             "//TODO",
