@@ -171,7 +171,8 @@ impl SharedNotes {
                 rings.extend(ring(&lost).map(|ring| (lost, ring)));
             }
         }
-        let mut budget = MAX_SCAN_BYTES;
+        // The headers of all notes first: another vault's notes show there, before any is opened.
+        let mut own = Vec::with_capacity(files.len());
         for (id, path) in &files {
             let Some(key) = header_key(path) else {
                 // Gone meanwhile, or no note this version can read.
@@ -180,9 +181,13 @@ impl SharedNotes {
                 }
                 continue;
             };
-            let Some((vault, ring)) = rings.iter().find(|(_, ring)| ring.get(key).is_some()) else {
+            let Some(ring) = rings.iter().find(|(_, ring)| ring.get(key).is_some()) else {
                 return Ok(false);
             };
+            own.push((id, path, ring));
+        }
+        let mut budget = MAX_SCAN_BYTES;
+        for (id, path, (vault, ring)) in own {
             // Beyond what one scan reads, the key a note names must do.
             let len = std::fs::metadata(path).map_or(0, |meta| meta.len());
             let Some(rest) = budget.checked_sub(len) else {
