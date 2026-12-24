@@ -15,15 +15,20 @@
 //!   locked-rescue/<vault>/  text that could not be saved while locking, sealed
 //! ```
 //!
-//! The key ring is never held here: every call gets it. Decrypted text and titles are never
+//! The key ring is never held here: every call gets it from the lock state ([`state`]), the only
+//! place that keeps one. Decrypted text and titles are never
 //! written to disk, logged or put into an error or a `Debug` output.
 
 mod datafile;
 pub mod draft;
 pub mod format;
 pub mod known;
+pub mod outbox;
+pub mod state;
 pub mod store;
 
+#[cfg(test)]
+mod state_tests;
 #[cfg(test)]
 mod tests;
 
@@ -34,6 +39,8 @@ use hangar_team_crypto::notes::NotesCryptoError;
 pub use draft::{CopyNames, SealedDraft};
 pub use format::{LockedMeta, LockedPlain, NoteState};
 pub use known::Freshness;
+pub use outbox::{seal_open_notes, OpenNote, Outbox};
+pub use state::{Finished, IdleLimit, LockReason, LockState, Now, Phase, Refused, Step};
 pub use store::{
     FoundVault, Kept, Listing, LockedNote, LockedRow, LockedStore, Saved, TrashRow, Trust,
     VaultState,
@@ -93,8 +100,6 @@ pub enum LockedError {
     InvalidId,
     #[error("invalid title: {0}")]
     InvalidTitle(&'static str),
-    #[error("invalid label")]
-    InvalidLabel,
     #[error("note too large")]
     TooLarge,
     #[error("too many locked notes")]
@@ -139,7 +144,6 @@ impl LockedError {
             Self::AccessChanged => ACCESS_CHANGED_CODE,
             Self::InvalidId => notes::INVALID_ID_CODE,
             Self::InvalidTitle(_) => notes::INVALID_TITLE_CODE,
-            Self::InvalidLabel => notes::INVALID_CODE,
             Self::TooLarge => StorageCode::TooLarge.as_str(),
             Self::TooMany => TOO_MANY_CODE,
             Self::UnsafeFolder => vault::UNSAFE_FOLDER_CODE,

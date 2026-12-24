@@ -58,7 +58,8 @@ impl SealedDraft {
         if text.len() > MAX_NOTE_BYTES {
             return Err(LockedError::TooLarge);
         }
-        let label = check_label(names.label).map_err(|_| LockedError::InvalidLabel)?;
+        // A bad label never costs the text.
+        let label = check_label(names.label).unwrap_or("2");
         let now = now_ms();
         let mut next = LockedPlain {
             meta: note.plain.meta.clone(),

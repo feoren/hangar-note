@@ -26,25 +26,25 @@ use crate::test_support::{make_dir_link, make_file_link, own_stores, TempDir};
 use crate::vault::format::{vault_json, Vault, VaultMode};
 
 const TITLE: &str = "Marker-Title-7f3a";
-const BODY: &str = "# Heading\n\nmarker-body-91c4\n";
-const ID: &str = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d";
-const UNTITLED: &str = "Untitled";
-const NAMES: CopyNames<'static> = CopyNames {
+pub(super) const BODY: &str = "# Heading\n\nmarker-body-91c4\n";
+pub(super) const ID: &str = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d";
+pub(super) const UNTITLED: &str = "Untitled";
+pub(super) const NAMES: CopyNames<'static> = CopyNames {
     label: "Conflict",
     untitled: UNTITLED,
 };
 
-struct Setup {
-    dir: TempDir,
-    ring: KeyRing,
-    vault: VaultId,
-    writable: Arc<AtomicBool>,
+pub(super) struct Setup {
+    pub(super) dir: TempDir,
+    pub(super) ring: KeyRing,
+    pub(super) vault: VaultId,
+    pub(super) writable: Arc<AtomicBool>,
     history: Arc<HistoryStore>,
-    store: LockedStore,
+    pub(super) store: LockedStore,
 }
 
 impl Setup {
-    fn new(name: &str) -> Self {
+    pub(super) fn new(name: &str) -> Self {
         let dir = TempDir::new(name);
         let ring = KeyRing::generate(&mut OsEntropy).unwrap();
         let vault = VaultId::generate(&mut OsEntropy).unwrap();
@@ -82,7 +82,7 @@ impl Setup {
         self.folder().join(format!("{id}.note"))
     }
 
-    fn rescue_folder(&self) -> PathBuf {
+    pub(super) fn rescue_folder(&self) -> PathBuf {
         self.dir
             .path()
             .join("data")
@@ -90,7 +90,7 @@ impl Setup {
             .join(self.vault.to_hex())
     }
 
-    fn create(&self) -> String {
+    pub(super) fn create(&self) -> String {
         self.store
             .create(&self.ring, &self.vault, ID, &plain())
             .map(|(id, version)| {
@@ -100,11 +100,11 @@ impl Setup {
             .unwrap()
     }
 
-    fn read(&self, id: &str) -> Result<LockedNote, LockedError> {
+    pub(super) fn read(&self, id: &str) -> Result<LockedNote, LockedError> {
         self.store.read(&self.ring, &self.vault, id, UNTITLED)
     }
 
-    fn note(&self) -> LockedNote {
+    pub(super) fn note(&self) -> LockedNote {
         self.read(ID).unwrap()
     }
 
@@ -113,7 +113,7 @@ impl Setup {
     }
 
     /// Saves over the note as it is now; the new version.
-    fn saved(&self, text: &str) -> String {
+    pub(super) fn saved(&self, text: &str) -> String {
         match self.save(&self.note(), text).unwrap() {
             Saved::Saved { version } => version,
             Saved::SavedAsCopy { .. } => panic!("saved as a copy"),
@@ -147,7 +147,7 @@ impl Setup {
         .unwrap()
     }
 
-    fn rows(&self) -> Vec<LockedRow> {
+    pub(super) fn rows(&self) -> Vec<LockedRow> {
         self.listing().rows
     }
 
