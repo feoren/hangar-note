@@ -1,0 +1,1219 @@
+//! The files of the locked notes: reading, saving, trash and rescue. The rules are those of the
+//! shared notes (`vault/store.rs`): the new file is sealed first; then, under the vault's lock,
+//! the old one is replaced only while it still holds the bytes the caller read. A text that lost
+//! that race becomes a second sealed note, never plaintext and never nothing.
+//!
+//! On top of them: a vault is written to only if the person confirmed it here and its
+//! `vault.json` and writing key are still the confirmed ones, and a note's file that is older
+//! than what this computer has seen is never overwritten or adopted silently.
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+
+use hangar_team_crypto::notes::{self as crypto, KeyRing, NotesCryptoError, VaultId, MAX_FILE_LEN};
+use hangar_team_crypto::OsEntropy;
+
+use super::datafile::DataFile;
+use super::draft::SealedDraft;
+use super::format::{self, checked_title, LockedMeta, LockedPlain, NoteState};
+use super::known::{key_ids, Freshness, Known, KnownVault, Seen, SeenNote, KNOWN_FILE, SEEN_FILE};
+use super::{CopyNames, LockedError, LOCKED_DIR, LOCKED_SCOPE_PREFIX, RESCUE_DIR};
+use crate::color::NoteColor;
+use crate::fsio::{self, lock, now_ms};
+use crate::history::HistoryStore;
+use crate::notes::{content_version, MAX_NOTE_BYTES};
+use crate::vault::format::{
+    note_id_of, parse_vault, vault_json, Vault, VaultFile, VaultMode, ATTRIBUTES, ATTRIBUTES_FILE,
+    MAX_VAULT_BYTES, NOTE_EXTENSION, VAULT_FILE,
+};
+
+const LOCK_FILE: &str = ".lock";
+const TRASH_DIR: &str = ".trash";
+const LOCK_WAIT: Duration = Duration::from_secs(2);
+const LOCK_RETRY: Duration = Duration::from_millis(10);
+/// Vaults looked at below `locked/`; more than one only if several PCs each started their own.
+const MAX_VAULTS: usize = 64;
+const MAX_NOTES: usize = 5000;
+const MAX_DIR_ENTRIES: usize = 4 * MAX_NOTES;
+/// Bytes one listing reads at most; files beyond that count as unread.
+const MAX_SCAN_BYTES: u64 = 256 * 1024 * 1024;
+
+/// The scope name of a vault's notes in Hangar Note's own data.
+pub fn scope_of(vault: &VaultId) -> String {
+    format!("{LOCKED_SCOPE_PREFIX}{}", vault.to_hex())
+}
+
+/// A vault, without any key: found in the notes folder, or remembered and gone from there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundVault {
+    pub vault: VaultId,
+    pub state: VaultState,
+    pub trust: Trust,
+    /// Its note files, readable or not.
+    pub notes: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VaultState {
+    Usable {
+        code_slot: String,
+    },
+    NewerFormat,
+    Damaged,
+    /// `vault.json` is gone; [`LockedStore::restore_vault_file`] brings it back.
+    Missing,
+}
+
+/// What this computer knows about a vault.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trust {
+    /// New notes go here.
+    Home,
+    /// Notes may be written here.
+    Writable,
+    /// Opened with its code, but the person has not let notes be written here.
+    ReadOnly,
+    /// Never opened here. Not counted in "Locked notes (n)".
+    Unknown,
+}
+
+/// One row of the open list. `Debug` leaves the title out.
+#[derive(Clone, PartialEq, Eq)]
+pub struct LockedRow {
+    pub vault: VaultId,
+    pub id: String,
+    pub title: String,
+    pub created: u64,
+    pub updated: u64,
+    pub color: NoteColor,
+    pub freshness: Freshness,
+}
+
+impl std::fmt::Debug for LockedRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LockedRow")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The notes of an open vault, the last edited first, and what did not open. Nothing here is
+/// changed or removed for not opening.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Listing {
+    pub rows: Vec<LockedRow>,
+    /// Damaged, exchanged, or sealed with a key this ring lacks.
+    pub damaged: Vec<String>,
+    pub newer: Vec<String>,
+    /// Opens, but is no locked note.
+    pub foreign: Vec<String>,
+    /// A deleted note's file outside the trash; [`LockedStore::accept`] takes it back.
+    pub misplaced: Vec<String>,
+}
+
+/// A deleted note. `Debug` leaves the title out.
+#[derive(Clone, PartialEq, Eq)]
+pub struct TrashRow {
+    pub id: String,
+    pub title: String,
+    pub deleted_at: u64,
+    pub color: NoteColor,
+    /// A live note's file somebody else moved into the trash, or a crash left there.
+    pub moved: bool,
+}
+
+impl std::fmt::Debug for TrashRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TrashRow")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// An opened note; `version` is the SHA-256 of the sealed file as read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LockedNote {
+    pub vault: VaultId,
+    pub id: String,
+    pub plain: LockedPlain,
+    pub version: String,
+    pub freshness: Freshness,
+}
+
+/// What a save did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Saved {
+    /// Written, or nothing to write; the file's version now.
+    Saved { version: String },
+    /// The file had changed, was gone or is an older state: the text is a second sealed note, the other one stays.
+    SavedAsCopy { id: String, version: String },
+}
+
+/// Where a text handed over while locking went ([`LockedStore::keep`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kept {
+    Saved(Saved),
+    /// Sealed into the data folder; [`LockedStore::recover`] brings it back.
+    Rescued,
+}
+
+/// The locked notes below a notes root. Clones are not needed: one per app.
+#[derive(Debug)]
+pub struct LockedStore {
+    notes_root: PathBuf,
+    rescue_root: PathBuf,
+    known: DataFile<Known>,
+    seen: DataFile<Seen>,
+    /// Shared with the private notes' store and its access gate.
+    writable: Arc<AtomicBool>,
+    history: Option<Arc<HistoryStore>>,
+    /// Held around the OS lock: threads of this process queue here first.
+    io: Mutex<()>,
+    /// Vaults whose leftover temporary files were looked for in this run.
+    swept: Mutex<HashSet<VaultId>>,
+    lock_wait: Duration,
+}
+
+impl LockedStore {
+    /// `notes_root` is the notes folder with the scopes, `data_dir` Hangar Note's data folder.
+    pub fn new(notes_root: &Path, data_dir: &Path, writable: Arc<AtomicBool>) -> Self {
+        Self {
+            notes_root: notes_root.to_path_buf(),
+            rescue_root: data_dir.join(RESCUE_DIR),
+            known: DataFile::new(
+                data_dir.join(KNOWN_FILE),
+                "list of the locked notes' vaults",
+            ),
+            seen: DataFile::new(data_dir.join(SEEN_FILE), "list of the locked notes' states"),
+            writable,
+            history: None,
+            io: Mutex::default(),
+            swept: Mutex::default(),
+            lock_wait: LOCK_WAIT,
+        }
+    }
+
+    /// Keeps earlier versions, sealed (ADR 0023).
+    pub fn with_history(mut self, history: Arc<HistoryStore>) -> Self {
+        self.history = Some(history);
+        self
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_lock_wait(mut self, wait: Duration) -> Self {
+        self.lock_wait = wait;
+        self
+    }
+
+    // ----- Folders -------------------------------------------------------------------------
+
+    fn root(&self) -> PathBuf {
+        self.notes_root.join(LOCKED_DIR)
+    }
+
+    fn check_writable(&self) -> Result<(), LockedError> {
+        if self.writable.load(Ordering::SeqCst) {
+            Ok(())
+        } else {
+            Err(LockedError::ReadOnly)
+        }
+    }
+
+    /// `locked/` or a vault's folder as a real folder inside the notes root; `None` while it is
+    /// missing. The notes folder is untrusted: a link there never leads a write elsewhere.
+    fn real_dir(&self, vault: Option<&VaultId>) -> Result<Option<PathBuf>, LockedError> {
+        let mut dir = self.root();
+        let mut levels = vec![dir.clone()];
+        if let Some(vault) = vault {
+            dir = dir.join(vault.to_hex());
+            levels.push(dir.clone());
+        }
+        for level in &levels {
+            match fs::symlink_metadata(level) {
+                Ok(meta) if fsio::is_link_meta(&meta) || !meta.is_dir() => {
+                    return Err(LockedError::UnsafeFolder)
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+                Err(error) => return Err(LockedError::io("locked notes folder")(error)),
+            }
+        }
+        // A mount point the metadata does not report still resolves elsewhere.
+        let real =
+            |path: &Path| fs::canonicalize(path).map_err(LockedError::io("locked notes folder"));
+        if real(&dir)?.starts_with(real(&self.notes_root)?) {
+            Ok(Some(dir))
+        } else {
+            Err(LockedError::UnsafeFolder)
+        }
+    }
+
+    /// Makes one folder level, private to the person; whatever else stands there is refused.
+    fn make_dir(dir: &Path) -> Result<(), LockedError> {
+        match fsio::create_private_dir(dir) {
+            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
+                Err(LockedError::io("locked notes folder")(error))
+            }
+            _ if fsio::is_regular_dir(dir) => Ok(()),
+            _ => Err(LockedError::UnsafeFolder),
+        }
+    }
+
+    /// The vault's folder with a `vault.json` this version may use, for reading.
+    fn usable_dir(&self, vault: &VaultId) -> Result<PathBuf, LockedError> {
+        let dir = self.real_dir(Some(vault))?.ok_or(LockedError::NoVault)?;
+        match Self::vault_state(&dir, vault)? {
+            VaultState::Usable { .. } => Ok(dir),
+            VaultState::NewerFormat => Err(LockedError::NewerFormat),
+            VaultState::Damaged => Err(LockedError::Damaged),
+            VaultState::Missing => Err(LockedError::NoVault),
+        }
+    }
+
+    /// What `vault.json` in `dir` says. A team vault, or one with another id than its folder, is
+    /// no vault of locked notes.
+    fn vault_state(dir: &Path, vault: &VaultId) -> Result<VaultState, LockedError> {
+        let bytes = match fsio::read_capped(&dir.join(VAULT_FILE), MAX_VAULT_BYTES) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return Ok(VaultState::Damaged),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Ok(VaultState::Missing)
+            }
+            Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
+                return Ok(VaultState::Damaged)
+            }
+            Err(error) => return Err(LockedError::io("vault.json")(error)),
+        };
+        Ok(match parse_vault(&bytes) {
+            VaultFile::Known(Vault {
+                vault: found,
+                mode: VaultMode::Solo { code_slot },
+            }) if found == *vault => VaultState::Usable { code_slot },
+            VaultFile::Newer => VaultState::NewerFormat,
+            _ => VaultState::Damaged,
+        })
+    }
+
+    /// Runs `work` in the vault's folder with its lock held; checked again under it, since the
+    /// folder can go or change while the caller sealed. `key` is the id of the key the caller
+    /// sealed with.
+    fn locked<T>(
+        &self,
+        vault: &VaultId,
+        key: Option<&str>,
+        work: impl FnOnce(&Path) -> Result<T, LockedError>,
+    ) -> Result<T, LockedError> {
+        self.check_writable()?;
+        let _queue = lock(&self.io);
+        let dir = self.real_dir(Some(vault))?.ok_or(LockedError::NoVault)?;
+        let _held = self.hold(&dir)?;
+        self.check_access(&dir, vault, key)?;
+        if lock(&self.swept).insert(*vault) {
+            let now = SystemTime::now();
+            crate::notes::sweep_temps_in(&dir, now);
+            let trash = dir.join(TRASH_DIR);
+            if fsio::is_regular_dir(&trash) {
+                crate::notes::sweep_temps_in(&trash, now);
+            }
+        }
+        work(&dir)
+    }
+
+    fn hold(&self, dir: &Path) -> Result<fsio::HeldLock, LockedError> {
+        fsio::take_lock(&dir.join(LOCK_FILE), self.lock_wait, LOCK_RETRY).map_err(|error| {
+            match error.kind() {
+                io::ErrorKind::TimedOut => LockedError::Busy,
+                _ => LockedError::io("lock file")(error),
+            }
+        })
+    }
+
+    /// Whether the vault may be written to: confirmed by the person, `vault.json` still the one
+    /// its ring was opened from, and `key` the ring's writing key. A sync that puts an old or
+    /// foreign `vault.json` there would otherwise lead to notes no known code opens.
+    fn check_access(
+        &self,
+        dir: &Path,
+        vault: &VaultId,
+        key: Option<&str>,
+    ) -> Result<(), LockedError> {
+        let code_slot = match Self::vault_state(dir, vault)? {
+            VaultState::Usable { code_slot } => code_slot,
+            VaultState::NewerFormat => return Err(LockedError::NewerFormat),
+            VaultState::Damaged => return Err(LockedError::Damaged),
+            VaultState::Missing => return Err(LockedError::NoVault),
+        };
+        let known = self.known.load()?;
+        let Some(entry) = known.vault(vault).filter(|entry| entry.writable) else {
+            return Err(LockedError::Unconfirmed);
+        };
+        let same_key = key.is_none_or(|key| entry.keys.last().is_some_and(|last| last == key));
+        if entry.code_slot == code_slot && same_key {
+            Ok(())
+        } else {
+            Err(LockedError::AccessChanged)
+        }
+    }
+
+    // ----- Vaults --------------------------------------------------------------------------
+
+    /// The vaults below `locked/` and the remembered ones, by id. Needs no key, writes nothing.
+    pub fn vaults(&self) -> Result<Vec<FoundVault>, LockedError> {
+        // Without a readable list no vault is trusted; the code confirms one again.
+        let known = self.known.load().unwrap_or_default();
+        let mut ids: BTreeSet<VaultId> = known
+            .vaults
+            .keys()
+            .filter_map(|id| VaultId::from_hex(id))
+            .collect();
+        if let Some(root) = self.real_dir(None)? {
+            let found = fs::read_dir(&root)
+                .map_err(LockedError::io("locked notes folder"))?
+                .take(MAX_DIR_ENTRIES)
+                .flatten()
+                .filter_map(|entry| VaultId::from_hex(entry.file_name().to_str()?))
+                .take(MAX_VAULTS);
+            ids.extend(found);
+        }
+        let mut vaults = Vec::new();
+        for vault in ids {
+            let trust = match known.vault(&vault) {
+                _ if known.is_home(&vault) => Trust::Home,
+                Some(entry) if entry.writable => Trust::Writable,
+                Some(_) => Trust::ReadOnly,
+                None => Trust::Unknown,
+            };
+            let (state, notes) = match self.real_dir(Some(&vault)) {
+                Ok(Some(dir)) => (Self::vault_state(&dir, &vault)?, note_ids(&dir)?.len()),
+                Ok(None) => (VaultState::Missing, 0),
+                Err(LockedError::UnsafeFolder) => (VaultState::Damaged, 0),
+                Err(error) => return Err(error),
+            };
+            if trust == Trust::Unknown && state == VaultState::Missing {
+                continue;
+            }
+            vaults.push(FoundVault {
+                vault,
+                state,
+                trust,
+                notes,
+            });
+        }
+        Ok(vaults)
+    }
+
+    /// How many notes the row shows while locked: those of confirmed vaults.
+    pub fn count(&self) -> Result<usize, LockedError> {
+        Ok(self
+            .vaults()?
+            .iter()
+            .filter(|found| matches!(found.trust, Trust::Home | Trust::Writable))
+            .map(|found| found.notes)
+            .sum())
+    }
+
+    /// The vault new notes go to: `None` before the first set-up, an error while it is missing,
+    /// changed or damaged. It is remembered in the data folder and never guessed from what lies
+    /// in the notes folder, and no other vault silently takes its place.
+    pub fn home(&self) -> Result<Option<VaultId>, LockedError> {
+        let known = match self.known.load() {
+            Ok(known) => known,
+            Err(LockedError::Damaged) if self.vaults()?.is_empty() => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let Some(home) = known.home.as_deref() else {
+            return Ok(None);
+        };
+        let vault = VaultId::from_hex(home).ok_or(LockedError::Damaged)?;
+        let dir = self.real_dir(Some(&vault))?.ok_or(LockedError::NoVault)?;
+        self.check_access(&dir, &vault, None)?;
+        Ok(Some(vault))
+    }
+
+    /// The files of a new, empty vault; [`Self::confirm`] makes it count. Refused while this
+    /// computer has a home vault, even a missing one. `code_slot` is the key ring sealed under
+    /// the recovery code (`hangar_team_crypto::notes::seal_code_slot`).
+    pub fn create_vault(&self, vault: &VaultId, code_slot: &str) -> Result<(), LockedError> {
+        self.check_writable()?;
+        if code_slot.is_empty() {
+            return Err(LockedError::Damaged);
+        }
+        if self.home()?.is_some() {
+            return Err(LockedError::Exists);
+        }
+        self.write_vault_file(vault, code_slot)
+    }
+
+    fn write_vault_file(&self, vault: &VaultId, code_slot: &str) -> Result<(), LockedError> {
+        let _queue = lock(&self.io);
+        fsio::create_private_dir(&self.notes_root)
+            .map_err(LockedError::io("locked notes folder"))?;
+        Self::make_dir(&self.root())?;
+        let dir = self.root().join(vault.to_hex());
+        Self::make_dir(&dir)?;
+        self.real_dir(Some(vault))?.ok_or(LockedError::NoVault)?;
+        let _held = self.hold(&dir)?;
+        let text = vault_json(&Vault {
+            vault: *vault,
+            mode: VaultMode::Solo {
+                code_slot: code_slot.to_owned(),
+            },
+        });
+        write_new(&dir.join(VAULT_FILE), text.as_bytes(), "vault.json")?;
+        match write_new(
+            &dir.join(ATTRIBUTES_FILE),
+            ATTRIBUTES.as_bytes(),
+            "Git file",
+        ) {
+            Ok(()) | Err(LockedError::Exists) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Trusts a vault whose code slot `open` opened: `open` gets the slot as `vault.json` holds
+    /// it now, read from disk, and returns its ring. What is remembered is that slot and that
+    /// ring's keys, so a key never gets here another way and rings are never merged (the last
+    /// key added would become the writing one).
+    ///
+    /// A new vault is read only until [`Self::allow_writing`]; one that was writable stays so.
+    /// `projects` are the vaults of shared project notes known on this computer: they have the
+    /// same format, and other people know their code.
+    pub fn confirm<E: From<LockedError>>(
+        &self,
+        vault: &VaultId,
+        projects: &HashSet<VaultId>,
+        open: impl FnOnce(&str) -> Result<KeyRing, E>,
+    ) -> Result<KeyRing, E> {
+        if projects.contains(vault) {
+            return Err(LockedError::Foreign.into());
+        }
+        let dir = self
+            .real_dir(Some(vault))
+            .and_then(|dir| dir.ok_or(LockedError::NoVault))?;
+        let code_slot = match Self::vault_state(&dir, vault)? {
+            VaultState::Usable { code_slot } => code_slot,
+            VaultState::NewerFormat => return Err(LockedError::NewerFormat.into()),
+            VaultState::Damaged => return Err(LockedError::Damaged.into()),
+            VaultState::Missing => return Err(LockedError::NoVault.into()),
+        };
+        let ring = open(&code_slot)?;
+        self.known.change(|known| {
+            let writable = known.vault(vault).is_some_and(|entry| entry.writable);
+            known
+                .vaults
+                .insert(vault.to_hex(), KnownVault::new(&code_slot, &ring, writable));
+            Ok(())
+        })?;
+        Ok(ring)
+    }
+
+    /// The person said "put new notes here": the vault becomes the home. Only for one opened
+    /// with its code before.
+    pub fn allow_writing(&self, vault: &VaultId) -> Result<(), LockedError> {
+        self.known.change(|known| {
+            known
+                .vaults
+                .get_mut(&vault.to_hex())
+                .ok_or(LockedError::Unconfirmed)?
+                .writable = true;
+            known.home = Some(vault.to_hex());
+            Ok(())
+        })
+    }
+
+    /// Writes a lost `vault.json` again from this computer's copy, when the person asks for it;
+    /// never over one that is there.
+    pub fn restore_vault_file(&self, vault: &VaultId) -> Result<(), LockedError> {
+        self.check_writable()?;
+        let known = self.known.load()?;
+        let entry = known.vault(vault).ok_or(LockedError::Unconfirmed)?;
+        self.write_vault_file(vault, &entry.code_slot)
+    }
+
+    /// Whether `ring` is the one its vault's confirmed code slot holds.
+    pub fn is_confirmed_ring(&self, vault: &VaultId, ring: &KeyRing) -> Result<bool, LockedError> {
+        let known = self.known.load()?;
+        Ok(known
+            .vault(vault)
+            .is_some_and(|entry| entry.keys == key_ids(ring)))
+    }
+
+    // ----- Seen states ---------------------------------------------------------------------
+
+    /// Damaged: as if nothing had been seen; the next change sets the file aside.
+    fn seen(&self) -> Seen {
+        self.seen.load().unwrap_or_default()
+    }
+
+    /// Remembers states as the newest. A failure costs a warning later on, never the action.
+    fn remember(&self, vault: &VaultId, notes: Vec<(String, SeenNote)>) {
+        if notes.is_empty() {
+            return;
+        }
+        let result = self.seen.change(|seen| {
+            for (id, note) in notes {
+                seen.set(vault, &id, note);
+            }
+            Ok(())
+        });
+        if let Err(error) = result {
+            eprintln!("hangar-note: the state of a locked note was not remembered: {error}");
+        }
+    }
+
+    // ----- Notes ---------------------------------------------------------------------------
+
+    /// The notes of a vault whose key ring is `ring`.
+    pub fn list(
+        &self,
+        ring: &KeyRing,
+        vault: &VaultId,
+        untitled: &str,
+    ) -> Result<Listing, LockedError> {
+        let dir = self.usable_dir(vault)?;
+        let seen = self.seen();
+        let mut news = Vec::new();
+        let mut listing = Listing::default();
+        let mut budget = MAX_SCAN_BYTES;
+        for id in note_ids(&dir)? {
+            let path = note_file(&dir, &id);
+            let len = fs::symlink_metadata(&path).map_or(0, |meta| meta.len());
+            let Some(rest) = budget.checked_sub(len) else {
+                listing.damaged.push(id);
+                continue;
+            };
+            budget = rest;
+            let opened = match read_file(&path) {
+                Ok(None) => continue,
+                Ok(Some(bytes)) => open(ring, vault, &id, &bytes, untitled)
+                    .map(|plain| (plain, content_version(&bytes))),
+                Err(error) => Err(error),
+            };
+            match opened {
+                Ok((plain, _)) if plain.meta.state != NoteState::Live => {
+                    listing.misplaced.push(id);
+                }
+                Ok((plain, version)) => {
+                    let found = seen_note(&plain, &version);
+                    let freshness = seen.freshness(vault, &id, &found);
+                    if freshness == Freshness::Current && seen.is_news(vault, &id, &found) {
+                        news.push((id.clone(), found));
+                    }
+                    listing.rows.push(LockedRow {
+                        vault: *vault,
+                        title: plain.meta.title.clone(),
+                        created: plain.meta.created,
+                        updated: plain.meta.updated,
+                        color: plain.meta.color,
+                        freshness,
+                        id,
+                    });
+                }
+                Err(LockedError::NewerFormat) => listing.newer.push(id),
+                Err(LockedError::Foreign) => listing.foreign.push(id),
+                Err(_) => listing.damaged.push(id),
+            }
+        }
+        self.remember(vault, news);
+        listing
+            .rows
+            .sort_by(|a, b| b.updated.cmp(&a.updated).then_with(|| a.id.cmp(&b.id)));
+        Ok(listing)
+    }
+
+    pub fn read(
+        &self,
+        ring: &KeyRing,
+        vault: &VaultId,
+        id: &str,
+        untitled: &str,
+    ) -> Result<LockedNote, LockedError> {
+        let note = self.read_any(ring, vault, id, untitled)?;
+        if note.plain.meta.state != NoteState::Live {
+            return Err(LockedError::Misplaced);
+        }
+        let found = seen_note(&note.plain, &note.version);
+        if note.freshness == Freshness::Current && self.seen().is_news(vault, &note.id, &found) {
+            self.remember(vault, vec![(note.id.clone(), found)]);
+        }
+        Ok(note)
+    }
+
+    /// [`Self::read`] whatever the file's state says, remembering nothing.
+    fn read_any(
+        &self,
+        ring: &KeyRing,
+        vault: &VaultId,
+        id: &str,
+        untitled: &str,
+    ) -> Result<LockedNote, LockedError> {
+        let id = check_id(id)?;
+        let dir = self.usable_dir(vault)?;
+        let bytes = read_file(&note_file(&dir, &id))?.ok_or(LockedError::UnknownNote)?;
+        let plain = open(ring, vault, &id, &bytes, untitled)?;
+        let version = content_version(&bytes);
+        let freshness = self
+            .seen()
+            .freshness(vault, &id, &seen_note(&plain, &version));
+        Ok(LockedNote {
+            vault: *vault,
+            id,
+            plain,
+            version,
+            freshness,
+        })
+    }
+
+    /// The person takes the file as it is: an older state, one of two that conflict, or a
+    /// deleted note's file in the list. It is written again as the newest state.
+    pub fn accept(
+        &self,
+        ring: &KeyRing,
+        vault: &VaultId,
+        id: &str,
+        expected: &str,
+        untitled: &str,
+    ) -> Result<String, LockedError> {
+        let note = self.read_any(ring, vault, id, untitled)?;
+        if note.version != expected {
+            return Err(LockedError::Changed);
+        }
+        let mut next = note.plain.clone();
+        next.meta.state = NoteState::Live;
+        self.rewrite(ring, &note, next, true)
+    }
+
+    /// A new note under `id` (the one it had before it was locked), or under a new one while a
+    /// file or a deleted note has that: a later note can get the id of an earlier one with the
+    /// same file name. Never replaces. Returns the id and the version.
+    pub fn create(
+        &self,
+        ring: &KeyRing,
+        vault: &VaultId,
+        id: &str,
+        plain: &LockedPlain,
+    ) -> Result<(String, String), LockedError> {
+        let id = check_id(id)?;
+        checked_title(&plain.meta.title)?;
+        if plain.body.len() > MAX_NOTE_BYTES {
+            return Err(LockedError::TooLarge);
+        }
+        let mut plain = plain.clone();
+        plain.meta.state = NoteState::Live;
+        let key = writing_key(ring);
+        let (id, version) = self.locked(vault, Some(&key), |dir| {
+            if note_ids(dir)?.len() >= MAX_NOTES {
+                return Err(LockedError::TooMany);
+            }
+            let mut id = id;
+            if trash_files(&dir.join(TRASH_DIR)).contains_key(&id) {
+                id = uuid::Uuid::new_v4().to_string();
+            }
+            loop {
+                plain.meta.rev = self.seen().rev(vault, &id).saturating_add(1);
+                let sealed = seal(ring, vault, &id, &plain)?;
+                match write_new(&note_file(dir, &id), sealed.as_bytes(), "locked note") {
+                    Ok(()) => return Ok((id, content_version(sealed.as_bytes()))),
+                    Err(LockedError::Exists) => id = uuid::Uuid::new_v4().to_string(),
+                    Err(error) => return Err(error),
+                }
+            }
+        })?;
+        self.remember(vault, vec![(id.clone(), seen_note(&plain, &version))]);
+        Ok((id, version))
+    }
+
+    /// Saves the editor's text over the note it was typed into. A text that is the note's own
+    /// writes nothing.
+    pub fn save(
+        &self,
+        ring: &KeyRing,
+        note: &LockedNote,
+        text: &str,
+        names: CopyNames<'_>,
+    ) -> Result<Saved, LockedError> {
+        if note.plain.body.as_str() == text {
+            return Ok(Saved::Saved {
+                version: note.version.clone(),
+            });
+        }
+        self.write(&SealedDraft::seal(ring, note, text, names)?)
+    }
+
+    /// Writes a sealed text; needs no key and may be tried again after any error. Over the note
+    /// while its file is the one the text was made from and no older state, else beside it.
+    pub fn write(&self, draft: &SealedDraft) -> Result<Saved, LockedError> {
+        let (vault, id) = (&draft.vault, draft.id.as_str());
+        let base = SeenNote {
+            rev: draft.base_rev,
+            hash: draft.expected.clone(),
+        };
+        let version = draft.version();
+        let key = sealed_with(&draft.over)?;
+        let (saved, old) = self.locked(vault, Some(&key), |dir| {
+            let path = note_file(dir, id);
+            let current = match read_file(&path) {
+                Ok(current) => current,
+                // What stands there is no note file: it stays, the text goes beside it.
+                Err(LockedError::Unreadable) => None,
+                Err(error) => return Err(error),
+            };
+            let found = current.as_deref().map(content_version);
+            let done = Saved::Saved {
+                version: version.clone(),
+            };
+            if found.as_ref() == Some(&version) {
+                // An earlier try got this far.
+                return Ok((done, None));
+            }
+            if found.as_ref() == Some(&draft.expected)
+                && self.seen().freshness(vault, id, &base) == Freshness::Current
+            {
+                fsio::write_atomic(&path, draft.over.as_bytes())
+                    .map_err(LockedError::io("locked note"))?;
+                return Ok((done, current));
+            }
+            let copy = note_file(dir, &draft.copy_id);
+            match write_new(&copy, draft.copy.as_bytes(), "locked note") {
+                Ok(()) | Err(LockedError::Exists) => {}
+                Err(error) => return Err(error),
+            }
+            Ok((
+                Saved::SavedAsCopy {
+                    id: draft.copy_id.clone(),
+                    version: content_version(draft.copy.as_bytes()),
+                },
+                None,
+            ))
+        })?;
+        match &saved {
+            Saved::Saved { version } => {
+                let hash = version.clone();
+                let rev = draft.rev;
+                self.remember(vault, vec![(id.to_owned(), SeenNote { rev, hash })]);
+            }
+            Saved::SavedAsCopy { id, version } => {
+                let hash = version.clone();
+                self.remember(vault, vec![(id.clone(), SeenNote { rev: 1, hash })]);
+            }
+        }
+        if let Some(old) = old {
+            self.kept_before_save(draft, &old);
+        }
+        Ok(saved)
+    }
+
+    /// Changes title, color or origin, only over the version the caller read. Returns the
+    /// version now; a change that changes nothing writes nothing.
+    pub fn update_meta(
+        &self,
+        ring: &KeyRing,
+        note: &LockedNote,
+        change: impl FnOnce(&mut LockedMeta),
+    ) -> Result<String, LockedError> {
+        let mut next = note.plain.clone();
+        change(&mut next.meta);
+        next.meta.title = checked_title(&next.meta.title)?;
+        if next == note.plain {
+            return Ok(note.version.clone());
+        }
+        next.meta.touch(now_ms());
+        self.rewrite(ring, note, next, false)
+    }
+
+    /// Writes `next` over `note` while its file is still the one read. `accepted`: the person
+    /// took an older or conflicting state, which nothing else may overwrite.
+    fn rewrite(
+        &self,
+        ring: &KeyRing,
+        note: &LockedNote,
+        mut next: LockedPlain,
+        accepted: bool,
+    ) -> Result<String, LockedError> {
+        let (vault, id) = (&note.vault, note.id.as_str());
+        let version = self.locked(vault, Some(&writing_key(ring)), |dir| {
+            let path = note_file(dir, id);
+            let same = match read_file(&path) {
+                Ok(Some(bytes)) => content_version(&bytes) == note.version,
+                Ok(None) => return Err(LockedError::UnknownNote),
+                Err(error) => return Err(error),
+            };
+            let seen = self.seen();
+            let base = seen_note(&note.plain, &note.version);
+            if !same || (!accepted && seen.freshness(vault, id, &base) != Freshness::Current) {
+                return Err(LockedError::Changed);
+            }
+            next.meta.rev = base.rev.max(seen.rev(vault, id)).saturating_add(1);
+            let sealed = seal(ring, vault, id, &next)?;
+            fsio::write_atomic(&path, sealed.as_bytes()).map_err(LockedError::io("locked note"))?;
+            Ok(content_version(sealed.as_bytes()))
+        })?;
+        self.remember(vault, vec![(id.to_owned(), seen_note(&next, &version))]);
+        Ok(version)
+    }
+
+    /// The replaced file as an earlier version. A failure never fails the save.
+    fn kept_before_save(&self, draft: &SealedDraft, old: &[u8]) {
+        let Some(history) = &self.history else {
+            return;
+        };
+        if let Err(error) = history.before_sealed_save(
+            &scope_of(&draft.vault),
+            &draft.id,
+            old,
+            draft.blank,
+            draft.cut,
+            now_ms(),
+        ) {
+            eprintln!("hangar-note: no earlier version of a locked note was kept: {error}");
+        }
+    }
+
+    // ----- Trash ---------------------------------------------------------------------------
+
+    /// Moves the note into the vault's trash, sealed again as a deleted one, only while its file
+    /// holds the version read. The move comes first: what another program wrote in between moves
+    /// back instead of being lost.
+    pub fn delete(&self, ring: &KeyRing, note: &LockedNote) -> Result<(), LockedError> {
+        let (vault, id) = (&note.vault, note.id.as_str());
+        let mut next = note.plain.clone();
+        next.meta.state = NoteState::Trash;
+        let version = self.locked(vault, Some(&writing_key(ring)), |dir| {
+            let from = note_file(dir, id);
+            let bytes = read_file(&from)?.ok_or(LockedError::UnknownNote)?;
+            if content_version(&bytes) != note.version {
+                return Err(LockedError::Changed);
+            }
+            let rev = next.meta.rev.max(self.seen().rev(vault, id));
+            next.meta.rev = rev.saturating_add(1);
+            let sealed = seal(ring, vault, id, &next)?;
+            let trash = dir.join(TRASH_DIR);
+            Self::make_dir(&trash)?;
+            let to = trash.join(format!("{}-{id}{NOTE_EXTENSION}", now_ms()));
+            fsio::rename_no_replace(&from, &to).map_err(LockedError::io("trash"))?;
+            let moved = read_file(&to)?;
+            if moved.as_deref().map(content_version).as_ref() != Some(&note.version) {
+                fsio::rename_no_replace(&to, &from).map_err(LockedError::io("trash"))?;
+                return Err(LockedError::Changed);
+            }
+            if let Err(error) = fsio::write_atomic(&to, sealed.as_bytes()) {
+                // Undone; if that fails too, the trash shows the note as moved there.
+                let _ = fsio::rename_no_replace(&to, &from);
+                return Err(LockedError::io("trash")(error));
+            }
+            Ok(content_version(sealed.as_bytes()))
+        })?;
+        self.remember(vault, vec![(id.to_owned(), seen_note(&next, &version))]);
+        Ok(())
+    }
+
+    /// The deleted notes that open, the last deleted first.
+    pub fn list_trash(
+        &self,
+        ring: &KeyRing,
+        vault: &VaultId,
+        untitled: &str,
+    ) -> Result<Vec<TrashRow>, LockedError> {
+        let trash = self.usable_dir(vault)?.join(TRASH_DIR);
+        let mut budget = MAX_SCAN_BYTES;
+        let mut rows = Vec::new();
+        for (id, files) in trash_files(&trash) {
+            let Some((deleted_at, path)) = files.into_iter().next() else {
+                continue;
+            };
+            let Ok(Some(bytes)) = read_file(&path) else {
+                continue;
+            };
+            let Some(rest) = budget.checked_sub(bytes.len() as u64) else {
+                break;
+            };
+            budget = rest;
+            if let Ok(plain) = open(ring, vault, &id, &bytes, untitled) {
+                rows.push(TrashRow {
+                    title: plain.meta.title.clone(),
+                    color: plain.meta.color,
+                    moved: plain.meta.state != NoteState::Trash,
+                    id,
+                    deleted_at,
+                });
+            }
+        }
+        rows.sort_by_key(|row| std::cmp::Reverse(row.deleted_at));
+        Ok(rows)
+    }
+
+    /// Back into the list, under a new id if a note took the old one meanwhile. Returns the id.
+    pub fn restore(
+        &self,
+        ring: &KeyRing,
+        vault: &VaultId,
+        id: &str,
+        untitled: &str,
+    ) -> Result<String, LockedError> {
+        let id = check_id(id)?;
+        let (id, seen) = self.locked(vault, Some(&writing_key(ring)), |dir| {
+            let from = trash_files(&dir.join(TRASH_DIR))
+                .remove(&id)
+                .and_then(|files| files.into_iter().next())
+                .map(|(_, path)| path)
+                .ok_or(LockedError::UnknownNote)?;
+            let bytes = read_file(&from)?.ok_or(LockedError::UnknownNote)?;
+            let mut plain = open(ring, vault, &id, &bytes, untitled)?;
+            plain.meta.state = NoteState::Live;
+            let known = self.seen().rev(vault, &id);
+            plain.meta.rev = plain.meta.rev.max(known).saturating_add(1);
+            let mut id = id;
+            loop {
+                let sealed = seal(ring, vault, &id, &plain)?;
+                match write_new(&note_file(dir, &id), sealed.as_bytes(), "locked note") {
+                    Ok(()) => {
+                        // Left behind, it is a second deleted copy, never a lost note.
+                        fs::remove_file(&from).map_err(LockedError::io("trash"))?;
+                        let version = content_version(sealed.as_bytes());
+                        return Ok((id, seen_note(&plain, &version)));
+                    }
+                    Err(LockedError::Exists) => id = uuid::Uuid::new_v4().to_string(),
+                    Err(error) => return Err(error),
+                }
+            }
+        })?;
+        self.remember(vault, vec![(id.clone(), seen)]);
+        Ok(id)
+    }
+
+    /// Removes a deleted note for good, with its earlier versions unless a note has its id.
+    pub fn purge(&self, vault: &VaultId, id: &str) -> Result<(), LockedError> {
+        let id = check_id(id)?;
+        let alone = self.locked(vault, None, |dir| {
+            let files = trash_files(&dir.join(TRASH_DIR))
+                .remove(&id)
+                .ok_or(LockedError::UnknownNote)?;
+            for (_, path) in files {
+                fs::remove_file(&path).map_err(LockedError::io("trash"))?;
+            }
+            Ok(fs::symlink_metadata(note_file(dir, &id)).is_err())
+        })?;
+        if let Some(history) = self.history.as_ref().filter(|_| alone) {
+            if let Err(error) = history.forget(&scope_of(vault), &id) {
+                eprintln!("hangar-note: earlier versions of a locked note stay: {error}");
+            }
+        }
+        Ok(())
+    }
+
+    // ----- Rescue --------------------------------------------------------------------------
+
+    /// Writes a sealed text, and if that fails for whatever reason, puts its second note into
+    /// the data folder. After an error the text is only in `draft`: keep it and try again.
+    pub fn keep(&self, draft: &SealedDraft) -> Result<Kept, LockedError> {
+        match self.write(draft) {
+            Ok(saved) => return Ok(Kept::Saved(saved)),
+            Err(error) => eprintln!("hangar-note: a locked note could not be saved: {error}"),
+        }
+        let dir = self.rescue_root.join(draft.vault.to_hex());
+        fsio::create_private_dir(&dir).map_err(LockedError::io("rescue folder"))?;
+        let path = dir.join(format!("{}-{}{NOTE_EXTENSION}", now_ms(), draft.copy_id));
+        fsio::write_atomic_new(&path, draft.copy.as_bytes())
+            .map_err(LockedError::io("rescue file"))?;
+        Ok(Kept::Rescued)
+    }
+
+    /// Whether rescued text waits for the next unlock; needs no key.
+    pub fn has_rescued(&self, vault: &VaultId) -> bool {
+        !trash_files(&self.rescue_root.join(vault.to_hex())).is_empty()
+    }
+
+    /// Brings rescued texts back as notes beside the ones they were typed into; one its note
+    /// holds by now is only removed. A file goes only after its text was read back from the
+    /// vault; one that does not open stays. Returns the ids of the new notes.
+    pub fn recover(
+        &self,
+        ring: &KeyRing,
+        vault: &VaultId,
+        untitled: &str,
+    ) -> Result<Vec<String>, LockedError> {
+        let rescue = self.rescue_root.join(vault.to_hex());
+        if fsio::is_regular_dir(&rescue) {
+            crate::notes::sweep_temps_in(&rescue, SystemTime::now());
+        }
+        let mut made = Vec::new();
+        for (id, files) in trash_files(&rescue) {
+            for (_, path) in files {
+                let Ok(Some(bytes)) = read_file(&path) else {
+                    continue;
+                };
+                let Ok(plain) = open(ring, vault, &id, &bytes, untitled) else {
+                    eprintln!("hangar-note: a rescued locked note does not open and stays");
+                    continue;
+                };
+                let stored = plain.meta.copy_of.as_deref().is_some_and(|source| {
+                    self.read(ring, vault, source, untitled)
+                        .is_ok_and(|note| note.plain.body == plain.body)
+                });
+                if !stored && self.adopt(ring, vault, &id, &bytes)? {
+                    let version = content_version(&bytes);
+                    self.remember(vault, vec![(id.clone(), seen_note(&plain, &version))]);
+                    made.push(id.clone());
+                }
+                fs::remove_file(&path).map_err(LockedError::io("rescue file"))?;
+            }
+        }
+        Ok(made)
+    }
+
+    /// Puts a rescued file into the vault and reads it back; `false` if an earlier try did (the
+    /// id is random, so a file or a deleted note with it is that one).
+    fn adopt(
+        &self,
+        ring: &KeyRing,
+        vault: &VaultId,
+        id: &str,
+        bytes: &[u8],
+    ) -> Result<bool, LockedError> {
+        self.locked(vault, Some(&writing_key(ring)), |dir| {
+            if trash_files(&dir.join(TRASH_DIR)).contains_key(id) {
+                return Ok(false);
+            }
+            let path = note_file(dir, id);
+            match write_new(&path, bytes, "locked note") {
+                Ok(()) => {}
+                Err(LockedError::Exists) => return Ok(false),
+                Err(error) => return Err(error),
+            }
+            if read_file(&path)?.as_deref() == Some(bytes) {
+                Ok(true)
+            } else {
+                Err(LockedError::Unreadable)
+            }
+        })
+    }
+}
+
+fn check_id(id: &str) -> Result<String, LockedError> {
+    crate::vault::format::check_id(id).map_err(|_| LockedError::InvalidId)
+}
+
+fn note_file(dir: &Path, id: &str) -> PathBuf {
+    dir.join(format!("{id}{NOTE_EXTENSION}"))
+}
+
+/// The ids of the note files in `dir`, sorted, at most [`MAX_NOTES`].
+fn note_ids(dir: &Path) -> Result<Vec<String>, LockedError> {
+    let mut ids: Vec<String> = fs::read_dir(dir)
+        .map_err(LockedError::io("locked notes folder"))?
+        .take(MAX_DIR_ENTRIES)
+        .flatten()
+        .filter_map(|entry| Some(note_id_of(entry.file_name().to_str()?)?.to_owned()))
+        .collect();
+    ids.sort();
+    ids.truncate(MAX_NOTES);
+    Ok(ids)
+}
+
+/// Files named `<time>-<note id>.note` in a trash or rescue folder: per note, the newest first.
+/// A missing folder, or a link in its place, has none.
+fn trash_files(dir: &Path) -> BTreeMap<String, Vec<(u64, PathBuf)>> {
+    let mut found: BTreeMap<String, Vec<(u64, PathBuf)>> = BTreeMap::new();
+    if !fsio::is_regular_dir(dir) {
+        return found;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return found;
+    };
+    for entry in entries.take(MAX_DIR_ENTRIES).flatten() {
+        let name = entry.file_name();
+        let Some((stamp, rest)) = name.to_str().and_then(|name| name.split_once('-')) else {
+            continue;
+        };
+        if let (Ok(stamp), Some(id)) = (stamp.parse(), note_id_of(rest)) {
+            found
+                .entry(id.to_owned())
+                .or_default()
+                .push((stamp, entry.path()));
+        }
+    }
+    for files in found.values_mut() {
+        files.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+    }
+    found
+}
+
+/// A regular file of at most [`MAX_FILE_LEN`]; `None` when it is missing, an error for a link, a
+/// folder or a larger file.
+fn read_file(path: &Path) -> Result<Option<Vec<u8>>, LockedError> {
+    match fsio::read_capped(path, MAX_FILE_LEN) {
+        Ok(Some(bytes)) => Ok(Some(bytes)),
+        Ok(None) => Err(LockedError::Unreadable),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        // What stands under the name is no plain file. Windows refuses to open a folder with
+        // "access denied", so the path is asked rather than the error.
+        Err(_)
+            if fs::symlink_metadata(path)
+                .is_ok_and(|meta| !meta.is_file() || fsio::is_link_meta(&meta)) =>
+        {
+            Err(LockedError::Unreadable)
+        }
+        Err(error) => Err(LockedError::io("locked note")(error)),
+    }
+}
+
+fn write_new(path: &Path, bytes: &[u8], what: &'static str) -> Result<(), LockedError> {
+    fsio::write_atomic_new(path, bytes).map_err(|error| match error.kind() {
+        io::ErrorKind::AlreadyExists => LockedError::Exists,
+        _ => LockedError::io(what)(error),
+    })
+}
+
+pub(super) fn seal(
+    ring: &KeyRing,
+    vault: &VaultId,
+    id: &str,
+    plain: &LockedPlain,
+) -> Result<String, LockedError> {
+    let bytes = format::encode(plain)?;
+    // The nonce is random; never pass another source here.
+    crypto::seal_note(ring, vault, id, &bytes, &mut OsEntropy).map_err(|error| match error {
+        NotesCryptoError::TooLarge => LockedError::TooLarge,
+        other => LockedError::Crypto(other),
+    })
+}
+
+/// A newer format can be named; everything else (another key, another note or vault, a changed
+/// byte) is one answer.
+pub(super) fn open(
+    ring: &KeyRing,
+    vault: &VaultId,
+    id: &str,
+    bytes: &[u8],
+    untitled: &str,
+) -> Result<LockedPlain, LockedError> {
+    let plain = crypto::open_note(ring, vault, id, bytes).map_err(|error| match error {
+        NotesCryptoError::NewerFormat(_) => LockedError::NewerFormat,
+        _ => LockedError::Unreadable,
+    })?;
+    format::decode(&plain, untitled)
+}
+
+/// The id of the key a sealed file names.
+fn sealed_with(file: &str) -> Result<String, LockedError> {
+    crypto::note_header(file.as_bytes())
+        .map(|header| header.key.to_hex())
+        .map_err(LockedError::Crypto)
+}
+
+/// The id of the key a ring seals with.
+fn writing_key(ring: &KeyRing) -> String {
+    ring.newest().id().to_hex()
+}
+
+fn seen_note(plain: &LockedPlain, version: &str) -> SeenNote {
+    SeenNote {
+        rev: plain.meta.rev,
+        hash: version.to_owned(),
+    }
+}

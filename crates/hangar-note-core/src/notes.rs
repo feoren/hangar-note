@@ -814,7 +814,7 @@ const STALE_TEMP_AGE: Duration = Duration::from_secs(10 * 60);
 /// point, no folder) named exactly `.<name>.<pid>.<n>.tmp` ([`is_atomic_temp_name`]) and last
 /// changed more than [`STALE_TEMP_AGE`] ago. Nothing else is ever removed. Looks at no more than
 /// [`MAX_DIR_ENTRIES`] entries, as every listing. Returns how many went.
-fn sweep_temps_in(dir: &Path, now: SystemTime) -> usize {
+pub(crate) fn sweep_temps_in(dir: &Path, now: SystemTime) -> usize {
     let Ok(entries) = fs::read_dir(dir) else {
         return 0;
     };

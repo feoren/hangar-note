@@ -35,6 +35,7 @@ use crate::fsio::{
     StorageCode,
 };
 use crate::images::without_images;
+use crate::locked::LOCKED_SCOPE_PREFIX;
 use crate::notes::{check_id, content_version, GENERAL_KEY, MAX_NOTE_BYTES};
 use crate::vault::looks::SHARED_SCOPE_PREFIX;
 use hangar_team_crypto::notes::MAX_FILE_LEN;
@@ -82,7 +83,7 @@ const LOCK_FILE: &str = ".lock";
 enum Space {
     /// `general` or 32 hex digits: the note's bytes, `.txt`, at most a note's size.
     Plain,
-    /// `shared-<vault id>`: the sealed `.note` file as it was, at most a sealed file's size.
+    /// `shared-<vault id>` and `locked-<vault id>` (ADR 0053): the sealed `.note` file as it was, at most a sealed file's size.
     Sealed,
 }
 
@@ -92,6 +93,7 @@ impl Space {
             Some(Self::Plain)
         } else if scope
             .strip_prefix(SHARED_SCOPE_PREFIX)
+            .or_else(|| scope.strip_prefix(LOCKED_SCOPE_PREFIX))
             .is_some_and(is_hex32)
         {
             Some(Self::Sealed)
@@ -1782,6 +1784,12 @@ mod tests {
         let history = store(&dir);
         assert_eq!(Space::of(SEALED), Some(Space::Sealed));
         assert_eq!(Space::of("shared-0011"), None);
+        assert_eq!(
+            Space::of("locked-00112233445566778899aabbccddeeff"),
+            Some(Space::Sealed)
+        );
+        assert_eq!(Space::of("locked-0011"), None);
+        assert_eq!(Space::of("locked"), None);
         assert_eq!(Space::of("shared-00112233445566778899AABBCCDDEEFF"), None);
         let kept = history
             .keep_sealed(SEALED, ID, FILE_A, VersionKind::Restore, T0)

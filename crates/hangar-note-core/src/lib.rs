@@ -32,6 +32,7 @@ pub mod import;
 pub mod install;
 pub mod links;
 pub mod linux_session;
+pub mod locked;
 pub mod marks;
 pub mod meta;
 pub mod naming;
