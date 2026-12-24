@@ -968,3 +968,6 @@ Decided how the chat writes into a note without losing text, what may leave the 
 
 ## [2026-12-24] schema | ADR 0053: locked private notes
 Decided how a private note is locked, what opens it and what happens to its plaintext copies; the Hello key's signature is still to be tested on real PCs. Pages changed: decisions/0053-locked-notes.md (new), index.md.
+
+## [2026-12-24] schema | ADR 0053: security review follow-ups
+Locking drops the key even when saving fails, the home vault and the newest states are remembered in the data folder, locked notes name their kind, the journal is written first, and "New code" waits for a real rotation; the text says what Hello does not protect without a TPM. Pages changed: decisions/0053-locked-notes.md.
