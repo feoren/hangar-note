@@ -874,3 +874,23 @@ fn a_set_up_does_not_end_with_an_access_file_that_was_changed() {
     ));
     assert_eq!(f.store.home().unwrap(), None);
 }
+
+#[test]
+fn locking_while_the_device_is_added_leaves_no_new_slot_and_keeps_the_old_one() {
+    let (s, slots, device) = with_slot("locked-slot-mid-lock");
+    let before = device.names();
+    for left in 0..3 {
+        let keys = super::loan::Fleeting {
+            ring: &s.ring,
+            left: Cell::new(left),
+        };
+        let pending = slots.prepare(&device, &s.vault).unwrap();
+        let answer = slots.add(&s.store, &device, &keys, pending, false);
+        assert!(
+            matches!(answer, Err(SlotError::Notes(LockedError::Refused(_)))),
+            "{left}"
+        );
+        assert_eq!(device.names(), before);
+        assert!(slots.unlock(&s.store, &device, &s.vault).is_ok());
+    }
+}

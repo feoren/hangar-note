@@ -1036,19 +1036,20 @@ impl LockedStore {
     /// deleted note's file in the list. It is written again as the newest state.
     pub fn accept(
         &self,
-        ring: &KeyRing,
+        keys: &dyn RingAccess,
         vault: &VaultId,
         id: &str,
         expected: &str,
         untitled: &str,
     ) -> Result<String, LockedError> {
-        let note = self.fetch(vault, id)?.open_any(ring, untitled)?;
+        let file = self.fetch(vault, id)?;
+        let note = with_ring(keys, |ring| file.open_any(ring, untitled))??;
         if note.version != expected {
             return Err(LockedError::Changed);
         }
         let mut next = note.plain.clone();
         next.meta.state = NoteState::Live;
-        self.rewrite(ring, &note, next, true)
+        self.rewrite(keys, &note, next, true)
     }
 
     /// A new note under `id` (the one it had before it was locked), or under a new one while a
@@ -1056,13 +1057,13 @@ impl LockedStore {
     /// same file name. Never replaces. Returns the id and the version.
     pub fn create(
         &self,
-        ring: &KeyRing,
+        keys: &dyn RingAccess,
         vault: &VaultId,
         id: &str,
         plain: &LockedPlain,
     ) -> Result<(String, String), LockedError> {
         loop {
-            let note = self.prepare_new(&InHand(ring), vault, id, plain)?;
+            let note = self.prepare_new(keys, vault, id, plain)?;
             match self.write_prepared(&note) {
                 Ok(()) => return Ok((note.id, note.state.hash)),
                 // Taken since it was prepared; the next look finds that and picks a new one.
@@ -1318,7 +1319,7 @@ impl LockedStore {
     /// version now; a change that changes nothing writes nothing.
     pub fn update_meta(
         &self,
-        ring: &KeyRing,
+        keys: &dyn RingAccess,
         note: &LockedNote,
         change: impl FnOnce(&mut LockedMeta),
     ) -> Result<String, LockedError> {
@@ -1329,20 +1330,21 @@ impl LockedStore {
             return Ok(note.version.clone());
         }
         next.meta.touch(now_ms());
-        self.rewrite(ring, note, next, false)
+        self.rewrite(keys, note, next, false)
     }
 
     /// Writes `next` over `note` while its file is still the one read. `accepted`: the person
     /// took an older or conflicting state, which nothing else may overwrite.
     fn rewrite(
         &self,
-        ring: &KeyRing,
+        keys: &dyn RingAccess,
         note: &LockedNote,
         mut next: LockedPlain,
         accepted: bool,
     ) -> Result<String, LockedError> {
         let (vault, id) = (&note.vault, note.id.as_str());
-        let version = self.locked(vault, Some(&writing_print(vault, ring)), |dir| {
+        let key = with_ring(keys, |ring| writing_print(vault, ring))?;
+        let version = self.locked(vault, Some(&key), |dir| {
             let path = note_file(dir, id);
             let same = match read_file(&path) {
                 Ok(Some(bytes)) => content_version(&bytes) == note.version,
@@ -1355,7 +1357,7 @@ impl LockedStore {
                 return Err(LockedError::Changed);
             }
             next.meta.rev = base.rev.max(seen.rev(vault, id)).saturating_add(1);
-            let sealed = seal(ring, vault, id, &next)?;
+            let sealed = with_ring(keys, |ring| seal(ring, vault, id, &next))??;
             fsio::write_atomic(&path, sealed.as_bytes()).map_err(LockedError::io("locked note"))?;
             Ok(content_version(sealed.as_bytes()))
         })?;
@@ -1385,11 +1387,12 @@ impl LockedStore {
     /// Moves the note into the vault's trash, sealed again as a deleted one, only while its file
     /// holds the version read. The move comes first: what another program wrote in between moves
     /// back instead of being lost.
-    pub fn delete(&self, ring: &KeyRing, note: &LockedNote) -> Result<(), LockedError> {
+    pub fn delete(&self, keys: &dyn RingAccess, note: &LockedNote) -> Result<(), LockedError> {
         let (vault, id) = (&note.vault, note.id.as_str());
         let mut next = note.plain.clone();
         next.meta.state = NoteState::Trash;
-        let version = self.locked(vault, Some(&writing_print(vault, ring)), |dir| {
+        let key = with_ring(keys, |ring| writing_print(vault, ring))?;
+        let version = self.locked(vault, Some(&key), |dir| {
             let from = note_file(dir, id);
             let bytes = read_file(&from)?.ok_or(LockedError::UnknownNote)?;
             if content_version(&bytes) != note.version {
@@ -1397,7 +1400,7 @@ impl LockedStore {
             }
             let rev = next.meta.rev.max(self.seen().rev(vault, id));
             next.meta.rev = rev.saturating_add(1);
-            let sealed = seal(ring, vault, id, &next)?;
+            let sealed = with_ring(keys, |ring| seal(ring, vault, id, &next))??;
             let trash = dir.join(TRASH_DIR);
             Self::make_dir(&trash)?;
             let to = trash.join(format!("{}-{id}{NOTE_EXTENSION}", now_ms()));
@@ -1439,26 +1442,27 @@ impl LockedStore {
     /// Back into the list, under a new id if a note took the old one meanwhile. Returns the id.
     pub fn restore(
         &self,
-        ring: &KeyRing,
+        keys: &dyn RingAccess,
         vault: &VaultId,
         id: &str,
         untitled: &str,
     ) -> Result<String, LockedError> {
         let id = check_id(id)?;
-        let (id, seen) = self.locked(vault, Some(&writing_print(vault, ring)), |dir| {
+        let key = with_ring(keys, |ring| writing_print(vault, ring))?;
+        let (id, seen) = self.locked(vault, Some(&key), |dir| {
             let from = trash_files(&dir.join(TRASH_DIR))
                 .remove(&id)
                 .and_then(|files| files.into_iter().next())
                 .map(|(_, path)| path)
                 .ok_or(LockedError::UnknownNote)?;
             let bytes = read_file(&from)?.ok_or(LockedError::UnknownNote)?;
-            let mut plain = open(ring, vault, &id, &bytes, untitled)?;
+            let mut plain = with_ring(keys, |ring| open(ring, vault, &id, &bytes, untitled))??;
             plain.meta.state = NoteState::Live;
             let known = self.seen().rev(vault, &id);
             plain.meta.rev = plain.meta.rev.max(known).saturating_add(1);
             let mut id = id;
             loop {
-                let sealed = seal(ring, vault, &id, &plain)?;
+                let sealed = with_ring(keys, |ring| seal(ring, vault, &id, &plain))??;
                 match write_new(&note_file(dir, &id), sealed.as_bytes(), "locked note") {
                     Ok(()) => {
                         // The note is back. Left behind, this is a second deleted copy.
@@ -1531,7 +1535,7 @@ impl LockedStore {
     /// vault; one that does not open stays. Returns the ids of the new notes.
     pub fn recover(
         &self,
-        ring: &KeyRing,
+        keys: &dyn RingAccess,
         vault: &VaultId,
         untitled: &str,
     ) -> Result<Vec<String>, LockedError> {
@@ -1545,16 +1549,17 @@ impl LockedStore {
                 let Ok(Some(bytes)) = read_file(&path) else {
                     continue;
                 };
-                let Ok(plain) = open(ring, vault, &id, &bytes, untitled) else {
+                let opened = with_ring(keys, |ring| open(ring, vault, &id, &bytes, untitled))?;
+                let Ok(plain) = opened else {
                     eprintln!("hangar-note: a rescued locked note does not open and stays");
                     continue;
                 };
                 let stored = plain.meta.copy_of.as_deref().is_some_and(|source| {
-                    self.read(ring, vault, source, untitled)
+                    self.read_lent(keys, vault, source, untitled)
                         .is_ok_and(|note| note.plain.body == plain.body)
                 });
                 if !stored {
-                    if let Some((id, seen)) = self.adopt(ring, vault, &id, &plain, untitled)? {
+                    if let Some((id, seen)) = self.adopt(keys, vault, &id, &plain, untitled)? {
                         self.remember(vault, vec![(id.clone(), seen)]);
                         made.push(id);
                     }
@@ -1570,23 +1575,30 @@ impl LockedStore {
     /// goes under a new id.
     fn adopt(
         &self,
-        ring: &KeyRing,
+        keys: &dyn RingAccess,
         vault: &VaultId,
         id: &str,
         plain: &LockedPlain,
         untitled: &str,
     ) -> Result<Option<(String, SeenNote)>, LockedError> {
-        self.locked(vault, Some(&writing_print(vault, ring)), |dir| {
-            let holds = |path: &Path| {
-                read_file(path)
-                    .ok()
-                    .flatten()
-                    .and_then(|bytes| open(ring, vault, id, &bytes, untitled).ok())
-                    .is_some_and(|found| found.body == plain.body)
+        let key = with_ring(keys, |ring| writing_print(vault, ring))?;
+        self.locked(vault, Some(&key), |dir| {
+            // Locked meanwhile is "not known", never "not there": the text would come twice.
+            let holds = |path: &Path| -> Result<bool, LockedError> {
+                let Some(bytes) = read_file(path).ok().flatten() else {
+                    return Ok(false);
+                };
+                let opened = with_ring(keys, |ring| open(ring, vault, id, &bytes, untitled))?;
+                Ok(opened.is_ok_and(|found| found.body == plain.body))
             };
             let deleted = trash_files(&dir.join(TRASH_DIR)).remove(id);
             let path = note_file(dir, id);
-            if deleted.iter().flatten().any(|(_, path)| holds(path)) || holds(&path) {
+            for (_, path) in deleted.iter().flatten() {
+                if holds(path)? {
+                    return Ok(None);
+                }
+            }
+            if holds(&path)? {
                 return Ok(None);
             }
             let mut next = plain.clone();
@@ -1596,7 +1608,7 @@ impl LockedStore {
             }
             loop {
                 next.meta.rev = self.seen().rev(vault, &id).saturating_add(1);
-                let sealed = seal(ring, vault, &id, &next)?;
+                let sealed = with_ring(keys, |ring| seal(ring, vault, &id, &next))??;
                 let path = note_file(dir, &id);
                 match write_new(&path, sealed.as_bytes(), "locked note") {
                     Ok(()) => {}

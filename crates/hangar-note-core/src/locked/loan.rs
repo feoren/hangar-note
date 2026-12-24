@@ -46,3 +46,20 @@ impl RingAccess for KeyRing {
         Ok(())
     }
 }
+
+/// Lends the ring `left` times, as if the notes were locked after that.
+#[cfg(test)]
+pub(super) struct Fleeting<'a> {
+    pub(super) ring: &'a KeyRing,
+    pub(super) left: std::cell::Cell<usize>,
+}
+
+#[cfg(test)]
+impl RingAccess for Fleeting<'_> {
+    fn lend(&self, work: &mut dyn FnMut(&KeyRing)) -> Result<(), Refused> {
+        let left = self.left.get().checked_sub(1).ok_or(Refused::Late)?;
+        self.left.set(left);
+        work(self.ring);
+        Ok(())
+    }
+}

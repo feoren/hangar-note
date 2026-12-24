@@ -26,6 +26,7 @@ use zeroize::{Zeroize as _, Zeroizing};
 
 use super::datafile::DataFile;
 use super::known::slot_hash;
+use super::loan::{with_ring, RingAccess};
 use super::steps::step;
 use super::{LockedError, LockedStore, Opened};
 use crate::sync_root::{in_sync_root, MARKER};
@@ -498,18 +499,18 @@ impl DeviceSlots {
         device.forget(&pending.key_name);
     }
 
-    /// Seals `ring` under the device's signature (a prompt), reads the slot back and opens it
+    /// Seals the ring under the device's signature (a prompt), reads the slot back and opens it
     /// before it replaces an earlier one. `accept_unconfirmed` is the person's yes after the
     /// warning. After an error there is no new slot and no new key.
     pub fn add(
         &self,
         store: &LockedStore,
         device: &dyn DeviceUnlock,
-        ring: &KeyRing,
+        keys: &dyn RingAccess,
         pending: PendingSlot,
         accept_unconfirmed: bool,
     ) -> Result<(), SlotError> {
-        let result = self.add_slot(store, device, ring, &pending, accept_unconfirmed);
+        let result = self.add_slot(store, device, keys, &pending, accept_unconfirmed);
         match &result {
             Ok(replaced) => replaced.iter().for_each(|name| device.forget(name)),
             Err(_) => device.forget(&pending.key_name),
@@ -522,14 +523,14 @@ impl DeviceSlots {
         &self,
         store: &LockedStore,
         device: &dyn DeviceUnlock,
-        ring: &KeyRing,
+        keys: &dyn RingAccess,
         pending: &PendingSlot,
         accept_unconfirmed: bool,
     ) -> Result<Vec<String>, SlotError> {
         if pending.hardware == Hardware::Unconfirmed && !accept_unconfirmed {
             return Err(SlotError::HardwareUnconfirmed);
         }
-        if !store.is_confirmed_ring(&pending.vault, ring)? {
+        if !store.has_confirmed_ring(&pending.vault, keys)? {
             return Err(LockedError::AccessChanged.into());
         }
         let code_slot = store
@@ -542,8 +543,10 @@ impl DeviceSlots {
         };
         let code = signed_code(device, &pending.key_name, &pending.public_key, &binding)?;
         // The nonce always comes from the system, never from `DerivedOnce`.
-        let sealed = crypto::seal_code_slot(ring, &pending.vault, &code, &mut OsEntropy)
-            .map_err(LockedError::Crypto)?;
+        let sealed = with_ring(keys, |ring| {
+            crypto::seal_code_slot(ring, &pending.vault, &code, &mut OsEntropy)
+        })?
+        .map_err(LockedError::Crypto)?;
         let hex = pending.vault.to_hex();
         let slot = Slot {
             kind: KIND_HELLO.to_owned(),
@@ -564,10 +567,16 @@ impl DeviceSlots {
         })?;
         step("slot-check", self.file.path())?;
         let own = |slot: &Slot| slot.key_name == pending.key_name;
-        let opens = self
+        let read = self
             .find_by(own)
-            .and_then(|slot| open_slot(&slot.ring, &pending.vault, &code))
-            .is_ok_and(|read| read.contains_all(ring) && ring.contains_all(&read));
+            .and_then(|slot| open_slot(&slot.ring, &pending.vault, &code));
+        // An error here means locked meanwhile: not compared, so not tried, and the slot goes.
+        let compared = read.map_or(Ok(false), |read| {
+            with_ring(keys, |ring| {
+                read.contains_all(ring) && ring.contains_all(&read)
+            })
+        });
+        let opens = matches!(compared, Ok(true));
         // The new slot replaces the earlier ones only once it was tried; until this is written
         // it is pending, and they still count.
         let removed: Vec<String> = self.file.change(|file| {
@@ -582,7 +591,7 @@ impl DeviceSlots {
             file.slots = keep;
             Ok(go.into_iter().map(|slot| slot.key_name).collect())
         })?;
-        if opens {
+        if compared? {
             Ok(removed)
         } else {
             Err(SlotError::NotVerified)

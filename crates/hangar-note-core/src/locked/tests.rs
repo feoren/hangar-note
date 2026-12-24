@@ -14,6 +14,7 @@ use zeroize::Zeroizing;
 
 use super::format::{decode, encode};
 use super::known::{writing_print, Known};
+use super::loan::Fleeting;
 use super::steps::with_hook;
 use super::store::scope_of;
 use super::*;
@@ -1330,4 +1331,72 @@ fn a_list_is_read_in_batches_without_the_key() {
     s.store.seen_in(&s.vault, &mut listing);
     assert_eq!((batches, listing.rows.len()), (2, 70));
     assert_eq!(listing, s.listing());
+}
+
+/// Runs `work` with the notes locked after no, one, two ... uses of the key until it gets through;
+/// `whole` looks at what is there after each try that did not.
+fn locked_at_every_point<T>(
+    s: &Setup,
+    work: impl Fn(&dyn RingAccess) -> Result<T, LockedError>,
+    whole: impl Fn(),
+) -> (T, usize) {
+    for tries in 0..32 {
+        let keys = Fleeting {
+            ring: &s.ring,
+            left: std::cell::Cell::new(tries),
+        };
+        match work(&keys) {
+            Ok(made) => return (made, tries),
+            Err(LockedError::Refused(_)) => whole(),
+            Err(error) => panic!("{error}"),
+        }
+    }
+    panic!("never done");
+}
+
+#[test]
+fn locking_in_the_middle_of_a_change_loses_and_doubles_nothing() {
+    let s = Setup::new("locked-mid-change");
+    s.create();
+    let bodies = || {
+        let listing = s.store.list(&s.ring, &s.vault, UNTITLED).unwrap();
+        let trash = s.store.list_trash(&s.ring, &s.vault, UNTITLED).unwrap();
+        listing.rows.len() + trash.len()
+    };
+    let one = || assert_eq!(bodies(), 1);
+
+    let note = s.note();
+    let (_, tries) = locked_at_every_point(
+        &s,
+        |keys| {
+            s.store
+                .update_meta(keys, &note, |meta| "Other".clone_into(&mut meta.title))
+        },
+        one,
+    );
+    assert!(tries > 1);
+    let note = s.note();
+    locked_at_every_point(&s, |keys| s.store.delete(keys, &note), one);
+    let restore = |keys: &dyn RingAccess| s.store.restore(keys, &s.vault, ID, UNTITLED);
+    let (id, _) = locked_at_every_point(&s, restore, one);
+    assert_eq!(id, ID);
+    let note = s.note();
+    let accept =
+        |keys: &dyn RingAccess| s.store.accept(keys, &s.vault, ID, &note.version, UNTITLED);
+    locked_at_every_point(&s, accept, one);
+
+    // A rescued text comes back once, however often the notes lock while it does.
+    let note = s.note();
+    let draft = SealedDraft::seal(&s.ring, &note, "rescued", NAMES).unwrap();
+    s.writable.store(false, Ordering::SeqCst);
+    assert_eq!(s.store.keep(&draft).unwrap(), Kept::Rescued);
+    s.writable.store(true, Ordering::SeqCst);
+    let recover = |keys: &dyn RingAccess| s.store.recover(keys, &s.vault, UNTITLED);
+    let (made, tries) = locked_at_every_point(&s, recover, || {
+        assert!(s.store.has_rescued(&s.vault));
+    });
+    assert!(tries > 2);
+    assert_eq!(made.len(), 1);
+    assert_eq!(bodies(), 2);
+    assert!(!s.store.has_rescued(&s.vault));
 }
