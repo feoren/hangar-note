@@ -50,7 +50,7 @@ use hangar_team_crypto::notes::NotesCryptoError;
 pub use draft::{CopyNames, SealedDraft};
 pub use format::{LockedMeta, LockedPlain, NoteState};
 pub use known::Freshness;
-pub use moves::{Left, MoveError, Moved, Moves, Outcome, Places, Resumed, Way};
+pub use moves::{Left, MoveError, Moved, Moves, Outcome, Places, Remains, Resumed, Stranded, Way};
 pub use outbox::{seal_open_notes, OpenNote, Outbox};
 pub use slots::{DeviceError, DeviceSlots, DeviceUnlock, Hardware, NewVault, SlotError};
 pub use state::{Finished, IdleLimit, LockReason, LockState, Now, Phase, Refused, Step};
@@ -124,6 +124,9 @@ pub enum LockedError {
     TooMany,
     #[error("the locked notes' folder is a link or lies outside the notes folder")]
     UnsafeFolder,
+    /// The note's plaintext is not cleaned up yet ([`moves`]): only this file proves that it may.
+    #[error("the locked note is still on its way")]
+    Moving,
     #[error("another program is writing the locked notes")]
     Busy,
     /// The file no longer holds the bytes the caller read: nothing was written.
@@ -166,7 +169,7 @@ impl LockedError {
             Self::TooLarge => StorageCode::TooLarge.as_str(),
             Self::TooMany => TOO_MANY_CODE,
             Self::UnsafeFolder => vault::UNSAFE_FOLDER_CODE,
-            Self::Busy => vault::BUSY_CODE,
+            Self::Busy | Self::Moving => vault::BUSY_CODE,
             Self::Changed => notes::CHANGED_CODE,
             Self::ReadOnly => notes::READ_ONLY_CODE,
             Self::Crypto(_) => vault::CRYPTO_CODE,

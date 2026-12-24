@@ -153,6 +153,28 @@ pub struct Resumed {
     pub moves: Vec<Moved>,
     /// Journals that cannot be read. They stay, and nothing is deleted for them.
     pub damaged: usize,
+    /// Hidden plaintext no readable journal knows, in no list: to be offered as a note
+    /// ([`Moves::bring_back`]), never deleted. Also what a sync brought from a move that is under
+    /// way on another computer.
+    pub stranded: Vec<Stranded>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Stranded {
+    pub scope: String,
+    pub files: usize,
+}
+
+/// What stays of the plaintext side when a move is given up ([`Moves::discard`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Remains {
+    /// Earlier versions. No note has their id any more, so the next clean up removes them.
+    pub versions: usize,
+    /// Deleted copies, and deleted notes with the same id or file name.
+    pub trash: usize,
+    /// Temporary files with the text.
+    pub temps: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -225,12 +247,10 @@ impl Journal {
     /// The file is Hangar Note's own, but what it names is deleted: nothing in it may point
     /// outside the folders it is about.
     fn is_sound(&self) -> bool {
-        let uuid =
-            |id: &str| uuid::Uuid::parse_str(id).is_ok_and(|parsed| parsed.to_string() == id);
         self.v == FORMAT
             && is_folder_key(&self.scope)
-            && uuid(&self.note)
-            && uuid(&self.locked)
+            && is_uuid(&self.note)
+            && is_uuid(&self.locked)
             && crate::notes::plain_markdown_name(&self.file)
             && self
                 .entry
@@ -240,7 +260,7 @@ impl Journal {
                 .trash
                 .iter()
                 .all(|copy| crate::notes::plain_markdown_name(&copy.file))
-            && self.hidden.strip_prefix(HIDDEN_PREFIX).is_some_and(uuid)
+            && is_hidden_name(&self.hidden)
             && self.vault().is_ok()
     }
 
@@ -259,6 +279,14 @@ impl Journal {
 /// No name an atomic write or its sweep knows, and no `.md`: nobody else takes the file.
 const HIDDEN_PREFIX: &str = ".locking-";
 
+fn is_uuid(id: &str) -> bool {
+    uuid::Uuid::parse_str(id).is_ok_and(|parsed| parsed.to_string() == id)
+}
+
+pub(crate) fn is_hidden_name(name: &str) -> bool {
+    name.strip_prefix(HIDDEN_PREFIX).is_some_and(is_uuid)
+}
+
 fn hidden_name() -> String {
     format!("{HIDDEN_PREFIX}{}", uuid::Uuid::new_v4())
 }
@@ -273,13 +301,20 @@ pub trait Places {
 
 /// Every journal that can be read, and how many cannot.
 fn journals_in(data_dir: &Path) -> Result<(Vec<Journal>, usize), LockedError> {
+    journal_files(data_dir).map(|(journals, damaged)| (journals, damaged.len()))
+}
+
+/// Every journal that can be read, and the files of those that cannot.
+fn journal_files(data_dir: &Path) -> Result<(Vec<Journal>, Vec<PathBuf>), LockedError> {
     let entries = match fs::read_dir(data_dir.join(MOVES_DIR)) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((Vec::new(), 0)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok((Vec::new(), Vec::new()))
+        }
         Err(error) => return Err(LockedError::io("the record of a move")(error)),
     };
     let mut found = Vec::new();
-    let mut damaged = 0;
+    let mut damaged = Vec::new();
     for entry in entries.flatten().take(MAX_JOURNALS) {
         let Some(name) = entry
             .file_name()
@@ -301,7 +336,7 @@ fn journals_in(data_dir: &Path) -> Result<(Vec<Journal>, usize), LockedError> {
                 journal.name = name;
                 found.push(journal);
             }
-            None => damaged += 1,
+            None => damaged.push(entry.path()),
         }
     }
     found.sort_by(|a, b| a.name.cmp(&b.name));
@@ -322,6 +357,16 @@ pub(crate) fn under_way(data_dir: &Path, scope: &str) -> Option<Vec<String>> {
         ),
         _ => None,
     }
+}
+
+/// Whether a move is open for a locked note. A journal that cannot be read tells nothing; it does
+/// not keep a person from deleting a note.
+pub(super) fn is_moving(data_dir: &Path, vault: &VaultId, id: &str) -> Result<bool, LockedError> {
+    let vault = vault.to_hex();
+    let (journals, _) = journals_in(data_dir)?;
+    Ok(journals
+        .iter()
+        .any(|journal| journal.vault == vault && journal.locked == id))
 }
 
 /// Everything a move touches.
@@ -820,6 +865,18 @@ impl Moves<'_> {
     pub fn resume(&self, ring: Option<&KeyRing>) -> Result<Resumed, MoveError> {
         let _run = self.run()?;
         let (journals, damaged) = self.journals()?;
+        let mut stranded: Vec<Stranded> = Vec::new();
+        // Not worth stopping the moves for.
+        let found = self.stranded(&journals).unwrap_or_else(|error| {
+            eprintln!("hangar-note: hidden files of moves were not looked for: {error}");
+            Vec::new()
+        });
+        for (scope, _) in found {
+            match stranded.last_mut() {
+                Some(last) if last.scope == scope => last.files += 1,
+                _ => stranded.push(Stranded { scope, files: 1 }),
+            }
+        }
         let moves = journals
             .into_iter()
             .map(|journal| {
@@ -828,7 +885,53 @@ impl Moves<'_> {
                     .unwrap_or_else(|error| failed.moved(Outcome::Stopped { code: error.code() }))
             })
             .collect();
-        Ok(Resumed { moves, damaged })
+        Ok(Resumed {
+            moves,
+            damaged,
+            stranded,
+        })
+    }
+
+    /// Scope and name of the hidden files that belong to none of `journals`.
+    fn stranded(&self, journals: &[Journal]) -> Result<Vec<(String, String)>, MoveError> {
+        let mut found = self.service.store().hidden_files()?;
+        found.retain(|(scope, file)| {
+            !journals
+                .iter()
+                .any(|journal| journal.scope == *scope && journal.hidden == *file)
+        });
+        Ok(found)
+    }
+
+    /// Makes notes called `title` of the hidden files in `scope` that no readable journal knows, at
+    /// the person's word. What they were called is lost with the journal.
+    pub fn bring_back(&self, scope: &str, title: &str) -> Result<Vec<NoteKey>, MoveError> {
+        let _run = self.run()?;
+        let mut back = Vec::new();
+        for (scope, file) in self
+            .stranded(&self.journals()?.0)?
+            .into_iter()
+            .filter(|(found, _)| found == scope)
+        {
+            let id = self.service.store().adopt_hidden(&scope, &file, title)?;
+            back.push(NoteKey { scope, id });
+        }
+        Ok(back)
+    }
+
+    /// Deletes the journals that cannot be read, at the person's word; until then no earlier
+    /// version, mark or category is tidied up. Refused while hidden plaintext waits, which may be
+    /// theirs. Returns how many went.
+    pub fn discard_damaged(&self) -> Result<usize, MoveError> {
+        let _run = self.run()?;
+        let (journals, damaged) = journal_files(self.data_dir)?;
+        if !self.stranded(&journals)?.is_empty() {
+            return Err(MoveError::Moving);
+        }
+        for path in &damaged {
+            fs::remove_file(path).map_err(LockedError::io("the record of a move"))?;
+        }
+        Ok(damaged.len())
     }
 
     fn carry_on(&self, journal: Journal, ring: Option<&KeyRing>) -> Result<Moved, MoveError> {
@@ -904,8 +1007,10 @@ impl Moves<'_> {
     }
 
     /// Gives a move up that cannot go on, at the person's word: nothing more is deleted, a file
-    /// with a hidden name gets its own back, and every copy that is left stays.
-    pub fn discard(&self, journal: &str) -> Result<(), MoveError> {
+    /// with a hidden name gets its own back, and every copy that is left stays. Returns what is left
+    /// of a note whose plaintext was deleted already; what `Places`, the reminders and the marks
+    /// still know of it holds no text.
+    pub fn discard(&self, journal: &str) -> Result<Remains, MoveError> {
         let _run = self.run()?;
         let journal = self
             .journals()?
@@ -913,7 +1018,30 @@ impl Moves<'_> {
             .into_iter()
             .find(|found| found.name == journal)
             .ok_or(LockedError::UnknownNote)?;
+        let mut remains = Remains::default();
         match (journal.way, journal.phase) {
+            (Way::Lock, Phase::Removed) => {
+                let (trash, temps) = self
+                    .service
+                    .store()
+                    .left_in_scope(journal.plain(), &journal.trash)?;
+                let versions = self
+                    .service
+                    .history()
+                    .count(&journal.scope, &journal.note)?;
+                remains = Remains {
+                    versions,
+                    trash,
+                    temps,
+                };
+            }
+            // A plain note again; only sealed versions of the locked one are left.
+            (Way::Unlock, Phase::Removed) => {
+                remains.versions = self
+                    .service
+                    .history()
+                    .count(&scope_of(&journal.vault()?), &journal.locked)?;
+            }
             (Way::Lock, Phase::Prepared | Phase::Checked) => {
                 self.service
                     .store()
@@ -929,9 +1057,10 @@ impl Moves<'_> {
                     || Ok::<_, MoveError>(false),
                 )?;
             }
-            _ => {}
+            (Way::Unlock, Phase::Prepared) => {}
         }
-        Ok(self.drop_record(&journal)?)
+        self.drop_record(&journal)?;
+        Ok(remains)
     }
 
     // ----- Plaintext that comes back ---------------------------------------------------------------

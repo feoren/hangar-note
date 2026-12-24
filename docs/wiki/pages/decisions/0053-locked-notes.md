@@ -223,6 +223,11 @@ hash of the sealed file and the hidden name of step 4.
 - **A note on its way counts as present** when the list tidies up versions, marks and categories; with a
   journal that cannot be read nothing is tidied up at all. The journal also holds the note's index
   record until the plaintext is gone, so that a note put back has its title and place again.
+- **Hidden plaintext without a readable journal** (`.locking-*`) is reported with its scope and number
+  and offered as a note; its name is lost. Never deleted by the app. After that the person can have
+  the unreadable journal removed.
+- A locked note cannot be deleted for good while its move is open: only its sealed file proves that
+  the plaintext's traces may go. Giving up a move whose plaintext is gone says what stays.
 - **Copies in the trash** go by file name and hash, written into the journal before anything is deleted;
   a note that gets the ID later is safe. The ID alone does not tell: one that comes from a file name
   belongs to every note that had the name. With such an ID a copy counts only if its text is the

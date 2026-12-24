@@ -780,6 +780,16 @@ impl HistoryStore {
         Ok(rows)
     }
 
+    /// How many versions a note has, plain or sealed.
+    pub(crate) fn count(&self, scope: &str, id: &str) -> Result<usize, HistoryError> {
+        let Ok(tree) = self.tree() else {
+            return Ok(0);
+        };
+        let dir = tree.note_dir(scope, id)?;
+        let found = entries(&dir, space_of(scope)?).map_err(io_error(&dir))?;
+        Ok(found.len())
+    }
+
     /// One version's text.
     pub fn read(&self, scope: &str, id: &str, version: &str) -> Result<String, HistoryError> {
         plain_scope(scope)?;

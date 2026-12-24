@@ -397,6 +397,8 @@ pub enum Kept {
 pub struct LockedStore {
     notes_root: PathBuf,
     rescue_root: PathBuf,
+    /// Hangar Note's data folder, where the journals of the moves lie.
+    data_dir: PathBuf,
     known: DataFile<Known>,
     seen: DataFile<Seen>,
     /// Shared with the private notes' store and its access gate.
@@ -415,6 +417,7 @@ impl LockedStore {
         Self {
             notes_root: notes_root.to_path_buf(),
             rescue_root: data_dir.join(RESCUE_DIR),
+            data_dir: data_dir.to_path_buf(),
             known: DataFile::new(
                 data_dir.join(KNOWN_FILE),
                 "list of the locked notes' vaults",
@@ -1449,10 +1452,15 @@ impl LockedStore {
         Ok(id)
     }
 
-    /// Removes a deleted note for good, with its earlier versions unless a note has its id.
+    /// Removes a deleted note for good, with its earlier versions unless a note has its id. Refused
+    /// while a move is open for it.
     pub fn purge(&self, vault: &VaultId, id: &str) -> Result<(), LockedError> {
         let id = check_id(id)?;
         let alone = self.locked(vault, None, |dir| {
+            // Under the vault's lock: a journal is there before its sealed file.
+            if super::moves::is_moving(&self.data_dir, vault, &id)? {
+                return Err(LockedError::Moving);
+            }
             let files = trash_files(&dir.join(TRASH_DIR))
                 .remove(&id)
                 .ok_or(LockedError::UnknownNote)?;

@@ -16,6 +16,7 @@ use crate::fsio::{
     self, is_atomic_temp_name, is_link_meta, read_capped, rename_no_replace, write_atomic_new,
     TEMP_NAME_PREFIX_BYTES,
 };
+use crate::locked::moves::is_hidden_name;
 use crate::locked::steps::io_step;
 
 const MAX_FOLLOWING_IDS: u32 = 32;
@@ -108,6 +109,24 @@ fn name_before(file: &str) -> &str {
 fn may_come_from(scope: &str, id: &str, file: &str) -> bool {
     stable_id(scope, file) == id
         || (1..=MAX_FOLLOWING_IDS).any(|n| stable_id(scope, &format!("{file}\n{n}")) == id)
+}
+
+/// Whether a deleted note has the id or the file name of `note`.
+fn is_like(item: &super::TrashEntry, note: PlainFile<'_>) -> bool {
+    item.id == note.id || name_before(&item.file).eq_ignore_ascii_case(note.file)
+}
+
+/// The names in `dir`; none when it is not there.
+fn names_in(dir: &Path) -> Result<Vec<String>, NotesError> {
+    match std::fs::read_dir(dir) {
+        Ok(entries) => Ok(entries
+            .take(MAX_DIR_ENTRIES)
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .collect()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(io_error(dir)(error)),
+    }
 }
 
 fn stopped(path: &Path) -> impl FnOnce(io::Error) -> NotesError + '_ {
@@ -437,9 +456,7 @@ impl NotesStore {
             rest.unclear_trash = index
                 .items
                 .iter()
-                .filter(|item| {
-                    item.id == note.id || name_before(&item.file).eq_ignore_ascii_case(note.file)
-                })
+                .filter(|item| is_like(item, note))
                 .count();
             if index.broken {
                 // Its records name titles, and nobody can tell which are the note's.
@@ -462,6 +479,86 @@ impl NotesStore {
             rest.young_temps += temps(folder)?.len();
         }
         Ok(rest)
+    }
+
+    /// How many deleted copies ([`Self::clean_scope`]'s, and those it would leave) and temporary
+    /// files with the note's text or title lie in its scope.
+    pub(crate) fn left_in_scope(
+        &self,
+        note: PlainFile<'_>,
+        deleted: &[DeletedCopy],
+    ) -> Result<(usize, usize), NotesError> {
+        let folder = self.folder_for_key(note.scope);
+        let _guard = lock(&self.guard);
+        let Some(opened) = self.away_scope(note.scope, folder.as_ref())? else {
+            return Ok((0, 0));
+        };
+        let trash = opened.dir.join(TRASH_DIR);
+        let mut names = vec![note.file];
+        names.extend(deleted.iter().map(|copy| copy.file.as_str()));
+        let of_note = |dir: &Path| -> Result<usize, NotesError> {
+            Ok(temps(dir)?
+                .iter()
+                .filter(|temp| names.iter().any(|name| is_temp_of(temp, name)))
+                .count())
+        };
+        let mut left = (0, of_note(&opened.dir)?);
+        if is_plain_dir(&trash) {
+            left.1 += of_note(&trash)?;
+            let (index, _) = self.synced_trash(&opened.key, &trash, false)?;
+            left.0 = index
+                .items
+                .iter()
+                .filter(|item| names.contains(&item.file.as_str()) || is_like(item, note))
+                .count();
+        }
+        Ok(left)
+    }
+
+    // ----- Files nobody knows ------------------------------------------------------------------
+
+    /// The hidden files of moves in every scope: scope and name.
+    pub(crate) fn hidden_files(&self) -> Result<Vec<(String, String)>, NotesError> {
+        let mut found = Vec::new();
+        for scope in names_in(&self.root)? {
+            let dir = self.root.join(&scope);
+            if !super::is_folder_key(&scope) || !is_plain_dir(&dir) {
+                continue;
+            }
+            let files = names_in(&dir)?.into_iter();
+            found.extend(
+                files
+                    .filter(|name| is_hidden_name(name) && fsio::is_regular_file(&dir.join(name)))
+                    .map(|name| (scope.clone(), name)),
+            );
+        }
+        Ok(found)
+    }
+
+    /// Puts a hidden file nobody knows the name of any more into the list, as a new note with
+    /// `title`. Returns its id.
+    pub(crate) fn adopt_hidden(
+        &self,
+        scope: &str,
+        hidden: &str,
+        title: &str,
+    ) -> Result<String, NotesError> {
+        let folder = self.folder_for_key(scope);
+        let title = validate_title(title)?;
+        let _guard = lock(&self.guard);
+        let mut opened = self
+            .away_scope(scope, folder.as_ref())?
+            .ok_or(NotesError::UnknownNote)?;
+        opened.check_room()?;
+        let aside = opened.dir.join(hidden);
+        let file =
+            super::move_to_free_name(&aside, &opened.dir, || opened.free_file_name(&title, None))
+                .map_err(io_error(&aside))?;
+        let entry = NoteEntry::new(super::new_id(), title, file.clone(), opened.next_order());
+        let id = entry.id.clone();
+        opened.meta.notes.push(entry);
+        self.save_put_back(&opened, &file)?;
+        Ok(id)
     }
 
     // ----- Back --------------------------------------------------------------------------------

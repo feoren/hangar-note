@@ -1431,3 +1431,88 @@ fn a_crash_while_a_note_is_put_back_is_made_up_for() {
         assert!(app.moves().reappeared().unwrap().is_empty(), "{name}");
     }
 }
+
+#[test]
+fn plaintext_left_by_a_damaged_journal_is_reported_and_comes_back_as_a_note() {
+    let general = NoteFolder::general();
+    let (w, app) = crashed_before("plain-delete", "moves-stranded");
+    fs::write(journal_files(&w).remove(0), "{").unwrap();
+    // Named alike, but no file of a move.
+    fs::write(w.scope().join(".locking-notes"), "x").unwrap();
+    let resumed = app.moves().resume(Some(&w.ring)).unwrap();
+    assert_eq!((resumed.moves.len(), resumed.damaged), (0, 1));
+    let found = [Stranded {
+        scope: "general".to_owned(),
+        files: 1,
+    }];
+    assert_eq!(resumed.stranded, found);
+    assert!(app.plain_texts().is_empty());
+    // The record may only go once its plaintext is out of hiding.
+    assert!(matches!(
+        app.moves().discard_damaged(),
+        Err(MoveError::Moving)
+    ));
+
+    let back = app.moves().bring_back("general", TITLE).unwrap();
+    assert_eq!(app.plain_texts(), [TEXT]);
+    let rows = app.service.list_notes(&general).unwrap();
+    assert_eq!(back.len(), 1);
+    assert!(rows.iter().any(|row| row.id == back[0].id));
+    let resumed = app.moves().resume(None).unwrap();
+    assert_eq!((resumed.damaged, resumed.stranded.len()), (1, 0));
+    assert_eq!(app.moves().discard_damaged().unwrap(), 1);
+    assert_eq!(app.moves().resume(None).unwrap(), Resumed::default());
+
+    // With its journal the hidden file belongs to the move.
+    let (w, app) = crashed_before("plain-delete", "moves-not-stranded");
+    assert!(app.moves().bring_back("general", TITLE).unwrap().is_empty());
+    let resumed = app.moves().resume(None).unwrap();
+    assert!(resumed.stranded.is_empty() && resumed.moves.len() == 1);
+    assert!(app.plain_texts().is_empty());
+    assert_eq!(w.journals(), usize::from(!is_done(&resumed.moves[0])));
+}
+
+#[test]
+fn a_locked_note_is_not_deleted_for_good_while_its_plaintext_is_cleaned_up() {
+    let (w, app) = crashed_before("versions", "moves-purge");
+    let note = app.locked_note(&w);
+    app.locked.delete(&w.ring, &note).unwrap();
+    assert!(matches!(
+        app.locked.purge(&w.vault, &note.id),
+        Err(LockedError::Moving)
+    ));
+    let resumed = app.moves().resume(None).unwrap();
+    assert!(resumed.moves.iter().all(is_done));
+    assert_eq!(w.telling(), Vec::<PathBuf>::new());
+    app.locked.purge(&w.vault, &note.id).unwrap();
+}
+
+#[test]
+fn giving_a_move_up_says_what_stays() {
+    let (w, app) = World::new("moves-give-up");
+    crash_before("versions", || {
+        let _ = app.lock(&w);
+    });
+    let app = App::open(w.dir.path());
+    // Another program took the sealed file.
+    remove_sealed(&w, &app.locked_note(&w).id);
+    let stopped = app.moves().resume(None).unwrap().moves.remove(0);
+    assert!(matches!(stopped.outcome, Outcome::Stopped { .. }));
+    let remains = app.moves().discard(&stopped.journal).unwrap();
+    assert_eq!(
+        remains,
+        Remains {
+            versions: 1,
+            trash: 1,
+            temps: 1
+        }
+    );
+    assert_eq!(w.journals(), 0);
+    assert_eq!(app.versions(&w), 1);
+
+    let (w, app) = crashed_before("plain-delete", "moves-give-up-early");
+    let open = journal_files(&w).remove(0);
+    let name = open.file_stem().unwrap().to_str().unwrap();
+    assert_eq!(app.moves().discard(name).unwrap(), Remains::default());
+    assert_eq!(app.plain_texts(), [TEXT]);
+}
