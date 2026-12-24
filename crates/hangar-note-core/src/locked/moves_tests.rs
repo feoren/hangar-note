@@ -1243,7 +1243,7 @@ fn another_deleted_note_with_the_same_id_stays_in_the_trash() {
 }
 
 #[test]
-fn a_deleted_copy_with_the_text_or_an_earlier_one_goes_whatever_its_id() {
+fn a_deleted_copy_with_the_text_goes_and_one_with_an_earlier_text_may_be_another_note() {
     let (mut w, app) = World::new("moves-same-text");
     let general = NoteFolder::general();
     for edited in [false, true] {
@@ -1264,9 +1264,33 @@ fn a_deleted_copy_with_the_text_or_an_earlier_one_goes_whatever_its_id() {
         let Outcome::Done { left } = app.lock(&w).unwrap().outcome else {
             panic!("not done");
         };
-        assert_eq!(left.unclear_trash, 0);
-        assert_eq!(holding(&w, "ideas, "), 0);
+        // The ID comes from the name: with an earlier text only, the copy may be another note.
+        assert_eq!(left.unclear_trash, usize::from(edited));
+        assert_eq!(holding(&w, "ideas, "), usize::from(edited));
     }
+}
+
+/// T2 of the fourth security review: the second note of the name inherits the first one's
+/// earlier versions with its ID.
+#[test]
+fn a_shared_history_makes_no_other_note_a_copy_of_this_one() {
+    let (mut w, app) = World::new("moves-shared-history");
+    let general = NoteFolder::general();
+    let first = drop_in(&app, &w, "first note, draft");
+    for text in ["first note, longer", "first note, draft"] {
+        app.service
+            .write(Editor::Hub, &general, &first, text, None)
+            .unwrap();
+    }
+    app.service.delete(&general, &first).unwrap();
+    w.id = drop_in(&app, &w, "second note");
+    assert_eq!(w.id, first);
+    assert!(app.versions(&w) > 0);
+    let Outcome::Done { left } = app.lock(&w).unwrap().outcome else {
+        panic!("not done");
+    };
+    assert_eq!(left.unclear_trash, 1);
+    assert_eq!(holding(&w, "first note, draft"), 1);
 }
 
 #[test]

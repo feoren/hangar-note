@@ -394,7 +394,8 @@ impl NotesStore {
     /// The note's copies in the trash with their texts: those with a text the note has or had
     /// (`versions`, their content versions). The id alone never tells: that of a file found in the
     /// folder comes from its name, so another note that had the name before is in the trash under
-    /// the same one. Any other copy is counted by [`Self::clean_scope`] and stays.
+    /// the same one, and the two share their earlier versions. With such an id only the text the
+    /// note has now counts. Any other copy is counted by [`Self::clean_scope`] and stays.
     pub(crate) fn deleted_copies(
         &self,
         note: &PlainNote,
@@ -417,7 +418,12 @@ impl NotesStore {
                 };
                 Some((copy, zeroize::Zeroizing::new(bytes)))
             })
-            .filter(|(copy, _)| copy.version == note.version || versions.contains(&copy.version))
+            .filter(|(copy, _)| {
+                copy.version == note.version
+                    || (versions.contains(&copy.version)
+                        && !may_come_from(&note.scope, &note.id, &note.file)
+                        && !may_come_from(&note.scope, &note.id, name_before(&copy.file)))
+            })
             .collect())
     }
 
