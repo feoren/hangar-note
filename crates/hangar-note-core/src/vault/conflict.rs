@@ -226,8 +226,15 @@ impl SharedNotes {
             // In a repository without a record, Git's file (this side's) is the first vault seen,
             // so the other side is not taken over along with it.
             if let Some(VaultFile::Known(vault)) = Self::read_vault(&project)? {
-                match self.require_confirmed(&project, &vault.vault) {
-                    Ok(()) | Err(VaultError::Unconfirmed) => {}
+                match self.require_confirmed(folder, &project, &vault, false) {
+                    // Not taken over: the conflict stays open, and the check below says why.
+                    Ok(())
+                    | Err(
+                        VaultError::Unconfirmed
+                        | VaultError::Locked
+                        | VaultError::Downgraded
+                        | VaultError::Hangar(_),
+                    ) => {}
                     Err(error) => return Err(error),
                 }
             }
@@ -255,8 +262,27 @@ impl SharedNotes {
         };
         // Before the keychain, Hangar or any note: the key of another project's vault lies in the
         // same keychain, so it would open here without a word (`bound.rs`).
-        match self.require_confirmed(&project, &vault.vault) {
+        match self.require_confirmed(folder, &project, &vault, false) {
             Ok(()) => {}
+            // A first vault its notes say nothing about yet: nothing was recorded or opened.
+            Err(VaultError::Locked) => {
+                return Ok(SharedStatus::Locked {
+                    reason: LockReason::NeedsCode,
+                })
+            }
+            Err(VaultError::Downgraded) => {
+                return Ok(SharedStatus::Locked {
+                    reason: LockReason::Downgraded,
+                })
+            }
+            Err(VaultError::Hangar(error)) => {
+                // Hangar's own word on the vault is the clearer line (not a member, waiting).
+                let reason = match self.team_gate(folder, &vault) {
+                    Ok(_) => TeamReason::of(&error),
+                    Err(reason) => reason,
+                };
+                return Ok(SharedStatus::Team { reason });
+            }
             Err(VaultError::Unconfirmed) => {
                 return Ok(SharedStatus::Changed {
                     vault: vault.vault.to_hex(),
@@ -803,7 +829,7 @@ struct Resolved {
 }
 
 /// The key a note file's first line names, read from at most 128 bytes.
-fn header_key(path: &Path) -> Option<crypto::KeyId> {
+pub(super) fn header_key(path: &Path) -> Option<crypto::KeyId> {
     let mut line = fsio::read_prefix(path, 128).ok()?;
     let end = line.iter().position(|b| *b == b'\n')?;
     line.truncate(end + 1);

@@ -3,9 +3,13 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use hangar_team_crypto::notes::{self as crypto, VaultId};
 
 use super::format::{NOTES_PATH, VAULT_FILE};
-use super::team_tests::team;
+use super::keychain::MemoryKeyStore;
+use super::team_tests::{team, NOTE};
 use super::tests::{
     commit_notes, committed_repo, enabled, git_fails, git_ok, note_path, system_git, unmerged,
     vault_of, LABEL, UNTITLED,
@@ -455,4 +459,198 @@ fn a_vault_that_moves_to_the_team_asks_nothing_and_another_teams_does() {
         }
     );
     assert!(!t.notes.team_marked(&other).unwrap());
+}
+
+/// A yes to other notes is no yes to the ones before: they are asked about again, and a later
+/// conflict between the two is left to the person, whichever id sorts first.
+#[test]
+fn a_yes_to_another_vault_takes_back_the_yes_to_the_one_before() {
+    if system_git().is_none() {
+        return;
+    }
+    // The lower id wins a resolution: only a foreign vault with the lower id could take over.
+    for round in 0..40 {
+        let dir = TempDir::new(&format!("vault-bound-replaced-{round}"));
+        let (repo, notes, _, _) = enabled(dir.path());
+        let own = vault_of(&repo);
+        let elsewhere = other_project(dir.path(), &notes);
+        let foreign = vault_of(&elsewhere);
+        if own.vault < foreign.vault {
+            continue;
+        }
+        let note = notes.create(&repo, "Own").unwrap();
+        commit_notes(&repo, "own notes");
+        let aside = dir.path().join("aside.json");
+        fs::copy(repo.join(NOTES_PATH).join(VAULT_FILE), &aside).unwrap();
+        swap_vault(&elsewhere, &repo);
+        let shown = foreign.vault.to_hex();
+        assert!(is_unlocked(
+            &notes.accept(&repo, &shown, LABEL, UNTITLED).unwrap()
+        ));
+        fs::copy(&aside, repo.join(NOTES_PATH).join(VAULT_FILE)).unwrap();
+        assert_eq!(
+            notes.status(&repo, LABEL, UNTITLED).unwrap(),
+            changed_to(&repo)
+        );
+
+        git_ok(&repo, &["checkout", "-q", "-b", "other", "HEAD~1"]);
+        fs::create_dir_all(repo.join(NOTES_PATH)).unwrap();
+        swap_vault(&elsewhere, &repo);
+        commit_notes(&repo, "a vault from elsewhere");
+        git_ok(&repo, &["checkout", "-q", "main"]);
+        git_fails(&repo, &["merge", "other"]);
+        let before = files(&repo);
+        notes.status(&repo, LABEL, UNTITLED).unwrap();
+        assert_eq!(files(&repo), before);
+        assert!(!unmerged(&repo).is_empty());
+        let sealed = fs::read(note_path(&repo, &note.id)).unwrap();
+        let opens = |vault: &VaultId| {
+            let ring = notes.ring(vault).unwrap();
+            crypto::open_note(&ring, vault, &note.id, &sealed).is_ok()
+        };
+        assert!(opens(&own.vault) && !opens(&foreign.vault));
+        return;
+    }
+    panic!("no foreign vault with the lower id in 40 rounds");
+}
+
+fn forget_record(notes: &SharedNotes, repo: &Path) {
+    fs::remove_file(notes.bound_path_for_test(repo)).unwrap();
+}
+
+/// The first start with the record, or a new clone: a vault that does not open the notes lying
+/// beside it was swapped in before anything was recorded, so it is asked about.
+#[test]
+fn a_vault_already_swapped_before_the_first_record_is_asked_about() {
+    if system_git().is_none() {
+        return;
+    }
+    let dir = TempDir::new("vault-bound-early");
+    let (repo, notes, _, _) = enabled(dir.path());
+    notes.create(&repo, "Own").unwrap();
+    let elsewhere = other_project(dir.path(), &notes);
+    swap_vault(&elsewhere, &repo);
+    let before = files(&repo);
+    forget_record(&notes, &repo);
+    // Every way in, not only the status: a sticky note opens without one.
+    assert_eq!(notes.list(&repo).unwrap_err().code(), UNCONFIRMED_CODE);
+    assert!(notes.create(&repo, "New").is_err());
+    assert_eq!(
+        notes.status(&repo, LABEL, UNTITLED).unwrap(),
+        changed_to(&repo)
+    );
+    assert!(!notes.bound_path_for_test(&repo).exists());
+    assert_eq!(files(&repo), before);
+}
+
+/// Notes that all belong to the vault open without a question, also in a new clone; without the
+/// key nothing is recorded, since nothing says yet whose vault it is.
+#[test]
+fn a_first_vault_with_its_own_notes_opens_without_a_question() {
+    if system_git().is_none() {
+        return;
+    }
+    let dir = TempDir::new("vault-bound-fits");
+    let (repo, notes, _, code) = enabled(dir.path());
+    notes.create(&repo, "One").unwrap();
+    notes.create(&repo, "Two").unwrap();
+    commit_notes(&repo, "notes");
+    forget_record(&notes, &repo);
+    assert_eq!(notes.list(&repo).unwrap().len(), 2);
+    let clone = dir.path().join("clone");
+    git_ok(
+        dir.path(),
+        &[
+            "clone",
+            "-q",
+            repo.to_str().unwrap(),
+            clone.to_str().unwrap(),
+        ],
+    );
+    assert!(is_unlocked(&notes.status(&clone, LABEL, UNTITLED).unwrap()));
+
+    let (colleague, _) = super::tests::store(&dir.path().join("colleague"));
+    assert_eq!(
+        colleague.status(&clone, LABEL, UNTITLED).unwrap(),
+        SharedStatus::Locked {
+            reason: LockReason::NeedsCode
+        }
+    );
+    assert_eq!(colleague.list(&clone).unwrap_err().code(), "locked");
+    assert!(!colleague.bound_path_for_test(&clone).exists());
+    assert!(matches!(
+        colleague.unlock(&clone, &code, LABEL, UNTITLED).unwrap(),
+        Unlock::Unlocked { status } if is_unlocked(&status)
+    ));
+}
+
+/// One damaged file costs the rightful owner one question, not the notes.
+#[test]
+fn a_damaged_note_costs_one_yes_at_most() {
+    if system_git().is_none() {
+        return;
+    }
+    let dir = TempDir::new("vault-bound-damaged");
+    let (repo, notes, _, _) = enabled(dir.path());
+    let good = notes.create(&repo, "Good").unwrap();
+    let bad = notes.create(&repo, "Bad").unwrap();
+    fs::write(note_path(&repo, &bad.id), b"marker").unwrap();
+    forget_record(&notes, &repo);
+    assert_eq!(
+        notes.status(&repo, LABEL, UNTITLED).unwrap(),
+        changed_to(&repo)
+    );
+    let shown = vault_of(&repo).vault.to_hex();
+    assert!(is_unlocked(
+        &notes.accept(&repo, &shown, LABEL, UNTITLED).unwrap()
+    ));
+    assert!(is_unlocked(&notes.status(&repo, LABEL, UNTITLED).unwrap()));
+    assert_eq!(notes.read(&repo, &good.id).unwrap().title, "Good");
+}
+
+/// A team vault is judged through Hangar: its own notes open without a question, notes of
+/// another vault beside it are asked about, and without Hangar nothing is decided.
+#[test]
+fn a_first_team_vault_is_judged_by_its_notes() {
+    let Some(t) = team("vault-bound-team-first") else {
+        return;
+    };
+    t.put(NOTE, "Plan", "first");
+    let silent = SharedNotes::new(
+        &t.dir.path().join("silent"),
+        Arc::new(MemoryKeyStore::default()),
+    );
+    assert_eq!(
+        silent.status(&t.repo, LABEL, UNTITLED).unwrap(),
+        SharedStatus::Team {
+            reason: TeamReason::HangarNotRunning
+        }
+    );
+    assert!(!silent.bound_path_for_test(&t.repo).exists());
+    let meta = MetaStore::open(&t.dir.path().join("meta.json"), MetaWrites::Allowed);
+    let overview = || t.notes.team_overview(&meta, &t.repo, UNTITLED).unwrap();
+    assert!(matches!(overview(), TeamOverview::TeamUnlocked { .. }));
+    assert!(matches!(
+        t.notes.status(&t.repo, LABEL, UNTITLED).unwrap(),
+        SharedStatus::TeamUnlocked { .. }
+    ));
+
+    let elsewhere = other_project(t.dir.path(), &t.notes);
+    let foreign = t.notes.create(&elsewhere, "Other").unwrap();
+    fs::copy(
+        note_path(&elsewhere, &foreign.id),
+        note_path(&t.repo, &foreign.id),
+    )
+    .unwrap();
+    forget_record(&t.notes, &t.repo);
+    assert_eq!(
+        overview(),
+        TeamOverview::Team {
+            reason: TeamReason::Changed
+        }
+    );
+    assert_eq!(
+        t.notes.status(&t.repo, LABEL, UNTITLED).unwrap(),
+        changed_to(&t.repo)
+    );
 }

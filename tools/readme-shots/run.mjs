@@ -1959,6 +1959,19 @@ const SCENES = [
     ],
   },
   {
+    // Check only (ADR 0021): the question after "Use these notes": who can read along.
+    name: "shared-accept",
+    file: "hangar-note-shared-accept",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click(".nav-item", "atlas-web"), ready: shows(".shared-line .secondary-button") },
+      { run: click(".shared-line .secondary-button"), ready: shows(".shared-dialog-actions") },
+    ],
+  },
+  {
     // Check only (ADR 0021): the unlock dialog after a code with a typo: the answer is a calm line
     // below the field, not an error.
     name: "shared-unlock",

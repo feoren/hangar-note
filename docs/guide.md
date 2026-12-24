@@ -286,9 +286,10 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 - **For you alone, with a recovery code.** Turn shared notes on once and keep the recovery code.
   It unlocks them on any other computer; on this one the key stays in the system's keychain.
   Hangar does not need to run.
-- **Only the notes you know.** If a repository suddenly holds other shared notes than before, they
-  stay closed until you say that you want to use them. Do that only if you know where they come
-  from.
+- **Only the notes you confirmed.** If a project holds shared notes you have not confirmed on this
+  computer, or ones that do not open the notes lying there, they stay closed and Hangar Note asks
+  first. Everyone with access to them can read what you write there afterwards, and notes that do
+  not belong to them do not open with them. If in doubt, ask your team.
 - **Moving a private note there keeps its old text here.** The shared note is encrypted, but the
   private one stays in _Recently deleted_, unencrypted, and keeps its earlier versions. Hangar Note
   removes neither by itself; the settings can delete all earlier versions.

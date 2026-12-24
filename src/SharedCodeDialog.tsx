@@ -6,13 +6,15 @@
 // Then the code, shown once in 8 groups of 4, with "Copy" (the backend clears the clipboard after a
 // minute) and "Save as file" (refused inside a repository), and "Turn on" only once "I saved the
 // code" is ticked. Closing before that drops the waiting setup in the backend too.
+// "accept" is the question before shared notes that were not confirmed here are used: who can read
+// along from then on. Nothing is confirmed before its own button.
 // "unlock" takes the code; a wrong code, a typo or a team code are calm answers below the field.
 //
 // The code lives in this dialog's state only: it is never logged, stored or kept after it closes.
 
 import { useEffect, useId, useRef, useState } from "react";
 
-import type { Translate } from "./i18n";
+import type { MessageKey, Translate } from "./i18n";
 import { CloseIcon } from "./icons";
 import {
   sharedCancel,
@@ -24,7 +26,7 @@ import {
 } from "./sharedApi";
 import { codeGroups, sharedErrorKey, unlockHint, type SharedStatus } from "./sharedNotes";
 
-export type CodeDialogMode = "setup" | "unlock";
+export type CodeDialogMode = "setup" | "unlock" | "accept";
 
 interface Props {
   mode: CodeDialogMode;
@@ -37,8 +39,16 @@ interface Props {
   untitled: string;
   /** Turned on or unlocked: the group shows the notes. */
   onDone: (status: SharedStatus) => void;
+  /** The yes of "accept". */
+  onAccept: () => void;
   onClose: () => void;
 }
+
+const TITLES: Record<CodeDialogMode, MessageKey> = {
+  setup: "sharedNotes.setupTitle",
+  unlock: "sharedNotes.unlockTitle",
+  accept: "sharedNotes.useThese",
+};
 
 export function SharedCodeDialog(props: Props) {
   const { mode, t, onClose } = props;
@@ -85,9 +95,7 @@ export function SharedCodeDialog(props: Props) {
     >
       <div className="shared-dialog-box">
         <header className="shared-dialog-head">
-          <h2 id={titleId}>
-            {t(mode === "setup" ? "sharedNotes.setupTitle" : "sharedNotes.unlockTitle")}
-          </h2>
+          <h2 id={titleId}>{t(TITLES[mode])}</h2>
           <button
             type="button"
             className="icon-button"
@@ -100,11 +108,33 @@ export function SharedCodeDialog(props: Props) {
         </header>
         {mode === "setup" ? (
           <Setup {...props} preparedRef={prepared} onCancel={close} />
+        ) : mode === "accept" ? (
+          <Accept t={t} onAccept={props.onAccept} onCancel={close} />
         ) : (
           <Unlock {...props} onCancel={close} />
         )}
       </div>
     </dialog>
+  );
+}
+
+function Accept({
+  t,
+  onAccept,
+  onCancel,
+}: Pick<Props, "t" | "onAccept"> & { onCancel: () => void }) {
+  return (
+    <>
+      <p className="shared-dialog-text">{t("sharedNotes.acceptBody")}</p>
+      <div className="shared-dialog-actions">
+        <button type="button" className="secondary-button" onClick={onCancel}>
+          {t("sharedNotes.cancel")}
+        </button>
+        <button type="button" className="primary-button" onClick={onAccept}>
+          {t("sharedNotes.useThese")}
+        </button>
+      </div>
+    </>
   );
 }
 

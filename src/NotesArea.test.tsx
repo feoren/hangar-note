@@ -7624,6 +7624,14 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     expect(container.querySelector(".shared-dialog")).toBeNull();
   });
 
+  function inDialog(label: string): HTMLButtonElement {
+    const found = Array.from(dialog().querySelectorAll("button")).find(
+      (one) => one.textContent === label,
+    );
+    if (!found) throw new Error(`button ${label} missing in the dialog`);
+    return found;
+  }
+
   it("asks before it goes on with other shared notes than before, and opens them on a yes", async () => {
     const vault = "0a".repeat(16);
     shared.sharedStatus.mockResolvedValue({ state: "changed", vault });
@@ -7634,7 +7642,23 @@ describe("notes area: shared project notes (ADR 0021)", () => {
       shared.sharedStatus.mockResolvedValue({ state: "locked", reason: "needsCode" });
       return Promise.resolve({ state: "locked", reason: "needsCode" });
     });
+    // The first click only asks: who can read along, before anything is confirmed.
     await click(button(t("sharedNotes.useThese")));
+    expect(shared.sharedAccept).not.toHaveBeenCalled();
+    expect(dialog().textContent).toContain(t("sharedNotes.acceptBody"));
+    await click(inDialog(t("sharedNotes.cancel")));
+    expect(shared.sharedAccept).not.toHaveBeenCalled();
+    expect(container.querySelector("dialog.shared-dialog")).toBeNull();
+    // Other notes put there while the question stands: the yes was not for them.
+    await click(button(t("sharedNotes.useThese")));
+    shared.sharedStatus.mockResolvedValue({ state: "changed", vault: "0b".repeat(16) });
+    await act(async () => {
+      shared.changed.handler?.("s");
+      await Promise.resolve();
+    });
+    await settle();
+    expect(shared.sharedStatus).toHaveBeenCalledTimes(2);
+    await click(inDialog(t("sharedNotes.useThese")));
     // The yes covers the notes that were shown, and no others.
     expect(shared.sharedAccept).toHaveBeenCalledWith(
       "s",

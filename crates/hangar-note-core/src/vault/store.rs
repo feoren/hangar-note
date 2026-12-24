@@ -662,7 +662,7 @@ impl SharedNotes {
             Some(VaultFile::Known(vault)) => vault,
         };
         // Before any key is asked for: holding a vault's key does not make it this project's.
-        self.require_confirmed(&project, &vault.vault)?;
+        self.require_confirmed(folder, &project, &vault, cached_only)?;
         let keys = if vault.is_team() {
             let client = self.team.clone().ok_or(TeamError::NotRunning)?;
             Keys::Team(TeamKeys {
@@ -913,7 +913,7 @@ impl SharedNotes {
 
     /// The person says yes to the vault `vault.json` names now ([`SharedStatus::Changed`]). `seen`
     /// is the id that status showed: another one meanwhile is not covered by that yes, and the
-    /// fresh status says so again.
+    /// fresh status says so again. The yes is for this vault instead of the earlier ones.
     pub fn accept(
         &self,
         folder: &Path,
@@ -924,7 +924,7 @@ impl SharedNotes {
         let project = self.project(folder)?;
         if let Some(VaultFile::Known(vault)) = Self::read_vault(&project)? {
             if VaultId::from_hex(seen) == Some(vault.vault) {
-                self.confirm(&project, &vault.vault)?;
+                self.confirm_only(&project, &vault.vault)?;
             }
         }
         self.status(folder, label, untitled)

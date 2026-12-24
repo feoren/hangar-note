@@ -325,8 +325,22 @@ under its key. A security check reproduced it.
   `<data>/shared/repositories/<sha256 of the common dir>.json`, vault ids only, at most 64, the
   oldest goes first, changed by read, modify, write under its lock. Code: `vault/bound.rs`.
 - **What confirms.** Turning shared notes on, the right recovery code, or an explicit yes
-  (`shared_accept` with the id the person was shown; another one meanwhile is not covered). The
-  first vault ever seen in a repository is taken over without a question.
+  (`shared_accept` with the id the person was shown; another one meanwhile is not covered).
+- **A yes replaces, a code adds.** The yes to a changed vault makes it the only confirmed one: the
+  earlier one, put back later, is asked about again, and a conflict between the two is never
+  settled by itself. A code entered, or notes turned on here, stays beside the ones before, since
+  two computers that both turned the notes on need both vaults for the conflict that follows. The
+  window offers the code only for a confirmed vault or in a repository without a record, so there
+  it never adds a foreign vault beside the own one.
+- **The first vault** seen in a repository is taken over without a question only if it opens every
+  `.note` file beside it (its own keys, or those of a vault it absorbed here; a team's through
+  Hangar). Otherwise the vault may have been swapped before this record existed, and it is asked
+  about like any other. One damaged note, or one of a newer format, costs one yes. Without the key,
+  or while Hangar does not answer, nothing is recorded: the group asks for the code or names
+  Hangar, and the notes decide once they can be opened. A folder without notes is taken over.
+- **The question.** The group's line says that there are shared notes not confirmed here, which is
+  also true with an unreadable record. "Use these notes" first says who can read along; only the
+  button in that dialog confirms.
 - **Another vault** answers `{ state: "changed", vault }` before the keychain, Hangar or a conflict
   is touched; every list, read, write and move refuses with `vault-unconfirmed`, the search and the
   Team level leave its notes out. The group shows one line and "Use these notes".
@@ -338,7 +352,14 @@ under its key. A security check reproduced it.
   folder of another worktree, team vaults through Hangar.
 - **Residual risks.**
   - Trust on first use: a new clone and a moved repository folder (another common dir) take what
-    they find. Whoever already swapped the file before the first look is not noticed.
+    they find. Whoever swapped the file before the first look and also removed the project's notes,
+    or replaced them all, is not noticed.
+  - A code still adds: if someone talks the person into entering a foreign vault's code while the
+    own vault stays confirmed (the command `shared_unlock` allows it, the window does not offer
+    it), a later `vault.json` conflict in which the foreign id sorts first seals the project's notes
+    for that vault without another question.
+  - Two vaults of the same person on two branches ask at each switch once one was accepted by a
+    yes, and their conflict is then left to Git.
   - A conflict a colleague settled in favor of the other vault asks once on every other clone.
   - Someone with write access to this computer's app data can change the record; they could read
     the keychain as this person as well.

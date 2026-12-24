@@ -255,12 +255,18 @@ export function useSharedNotes(options: SharedNotesOptions) {
     optionsRef.current.report({ message: optionsRef.current.t(sharedErrorKey(error)) });
   };
 
+  /** The vault the question before the yes was asked about; the yes covers no other. */
+  const askedVault = useRef<string | null>(null);
+
   /** The person's yes to the shared notes that are not the ones confirmed for this repository. */
   const accept = async () => {
+    setDialog(null);
     const key = optionsRef.current.folderKey;
-    if (key === null || view.kind !== "changed") return;
+    const vault = askedVault.current;
+    askedVault.current = null;
+    if (key === null || vault === null) return;
     try {
-      await sharedAccept(key, view.vault, label(), untitled());
+      await sharedAccept(key, vault, label(), untitled());
     } catch (error) {
       fail(error);
     }
@@ -270,8 +276,11 @@ export function useSharedNotes(options: SharedNotesOptions) {
   /** The one action of the group's line. */
   const act = (action: SharedAction) => {
     if (action === "retry") void load();
-    else if (action === "accept") void accept();
-    else setDialog(action === "turnOn" ? "setup" : "unlock");
+    else if (action === "accept") {
+      if (view.kind !== "changed") return;
+      askedVault.current = view.vault;
+      setDialog("accept");
+    } else setDialog(action === "turnOn" ? "setup" : "unlock");
   };
 
   /** Turned on or unlocked: the notes at once, then the list from the backend. */
@@ -713,6 +722,7 @@ export function useSharedNotes(options: SharedNotesOptions) {
         onDone={(status) => {
           onOpened(status, dialog === "setup");
         }}
+        onAccept={() => void accept()}
         onClose={() => {
           setDialog(null);
         }}

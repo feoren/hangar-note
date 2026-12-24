@@ -1067,7 +1067,7 @@ function driveView(): DriveSyncView {
 const SHARED_SCENE =
   SCENE === "shared-setup"
     ? "off"
-    : SCENE === "shared-changed"
+    : SCENE === "shared-changed" || SCENE === "shared-accept"
       ? "changed"
       : SCENE === "shared-locked" || SCENE === "shared-unlock"
         ? "locked"
@@ -1858,7 +1858,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
   show_versions: () => null,
   print_sticky: () => null,
   rename_note: () => ({ relinked: 0, skipped: 0 }),
-  delete_note: () => null,
+  delete_note: () => true,
   restore_note: () => "v1",
   to_desktop: () => null,
   from_desktop: () => null,

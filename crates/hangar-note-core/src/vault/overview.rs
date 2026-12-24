@@ -74,8 +74,10 @@ impl SharedNotes {
             _ => return Ok(TeamOverview::NotTeam),
         };
         let line = |reason| Ok(TeamOverview::Team { reason });
-        // The overview records nothing, so a first vault opens without becoming the repository's.
-        if !self.is_confirmed(&project, &vault.vault) && !self.is_first(&project) {
+        // The overview records nothing, so a first vault opens without becoming the repository's,
+        // under the same condition as there: it opens every note (`bound.rs`).
+        let first = !self.is_confirmed(&project, &vault.vault);
+        if first && !self.is_first(&project) {
             return line(TeamReason::Changed);
         }
         let (client, save) = match self.team_gate(folder, &vault) {
@@ -101,6 +103,9 @@ impl SharedNotes {
                 })
             }
         };
+        if first && unreadable > 0 {
+            return line(TeamReason::Changed);
+        }
         let mut rows = Self::rows(scanned);
         with_looks(meta, &open.vault.vault, &mut rows);
         Ok(TeamOverview::TeamUnlocked {

@@ -7,9 +7,10 @@
 //! So Hangar Note remembers per repository which vault ids the person confirmed: by turning the
 //! notes on, by entering the right recovery code, or by an explicit yes. The first vault ever
 //! seen in a repository is taken over without a question (trust on first use: notes from before
-//! this record, a new clone, a moved folder). Any other one is [`SharedStatus::Changed`] and
-//! neither opened nor written, and a conflict about `vault.json` is settled only between
-//! confirmed ones.
+//! this record, a new clone, a moved folder), but only when it opens every note that lies beside
+//! it: a vault swapped in before the first record leaves the project's notes unreadable. Any
+//! other one is [`SharedStatus::Changed`] and neither opened nor written, and a conflict about
+//! `vault.json` is settled only between confirmed ones.
 //!
 //! The record lies in this app's own data (`shared/repositories/<hash>.json`), one per git common
 //! dir, so every worktree of a clone shares it. It holds vault ids only, no path. A record that
@@ -18,16 +19,19 @@
 //! [`SharedStatus::Changed`]: super::SharedStatus::Changed
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use hangar_team_crypto::notes::VaultId;
+use hangar_team_crypto::notes::{self as crypto, KeyRing, VaultId};
 use sha2::{Digest, Sha256};
 
+use super::conflict::header_key;
+use super::format::Vault;
 use super::git;
-use super::store::{Project, LOCK_RETRY};
+use super::store::{read_file, Keys, Open, Project, TeamKeys, LOCK_RETRY, MAX_SCAN_BYTES};
 use super::{SharedNotes, VaultError};
 use crate::fsio;
+use crate::to_hangar::team::TeamError;
 
 /// Below `shared/` of the data folder; no vault id is spelled like this, so no vault's own folder
 /// (its trash, its records) is ever this one.
@@ -97,22 +101,34 @@ impl SharedNotes {
         matches!(self.bound_record(project), Record::Confirmed(ids) if ids.contains(vault))
     }
 
-    /// Whether `vault` may be opened without asking only because nothing is recorded yet.
+    /// Whether nothing is recorded yet, so that the notes decide about a vault
+    /// ([`Self::require_confirmed`]).
     pub(super) fn is_first(&self, project: &Project) -> bool {
         self.bound_record(project) == Record::Missing
     }
 
-    /// Holds `vault` against the record of the repository: the first one ever seen is taken over,
-    /// any other than a confirmed one is [`VaultError::Unconfirmed`]. A record that cannot be
-    /// written is an error, so nothing goes on without one.
+    /// Holds `vault` against the record of the repository: the first one ever seen is taken over
+    /// if it opens the notes lying there, any other than a confirmed one is
+    /// [`VaultError::Unconfirmed`]. A record that cannot be written is an error, so nothing goes on
+    /// without one. A first vault whose notes cannot be judged now, because this computer lacks the
+    /// key ([`VaultError::Locked`]) or Hangar does not answer ([`VaultError::Hangar`]), is neither
+    /// recorded nor opened. `cached_only`: the keychain is not read (`open_cached`).
     pub(super) fn require_confirmed(
         &self,
+        folder: &Path,
         project: &Project,
-        vault: &VaultId,
+        vault: &Vault,
+        cached_only: bool,
     ) -> Result<(), VaultError> {
-        if self.is_confirmed(project, vault) {
-            return Ok(());
+        match self.bound_record(project) {
+            Record::Confirmed(ids) if ids.contains(&vault.vault) => return Ok(()),
+            Record::Confirmed(_) | Record::Unusable => return Err(VaultError::Unconfirmed),
+            Record::Missing => {}
         }
+        if !self.opens_every_note(folder, project, vault, cached_only)? {
+            return Err(VaultError::Unconfirmed);
+        }
+        let vault = &vault.vault;
         // Under the lock: two windows see the first vault at once, or another run just wrote it.
         self.change_bound(project, |record| match record {
             Record::Missing => Ok(Some(vec![*vault])),
@@ -121,9 +137,106 @@ impl SharedNotes {
         })
     }
 
-    /// The person turned the notes on here, entered the vault's code or said yes: `vault` counts
-    /// as this repository's from now on. The ones confirmed before stay (another branch may
-    /// still carry them).
+    /// Whether `vault` opens every note file of the project. One that does not, be it of another
+    /// vault or damaged, is enough to ask: the yes costs the rightful owner one click, once.
+    fn opens_every_note(
+        &self,
+        folder: &Path,
+        project: &Project,
+        vault: &Vault,
+        cached_only: bool,
+    ) -> Result<bool, VaultError> {
+        let files = Self::note_files(&project.dir)?;
+        if files.is_empty() {
+            return Ok(true);
+        }
+        if vault.is_team() {
+            return self.team_opens(folder, project, vault);
+        }
+        if self.team_marked(&vault.vault)? {
+            return Err(VaultError::Downgraded);
+        }
+        let ring = |vault: &VaultId| {
+            if cached_only {
+                self.cached_ring(vault)
+            } else {
+                self.ring(vault)
+            }
+        };
+        let own = ring(&vault.vault).ok_or(VaultError::Locked)?;
+        // Notes still sealed for a vault this one absorbed here count as its own (`conflict.rs`).
+        let mut rings: Vec<(VaultId, KeyRing)> = vec![(vault.vault, own)];
+        for lost in self.absorbed(&vault.vault) {
+            if !self.team_marked(&lost)? {
+                rings.extend(ring(&lost).map(|ring| (lost, ring)));
+            }
+        }
+        let mut budget = MAX_SCAN_BYTES;
+        for (id, path) in &files {
+            let Some(key) = header_key(path) else {
+                // Gone meanwhile, or no note this version can read.
+                if path.exists() {
+                    return Ok(false);
+                }
+                continue;
+            };
+            let Some((vault, ring)) = rings.iter().find(|(_, ring)| ring.get(key).is_some()) else {
+                return Ok(false);
+            };
+            // Beyond what one scan reads, the key a note names must do.
+            let len = std::fs::metadata(path).map_or(0, |meta| meta.len());
+            let Some(rest) = budget.checked_sub(len) else {
+                continue;
+            };
+            budget = rest;
+            match read_file(path) {
+                Ok(None) => {}
+                Ok(Some(bytes)) if crypto::open_note(ring, vault, id, &bytes).is_ok() => {}
+                Ok(Some(_)) | Err(VaultError::Unreadable) => return Ok(false),
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(true)
+    }
+
+    /// [`Self::opens_every_note`] of a team vault, through Hangar: the scan every list makes,
+    /// whose verdicts stay in the cache, so Hangar opens each note once. Records nothing.
+    fn team_opens(
+        &self,
+        folder: &Path,
+        project: &Project,
+        vault: &Vault,
+    ) -> Result<bool, VaultError> {
+        let open = Open {
+            vault: vault.clone(),
+            keys: Keys::Team(TeamKeys {
+                client: self.team.clone().ok_or(TeamError::NotRunning)?,
+                folder: folder.to_path_buf(),
+                record: None,
+            }),
+            project: project.clone(),
+            untitled: self.untitled(),
+        };
+        Ok(self.scan(&open)?.1 == 0)
+    }
+
+    /// The person said yes to `vault` in place of what was there before: it alone counts from now
+    /// on. A yes given for other notes never lets the earlier ones open again, or be sealed anew,
+    /// by themselves.
+    pub(super) fn confirm_only(
+        &self,
+        project: &Project,
+        vault: &VaultId,
+    ) -> Result<(), VaultError> {
+        self.change_bound(project, |record| {
+            let same = matches!(record, Record::Confirmed(ids) if ids == [*vault]);
+            Ok((!same).then(|| vec![*vault]))
+        })
+    }
+
+    /// The person turned the notes on here or entered the vault's code: `vault` counts as this
+    /// repository's from now on. The ones confirmed before stay: two computers that both turned
+    /// the notes on need both for the conflict that follows.
     pub(super) fn confirm(&self, project: &Project, vault: &VaultId) -> Result<(), VaultError> {
         self.change_bound(project, |record| {
             let mut ids = match record {
