@@ -171,7 +171,7 @@ impl World {
         let general = NoteFolder::general();
         let service = &app.service;
         let deleted = service
-            .create_with_text(&general, TITLE, "marker-body-deleted", COLOR)
+            .create_with_text(&general, TITLE, "marker-body-first", COLOR)
             .unwrap();
         service.delete(&general, &deleted).unwrap();
         let id = service
@@ -186,7 +186,7 @@ impl World {
             vault,
             id,
         };
-        // A deleted copy under the note's own id, as after a restore that left it.
+        // A deleted copy with its earlier text under the note's own id, as after a restore that left it.
         let index = w.scope().join(".trash").join("trash.json");
         let text = fs::read_to_string(&index).unwrap();
         fs::write(&index, text.replace(&deleted, &w.id)).unwrap();
@@ -1217,21 +1217,21 @@ fn holding(w: &World, text: &str) -> usize {
 
 #[test]
 fn another_deleted_note_with_the_same_id_stays_in_the_trash() {
-    for renamed in ["none", "the deleted one", "the locked one"] {
+    for renamed in ["none", "the deleted one", "the locked one", "both"] {
         let (mut w, app) = World::new("moves-same-id");
         let general = NoteFolder::general();
-        let rename = |id: &str| {
-            app.service.rename(&general, id, "Other", true).unwrap();
+        let rename = |id: &str, title: &str| {
+            app.service.rename(&general, id, title, true).unwrap();
         };
         let older = drop_in(&app, &w, "the older note of that name");
-        if renamed == "the deleted one" {
-            rename(&older);
+        if ["the deleted one", "both"].contains(&renamed) {
+            rename(&older, "Other");
         }
         app.service.delete(&general, &older).unwrap();
         w.id = drop_in(&app, &w, "quite another note");
         assert_eq!(w.id, older);
-        if renamed == "the locked one" {
-            rename(&w.id);
+        if ["the locked one", "both"].contains(&renamed) {
+            rename(&w.id, "Third");
         }
         let Outcome::Done { left } = app.lock(&w).unwrap().outcome else {
             panic!("not done");

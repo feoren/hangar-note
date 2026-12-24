@@ -391,10 +391,10 @@ impl NotesStore {
         self.save_put_back(opened, &file)
     }
 
-    /// The note's copies in the trash with their texts. The id alone does not tell: that of a file
-    /// found in the folder comes from its name, so another note that had the name before is in the
-    /// trash under the same one. Such a copy counts only with a text the note has or had
-    /// (`versions`, their content versions).
+    /// The note's copies in the trash with their texts: those with a text the note has or had
+    /// (`versions`, their content versions). The id alone never tells: that of a file found in the
+    /// folder comes from its name, so another note that had the name before is in the trash under
+    /// the same one. Any other copy is counted by [`Self::clean_scope`] and stays.
     pub(crate) fn deleted_copies(
         &self,
         note: &PlainNote,
@@ -406,13 +406,9 @@ impl NotesStore {
             return Ok(Vec::new());
         }
         let items = Self::read_trash(&trash).items;
-        let same_id = || items.iter().filter(|item| item.id == note.id);
-        let from_a_name = may_come_from(&note.scope, &note.id, &note.file)
-            || same_id().any(|item| {
-                may_come_from(&note.scope, &note.id, name_before(&item.file))
-                    || may_come_from(&format!("{}/{TRASH_DIR}", note.scope), &note.id, &item.file)
-            });
-        Ok(same_id()
+        Ok(items
+            .iter()
+            .filter(|item| item.id == note.id)
             .filter_map(|item| {
                 let bytes = read_capped(&trash.join(&item.file), MAX_NOTE_BYTES).ok()??;
                 let copy = DeletedCopy {
@@ -421,16 +417,15 @@ impl NotesStore {
                 };
                 Some((copy, zeroize::Zeroizing::new(bytes)))
             })
-            .filter(|(copy, _)| {
-                !from_a_name || copy.version == note.version || versions.contains(&copy.version)
-            })
+            .filter(|(copy, _)| copy.version == note.version || versions.contains(&copy.version))
             .collect())
     }
 
     /// Removes what is left of the note in its scope: its `deleted` copies in the trash with
-    /// their records (no other file there, whatever its id), and the temporary files of writes to it. No write runs while the lock is held, so
-    /// a temporary file is a leftover whatever its age; one that names another file may hold an
-    /// earlier title of the note and is waited for until the sweep's limit has passed.
+    /// their records (no other file there, whatever its id), and the temporary files of writes to
+    /// it. No write runs while the lock is held, so a temporary file is a leftover whatever its
+    /// age; one that names another file may hold an earlier title of the note and is waited for
+    /// until the sweep's limit has passed.
     pub(crate) fn clean_scope(
         &self,
         note: PlainFile<'_>,
