@@ -1,34 +1,40 @@
+import { markdownLanguage } from "@codemirror/lang-markdown";
 import { describe, expect, it } from "vitest";
 
-import { heavyParagraph } from "./heavyParagraph";
+import { heavyParagraph, MAX_LENGTH } from "./heavyParagraph";
+import { fill, KB, SLOW } from "./slowTexts.testing";
 
-const KB = 1024;
-const fill = (unit: string, size: number) =>
-  unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
 const heavy = (text: string, share?: number) => heavyParagraph(text.split("\n"), share);
 
 describe("heavyParagraph", () => {
-  it.each(["[](", "[a](", "![|1](", "1. "])("finds 256 KiB of %s in one paragraph", (unit) => {
-    expect(heavy(fill(unit, 256 * KB))).toBe(true);
+  it.each(SLOW)("finds 256 KiB of %s", (_name, text) => {
+    expect(heavy(text)).toBe(true);
   });
 
   it("finds one that reaches over many lines", () => {
     expect(heavy(fill("[a](\n", 64 * KB))).toBe(true);
     expect(heavy(fill("www.a.de( ", 64 * KB))).toBe(true);
     expect(heavy(fill(">", 64 * KB))).toBe(true);
-    // A few openers far apart: each is searched for to the end of the paragraph.
-    expect(heavy(fill(`[a](${"(".repeat(500)}`, 512 * KB))).toBe(true);
+    expect(heavy("[".repeat(3000))).toBe(true);
+    // Cheap to parse at this size, slow to draw: thousands of spans in one paragraph.
+    expect(heavy(fill("_.", 8 * KB))).toBe(true);
+    expect(heavy(fill("~~a", 8 * KB))).toBe(true);
+    expect(heavy(fill("words of a long text\n", 64 * KB))).toBe(true);
   });
 
-  it("leaves ordinary long notes alone", () => {
-    expect(heavy(fill("- [ ] a task with [a link](http://example.com)\n", 256 * KB))).toBe(false);
-    expect(heavy(fill("1. one step\n2. another\n", 16 * KB))).toBe(false);
-    expect(heavy(fill("Some **bold** words in a sentence.\n\n", 256 * KB))).toBe(false);
-    expect(heavy(fill("pasted prose without any of those signs\n", 512 * KB))).toBe(false);
-    expect(heavy(`\`\`\`json\n${fill('{"a": [1, [2]]},\n', 128 * KB)}\n\`\`\``)).toBe(false);
+  it.each([
+    ["tasks", fill("- [ ] a task with [a link](http://example.com)\n", 256 * KB)],
+    ["indented tasks", fill("- [ ] a\n  - [ ] b\n    - [ ] c\n      - [ ] d\n", 64 * KB)],
+    ["a numbered list", fill("1. one step\n2. another\n3. a third\n", 64 * KB)],
+    ["a table", `| a | b |\n| --- | :-: |\n${fill("| [t](u) | *x* |\n", 64 * KB)}`],
+    ["paragraphs", fill("Some **bold** words in a sentence.\n\n", 256 * KB)],
+    ["names with underscores", fill("file_name_x\n", 3 * KB)],
+    ["code in a fence", `\`\`\`json\n${fill('{"a": [1, [2]]},\n', 128 * KB)}\n\`\`\``],
+  ])("leaves %s alone", (_name, text) => {
+    expect(heavy(text)).toBe(false);
   });
 
-  it("does not take a fence on trust where the parser may see none", () => {
+  it("does not take a new paragraph on trust where the parser may see none", () => {
     const load = fill("[a](", 64 * KB);
     // Markdown in a fence is parsed like the note itself.
     expect(heavy(`\`\`\`markdown\n${load}\n\`\`\``)).toBe(true);
@@ -38,8 +44,29 @@ describe("heavyParagraph", () => {
     expect(heavy(`<!--\n\`\`\`\n-->\n${load}`)).toBe(true);
     // A backtick in the info string makes it no fence.
     expect(heavy(`\`\`\`a\`\n${load}`)).toBe(true);
-    // A long line of quote marks is nesting, not a blank line.
-    expect(heavy(fill(">", 64 * KB))).toBe(true);
+    // Below a paragraph only a list that starts at 1 interrupts.
+    expect(heavy(`text\n${fill("2. a\n", 64 * KB)}`)).toBe(true);
+    expect(heavy(`1. a\n   ===\nfoo\n${fill("2. a\n", 64 * KB)}`)).toBe(true);
+    // Bars below a paragraph, or with no line under the head, are no table.
+    expect(heavy(`text\n|a|\n|-|\n${fill("|a|\n", 64 * KB)}`)).toBe(true);
+    expect(heavy(`|a|b|\n|-|\n${fill("|a|\n", 64 * KB)}`)).toBe(true);
+    // With a blank behind the last bar the parser takes no table.
+    expect(heavy(`|a|\n|-| \n${fill("|a|\n", 64 * KB)}`)).toBe(true);
+    // A long row is as costly as a long paragraph.
+    expect(heavy(`|a|\n|-|\n|${"a".repeat(64 * KB)}|`)).toBe(true);
+  });
+
+  it.each(["<pre>", "<script>", "<!--", "- <style>", "> <?x", "<![CDATA["])(
+    "counts on over blank lines inside %s, which only its end closes",
+    (opener) => {
+      expect(heavy(`${opener}\n${fill("<a \n\n", 64 * KB)}`)).toBe(true);
+    },
+  );
+
+  it("starts anew at blank lines once such a block is closed", () => {
+    const rest = fill("Some words.\n\n", 64 * KB);
+    expect(heavy(`<!-- a note -->\n${rest}`)).toBe(false);
+    expect(heavy(`<pre>\nx\n\ny\n</pre>\n${rest}`)).toBe(false);
   });
 
   it("asks for less to switch back than to switch off", () => {
@@ -47,4 +74,59 @@ describe("heavyParagraph", () => {
     expect(heavy(text)).toBe(false);
     expect(heavy(text, 0.8)).toBe(true);
   });
+});
+
+// The limit against the parser itself: whatever passes the check holds no longer paragraph, so no
+// step of the parser reads more. Random short lines, repeated; the same ones on every run.
+describe("the limit on a paragraph", () => {
+  const pieces = [
+    ...'a x [ ] ( ) : " _ * ~ < = # | - + . ` \\ >'.split(" "),
+    " ",
+    "   ",
+    "    ",
+    "\n",
+    "\n",
+    "\n",
+    "\n\n",
+    "- ",
+    "1. ",
+    "2. ",
+    "2) ",
+    "> ",
+    "```",
+    "~~~",
+    "<!--",
+    "-->",
+    "<div>",
+    "|a|",
+    "|-|",
+    "---",
+    "===",
+    "***",
+    "# ",
+    "[a]: ",
+  ];
+  const INLINE = /^(Paragraph|ATXHeading\d|SetextHeading\d|LinkReference|Task|TableCell)$/;
+
+  it("holds for every paragraph the parser finds in a text that passes", () => {
+    let seed = 7;
+    const below = (count: number) => (seed = (seed * 48271) % 2147483647) % count;
+    const unit = () =>
+      Array.from({ length: 1 + below(8) }, () => pieces[below(pieces.length)] ?? "").join("");
+    let passed = 0;
+    for (let round = 0; round < 2500; round += 1) {
+      const head = below(2) === 0 ? unit() : "";
+      const text = head + fill(unit(), MAX_LENGTH + 4 * KB);
+      if (heavy(text)) continue;
+      passed += 1;
+      let longest = 0;
+      markdownLanguage.parser.parse(text).iterate({
+        enter: (node) => {
+          if (INLINE.test(node.name)) longest = Math.max(longest, node.to - node.from);
+        },
+      });
+      expect(longest, JSON.stringify(text.slice(0, 120))).toBeLessThanOrEqual(MAX_LENGTH);
+    }
+    expect(passed).toBeGreaterThan(300);
+  }, 60_000);
 });

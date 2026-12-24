@@ -25,7 +25,7 @@
   "note.placeholder": "Scrivi una nota…",
   "note.editorLabel": "Testo della nota",
   "note.task": "Fatto",
-  "editor.plainText": "Senza formattazione: un paragrafo ha troppe parentesi o segni. Dividilo con righe vuote per riaverla.",
+  "editor.plainText": "Senza formattazione: un paragrafo è troppo lungo o ha troppe parentesi e segni. Dividilo con righe vuote per riaverla.",
   "note.loading": "Caricamento…",
   "note.loadFailed": "Impossibile caricare questa nota.",
   "note.saveFailed": "Non salvato. Continua a scrivere per riprovare.",

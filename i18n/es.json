@@ -25,7 +25,7 @@
   "note.placeholder": "Escribe una nota…",
   "note.editorLabel": "Texto de la nota",
   "note.task": "Hecho",
-  "editor.plainText": "Sin formato: un párrafo tiene demasiados corchetes o signos. Divídelo con líneas en blanco para recuperarlo.",
+  "editor.plainText": "Sin formato: un párrafo es demasiado largo o tiene demasiados corchetes y signos. Divídelo con líneas en blanco para recuperarlo.",
   "note.loading": "Cargando…",
   "note.loadFailed": "No se pudo cargar esta nota.",
   "note.saveFailed": "No se guardó. Sigue escribiendo para volver a intentarlo.",

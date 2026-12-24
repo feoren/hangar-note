@@ -5,10 +5,8 @@ import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createNoteEditor, type NoteEditor } from "./editor";
+import { fill, KB, SLOW } from "./slowTexts.testing";
 
-const KB = 1024;
-const fill = (unit: string, size: number) =>
-  unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
 const LOAD = fill("[a](", 256 * KB);
 const NOTE = "# Title\n\nSome **bold** words.\n";
 
@@ -46,11 +44,11 @@ const plain = (view: EditorView, parent: HTMLElement) => {
 };
 
 describe("a paragraph the parser cannot take", () => {
-  it.each(["[](", "[a](", "![|1](", "1. "])(
+  it.each(SLOW)(
     "opens 256 KiB of %s without the Markdown language, quickly",
-    (unit) => {
+    (_name, text) => {
       const start = performance.now();
-      const { view, parent } = open(fill(unit, 256 * KB));
+      const { view, parent } = open(text);
       expect(plain(view, parent)).toBe(true);
       expect(syntaxTree(view.state).length).toBe(0);
       // Generous: with the parser on, this takes many seconds.

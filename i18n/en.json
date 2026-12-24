@@ -25,7 +25,7 @@
   "note.placeholder": "Take a note…",
   "note.editorLabel": "Note text",
   "note.task": "Done",
-  "editor.plainText": "Shown without formatting: one paragraph has too many brackets or marks. Split it with blank lines to get it back.",
+  "editor.plainText": "Shown without formatting: one paragraph is too long or has too many brackets or marks. Split it with blank lines to get it back.",
   "note.loading": "Loading…",
   "note.loadFailed": "This note could not be loaded.",
   "note.saveFailed": "Not saved. Keep typing to try again.",

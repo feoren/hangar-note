@@ -25,7 +25,7 @@
   "note.placeholder": "Bir not yaz…",
   "note.editorLabel": "Not metni",
   "note.task": "Tamamlandı",
-  "editor.plainText": "Biçimlendirme kapalı: bir paragrafta çok fazla parantez veya işaret var. Geri gelmesi için boş satırlarla böl.",
+  "editor.plainText": "Biçimlendirme kapalı: bir paragraf çok uzun veya çok fazla parantez ve işaret içeriyor. Geri gelmesi için boş satırlarla böl.",
   "note.loading": "Yükleniyor…",
   "note.loadFailed": "Bu not yüklenemedi.",
   "note.saveFailed": "Kaydedilmedi. Yeniden denemek için yazmaya devam et.",
