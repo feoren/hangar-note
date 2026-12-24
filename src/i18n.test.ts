@@ -15,7 +15,6 @@ import {
   pluralKey,
   translate,
   UNTITLED_TITLES,
-  type MessageKey,
 } from "./i18n";
 
 const de = DICTIONARIES.de;
@@ -47,9 +46,9 @@ describe("dictionaries", () => {
 
   it("have no empty text and the same placeholders as German", () => {
     for (const language of LANGUAGES) {
-      const dictionary: Record<MessageKey, string> = DICTIONARIES[language];
+      const dictionary = new Map(Object.entries(DICTIONARIES[language]));
       for (const [key, source] of Object.entries(de)) {
-        const text = Object.entries(dictionary).find(([other]) => other === key)?.[1] ?? "";
+        const text = dictionary.get(key) ?? "";
         expect(text.trim(), `${language} ${key}`).not.toBe("");
         expect(placeholders(text), `${language} ${key}`).toEqual(placeholders(source));
       }
