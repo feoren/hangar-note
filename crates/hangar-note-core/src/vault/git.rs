@@ -427,10 +427,86 @@ pub fn check_git_links(start: &Path) -> Result<(), GitError> {
     Ok(())
 }
 
-/// A folder to run git in: absolute, local by its text, an existing folder, and its git links
-/// stay local ([`check_git_links`]).
+/// How many links one path may lead through before it counts as remote (Windows allows 63).
+const MAX_LINKS: usize = 32;
+
+/// Whether a path that is local by its text leads to a share or a device all the same: through a
+/// mapped drive letter, or through a link or junction somewhere on the way. Found out without
+/// contacting anything: each part is looked at from the drive on without following it, and a
+/// link's target is judged by its text before the next part is. `fs::metadata` and
+/// `fs::canonicalize` would already reach the other host, which then gets the person's
+/// credentials offered.
+///
+/// Only Windows does that; elsewhere a share is mounted by the system, under a name of its own.
+pub(crate) fn leads_to_remote(path: &Path) -> bool {
+    cfg!(windows)
+        && leads_away(
+            path,
+            &|path| crate::access::on_network_drive(path),
+            &|path| {
+                let meta = fs::symlink_metadata(path).ok()?;
+                // Other reparse points (a cloud placeholder) name no target: they are the file.
+                crate::fsio::is_link_meta(&meta).then(|| fs::read_link(path).ok())?
+            },
+        )
+}
+
+/// [`leads_to_remote`] with the drive's kind and a part's link target asked of `mapped` and
+/// `target`, so a test sees what was looked at.
+pub(super) fn leads_away(
+    path: &Path,
+    mapped: &dyn Fn(&Path) -> bool,
+    target: &dyn Fn(&Path) -> Option<PathBuf>,
+) -> bool {
+    let mut path = path.to_path_buf();
+    'links: for _ in 0..=MAX_LINKS {
+        if is_remote(&path) || mapped(&path) {
+            return true;
+        }
+        let mut parts = path.components();
+        let mut seen = PathBuf::new();
+        while let Some(part) = parts.next() {
+            // As Windows does: a `..` goes back in the text, not to the parent of a link's target.
+            if part == Component::ParentDir {
+                seen.pop();
+                continue;
+            }
+            seen.push(part);
+            if !matches!(part, Component::Normal(_)) {
+                continue;
+            }
+            let Some(to) = target(&seen) else { continue };
+            // A volume mounted in a folder is a local disk; its files lie below this very part.
+            if is_volume(&to) {
+                continue;
+            }
+            // A relative target counts from the link's own folder.
+            let mut next = seen.parent().map(|dir| dir.join(&to)).unwrap_or(to);
+            next.extend(parts);
+            path = next;
+            continue 'links;
+        }
+        return false;
+    }
+    true
+}
+
+/// `\\?\Volume{...}\`, how a volume mounted in a folder is named.
+fn is_volume(path: &Path) -> bool {
+    use std::path::Prefix;
+    matches!(
+        path.components().next(),
+        Some(Component::Prefix(prefix))
+            if matches!(prefix.kind(), Prefix::Verbatim(name)
+                if name.to_string_lossy().starts_with("Volume{"))
+    )
+}
+
+/// A folder to run git in: absolute, local by its text and through every link on the way
+/// ([`leads_to_remote`], asked before anything touches the path), an existing folder, and its git
+/// links stay local ([`check_git_links`]).
 pub fn check_folder(path: &Path) -> Result<(), GitError> {
-    if !path.is_absolute() || is_remote(path) {
+    if !path.is_absolute() || is_remote(path) || leads_to_remote(path) {
         return Err(GitError::RemoteGitDir);
     }
     if !fs::metadata(path).is_ok_and(|meta| meta.is_dir()) {
@@ -444,12 +520,13 @@ pub fn check_folder(path: &Path) -> Result<(), GitError> {
 
 /// A folder on a local drive: absolute, local by its text ([`is_remote`]), an existing folder, and
 /// still local once resolved ([`really_remote`]: a mapped network drive or a junction to a share
-/// is not). The text is checked before anything at the path is touched, so a share named outright
-/// is never reached. The rule the branch of a project (`branch.rs`) and the Markdown import
+/// is not). The text and every link on the way are checked before anything follows the path
+/// ([`leads_to_remote`]), so a share is never reached. The rule the branch of a project (`branch.rs`) and the Markdown import
 /// (`import`) hold a folder to before they read from it.
 pub(crate) fn is_local_dir(path: &Path) -> bool {
     path.is_absolute()
         && !is_remote(path)
+        && !leads_to_remote(path)
         && fs::metadata(path).is_ok_and(|meta| meta.is_dir())
         && !really_remote(path)
 }
