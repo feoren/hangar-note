@@ -6,7 +6,7 @@ superseded_by:
 tags: [notes, history, storage, privacy, locking, capabilities, ui, i18n]
 sources: []
 created: 2026-11-29
-updated: 2026-11-30
+updated: 2026-12-24
 ---
 
 # ADR 0019: Earlier versions of a note
@@ -119,6 +119,15 @@ always stays); the whole tree's at the start (a thread of its own) and after eve
 on a background thread (`versions-sweep`, one at a time), both taking the tree's lock for one note
 folder at a time.
 A version older than 60 days goes even when it is a note's only one.
+
+**A clock that jumps** (amendment 2026-12-24): a computer whose clock runs far ahead by mistake
+would make every version look older than 60 days and lose them all in one clean up. So the tree
+remembers the time it last saw (`history/clock.json`, under the tree's lock, written about once an
+hour at most). Nothing is removed by its age for 3 days when there is no such record yet or it
+cannot be read, when the time lies more than 30 days after the last one, or more than a day before
+it. The limits by number and size hold all the time. The price: after a long pause of the app old
+versions stay a few days longer, and an app that never runs for 3 days within a month removes
+nothing by age. A clock that stays wrong for more than 3 days still removes them.
 
 ### IDs, rename, trash, restore, deleting
 - **Rename:** the ID stays, so do the versions.

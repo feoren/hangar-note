@@ -50,6 +50,18 @@ pub const KEEP_EVERY_MS: u64 = 10 * 60 * 1000;
 pub const MAX_PER_NOTE: usize = 50;
 /// Versions older than this go.
 pub const MAX_AGE_MS: u64 = 60 * 24 * 60 * 60 * 1000;
+/// A gap between two looks at the clock from which on it may just as well have jumped: nothing is
+/// removed by age then until the new time has held for [`CLOCK_PROOF_MS`].
+const CLOCK_JUMP_MS: u64 = 30 * 24 * 60 * 60 * 1000;
+/// How long a time after a jump has to go on before versions expire by it.
+const CLOCK_PROOF_MS: u64 = 3 * 24 * 60 * 60 * 1000;
+/// A clock set back by at most this much (a time server, a thread that asked a moment earlier) is
+/// the same time still.
+const CLOCK_SLACK_MS: u64 = 24 * 60 * 60 * 1000;
+/// The time last seen is written again after this long, so a save does not write it every time.
+const CLOCK_NOTE_MS: u64 = 60 * 60 * 1000;
+/// The time last seen, in the tree's folder; no scope is named like this.
+const CLOCK_FILE: &str = "clock.json";
 /// At most this many bytes of versions per note (sixteen notes at the note limit).
 pub const MAX_NOTE_HISTORY_BYTES: u64 = 16 * 1024 * 1024;
 /// At most this many bytes of versions in all; the oldest of every note go first.
@@ -521,6 +533,43 @@ impl Wait {
     }
 }
 
+/// The time this app last saw while cleaning up, and since when a time after a jump is on trial.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ClockSeen {
+    seen: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    trial_since: Option<u64>,
+}
+
+impl ClockSeen {
+    /// What `now` says after `before`, and whether versions may expire by it. A clock that runs
+    /// ahead by mistake (an empty battery, a wrong time server) would otherwise remove every
+    /// version for good in one run. So a time is on trial for [`CLOCK_PROOF_MS`] when it is the
+    /// first one seen (or the record could not be read), and when it lies far from the last one.
+    fn at(before: Option<Self>, now: u64) -> (Self, bool) {
+        let near = before.filter(|before| {
+            now <= before.seen.saturating_add(CLOCK_JUMP_MS)
+                && before.seen <= now.saturating_add(CLOCK_SLACK_MS)
+        });
+        let Some(before) = near else {
+            let on_trial = Self {
+                seen: now,
+                trial_since: Some(now),
+            };
+            return (on_trial, false);
+        };
+        let trial_since = before
+            .trial_since
+            .filter(|since| now.saturating_sub(*since) < CLOCK_PROOF_MS);
+        let next = Self {
+            seen: now.max(before.seen),
+            trial_since,
+        };
+        (next, trial_since.is_none())
+    }
+}
+
 /// The tree of versions on disk, shared with the thread that cleans it up.
 #[derive(Debug)]
 struct Tree {
@@ -601,9 +650,50 @@ impl Tree {
         forget_dir(dir, space).map_err(io_error(dir))
     }
 
+    /// Whether versions may expire by age at `now` ([`ClockSeen::at`]); remembers `now`. The
+    /// caller holds the tree's lock. A time that cannot be kept lets nothing expire.
+    fn may_expire(&self, now: u64) -> bool {
+        let path = self.root.join(CLOCK_FILE);
+        let before: Option<ClockSeen> = read_capped(&path, 1024)
+            .ok()
+            .flatten()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        let (next, expire) = ClockSeen::at(before, now);
+        let known = before.is_some_and(|before| {
+            before.trial_since == next.trial_since && next.seen - before.seen < CLOCK_NOTE_MS
+        });
+        if known {
+            return expire;
+        }
+        let written = serde_json::to_vec(&next)
+            .map_err(io::Error::from)
+            .and_then(|bytes| crate::fsio::write_atomic(&path, &bytes));
+        if let Err(error) = written {
+            eprintln!(
+                "hangar-note: no version expires: {}",
+                storage_log_io(&path, &error)
+            );
+            return false;
+        }
+        expire
+    }
+
     /// The limits of the whole tree at `now` (see [`HistoryStore::sweep`]); the lock is taken for
     /// each note folder and for each version the size limit removes, never for the whole run.
     fn sweep(&self, now: u64) {
+        // Asked once for the whole run: the look itself moves the time last seen.
+        let expire = match self.take_lock(Wait::Full) {
+            Ok(_held) => self.may_expire(now),
+            Err(error) => {
+                eprintln!("hangar-note: earlier versions not cleaned up: {error}");
+                return;
+            }
+        };
+        self.sweep_by(expire.then_some(now));
+    }
+
+    /// [`Tree::sweep`] with the time versions expire by, `None` for none.
+    fn sweep_by(&self, now: Option<u64>) {
         let mut left: Vec<Entry> = Vec::new();
         let mut notes = 0usize;
         'scopes: for (scope, scope_dir) in subfolders(&self.root, is_scope_name).unwrap_or_default()
@@ -925,18 +1015,20 @@ impl HistoryStore {
                 bytes: bytes.len() as u64,
             },
         );
-        trim_note(&all, now, space);
+        let expire = tree.may_expire(now);
+        trim_note(&all, expire.then_some(now), space);
         drop(held);
         if self.kept.fetch_add(1, Ordering::SeqCst) + 1 >= SWEEP_EVERY {
             self.kept.store(0, Ordering::SeqCst);
-            self.sweep_in_background(now);
+            self.sweep_in_background(expire.then_some(now));
         }
         Ok(Some(made.to_string()))
     }
 
     /// The limits of the whole tree on a thread of its own, which holds only the tree's lock and
-    /// that for one note folder at a time (security review M1). One at a time.
-    fn sweep_in_background(&self, now: u64) {
+    /// that for one note folder at a time (security review M1). One at a time. `now` as the save
+    /// that starts it judged it: the thread may run a good while later.
+    fn sweep_in_background(&self, now: Option<u64>) {
         let Ok(tree) = self.tree() else {
             return;
         };
@@ -947,7 +1039,7 @@ impl HistoryStore {
         let started = std::thread::Builder::new()
             .name("versions-sweep".into())
             .spawn(move || {
-                worker.sweep(now);
+                worker.sweep_by(now);
                 worker.sweeping.store(false, Ordering::SeqCst);
             });
         if let Err(error) = started {
@@ -1209,7 +1301,8 @@ impl HistoryStore {
             .unwrap_or_default()
     }
 
-    /// Enforces the limits of the whole tree at `now`: per note [`MAX_AGE_MS`], [`MAX_PER_NOTE`] and
+    /// Enforces the limits of the whole tree at `now`: per note [`MAX_AGE_MS`] (not right after the
+    /// clock jumped, [`ClockSeen::at`]), [`MAX_PER_NOTE`] and
     /// [`MAX_NOTE_HISTORY_BYTES`], then [`MAX_TOTAL_BYTES`] over all, the oldest first. The tree's
     /// lock is taken for each note folder, never for the whole run. A failure is logged; the next
     /// sweep tries again.
@@ -1298,14 +1391,15 @@ fn sealed_scope(scope: &str) -> Result<(), HistoryError> {
     }
 }
 
-/// Removes the versions of one note that break its limits (older than [`MAX_AGE_MS`], past
-/// [`MAX_PER_NOTE`] or [`MAX_NOTE_HISTORY_BYTES`]); `found` is newest first. The newest version
-/// always stays. Answers the ones left.
-fn trim_note(found: &[Entry], now: u64, space: Space) -> Vec<Entry> {
+/// Removes the versions of one note that break its limits (older than [`MAX_AGE_MS`] at `now`,
+/// past [`MAX_PER_NOTE`] or [`MAX_NOTE_HISTORY_BYTES`]); `found` is newest first. The newest one
+/// goes only by its age, and without a `now` the clock can be trusted with, none does. Answers the
+/// ones left.
+fn trim_note(found: &[Entry], now: Option<u64>, space: Space) -> Vec<Entry> {
     let mut left = Vec::new();
     let mut bytes = 0u64;
     for (index, entry) in found.iter().enumerate() {
-        let old = now.saturating_sub(entry.id.at) > MAX_AGE_MS;
+        let old = now.is_some_and(|now| now.saturating_sub(entry.id.at) > MAX_AGE_MS);
         let over = index >= MAX_PER_NOTE
             || entry.bytes > space.max_bytes() as u64
             || bytes + entry.bytes > MAX_NOTE_HISTORY_BYTES;
@@ -1379,6 +1473,14 @@ mod tests {
 
     fn store(dir: &TempDir) -> HistoryStore {
         HistoryStore::open(&dir.path().join(HISTORY_DIR))
+    }
+
+    /// The app runs now and then from day `from` to day `to`, as its start cleans up.
+    fn pass_days(history: &HistoryStore, from: u64, to: u64) {
+        for day in (from..=to).step_by(10) {
+            history.sweep(T0 + day * DAY);
+        }
+        history.sweep(T0 + to * DAY);
     }
 
     fn version_files(dir: &TempDir, id: &str) -> Vec<String> {
@@ -1639,6 +1741,7 @@ mod tests {
         assert_eq!(files.len(), MAX_PER_NOTE);
         assert!(!files.contains(&format!("{T0}-e.txt")));
         // Sixty days later the old ones go, the one kept then stays.
+        pass_days(&history, 0, 60);
         history
             .keep(SCOPE, ID, "late", VersionKind::Edit, T0 + 61 * DAY)
             .unwrap();
@@ -1646,8 +1749,8 @@ mod tests {
             version_files(&dir, ID),
             [format!("{}-e.txt", T0 + 61 * DAY)]
         );
-        // A sweep after a long pause removes even the newest.
-        history.sweep(T0 + 200 * DAY);
+        // Later even the newest goes.
+        pass_days(&history, 61, 200);
         assert!(version_files(&dir, ID).is_empty());
     }
 
@@ -1803,7 +1906,7 @@ mod tests {
         ));
         assert_eq!(history.prune(SCOPE, &BTreeSet::new()).unwrap(), 0);
         assert_eq!(history.delete_all().unwrap(), 0);
-        history.sweep(T0 + 200 * DAY);
+        pass_days(&history, 0, 200);
         assert_eq!(
             fs::read(outside.join(ID).join(format!("{T0}-e.txt"))).unwrap(),
             b"marker-outside-4d1"
@@ -1943,7 +2046,7 @@ mod tests {
             .unwrap();
         assert_eq!(history.summary().count, 4);
         // Sixty days later a sweep removes them all, sealed ones as private ones.
-        history.sweep(T0 + 200 * DAY);
+        pass_days(&history, 0, 200);
         assert_eq!(history.summary().count, 0);
         history
             .keep_sealed(SEALED, ID, FILE_A, VersionKind::Edit, T0)
@@ -1962,5 +2065,94 @@ mod tests {
             history.keep_sealed(SEALED, ID, FILE_A, VersionKind::Restore, T0),
             Err(HistoryError::Off)
         ));
+    }
+
+    /// A clock that jumps far ahead (an empty battery, a wrong time server) makes every version
+    /// look old: nothing is removed by its age then, and all of it is still there once the clock
+    /// is right again.
+    #[test]
+    fn a_clock_that_jumps_ahead_removes_nothing() {
+        let dir = TempDir::new("history-clock-jump");
+        let history = store(&dir);
+        for n in 0..3 {
+            history
+                .keep(
+                    SCOPE,
+                    ID,
+                    &format!("text {n}"),
+                    VersionKind::Edit,
+                    T0 + n * DAY,
+                )
+                .unwrap();
+        }
+        let wrong = T0 + 5000 * DAY;
+        history.sweep(wrong);
+        assert_eq!(version_files(&dir, ID).len(), 3);
+        // Saving and restarting under the wrong clock the same day changes nothing about it.
+        history
+            .keep(SCOPE, ID, "meanwhile", VersionKind::Edit, wrong + 1000)
+            .unwrap();
+        store(&dir).sweep(wrong + DAY);
+        assert_eq!(version_files(&dir, ID).len(), 4);
+        // The clock is right again.
+        history.sweep(T0 + 4 * DAY);
+        history.sweep(T0 + 5 * DAY);
+        assert_eq!(version_files(&dir, ID).len(), 4);
+    }
+
+    /// A long pause of the app looks like a jump, so the old versions only go a little later:
+    /// once the time has gone on for some days.
+    #[test]
+    fn after_a_long_pause_old_versions_go_once_the_time_has_held() {
+        let dir = TempDir::new("history-clock-pause");
+        let history = store(&dir);
+        history
+            .keep(SCOPE, ID, "old", VersionKind::Edit, T0)
+            .unwrap();
+        history.sweep(T0 + 100 * DAY);
+        history.sweep(T0 + 102 * DAY);
+        assert_eq!(version_files(&dir, ID).len(), 1);
+        history.sweep(T0 + 103 * DAY);
+        assert!(version_files(&dir, ID).is_empty());
+    }
+
+    /// The first look (an update of the app, a damaged file) proves nothing yet.
+    #[test]
+    fn without_a_time_seen_before_nothing_expires_at_once() {
+        let dir = TempDir::new("history-clock-first");
+        let history = store(&dir);
+        history
+            .keep(SCOPE, ID, "old", VersionKind::Edit, T0)
+            .unwrap();
+        for damaged in [None, Some("{"), Some(r#"{"seen":"x"}"#)] {
+            let clock = dir.path().join(HISTORY_DIR).join(CLOCK_FILE);
+            match damaged {
+                None => fs::remove_file(&clock).unwrap(),
+                Some(text) => fs::write(&clock, text).unwrap(),
+            }
+            history.sweep(T0 + 100 * DAY);
+            assert_eq!(version_files(&dir, ID).len(), 1, "{damaged:?}");
+        }
+        history.sweep(T0 + 101 * DAY);
+        assert_eq!(version_files(&dir, ID).len(), 1);
+        history.sweep(T0 + 103 * DAY);
+        assert!(version_files(&dir, ID).is_empty());
+    }
+
+    /// Two threads, or a time server, may see a time a little earlier than the one before: that
+    /// neither ends a trial nor starts one.
+    #[test]
+    fn a_time_a_little_earlier_changes_nothing_about_the_clock() {
+        let (first, expire) = ClockSeen::at(None, T0);
+        assert!(!expire);
+        assert_eq!(ClockSeen::at(Some(first), T0 - 5), (first, false));
+        let held = ClockSeen {
+            seen: T0 + 10 * DAY,
+            trial_since: None,
+        };
+        assert_eq!(ClockSeen::at(Some(held), held.seen - 5), (held, true));
+        // Two days back is another time.
+        assert!(!ClockSeen::at(Some(held), held.seen - 2 * DAY).1);
+        assert!(!ClockSeen::at(Some(held), u64::MAX).1);
     }
 }
