@@ -78,6 +78,7 @@ const DONE: NextView = {
 };
 
 const unselect = vi.fn();
+const focusText = vi.fn();
 const editor: ChatEditor = {
   chatBegin: () => ({ text: "old", selection: null }),
   chatShow: () => undefined,
@@ -90,6 +91,7 @@ const editor: ChatEditor = {
   chatUnselect: unselect,
   pendingImages: () => null,
   chatWritable: () => true,
+  focus: focusText,
 };
 const host = { editor: () => editor, flush: () => Promise.resolve(true), note: () => null };
 
@@ -214,6 +216,55 @@ describe("the chat panel", () => {
       await Promise.resolve();
     });
     expect(container.querySelector("section")).toBeNull();
+  });
+
+  it.each(["Escape", "the button", "the shortcut"])(
+    "gives the focus back to where it was, closed with %s",
+    async (way) => {
+      const before = document.body.appendChild(document.createElement("input"));
+      before.focus();
+      await render(true);
+      expect(document.activeElement).toBe(input());
+      if (way === "Escape") await key({ key: "Escape" }, input() ?? window);
+      else if (way === "the shortcut") await shortcut();
+      else {
+        const close = container.querySelector<HTMLElement>('button[aria-label="Close chat"]');
+        await act(async () => {
+          close?.focus();
+          close?.click();
+          await Promise.resolve();
+        });
+      }
+      expect(onOpenChange).toHaveBeenLastCalledWith(false);
+      await render(false);
+      expect(document.activeElement).toBe(before);
+      expect(focusText).not.toHaveBeenCalled();
+    },
+  );
+
+  it("gives the focus to the text when what had it is gone, or nothing had it", async () => {
+    const before = document.body.appendChild(document.createElement("input"));
+    before.focus();
+    await render(true);
+    before.remove();
+    await key({ key: "Escape" }, input() ?? window);
+    await render(false);
+    expect(focusText).toHaveBeenCalledOnce();
+    await render(true);
+    input()?.focus();
+    await key({ key: "Escape" }, input() ?? window);
+    await render(false);
+    expect(focusText).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves the focus alone when the person is elsewhere as it closes", async () => {
+    await render(true);
+    const elsewhere = document.body.appendChild(document.createElement("input"));
+    elsewhere.focus();
+    await shortcut();
+    await render(false);
+    expect(document.activeElement).toBe(elsewhere);
+    expect(focusText).not.toHaveBeenCalled();
   });
 
   it("takes its key, but not behind a dialog", async () => {
