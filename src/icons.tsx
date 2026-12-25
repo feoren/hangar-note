@@ -678,6 +678,33 @@ export function SidebarIcon(props: IconProps) {
   );
 }
 
+/** Arrows apart: the note alone fills the window (the focus mode). */
+export function ExpandIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M9.5 2.5h4v4M13.5 2.5l-4 4M6.5 13.5h-4v-4M2.5 13.5l4-4" />
+    </Svg>
+  );
+}
+
+/** Arrows together: back from it. */
+export function CollapseIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M13 6.5H9.5V3M9.5 6.5l4-4M3 9.5h3.5V13M6.5 9.5l-4 4" />
+    </Svg>
+  );
+}
+
+/** Indented lines: the sections of a note. */
+export function OutlineIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M2.5 4h11M5.5 8h8M8.5 12h5" />
+    </Svg>
+  );
+}
+
 export function KeyboardIcon(props: IconProps) {
   return (
     <Svg {...props}>

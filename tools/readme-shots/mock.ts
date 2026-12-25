@@ -427,6 +427,76 @@ const PRIVATE: MockNote[] = [
     updatedAt: ago(9 * DAY),
     text: lines("# Gift ideas", "", "- A good notebook", "- Concert tickets", "- A plant"),
   },
+  // A long note with sections (ADR 0063), only in the scenes that start with "sections".
+  ...(SCENE.startsWith("sections")
+    ? [
+        {
+          id: "c0a1b2c3d4e6",
+          title: "Handbuch Gartenverein",
+          color: "mint" as const,
+          updatedAt: ago(MINUTE),
+          text: lines(
+            "# Handbuch Gartenverein",
+            "",
+            "Alles, was neue Mitglieder in den ersten Wochen wissen wollen. Wer etwas ergänzt, schreibt es gleich an die passende Stelle, dann bleibt das Handbuch für alle kurz und verlässlich.",
+            "",
+            "## Ankommen",
+            "",
+            "Den Schlüssel gibt es bei Mira, jeden Samstag zwischen zehn und zwölf Uhr am Tor. Die ersten beiden Wochen begleitet euch eine Patin oder ein Pate und zeigt, wo alles steht.",
+            "",
+            "- [x] Schlüssel abholen",
+            "- [ ] Namensschild am Beet anbringen",
+            "- [ ] In die Gießliste eintragen",
+            "",
+            "## Beete und Wasser",
+            "",
+            "Gegossen wird morgens oder abends, nie in der Mittagssonne. Die Tonnen füllen sich über die Dachrinne; ist eine leer, nehmt bitte die nächste und nicht den Schlauch.",
+            "",
+            "### Wer wann gießt",
+            "",
+            "| Woche | Beete Nord | Beete Süd | Gewächshaus | Kompost | Vertretung |",
+            "| --- | --- | --- | --- | --- | --- |",
+            "| 14 | Mira und Jonas | Familie Sommer | Tarek | Lena | Ruben, falls es sehr heiß wird |",
+            "| 15 | Lena | Tarek und Aylin | Familie Sommer | Jonas | Mira |",
+            "| 16 | Ruben | Jonas | Mira | Aylin | Familie Sommer |",
+            "",
+            "### Regenmesser",
+            "",
+            "Der kleine Sensor schreibt jede Stunde eine Zeile. So holt ihr die Werte der letzten Woche:",
+            "",
+            "```sh",
+            "# Kein Abschnitt, nur ein Kommentar",
+            "regen --woche 14 --beete nord,sued --einheit liter --ausgabe tabelle --sortiert-nach datum",
+            "```",
+            "",
+            "## Werkzeug",
+            "",
+            "Alles hängt im Schuppen an der Wand, jedes Teil an seinem Umriss. Nach dem Gebrauch kurz abbürsten und zurückhängen.",
+            "",
+            "- Spaten, Grabegabel, drei Rechen",
+            "- Zwei Schubkarren, eine davon mit neuem Reifen",
+            "- Scheren in der oberen Schublade",
+            "",
+            "## Feste und Termine",
+            "",
+            "Das Sommerfest ist am letzten Samstag im Juni. Jede Familie bringt etwas mit, Grill und Bänke sind da.",
+            "",
+            "### Sommerfest",
+            "",
+            "- [ ] Lichterketten prüfen",
+            "- [ ] Bänke aus dem Keller holen",
+            "",
+            "### Erntedank",
+            "",
+            "Im September kochen wir zusammen, was die Beete hergeben.",
+            "",
+            "## Wenn etwas kaputt ist",
+            "",
+            "Schreibt es auf den Zettel am Schuppen und sagt Tarek Bescheid. Kleine Dinge repariert ihr gern selbst.",
+          ),
+        },
+      ]
+    : []),
   // The note that calculates (ADR 0047), only in its scene.
   ...(SCENE === "sums"
     ? [
@@ -1167,6 +1237,7 @@ const SHARED_SCENE =
         ? "locked"
         : SCENE === "shared-open" ||
             SCENE === "shared-page" ||
+            SCENE === "sections-shared-focus" ||
             SCENE === "shared-search" ||
             SCENE === "shared-versions"
           ? "open"

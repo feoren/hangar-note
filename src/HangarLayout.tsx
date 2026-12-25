@@ -10,6 +10,7 @@
 import { colorName, noteTone, openNoteVariables } from "./colors";
 import { DesktopIcon, MoreIcon, PlusIcon, TaskIcon } from "./icons";
 import { KeysList } from "./KeysDialog";
+import { FocusLeave } from "./FocusLeave";
 import { LookSwitch } from "./LookSwitch";
 import {
   emptyAreaText,
@@ -27,6 +28,7 @@ import {
   UnsavedMark,
 } from "./NoteParts";
 import { NoteList } from "./NoteList";
+import { followRoom } from "./pageRoom";
 import { SharedGroup } from "./SharedGroup";
 import type { NotesModel } from "./useNotesArea";
 
@@ -110,7 +112,7 @@ export function HangarLayout({
             {m.renaming ? (
               <RenameField m={m} className="hangar-rename" />
             ) : (
-              <h2 className="hangar-title">
+              <h2 className="hangar-title" data-own={m.titleShown ? "" : undefined}>
                 <button
                   type="button"
                   className="note-title"
@@ -177,11 +179,12 @@ export function HangarLayout({
             </button>
             <span className="bar-divider" aria-hidden="true" />
             <LookSwitch m={m} />
+            <FocusLeave m={m} />
           </div>
         )}
         <HeldPanel m={m} />
         <OnDesktopPanel m={m} />
-        <div className="note-body" hidden={note === null || note.onDesktop}>
+        <div className="note-body" ref={followRoom} hidden={note === null || note.onDesktop}>
           <NotePage m={m} heading={false} />
         </div>
         <NoteFooter m={m} />

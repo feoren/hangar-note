@@ -41,6 +41,7 @@ import {
 import { FilterSuggestionList } from "./FilterSuggestions";
 import { fillImages } from "./noteImageView";
 import { noteKey } from "./notes";
+import { NoteOutline } from "./NoteOutline";
 import { MAX_SEARCH_CHARS } from "./quickSearch";
 import { SaveSearchButton, SaveSearchForm } from "./SaveSearch";
 import { SharedGroup } from "./SharedGroup";
@@ -930,6 +931,9 @@ export function NotePage({ m, heading = true }: { m: NotesModel; heading?: boole
       )}
       <EditorHost attach={m.attachEditorHost} hidden={m.preview} />
       <Backlinks m={m} />
+      {note !== null && !note.onDesktop && m.sections !== null && (
+        <NoteOutline t={t} sections={m.sections} />
+      )}
     </div>
   );
 }

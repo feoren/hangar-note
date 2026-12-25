@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ENDED_BEFORE } from "./compositionTesting";
 import type { OpenedNote, Status } from "./api";
 import { noteTone } from "./colors";
 import type { EditorOptions } from "./editor";
@@ -1484,8 +1485,10 @@ describe("sticky note: search in the note", () => {
     const content = get(".cm-content", HTMLElement);
     await press(content, "f", command);
     content.focus();
-    const event = await press(content, "Escape", { isComposing: true });
-    expect(event.defaultPrevented).toBe(false);
+    // WebKit tells the end of the composition before the key that ended it.
+    for (const init of [{ isComposing: true }, ENDED_BEFORE]) {
+      expect((await press(content, "Escape", init)).defaultPrevented).toBe(false);
+    }
     expect(editor.finding).toBe(true);
     expect(document.activeElement).toBe(content);
     await press(content, "Escape");

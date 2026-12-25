@@ -8,6 +8,7 @@
 
 import { colorName } from "./colors";
 import { BackIcon, DesktopIcon, MoreIcon } from "./icons";
+import { FocusLeave } from "./FocusLeave";
 import { LookSwitch } from "./LookSwitch";
 import {
   edgeStyle,
@@ -24,6 +25,7 @@ import {
   Welcome,
 } from "./NoteParts";
 import { NoteList } from "./NoteList";
+import { followRoom } from "./pageRoom";
 import { SharedGroup } from "./SharedGroup";
 import { dotStyle, type NotesModel } from "./useNotesArea";
 
@@ -131,6 +133,7 @@ export function HangarNarrowLayout({ m, narrow }: { m: NotesModel; narrow: boole
               </span>
             </>
           )}
+          <FocusLeave m={m} />
         </div>
 
         {note === null && (
@@ -142,7 +145,7 @@ export function HangarNarrowLayout({ m, narrow }: { m: NotesModel; narrow: boole
         <HeldPanel m={m} />
         <OnDesktopPanel m={m} />
 
-        <div className="note-body" hidden={note === null || note.onDesktop}>
+        <div className="note-body" ref={followRoom} hidden={note === null || note.onDesktop}>
           <NotePage m={m} />
         </div>
         <NoteFooter m={m} />

@@ -56,6 +56,12 @@
 // stay what they were, caught and without effect. On macOS Cmd+H hides the app, so replacing is
 // Option+Cmd+F there, and Cmd+G goes on as well.
 //
+// Ctrl+. folds or opens the section the cursor stands in (ADR 0063), as in Obsidian's outliners and
+// Workflowy; matched by the character, since the dot has another place on many layouts. The usual
+// Ctrl+Shift+[ cannot be typed on a German one. F11 switches the focus mode on and off: no part of
+// the app and no text field uses it, and programs know it as "only this". macOS shows the desktop
+// with F11, so there it is Shift+Cmd+F.
+//
 // The app menu binds nothing itself: it names the notes area's keys, and beside them the editor's
 // own (Ctrl+Z, Ctrl+Y, Ctrl+A; CodeMirror binds them).
 //
@@ -178,6 +184,39 @@ export function matchTableBarShortcut(event: KeyInfo): boolean {
 /** "Alt+F10" or "⌥F10", for the shortcuts dialog. */
 export function tableBarShortcutLabel(platform: Platform, t: Translate): string {
   return platform === "mac" ? "⌥F10" : `${t("key.alt")}+F10`;
+}
+
+/** Ctrl+. (Cmd+.): fold or open the section at the cursor (ADR 0063). */
+export function matchFoldShortcut(event: KeyInfo, platform: Platform): boolean {
+  // With Shift too: that is how the French layout types the dot.
+  return commandKey(event, platform) && event.key === ".";
+}
+
+/** "Strg+." or "⌘.". */
+export function foldShortcutLabel(platform: Platform, t: Translate): string {
+  return chordLabel({ shift: false, key: "." }, platform, t);
+}
+
+const FOCUS_MAC: Chord = { shift: true, key: "F" };
+
+/**
+ * This key ends a composition (Japanese, Chinese) and means nothing else. WebKit tells the end of
+ * the composition first and only then the key, and nothing but the old code says so.
+ */
+export function endsComposition(event: Pick<KeyboardEvent, "isComposing" | "keyCode">): boolean {
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
+  return event.isComposing || event.keyCode === 229;
+}
+
+/** F11 (Shift+Cmd+F on macOS): the focus mode of the open note, on and off (ADR 0063). */
+export function matchFocusShortcut(event: KeyInfo, platform: Platform): boolean {
+  if (platform === "mac") return pressed(event, FOCUS_MAC, platform);
+  const { key, altKey, ctrlKey, metaKey, shiftKey } = event;
+  return key === "F11" && !altKey && !ctrlKey && !metaKey && !shiftKey;
+}
+
+export function focusShortcutLabel(platform: Platform, t: Translate): string {
+  return platform === "mac" ? chordLabel(FOCUS_MAC, platform, t) : "F11";
 }
 
 /** Ctrl+Shift+A (Shift+Cmd+A on macOS): open or close the chat of the note. */

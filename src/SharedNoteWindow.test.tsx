@@ -6,6 +6,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ENDED_BEFORE } from "./compositionTesting";
 import { openHub } from "./api";
 import type { EditorOptions, NoteEditor } from "./editor";
 import { createTranslator, I18nContext } from "./i18n";
@@ -711,21 +712,23 @@ describe("search in a shared sticky note", () => {
     expect(document.activeElement).toBe(query);
     expect(query.value).toBe("plan");
     expect(container.querySelector(".cm-find-count")?.textContent).toMatch(/^1 \S+ 2$/);
-    const escape = (isComposing: boolean) => {
+    const escape = (init: KeyboardEventInit) => {
       act(() => {
         query.dispatchEvent(
           new KeyboardEvent("keydown", {
             key: "Escape",
-            isComposing,
+            ...init,
             bubbles: true,
             cancelable: true,
           }),
         );
       });
     };
-    escape(true);
+    escape({ isComposing: true });
+    // WebKit tells the end of the composition before the key that ended it.
+    escape(ENDED_BEFORE);
     expect(container.querySelector(".cm-find")).not.toBeNull();
-    escape(false);
+    escape({});
     expect(container.querySelector(".cm-find")).toBeNull();
   });
 });

@@ -6,6 +6,7 @@ Catalog of all wiki pages. Updated on every ingest.
 - [[overview]]: state of knowledge, open risks and questions (sources: 14, updated: 2026-12-22)
 
 ## Decisions
+- [[0063-reading-width-focus-outline]]: accepted: lines of about 80 characters, a focus mode with F11, an outline beside long notes and sections that fold; folding is view only and hidden text is never changed unseen (sources: 0, updated: 2026-12-26)
 - [[0062-today-and-calendar]]: accepted: "Today" and a month calendar over the open tasks; a task moves to another day by drag or keyboard, only the ten characters of its date change, and writes follow only versions our own writes made (sources: 0, updated: 2026-12-25)
 - [[0061-note-list-and-saved-searches]]: accepted: the note list is grouped by calendar date and sorted by last change or title; saved searches live in their own searches.json, hold only the search text and clear the filters when opened (sources: 0, updated: 2026-12-25)
 - [[0060-tables-and-slash-menu]]: accepted: tables stay GFM in the file and are drawn as a grid without replacing text; Tab, Enter and a small bar edit them, pasted text stays in its cell; "/" opens a menu of blocks, date, time and links (sources: 0, updated: 2026-12-25)

@@ -130,7 +130,9 @@ import { createNoteEditor, type EditCommand, type NoteEditor } from "./editor";
 import type { Format } from "./editorFormat";
 import { editorCalc } from "./editorCalc";
 import { formatBarWords } from "./editorFormatBar";
+import { foldWords } from "./editorFold";
 import { inNote, type PageFind } from "./findKeys";
+import { createOutlineStore, editorSections, type NoteSections } from "./outline";
 import { errorActionLabel, errorMessage, type ErrorAction, type ErrorMessage } from "./errors";
 import { captureStamp } from "./format";
 import { pluralKey, UNTITLED_TITLES, useT, type MessageKey } from "./i18n";
@@ -722,6 +724,10 @@ export function useNotesArea(app: AppSettings) {
   const editorHost = useRef<HTMLDivElement>(null);
   /** The cursor's numbers for the status line; only the status line renders when they change. */
   const [cursor] = useState(createCursorStore);
+  /** The open note's headings, for its outline and the command search (ADR 0063). */
+  const [outline] = useState(createOutlineStore);
+  /** Everything but the open note is out of sight (ADR 0063); NotesArea.tsx ends it with the note. */
+  const [focusMode, setFocusMode] = useState(false);
   const editor = useRef<NoteEditor | null>(null);
   /** The element the editor lives in, to notice when React replaced it. */
   const editorOn = useRef<HTMLElement | null>(null);
@@ -1499,6 +1505,7 @@ export function useNotesArea(app: AppSettings) {
       due: editorDue(t),
       calc: editorCalc(t),
       formatBar: formatBarWords(t, PLATFORM),
+      sections: { words: foldWords(t), store: outline },
       images: {
         text: {
           bind: () => {
@@ -1530,7 +1537,19 @@ export function useNotesArea(app: AppSettings) {
       },
     });
     return editor.current;
-  }, [flush, t, cursor, linkScope, imagesOf, imageWords, textOffered, fail, inform, report]);
+  }, [
+    flush,
+    t,
+    cursor,
+    linkScope,
+    imagesOf,
+    imageWords,
+    textOffered,
+    fail,
+    inform,
+    report,
+    outline,
+  ]);
 
   useEffect(
     () => () => {
@@ -4700,7 +4719,15 @@ export function useNotesArea(app: AppSettings) {
     if (element !== null || editorHost.current === gone) editorHost.current = element;
   }, []);
   const focusSearch = () => {
-    searchInput.current?.focus();
+    if (!focusMode) {
+      searchInput.current?.focus();
+      return;
+    }
+    // The list's search is back only once the focus mode is over.
+    setFocusMode(false);
+    requestAnimationFrame(() => {
+      searchInput.current?.focus();
+    });
   };
   const focusEditor = () => {
     editor.current?.focus();
@@ -4765,6 +4792,8 @@ export function useNotesArea(app: AppSettings) {
       });
       return;
     }
+    // The person asked for this list: the focus mode would hide it (ADR 0063).
+    setFocusMode(false);
     setScope(next);
     setQuery(search);
     setPane("list");
@@ -5256,6 +5285,16 @@ export function useNotesArea(app: AppSettings) {
       if (noteRef.current === open) editor.current?.find(action);
     });
   };
+  /** The preview's heading on `line` to the top, and the reading place of screen readers with it. */
+  const jumpInPreview = (line: number) => {
+    const heading = editorHost.current?.parentElement?.querySelector<HTMLElement>(
+      `.note-preview [data-line="${String(line)}"]`,
+    );
+    if (heading == null) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: "start" });
+  };
   const searchable = note !== null && !note.onDesktop && view === "browse";
   useEffect(() => {
     findOpenRef.current = searchable ? searchHere : null;
@@ -5265,6 +5304,13 @@ export function useNotesArea(app: AppSettings) {
     if (searchable) searchHere(action);
     else pageFind?.run(action);
   };
+  const ownSections = editorSections(outline);
+  /** The headings of the note in sight and folding its sections; the preview folds nothing. */
+  const sections: NoteSections | null = !searchable
+    ? (pageFind?.sections ?? null)
+    : preview
+      ? { ...ownSections, jump: jumpInPreview, fold: null }
+      : ownSections;
   const canFind = searchable || pageFind !== null;
   const canReplace = searchable ? canEdit : pageFind?.writable === true;
 
@@ -5672,6 +5718,9 @@ export function useNotesArea(app: AppSettings) {
     exportOpen,
     printOpen,
     findOpen,
+    sections,
+    focusMode,
+    setFocusMode,
     canFind,
     canReplace,
     setPageFind,

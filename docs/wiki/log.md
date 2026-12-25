@@ -1067,3 +1067,6 @@ How the note list is grouped and sorted, and where saved searches live and what 
 
 ## [2026-12-25] ingest | ADR 0062: "Today" and the calendar
 What both views show, how a task moves to another day, and which version a tick or a move is written against. Pages changed: decisions/0062-today-and-calendar.md, index.md.
+
+## [2026-12-26] ingest | ADR 0063: reading width, focus mode, outline and folding
+How wide a line is, what the focus mode hides and who gets Escape first, which headings count, and how hidden text is guarded. Pages changed: decisions/0063-reading-width-focus-outline.md, index.md.

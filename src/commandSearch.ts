@@ -17,6 +17,11 @@ export interface CommandText {
   label: string;
   /** Other words people look for it with, each one or several words long. */
   keywords: readonly string[];
+  /**
+   * Only for a typed text: one of possibly hundreds, such as a heading (ADR 0063). Not remembered
+   * either, as the next text has another in its place.
+   */
+  typedOnly?: boolean | undefined;
 }
 
 export interface Section<T> {
@@ -87,7 +92,9 @@ export function sectionsFor<T extends CommandText>(
     const last = recent
       .flatMap((id) => commands.find((command) => command.id === id) ?? [])
       .slice(0, MAX_RECENT);
-    const rest = commands.filter((command) => !last.includes(command));
+    const rest = commands.filter(
+      (command) => command.typedOnly !== true && !last.includes(command),
+    );
     return [
       { kind: "recent" as const, items: last },
       { kind: "note" as const, items: rest.filter((command) => command.group === "note") },

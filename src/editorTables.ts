@@ -26,6 +26,7 @@ import {
 } from "@codemirror/view";
 
 import { blockText } from "./blockInsert";
+import { shownFrames } from "./editorFold";
 import { createTranslator, detectLanguage } from "./i18n";
 import { lineIcon, type IconShape } from "./lineIcon";
 import { matchTableBarShortcut } from "./shortcuts";
@@ -521,8 +522,8 @@ const drawing = ViewPlugin.fromClass(
     decorations: (value) => value.drawn.decorations,
     provide: (self) => [
       EditorView.outerDecorations.of((view) => view.plugin(self)?.drawn.cells ?? Decoration.none),
-      EditorView.blockWrappers.of(
-        (view) => view.plugin(self)?.drawn.wrappers ?? BlockWrapper.set([]),
+      EditorView.blockWrappers.of((view) =>
+        shownFrames(view, view.plugin(self)?.drawn.wrappers ?? BlockWrapper.set([])),
       ),
     ],
   },
