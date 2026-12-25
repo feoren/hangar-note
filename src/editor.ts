@@ -1034,7 +1034,8 @@ function completions(
 const codeTheme = EditorView.theme({
   ".cm-code-block": {
     position: "relative",
-    margin: "2px 0",
+    // No vertical margin: CodeMirror does not count it, and clicks below would miss their line.
+    margin: "0",
     padding: "2px 10px",
     borderRadius: "6px",
     backgroundColor: codeTint(),
@@ -1184,12 +1185,12 @@ function codeBlocks(view: EditorView, copy: EditorCodeCopy | undefined): CodeBlo
         const first = doc.lineAt(node.from);
         const end = doc.lineAt(node.to);
         const active = head >= first.from && head <= end.to;
-        // A wrapper holds the lines that start inside it, so it reaches to the next line.
+        // A wrapper holds the lines that start inside it or at its end: the next line stays out.
         wrappers.push(
           BlockWrapper.create({
             tagName: "div",
             attributes: { class: active ? "cm-code-block cm-code-block-active" : "cm-code-block" },
-          }).range(first.from, Math.min(end.to + 1, doc.length)),
+          }).range(first.from, end.to),
         );
         for (let number = first.number; number <= end.number; number += 1) {
           lines.push(codeLine.range(doc.line(number).from));

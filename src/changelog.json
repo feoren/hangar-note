@@ -142,6 +142,20 @@
         "ru": "Исправлено: длинные заблокированные заметки прокручиваются на рабочем столе, а заголовок с кнопкой закрытия остаётся на месте при вводе текста.",
         "tr": "Düzeltildi: uzun kilitli notlar masaüstünde kaydırılabiliyor ve kapatma düğmesinin bulunduğu başlık yazarken yerinde kalıyor.",
         "zh": "已修复：桌面上较长的锁定笔记现在可以滚动，输入时带有关闭按钮的标题栏会保持不动。"
+      },
+      {
+        "de": "Behoben: Unter Codeblöcken landen Klicks und Pfeiltasten wieder in der richtigen Zeile.",
+        "en": "Fixed: below code blocks, clicks and arrow keys reach the right line again.",
+        "el": "Διορθώθηκε: κάτω από μπλοκ κώδικα, τα κλικ και τα βελάκια πηγαίνουν ξανά στη σωστή γραμμή.",
+        "es": "Corregido: debajo de los bloques de código, los clics y las teclas de flecha vuelven a llegar a la línea correcta.",
+        "fr": "Corrigé : sous les blocs de code, les clics et les touches fléchées atteignent de nouveau la bonne ligne.",
+        "it": "Corretto: sotto i blocchi di codice, i clic e i tasti freccia raggiungono di nuovo la riga giusta.",
+        "ja": "修正: コードブロックの下で、クリックや矢印キーが正しい行に届くようになりました。",
+        "pl": "Naprawiono: pod blokami kodu kliknięcia i klawisze strzałek znów trafiają we właściwy wiersz.",
+        "pt": "Corrigido: abaixo dos blocos de código, os cliques e as teclas de seta voltam a chegar à linha certa.",
+        "ru": "Исправлено: под блоками кода щелчки и клавиши со стрелками снова попадают в нужную строку.",
+        "tr": "Düzeltildi: kod bloklarının altında tıklamalar ve ok tuşları yine doğru satıra gidiyor.",
+        "zh": "已修复：在代码块下方，点击和方向键又能到达正确的行。"
       }
     ]
   },
