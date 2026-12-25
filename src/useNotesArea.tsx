@@ -126,6 +126,7 @@ import { dictation, useDictationTarget } from "./useDictation";
 import { createNoteEditor, type EditCommand, type NoteEditor } from "./editor";
 import { editorCalc } from "./editorCalc";
 import { formatBarWords } from "./editorFormatBar";
+import { inNote, type PageFind } from "./findKeys";
 import { errorActionLabel, errorMessage, type ErrorAction, type ErrorMessage } from "./errors";
 import { captureStamp } from "./format";
 import { pluralKey, UNTITLED_TITLES, useT, type MessageKey } from "./i18n";
@@ -141,6 +142,7 @@ import {
   HistoryIcon,
   LockIcon,
   PinIcon,
+  SearchIcon,
   SendIcon,
   TemplateIcon,
   PlusIcon,
@@ -250,14 +252,17 @@ import { versionStamp, type VersionRow } from "./versions";
 import {
   arrowDirection,
   currentPlatform,
+  findShortcutLabel,
   hubShortcutLabel,
   levelShortcutLabel,
+  matchFindShortcut,
   matchHubShortcut,
   matchLevelShortcut,
   matchNoteShortcut,
   matchPrintShortcut,
   matchRowShortcut,
   printShortcutLabel,
+  type FindAction,
 } from "./shortcuts";
 
 const SAVE_DELAY_MS = 500;
@@ -738,6 +743,9 @@ export function useNotesArea(app: AppSettings) {
   const printRef = useRef<(ref: NoteRef) => void>(() => undefined);
   /** Prints the open note (Ctrl+P); `null` while none is shown. Filled below. */
   const printOpenRef = useRef<(() => void) | null>(null);
+  const findOpenRef = useRef<((action: FindAction) => void) | null>(null);
+  /** The search of a shared or a locked note, while the page of one shows it. */
+  const [pageFind, setPageFind] = useState<PageFind | null>(null);
   /** Opens a shared note once its project shows (`open --shared`); filled below. */
   const openSharedRef = useRef<(folderKey: string, id: string) => void>(() => undefined);
   /** The translation the editor's link tooltips use, current after a change of language. */
@@ -1214,7 +1222,7 @@ export function useNotesArea(app: AppSettings) {
           setHeld(false);
           if (existed) {
             textRef.current = text;
-            editor.current?.load(text);
+            editor.current?.update(text);
           }
         }
         if (existed && text === made.text) return true;
@@ -1506,6 +1514,17 @@ export function useNotesArea(app: AppSettings) {
     (open: Current | null, content: string, focus: boolean) => {
       const same = open?.id != null && noteRef.current?.id === open.id;
       if (!same) shownNotes.current += 1;
+      // The note the editor shows already is changed in place: its cursor, its search bar and the
+      // focus stay.
+      const before = noteRef.current;
+      const inPlace =
+        before?.id != null &&
+        open?.id != null &&
+        !before.onDesktop &&
+        noteKey({ folder: before.folder, id: before.id }) ===
+          noteKey({ folder: open.folder, id: open.id }) &&
+        editor.current !== null &&
+        editorOn.current === editorHost.current;
       noteRef.current = open;
       textRef.current = content;
       // A new text in the editor: whatever was refused for the old one is over.
@@ -1520,7 +1539,8 @@ export function useNotesArea(app: AppSettings) {
       focusWanted.current = false;
       if (open !== null && !open.onDesktop) {
         const view = ensureEditor();
-        view?.load(content);
+        if (inPlace) view?.update(content);
+        else view?.load(content);
         view?.setReadOnly(!writableRef.current);
         if (focus && view) {
           requestAnimationFrame(() => {
@@ -1705,7 +1725,8 @@ export function useNotesArea(app: AppSettings) {
     // in the editor is newer than the file read here.
     if (noteRef.current !== open || textWaits() || saving.current !== run) return;
     if (base.current?.key === key && base.current.version === fresh.version) return;
-    showNote(fresh, editorFocused.current);
+    // The focus stays where it is, as the editor does.
+    showNote(fresh, false);
   }, [showNote, textWaits]);
   const refreshRef = useRef(refreshOpen);
   useEffect(() => {
@@ -2954,6 +2975,17 @@ export function useNotesArea(app: AppSettings) {
         printOpenRef.current?.();
         return;
       }
+      // Searches where the focus is: in the open note. In the list or a search field the keys
+      // stay without effect, as they were.
+      const find = matchFindShortcut(event, PLATFORM);
+      if (find !== null) {
+        const run = findOpenRef.current;
+        if (run === null || !inNote(editorHost.current, event.target)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        run(find);
+        return;
+      }
       const target = event.target;
       // Only keys typed into this area's own editor: the page of a shared note has an editor of
       // its own, and the private one behind it must never take its keys (ADR 0021).
@@ -4043,6 +4075,20 @@ export function useNotesArea(app: AppSettings) {
                 },
               ]
             : []),
+          ...(note.onDesktop
+            ? []
+            : [
+                {
+                  type: "action" as const,
+                  key: "find",
+                  label: t("find.menu"),
+                  icon: <SearchIcon size={14} />,
+                  shortcut: findShortcutLabel("find", PLATFORM, t),
+                  run: () => {
+                    findOpenRef.current?.("find");
+                  },
+                },
+              ]),
           ...untickItem(),
           ...versionsItem({ folder: note.folder, id: note.id }),
           ...hangarItem(
@@ -5011,6 +5057,34 @@ export function useNotesArea(app: AppSettings) {
   };
 
   /**
+   * Searches in the open note, from its menu, the app menu and Ctrl+F. The preview has no text to
+   * mark, so the editor comes back first.
+   */
+  const searchHere = (action: FindAction) => {
+    if (!preview) {
+      editor.current?.find(action);
+      return;
+    }
+    const open = noteRef.current;
+    togglePreview();
+    // Once the editor shows again: a hidden field takes no focus.
+    window.requestAnimationFrame(() => {
+      if (noteRef.current === open) editor.current?.find(action);
+    });
+  };
+  const searchable = note !== null && !note.onDesktop && view === "browse";
+  useEffect(() => {
+    findOpenRef.current = searchable ? searchHere : null;
+  });
+  /** The app menu's search: in the note open here, or in the one a page of its own shows. */
+  const findOpen = (action: FindAction) => {
+    if (searchable) searchHere(action);
+    else pageFind?.run(action);
+  };
+  const canFind = searchable || pageFind !== null;
+  const canReplace = searchable ? canEdit : pageFind?.writable === true;
+
+  /**
    * "Print …" of the open note, from the app menu and Ctrl+P; `null` while no saved note shows.
    * Also a note on the desktop: the notes area prints it as it is saved.
    */
@@ -5395,6 +5469,10 @@ export function useNotesArea(app: AppSettings) {
     editNote,
     exportOpen,
     printOpen,
+    findOpen,
+    canFind,
+    canReplace,
+    setPageFind,
     revealFolder,
     onTop,
     toggleOnTop,

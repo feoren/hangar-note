@@ -6,7 +6,7 @@ import {
   moveCompletionSelection,
   startCompletion,
 } from "@codemirror/autocomplete";
-import { undo } from "@codemirror/commands";
+import { redo, undo } from "@codemirror/commands";
 import { EditorSelection } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -63,12 +63,39 @@ describe("an update from outside", () => {
     close();
   });
 
-  it("is no step of the undo history, and typed steps stay", () => {
+  it("starts the undo history anew, and what is typed afterwards can be undone", () => {
     const { editor, view, close } = open("eins");
     view.dispatch({ changes: { from: 0, insert: "null " }, userEvent: "input.type" });
     editor.update("null eins zwei");
+    expect(undo(view)).toBe(false);
+    expect(view.state.doc.toString()).toBe("null eins zwei");
+    view.dispatch({ changes: { from: 0, insert: "neu " }, userEvent: "input.type" });
+    expect(undo(view)).toBe(true);
+    expect(view.state.doc.toString()).toBe("null eins zwei");
+    close();
+  });
+
+  it("never lets an older step tear the text that came from outside", () => {
+    const { editor, view, onChange, close } = open("milk a\nmilk b\nmilk c");
+    view.dispatch({
+      changes: [0, 7, 14].map((from) => ({ from, to: from + 4, insert: "tea" })),
+      userEvent: "input.replace.all",
+    });
+    onChange.mockClear();
+    editor.update("Xtea a\ntea b\ntea cY");
     undo(view);
-    expect(view.state.doc.toString()).toBe("eins zwei");
+    redo(view);
+    expect(view.state.doc.toString()).toBe("Xtea a\ntea b\ntea cY");
+    expect(onChange).not.toHaveBeenCalled();
+    close();
+  });
+
+  it("keeps the undo history when nothing differs", () => {
+    const { editor, view, close } = open("eins");
+    view.dispatch({ changes: { from: 0, insert: "null " }, userEvent: "input.type" });
+    editor.update("null eins");
+    expect(undo(view)).toBe(true);
+    expect(view.state.doc.toString()).toBe("eins");
     close();
   });
 

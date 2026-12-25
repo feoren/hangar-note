@@ -15,6 +15,7 @@ import type { Translate } from "./i18n";
 import { LOOK_NAMES, LOOKS, type Look } from "./looks";
 import {
   editShortcutLabel,
+  findShortcutLabel,
   hubShortcutLabel,
   levelShortcutLabel,
   printShortcutLabel,
@@ -154,6 +155,15 @@ export function appMenuGroups(
       disabled: m.emptyMode || m.view !== "browse" || m.level === "team",
       run: m.focusSearch,
     },
+    ...(["find", "replace"] as const).map((action): AppMenuItem => ({
+      type: "action",
+      label: t(action === "find" ? "find.menu" : "find.replaceMenu"),
+      shortcut: findShortcutLabel(action, PLATFORM, t),
+      disabled: !(action === "find" ? m.canFind : m.canReplace),
+      run: () => {
+        m.findOpen(action);
+      },
+    })),
   ];
 
   const view: AppMenuItem[] = [

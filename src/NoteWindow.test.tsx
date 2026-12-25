@@ -151,6 +151,9 @@ const editor = vi.hoisted(() => {
     spoken: string[];
     /** The editor takes no words, as for a note that is gone. */
     refuses: boolean;
+    /** What the search was asked for, and whether its bar is open. */
+    found: string[];
+    finding: boolean;
   } = {
     options: null,
     loads: [],
@@ -162,6 +165,8 @@ const editor = vi.hoisted(() => {
     pending: null,
     spoken: [],
     refuses: false,
+    found: [],
+    finding: false,
   };
   return state;
 });
@@ -182,6 +187,17 @@ vi.mock("./editor", () => ({
         content.focus();
       },
       format: vi.fn(),
+      cancelImageSize: () => false,
+      closeFormatBar: () => false,
+      find: (action: string) => {
+        editor.found.push(action);
+        editor.finding = true;
+      },
+      closeFind: () => {
+        const open = editor.finding;
+        editor.finding = false;
+        return open;
+      },
       load: (text: string) => {
         editor.loads.push(text);
       },
@@ -1433,6 +1449,84 @@ describe("sticky note: printing (ADR 0037)", () => {
     });
     await settle();
     expect(api.printSticky).not.toHaveBeenCalled();
+  });
+});
+
+describe("sticky note: search in the note", () => {
+  const press = async (target: Element, key: string, more: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more });
+    await act(async () => {
+      target.dispatchEvent(event);
+      await Promise.resolve();
+    });
+    return event;
+  };
+  const command = currentPlatform() === "mac" ? { metaKey: true } : { ctrlKey: true };
+
+  it("opens with its key and closes with Escape before the text is left", async () => {
+    editor.found = [];
+    await render();
+    const content = get(".cm-content", HTMLElement);
+    content.focus();
+    expect((await press(content, "f", command)).defaultPrevented).toBe(true);
+    await press(content, "F3");
+    await press(content, "F3", { shiftKey: true });
+    expect(editor.found).toEqual(["find", "next", "previous"]);
+    await press(content, "Escape");
+    expect(editor.finding).toBe(false);
+    expect(document.activeElement).toBe(content);
+    await press(content, "Escape");
+    expect(document.activeElement).not.toBe(content);
+  });
+
+  it("leaves an Escape that ends a composition alone", async () => {
+    await render();
+    const content = get(".cm-content", HTMLElement);
+    await press(content, "f", command);
+    content.focus();
+    const event = await press(content, "Escape", { isComposing: true });
+    expect(event.defaultPrevented).toBe(false);
+    expect(editor.finding).toBe(true);
+    expect(document.activeElement).toBe(content);
+    await press(content, "Escape");
+    expect(editor.finding).toBe(false);
+  });
+
+  it("opens from the field of the AI chat, whose Escape closes the chat alone", async () => {
+    api.hangarInstalled.mockResolvedValue(true);
+    editor.found = [];
+    await render();
+    await act(async () => {
+      get(`button[aria-label="${t("chat.title")}"]`, HTMLButtonElement).click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    const field = get(".chat-input", HTMLTextAreaElement);
+    field.focus();
+    expect((await press(field, "f", command)).defaultPrevented).toBe(true);
+    expect(editor.found).toEqual(["find"]);
+    await press(field, "Escape");
+    expect(container.querySelector(".chat-input")).toBeNull();
+    expect(editor.finding).toBe(true);
+  });
+
+  it("is in the note's menu", async () => {
+    editor.found = [];
+    await render();
+    await act(async () => {
+      get("[aria-haspopup=menu]", HTMLButtonElement).click();
+      await Promise.resolve();
+    });
+    const item = get('[data-menu-key="find"]', HTMLButtonElement);
+    expect(item.textContent).toContain(t("find.menu"));
+    await act(async () => {
+      item.click();
+      await Promise.resolve();
+    });
+    expect(editor.found).toEqual(["find"]);
+    expect(container.querySelector(".note-menu")).toBeNull();
   });
 });
 

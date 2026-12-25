@@ -7,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { openHub } from "./api";
-import type { EditorOptions } from "./editor";
+import type { EditorOptions, NoteEditor } from "./editor";
 import { createTranslator, I18nContext } from "./i18n";
 import type { SharedStatus, StickyNote } from "./sharedNotes";
 
@@ -107,12 +107,17 @@ const editor = vi.hoisted(() => {
     loads: string[];
     unticked: number;
     refuses: boolean;
+    found: string[];
+    /** The real editor, for the tests that need it in place of the stand-in. */
+    real: ((parent: HTMLElement, options: EditorOptions) => NoteEditor) | null;
   } = {
     options: null,
+    real: null,
     created: 0,
     loads: [],
     unticked: 0,
     refuses: false,
+    found: [],
   };
   return state;
 });
@@ -120,6 +125,7 @@ const editor = vi.hoisted(() => {
 vi.mock("./chatApi", async () => (await import("./chatTesting")).waitingChat);
 vi.mock("./editor", () => ({
   createNoteEditor: (parent: HTMLElement, options: EditorOptions) => {
+    if (editor.real !== null) return editor.real(parent, options);
     editor.options = options;
     editor.created += 1;
     const content = document.createElement("div");
@@ -129,9 +135,13 @@ vi.mock("./editor", () => ({
       ...chatStandIn,
       focus: vi.fn(),
       format: vi.fn(),
+      find: (action: string) => {
+        editor.found.push(action);
+      },
       load: (text: string) => {
         editor.loads.push(text);
       },
+      update: vi.fn(),
       setLineNumbers: vi.fn(),
       dictate: (text: string) => {
         if (editor.refuses) return false;
@@ -253,6 +263,7 @@ afterEach(() => {
   editor.loads = [];
   editor.unticked = 0;
   editor.refuses = false;
+  editor.real = null;
   forgetDictation();
   vi.clearAllMocks();
 });
@@ -654,5 +665,65 @@ describe("a run of the chat in a shared note", () => {
     expect(waiting()).not.toBeNull();
     await change();
     expect(waiting()).not.toBeNull();
+  });
+});
+
+describe("search in a shared sticky note", () => {
+  it("opens from its menu and with its key", async () => {
+    editor.found = [];
+    await render();
+    await openMenu();
+    const item = container.querySelector<HTMLButtonElement>('[data-menu-key="find"]');
+    if (item === null) throw new Error("no menu item");
+    await press(item);
+    expect(container.querySelector(".note-menu")).toBeNull();
+    act(() => {
+      container
+        .querySelector(".cm-content")
+        ?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "F3", bubbles: true, cancelable: true }),
+        );
+    });
+    expect(editor.found).toEqual(["find", "next"]);
+  });
+
+  it("goes on in its bar when the note changes outside, and through a composition", async () => {
+    editor.real = (await vi.importActual<typeof import("./editor")>("./editor")).createNoteEditor;
+    await render();
+    act(() => {
+      container
+        .querySelector(".cm-content")
+        ?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "F3", bubbles: true, cancelable: true }),
+        );
+    });
+    const query = container.querySelector<HTMLInputElement>(".cm-find input");
+    if (query === null) throw new Error("no search bar");
+    query.value = "plan";
+    query.dispatchEvent(new Event("input", { bubbles: true }));
+    const { note, ...rest } = sticky();
+    api.read.mockResolvedValue({ ...rest, note: { ...note, text: "Plan\nPlan B", version: V2 } });
+    await request("changed");
+    expect(container.querySelectorAll(".cm-line")[1]?.textContent).toBe("Plan B");
+    expect(container.querySelector(".cm-find input")).toBe(query);
+    expect(document.activeElement).toBe(query);
+    expect(query.value).toBe("plan");
+    expect(container.querySelector(".cm-find-count")?.textContent).toMatch(/^1 \S+ 2$/);
+    const escape = (isComposing: boolean) => {
+      act(() => {
+        query.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            isComposing,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+    };
+    escape(true);
+    expect(container.querySelector(".cm-find")).not.toBeNull();
+    escape(false);
+    expect(container.querySelector(".cm-find")).toBeNull();
   });
 });

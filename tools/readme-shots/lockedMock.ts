@@ -30,7 +30,9 @@ export function lockedHandlers(
   now: number,
 ): Record<string, (args: Args) => unknown> {
   // `<state>` alone, without the narrow window's ending.
-  const state = scene.startsWith("locked-") ? scene.slice(7).replace(/-narrow$/, "") : "list";
+  const state = scene.startsWith("locked-")
+    ? scene.slice(7).replace(/-(narrow|find)$/, "")
+    : "list";
   const setUpScene = ["intro", "code", "check", "hello", "unconfirmed", "elsewhere"].includes(
     state,
   );

@@ -20,7 +20,7 @@ import type { AppSettings } from "./appSettings";
 import type { CardPlace } from "./cardLayout";
 import { NOTE_TONES } from "./colors";
 import { DICTATION_OFF } from "./dictation";
-import type { EditorOptions } from "./editor";
+import type { EditorOptions, NoteEditor } from "./editor";
 import { HANGAR_MIN_WIDTH, type Look } from "./looks";
 import type { Notice } from "./NoticeSlot";
 import { useCardPlaces } from "./useCardPlaces";
@@ -32,6 +32,7 @@ import {
   dictationKeyName,
   matchHubShortcut,
   matchLevelShortcut,
+  matchFindShortcut,
   matchPrintShortcut,
   matchSidebarShortcut,
   newNoteShortcutLabel,
@@ -442,8 +443,13 @@ const editor = vi.hoisted(
     pending: Promise<void> | null;
     /** What was dictated, each with the note's text it went into. */
     spoken: string[];
+    /** Every call of the search, with the element of the editor it went to. */
+    found: { parent: HTMLElement; action: string }[];
+    /** The real editor, for the tests that need it in place of the stand-in. */
+    real: ((parent: HTMLElement, options: EditorOptions) => NoteEditor) | null;
   } => ({
     options: null,
+    real: null,
     text: "",
     revealed: null,
     next: null,
@@ -451,12 +457,14 @@ const editor = vi.hoisted(
     edits: [],
     pending: null,
     spoken: [],
+    found: [],
   }),
 );
 
 vi.mock("./chatApi", async () => (await import("./chatTesting")).waitingChat);
 vi.mock("./editor", () => ({
   createNoteEditor: (parent: HTMLElement, options: EditorOptions) => {
+    if (editor.real !== null) return editor.real(parent, options);
     editor.options = options;
     const content = document.createElement("div");
     content.className = "cm-content";
@@ -470,7 +478,14 @@ vi.mock("./editor", () => ({
       format: (format: unknown) => {
         editor.formatted.push({ parent, format });
       },
+      find: (action: string) => {
+        editor.found.push({ parent, action });
+      },
       load: (text: string) => {
+        editor.text = text;
+        content.textContent = text;
+      },
+      update: (text: string) => {
         editor.text = text;
         content.textContent = text;
       },
@@ -4715,6 +4730,42 @@ async function notesChanged() {
 }
 
 describe("notes area: a change outside", () => {
+  it("leaves the open search as it is, with its words and the focus", async () => {
+    editor.real = (await vi.importActual<typeof import("./editor")>("./editor")).createNoteEditor;
+    try {
+      await render();
+      await click(rowButton("Einkaufen"));
+      const content = container.querySelector(".note-pane .cm-content");
+      if (!content) throw new Error("no editor");
+      await press(content, "h", { code: "KeyH", ...COMMAND });
+      const [query, insert] = container.querySelectorAll<HTMLInputElement>(".cm-find input");
+      if (!query || !insert) throw new Error("no search bar");
+      query.value = "hangar";
+      query.dispatchEvent(new Event("input", { bubbles: true }));
+      insert.value = "Tee";
+      for (const [index, field] of [query, insert].entries()) {
+        field.focus();
+        const text = `Einkaufen\n${"von Hangar ".repeat(index + 1)}`;
+        api.readNote.mockResolvedValue(
+          opened(A, "Einkaufen", { text, version: `v-outside-${String(index)}` }),
+        );
+        await notesChanged();
+        await frames();
+        expect(document.activeElement).toBe(field);
+        expect([query.value, insert.value]).toEqual(["hangar", "Tee"]);
+        expect(container.querySelector(".cm-find-count")?.textContent).toMatch(
+          new RegExp(`${String(index + 1)}$`),
+        );
+      }
+      // Another note closes it.
+      api.readNote.mockResolvedValue(opened(B, "Projekt", { text: "Hangar" }));
+      await click(rowButton("Projekt"));
+      expect(container.querySelector(".cm-find")).toBeNull();
+    } finally {
+      editor.real = null;
+    }
+  });
+
   it("shows the open note's new text without a click while nothing waits for its save", async () => {
     await render();
     await click(rowButton("Einkaufen"));
@@ -6046,7 +6097,8 @@ describe("notes area: the app menu", () => {
         matchHubShortcut(event, platform) !== null ||
         matchLevelShortcut(event, platform) !== null ||
         matchSidebarShortcut(event, platform) ||
-        matchPrintShortcut(event, platform);
+        matchPrintShortcut(event, platform) ||
+        matchFindShortcut(event, platform) !== null;
       expect(answered, `${label}: ${hint}`).toBe(true);
     }
     await openAppMenu(t("menu.file"));
@@ -6754,6 +6806,49 @@ describe("notes area: open tasks and links between notes (ADR 0016)", () => {
     await settle();
     expect(currentPlaces()).toEqual([t("tasks.title")]);
     expect(api.openTasks).toHaveBeenLastCalledWith([GENERAL, { path: "C:\\work" }]);
+  });
+
+  it("searches in the open note, but not from the list or its search field", async () => {
+    await render();
+    await click(rowButton("Einkaufen"));
+    const content = container.querySelector(".note-pane .cm-content");
+    const list = container.querySelector(".notes-list input, input[type=search]");
+    if (!content || !list) throw new Error("no note or no search field");
+    editor.found = [];
+    await press(list, "f", { code: "KeyF", ...COMMAND });
+    await press(rowButton("Einkaufen"), "F3");
+    expect(editor.found).toEqual([]);
+    await press(content, "f", { code: "KeyF", ...COMMAND });
+    await press(content, "F3");
+    expect(editor.found.map(({ action }) => action)).toEqual(["find", "next"]);
+  });
+
+  it("searches from the menus, and nowhere without a note", async () => {
+    await render();
+    await openAppMenu(t("menu.edit"));
+    expect(appMenuItem(t("find.menu")).disabled).toBe(true);
+    expect(appMenuItem(t("find.replaceMenu")).disabled).toBe(true);
+    await click(menuButton());
+    await click(rowButton("Einkaufen"));
+    editor.found = [];
+    await openAppMenu(t("menu.edit"));
+    await click(appMenuItem(t("find.replaceMenu")));
+    await click(button(t("notes.more")));
+    await click(menuItem(t("find.menu")));
+    expect(editor.found.map(({ action }) => action)).toEqual(["replace", "find"]);
+  });
+
+  it("leaves the preview for a search", async () => {
+    await render();
+    await click(rowButton("Einkaufen"));
+    await click(button(t("notes.preview")));
+    expect(container.querySelector(".note-editor")?.closest("[hidden]")).not.toBeNull();
+    editor.found = [];
+    await pressWindow("f", { code: "KeyF", ...COMMAND });
+    expect(container.querySelector(".note-editor")?.closest("[hidden]")).toBeNull();
+    await vi.waitFor(() => {
+      expect(editor.found.map(({ action }) => action)).toEqual(["find"]);
+    });
   });
 
   it("says so when a repeating task's tick can no longer be undone", async () => {
@@ -8761,6 +8856,35 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     expect(editor.formatted[0]?.parent.closest(".shared-page")).not.toBeNull();
   });
 
+  it("searches in the shared note with Ctrl+F, never in the private one behind it", async () => {
+    shared.sharedStatus.mockResolvedValue(OPEN);
+    shared.sharedList.mockResolvedValue([
+      { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, color: "lemon" },
+    ]);
+    shared.sharedRead.mockResolvedValue({
+      id: SHARED_ID,
+      title: "Plan",
+      text: "Hallo",
+      version: V1,
+      createdAt: 1,
+      updatedAt: 2,
+    });
+    await showShop();
+    await click(rowButton("Kunden"));
+    await click(rowButton("Plan"));
+    const content = container.querySelector(".shared-page .cm-content");
+    if (!content) throw new Error("shared editor missing");
+    editor.found = [];
+    await press(content, "f", { code: "KeyF", ...COMMAND });
+    expect(editor.found.map(({ action }) => action)).toEqual(["find"]);
+    expect(editor.found[0]?.parent.closest(".shared-page")).not.toBeNull();
+    // The app menu leads to the same search, and to none once the page is left.
+    await openAppMenu(t("menu.edit"));
+    await click(appMenuItem(t("find.replaceMenu")));
+    expect(editor.found.map(({ action }) => action)).toEqual(["find", "replace"]);
+    expect(editor.found[1]?.parent.closest(".shared-page")).not.toBeNull();
+  });
+
   it("moves a private note of the project into its shared notes from its menu", async () => {
     shared.sharedStatus.mockResolvedValue(OPEN);
     shared.sharedMoveIn.mockResolvedValue({ id: SHARED_ID, sourceKept: false });
@@ -9988,6 +10112,19 @@ describe("notes area: the look while a locked note is open (ADR 0053)", () => {
     expect(container.querySelector(".locked-note.hangar-editor")).not.toBeNull();
     return backend;
   }
+  it("is searched from the app menu while it is open", async () => {
+    await openLocked();
+    editor.found = [];
+    await openAppMenu(t("menu.edit"));
+    await click(appMenuItem(t("find.menu")));
+    expect(editor.found.map(({ action }) => action)).toEqual(["find"]);
+    expect(editor.found[0]?.parent.closest(".locked-note")).not.toBeNull();
+    await click(navItem(t("note.allNotes")));
+    await settle();
+    await openAppMenu(t("menu.edit"));
+    expect(appMenuItem(t("find.menu")).disabled).toBe(true);
+  });
+
   const ways: [string, () => Promise<void>][] = [
     [
       "the switch",

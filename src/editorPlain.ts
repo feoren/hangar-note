@@ -14,7 +14,15 @@ const BACK = 0.8;
 const theme = EditorView.theme({
   "&.cm-editor .cm-panels": { backgroundColor: "transparent", color: "var(--note-muted)" },
   "&.cm-editor .cm-panels-top": { borderBottom: "none" },
-  ".cm-plain-notice": { padding: "6px 14px 0", fontSize: "0.85em", lineHeight: "1.4" },
+  // Opaque: on a page that scrolls as a whole, the text passes below it.
+  ".cm-plain-notice": {
+    padding: "6px 14px 0",
+    backgroundColor: "var(--note-bg)",
+    fontSize: "0.85em",
+    lineHeight: "1.4",
+  },
+  // A search needs the room; the notice is back once it closes.
+  ".cm-panels:has(.cm-find) .cm-plain-notice": { display: "none" },
 });
 
 function notice(): Panel {

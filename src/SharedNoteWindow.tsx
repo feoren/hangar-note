@@ -49,6 +49,7 @@ import { createNoteEditor, type NoteEditor } from "./editor";
 import { editorCalc } from "./editorCalc";
 import type { Format } from "./editorFormat";
 import { formatBarWords } from "./editorFormatBar";
+import { takeFindKey } from "./findKeys";
 import { HangarSendDialog } from "./HangarSendDialog";
 import { isWaiting } from "./hangarSend";
 import { pluralKey, UNTITLED_TITLES, useT, type Language, type MessageKey } from "./i18n";
@@ -99,7 +100,13 @@ import {
   type StickyNote,
 } from "./sharedNotes";
 import { fadeVariables, isFaded } from "./stickyFade";
-import { currentPlatform, matchNoteShortcut, shortcutLabel, type NoteAction } from "./shortcuts";
+import {
+  currentPlatform,
+  findShortcutLabel,
+  matchNoteShortcut,
+  shortcutLabel,
+  type NoteAction,
+} from "./shortcuts";
 import { dictation, useDictationTarget, useDictationView } from "./useDictation";
 import { ChatButton, NoteChat } from "./NoteChat";
 import { inChat } from "./chatRules";
@@ -339,7 +346,8 @@ export function SharedNoteWindow({
         return read.note;
       }),
     );
-    if (fresh !== null && session.current === started) editor.current?.load(fresh.text);
+    // In place: the cursor, the search bar and the focus stay.
+    if (fresh !== null && session.current === started) editor.current?.update(fresh.text);
   }, [openNote]);
 
   useEffect(() => {
@@ -438,13 +446,26 @@ export function SharedNoteWindow({
   // The note's keys (shortcuts.ts) before the editor sees them; no new note from here.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (sending !== null || asking || picking || inChat(event.target)) return;
+      if (sending !== null || asking || picking) return;
+      if (takeFindKey(event, host.current, editor.current)) {
+        setMenuOpen(false);
+        return;
+      }
+      if (inChat(event.target)) return;
       const action = matchNoteShortcut(event, PLATFORM);
       if (action === null || action === "newNote") return;
       if (action === "leave") {
+        // This Escape ends a composition (Japanese, Chinese), nothing else.
+        if (event.isComposing) return;
         // The bar over a selection closes first; the next Escape leaves the editor.
         if (!menuOpen && editor.current?.closeFormatBar() === true) {
           event.preventDefault();
+          return;
+        }
+        // Then the search of the note; the cursor stays at its place.
+        if (!menuOpen && editor.current?.closeFind() === true) {
+          event.preventDefault();
+          event.stopPropagation();
           return;
         }
         if (menuOpen) {
@@ -786,6 +807,22 @@ export function SharedNoteWindow({
             <span className="menu-check" />
             {t("note.rollUp")}
           </button>
+          {open && (
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-item"
+              data-menu-key="find"
+              onClick={() => {
+                setMenuOpen(false);
+                editor.current?.find("find");
+              }}
+            >
+              <span className="menu-check" />
+              <span className="menu-label">{t("find.menu")}</span>
+              <kbd className="menu-shortcut">{findShortcutLabel("find", PLATFORM, t)}</kbd>
+            </button>
+          )}
           {open && canUntick && (
             <button
               type="button"

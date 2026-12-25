@@ -6,7 +6,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { copyText } from "./clipboard";
-import type { EditorOptions } from "./editor";
+import type { EditorOptions, NoteEditor } from "./editor";
+import type { PageFind } from "./findKeys";
 import { createTranslator, I18nContext } from "./i18n";
 import type { SharedEditing, SharedNote, SharedSession } from "./sharedNotes";
 import type { NotesModel } from "./useNotesArea";
@@ -35,12 +36,18 @@ function noop(): void {
 }
 
 const editor = vi.hoisted(() => {
-  const state: { options: EditorOptions[]; unticked: number } = { options: [], unticked: 0 };
+  const state: {
+    options: EditorOptions[];
+    unticked: number;
+    /** The real editor, for the tests that need it in place of the stand-in. */
+    real: ((parent: HTMLElement, options: EditorOptions) => NoteEditor) | null;
+  } = { options: [], unticked: 0, real: null };
   return state;
 });
 
 vi.mock("./editor", () => ({
   createNoteEditor: (parent: HTMLElement, options: EditorOptions) => {
+    if (editor.real !== null) return editor.real(parent, options);
     editor.options.push(options);
     const content = document.createElement("div");
     content.className = "cm-content";
@@ -49,6 +56,7 @@ vi.mock("./editor", () => ({
       focus: vi.fn(),
       format: vi.fn(),
       load: vi.fn(),
+      update: vi.fn(),
       setLineNumbers: vi.fn(),
       untickAll: () => {
         editor.unticked += 1;
@@ -112,6 +120,8 @@ function isUsedModel(value: unknown): value is NotesModel {
     typeof value.openSharedColors === "function" &&
     "imagesOnlyPrivate" in value &&
     typeof value.imagesOnlyPrivate === "function" &&
+    "setPageFind" in value &&
+    typeof value.setPageFind === "function" &&
     "shared" in value &&
     typeof value.shared === "object" &&
     value.shared !== null
@@ -119,6 +129,7 @@ function isUsedModel(value: unknown): value is NotesModel {
 }
 
 const imagesOnlyPrivate = vi.fn();
+const setPageFind = vi.fn<(find: PageFind | null) => void>();
 
 function model(): NotesModel {
   const partial = {
@@ -127,6 +138,7 @@ function model(): NotesModel {
     backToNotes: noop,
     openSharedColors: noop,
     imagesOnlyPrivate,
+    setPageFind,
     shared: sharedApi,
   };
   if (!isUsedModel(partial)) throw new Error("model incomplete");
@@ -203,6 +215,7 @@ afterEach(() => {
   container.remove();
   editor.options = [];
   editor.unticked = 0;
+  editor.real = null;
   typed = "";
   vi.clearAllMocks();
 });
@@ -280,5 +293,47 @@ describe("images on the shared note page (ADR 0038)", () => {
     editor.options[0]?.onImageRefused?.();
     expect(editor.options[0]?.images).toBeUndefined();
     expect(imagesOnlyPrivate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("search on the shared note page", () => {
+  it("offers itself to the app menu while the note shows", async () => {
+    await render("Plan");
+    expect(setPageFind.mock.lastCall?.[0]?.writable).toBe(true);
+    act(() => {
+      root.render(null);
+    });
+    expect(setPageFind).toHaveBeenLastCalledWith(null);
+  });
+
+  it("goes on in its bar when the note changes outside", async () => {
+    editor.real = (await vi.importActual<typeof import("./editor")>("./editor")).createNoteEditor;
+    await render("Plan mit Milch");
+    act(() => {
+      setPageFind.mock.lastCall?.[0]?.run("replace");
+    });
+    const [query, insert] = container.querySelectorAll<HTMLInputElement>(".cm-find input");
+    if (!query || !insert) throw new Error("no search bar");
+    query.value = "milch";
+    query.dispatchEvent(new Event("input", { bubbles: true }));
+    insert.value = "Tee";
+    insert.focus();
+    const session: unknown = sharedApi.startSession.mock.results[0]?.value;
+    if (typeof session !== "object" || session === null) throw new Error("no session");
+    Reflect.set(session, "refresh", () => Promise.resolve(note("Milch, Plan mit Milch")));
+    const shown = { ...model(), shared: { ...sharedApi, changed: 1 } };
+    if (!isUsedModel(shown)) throw new Error("model incomplete");
+    act(() => {
+      root.render(
+        <I18nContext.Provider value={t}>
+          <SharedPage m={shown} />
+        </I18nContext.Provider>,
+      );
+    });
+    await settle();
+    expect(container.querySelector(".cm-line")?.textContent).toBe("Milch, Plan mit Milch");
+    expect(document.activeElement).toBe(insert);
+    expect([query.value, insert.value]).toEqual(["milch", "Tee"]);
+    expect(container.querySelector(".cm-find-count")?.textContent).toMatch(/^2 \S+ 2$/);
   });
 });

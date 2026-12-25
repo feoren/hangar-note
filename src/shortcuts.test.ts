@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { createTranslator } from "./i18n";
 import {
+  findShortcutLabel,
+  matchFindBarKey,
+  matchFindShortcut,
   arrowDirection,
   editShortcutLabel,
   followLinkLabels,
@@ -924,5 +927,57 @@ describe("the chat shortcut", () => {
     expect(
       matchNoteShortcut(press({ key: "A", code: "KeyA", ctrl: true, shift: true }), "windows"),
     ).toBeNull();
+  });
+});
+
+describe("the search in a note", () => {
+  it("opens with Ctrl+F and Ctrl+H and goes on with F3", () => {
+    const of = (p: Press) => matchFindShortcut(press(p), "windows");
+    expect(of({ key: "f", ctrl: true })).toBe("find");
+    expect(of({ key: "h", ctrl: true })).toBe("replace");
+    expect(of({ key: "F3" })).toBe("next");
+    expect(of({ key: "F3", shift: true })).toBe("previous");
+    // By the letter of another layout, by the place of one without Latin letters.
+    expect(of({ key: "а", code: "KeyF", ctrl: true })).toBe("find");
+  });
+
+  it("leaves every other key alone", () => {
+    const of = (p: Press) => matchFindShortcut(press(p), "windows");
+    // The heading.
+    expect(of({ key: "H", code: "KeyH", ctrl: true, shift: true })).toBeNull();
+    expect(of({ key: "g", ctrl: true })).toBeNull();
+    expect(of({ key: "f" })).toBeNull();
+    expect(of({ key: "f", ctrl: true, alt: true })).toBeNull();
+    expect(of({ key: "F3", ctrl: true })).toBeNull();
+  });
+
+  it("keeps Cmd+H, which hides the app, on macOS", () => {
+    const of = (p: Press) => matchFindShortcut(press(p), "mac");
+    expect(of({ key: "f", meta: true })).toBe("find");
+    expect(of({ key: "h", meta: true })).toBeNull();
+    expect(of({ key: "ƒ", code: "KeyF", meta: true, alt: true })).toBe("replace");
+    expect(of({ key: "g", meta: true })).toBe("next");
+    expect(of({ key: "G", meta: true, shift: true })).toBe("previous");
+    expect(of({ key: "f", ctrl: true })).toBeNull();
+  });
+
+  it("names its keys", () => {
+    const de = createTranslator("de");
+    const names = (platform: Platform) =>
+      (["find", "replace", "next", "previous"] as const).map((action) =>
+        findShortcutLabel(action, platform, de),
+      );
+    expect(names("windows")).toEqual(["Strg+F", "Strg+H", "F3", "Umschalt+F3"]);
+    expect(names("mac")).toEqual(["⌘F", "⌥⌘F", "F3", "⇧F3"]);
+  });
+
+  it("knows the keys of its bar", () => {
+    const of = (p: Press) => matchFindBarKey(press(p), "windows");
+    expect(of({ key: "Enter" })).toBe("enter");
+    expect(of({ key: "Enter", shift: true })).toBe("shiftEnter");
+    expect(of({ key: "Escape" })).toBe("close");
+    expect(of({ key: "z", ctrl: true })).toBe("undo");
+    expect(of({ key: "Enter", ctrl: true })).toBeNull();
+    expect(of({ key: "a" })).toBeNull();
   });
 });

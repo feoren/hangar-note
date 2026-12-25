@@ -2,7 +2,36 @@
   {
     "version": "0.13.0",
     "date": null,
-    "items": []
+    "items": [
+      {
+        "de": "Suchen und Ersetzen in der offenen Notiz: Strg+F sucht, Strg+H ersetzt, F3 springt weiter. „Alle ersetzen“ nimmst du mit einem Schritt zurück.",
+        "en": "Find and replace in the open note: Ctrl+F searches, Ctrl+H replaces, F3 goes on. A single undo takes back “Replace all”.",
+        "el": "Εύρεση και αντικατάσταση στην ανοιχτή σημείωση: Ctrl+F για εύρεση, Ctrl+H για αντικατάσταση, F3 για το επόμενο. Η μαζική αλλαγή αναιρείται με μία κίνηση.",
+        "es": "Buscar y reemplazar en la nota abierta: Ctrl+F busca, Ctrl+H reemplaza y F3 pasa al siguiente. «Reemplazar todo» se deshace en un solo paso.",
+        "fr": "Rechercher et remplacer dans la note ouverte : Ctrl+F recherche, Ctrl+H remplace, F3 passe au suivant. « Tout remplacer » s'annule en une seule fois.",
+        "it": "Trova e sostituisci nella nota aperta: Ctrl+F cerca, Ctrl+H sostituisce, F3 passa al successivo. «Sostituisci tutto» si annulla in un solo passo.",
+        "ja": "開いているメモ内で検索と置換ができます。Ctrl+F で検索、Ctrl+H で置換、F3 で次へ。「すべて置換」は 1 回の操作で元に戻せます。",
+        "pl": "Znajdowanie i zamiana w otwartej notatce: Ctrl+F szuka, Ctrl+H zamienia, F3 przechodzi dalej. „Zamień wszystko” cofniesz jednym krokiem.",
+        "pt": "Localizar e substituir na nota aberta: Ctrl+F busca, Ctrl+H substitui e F3 vai para o próximo. “Substituir tudo” é desfeito em um único passo.",
+        "ru": "Поиск и замена в открытой заметке: Ctrl+F ищет, Ctrl+H заменяет, F3 переходит дальше. «Заменить все» отменяется одним шагом.",
+        "tr": "Açık notta bul ve değiştir: Ctrl+F arar, Ctrl+H değiştirir, F3 sonrakine geçer. “Tümünü değiştir” tek adımda geri alınır.",
+        "zh": "在打开的笔记中查找和替换：Ctrl+F 查找，Ctrl+H 替换，F3 跳到下一处。“全部替换”一步即可撤销。"
+      },
+      {
+        "de": "Behoben: Rückgängig konnte Text durcheinanderbringen, wenn sich eine Haftnotiz zwischendurch an anderer Stelle geändert hatte.",
+        "en": "Fixed: Undo could jumble the text when a sticky note had been changed elsewhere in the meantime.",
+        "el": "Διορθώθηκε: η αναίρεση μπορούσε να μπερδέψει το κείμενο αν το αυτοκόλλητο σημείωμα είχε αλλάξει στο μεταξύ αλλού.",
+        "es": "Corregido: deshacer podía desordenar el texto si la nota adhesiva había cambiado entretanto en otro lugar.",
+        "fr": "Corrigé : annuler pouvait mélanger le texte si le pense-bête avait été modifié ailleurs entre-temps.",
+        "it": "Corretto: annullare poteva mescolare il testo se il post-it era stato modificato altrove nel frattempo.",
+        "ja": "修正: 付箋が別の場所で変更されたあとに元に戻すと、テキストが乱れることがある問題を直しました。",
+        "pl": "Naprawiono: cofnięcie mogło pomieszać tekst, jeśli karteczka została w międzyczasie zmieniona gdzie indziej.",
+        "pt": "Corrigido: desfazer podia embaralhar o texto se a nota adesiva tivesse sido alterada em outro lugar nesse meio-tempo.",
+        "ru": "Исправлено: отмена могла перепутать текст, если стикер тем временем изменили в другом месте.",
+        "tr": "Düzeltildi: yapışkan not bu arada başka bir yerde değiştiyse geri alma metni karıştırabiliyordu.",
+        "zh": "已修复：便笺在别处被更改后，撤销可能会弄乱文本。"
+      }
+    ]
   },
   {
     "version": "0.12.1",

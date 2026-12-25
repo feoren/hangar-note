@@ -49,6 +49,11 @@
 // CodeMirror keymap uses Ctrl+P, and the WebView's own print of the whole page stays caught
 // (`isBrowserKey`), so the key only ever prints a note.
 //
+// Ctrl+F searches in the open note and Ctrl+H also replaces, as in every text editor; F3 and
+// Shift+F3 go on (`matchFindShortcut`). They count only in a note (findKeys.ts): elsewhere they
+// stay what they were, caught and without effect. On macOS Cmd+H hides the app, so replacing is
+// Option+Cmd+F there, and Cmd+G goes on as well.
+//
 // The app menu binds nothing itself: it names the notes area's keys, and beside them the editor's
 // own (Ctrl+Z, Ctrl+Y, Ctrl+A; CodeMirror binds them).
 //
@@ -169,6 +174,51 @@ export function matchChatShortcut(event: KeyInfo, platform: Platform): boolean {
 
 export function chatShortcutLabel(platform: Platform, t: Translate): string {
   return chordLabel(CHAT, platform, t);
+}
+
+/** What the search in a note (editorFind.ts) does on a key. */
+export type FindAction = "find" | "replace" | "next" | "previous";
+
+const FIND: Chord = { shift: false, key: "F" };
+const REPLACE: Chord = { shift: false, key: "H" };
+
+/** The key of the search in a note, or `null`. */
+export function matchFindShortcut(event: KeyInfo, platform: Platform): FindAction | null {
+  const { key, shiftKey, altKey, ctrlKey, metaKey } = event;
+  if (key === "F3" && !altKey && !ctrlKey && !metaKey) return shiftKey ? "previous" : "next";
+  if (pressed(event, FIND, platform)) return "find";
+  if (platform !== "mac") return pressed(event, REPLACE, platform) ? "replace" : null;
+  // By position first: Option+F types another character.
+  if (altKey && metaKey && !ctrlKey && !shiftKey && event.code === "KeyF") return "replace";
+  return pressed(event, { shift: shiftKey, key: "G" }, platform)
+    ? shiftKey
+      ? "previous"
+      : "next"
+    : null;
+}
+
+/** "Strg+F", "Umschalt+F3" or "⌥⌘F", for tooltips, menus and the shortcuts dialog. */
+export function findShortcutLabel(action: FindAction, platform: Platform, t: Translate): string {
+  if (action === "next") return "F3";
+  if (action === "previous") return platform === "mac" ? "⇧F3" : `${t("key.shift")}+F3`;
+  if (action === "replace" && platform === "mac") return "⌥⌘F";
+  return chordLabel(action === "find" ? FIND : REPLACE, platform, t);
+}
+
+/**
+ * The keys inside the search bar of a note: Enter goes on (or replaces, in its field), with Shift
+ * back; Escape closes; Ctrl+Z (Cmd+Z) on one of its buttons takes back a replacement.
+ */
+export function matchFindBarKey(
+  event: KeyInfo,
+  platform: Platform,
+): "enter" | "shiftEnter" | "close" | "undo" | null {
+  const { key, shiftKey, altKey, ctrlKey, metaKey } = event;
+  if (!altKey && !ctrlKey && !metaKey) {
+    if (key === "Enter") return shiftKey ? "shiftEnter" : "enter";
+    if (key === "Escape" && !shiftKey) return "close";
+  }
+  return pressed(event, { shift: false, key: "Z" }, platform) ? "undo" : null;
 }
 
 export type TextSizeKey = "larger" | "smaller" | "reset";
@@ -532,8 +582,8 @@ export function hubShortcutLabel(action: HubAction, platform: Platform, t: Trans
  * Keys with which the WebView would reload, print or search the page (F5, Ctrl+R, Ctrl+P, Ctrl+F
  * and F3, also with Shift or Ctrl). A reload throws away what a note has not saved yet; the
  * WebView's print would put the whole window on paper, and the browser's find bar does not belong
- * in the app. The editor has no search of its own. Ctrl+P stays caught here and prints the note
- * instead (`matchPrintShortcut`, ADR 0037).
+ * in the app: a note has a search of its own (`matchFindShortcut`). Ctrl+P stays caught here and
+ * prints the note instead (`matchPrintShortcut`, ADR 0037).
  */
 export function isBrowserKey(event: KeyInfo, platform: Platform): boolean {
   if (event.key === "F5" || event.key === "F3") return !event.altKey && !event.metaKey;

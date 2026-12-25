@@ -2,14 +2,21 @@
 // one name that is the same for every locked note, and "Unlock". Its title is nowhere but in its
 // own text, not in the window's title either, and its color shows only while it is open.
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from "react";
 import { flushSync } from "react-dom";
 
 import { onCloseRequested, openHub, windowReady, type NoteFont } from "./api";
 import { noteTone, toneVariables, type Theme } from "./colors";
 import type { NoteEditor } from "./editor";
 import { useT } from "./i18n";
-import { CloseIcon, LockIcon } from "./icons";
+import { CloseIcon, LockIcon, SearchIcon } from "./icons";
 import * as lockedApi from "./lockedApi";
 import { copySecret, guardSecret } from "./lockedCopy";
 import { LockedEditor } from "./LockedEditor";
@@ -17,8 +24,11 @@ import { LockedProblem } from "./LockedNotices";
 import { LockedSticky, type StickyView } from "./lockedSticky";
 import type { Look } from "./looks";
 import { applyNoteTextStyle } from "./noteTextStyle";
+import { currentPlatform, findShortcutLabel } from "./shortcuts";
 import { fadeVariables } from "./stickyFade";
 import { TEXT_SIZE_DEFAULT } from "./textSize";
+
+const PLATFORM = currentPlatform();
 
 interface Props {
   label: string;
@@ -37,6 +47,7 @@ export function LockedNoteWindow({ label, theme, look, font, size = TEXT_SIZE_DE
   const view = useSyncExternalStore(sticky.subscribe, sticky.get);
   const { note } = view;
   const page = useRef<HTMLDivElement>(null);
+  const editor = useRef<NoteEditor | null>(null);
 
   // Ctrl+A may select from beside the note, where its own handlers hear nothing.
   useEffect(
@@ -106,6 +117,23 @@ export function LockedNoteWindow({ label, theme, look, font, size = TEXT_SIZE_DE
     >
       <header className="note-head" data-tauri-drag-region title={t("note.drag")}>
         <span className="note-head-fill" data-tauri-drag-region />
+        {/* No menu here, so the search has a button of its own. */}
+        {note !== null && (
+          <button
+            type="button"
+            className="icon-button"
+            title={t("common.withShortcut", {
+              label: t("find.menu"),
+              keys: findShortcutLabel("find", PLATFORM, t),
+            })}
+            aria-label={t("find.menu")}
+            onClick={() => {
+              editor.current?.find("find");
+            }}
+          >
+            <SearchIcon />
+          </button>
+        )}
         {note !== null && (
           <button
             type="button"
@@ -136,7 +164,12 @@ export function LockedNoteWindow({ label, theme, look, font, size = TEXT_SIZE_DE
       {note === null ? (
         <Cover key={view.epoch} sticky={sticky} view={view} />
       ) : (
-        <Open key={`${String(view.epoch)}-${String(view.key)}`} sticky={sticky} view={view} />
+        <Open
+          key={`${String(view.epoch)}-${String(view.key)}`}
+          sticky={sticky}
+          view={view}
+          editor={editor}
+        />
       )}
     </div>
   );
@@ -194,13 +227,18 @@ function Cover({ sticky, view }: { sticky: LockedSticky; view: StickyView }) {
   );
 }
 
-function Open({ sticky, view }: { sticky: LockedSticky; view: StickyView }) {
+interface OpenProps {
+  sticky: LockedSticky;
+  view: StickyView;
+  editor: RefObject<NoteEditor | null>;
+}
+
+function Open({ sticky, view, editor }: OpenProps) {
   const t = useT();
-  const editor = useRef<NoteEditor | null>(null);
   const { note, save, problem, told } = view;
   useEffect(() => {
     if (document.hasFocus()) editor.current?.focus();
-  }, []);
+  }, [editor]);
   if (note === null) return null;
   return (
     <>

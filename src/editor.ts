@@ -91,6 +91,7 @@ import {
 } from "./editorChat";
 import { formatChange, type Format } from "./editorFormat";
 import { closeFormatBar, formatBar, type EditorFormatBar } from "./editorFormatBar";
+import { foundIn, foundMoved, noteFind } from "./editorFind";
 import { cancelImageSize } from "./editorImageSize";
 import {
   imagePaste,
@@ -121,7 +122,12 @@ import {
 import { editorText, fencedBody, taskMarkOffset } from "./noteText";
 import { lineIcon } from "./lineIcon";
 import { lineNumberColumn } from "./lineNumberColumn";
-import { isFollowClick, matchFollowLinkShortcut, type Platform } from "./shortcuts";
+import {
+  isFollowClick,
+  matchFollowLinkShortcut,
+  type FindAction,
+  type Platform,
+} from "./shortcuts";
 import { TEXT_STYLE_EVENT } from "./noteTextStyle";
 
 /**
@@ -143,8 +149,9 @@ export interface NoteEditor {
   /** New content with an empty undo history (another note); cursor at the end. */
   load: (text: string) => void;
   /**
-   * The same note as it was changed elsewhere: only what differs is replaced, so the cursor, the
-   * scroll position and the undo history stay. It is no edit of the person: `onChange` is silent.
+   * The same note as it was changed elsewhere: only what differs is replaced, so the cursor and
+   * the scroll position stay. The undo history starts empty: older steps no longer know their
+   * places in the new text. It is no edit of the person: `onChange` is silent.
    */
   update: (text: string) => void;
   /**
@@ -171,6 +178,10 @@ export interface NoteEditor {
   pendingImages: () => Promise<void> | null;
   /** Closes the format bar over the selection (Escape); `false` when none is open. */
   closeFormatBar: () => boolean;
+  /** Opens the search of the note, with replacing on "replace", or goes on in it (F3). */
+  find: (action: FindAction) => void;
+  /** Closes the search (Escape), the cursor stays at its place; `false` when none is open. */
+  closeFind: () => boolean;
   /** Ends a change of an image's size (ADR 0038, Escape); `false` when none is under way. */
   cancelImageSize: () => boolean;
   /**
@@ -399,6 +410,8 @@ function taskDecorations(view: EditorView, label: string): DecorationSet {
           bullet?.[1] !== undefined && line.from + bullet[0].length - 1 === node.from
             ? line.from + bullet[1].length
             : node.from;
+        // A search that stands at the mark itself shows it.
+        if (foundIn(view.state, start, node.to)) return;
         ranges.push(
           Decoration.replace({ widget: new TaskWidget(checked, label) }).range(start, node.to),
         );
@@ -456,6 +469,7 @@ function taskPlugin(label: string) {
         if (
           update.docChanged ||
           update.viewportChanged ||
+          foundMoved(update) ||
           syntaxTree(update.startState) !== syntaxTree(update.state)
         ) {
           this.decorations = taskDecorations(update.view, label);
@@ -747,7 +761,9 @@ function dueDecorations(view: EditorView, due: EditorDue): DecorationSet {
         );
         const word = mark.repeat;
         if (word !== null && due.repeat !== undefined) {
-          const editing = shown.some((span) => span.from <= line.to && span.to >= line.from);
+          const editing =
+            shown.some((span) => span.from <= line.to && span.to >= line.from) ||
+            foundIn(view.state, line.from + word.from, line.from + word.to);
           const range = [line.from + word.from, line.from + word.to] as const;
           ranges.push(
             editing
@@ -780,6 +796,7 @@ function duePlugin(due: EditorDue) {
           update.viewportChanged ||
           update.selectionSet ||
           update.focusChanged ||
+          foundMoved(update) ||
           syntaxTree(update.startState) !== syntaxTree(update.state)
         ) {
           this.decorations = dueDecorations(update.view, due);
@@ -1463,8 +1480,10 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
   let readOnly = options.readOnly === true;
   let numbered = options.lineNumbers === true;
   const cursor = cursorReporter(options.onCursor);
+  const search = noteFind();
   const lock = new Compartment();
   const numbers = new Compartment();
+  const past = new Compartment();
   const allowed = styleNonce(parent.ownerDocument);
   const nonce: Extension = allowed === null ? [] : EditorView.cspNonce.of(allowed);
   /** The images of the note in this state: another note, another scope. */
@@ -1495,7 +1514,8 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     tell?.();
   };
   const format = (view: EditorView, wanted: Format) => {
-    if (view.state.readOnly) return;
+    // In the search bar, a key is not one for the text.
+    if (view.state.readOnly || search.focused(view)) return;
     // Without links, brackets are plain text here: nothing to put around the words.
     if (wanted === "link" && options.links === undefined) return;
     applyFormat(view, wanted, options.links?.suggest);
@@ -1510,8 +1530,9 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
       extensions: [
         lock.of(readOnlyLock(readOnly)),
         chatPreview,
+        search.extension,
         nonce,
-        history(),
+        past.of(history()),
         keymap.of([
           ...(options.calc === undefined
             ? []
@@ -1576,6 +1597,8 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     },
     load: (text) => {
       dropChat();
+      // The search bar goes with the note it searched. The focus is not put into the text: what is
+      // typed on would land in the other note.
       view.setState(state(text));
       cursor.report(view, true);
       tellChatWatchers();
@@ -1586,7 +1609,11 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
       view.dispatch({
         changes: change,
         annotations: [fromOutside.of(true), Transaction.addToHistory.of(false)],
+        effects: past.reconfigure([]),
       });
+      // Taken out and put back, the history is a new one. Kept, an undo would put old words into
+      // the middle of what was written elsewhere, and that would be saved.
+      view.dispatch({ effects: past.reconfigure(history()) });
     },
     toggleTask: (index) => {
       const number = index + 1;
@@ -1656,6 +1683,10 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
       return true;
     },
     closeFormatBar: () => closeFormatBar(view),
+    find: (action) => {
+      search.run(view, action);
+    },
+    closeFind: () => search.close(view),
     cancelImageSize: () => cancelImageSize(view),
     chatWatch: (listener) => {
       chatWatchers.add(listener);

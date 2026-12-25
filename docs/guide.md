@@ -59,6 +59,9 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
   strikethrough, heading, bulleted list, checklist item and a link to another note. A pressed button
   shows what the text already has, and a second click takes it away. `Escape` closes the bar. Every
   button names its key, and a sticky note offers the most used ones at the bottom while you write.
+- **Find and replace in the note.** `Ctrl+F` in a note opens a narrow bar at its top: it counts and
+  marks every match, `Enter` goes to the next one. `Ctrl+H` adds replacing, one match or all at once;
+  a single undo takes all of it back. Also in sticky notes, unlocked and shared notes.
 - **Quick notes.** `Ctrl+Shift+N` starts a new note that takes its title from its first line until
   you rename it with `F2`.
 - **A new note in one click, from anywhere.** Pin _New note (Hangar Note)_ from the Start menu to
@@ -578,6 +581,8 @@ editor needs for typing.
   shown
 - `Alt` and an arrow key on a card in the Paper look: move the card, also several selected ones; the
   arrow keys alone go to the nearest card
+- `Ctrl+F` in a note: search in it, `Ctrl+H`: search and replace, `F3` and `Shift+F3`: next and
+  previous match
 - `Ctrl+P`: print the open note or save it as a PDF
 - `Ctrl+Shift+A`: open or close the AI chat of the note
 - `Shift+F10` or the menu key: open the menu of a note, a color or a category

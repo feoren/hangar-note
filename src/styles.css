@@ -956,6 +956,288 @@ kbd {
   }
 }
 
+/* The search at the top of the note (editorFind.ts). On a page that scrolls as a whole it stays in
+   sight, so it is opaque. As narrow as a sticky note may be, both rows keep their columns. */
+.cm-find {
+  container-type: inline-size;
+  border-bottom: 1px solid color-mix(in srgb, var(--note-muted) 35%, transparent);
+  background: var(--note-bg);
+  color: var(--note-text);
+  font-size: 13px;
+  line-height: 1.3;
+  user-select: none;
+}
+
+.cm-find [hidden] {
+  display: none;
+}
+
+.cm-find-row {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  padding: 5px 8px;
+}
+
+.cm-find-row + .cm-find-row {
+  padding-top: 0;
+  padding-inline-start: 38px;
+}
+
+.cm-find button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.cm-find button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--note-text) 12%, transparent);
+}
+
+.cm-find button:disabled {
+  opacity: 0.4;
+}
+
+.cm-find button:focus-visible {
+  outline: 2px solid var(--note-text);
+  outline-offset: -2px;
+}
+
+/* Filled and ringed, so the state is not told by color alone. The arrow has the ring while an
+   option is on that is out of sight. */
+.cm-find button[aria-pressed="true"],
+.cm-find-more.on {
+  background: color-mix(in srgb, var(--note-text) 18%, transparent);
+  box-shadow: inset 0 0 0 1px var(--note-text);
+}
+
+.cm-find-more svg {
+  transition: transform 120ms var(--ease-out);
+}
+
+.cm-find-more[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.cm-find-word {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.cm-find button.cm-find-replace {
+  padding: 0 10px;
+}
+
+.cm-find button.cm-find-replace:not(:hover) {
+  background: color-mix(in srgb, var(--note-text) 8%, transparent);
+}
+
+.cm-find-replace + .cm-find-replace {
+  margin-inline-start: 4px;
+}
+
+.cm-find-replace svg {
+  display: none;
+}
+
+.cm-find-field {
+  display: flex;
+  flex: 0 1 340px;
+  align-items: center;
+  min-width: 0;
+  height: 28px;
+  margin-inline-end: 4px;
+  border: 1px solid color-mix(in srgb, var(--note-text) 55%, transparent);
+  border-radius: 5px;
+}
+
+.cm-find-field:focus-within {
+  border-color: var(--note-text);
+  box-shadow: 0 0 0 1px var(--note-text);
+}
+
+.cm-find-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 7px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+  user-select: text;
+}
+
+.cm-find-field input::placeholder {
+  color: var(--note-muted);
+  opacity: 1;
+}
+
+.cm-find-count {
+  flex: none;
+  color: var(--note-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-find-count:not(:empty) {
+  padding-inline-end: 7px;
+}
+
+.cm-find-none .cm-find-count {
+  color: var(--note-text);
+  font-weight: 600;
+}
+
+@container (max-width: 460px) {
+  .cm-find-field {
+    flex: 1;
+  }
+
+  /* The two buttons keep their words, on a line of their own. */
+  .cm-find-row + .cm-find-row {
+    flex-wrap: wrap;
+    row-gap: 5px;
+  }
+
+  .cm-find-row + .cm-find-row > .cm-find-field {
+    flex-basis: calc(100% - 72px);
+  }
+
+  /* Too low for one more line: signs, as the arrows beside them. */
+  @media (max-height: 260px) {
+    .cm-find-row + .cm-find-row {
+      flex-wrap: nowrap;
+    }
+
+    .cm-find-row + .cm-find-row > .cm-find-field {
+      flex-basis: 0;
+    }
+
+    .cm-find button.cm-find-replace {
+      margin-inline-start: 0;
+      padding: 0;
+    }
+
+    .cm-find button.cm-find-replace:not(:hover) {
+      background: transparent;
+    }
+
+    .cm-find-replace svg {
+      display: block;
+    }
+
+    .cm-find-name {
+      display: none;
+    }
+  }
+}
+
+@container (max-width: 300px) {
+  .cm-find-row {
+    gap: 0;
+    padding: 4px;
+  }
+
+  .cm-find-row + .cm-find-row {
+    padding-inline-start: 4px;
+  }
+
+  .cm-find button {
+    min-width: 24px;
+  }
+
+  .cm-find-field {
+    margin-inline-end: 2px;
+  }
+
+  .cm-find-field input {
+    padding: 0 0 0 5px;
+  }
+
+  /* "3/12" in place of "3 of 12"; the whole words are said to screen readers either way. */
+  .cm-find-count {
+    font-size: 0;
+  }
+
+  .cm-find-count::after {
+    font-size: 11px;
+    content: attr(data-short);
+  }
+
+  .cm-find-count:not(:empty) {
+    padding-inline: 2px 5px;
+  }
+}
+
+/* Every place quietly, the one the search stands at in reverse. */
+.cm-find-place {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--note-text) 16%, transparent);
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--note-text) 60%, transparent);
+}
+
+.cm-find-current,
+.cm-find-current * {
+  background: var(--note-text);
+  box-shadow: none;
+  color: var(--note-bg) !important;
+}
+
+@media (forced-colors: active) {
+  .cm-find-place {
+    outline: 1px solid;
+  }
+
+  .cm-find-current {
+    outline: 3px solid Highlight;
+  }
+}
+
+/* On a page the text scrolls by below the bar, whose surface and line reach from edge to edge: both
+   are only painted out there, so the page gets no wider. It takes the room above the text. */
+.note-page .cm-find {
+  border-image: linear-gradient(
+      color-mix(in srgb, var(--note-muted) 35%, transparent),
+      color-mix(in srgb, var(--note-muted) 35%, transparent)
+    )
+    0 0 1 / 0 0 1px / 0 100vmax;
+  box-shadow: 0 0 0 100vmax var(--note-bg);
+  clip-path: inset(0 -100vmax);
+}
+
+.note-pane .note-page:has(.cm-find):not(:has(> .note-heading, > .note-rename)) {
+  padding-top: 0;
+}
+
+/* Beside line numbers it starts at the edge. */
+.note-page[data-numbered] .cm-find {
+  margin-inline-start: calc(-12px - var(--number-column, 51px));
+}
+
+/* A sticky note gives the room of its formatting bar, and where it is very low its status line. */
+.note[data-look]:has(.cm-find) > .format-slot {
+  display: none;
+}
+
+@media (max-height: 220px) {
+  .note:has(.cm-find) > .cursor-footer {
+    display: none;
+  }
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;

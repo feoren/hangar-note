@@ -96,6 +96,7 @@ import { createNoteEditor, type NoteEditor } from "./editor";
 import { editorCalc } from "./editorCalc";
 import type { Format } from "./editorFormat";
 import { formatBarWords } from "./editorFormatBar";
+import { takeFindKey } from "./findKeys";
 import { errorMessage } from "./errors";
 import { UNTITLED_TITLES, useT, type Language, type MessageKey } from "./i18n";
 import {
@@ -123,6 +124,7 @@ import { createSaver, type SaveState } from "./saver";
 import { fadeVariables, isFaded } from "./stickyFade";
 import {
   currentPlatform,
+  findShortcutLabel,
   matchNoteShortcut,
   matchPrintShortcut,
   matchTabShortcut,
@@ -632,7 +634,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
       noteRef.current = fresh;
       textRef.current = fresh.text;
       setNote(fresh);
-      editor.current?.load(fresh.text);
+      editor.current?.update(fresh.text);
       setProgress(checklistProgress(fresh.text));
       setTooLarge(false);
       setSaveState("saved");
@@ -771,7 +773,12 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // The dialog has the keys while it is open; its Escape closes only it.
-      if (hangarOpen || picking || inChat(event.target)) return;
+      if (hangarOpen || picking) return;
+      if (takeFindKey(event, host.current, editor.current)) {
+        setMenuOpen(false);
+        return;
+      }
+      if (inChat(event.target)) return;
       if (matchPrintShortcut(event, PLATFORM)) {
         // Never the WebView's print of this small window, also in development where the guard
         // lets the key through (browserGuard.ts).
@@ -793,6 +800,8 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
       const action = matchNoteShortcut(event, PLATFORM);
       if (action === null) return;
       if (action === "leave") {
+        // This Escape ends a composition (Japanese, Chinese), nothing else.
+        if (event.isComposing) return;
         // A size being changed at an image is taken back first (ADR 0038).
         if (!menuOpen && editor.current?.cancelImageSize() === true) {
           event.preventDefault();
@@ -802,6 +811,12 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
         // The bar over a selection closes first; the next Escape leaves the editor.
         if (!menuOpen && editor.current?.closeFormatBar() === true) {
           event.preventDefault();
+          return;
+        }
+        // Then the search of the note; the cursor stays at its place.
+        if (!menuOpen && editor.current?.closeFind() === true) {
+          event.preventDefault();
+          event.stopPropagation();
           return;
         }
         if (menuOpen) {
@@ -1327,6 +1342,22 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
             <span className="menu-check" />
             {t("note.rollUp")}
           </button>
+          {note !== null && (
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-item"
+              data-menu-key="find"
+              onClick={() => {
+                setMenuOpen(false);
+                editor.current?.find("find");
+              }}
+            >
+              <span className="menu-check" />
+              <span className="menu-label">{t("find.menu")}</span>
+              <kbd className="menu-shortcut">{findShortcutLabel("find", PLATFORM, t)}</kbd>
+            </button>
+          )}
           {tabs.length > 1 && (
             <button type="button" role="menuitem" className="menu-item" onClick={toOwnWindow}>
               <span className="menu-check" />

@@ -10,6 +10,7 @@ import { editorDue } from "./dueDates";
 import { createNoteEditor, type NoteEditor } from "./editor";
 import { editorCalc } from "./editorCalc";
 import { formatBarWords } from "./editorFormatBar";
+import { useFindKeys } from "./findKeys";
 import { useT } from "./i18n";
 import { currentPlatform, matchNoteShortcut } from "./shortcuts";
 
@@ -79,6 +80,8 @@ export function LockedEditor(props: Props) {
   useLayoutEffect(() => {
     editorRef.current?.setReadOnly(readOnly);
   }, [editorRef, readOnly]);
+
+  useFindKeys(host, editorRef);
 
   return (
     <div

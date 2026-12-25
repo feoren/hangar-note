@@ -197,3 +197,39 @@ it("lets no text out by a selection that starts beside the note", async () => {
   expect(api.order).toEqual(["copy"]);
   window.getSelection()?.removeAllRanges();
 });
+
+it("searches in the open note, and its words leave the field only through the backend", async () => {
+  await start(COVERED);
+  expect(document.querySelector(`button[aria-label="${t("find.menu")}"]`)).toBeNull();
+  api.lockedStickyStatus.mockResolvedValue(OPEN);
+  act(() => {
+    document.querySelector<HTMLButtonElement>(".locked-cover .primary-button")?.click();
+  });
+  await settle();
+  act(() => {
+    document.querySelector<HTMLButtonElement>(`button[aria-label="${t("find.menu")}"]`)?.click();
+  });
+  const field = document.querySelector<HTMLInputElement>(".cm-find input");
+  if (field === null) throw new Error("no field");
+  expect(document.activeElement).toBe(field);
+  expect(field.getAttribute("autocomplete")).toBe("off");
+  expect(field.getAttribute("spellcheck")).toBe("false");
+  field.value = "secret words";
+  act(() => {
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(document.querySelector(".cm-find-current")?.textContent).toBe("secret words");
+  field.select();
+  api.order.length = 0;
+  const copy = new Event("copy", { bubbles: true, cancelable: true });
+  act(() => {
+    field.dispatchEvent(copy);
+  });
+  expect(copy.defaultPrevented).toBe(true);
+  expect(api.order).toEqual(["copy"]);
+  api.lockedStickyStatus.mockResolvedValue(COVERED);
+  fire("cover");
+  await settle();
+  expect(document.querySelector(".cm-find")).toBeNull();
+  holdsNothing();
+});

@@ -23,9 +23,10 @@ import { editorCalc } from "./editorCalc";
 import { DictationButton } from "./DictationButton";
 import { useDictationTarget } from "./useDictation";
 import { formatBarWords } from "./editorFormatBar";
+import { useFindKeys, usePageFind } from "./findKeys";
 import { HangarSendDialog } from "./HangarSendDialog";
 import { sessionLabel } from "./hangarSend";
-import { BackIcon, HistoryIcon, MoreIcon, PaletteIcon } from "./icons";
+import { BackIcon, HistoryIcon, MoreIcon, PaletteIcon, SearchIcon } from "./icons";
 import { PopupMenu, type MenuItem } from "./PopupMenu";
 import type { SaveState } from "./saver";
 import { UNTITLED_TITLES } from "./i18n";
@@ -40,7 +41,7 @@ import {
   type SharedEditing,
   type SharedSession,
 } from "./sharedNotes";
-import { matchHubShortcut, matchNoteShortcut } from "./shortcuts";
+import { findShortcutLabel, matchHubShortcut, matchNoteShortcut } from "./shortcuts";
 import { ChatButton, NoteChat } from "./NoteChat";
 import { useHangarInstalled } from "./useHangar";
 import { PLATFORM } from "./useNotesArea";
@@ -150,7 +151,8 @@ export function SharedPage({ m }: { m: NotesModel }) {
     if (started === null) return;
     void started.refresh(sharedRef.current.reread).then((fresh) => {
       if (fresh === null || session.current !== started) return;
-      editor.current?.load(fresh.text);
+      // In place: the cursor, the search bar and the focus stay.
+      editor.current?.update(fresh.text);
       setFirstTitle(titleFromText(fresh.text));
     });
   }, [shared.changed]);
@@ -245,6 +247,9 @@ export function SharedPage({ m }: { m: NotesModel }) {
     void shared.rename(current, typed);
   };
 
+  useFindKeys(host, editor);
+  usePageFind(m.setPageFind, editor, { shown: ready, writable: true });
+
   const menuItems = (): MenuItem[] => [
     {
       type: "action",
@@ -267,6 +272,16 @@ export function SharedPage({ m }: { m: NotesModel }) {
           },
         ]
       : []),
+    {
+      type: "action",
+      key: "find",
+      label: t("find.menu"),
+      icon: <SearchIcon size={14} />,
+      shortcut: findShortcutLabel("find", PLATFORM, t),
+      run: () => {
+        editor.current?.find("find");
+      },
+    },
     {
       type: "action",
       key: "versions",

@@ -88,6 +88,7 @@ async function page(status: LockedStatus, { layout = "hangar", narrow = false }:
     folderOfScope: () => null,
     openPlace: vi.fn(),
     backToNotes: vi.fn(),
+    setPageFind: vi.fn(),
   };
   /** The page in this place; the window may change it later. */
   const draw = (place: Place) => {

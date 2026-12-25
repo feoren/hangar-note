@@ -305,6 +305,109 @@ function chatScenes() {
   ]);
 }
 
+/**
+ * Check scenes of the search in a note (editorFind.ts): opened with its key, words typed, `next`
+ * times on; `replace` opens the second row too.
+ */
+function findScenes() {
+  const field = (index) => `${DOC}.querySelectorAll(".cm-find input")[${index}]`;
+  const fill = (index, text) => ({
+    run: `(() => {
+      const field = ${field(index)};
+      field.focus();
+      field.value = ${JSON.stringify(text)};
+      field.dispatchEvent(new field.ownerDocument.defaultView.Event("input", { bubbles: true }));
+      return true;
+    })()`,
+    ready: `(${field(index)}.value === ${JSON.stringify(text)})`,
+  });
+  const search = (words, { replace = null, next = 0 } = {}) => [
+    {
+      run: `(() => {
+        const content = ${DOC}.querySelector(".cm-content");
+        const win = content.ownerDocument.defaultView;
+        content.focus();
+        const init = { bubbles: true, cancelable: true, ctrlKey: true };
+        content.dispatchEvent(new win.KeyboardEvent("keydown", ${
+          replace === null
+            ? '{ key: "f", code: "KeyF", ...init }'
+            : '{ key: "h", code: "KeyH", ...init }'
+        }));
+        return true;
+      })()`,
+      ready: shows(".cm-find"),
+    },
+    ...(replace === null ? [] : [fill(1, replace)]),
+    fill(0, words),
+    ...Array(next).fill({
+      run: click(`.cm-find button[aria-label="${uiText("find.next")}"]`),
+      ready: "true",
+    }),
+  ];
+  // Pasted after the text; the last line alone holds the words, far below what is in sight.
+  const long = {
+    run: `(() => {
+      const content = ${DOC}.querySelector(".cm-content");
+      const win = content.ownerDocument.defaultView;
+      content.focus();
+      const data = new win.DataTransfer();
+      data.setData("text/plain", "A line of a very long note, nothing to see.\\n".repeat(23000) + "The **needle** at last.\\n\\nEnd".padEnd(400, "\\n"));
+      content.dispatchEvent(new win.ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      win.scrollTo(0, 0);
+      return true;
+    })()`,
+    ready: "true",
+  };
+  // The place is in sight: below the bar, above the end of the note.
+  const inSight = `(() => {
+    const place = ${DOC}.querySelector(".cm-find-current")?.getBoundingClientRect();
+    const bar = ${DOC}.querySelector(".cm-find").getBoundingClientRect();
+    const body = ${DOC}.querySelector(".note-body").getBoundingClientRect();
+    return place !== undefined && bar.top >= body.top - 1 && place.top >= bar.bottom && place.bottom <= body.bottom;
+  })()`;
+  const farOff = (words) => [
+    long,
+    ...search(words).slice(0, -1),
+    { ...fill(0, words), ready: inSight },
+  ];
+  const base = { maxBytes: 600 * KB, look: "hangar", check: true };
+  const hub = (name, title, steps, more = {}) => ({
+    ...base,
+    name,
+    file: `hangar-note-${name}`,
+    steps: [{ ready: count(".note-row, .card-open", 7) }, ...openNote(title), ...steps],
+    ...more,
+  });
+  const sticky = (name, steps, more = {}) => ({
+    ...base,
+    name,
+    file: `hangar-note-${name}`,
+    page: "sticky.html",
+    boot: STICKY_BOOT,
+    steps,
+    ...more,
+  });
+  const locked = { page: "sticky.html?window=locked-note-0", boot: shows(".cm-content", "Router") };
+  return [
+    hub("find", "Weekly sync", search("the", { next: 1 })),
+    hub("find-replace", "Shell snippets", search("branch", { replace: "tag", next: 1 })),
+    hub("find-marks", "Shell snippets", search("`git")),
+    hub("find-phone", "Weekly sync", search("the", { replace: "a" }), {
+      width: 420,
+      boot: count(".note-row", 7),
+    }),
+    hub("find-long", "Weekly sync", farOff("**needle")),
+    sticky("find-sticky-long", farOff("needle")),
+    sticky("find-sticky", search("the", { next: 1 })),
+    sticky("find-sticky-replace", search("the", { replace: "a" })),
+    sticky("find-sticky-none", search("mountain")),
+    sticky("find-sticky-200", [resizeSticky(200, 160), ...search("the", { next: 1 })]),
+    sticky("find-sticky-200-replace", [resizeSticky(200, 160), ...search("the", { replace: "a" })]),
+    sticky("find-sticky-numbers", search("the"), { storage: { [LINE_NUMBERS_KEY]: "1" } }),
+    sticky("locked-sticky-open-find", search("the", { next: 1 }), locked),
+  ];
+}
+
 /** Check scenes of the locked notes (ADR 0053, lockedMock.ts reads their names). */
 function lockedScenes() {
   const open = (ready) => ({ run: click('[data-focus-id="locked"]'), ready });
@@ -882,6 +985,7 @@ const SCENES = [
   },
   // From here on check scenes.
   ...chatScenes(),
+  ...findScenes(),
   ...lockedScenes(),
   {
     // Check only (ADR 0039): a card of the free board under the pointer, over the others, which

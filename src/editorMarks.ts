@@ -30,6 +30,7 @@ import {
 } from "@codemirror/view";
 
 import { codeTint } from "./codeColors";
+import { foundIn, foundSpan } from "./editorFind";
 import { LINK_DOUBLE_CLICK_MS, lineLinks } from "./links";
 import { imageLinks } from "./noteImages";
 
@@ -139,7 +140,8 @@ export function quietMarks(
         if (node.name === "ListMark") {
           const drawnAsBox = node.node.nextSibling?.name === "Task";
           const text = state.sliceDoc(node.from, node.to + 1);
-          if (!drawnAsBox && /^[-*+]\s$/.test(text)) add("bullet", node.from, node.to);
+          const asDot = !drawnAsBox && !foundIn(state, node.from, node.to);
+          if (asDot && /^[-*+]\s$/.test(text)) add("bullet", node.from, node.to);
           return;
         }
         if (touches(shown, node.from, node.to)) return;
@@ -257,7 +259,12 @@ class QuietMarks {
 
   private wanted(): readonly Span[] {
     const { state, hasFocus } = this.view;
-    return hasFocus && !state.readOnly ? touchedLines(state) : [];
+    const lines = hasFocus && !state.readOnly ? touchedLines(state) : [];
+    // The line a search stands in, too: its place may be in a mark or an address.
+    const found = foundSpan(state);
+    if (found === null) return lines;
+    const { from, to } = state.doc.lineAt(found.from);
+    return [...lines, { from, to }];
   }
 
   private draw() {

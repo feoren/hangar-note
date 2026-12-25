@@ -56,8 +56,10 @@ import { PopupMenu, type MenuItem } from "./PopupMenu";
 import { sharedTitleShown } from "./sharedNotes";
 import { SECRET_FIELD } from "./secretField";
 import { keepTabIn } from "./sheetFocus";
+import { findShortcutLabel } from "./shortcuts";
+import { usePageFind } from "./findKeys";
 import { useDictationTarget } from "./useDictation";
-import { dotStyle } from "./useNotesArea";
+import { dotStyle, PLATFORM } from "./useNotesArea";
 
 /** A typing pause before the checklist is counted again. */
 const COUNT_DELAY_MS = 200;
@@ -513,6 +515,7 @@ function Note({ area, view, opened, m, layout, narrow, lines }: NoteProps) {
       if (counting.current !== null) clearTimeout(counting.current);
     };
   }, []);
+  usePageFind(m.setPageFind, editor, { shown: true, writable: typing });
   useDictationTarget(() =>
     editor.current === null || !typing
       ? null
@@ -545,6 +548,16 @@ function Note({ area, view, opened, m, layout, narrow, lines }: NoteProps) {
           },
         ]
       : []),
+    {
+      type: "action",
+      key: "find",
+      label: t("find.menu"),
+      icon: <SearchIcon size={14} />,
+      shortcut: findShortcutLabel("find", PLATFORM, t),
+      run: () => {
+        editor.current?.find("find");
+      },
+    },
     {
       type: "action",
       key: "versions",
