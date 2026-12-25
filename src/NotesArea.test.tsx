@@ -350,6 +350,25 @@ const shared = vi.hoisted(() => {
 
 vi.mock("./sharedApi", () => shared);
 
+/** The commands of the locked notes (ADR 0053): none answer unless a test puts a backend here. */
+const lockedNotes = vi.hoisted((): { backend: Record<string, unknown> | null } => ({
+  backend: null,
+}));
+
+vi.mock("./lockedApi", async (importOriginal) => {
+  const real: Record<string, unknown> = {
+    ...(await importOriginal<typeof import("./lockedApi")>()),
+  };
+  const command = (name: string, own: unknown) =>
+    typeof own !== "function"
+      ? own
+      : (...given: unknown[]): unknown => {
+          const stand = lockedNotes.backend?.[name];
+          return Reflect.apply(typeof stand === "function" ? stand : own, undefined, given);
+        };
+  return Object.fromEntries(Object.entries(real).map(([name, own]) => [name, command(name, own)]));
+});
+
 const editor = vi.hoisted(
   (): {
     options: EditorOptions | null;
@@ -437,6 +456,7 @@ const { dictation } = await import("./useDictation");
 const { BACKLINKS_DELAY_MS, forgetSession } = await import("./useNotesArea");
 const { restoreSession } = await import("./hubSession");
 const { hubMemory, searchNotes } = await import("./api");
+const { fakeBackend } = await import("./lockedFake.testing");
 
 const t = createTranslator("de");
 const baseApp: AppSettings = {
@@ -9840,5 +9860,92 @@ describe("notes area: a question of the chat that waits", () => {
     await settle();
     expect(container.querySelector(".ro-chip")).not.toBeNull();
     expect(container.querySelector(".note-chat .chat-consent")).not.toBeNull();
+  });
+});
+
+describe("notes area: the look while a locked note is open (ADR 0053)", () => {
+  afterEach(() => {
+    lockedNotes.backend = null;
+  });
+
+  /** A locked note open in the look Hangar, in a window that takes a saved look over. */
+  async function openLocked() {
+    const backend = fakeBackend();
+    lockedNotes.backend = backend;
+    api.setSettings.mockImplementation((saved: NonNullable<AppSettings["settings"]>) =>
+      Promise.resolve(saved),
+    );
+    const applySaved: AppSettings["applySaved"] = (saved) => {
+      app = { ...app, look: saved.look, settings: { ...saved, autostart: false } };
+      root.render(
+        <I18nContext.Provider value={t}>
+          <NotesArea app={app} />
+        </I18nContext.Provider>,
+      );
+    };
+    await render("hangar", { applySaved });
+    await click(navItem(t("locked.title")));
+    await settle();
+    const first = container.querySelector<HTMLElement>(".locked-list .note-row");
+    if (!first) throw new Error("no locked note");
+    await click(first);
+    await settle();
+    expect(container.querySelector(".locked-note.hangar-editor")).not.toBeNull();
+    return backend;
+  }
+  const ways: [string, () => Promise<void>][] = [
+    [
+      "the switch",
+      async () => {
+        const option = container.querySelector<HTMLElement>('.look-option[data-look="paper"]');
+        if (!option) throw new Error("no switch");
+        await click(option);
+      },
+    ],
+    [
+      "the app menu",
+      async () => {
+        await openAppMenu(t("menu.view"));
+        await click(appMenuItem(t("look.paper")));
+      },
+    ],
+  ];
+
+  it.each(ways)(
+    "saves and closes it before %s turns to paper, or keeps the look",
+    async (_, way) => {
+      const backend = await openLocked();
+      backend.lockedClose.mockRejectedValueOnce("not-saved");
+      await way();
+      await settle();
+      expect(backend.lockedClose).toHaveBeenCalledTimes(1);
+      expect(api.setSettings).not.toHaveBeenCalled();
+      expect(container.querySelector(".locked-note.hangar-editor")).not.toBeNull();
+
+      await way();
+      await settle();
+      expect(backend.lockedClose).toHaveBeenCalledTimes(2);
+      expect(api.setSettings).toHaveBeenCalledTimes(1);
+      expect(container.querySelector(".locked-note")).toBeNull();
+      expect(container.querySelector(".layout-paper .locked-cards .card")).not.toBeNull();
+    },
+  );
+
+  it("holds the look too when paper comes from the settings, until the note is closed", async () => {
+    const backend = await openLocked();
+    backend.lockedClose.mockRejectedValueOnce("not-saved");
+    await rerender("paper");
+    expect(backend.lockedClose).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(".locked-note.hangar-editor")).not.toBeNull();
+    expect(container.querySelector(".paper-sheet")).toBeNull();
+
+    // Chosen once more: the settings say paper already, only the note was in the way.
+    const [first] = ways;
+    await first?.[1]();
+    await settle();
+    expect(backend.lockedClose).toHaveBeenCalledTimes(2);
+    expect(api.setSettings).not.toHaveBeenCalled();
+    expect(container.querySelector(".locked-note")).toBeNull();
+    expect(container.querySelector(".layout-paper .locked-cards .card")).not.toBeNull();
   });
 });

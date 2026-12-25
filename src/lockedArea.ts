@@ -765,8 +765,21 @@ export class LockedArea {
       return false;
     }
     this.stopWriting();
-    this.set({ opened: null, closing: false, panel: null, save: "saved", saveProblem: null });
-    if (blank === opened.note.id) await this.throwAway(session, blank);
+    const { list } = this.view;
+    const thrown = blank === opened.note.id;
+    this.set({
+      opened: null,
+      closing: false,
+      panel: null,
+      save: "saved",
+      saveProblem: null,
+      // Its row goes along at once, or the focus would land on it just before it is gone. If it
+      // stays after all, the list below brings it back.
+      ...(thrown && list !== null
+        ? { list: { ...list, rows: list.rows.filter((row) => row.id !== blank) } }
+        : {}),
+    });
+    if (thrown) await this.throwAway(session, blank);
     if (this.view.session !== session) return false;
     await this.loadList();
     return this.view.session === session;
@@ -1124,6 +1137,10 @@ export function lockedScreen(view: LockedView): LockedScreen {
   if (placesToOpen(status).length > 0) return "unlock";
   return status.home.is === "none" && placesThere(status).length === 0 ? "intro" : "closed";
 }
+
+/** Whether a note shows in the list's place or beside it; says nothing about which one. */
+export const lockedNoteShown = (view: LockedView): boolean =>
+  view.opened !== null && view.panel === null && lockedScreen(view) === "open";
 
 /** The place that is open now. */
 export const openPlace = (status: LockedStatus | null): VaultRow | null =>

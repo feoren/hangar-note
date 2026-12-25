@@ -336,12 +336,12 @@ function lockedScenes() {
   const menu = [
     ...note,
     {
-      run: click(`.locked-note-bar button[aria-label="${uiText("notes.more")}"]`),
+      run: click(`.locked-note button[aria-label="${uiText("notes.more")}"]`),
       ready: shows(".popup-menu"),
     },
   ];
   const pageMenu = {
-    run: click('.shared-page-head button[aria-haspopup="menu"]'),
+    run: click('.locked-strip button[aria-haspopup="menu"]'),
     ready: shows(".popup-menu"),
   };
   const lock = [open(card(uiText("locked.closed"))), press("locked.unlockHello", listed)];
@@ -369,7 +369,7 @@ function lockedScenes() {
     ],
     unwatched: [open(card(uiText("locked.errNotWatched")))],
     list: lock,
-    empty: [open(shows(".locked-rows", uiText("locked.empty")))],
+    empty: [open(shows(".locked-list", uiText("locked.empty")))],
     note,
     menu,
     versions: [

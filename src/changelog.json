@@ -2,7 +2,22 @@
   {
     "version": "0.12.0",
     "date": null,
-    "items": []
+    "items": [
+      {
+        "de": "Gesperrte Notizen sehen entsperrt jetzt aus wie alle anderen, mit Liste, Farben und Fußzeile. Ein Schloss zeigt dir, dass sie gesperrt sind.",
+        "en": "Unlocked, your locked notes now look like all the others, with list, colors and footer. A lock shows that they are locked notes.",
+        "el": "Όταν τις ξεκλειδώνεις, οι κλειδωμένες σημειώσεις μοιάζουν πλέον με τις άλλες, με λίστα, χρώματα και υποσέλιδο. Ένα λουκέτο τις ξεχωρίζει.",
+        "es": "Al desbloquearlas, tus notas bloqueadas se ven ahora como las demás, con lista, colores y pie. Un candado indica que son notas bloqueadas.",
+        "fr": "Une fois ouvertes, tes notes verrouillées ressemblent aux autres, avec liste, couleurs et pied de page. Un cadenas les distingue.",
+        "it": "Una volta aperte, le note bloccate ora sembrano tutte le altre, con elenco, colori e piè di pagina. Un lucchetto le distingue.",
+        "ja": "ロックを解除すると、ロックしたメモもほかのメモと同じ見た目になりました。一覧、色、フッターも同じで、鍵のマークが目印です。",
+        "pl": "Po odblokowaniu zablokowane notatki wyglądają teraz jak wszystkie inne, z listą, kolorami i stopką. Wyróżnia je kłódka.",
+        "pt": "Depois de desbloqueadas, as notas bloqueadas têm agora o aspeto das outras, com lista, cores e rodapé. Um cadeado distingue-as.",
+        "ru": "После разблокировки закрытые заметки выглядят как все остальные: со списком, цветами и нижней строкой. Их отличает значок замка.",
+        "tr": "Kilidi açılınca kilitli notlar artık diğerleri gibi görünür: liste, renkler ve alt bilgiyle. Bir kilit simgesi onları ayırt eder.",
+        "zh": "解锁后，锁定的笔记现在与其他笔记外观一致，有列表、颜色和页脚。锁形图标表示它们是锁定的笔记。"
+      }
+    ]
   },
   {
     "version": "0.11.0",

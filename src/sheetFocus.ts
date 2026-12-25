@@ -1,4 +1,4 @@
-// Keeps Tab inside the paper look's open sheet (PaperLayout.tsx), a modal dialog.
+// Keeps Tab inside the paper look's open sheet (PaperLayout.tsx, LockedOpen.tsx), a modal dialog.
 
 /** What can take the focus inside the sheet. */
 const FOCUSABLE =

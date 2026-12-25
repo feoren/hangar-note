@@ -7479,18 +7479,9 @@ p.shared-line {
 
 /* Locked notes (ADR 0053): LockedPage.tsx, LockedNoteWindow.tsx. ------------------------------- */
 
+/* Only the guard around the notes (LockedPage.tsx): what it holds fills the room as ever. */
 .locked-page {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  container-type: inline-size;
-}
-
-.locked-page .shared-page-head .secondary-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  height: 100%;
 }
 
 .locked-body {
@@ -7498,6 +7489,7 @@ p.shared-line {
   flex: 1;
   flex-direction: column;
   min-height: 0;
+  container-type: inline-size;
 }
 
 .locked-body-card {
@@ -7700,39 +7692,49 @@ p.shared-line {
   margin-bottom: 8px;
 }
 
-.locked-open {
-  display: grid;
-  flex: 1;
-  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
-  min-height: 0;
+/* Nothing to tell: the lines stay for screen readers, without a gap under the head. */
+.locked-lines:not(:has(p:not(:empty))) > * {
+  margin: 0;
 }
 
-.locked-list {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  border-inline-end: 1px solid var(--border);
-}
-
-.locked-list-top {
+/* The open notes look like the others (.layout-*). What says that they are locked: this strip over
+   the list with the area's name, a lock and "Lock now", and a lock at every title. */
+.locked-strip {
   display: flex;
   flex: none;
   align-items: center;
   gap: 4px;
-  padding: 10px;
+  padding: 5px 8px 5px calc(var(--row-inset) + 6px);
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
 }
 
-.locked-rows {
-  flex: 1;
-  min-height: 0;
-  padding: 0 8px 12px;
-  overflow: auto;
+/* A long name breaks into two lines, the buttons stay beside it. */
+.locked-strip-title {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
 }
 
-.locked-rows .shared-line,
-.locked-rows .shared-hints {
-  margin-inline: 6px;
+.locked-strip-title svg,
+.locked-crumb svg {
+  flex: none;
+}
+
+.locked-strip-title svg {
+  color: var(--accent);
+}
+
+.locked-strip .locked-now {
+  flex: none;
+  min-height: 28px;
+  padding-inline: 10px;
+  font-size: 12.5px;
 }
 
 .locked-list .locked-note-row {
@@ -7740,10 +7742,58 @@ p.shared-line {
   min-height: 44px;
 }
 
-/* No tools cover the time here: a note's actions are in its own menu. */
+.locked-note-row .note-row-head {
+  align-items: center;
+}
+
+/* No tools cover the time here: a note's actions are in its own head. */
 .locked-list .note-item:hover .note-row-meta,
 .locked-list .note-item:focus-within .note-row-meta {
   opacity: 1;
+}
+
+.locked-list .notes-welcome > .shared-hints,
+.locked-list .hangar-empty > .shared-hints {
+  margin: 12px 0 0;
+}
+
+/* Cards without a place of their own, as wide as those on the free board. */
+.locked-cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+}
+
+/* The lock and the desktop stand together at the start, only the time at the end. */
+.locked-cards .card-meta .note-row-mark {
+  margin-inline-end: 0;
+}
+
+.locked-cards .note-row-time {
+  margin-inline-start: auto;
+}
+
+.locked-sign {
+  display: inline-flex;
+  flex: none;
+  padding-inline-start: 6px;
+}
+
+.locked-crumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.locked-crumb span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sheet-head .locked-crumb {
+  color: inherit;
+}
+
+.sheet-head .locked-now {
+  border-radius: 999px;
 }
 
 .locked-row-look,
@@ -7753,31 +7803,15 @@ p.shared-line {
   color: var(--warn);
 }
 
-.locked-row-look {
-  margin-inline-end: 4px;
-  vertical-align: -2px;
-}
-
-.note-pane.locked-note {
-  grid-area: auto;
-  min-width: 0;
-  min-height: 0;
-}
-
-.locked-note-bar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  min-height: 44px;
-  padding: 4px 10px;
-}
-
-.locked-back {
-  display: none;
+/* What the note's tone does not reach: lines in the app's own colors under its head. */
+.locked-note > .locked-lines:has(p:not(:empty)) {
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-raised);
+  color: var(--text);
 }
 
 .locked-note-line {
+  --note-text: var(--text);
   display: flex;
   flex: none;
   flex-wrap: wrap;
@@ -7786,6 +7820,7 @@ p.shared-line {
   padding: 8px 16px;
   border-block: 1px solid var(--border);
   background: var(--panel-raised);
+  color: var(--text);
   line-height: 1.45;
 }
 
@@ -7806,23 +7841,6 @@ p.shared-line {
   /* The title first, its two buttons below it. */
   .locked-trash-row .trash-text {
     flex-basis: 100%;
-  }
-
-  .locked-open {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .locked-list {
-    border-inline-end: 0;
-  }
-
-  .locked-open[data-showing="list"] > .locked-placeholder,
-  .locked-open[data-showing="note"] > .locked-list {
-    display: none;
-  }
-
-  .locked-back {
-    display: inline-flex;
   }
 }
 

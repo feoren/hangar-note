@@ -5,6 +5,7 @@
 
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
+import type { CursorStore } from "./cursorStats";
 import { editorDue } from "./dueDates";
 import { createNoteEditor, type NoteEditor } from "./editor";
 import { editorCalc } from "./editorCalc";
@@ -24,6 +25,8 @@ interface Props {
   copy: (text: string) => Promise<boolean>;
   onImageRefused: () => void;
   editorRef: RefObject<NoteEditor | null>;
+  /** Where the status line gets the cursor's numbers from; without one nobody measures. */
+  cursor?: CursorStore;
 }
 
 export function LockedEditor(props: Props) {
@@ -50,6 +53,7 @@ export function LockedEditor(props: Props) {
         latest.current.onChange(text);
       },
       onFocus: () => undefined,
+      ...(latest.current.cursor === undefined ? {} : { onCursor: latest.current.cursor.set }),
       codeCopy: {
         label: t("code.copy"),
         copied: t("code.copied"),

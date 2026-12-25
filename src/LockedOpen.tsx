@@ -1,32 +1,38 @@
-// The locked notes while they are open (ADR 0053): the list on the left, the note on the right, one
-// at a time where the room is narrow. Everything beyond writing waits in the note's own menu.
-// Nothing here can print, export, chat about or send a note, and no image goes into one.
+// The locked notes while they are open (ADR 0053), in the places and the clothes of every other note:
+// the same columns, cards, heads and status line as HangarLayout.tsx, HangarNarrowLayout.tsx and
+// PaperLayout.tsx, from the same styles. Two things tell them apart: a lock beside every title, and
+// the strip over the list that names them and locks them again. What has no data here is left out:
+// nothing can preview, print, export, chat about or send a locked note, and no image goes into one.
 
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import {
   colorName,
   noteTone,
   paletteColors,
   rowToneVariables,
+  toneVariables,
   type NoteColor,
-  type Theme,
 } from "./colors";
-import { DictationButton } from "./DictationButton";
+import { CursorFooter } from "./CursorFooter";
+import { createCursorStore } from "./cursorStats";
 import type { NoteEditor } from "./editor";
 import { relativeTime } from "./format";
-import { UNTITLED_TITLES, useT, type Language } from "./i18n";
+import { edgeDot, LIST_ID } from "./HangarLayout";
+import { UNTITLED_TITLES, useT } from "./i18n";
 import {
   AlertIcon,
   BackIcon,
   CheckIcon,
+  CloseIcon,
   DesktopIcon,
   HistoryIcon,
   LockIcon,
   MoreIcon,
   PlusIcon,
   SearchIcon,
-  CloseIcon,
+  TaskIcon,
 } from "./icons";
 import {
   notesElsewhere,
@@ -37,114 +43,316 @@ import {
   type LockedView,
 } from "./lockedArea";
 import { LockedEditor } from "./LockedEditor";
-import type { LockedRow, LockedTrashRow } from "./lockedNotes";
+import type { LockedRow } from "./lockedNotes";
 import { LockedProblem, useLine } from "./LockedNotices";
+import type { LockedHost } from "./LockedPage";
 import { listLines } from "./lockedTexts";
+import type { Layout } from "./looks";
+import { LookSwitch } from "./LookSwitch";
+import { edgeStyle, Progress } from "./NoteParts";
+import { titleFromText } from "./notes";
+import { checklistProgress } from "./noteText";
 import { PopupMenu, type MenuItem } from "./PopupMenu";
 import { sharedTitleShown } from "./sharedNotes";
-import { titleFromText } from "./notes";
+import { SECRET_FIELD } from "./secretField";
+import { keepTabIn } from "./sheetFocus";
 import { useDictationTarget } from "./useDictation";
 import { dotStyle } from "./useNotesArea";
 
-export interface OpenLook {
-  language: Language;
-  now: number;
-  theme: Theme;
-  newColor: NoteColor;
-  colorNames: Partial<Record<NoteColor, string>>;
-  ownColors: Parameters<typeof paletteColors>[0];
-}
+/** A typing pause before the checklist is counted again. */
+const COUNT_DELAY_MS = 200;
 
 interface Props {
   area: LockedArea;
   view: LockedView;
-  look: OpenLook;
+  m: LockedHost;
 }
 
-export function LockedOpen({ area, view, look }: Props) {
+interface OpenProps extends Props {
+  layout: Layout;
+  narrow: boolean;
+  listResize: ReactNode;
+  /** The menu of the whole area: the trash and Windows Hello. */
+  menu: ReactNode;
+  /** What needs a look, above the list. */
+  notices: ReactNode;
+  /** What just happened or did not work: in the open note, or else above the list. */
+  lines: ReactNode;
+}
+
+export function LockedOpen(props: OpenProps) {
+  const { area, view, m, layout, narrow, listResize, lines } = props;
   const t = useT();
-  const { opened, panel } = view;
-  if (panel !== null && panel !== "versions") {
-    return <TrashList area={area} view={view} rows={panel.rows} look={look} />;
-  }
-  return (
-    <div className="locked-open" data-showing={opened === null ? "list" : "note"}>
-      <List area={area} view={view} look={look} />
-      {opened === null ? (
-        <div className="note-placeholder locked-placeholder">
-          {(view.list?.rows.length ?? 0) > 0 && (
-            <p>{t(writableHere(view.status) ? "notes.pick" : "notes.pickReadOnly")}</p>
-          )}
-        </div>
+  const { opened, list } = view;
+  const writable = writableHere(view.status);
+  const empty = list?.rows.length === 0;
+  // A new note opens before the list knows it, and has its place at once.
+  const blank = empty && writable && opened === null;
+  const paper = layout === "paper";
+  const switchInList = paper || (layout === "hangarNarrow" && (blank || (narrow && !opened)));
+  // Where the notes were left, for the focus once the note is closed.
+  const [last, setLast] = useState<string | null>(null);
+  if (opened !== null && opened.note.id !== last) setLast(opened.note.id);
+
+  const listed = (
+    <>
+      <ListHead
+        area={area}
+        view={view}
+        m={m}
+        className={paper ? "paper-top" : undefined}
+        blank={blank}
+        end={switchInList ? <LookSwitch m={m} /> : undefined}
+      />
+      <div className="locked-strip">
+        <h1 className="locked-strip-title">
+          <LockIcon size={14} />
+          <span>{t("locked.title")}</span>
+        </h1>
+        <LockNow area={area} />
+        {props.menu}
+      </div>
+      {props.notices}
+      {opened === null && lines}
+      {blank ? (
+        <Blank area={area} view={view} m={m} centered={layout !== "hangar"} />
       ) : (
-        <Note key={opened.key} area={area} view={view} opened={opened} look={look} />
+        <Rows area={area} view={view} m={m} paper={paper} last={last} />
+      )}
+    </>
+  );
+  const note = opened !== null && (
+    <Note
+      key={opened.key}
+      area={area}
+      view={view}
+      opened={opened}
+      m={m}
+      layout={layout}
+      narrow={narrow}
+      lines={lines}
+    />
+  );
+
+  if (paper) {
+    return (
+      <div className={blank ? "notes-area layout-paper is-empty" : "notes-area layout-paper"}>
+        <div className="paper-room locked-list" inert={opened !== null}>
+          {listed}
+        </div>
+        {opened !== null && (
+          <div className="paper-scrim" aria-hidden="true" onClick={() => void area.closeNote()} />
+        )}
+        {note}
+      </div>
+    );
+  }
+  const wide = layout === "hangar";
+  return (
+    <div
+      className={`notes-area ${wide ? "layout-hangar" : "layout-hangar-narrow"}${blank ? " is-empty" : ""}`}
+      data-pane={wide ? undefined : opened === null ? "list" : "note"}
+    >
+      <section
+        id={wide ? LIST_ID : undefined}
+        className="list-pane locked-list"
+        aria-label={t("notes.list")}
+        aria-busy={list === null}
+      >
+        {listed}
+      </section>
+      {wide && listResize}
+      {opened === null ? (
+        <section
+          className={wide ? "note-pane hangar-editor" : "note-pane"}
+          aria-label={t("notes.noteLabel")}
+        >
+          <div className={wide ? "pane-tools" : "note-bar"}>
+            {!switchInList && (
+              <span className="bar-end">
+                <LookSwitch m={m} />
+              </span>
+            )}
+          </div>
+          <div className="note-placeholder">
+            {list !== null && !empty && <p>{t(writable ? "notes.pick" : "notes.pickReadOnly")}</p>}
+          </div>
+        </section>
+      ) : (
+        note
       )}
     </div>
   );
 }
 
-function List({ area, view, look }: Props) {
+export function LockNow({ area }: { area: LockedArea }) {
   const t = useT();
-  const say = useLine(look.language);
-  const field = useRef<HTMLInputElement>(null);
-  const { list, hits, query, status, opened } = view;
-  const writable = writableHere(status);
-  const rows = (list?.rows ?? []).filter((row) => hits === null || hits.includes(row.id));
-  const elsewhere = status === null ? 0 : notesElsewhere(status);
-  const empty = list !== null && list.rows.length === 0;
   return (
-    <section className="locked-list" aria-label={t("locked.title")} aria-busy={list === null}>
-      <div className="locked-list-top">
-        <label className="search">
-          <SearchIcon />
-          <input
-            ref={field}
-            type="search"
-            value={query}
-            placeholder={t("notes.searchShort")}
-            aria-label={t("locked.search")}
-            maxLength={200}
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
-            onChange={(event) => {
-              area.search(event.currentTarget.value);
-            }}
-            onKeyDown={(event) => {
-              if (event.key !== "Escape" || query === "") return;
-              event.preventDefault();
-              area.search("");
-            }}
-          />
-          {query !== "" && (
-            <button
-              type="button"
-              className="icon-button search-clear"
-              aria-label={t("notes.searchClear")}
-              title={t("notes.searchClear")}
-              onClick={() => {
-                area.search("");
-                field.current?.focus();
+    <button
+      type="button"
+      className="secondary-button locked-now"
+      onClick={() => {
+        area.lockNow();
+      }}
+    >
+      {t("locked.lockNow")}
+    </button>
+  );
+}
+
+/** The lock that marks a note as a locked one, said in words to a screen reader. */
+function LockSign({ className }: { className: string }) {
+  const t = useT();
+  return (
+    <span className={className} title={t("locked.sticky")}>
+      <LockIcon size={14} />
+      <span className="sr-only">{t("locked.sticky")}</span>
+    </span>
+  );
+}
+
+function NewNote({ area, view, m, wordy }: Props & { wordy: boolean }) {
+  const t = useT();
+  return (
+    <button
+      type="button"
+      className={wordy ? "primary-button" : "primary-button list-new"}
+      data-focus-id="new"
+      data-locked-focus={wordy ? "" : undefined}
+      aria-label={t("notes.new")}
+      title={`${t("notes.new")} (${m.quickKeys})`}
+      disabled={view.busy !== null}
+      onClick={() => void area.create(t("notes.untitled"), m.newNoteColor)}
+    >
+      <PlusIcon size={16} />
+      {wordy && t("notes.new")}
+    </button>
+  );
+}
+
+function ListHead({
+  area,
+  view,
+  m,
+  className,
+  blank,
+  end,
+}: Props & { className: string | undefined; blank: boolean; end: ReactNode }) {
+  const t = useT();
+  const field = useRef<HTMLInputElement>(null);
+  const { query } = view;
+  return (
+    <div className={className === undefined ? "list-top" : `list-top ${className}`}>
+      {!blank && (
+        <div className="search-wrap">
+          <label className="search">
+            <SearchIcon />
+            <input
+              ref={field}
+              type="search"
+              value={query}
+              placeholder={t("notes.searchShort")}
+              aria-label={t("locked.search")}
+              maxLength={200}
+              {...SECRET_FIELD}
+              onChange={(event) => {
+                area.search(event.currentTarget.value);
               }}
-            >
-              <CloseIcon />
-            </button>
-          )}
-        </label>
-        {writable && (
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t("notes.new")}
-            title={t("notes.new")}
-            data-locked-focus={rows.length === 0 ? "" : undefined}
-            disabled={view.busy !== null}
-            onClick={() => void area.create(t("notes.untitled"), look.newColor)}
-          >
-            <PlusIcon />
-          </button>
-        )}
-      </div>
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && query !== "") {
+                  event.preventDefault();
+                  area.search("");
+                } else if (event.key === "ArrowDown") {
+                  event.preventDefault();
+                  event.currentTarget
+                    .closest(".locked-list")
+                    ?.querySelector<HTMLElement>(".note-row")
+                    ?.focus();
+                }
+              }}
+            />
+            {query !== "" && (
+              <button
+                type="button"
+                className="icon-button search-clear"
+                aria-label={t("notes.searchClear")}
+                title={t("notes.searchClear")}
+                onClick={() => {
+                  area.search("");
+                  field.current?.focus();
+                }}
+              >
+                <CloseIcon size={12} />
+              </button>
+            )}
+          </label>
+        </div>
+      )}
+      {!blank && writableHere(view.status) && (
+        <NewNote area={area} view={view} m={m} wordy={false} />
+      )}
+      {end !== undefined && <span className="list-top-end">{end}</span>}
+    </div>
+  );
+}
+
+/** No locked note yet: how one comes here, and the way to begin. */
+function Blank({ area, view, m, centered }: Props & { centered: boolean }) {
+  const t = useT();
+  return (
+    <div className={centered ? "notes-welcome" : "hangar-empty"}>
+      <p>{t("locked.empty")}</p>
+      <NewNote area={area} view={view} m={m} wordy />
+      <Hints view={view} m={m} />
+    </div>
+  );
+}
+
+function Hints({ view, m }: Pick<Props, "view" | "m">) {
+  const say = useLine(m.language);
+  const { list, status } = view;
+  const elsewhere = status === null ? 0 : notesElsewhere(status);
+  return (
+    <>
+      {list !== null &&
+        listLines(list).map((line, index) => (
+          <p key={index} className="shared-hints">
+            {say(line)}
+          </p>
+        ))}
+      {elsewhere > 0 && (
+        <p className="shared-hints">{say({ plural: "locked.former", count: elsewhere })}</p>
+      )}
+    </>
+  );
+}
+
+const STEP: Readonly<Record<string, number>> = {
+  ArrowDown: 1,
+  ArrowRight: 1,
+  ArrowUp: -1,
+  ArrowLeft: -1,
+};
+
+/** The arrow keys walk through the rows and the cards, as in the other lists. */
+function walkRows(event: React.KeyboardEvent<HTMLElement>): void {
+  const step = STEP[event.key];
+  if (step === undefined || event.ctrlKey || event.altKey || event.metaKey) return;
+  const rows = [...event.currentTarget.querySelectorAll<HTMLElement>(".note-row")];
+  const at = rows.findIndex((row) => row === document.activeElement);
+  if (at === -1) return;
+  event.preventDefault();
+  rows[at + step]?.focus();
+}
+
+function Rows({ area, view, m, paper, last }: Props & { paper: boolean; last: string | null }) {
+  const t = useT();
+  const { list, hits, query, status, opened } = view;
+  const rows = (list?.rows ?? []).filter((row) => hits === null || hits.includes(row.id));
+  const wanted = rows.find((row) => row.id === last)?.id ?? rows[0]?.id;
+  const RowOf = paper ? Card : Row;
+  const content = (
+    <>
       {openPlace(status)?.trust === "read-only" && (
         <div className="shared-line">
           <p>{t("locked.readOnlyPlace")}</p>
@@ -160,57 +368,80 @@ function List({ area, view, look }: Props) {
           </button>
         </div>
       )}
-      <div className="locked-rows">
-        {empty && writable && <p className="shared-line muted">{t("locked.empty")}</p>}
-        {!empty && hits !== null && rows.length === 0 && (
-          <p className="shared-line muted" role="status">
-            {t("notes.noHits", { query: query.trim() })}
-          </p>
-        )}
-        <ul className="note-list">
-          {rows.map((row, index) => (
-            <Row
-              key={row.id}
-              row={row}
-              first={index === 0}
-              active={opened?.note.id === row.id}
-              look={look}
-              onOpen={() => void (row.onDesktop ? area.toDesktop(row.id) : area.open(row.id))}
-            />
-          ))}
-        </ul>
-        {list !== null &&
-          listLines(list).map((line, index) => (
-            <p key={index} className="shared-hints">
-              {say(line)}
-            </p>
-          ))}
-        {elsewhere > 0 && (
-          <p className="shared-hints">{say({ plural: "locked.former", count: elsewhere })}</p>
-        )}
-      </div>
+      {list?.rows.length === 0 && opened === null && (
+        <p className="notes-message">{t("search.empty")}</p>
+      )}
+      {hits !== null && list?.rows.length !== 0 && rows.length === 0 && (
+        <p className="notes-message" role="status">
+          {t("notes.noHits", { query: query.trim() })}
+        </p>
+      )}
+      <ul className={paper ? "paper-grid locked-cards" : "note-list"} onKeyDown={walkRows}>
+        {rows.map((row) => (
+          <RowOf
+            key={row.id}
+            row={row}
+            focus={row.id === wanted}
+            active={opened?.note.id === row.id}
+            m={m}
+            onOpen={() => void (row.onDesktop ? area.toDesktop(row.id) : area.open(row.id))}
+          />
+        ))}
+      </ul>
+      <Hints view={view} m={m} />
+    </>
+  );
+  return paper ? (
+    <section className="paper-board" aria-label={t("notes.list")} aria-busy={list === null}>
+      {content}
     </section>
+  ) : (
+    <div className="list-wrap">{content}</div>
   );
 }
 
-function Row(props: {
+interface RowProps {
   row: LockedRow;
-  first: boolean;
+  /** Takes the focus when the list comes back. */
+  focus: boolean;
   active: boolean;
-  look: OpenLook;
+  m: LockedHost;
   onOpen: () => void;
-}) {
+}
+
+function RowMarks({ row, m }: Pick<RowProps, "row" | "m">) {
   const t = useT();
-  const { row, first, active, look, onOpen } = props;
+  return (
+    <>
+      <LockSign className="note-row-mark" />
+      {row.freshness !== "current" && (
+        <span className="locked-row-look" title={t("locked.rowLook")}>
+          <AlertIcon size={14} />
+          <span className="sr-only">{t("locked.rowLook")}</span>
+        </span>
+      )}
+      {row.onDesktop && (
+        <span className="note-row-mark" title={t("notes.onDesktop")}>
+          <DesktopIcon size={14} />
+          <span className="sr-only">{t("notes.onDesktop")}</span>
+        </span>
+      )}
+      <span className="note-row-time">{relativeTime(row.updated, m.now, m.language)}</span>
+    </>
+  );
+}
+
+function Row({ row, focus, active, m, onOpen }: RowProps) {
+  const t = useT();
   return (
     <li
       className={active ? "note-item active" : "note-item"}
-      style={rowToneVariables(noteTone(row.color, look.theme))}
+      style={rowToneVariables(noteTone(row.color, m.theme))}
     >
       <button
         type="button"
         className="note-row locked-note-row"
-        data-locked-focus={first ? "" : undefined}
+        data-locked-focus={focus ? "" : undefined}
         aria-current={active ? "true" : undefined}
         title={row.onDesktop ? t("notes.bringToFront") : undefined}
         onClick={onOpen}
@@ -218,83 +449,99 @@ function Row(props: {
         <span className="note-row-head">
           <span className="note-row-title">{row.title}</span>
           <span className="note-row-meta">
-            {row.freshness !== "current" && (
-              <span className="locked-row-look">
-                <AlertIcon size={14} />
-                <span className="sr-only">{t("locked.rowLook")}</span>
-              </span>
-            )}
-            {relativeTime(row.updated, look.now, look.language)}
+            <RowMarks row={row} m={m} />
           </span>
         </span>
-        {row.onDesktop && <span className="note-row-excerpt">{t("notes.onDesktop")}</span>}
       </button>
     </li>
   );
 }
 
-function Note({ area, view, opened, look }: Props & { opened: LockedOpened }) {
+function Card({ row, focus, m, onOpen }: RowProps) {
+  const t = useT();
+  return (
+    <li className="card" style={toneVariables(noteTone(row.color, m.theme))}>
+      <h2 className="card-title">
+        <button
+          type="button"
+          className="note-row card-open"
+          data-locked-focus={focus ? "" : undefined}
+          title={row.onDesktop ? t("notes.bringToFront") : undefined}
+          onClick={onOpen}
+        >
+          <span className="note-row-title">{row.title}</span>
+        </button>
+      </h2>
+      <div className="card-meta">
+        <RowMarks row={row} m={m} />
+      </div>
+    </li>
+  );
+}
+
+interface NoteProps extends Props {
+  opened: LockedOpened;
+  layout: Layout;
+  narrow: boolean;
+  lines: ReactNode;
+}
+
+/** Everything of the open note, its cursor's numbers included, goes with this component. */
+function Note({ area, view, opened, m, layout, narrow, lines }: NoteProps) {
   const t = useT();
   const { note } = opened;
   const editor = useRef<NoteEditor | null>(null);
-  const host = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const [cursor] = useState(createCursorStore);
   const [firstTitle, setFirstTitle] = useState(() => titleFromText(note.text));
-  const [renaming, setRenaming] = useState(false);
-  const [menu, setMenu] = useState<HTMLElement | null>(null);
-  const renameDone = useRef(false);
+  const [progress, setProgress] = useState(() => checklistProgress(note.text));
+  const counting = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The title as it is typed, `null` while nobody renames; other columns draw another field. */
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ is: "color" | "more"; at: HTMLElement } | null>(null);
   const placeWritable = writableHere(view.status);
   const writable = placeWritable && note.freshness === "current";
   // The text alone: buttons that vanished for a moment would only flicker.
   const typing = writable && !view.closing;
+  const wide = layout === "hangar";
+  const paper = layout === "paper";
+  const tone = noteTone(note.color, m.theme);
 
   useEffect(() => {
     editor.current?.focus();
+    return () => {
+      if (counting.current !== null) clearTimeout(counting.current);
+    };
   }, []);
   useDictationTarget(() =>
     editor.current === null || !typing
       ? null
       : {
           insert: (text) => editor.current?.dictate(text) ?? false,
-          anchor: () => host.current,
+          anchor: () => page.current,
         },
   );
 
-  const startRename = () => {
-    renameDone.current = false;
-    setRenaming(true);
-  };
-  const commitRename = (typed: string) => {
-    if (renameDone.current) return;
-    renameDone.current = true;
-    setRenaming(false);
-    const title = typed.trim();
-    if (title !== "" && title !== note.title) void area.rename(note.id, title);
+  const onText = (text: string) => {
+    area.change(text);
+    setFirstTitle(titleFromText(text));
+    if (counting.current !== null) clearTimeout(counting.current);
+    counting.current = setTimeout(() => {
+      setProgress(checklistProgress(area.text()));
+    }, COUNT_DELAY_MS);
   };
 
-  const items = (): MenuItem[] => [
+  const more = (): MenuItem[] => [
     ...(writable
       ? [
-          {
-            type: "custom" as const,
-            key: "colors",
-            content: (
-              <Colors
-                chosen={note.color}
-                look={look}
-                onPick={(color) => {
-                  setMenu(null);
-                  void area.recolor(note.id, color);
-                }}
-              />
-            ),
-          },
-          { type: "separator" as const, key: "sep-colors" },
           {
             type: "action" as const,
             key: "rename",
             label: t("notes.rename"),
             shortcut: "F2",
-            run: startRename,
+            run: () => {
+              setRenaming(note.title);
+            },
           },
         ]
       : []),
@@ -307,13 +554,6 @@ function Note({ area, view, opened, look }: Props & { opened: LockedOpened }) {
     },
     ...(writable
       ? [
-          {
-            type: "action" as const,
-            key: "desktop",
-            label: t("notes.toDesktop"),
-            icon: <DesktopIcon size={14} />,
-            run: () => void area.toDesktop(note.id),
-          },
           {
             type: "action" as const,
             key: "removeLock",
@@ -338,52 +578,200 @@ function Note({ area, view, opened, look }: Props & { opened: LockedOpened }) {
         ]
       : []),
   ];
+  const colors: MenuItem[] = [
+    {
+      type: "custom",
+      key: "colors",
+      content: (
+        <Colors
+          chosen={note.color}
+          m={m}
+          onPick={(color) => {
+            setMenu(null);
+            void area.recolor(note.id, color);
+          }}
+        />
+      ),
+    },
+  ];
+  const toggle = (is: "color" | "more", at: HTMLElement) => {
+    setMenu(menu?.is === is ? null : { is, at });
+  };
+
+  const back = (
+    <button
+      type="button"
+      className={paper ? "icon-button" : "icon-button note-back"}
+      data-action="back"
+      aria-label={t(paper ? "notes.closeSheet" : "notes.backToList")}
+      title={t(paper ? "notes.closeSheet" : "notes.backToList")}
+      onClick={() => void area.closeNote()}
+    >
+      {paper ? <CloseIcon /> : <BackIcon />}
+    </button>
+  );
+  const color = writable && (
+    <button
+      type="button"
+      className="icon-button"
+      aria-label={t("notes.color")}
+      title={colorName(note.color, m.colorNames, t)}
+      aria-haspopup="menu"
+      aria-expanded={menu?.is === "color"}
+      onClick={(event) => {
+        toggle("color", event.currentTarget);
+      }}
+    >
+      <span
+        className="color-dot"
+        style={layout === "hangarNarrow" ? dotStyle(note.color) : edgeDot(tone.edge)}
+      />
+    </button>
+  );
+  const unsaved = view.save === "failed" && (
+    <span className="note-unsaved">{t("notes.unsaved")}</span>
+  );
+  const desktop = writable && (
+    <button
+      type="button"
+      className={
+        wide
+          ? "secondary-button hangar-desktop"
+          : paper
+            ? "secondary-button sheet-desktop"
+            : "ghost-button"
+      }
+      aria-label={t("notes.toDesktop")}
+      title={t("notes.toDesktopHint")}
+      onClick={() => void area.toDesktop(note.id)}
+    >
+      <DesktopIcon size={wide ? 14 : 16} />
+      <span className="ghost-label">{t("notes.toDesktop")}</span>
+    </button>
+  );
+  const moreButton = (
+    <button
+      type="button"
+      className="icon-button"
+      aria-label={t("notes.more")}
+      title={t("notes.more")}
+      aria-haspopup="menu"
+      aria-expanded={menu?.is === "more"}
+      onClick={(event) => {
+        toggle("more", event.currentTarget);
+      }}
+    >
+      <MoreIcon />
+    </button>
+  );
+  /** Where the note has no head of its own for the title, the lock comes with its word. */
+  const kind = (
+    <span className="note-crumb locked-crumb" title={t("locked.sticky")}>
+      <LockIcon size={14} />
+      <span>{t("locked.sticky")}</span>
+    </span>
+  );
+  const rename = (className: string, typed: string) => (
+    <Rename
+      className={className}
+      title={note.title}
+      typed={typed}
+      onType={setRenaming}
+      onDone={(title) => {
+        setRenaming(null);
+        if (title !== null) void area.rename(note.id, title);
+      }}
+      onLeave={() => editor.current?.focus()}
+    />
+  );
+  const title = (
+    <button
+      type="button"
+      className="note-title"
+      disabled={!writable}
+      // Never the title itself: Windows draws a tooltip in a window of its own.
+      title={writable ? t("notes.renameHint") : undefined}
+      onClick={() => {
+        setRenaming(note.title);
+      }}
+    >
+      <span>{note.title}</span>
+    </button>
+  );
 
   return (
     <section
-      className="note-pane shared-note locked-note"
+      className={`note-pane locked-note${wide ? " hangar-editor" : paper ? " paper-sheet" : ""}`}
+      role={paper ? "dialog" : undefined}
+      aria-modal={paper ? "true" : undefined}
       aria-label={note.title}
+      style={layout === "hangarNarrow" ? edgeStyle(note.color, m.theme) : toneVariables(tone)}
       onKeyDown={(event) => {
-        if (event.key !== "F2" || !writable || event.defaultPrevented) return;
-        event.preventDefault();
-        startRename();
+        if (event.defaultPrevented) return;
+        if (event.key === "F2" && writable) {
+          event.preventDefault();
+          setRenaming((typed) => typed ?? note.title);
+        } else if (event.key === "Escape" && (paper || narrow)) {
+          // Beside the list nothing closes; in the text Escape leaves only a sheet, as elsewhere.
+          const target = event.target;
+          if (!paper && target instanceof Element && target.closest(".cm-editor") !== null) return;
+          event.preventDefault();
+          void area.closeNote();
+        } else if (paper) keepTabIn(event);
       }}
     >
-      <div className="locked-note-bar">
-        <button
-          type="button"
-          className="icon-button locked-back"
-          aria-label={t("notes.backToList")}
-          title={t("notes.backToList")}
-          onClick={() => void area.closeNote()}
-        >
-          <BackIcon />
-        </button>
-        <span className="shared-page-gap" aria-hidden="true" />
-        <span className="shared-save-state" role="status">
-          {t(
-            view.save === "failed"
-              ? "notes.unsaved"
-              : view.save === "saved"
-                ? "notes.saved"
-                : "notes.saving",
+      {wide ? (
+        <div className="hangar-head">
+          <LockSign className="locked-sign" />
+          {renaming !== null ? (
+            rename("hangar-rename", renaming)
+          ) : (
+            <h2 className="hangar-title">{title}</h2>
           )}
-        </span>
-        {writable && <DictationButton className="icon-button" />}
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={t("notes.more")}
-          title={t("notes.more")}
-          aria-haspopup="menu"
-          aria-expanded={menu !== null}
-          onClick={(event) => {
-            setMenu(menu === null ? event.currentTarget : null);
-          }}
-        >
-          <MoreIcon />
-        </button>
-      </div>
+          {progress.total > 0 && (
+            <span className="hangar-progress">
+              <TaskIcon size={14} />
+              <Progress m={m} done={progress.done} total={progress.total} />
+            </span>
+          )}
+          {color}
+          {unsaved}
+          {desktop}
+          {moreButton}
+          <span className="bar-divider" aria-hidden="true" />
+          <LookSwitch m={m} />
+        </div>
+      ) : paper ? (
+        <div className="sheet-head">
+          {color}
+          {kind}
+          {unsaved}
+          <LockNow area={area} />
+          {desktop}
+          {moreButton}
+          {back}
+        </div>
+      ) : (
+        <div className="note-bar">
+          {back}
+          {kind}
+          {unsaved}
+          {/* Beside the list, its strip has the button. */}
+          {narrow && <LockNow area={area} />}
+          {color}
+          {desktop}
+          {moreButton}
+          {!narrow && (
+            <>
+              <span className="bar-divider" aria-hidden="true" />
+              <span className="bar-end">
+                <LookSwitch m={m} />
+              </span>
+            </>
+          )}
+        </div>
+      )}
+      {lines}
       {view.save === "failed" && (
         <div className="locked-note-line" role="alert">
           <p>{t("locked.saveFailed")}</p>
@@ -406,95 +794,99 @@ function Note({ area, view, opened, look }: Props & { opened: LockedOpened }) {
         </div>
       )}
       <div className="note-body">
-        <div className="note-page" ref={host}>
-          {renaming ? (
-            <input
-              className="note-rename"
-              aria-label={t("notes.newTitle")}
-              defaultValue={note.title}
-              maxLength={200}
-              autoFocus
-              autoComplete="off"
-              spellCheck={false}
-              onFocus={(event) => {
-                event.currentTarget.select();
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  commitRename(event.currentTarget.value);
-                  editor.current?.focus();
-                } else if (event.key === "Escape") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  renameDone.current = true;
-                  setRenaming(false);
-                  editor.current?.focus();
-                }
-              }}
-              onBlur={(event) => {
-                commitRename(event.currentTarget.value);
-              }}
-            />
-          ) : (
-            sharedTitleShown(note.title, firstTitle, UNTITLED_TITLES) && (
-              <h2 className="note-heading">
-                <button
-                  type="button"
-                  className="note-title"
-                  disabled={!writable}
-                  onClick={startRename}
-                >
-                  <span>{note.title}</span>
-                </button>
-              </h2>
-            )
-          )}
-          <TextOf
-            area={area}
-            editor={editor}
-            writable={typing}
-            onText={(text) => {
-              setFirstTitle(titleFromText(text));
+        <div className="note-page" ref={page}>
+          {!wide &&
+            (renaming !== null
+              ? rename("note-rename", renaming)
+              : sharedTitleShown(note.title, firstTitle, UNTITLED_TITLES) && (
+                  <h2 className="note-heading">{title}</h2>
+                ))}
+          <LockedEditor
+            className="note-editor"
+            text={area.text}
+            readOnly={!typing}
+            lineNumbers
+            editorRef={editor}
+            cursor={cursor}
+            onChange={onText}
+            copy={(text) => area.copy(text)}
+            onImageRefused={() => {
+              area.imagesRefused();
             }}
           />
         </div>
       </div>
-      {menu !== null && (
-        <PopupMenu
-          items={items}
-          label={t("notes.more")}
-          anchor={menu}
-          onClose={() => {
-            setMenu(null);
-          }}
-        />
-      )}
+      <CursorFooter
+        store={cursor}
+        language={m.language}
+        dictation={writable}
+        style={toneVariables(tone)}
+      />
+      {paper && <div className="notice-float sheet-notice">{m.noticeSlot}</div>}
+      {/* Beside the note, which is a container and would hold the menu inside itself. */}
+      {menu !== null &&
+        createPortal(
+          <PopupMenu
+            items={menu.is === "color" ? colors : more}
+            label={t(menu.is === "color" ? "notes.color" : "notes.more")}
+            anchor={menu.at}
+            onClose={() => {
+              setMenu(null);
+            }}
+          />,
+          document.body,
+        )}
     </section>
   );
 }
 
-function TextOf(props: {
-  area: LockedArea;
-  editor: RefObject<NoteEditor | null>;
-  writable: boolean;
-  onText: (text: string) => void;
+function Rename(props: {
+  className: string;
+  title: string;
+  /** What the field holds; kept by the note, since the field changes with the columns. */
+  typed: string;
+  onType: (typed: string) => void;
+  /** The new title, or `null` when it stays as it was. */
+  onDone: (title: string | null) => void;
+  /** After a key: the focus goes back into the text. */
+  onLeave: () => void;
 }) {
-  const { area, editor, writable, onText } = props;
+  const t = useT();
+  const { className, title, typed, onType, onDone, onLeave } = props;
+  // The field's own blur comes after its answer.
+  const done = useRef(false);
+  const finish = (text: string | null) => {
+    if (done.current) return;
+    done.current = true;
+    const next = text?.trim() ?? "";
+    onDone(next === "" || next === title ? null : next);
+  };
   return (
-    <LockedEditor
-      className="note-editor"
-      text={area.text}
-      readOnly={!writable}
-      lineNumbers
-      editorRef={editor}
-      onChange={(text) => {
-        area.change(text);
-        onText(text);
+    <input
+      className={className}
+      aria-label={t("notes.newTitle")}
+      value={typed}
+      onChange={(event) => {
+        onType(event.currentTarget.value);
       }}
-      copy={(text) => area.copy(text)}
-      onImageRefused={() => {
-        area.imagesRefused();
+      maxLength={200}
+      autoFocus
+      {...SECRET_FIELD}
+      onFocus={(event) => {
+        const { value } = event.currentTarget;
+        // All of it at first, and the end of what was typed when other columns took the field over.
+        if (value === title) event.currentTarget.select();
+        else event.currentTarget.setSelectionRange(value.length, value.length);
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        finish(event.key === "Enter" ? event.currentTarget.value : null);
+        onLeave();
+      }}
+      onBlur={(event) => {
+        finish(event.currentTarget.value);
       }}
     />
   );
@@ -502,11 +894,11 @@ function TextOf(props: {
 
 function Colors({
   chosen,
-  look,
+  m,
   onPick,
 }: {
   chosen: NoteColor;
-  look: OpenLook;
+  m: LockedHost;
   onPick: (color: NoteColor) => void;
 }) {
   const t = useT();
@@ -516,8 +908,8 @@ function Colors({
         {t("notes.color")}
       </p>
       <div className="menu-swatches" role="group" aria-label={t("notes.color")}>
-        {paletteColors(look.ownColors, [chosen]).map((color) => {
-          const name = colorName(color, look.colorNames, t);
+        {paletteColors(m.ownColors, [chosen]).map((color) => {
+          const name = colorName(color, m.colorNames, t);
           const on = color === chosen;
           return (
             <button
@@ -543,8 +935,11 @@ function Colors({
   );
 }
 
-function TrashList({ area, view, rows, look }: Props & { rows: LockedTrashRow[] | null }) {
+/** What was deleted, on a page of its own (LockedPage.tsx). */
+export function LockedTrash({ area, view, m }: Props) {
   const t = useT();
+  const { panel } = view;
+  const rows = panel === null || panel === "versions" ? null : panel.rows;
   const writable = writableHere(view.status);
   if (rows === null) return <p className="locked-wait muted">{t("note.loading")}</p>;
   return (
@@ -557,7 +952,7 @@ function TrashList({ area, view, rows, look }: Props & { rows: LockedTrashRow[] 
       <ul className="trash-list">
         {rows.map((row) => {
           const edge: Record<string, string> = {
-            "--note-edge": noteTone(row.color, look.theme).edge,
+            "--note-edge": noteTone(row.color, m.theme).edge,
           };
           return (
             <li key={row.id} className="trash-row locked-trash-row" style={edge}>
@@ -567,7 +962,7 @@ function TrashList({ area, view, rows, look }: Props & { rows: LockedTrashRow[] 
                   {row.moved
                     ? t("locked.trashMoved")
                     : t("notes.deletedAgo", {
-                        time: relativeTime(row.deletedAt, look.now, look.language),
+                        time: relativeTime(row.deletedAt, m.now, m.language),
                       })}
                 </span>
               </span>

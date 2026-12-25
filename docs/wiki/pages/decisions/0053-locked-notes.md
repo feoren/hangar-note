@@ -6,7 +6,7 @@ superseded_by:
 tags: [notes, encryption, windows-hello, recovery, storage, sync, security]
 sources: []
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # ADR 0053: Locked private notes
@@ -480,6 +480,27 @@ Linux. The code works everywhere. Lock events of each platform feed the same sta
 - **A set-up that went through counts**, also if a lock or the end of the watch turned its answer into an
   error: `SetUp.vault` names the new place, and once the state names it as the home the code is valid.
   Trying again succeeds then; it makes nothing anew.
+
+### Built: look of the open area (2026-12-25)
+The owner asked for locked notes that look like the others, with a sign that they are locked. The
+unlocked area is therefore no page of its own any more: it stands beside the sidebar in the looks
+Hangar and Paper with the columns, rows, cards, note head, editor and footer of the normal view, and
+one at a time in a narrow window.
+
+- **Sign:** a strip over the list with a lock, the area's name, "Lock now" and the area's menu, and
+  a lock at every title, in words for screen readers. Where the list is hidden (narrow, Paper's
+  sheet), the note itself says "Locked note" and has "Lock now".
+- **Own components, shared styles:** the area takes the classes and small parts of the normal view,
+  never its state. Titles, texts and the cursor's place stay in components under the lock's epoch,
+  so locking still removes them all at once.
+- **Left out, not greyed:** chat, send, export, pictures, categories, backlinks, preview, pins and
+  the text under a row's title. Trash and earlier versions keep a page of their own.
+- **Changing the look** saves and closes an open note on the way to Paper, from the switch, the app
+  menu and the settings alike (`useLockedLook.ts`); if that fails, the look stays. The notes area
+  learns for it only whether a locked note is open.
+- **No title in a tooltip:** Windows draws tooltips in windows of their own, which the capture
+  protection may not reach. A shortened title therefore has none.
+- **Search and rename** have the attributes of the editor against suggestions and spell checks.
 
 ## Evidence
 Read on 2026-12-24.

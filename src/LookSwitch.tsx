@@ -22,7 +22,10 @@ const ICONS: Readonly<Record<Look, (props: { size?: number }) => React.ReactElem
   hangar: HangarLookIcon,
 };
 
-export function LookSwitch({ m }: { m: NotesModel }) {
+/** What the switch needs of the notes area; the locked notes show it too (LockedOpen.tsx). */
+export type LookSwitchHost = Pick<NotesModel, "t" | "look" | "language" | "chooseLook">;
+
+export function LookSwitch({ m }: { m: LookSwitchHost }) {
   const { t, look } = m;
   const radios = useRef<(HTMLButtonElement | null)[]>([]);
 

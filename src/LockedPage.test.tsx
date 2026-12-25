@@ -11,6 +11,7 @@ import { LockedArea } from "./lockedArea";
 import {
   closed,
   CODE,
+  COPY_ID,
   fakeBackend,
   FORMER,
   HOME,
@@ -20,13 +21,15 @@ import {
   note,
   NOTE_ID,
   opened,
+  row,
   TEXT,
   TITLE,
   vault,
 } from "./lockedFake.testing";
-import type { LockedStatus } from "./lockedNotes";
+import type { LockedList, LockedStatus } from "./lockedNotes";
 import { LockedPage } from "./LockedPage";
 import { LockedSection } from "./LockedSection";
+import type { Layout } from "./looks";
 import { LockedEntry } from "./Sidebar";
 
 vi.mock("./api", async (importOriginal) => ({
@@ -54,7 +57,12 @@ afterEach(() => {
 
 const settle = () => act(() => new Promise<void>((done) => setTimeout(done, 0)));
 
-async function page(status: LockedStatus) {
+interface Place {
+  layout?: Layout;
+  narrow?: boolean;
+}
+
+async function page(status: LockedStatus, { layout = "hangar", narrow = false }: Place = {}) {
   const backend = fakeBackend();
   backend.now.status = status;
   const area = new LockedArea(backend, {
@@ -63,7 +71,14 @@ async function page(status: LockedStatus) {
     untitledTitles: ["Untitled"],
   });
   const m = {
+    t,
     locked: area,
+    look: layout === "paper" ? ("paper" as const) : ("hangar" as const),
+    chooseLook: vi.fn(),
+    quickKeys: "Ctrl+Shift+N",
+    noticeSlot: <></>,
+    progressText: ({ done, total }: { done: number; total: number }) =>
+      t("notes.progress", { done, total }),
     language: "en" as const,
     now: 3,
     theme: "light" as const,
@@ -74,19 +89,28 @@ async function page(status: LockedStatus) {
     openPlace: vi.fn(),
     backToNotes: vi.fn(),
   };
-  act(() => {
-    root.render(
-      <I18nContext.Provider value={t}>
-        <LockedPage m={m} />
-      </I18nContext.Provider>,
-    );
-  });
+  /** The page in this place; the window may change it later. */
+  const draw = (place: Place) => {
+    act(() => {
+      root.render(
+        <I18nContext.Provider value={t}>
+          <LockedPage
+            m={m}
+            layout={place.layout ?? "hangar"}
+            narrow={place.narrow ?? false}
+            listResize={<div className="list-resize" />}
+          />
+        </I18nContext.Provider>,
+      );
+    });
+  };
+  draw({ layout, narrow });
   await act(async () => {
     await area.start();
     await area.show();
   });
   await settle();
-  return { backend, area, m };
+  return { backend, area, m, draw };
 }
 
 const button = (text: string) => {
@@ -422,4 +446,302 @@ it("lets somebody choose 1, 5 or 15 minutes", () => {
     choices[2]?.click();
   });
   expect(onMinutes).toHaveBeenCalledWith(15);
+});
+
+/** Opens the one note and waits for its editor. */
+async function openNote(place: Place, text = TEXT) {
+  const all = await page(opened(), place);
+  all.backend.lockedOpen.mockResolvedValue(note({ text }));
+  await act(() => all.area.open(NOTE_ID));
+  await settle();
+  return all;
+}
+const one = (selector: string) => {
+  const found = document.querySelector(selector);
+  if (found === null) throw new Error(`no ${selector}`);
+  return found;
+};
+const names = () =>
+  [...document.querySelectorAll("button, input")].map(
+    (each) => each.getAttribute("aria-label") ?? each.textContent,
+  );
+
+it("stands in the same columns as the other notes, without a page of its own around them", async () => {
+  await openNote({}, `${TEXT}\n- [x] one\n- [ ] two`);
+  const area = one(".notes-area.layout-hangar");
+  expect([...area.children].map((child) => child.className)).toEqual([
+    "list-pane locked-list",
+    "list-resize",
+    "note-pane locked-note hangar-editor",
+  ]);
+  expect(document.querySelector(".shared-page")).toBeNull();
+  expect(names()).not.toContain(t("notes.backToNotes"));
+  // The chosen row and the note in the note's color, its name and tools in the head.
+  expect(one(".note-item.active").getAttribute("style")).toContain("--row-bg");
+  expect(one(".hangar-editor").getAttribute("style")).toContain("--note-bg");
+  expect(one(".hangar-head .hangar-title").textContent).toBe(TITLE);
+  expect(one(".hangar-head .hangar-progress").textContent).toContain("1/2");
+  expect(names()).toEqual(expect.arrayContaining([t("notes.color"), t("notes.toDesktop")]));
+  expect(document.querySelector(".hangar-head .look-switch")).not.toBeNull();
+  expect(document.querySelector(".cm-lineNumbers")).not.toBeNull();
+  expect(one(".cursor-footer").textContent).toContain("Ln ");
+});
+
+it("marks a locked note with a lock that a screen reader hears, in the list and in the head", async () => {
+  await openNote({});
+  for (const place of [".note-row", ".hangar-head"]) {
+    expect(one(`${place} .sr-only`).textContent).toBe(t("locked.sticky"));
+    expect(document.querySelector(`${place} svg`)).not.toBeNull();
+  }
+  expect(one(".locked-strip h1").textContent).toBe(t("locked.title"));
+});
+
+const PLACES = [
+  { layout: "hangar", narrow: false },
+  { layout: "hangarNarrow", narrow: false },
+  { layout: "hangarNarrow", narrow: true },
+  { layout: "paper", narrow: false },
+] as const;
+it.each(PLACES)("keeps nothing after a cover and locks at a click: %o", async (place) => {
+  const { backend, area } = await openNote(place);
+  await press(t("notes.color"));
+  expect(document.querySelector(".popup-menu .menu-swatch")).not.toBeNull();
+  // Where the list is hidden or waits behind the sheet, the note has the button itself.
+  const alone = place.narrow || place.layout === "paper";
+  const here = one(alone ? ".locked-note .locked-now" : ".locked-strip .locked-now");
+  expect(document.querySelectorAll(".locked-note .locked-now")).toHaveLength(alone ? 1 : 0);
+  act(() => {
+    if (here instanceof HTMLElement) here.click();
+  });
+  await settle();
+  expect(backend.lockedLock).toHaveBeenCalledTimes(1);
+  backend.now.status = closed();
+  backend.lockedDrawn.mockImplementationOnce(() => {
+    holdsNothing();
+    for (const gone of [".cursor-footer", ".popup-menu", ".color-dot", "[style*='--note-']"])
+      expect(document.querySelector(gone)).toBeNull();
+    return Promise.resolve(null);
+  });
+  backend.lockedDrawn.mockClear();
+  act(() => {
+    area.cover();
+  });
+  expect(backend.lockedDrawn).toHaveBeenCalledTimes(1);
+});
+
+it("lies as cards on paper's table and opens as a sheet over them", async () => {
+  const { backend, area } = await openNote({ layout: "paper" });
+  expect(one(".layout-paper .locked-cards .card .card-meta .sr-only").textContent).toBe(
+    t("locked.sticky"),
+  );
+  expect(one(".paper-room").hasAttribute("inert")).toBe(true);
+  const sheet = one(".paper-sheet");
+  expect([sheet.getAttribute("role"), sheet.getAttribute("aria-modal")]).toEqual([
+    "dialog",
+    "true",
+  ]);
+  expect(one(".sheet-head").textContent).toContain(t("locked.sticky"));
+  act(() => {
+    one(".cm-content").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  });
+  await settle();
+  expect(backend.lockedClose).toHaveBeenCalledTimes(1);
+  expect(area.get().opened).toBeNull();
+  expect(document.querySelector(".paper-sheet")).toBeNull();
+  expect(one(".paper-room").hasAttribute("inert")).toBe(false);
+  expect(document.activeElement).toBe(one(".card-open"));
+});
+
+it("shows the list or the note where the room is narrow, with the way back", async () => {
+  const { area } = await openNote({ layout: "hangarNarrow", narrow: true });
+  expect(one(".layout-hangar-narrow").getAttribute("data-pane")).toBe("note");
+  expect(one(".note-crumb").textContent).toBe(t("locked.sticky"));
+  await press(t("notes.backToList"));
+  expect(area.get().opened).toBeNull();
+  expect(one(".layout-hangar-narrow").getAttribute("data-pane")).toBe("list");
+  expect(document.querySelectorAll(".look-switch")).toHaveLength(1);
+});
+
+it("leaves out what a locked note cannot do", async () => {
+  await openNote({});
+  await press(t("notes.more"));
+  const said = [...names(), one(".popup-menu").textContent].join("\n");
+  for (const key of [
+    "notes.preview",
+    "tray.today",
+    "templates.newFrom",
+    "categories.heading",
+    "pin.pin",
+    "archive.move",
+    "notes.copyMarkdown",
+  ] as const)
+    expect(said).not.toContain(t(key));
+  expect(document.querySelector(".note-chat-tone, .note-row-excerpt, .note-backlinks")).toBeNull();
+  expect(one(".cm-content").getAttribute("spellcheck")).toBe("false");
+});
+
+const rowsOf = (...rows: LockedList["rows"]): LockedList => ({
+  rows,
+  damaged: 0,
+  newer: 0,
+  foreign: 0,
+  misplaced: [],
+});
+const key = (target: Element, name: string, shiftKey = false) => {
+  act(() => {
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", { key: name, shiftKey, bubbles: true, cancelable: true }),
+    );
+  });
+  return settle();
+};
+const field = () => {
+  const found = one(".hangar-rename, .note-rename");
+  if (!(found instanceof HTMLInputElement)) throw new Error("no field for the title");
+  return found;
+};
+
+it("shows the first note at once, before the list knows it", async () => {
+  const { backend, area } = await page(opened({ vaults: [vault({ notes: 0 })] }), {
+    layout: "hangarNarrow",
+  });
+  backend.lockedList.mockResolvedValue(rowsOf());
+  await act(() => area.refresh());
+  await settle();
+  expect(document.querySelector(".is-empty")).not.toBeNull();
+  const list = later<LockedList>();
+  backend.lockedList.mockReturnValue(list.promise);
+  backend.lockedOpen.mockResolvedValue(note({ id: COPY_ID, title: "Untitled", text: "" }));
+  await press(t("notes.new"));
+  expect(document.querySelector(".is-empty")).toBeNull();
+  expect(document.activeElement).toBe(one(".cm-content"));
+  list.resolve(rowsOf(row({ id: COPY_ID, title: "Untitled" })));
+  await settle();
+  expect(document.activeElement).toBe(one(".cm-content"));
+});
+
+it("takes the focus into the trash and back to the notes", async () => {
+  await page(opened());
+  await press(t("notes.actionsFor", { title: t("locked.title") }));
+  await press(t("notes.trash"));
+  expect(document.activeElement).toBe(one("[data-locked-back]"));
+  await key(one("[data-locked-back]"), "Escape");
+  expect(document.activeElement).toBe(one("[data-locked-focus]"));
+});
+
+it.each(PLACES)("names no note in a tooltip: %o", async (place) => {
+  // A first line of its own, so that every look shows the title above the text.
+  const { area } = await openNote(place, "another first line");
+  const told = () =>
+    [...document.querySelectorAll("[title]")].map((each) => each.getAttribute("title"));
+  expect(everything()).toContain(TITLE);
+  expect(told().filter((each) => each?.includes(TITLE))).toEqual([]);
+  await act(() => area.closeNote());
+  expect(told().filter((each) => each?.includes(TITLE))).toEqual([]);
+});
+
+it("renames with F2 and Enter, leaves it with Escape, and takes what was typed on leaving", async () => {
+  const { backend } = await openNote({});
+  await key(one(".cm-content"), "F2");
+  expect(document.activeElement).toBe(field());
+  expect(field().value).toBe(TITLE);
+  type(field(), "Dropped");
+  await key(field(), "Escape");
+  expect(backend.lockedRename).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(one(".cm-content"));
+
+  await key(one(".cm-content"), "F2");
+  expect(field().value).toBe(TITLE);
+  type(field(), "  By Enter ");
+  await key(field(), "Enter");
+  expect(backend.lockedRename.mock.calls).toEqual([[7, NOTE_ID, "By Enter"]]);
+  expect(document.activeElement).toBe(one(".cm-content"));
+
+  await key(one(".cm-content"), "F2");
+  type(field(), "By leaving");
+  act(() => {
+    field().blur();
+  });
+  await settle();
+  expect(backend.lockedRename.mock.calls[1]).toEqual([7, NOTE_ID, "By leaving"]);
+  expect(document.querySelector(".hangar-rename")).toBeNull();
+});
+
+it("keeps a half typed title when the window's width changes the columns", async () => {
+  const { backend, area, draw } = await openNote({});
+  await key(one(".cm-content"), "F2");
+  type(field(), "Half ty");
+  draw({ layout: "hangarNarrow" });
+  await settle();
+  expect(document.activeElement).toBe(one(".note-rename"));
+  expect(field().value).toBe("Half ty");
+  draw({ layout: "hangar" });
+  await settle();
+  expect(field().value).toBe("Half ty");
+  expect(backend.lockedRename).not.toHaveBeenCalled();
+  act(() => {
+    area.cover();
+  });
+  expect(everything()).not.toContain("Half ty");
+});
+
+it("lets nothing learn, check or complete what is searched for or a title", async () => {
+  await openNote({});
+  await key(one(".cm-content"), "F2");
+  for (const each of [one(".locked-list input"), field()]) {
+    const guarded = ["spellcheck", "autocomplete", "autocorrect", "autocapitalize"];
+    expect(
+      [...guarded, "writingsuggestions", "translate"].map((name) => each.getAttribute(name)),
+    ).toEqual(["false", "off", "off", "off", "false", "no"]);
+  }
+});
+
+it("says that a place to read only has no notes", async () => {
+  const { backend, area } = await page(
+    opened({ open: FORMER, vaults: [vault({ vault: FORMER, trust: "read-only", notes: 0 })] }),
+  );
+  expect(document.body.textContent).not.toContain(t("search.empty"));
+  backend.lockedList.mockResolvedValue(rowsOf());
+  await act(() => area.refresh());
+  await settle();
+  expect(one(".locked-list").textContent).toContain(t("search.empty"));
+});
+
+it("goes on at a note that stays when an empty new one closes", async () => {
+  const { backend, area } = await page(opened());
+  const both = rowsOf(row({ id: COPY_ID, title: "Untitled" }), row());
+  backend.lockedList.mockResolvedValue(both);
+  backend.lockedOpen.mockResolvedValue(note({ id: COPY_ID, title: "Untitled", text: "" }));
+  await press(t("notes.new"));
+  expect(document.querySelectorAll(".note-row")).toHaveLength(2);
+  const thrown = later<boolean>();
+  backend.lockedDiscardBlank.mockReturnValueOnce(thrown.promise);
+  act(() => void area.closeNote());
+  await settle();
+  const focused = document.activeElement;
+  expect(focused?.textContent).toContain(TITLE);
+  backend.lockedList.mockResolvedValue(rowsOf(row()));
+  thrown.resolve(true);
+  await settle();
+  expect(document.activeElement).toBe(focused);
+  expect(document.querySelectorAll(".note-row")).toHaveLength(1);
+});
+
+it("keeps Tab inside paper's sheet at both ends", async () => {
+  await openNote({ layout: "paper" });
+  const sheet = one(".paper-sheet");
+  const first = sheet.querySelector<HTMLElement>("button:not([tabindex='-1'])");
+  if (first === null) throw new Error("no button");
+  // Without dictation the text comes last; the format bar's buttons after it are out of Tab's way.
+  const last = sheet.querySelector<HTMLElement>(".cm-content");
+  if (last === null) throw new Error("no text");
+  act(() => {
+    last.focus();
+  });
+  await key(last, "Tab");
+  expect(document.activeElement).toBe(first);
+  await key(first, "Tab", true);
+  expect(document.activeElement).toBe(last);
 });

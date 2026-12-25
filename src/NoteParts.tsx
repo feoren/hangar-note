@@ -344,7 +344,15 @@ export function ReadOnlyChip({ m }: { m: NotesModel }) {
 }
 
 /** Progress of a checklist ("2/5"), named in full for screen readers. */
-export function Progress({ m, done, total }: { m: NotesModel; done: number; total: number }) {
+export function Progress({
+  m,
+  done,
+  total,
+}: {
+  m: Pick<NotesModel, "progressText">;
+  done: number;
+  total: number;
+}) {
   const text = m.progressText({ done, total });
   return (
     <span className={done === total ? "note-progress complete" : "note-progress"} title={text}>

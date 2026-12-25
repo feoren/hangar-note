@@ -1025,3 +1025,6 @@ The run of 0.11.0 failed on Linux and macOS on two lints Windows does not raise;
 
 ## [2026-12-25] update | ADR 0051: a listed WebP decoder may not work
 The Windows Server runner lists the WebP decoder but failed to read the test image; the test now asks a reference file first. Pages changed: decisions/0051-text-in-images.md, index.md.
+
+## [2026-12-25] update | ADR 0053: the open area looks like the normal view
+Unlocked, the area uses the columns, cards, note head and footer of the normal view; a strip with "Lock now" and a lock at every title say that the notes are locked. Pages changed: decisions/0053-locked-notes.md, index.md.

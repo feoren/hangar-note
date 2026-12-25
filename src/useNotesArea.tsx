@@ -224,6 +224,7 @@ import {
 } from "./sharedNotes";
 import { teamCandidates } from "./teamOverview";
 import { useLocked } from "./useLocked";
+import { useLockedLook } from "./useLockedLook";
 import { useSharedNotes } from "./useSharedNotes";
 import { useTeamLevel } from "./useTeamLevel";
 import {
@@ -4718,6 +4719,12 @@ export function useNotesArea(app: AppSettings) {
     },
     releasePlain: (folder, id) => releasePrivate({ folder, id }),
   });
+  const lockedLook = useLockedLook(locked, knownLook);
+  /** The settings as they are once a locked note made way for another look. */
+  const appRef = useRef(app);
+  useEffect(() => {
+    appRef.current = app;
+  });
   const newNoteColor = settings?.newNoteColor ?? "lemon";
   useEffect(() => {
     newLockedRef.current = () => {
@@ -4960,11 +4967,21 @@ export function useNotesArea(app: AppSettings) {
   ];
 
   /** The look of every window, from the app menu (the settings page has the same choice). */
-  const chooseLook = (look: Look) => {
-    if (!settings || look === app.look) return;
-    setSettings(settingsWith(settings, look, {}))
-      .then(app.applySaved)
+  const storeLook = (next: Look) => {
+    const { settings, look, applySaved } = appRef.current;
+    if (!settings || next === look) return;
+    setSettings(settingsWith(settings, next, {}))
+      .then(applySaved)
       .catch(fail);
+  };
+  /** An open locked note is saved and closed before paper comes, or the look stays (ADR 0053). */
+  const chooseLook = (next: Look) => {
+    const way = lockedLook.makeWay(next);
+    if (way === true) storeLook(next);
+    else
+      void way.then((free) => {
+        if (free) storeLook(next);
+      });
   };
 
   /** Light or dark for every window, from the sidebar's switch: the opposite of the shown theme. */
@@ -5359,7 +5376,7 @@ export function useNotesArea(app: AppSettings) {
     renameColor,
     openColorMenu,
     // The look and the app menu
-    look,
+    look: lockedLook.held ?? look,
     chooseLook,
     toggleTheme,
     canEdit,

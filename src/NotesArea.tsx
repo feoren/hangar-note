@@ -12,7 +12,16 @@
 // exception: its sheet opens only by choice, so the open note is saved and closed first
 // (useNotesArea.tsx, `m.look`).
 
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 
 import { setListWidth, setSidebarOpen, setSidebarWidth } from "./api";
 import type { AppSettings } from "./appSettings";
@@ -32,6 +41,7 @@ import { DeskSetsDialog } from "./DeskSetsDialog";
 import { KeysDialog } from "./KeysDialog";
 import { LEVEL_PANEL_ID, levelTabId } from "./LevelBar";
 import { layoutFor, narrowRoom, navFolded, type Layout } from "./looks";
+import { lockedNoteShown } from "./lockedArea";
 import { LockedPage } from "./LockedPage";
 import { LookSwitch } from "./LookSwitch";
 import { NotesSettings } from "./NotesSettings";
@@ -202,8 +212,13 @@ export function NotesArea({ app }: { app: AppSettings }) {
     if (from?.isConnected && (active === null || active === document.body)) from.focus();
   }, [overlay]);
   const shownOverlay = folded && overlay;
+  const lockedOpen = useSyncExternalStore(m.locked.subscribe, () =>
+    lockedNoteShown(m.locked.get()),
+  );
   /** The paper look's open note is a modal sheet: the sidebar waits behind it. */
-  const behindSheet = layout === "paper" && m.view === "browse" && m.note !== null;
+  const behindSheet =
+    layout === "paper" &&
+    ((m.view === "browse" && m.note !== null) || (m.view === "locked" && lockedOpen));
 
   /**
    * The sidebar's width for styles.css (`--side-width`), and the list's once one is chosen
@@ -419,13 +434,7 @@ function View({
 }) {
   // The locked private notes (ADR 0053), with their own list and editor.
   if (m.view === "locked") {
-    return (
-      <div className={layout === "paper" ? "notes-area single on-table" : "notes-area single"}>
-        <div className="single-main">
-          <LockedPage m={m} />
-        </div>
-      </div>
-    );
+    return <LockedPage m={m} layout={layout} narrow={narrow} listResize={listResize} />;
   }
   // A shared project note (ADR 0021) on its own page, as the earlier versions are.
   if (m.view === "shared") {

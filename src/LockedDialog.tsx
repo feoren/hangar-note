@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { useT, type MessageKey } from "./i18n";
 import type { LockedAsk } from "./lockedArea";
+import { SECRET_FIELD } from "./secretField";
 
 interface Question {
   title: string;
@@ -127,7 +128,7 @@ export function LockedDialog({ ask, onYes, onClose }: Props) {
                 className="locked-input"
                 type="text"
                 maxLength={200}
-                autoComplete="off"
+                {...SECRET_FIELD}
                 value={title}
                 onChange={(event) => {
                   setTitle(event.currentTarget.value);

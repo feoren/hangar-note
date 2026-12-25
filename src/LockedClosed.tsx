@@ -16,6 +16,7 @@ import {
 import type { SetUp, VaultRow } from "./lockedNotes";
 import { LockedProblem, LockedToldLine } from "./LockedNotices";
 import { closedText, codeText } from "./lockedTexts";
+import { SECRET_FIELD } from "./secretField";
 
 interface Props {
   area: LockedArea;
@@ -266,7 +267,7 @@ function Code({ area, view, setUp }: { area: LockedArea; view: LockedView; setUp
                 type="text"
                 maxLength={8}
                 autoFocus={index === 0}
-                {...PLAIN_FIELD}
+                {...SECRET_FIELD}
                 value={typed[index] ?? ""}
                 onChange={(event) => {
                   const { value } = event.currentTarget;
@@ -301,14 +302,6 @@ function Code({ area, view, setUp }: { area: LockedArea; view: LockedView; setUp
     </Card>
   );
 }
-
-/** Nothing suggests, learns or corrects what is typed into it. */
-const PLAIN_FIELD = {
-  autoComplete: "off",
-  autoCorrect: "off",
-  autoCapitalize: "off",
-  spellCheck: false,
-} as const;
 
 /** While Windows shows its own window: what it is about, and the way out. */
 function Asking({ area }: { area: LockedArea }) {
@@ -544,7 +537,7 @@ function CodeForm(props: {
           maxLength={80}
           autoFocus={start}
           data-locked-focus=""
-          {...PLAIN_FIELD}
+          {...SECRET_FIELD}
           value={code}
           onChange={(event) => {
             onCode(event.currentTarget.value);
