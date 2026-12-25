@@ -30,6 +30,9 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize, Serializer};
 
+mod bulk;
+pub use bulk::{merge_codes, way, BulkChange, NoteTarget, Outcomes, Way, MAX_BULK_NOTES};
+
 use crate::branch::{branch_title, read_head, valid_branch, Head};
 use crate::capture;
 use crate::categories::{Category, CategoryError, CategoryStore, DeletedCategory};
@@ -214,6 +217,10 @@ pub enum ServiceError {
     /// The project folder lies in no repository that can be read (ADR 0027).
     #[error("The project folder is in no readable repository")]
     NoRepository,
+    /// One failure that several notes of an action on many share (ADR 0055): its code. The cause
+    /// was logged where it happened.
+    #[error("The notes could not be changed: {0}")]
+    Shared(&'static str),
 }
 
 impl ServiceError {
@@ -229,6 +236,7 @@ impl ServiceError {
             Self::OnDesktop => ON_DESKTOP_CODE,
             Self::NotOpen => NOT_OPEN_CODE,
             Self::NotATask | Self::NoRepository => crate::notes::INVALID_CODE,
+            Self::Shared(code) => code,
         }
     }
 }
@@ -1585,20 +1593,26 @@ impl NotesService {
     pub fn restore(&self, folder: &NoteFolder, id: &str) -> Result<String, ServiceError> {
         let key = Self::key(folder, id)?;
         let restored = self.store.restore_note(folder, &key.id)?;
+        self.follow_restored(&key, &restored)?;
+        Ok(restored)
+    }
+
+    /// What Hangar Note keeps under a note's ID goes along to the ID it came back with.
+    fn follow_restored(&self, key: &NoteKey, restored: &str) -> Result<(), ServiceError> {
         if self.meta.known(&key.scope, &key.id) {
-            self.meta.rename(&key.scope, &key.id, &restored)?;
+            self.meta.rename(&key.scope, &key.id, restored)?;
         }
         if restored != key.id && !self.categories.of(&key.scope, &key.id).is_empty() {
-            self.categories.carry_over(&key.scope, &key.id, &restored)?;
+            self.categories.carry_over(&key.scope, &key.id, restored)?;
         }
         if restored != key.id {
             self.marks.change(|marks| {
-                marks.carry_over(&key.scope, &key.id, &restored);
+                marks.carry_over(&key.scope, &key.id, restored);
                 Ok::<_, MarkError>(())
             })?;
-            self.history.carry_over(&key.scope, &key.id, &restored)?;
+            self.history.carry_over(&key.scope, &key.id, restored)?;
         }
-        Ok(restored)
+        Ok(())
     }
 
     pub fn set_color(
@@ -1704,15 +1718,14 @@ impl NotesService {
         id: &str,
         archived: bool,
     ) -> Result<bool, ServiceError> {
-        self.check_archivable(folder, id)?;
+        self.check_writable()?;
         let key = Self::key(folder, id)?;
-        // The desktop check and the mark are one step under the editor lock, as a delete is.
+        // The existence check, the desktop check and the mark are one step under the editor lock,
+        // as a delete is.
         let _editors = lock(&self.editors);
-        if archived {
-            self.store.title(folder, &key.id)?;
-            if self.meta.get(&key.scope, &key.id).open {
-                return Err(ServiceError::OnDesktop);
-            }
+        self.store.title(folder, &key.id)?;
+        if archived && self.meta.get(&key.scope, &key.id).open {
+            return Err(ServiceError::OnDesktop);
         }
         Ok(self
             .marks

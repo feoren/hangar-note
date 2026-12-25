@@ -3,7 +3,7 @@
 // the footer's save state. They render what useNotesArea.tsx offers and hold no logic of their own.
 
 import { ChatButton, NoteChat } from "./NoteChat";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { rowCategories, rowDots } from "./categories";
 import {
@@ -238,6 +238,10 @@ export function ListTop({
       {/* The count of selected notes, told whenever it changes (ADR 0033). */}
       <span className="sr-only" role="status">
         {m.selection.announce}
+      </span>
+      {/* How far a longer action on them is, told at the start and at each quarter. */}
+      <span className="sr-only" role="status">
+        {m.selection.progressAnnounce}
       </span>
       {!emptyMode && <SearchField m={m} placeholder={t("notes.search")} />}
       <ReadOnlyChip m={m} />
@@ -505,148 +509,202 @@ function SyncedMark({ m, row }: { m: NotesModel; row: Row }) {
   );
 }
 
-/**
- * One row of the list. Only the current row is a Tab stop (roving tab index); arrows move it.
- * `tools`: color, pin (ADR 0015), on the desktop and delete on hover and keyboard focus (hangar's
- * narrow layout);
- * the dense list of hangar's two columns leaves them to the context menu and the keys.
- */
-export function NoteRowItem({
-  m,
-  row,
-  index,
-  tools,
-}: {
+interface RowProps {
   m: NotesModel;
   row: Row;
   index: number;
   tools: boolean;
-}) {
-  const { t, writable } = m;
+}
+
+/**
+ * One row of the list. The model is a new object on every change in the notes area, so the row is
+ * drawn again only when something it shows differs; its handlers read the latest model when the
+ * event happens. Whatever `RowView` shows of the model belongs into `seen`.
+ */
+export function NoteRowItem(props: RowProps) {
+  const { m, row, tools } = props;
+  const latest = useRef(props);
+  useLayoutEffect(() => {
+    latest.current = props;
+  });
   const key = noteKey(row);
-  const active = key === m.activeKey;
-  const tabStop = key === m.rovingKey ? 0 : -1;
-  const selected = m.selection.isSelected(row);
-  // Two lines run the text on in one; three show its first two lines as they are.
-  const [first = "", second = ""] = row.lines;
-  const below = m.listLines === 3 ? first : row.excerpt;
-  return (
-    <li
-      className={[
-        "note-item",
-        ...(active ? ["active"] : []),
-        ...(selected ? ["selected"] : []),
-      ].join(" ")}
-      style={rowToneVariables(noteTone(row.color, m.theme))}
-      onContextMenu={(event) => {
-        m.onRowContextMenu(row, event);
-      }}
-      {...m.rowDragProps(row)}
-    >
-      <button
-        type="button"
+  const register = useCallback(
+    (element: HTMLElement | null) => {
+      latest.current.m.registerRow(key)(element);
+    },
+    [key],
+  );
+  const seen = [
+    row,
+    tools,
+    key === m.activeKey,
+    key === m.rovingKey,
+    m.selection.isSelected(row),
+    m.t,
+    m.language,
+    m.theme,
+    m.writable,
+    m.listLines,
+    m.showProject,
+    m.categories,
+    m.showProject ? m.projectLabel(row.folder) : "",
+    row.updatedAt === null ? "" : relativeTime(row.updatedAt, m.now, m.language),
+    m.rowHidden(row),
+    m.rowHiddenBy(row),
+    m.rowWaiting(row),
+    tools && m.menuOpen("rowColor", row),
+  ];
+  return <RowView {...props} seen={seen} latest={latest} register={register} />;
+}
+
+/**
+ * Only the current row is a Tab stop (roving tab index); arrows move it. `tools`: color, pin
+ * (ADR 0015), on the desktop and delete on hover and keyboard focus (hangar's narrow layout); the
+ * dense list of hangar's two columns leaves them to the context menu and the keys.
+ */
+const RowView = memo(
+  function RowView({
+    m,
+    row,
+    tools,
+    latest,
+    register,
+  }: RowProps & {
+    seen: readonly unknown[];
+    latest: { readonly current: RowProps };
+    register: (element: HTMLElement | null) => void;
+  }) {
+    const { t, writable } = m;
+    const key = noteKey(row);
+    const active = key === m.activeKey;
+    const tabStop = key === m.rovingKey ? 0 : -1;
+    const selected = m.selection.isSelected(row);
+    // Two lines run the text on in one; three show its first two lines as they are.
+    const [first = "", second = ""] = row.lines;
+    const below = m.listLines === 3 ? first : row.excerpt;
+    return (
+      <li
         className={[
-          "note-row",
+          "note-item",
           ...(active ? ["active"] : []),
-          ...(m.listLines === 1 ? ["one-line"] : []),
+          ...(selected ? ["selected"] : []),
         ].join(" ")}
-        aria-current={active ? "true" : undefined}
-        tabIndex={tabStop}
-        ref={m.registerRow(key)}
-        title={row.folder.path ?? t("notes.general")}
-        onFocus={() => {
-          m.setFocusKey(key);
+        style={rowToneVariables(noteTone(row.color, m.theme))}
+        onContextMenu={(event) => {
+          latest.current.m.onRowContextMenu(row, event);
         }}
-        onClick={(event) => {
-          m.onRowClick(row, event);
+        onPointerDown={(event) => {
+          latest.current.m.rowDragProps(row).onPointerDown(event);
         }}
-        onKeyDown={(event) => {
-          m.onRowKeyDown(row, index, event);
-        }}
-        onKeyUp={m.selection.onKeyUp}
       >
-        <span className="note-row-head">
-          <span className="note-row-title">{row.title}</span>
-          <span className="note-row-meta">
-            <RowMeta m={m} row={row} project={false} />
+        <button
+          type="button"
+          className={[
+            "note-row",
+            ...(active ? ["active"] : []),
+            ...(m.listLines === 1 ? ["one-line"] : []),
+          ].join(" ")}
+          aria-current={active ? "true" : undefined}
+          tabIndex={tabStop}
+          ref={register}
+          title={row.folder.path ?? t("notes.general")}
+          onFocus={() => {
+            latest.current.m.setFocusKey(key);
+          }}
+          onClick={(event) => {
+            latest.current.m.onRowClick(row, event);
+          }}
+          onKeyDown={(event) => {
+            latest.current.m.onRowKeyDown(row, latest.current.index, event);
+          }}
+          onKeyUp={(event) => {
+            latest.current.m.selection.onKeyUp(event);
+          }}
+        >
+          <span className="note-row-head">
+            <span className="note-row-title">{row.title}</span>
+            <span className="note-row-meta">
+              <RowMeta m={m} row={row} project={false} />
+            </span>
           </span>
-        </span>
-        {/* In All, the second line starts with the project, small, so the title keeps its room. */}
-        {m.listLines > 1 && (below !== "" || m.showProject) && (
-          <span className="note-row-excerpt">
-            {m.showProject && (
-              <>
-                <span className="note-row-project" title={row.folder.path ?? undefined}>
-                  {m.projectLabel(row.folder)}
-                </span>
-                {below !== "" && <span aria-hidden="true"> · </span>}
-              </>
-            )}
-            {below}
-          </span>
-        )}
-        {m.listLines === 3 && second !== "" && <span className="note-row-excerpt">{second}</span>}
-      </button>
-      {tools && (
-        <div className="row-tools">
-          <button
-            type="button"
-            className="icon-button"
-            tabIndex={tabStop}
-            aria-label={t("notes.color")}
-            title={t("notes.color")}
-            aria-haspopup="menu"
-            aria-expanded={m.menuOpen("rowColor", row)}
-            onClick={(event) => {
-              m.openRowColors(row, event.currentTarget);
-            }}
-          >
-            <PaletteIcon />
-          </button>
-          {writable && (
-            <button
-              type="button"
-              className={row.pinned ? "icon-button toggle on" : "icon-button toggle"}
-              tabIndex={tabStop}
-              aria-pressed={row.pinned}
-              aria-label={t("pin.pin")}
-              title={t(row.pinned ? "pin.unpin" : "pin.pin")}
-              onClick={() => {
-                m.setRowPinned(row, !row.pinned);
-              }}
-            >
-              <PinIcon />
-            </button>
+          {/* In All, the second line starts with the project, small, so the title keeps its room. */}
+          {m.listLines > 1 && (below !== "" || m.showProject) && (
+            <span className="note-row-excerpt">
+              {m.showProject && (
+                <>
+                  <span className="note-row-project" title={row.folder.path ?? undefined}>
+                    {m.projectLabel(row.folder)}
+                  </span>
+                  {below !== "" && <span aria-hidden="true"> · </span>}
+                </>
+              )}
+              {below}
+            </span>
           )}
-          <button
-            type="button"
-            className="icon-button"
-            tabIndex={tabStop}
-            aria-label={t(row.onDesktop ? "notes.bringToFront" : "notes.toDesktop")}
-            title={t(row.onDesktop ? "notes.bringToFront" : "notes.toDesktopHint")}
-            onClick={() => {
-              m.rowToDesktop(row);
-            }}
-          >
-            <DesktopIcon />
-          </button>
-          {writable && (
+          {m.listLines === 3 && second !== "" && <span className="note-row-excerpt">{second}</span>}
+        </button>
+        {tools && (
+          <div className="row-tools">
             <button
               type="button"
               className="icon-button"
               tabIndex={tabStop}
-              aria-label={t("notes.delete")}
-              title={`${t("notes.delete")} (${t("key.delete")})`}
-              onClick={() => void m.deleteByClick(row, row.title)}
+              aria-label={t("notes.color")}
+              title={t("notes.color")}
+              aria-haspopup="menu"
+              aria-expanded={m.menuOpen("rowColor", row)}
+              onClick={(event) => {
+                latest.current.m.openRowColors(row, event.currentTarget);
+              }}
             >
-              <TrashIcon />
+              <PaletteIcon />
             </button>
-          )}
-        </div>
-      )}
-    </li>
-  );
-}
+            {writable && (
+              <button
+                type="button"
+                className={row.pinned ? "icon-button toggle on" : "icon-button toggle"}
+                tabIndex={tabStop}
+                aria-pressed={row.pinned}
+                aria-label={t("pin.pin")}
+                title={t(row.pinned ? "pin.unpin" : "pin.pin")}
+                onClick={() => {
+                  latest.current.m.setRowPinned(row, !row.pinned);
+                }}
+              >
+                <PinIcon />
+              </button>
+            )}
+            <button
+              type="button"
+              className="icon-button"
+              tabIndex={tabStop}
+              aria-label={t(row.onDesktop ? "notes.bringToFront" : "notes.toDesktop")}
+              title={t(row.onDesktop ? "notes.bringToFront" : "notes.toDesktopHint")}
+              onClick={() => {
+                latest.current.m.rowToDesktop(row);
+              }}
+            >
+              <DesktopIcon />
+            </button>
+            {writable && (
+              <button
+                type="button"
+                className="icon-button"
+                tabIndex={tabStop}
+                aria-label={t("notes.delete")}
+                title={`${t("notes.delete")} (${t("key.delete")})`}
+                onClick={() => void latest.current.m.deleteByClick(row, row.title)}
+              >
+                <TrashIcon />
+              </button>
+            )}
+          </div>
+        )}
+      </li>
+    );
+  },
+  (before, after) => before.seen.every((value, at) => Object.is(value, after.seen[at])),
+);
 
 /**
  * The bar of the selection (ADR 0033), from two selected notes on: the count and the actions on all
@@ -661,7 +719,7 @@ export function SelectionBar({ m }: { m: NotesModel }) {
   const actions = m.writable;
   return (
     <div ref={bar} className="selection-bar" role="group" aria-label={t("selection.bar")}>
-      <span className="selection-count">{selection.announce}</span>
+      <span className="selection-count">{selection.progress ?? selection.announce}</span>
       <span className="selection-actions">
         {actions && (
           <>

@@ -643,12 +643,24 @@ impl MetaStore {
         scope: &str,
         colors: &[(String, NoteColor)],
     ) -> Result<(), MetaError> {
+        self.paint(
+            colors
+                .iter()
+                .map(|(id, color)| (scope, id.as_str(), *color)),
+        )
+    }
+
+    /// [`MetaStore::update_colors`] for notes of several scopes, given as scope key, ID and color.
+    pub(crate) fn paint<'a>(
+        &self,
+        colors: impl IntoIterator<Item = (&'a str, &'a str, NoteColor)>,
+    ) -> Result<(), MetaError> {
         self.edit(|file| {
             let mut changed = false;
-            for (id, color) in colors {
+            for (scope, id, color) in colors {
                 let had = entry(file, scope, id);
                 let mut look = had.unwrap_or_default();
-                look.color = *color;
+                look.color = color;
                 if had != Some(look) {
                     put(file, scope, id, look);
                     changed = true;

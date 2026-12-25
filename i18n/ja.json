@@ -717,6 +717,7 @@
   "selection.clear": "選択を解除",
   "selection.selected": "選択中",
   "selection.readOnly": "現在メモは読み取り専用のため、選択したメモは変更できません。",
+  "selection.progress": "{total} 件中 {done} 件",
   "selection.done.color.one": "{count}件のメモの色を変更しました。",
   "selection.done.color.other": "{count}件のメモの色を変更しました。",
   "selection.done.pin.one": "{count}件のメモを上部に固定しました。",

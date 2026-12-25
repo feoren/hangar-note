@@ -1798,6 +1798,12 @@ const handlers: Record<string, (args: Args) => unknown> = {
     else PINNED.delete(args.id);
     return args.pinned === true;
   },
+  change_notes: (args) => {
+    const notes: unknown[] = Array.isArray(args.notes) ? args.notes : [];
+    // The progress scene looks at an action that is still running.
+    if (SCENE.startsWith("selection-progress")) return new Promise(() => undefined);
+    return notes.map(() => null);
+  },
   set_note_cards: (args) => {
     const cards: unknown[] = Array.isArray(args.cards) ? args.cards : [];
     for (const each of cards) {

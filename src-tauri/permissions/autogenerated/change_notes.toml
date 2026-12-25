@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-change-notes"
+description = "Enables the change_notes command without any pre-configured scope."
+commands.allow = ["change_notes"]
+
+[[permission]]
+identifier = "deny-change-notes"
+description = "Denies the change_notes command without any pre-configured scope."
+commands.deny = ["change_notes"]

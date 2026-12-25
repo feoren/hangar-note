@@ -1327,6 +1327,29 @@ const SCENES = [
     ],
   },
   {
+    // Check only (ADR 0055): an action on three notes that is still running, with how far it is
+    // in the selection's bar. The mock never answers it.
+    name: "selection-progress",
+    file: "hangar-note-selection-progress",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("Release checklist"),
+      { run: modClick(".note-row", "API ideas"), ready: count(".note-item.selected", 1) },
+      {
+        run: modClick(".note-row", "Reading list", true),
+        ready: `(${count(".note-item.selected", 3)} && ${shows(".selection-bar")})`,
+      },
+      {
+        run: click(".selection-bar button[aria-pressed]"),
+        ready: shows(".selection-count", "0 of 3"),
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
     // Check only (ADR 0033): a phone-wide window of 360 px, where the narrow layout shows the list
     // alone and the bar wraps its actions under the count; the toast after pinning must float
     // above the taller bar, not on it.
@@ -1348,6 +1371,29 @@ const SCENES = [
       {
         run: click(".selection-bar button[aria-pressed]"),
         ready: shows(".notice-float .notice-text"),
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Check only (ADR 0055): the running action of "selection-progress" in a window of 360 px.
+    name: "selection-progress-narrow",
+    file: "hangar-note-selection-progress-narrow",
+    check: true,
+    width: 360,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    boot: count(".note-row", 7),
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: modClick(".note-row", "API ideas"), ready: count(".note-item.selected", 1) },
+      {
+        run: modClick(".note-row", "Reading list", true),
+        ready: `(${count(".note-item.selected", 3)} && ${shows(".selection-bar")})`,
+      },
+      {
+        run: click(".selection-bar button[aria-pressed]"),
+        ready: shows(".selection-count", "0 of 3"),
       },
       { run: BLUR, ready: "true" },
     ],

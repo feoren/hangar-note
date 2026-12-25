@@ -717,6 +717,7 @@
   "selection.clear": "Κατάργηση επιλογής",
   "selection.selected": "Επιλεγμένη",
   "selection.readOnly": "Οι σημειώσεις είναι προς το παρόν μόνο για ανάγνωση, γι’ αυτό οι επιλεγμένες δεν μπορούν να αλλάξουν.",
+  "selection.progress": "{done} από {total}",
   "selection.done.color.one": "Το χρώμα άλλαξε για {count} σημείωση.",
   "selection.done.color.other": "Το χρώμα άλλαξε για {count} σημειώσεις.",
   "selection.done.pin.one": "{count} σημείωση καρφιτσώθηκε στην κορυφή.",

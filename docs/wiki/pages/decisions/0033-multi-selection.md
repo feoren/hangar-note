@@ -6,7 +6,7 @@ superseded_by:
 tags: [notes, ui, accessibility, shortcuts, i18n]
 sources: []
 created: 2026-12-20
-updated: 2026-12-22
+updated: 2026-12-25
 ---
 
 # ADR 0033: Selecting several notes in the list
@@ -47,6 +47,9 @@ categories, pin or unpin, move to archive, delete, clear. The row menu of a sele
 of a selected row onto a category, and the Delete key on a selected row act on all selected notes;
 a row outside the selection keeps its own single menu and drag. While the notes are read only the
 bar offers only the count and "Clear selection".
+
+**Commands.** Since [[0055-bulk-commands]] the actions no longer run the single commands one by
+one; the rules below hold as written.
 
 **One step, one undo.** Actions and their "Undo" queue: one asked for while another runs
 waits its turn and starts from the list as the one before left it; none is dropped. Each action runs the single commands one after another in the list's

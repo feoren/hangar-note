@@ -1031,3 +1031,6 @@ Unlocked, the area uses the columns, cards, note head and footer of the normal v
 
 ## [2026-12-25] ingest | ADR 0054: one local check for all platforms
 `tools/check_all.py` runs the suite for Windows and Linux and the lints for macOS before a push. Pages changed: decisions/0054-local-check-for-all-platforms.md, index.md.
+
+## [2026-12-25] ingest | ADR 0055: one command for an action on many notes
+Actions on a selection run in calls of 50 notes with one write per file and show how far they are; measured before and after. Pages changed: decisions/0055-bulk-commands.md, decisions/0033-multi-selection.md, index.md.

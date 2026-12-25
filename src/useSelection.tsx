@@ -8,16 +8,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import {
-  deleteNote,
-  isReadOnly,
-  restoreNote,
-  setNoteArchived,
-  setNoteCategory,
-  setNoteColor,
-  setNotePinned,
-  type Category,
-} from "./api";
+import { changeNotes, isReadOnly, type BulkChange, type Category, type NoteTarget } from "./api";
 import type { Direction } from "./cardLayout";
 import { swatchVariables, type NoteColor, type Theme } from "./colors";
 import { errorMessage } from "./errors";
@@ -41,19 +32,24 @@ import {
   only,
   partialKey,
   pinTarget,
+  progressAt,
   pruned,
   ranged,
-  runBatch,
+  runChunks,
   toggled,
   uniformColor,
   type BatchResult,
   type BulkOp,
+  type Progress,
   type Selection,
 } from "./selection";
 import { currentPlatform, matchSelectionShortcut, selectionClick } from "./shortcuts";
 import type { Row } from "./useNotesArea";
 
 const PLATFORM = currentPlatform();
+
+/** An action shorter than this shows no progress: it would only flash. */
+export const PROGRESS_DELAY_MS = 400;
 
 const EXTENDS = {
   extendUp: "up",
@@ -105,39 +101,42 @@ export interface SelectionEnv {
 /** The colors as a group of the menu, `chosen` marked (`null`: the notes differ). */
 type SwatchGroup = (chosen: NoteColor | null, pick: (color: NoteColor) => void) => ReactNode;
 
-/** One step of an action for one row, and the step that takes it back. */
+/** An action for a chunk of rows, and the change that takes it back. */
 interface Step {
-  apply: (row: Row) => Promise<unknown>;
-  revert: (row: Row) => Promise<unknown>;
+  change: BulkChange;
+  target: (row: Row) => NoteTarget;
 }
 
-function stepOf(op: BulkOp): Step {
+const note = (row: Row): NoteTarget => ({ folder: row.folder, id: row.id });
+
+function stepOf(op: BulkOp): { apply: Step; revert: Step } {
+  const both = (apply: BulkChange, revert: BulkChange) => ({
+    apply: { change: apply, target: note },
+    revert: { change: revert, target: note },
+  });
   switch (op.kind) {
     case "color":
       return {
-        apply: (row) => setNoteColor(row.folder, row.id, op.color),
-        revert: (row) => setNoteColor(row.folder, row.id, row.color),
+        apply: {
+          change: { kind: "color" },
+          target: (row) => ({ ...note(row), color: op.color }),
+        },
+        revert: {
+          change: { kind: "color" },
+          target: (row) => ({ ...note(row), color: row.color }),
+        },
       };
     case "pin":
-      return {
-        apply: (row) => setNotePinned(row.folder, row.id, op.pinned),
-        revert: (row) => setNotePinned(row.folder, row.id, !op.pinned),
-      };
+      return both({ kind: "pin", pinned: op.pinned }, { kind: "pin", pinned: !op.pinned });
     case "category":
-      return {
-        apply: (row) => setNoteCategory(row.folder, row.id, op.id, op.member),
-        revert: (row) => setNoteCategory(row.folder, row.id, op.id, !op.member),
-      };
+      return both(
+        { kind: "category", category: op.id, member: op.member },
+        { kind: "category", category: op.id, member: !op.member },
+      );
     case "archive":
-      return {
-        apply: (row) => setNoteArchived(row.folder, row.id, true),
-        revert: (row) => setNoteArchived(row.folder, row.id, false),
-      };
+      return both({ kind: "archive", archived: true }, { kind: "archive", archived: false });
     case "delete":
-      return {
-        apply: (row) => deleteNote(row.folder, row.id),
-        revert: (row) => restoreNote(row.folder, row.id),
-      };
+      return both({ kind: "delete" }, { kind: "restore" });
   }
 }
 
@@ -145,6 +144,8 @@ export function useSelection(env: SelectionEnv) {
   const { t } = env;
   const [selection, setSelection] = useState<Selection>(NO_SELECTION);
   const [seenContext, setSeenContext] = useState(env.context);
+  /** How far the running action is, once it has run long enough to say so. */
+  const [progress, setProgress] = useState<Progress | null>(null);
   const envRef = useRef(env);
   useEffect(() => {
     envRef.current = env;
@@ -281,16 +282,35 @@ export function useSelection(env: SelectionEnv) {
     return message === null ? undefined : envRef.current.t(message.key);
   };
 
-  /** Runs `step` over `items` with the reloads held back, then loads once. */
-  const runHeld = async <T,>(
-    items: readonly T[],
-    step: (item: T) => Promise<unknown>,
-  ): Promise<BatchResult<T>> => {
+  /** Runs `step` over `rows` with the reloads held back, then loads once. */
+  const runHeld = async (rows: readonly Row[], step: Step): Promise<BatchResult<Row>> => {
+    let done = 0;
+    let shown = false;
+    const show = () => {
+      setProgress((before) => progressAt(before, done, rows.length));
+    };
+    const timer = window.setTimeout(() => {
+      shown = true;
+      show();
+    }, PROGRESS_DELAY_MS);
     envRef.current.holdReloads();
     try {
-      return await runBatch(items, step, isReadOnly);
+      return await runChunks(
+        rows,
+        (chunk) => changeNotes(chunk.map(step.target), step.change),
+        isReadOnly,
+        (through) => {
+          done = through;
+          if (shown) show();
+        },
+      );
     } finally {
-      await envRef.current.afterBulk();
+      try {
+        await envRef.current.afterBulk();
+      } finally {
+        window.clearTimeout(timer);
+        setProgress(null);
+      }
     }
   };
 
@@ -367,8 +387,7 @@ export function useSelection(env: SelectionEnv) {
         envRef.current.inform({ message: envRef.current.t("selection.readOnly") });
         return;
       }
-      const step = stepOf(op);
-      const result = await runHeld(done, step.revert);
+      const result = await runHeld(done, stepOf(op).revert);
       // Taken back: each note is as it was before the action.
       for (const row of result.done) settled.current.set(noteKey(row), row);
       if (op.kind === "color") {
@@ -397,8 +416,7 @@ export function useSelection(env: SelectionEnv) {
           return;
         }
       }
-      const step = stepOf(op);
-      const result = await runHeld(list, step.apply);
+      const result = await runHeld(list, stepOf(op).apply);
       for (const row of result.done) settled.current.set(noteKey(row), appliedTo(op, row));
       if (op.kind === "color") {
         for (const row of result.done) e.setOpenColor(row, op.color);
@@ -531,8 +549,18 @@ export function useSelection(env: SelectionEnv) {
     count,
     /** The selected rows, in the list's order. */
     rows,
-    /** The bar shows from two notes on (ADR 0033). */
-    barShown: count >= 2,
+    /** The bar shows from two notes on (ADR 0033), and while an action shows its progress. */
+    barShown: count >= 2 || progress !== null,
+    /** "150 of 500" while a longer action runs, `null` otherwise. */
+    progress:
+      progress === null
+        ? null
+        : t("selection.progress", { done: progress.done, total: progress.total }),
+    /** The same for a screen reader, told anew only at each quarter. */
+    progressAnnounce:
+      progress === null
+        ? ""
+        : t("selection.progress", { done: progress.spoken, total: progress.total }),
     /** What a screen reader hears whenever the count changes; nothing for none. */
     announce: count === 0 ? "" : t(pluralKey(env.language, "selection.count", count), { count }),
     isSelected,

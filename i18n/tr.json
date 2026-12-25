@@ -717,6 +717,7 @@
   "selection.clear": "Seçimi kaldır",
   "selection.selected": "Seçili",
   "selection.readOnly": "Notlar şu anda salt okunur, bu yüzden seçili notlar değiştirilemez.",
+  "selection.progress": "{total} nottan {done}",
   "selection.done.color.one": "{count} notun rengi değiştirildi.",
   "selection.done.color.other": "{count} notun rengi değiştirildi.",
   "selection.done.pin.one": "{count} not üste sabitlendi.",

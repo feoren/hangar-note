@@ -61,7 +61,9 @@ use hangar_note_core::replies::{
     self, Asked, DeleteStep, NoteReply, QuitMemory, QuitStep, Replies,
 };
 use hangar_note_core::requests::{HubAtStart, HubRequest, Requests};
-use hangar_note_core::service::{NoteKey, NotesService, OpenedNote, ServiceError};
+use hangar_note_core::service::{
+    merge_codes, way, BulkChange, NoteKey, NoteTarget, NotesService, OpenedNote, ServiceError, Way,
+};
 use hangar_note_core::settings::{SettingsError, SettingsStore, Theme};
 pub use hangar_note_core::ui::building::BuildFlag as HubBuild;
 use hangar_note_core::ui::hub_life::{GoneStep, HubPhase, SavedStep, ShowStep};
@@ -304,7 +306,10 @@ impl AppError {
             IMAGE_TOO_LARGE_CODE,
             IMAGE_MISSING_CODE,
         ];
-        let quiet = matches!(self, Self::LabelsKept) || expected.contains(&code);
+        let quiet = matches!(
+            self,
+            Self::LabelsKept | Self::Service(ServiceError::Shared(_))
+        ) || expected.contains(&code);
         (!quiet).then(|| format!("hangar-note: {code}: {self}"))
     }
 }
@@ -2006,6 +2011,83 @@ pub fn delete_note<R: Runtime>(
     Ok(())
 }
 
+/// One action on many notes (`change_notes`, ADR 0055): the notes without a view are changed
+/// together by the core. One that is deleted or archived while it has a window or sits on the
+/// desktop goes the single note's way first, so it saves and closes, and a window that cannot save
+/// keeps only its own note back. Answers a code for each note that failed. Blocks as
+/// [`delete_note`] does.
+pub fn change_notes<R: Runtime>(
+    app: &AppHandle<R>,
+    service: &NotesService,
+    caller: &str,
+    notes: &[NoteTarget],
+    change: &BulkChange,
+) -> Vec<Option<&'static str>> {
+    let (saver, replies) = (app.state::<BoundsSaver>(), app.state::<Replies>());
+    let mut codes: Vec<Option<&'static str>> = vec![None; notes.len()];
+    let failed = |error: AppError| {
+        if let Some(line) = error.log_line() {
+            eprintln!("{line}");
+        }
+        Some(error.code())
+    };
+    let mut together = Vec::with_capacity(notes.len());
+    for (at, note) in notes.iter().enumerate() {
+        let Ok(key) = NotesService::key(&note.folder, &note.id) else {
+            // The core answers what is wrong with it.
+            together.push(at);
+            continue;
+        };
+        let open = service.meta().get(&key.scope, &key.id).open;
+        let window = app.get_webview_window(&sticky_label(&key)).is_some();
+        match way(change, open, window) {
+            Way::Together => together.push(at),
+            Way::DeleteAlone => {
+                let done = delete_note(
+                    app,
+                    service,
+                    &saver,
+                    &replies,
+                    caller,
+                    &note.folder,
+                    &note.id,
+                );
+                codes[at] = done.err().and_then(failed);
+            }
+            Way::CloseFirst => {
+                // Read only and a note that does not exist end it before the window is touched.
+                let off = service
+                    .check_archivable(&note.folder, &note.id)
+                    .map_err(AppError::from)
+                    .and_then(|()| return_sticky(app, service, &saver, &replies, &key));
+                match off {
+                    Ok(()) => together.push(at),
+                    Err(error) => codes[at] = failed(error),
+                }
+            }
+        }
+    }
+    let rest: Vec<NoteTarget> = together.iter().map(|&at| notes[at].clone()).collect();
+    let outcomes = service.change_many(&rest, change);
+    let answers = outcomes
+        .into_iter()
+        .map(|outcome| outcome.err().and_then(|error| failed(error.into())));
+    merge_codes(&mut codes, &together, answers);
+    if matches!(change, BulkChange::Color) {
+        for (note, code) in notes.iter().zip(&codes) {
+            let key = NotesService::key(&note.folder, &note.id);
+            if let (Ok(key), None) = (key, code) {
+                if service.meta().get(&key.scope, &key.id).open
+                    || app.get_webview_window(&sticky_label(&key)).is_some()
+                {
+                    notify_sticky(app, &key, &service.meta().get(&key.scope, &key.id));
+                }
+            }
+        }
+    }
+    codes
+}
+
 /// Removes a new note its editor leaves empty, with its sticky window, only while its file still
 /// holds nothing (`NotesService::remove_if_empty_new`): the editor knows only its own text, and
 /// another computer may have written into the note. `false`, and nothing changes, when it stays.
@@ -2813,6 +2895,11 @@ mod tests {
             serde_json::json!(NOT_ALLOWED_CODE)
         );
         assert_eq!(AppError::LabelsKept.log_line(), None);
+        // Logged where it happened, once, not again for every note that shares it (ADR 0055).
+        assert_eq!(
+            AppError::Service(ServiceError::Shared("io")).log_line(),
+            None
+        );
         let line = AppError::NotAllowed.log_line().unwrap();
         assert!(line.starts_with("hangar-note: not-allowed: "), "{line}");
     }
@@ -3114,6 +3201,7 @@ mod tests {
                 ServiceError::OnDesktop
                 | ServiceError::NotATask
                 | ServiceError::NoRepository
+                | ServiceError::Shared(_)
                 | ServiceError::NotOpen
                 | ServiceError::Meta(
                     MetaError::InvalidBounds | MetaError::InvalidCard | MetaError::Io { .. },

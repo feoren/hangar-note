@@ -726,6 +726,22 @@ impl CategoryStore {
         self.change(|data| data.set_member(scope, note, id, member))
     }
 
+    /// [`CategoryStore::set_member`] for several notes, given as scope key and note ID, in one
+    /// write of the file.
+    pub(crate) fn set_members(
+        &self,
+        notes: &[(&str, &str)],
+        id: &str,
+        member: bool,
+    ) -> Result<(), CategoryError> {
+        self.change(|data| {
+            for (scope, note) in notes {
+                data.set_member(scope, note, id, member)?;
+            }
+            Ok(())
+        })
+    }
+
     pub fn carry_over(&self, scope: &str, from: &str, to: &str) -> Result<(), CategoryError> {
         self.change(|data| {
             data.carry_over(scope, from, to);

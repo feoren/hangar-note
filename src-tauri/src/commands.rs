@@ -49,6 +49,7 @@ use hangar_note_core::service::{
     NoteVersions, NotesService, OpenTasks, OpenedNote, ProjectBranch, Renamed, TaskNotes,
     TaskWritten, TodayCreated, TodayNote, TrashRow,
 };
+use hangar_note_core::service::{BulkChange, NoteTarget, MAX_BULK_NOTES};
 use hangar_note_core::settings::{
     Accent, Appearance, CardMode, Look, Settings, SettingsStore, Theme,
 };
@@ -1660,13 +1661,12 @@ pub async fn set_note_archived(
 ) -> Result<bool, AppError> {
     hub_only(&window)?;
     let key = NotesService::key(&folder, &id)?;
-    if archived {
-        // Read only and a note that does not exist end it before any sticky note is touched.
-        service.check_archivable(&folder, &id)?;
-    }
     let service = Arc::clone(service.inner());
     waiting_for_views(move || {
         if archived && service.look(&folder, &id)?.open {
+            // Read only and a note that does not exist end it before any sticky note is
+            // touched. Only then: `set_archived` checks both itself.
+            service.check_archivable(&folder, &id)?;
             windows::return_sticky(
                 &app,
                 &service,
@@ -1678,6 +1678,32 @@ pub async fn set_note_archived(
         let archived = service.set_archived(&folder, &id, archived)?;
         notify_hub(&app);
         Ok(archived)
+    })
+    .await
+}
+
+/// One action on many notes of the selection (ADR 0055): a color, pin, category, archive, delete
+/// or restore, at most [`MAX_BULK_NOTES`] per call. Answers for each note, in the order given:
+/// `null`, or the code a command for that note alone would have failed with. A note whose window
+/// has to save first is handled as the single note's command handles it, one after the other.
+#[tauri::command]
+pub async fn change_notes(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    notes: Vec<NoteTarget>,
+    change: BulkChange,
+) -> Result<Vec<Option<&'static str>>, AppError> {
+    hub_only(&window)?;
+    if notes.len() > MAX_BULK_NOTES {
+        return Err(AppError::NotAllowed);
+    }
+    let service = Arc::clone(service.inner());
+    let caller = window.label().to_owned();
+    waiting_for_views(move || {
+        let codes = windows::change_notes(&app, &service, &caller, &notes, &change);
+        notify_hub(&app);
+        Ok(codes)
     })
     .await
 }

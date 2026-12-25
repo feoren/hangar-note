@@ -60,6 +60,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 pub(crate) mod away;
+mod bulk;
 
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value};
@@ -922,6 +923,22 @@ struct Folder {
     max_index_bytes: usize,
     /// Held while the scope is being changed ([`Hold::ForText`], [`Hold::ForIndex`]).
     _lock: Option<ScopeLock>,
+}
+
+/// Whether there is certainly nothing at `path`. A look that fails for any other reason says
+/// nothing about it.
+fn surely_missing(path: &Path) -> bool {
+    matches!(fs::symlink_metadata(path), Err(error) if error.kind() == io::ErrorKind::NotFound)
+}
+
+/// Drops the records without a file of the notes about to be deleted (`going`, checked IDs), as a
+/// delete or restore cut off part way leaves them: beside one of them, the new record would be the
+/// second of one ID, which every reader skips. Records of other notes stay, their file may still be
+/// on its way from another computer (ADR 0055).
+fn drop_dead_records(trash: &Path, index: &mut TrashIndex, going: &HashSet<String>) {
+    index
+        .items
+        .retain(|item| !going.contains(&item.id) || !surely_missing(&trash.join(&item.file)));
 }
 
 /// The error of a change that would have to rewrite an unreadable index: storage code `io`,
@@ -2606,6 +2623,7 @@ impl NotesStore {
         // the note stays in its list instead of going without a record. An unreadable trash.json
         // is left as it is, so the deleted note goes without a record.
         let mut index = self.read_trash_locked(&trash);
+        drop_dead_records(&trash, &mut index, &HashSet::from([entry.id.clone()]));
         let mut record = TrashEntry {
             id: entry.id.clone(),
             title: entry.title.clone(),

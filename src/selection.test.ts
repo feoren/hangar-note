@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import bulkCommand from "../crates/hangar-note-core/src/service/bulk.rs?raw";
+import { MAX_BULK_NOTES } from "./api";
 import {
+  BULK_CHUNK,
   allOf,
   appliedTo,
   archiveAvailable,
@@ -17,7 +20,8 @@ import {
   pinTarget,
   pruned,
   ranged,
-  runBatch,
+  progressAt,
+  runChunks,
   selectionCount,
   toggled,
   uniformColor,
@@ -238,49 +242,94 @@ describe("what an action changes", () => {
   });
 });
 
-describe("runBatch", () => {
-  it("runs the steps one after the other, in order", async () => {
+describe("the size of a call", () => {
+  it("stays within what the command takes, which the core and the window agree on", () => {
+    const core = /const MAX_BULK_NOTES: usize = (\d+);/.exec(bulkCommand)?.[1];
+    expect(Number(core)).toBe(MAX_BULK_NOTES);
+    expect(BULK_CHUNK).toBeLessThanOrEqual(MAX_BULK_NOTES);
+  });
+});
+
+describe("runChunks", () => {
+  const none = (chunk: readonly string[]) => Promise.resolve(chunk.map(() => null));
+
+  it("sends one chunk after the other, in order, and says how far it is", async () => {
     const log: string[] = [];
-    const result = await runBatch(["a", "b", "c"], async (item) => {
-      log.push(`start ${item}`);
-      await Promise.resolve();
-      log.push(`end ${item}`);
-    });
-    expect(log).toEqual(["start a", "end a", "start b", "end b", "start c", "end c"]);
+    const heard: number[] = [];
+    const result = await runChunks(
+      ["a", "b", "c"],
+      async (chunk) => {
+        log.push(`start ${chunk.join()}`);
+        await Promise.resolve();
+        log.push(`end ${chunk.join()}`);
+        return chunk.map(() => null);
+      },
+      undefined,
+      (done) => heard.push(done),
+      2,
+    );
+    expect(log).toEqual(["start a,b", "end a,b", "start c", "end c"]);
+    expect(heard).toEqual([2, 3]);
     expect(result.done).toEqual(["a", "b", "c"]);
     expect(result.failed).toEqual([]);
   });
 
   it("goes on after a note that fails and says which one and why", async () => {
-    const result = await runBatch(["a", "b", "c"], async (item) => {
-      await Promise.resolve();
-      if (item === "b") throw new Error("not-found");
-    });
+    const result = await runChunks(["a", "b", "c"], (chunk) =>
+      Promise.resolve(chunk.map((item) => (item === "b" ? "not-found" : null))),
+    );
     expect(result.done).toEqual(["a", "c"]);
-    expect(result.failed.map((each) => each.item)).toEqual(["b"]);
-    expect(result.failed[0]?.error).toEqual(new Error("not-found"));
+    expect(result.failed).toEqual([{ item: "b", error: "not-found" }]);
+  });
+
+  it("counts a call that fails altogether, and an answer too short, against its notes", async () => {
+    const rejected = await runChunks(
+      ["a", "b", "c"],
+      (chunk) => (chunk.includes("c") ? Promise.reject(new Error("task")) : none(chunk)),
+      undefined,
+      undefined,
+      2,
+    );
+    expect(rejected.done).toEqual(["a", "b"]);
+    expect(rejected.failed).toEqual([{ item: "c", error: new Error("task") }]);
+    const short = await runChunks(["a", "b"], () => Promise.resolve([null]));
+    expect(short.done).toEqual(["a"]);
+    expect(short.failed).toEqual([{ item: "b", error: "task" }]);
   });
 
   it("stops at an error that would hit every note, and counts the rest as unchanged", async () => {
     const seen: string[] = [];
-    const result = await runBatch(
+    const result = await runChunks(
       ["a", "b", "c", "d"],
-      async (item) => {
-        seen.push(item);
-        await Promise.resolve();
-        if (item === "b") throw new Error("read-only");
+      (chunk) => {
+        seen.push(...chunk);
+        return Promise.resolve(chunk.map((item) => (item === "b" ? "read-only" : null)));
       },
-      (error) => error instanceof Error && error.message === "read-only",
+      (error) => error === "read-only",
+      undefined,
+      2,
     );
     expect(seen).toEqual(["a", "b"]);
     expect(result.done).toEqual(["a"]);
     expect(result.failed.map((each) => each.item)).toEqual(["b", "c", "d"]);
-    expect(result.failed.every((each) => each.error instanceof Error)).toBe(true);
+    expect(result.failed.every((each) => each.error === "read-only")).toBe(true);
   });
 
   it("does nothing for nothing", async () => {
-    const result = await runBatch([], () => Promise.reject(new Error("never")));
+    const result = await runChunks([], () => Promise.reject(new Error("never")));
     expect(result).toEqual({ done: [], failed: [] });
+  });
+});
+
+describe("progressAt", () => {
+  it("is spoken at the start and then once per quarter", () => {
+    let progress = progressAt(null, 0, 500);
+    const spoken = [progress.spoken];
+    for (let done = 50; done <= 500; done += 50) {
+      progress = progressAt(progress, done, 500);
+      if (progress.spoken !== spoken.at(-1)) spoken.push(progress.spoken);
+    }
+    expect(spoken).toEqual([0, 150, 250, 400, 500]);
   });
 });
 

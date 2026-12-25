@@ -224,31 +224,67 @@ export interface BatchResult<T> {
   failed: { item: T; error: unknown }[];
 }
 
+/** How many notes one call to the backend carries: progress shows between the calls, and the
+ * other writers of the notes folder get their turn. */
+export const BULK_CHUNK = 50;
+
 /**
- * Runs `step` for each item one after the other (each command takes its own file lock, and two at
- * once would only wait for each other). An item that fails is noted and the rest go on, unless
- * `stops` says the error would hit every item (the notes became read only): then the remaining
- * items are not tried and count as failed, unchanged, with that error.
+ * Runs `step` for one chunk of the items after the other. `step` answers for each item of its
+ * chunk, `null` or the error it failed with; a call that fails altogether fails its whole chunk.
+ * A failed item is noted and the rest go on, unless `stops` says the error would hit every item
+ * (the notes became read only): then the remaining chunks are not sent and count as failed,
+ * unchanged, with that error. `progress` hears how many items are through.
  */
-export async function runBatch<T>(
+export async function runChunks<T>(
   items: readonly T[],
-  step: (item: T) => Promise<unknown>,
+  step: (chunk: readonly T[]) => Promise<readonly unknown[]>,
   stops: (error: unknown) => boolean = () => false,
+  progress: (done: number) => void = () => undefined,
+  size: number = BULK_CHUNK,
 ): Promise<BatchResult<T>> {
   const result: BatchResult<T> = { done: [], failed: [] };
-  for (const [index, item] of items.entries()) {
+  for (let from = 0; from < items.length; from += size) {
+    const chunk = items.slice(from, from + size);
+    let errors: readonly unknown[];
     try {
-      await step(item);
-      result.done.push(item);
+      errors = await step(chunk);
     } catch (error) {
-      result.failed.push({ item, error });
-      if (stops(error)) {
-        for (const rest of items.slice(index + 1)) result.failed.push({ item: rest, error });
-        break;
+      errors = chunk.map(() => error);
+    }
+    let stop: { error: unknown } | null = null;
+    for (const [index, item] of chunk.entries()) {
+      // An answer that leaves a note out says nothing good about it.
+      const error = index < errors.length ? errors[index] : "task";
+      if (error === null) {
+        result.done.push(item);
+      } else {
+        result.failed.push({ item, error });
+        if (stops(error)) stop = { error };
       }
     }
+    if (stop !== null) {
+      for (const rest of items.slice(from + size)) {
+        result.failed.push({ item: rest, error: stop.error });
+      }
+      break;
+    }
+    progress(from + chunk.length);
   }
   return result;
+}
+
+/** How far a running action is, and how far it was when a screen reader was last told. */
+export interface Progress {
+  done: number;
+  total: number;
+  spoken: number;
+}
+
+/** The progress after `done` of `total`; it is spoken anew only at each quarter. */
+export function progressAt(before: Progress | null, done: number, total: number): Progress {
+  const quarter = (count: number) => Math.floor((count * 4) / total);
+  const spoken = before === null || quarter(done) > quarter(before.spoken) ? done : before.spoken;
+  return { done, total, spoken };
 }
 
 /** Everything worked, some of it, or nothing. */

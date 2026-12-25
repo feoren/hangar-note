@@ -717,6 +717,7 @@
   "selection.clear": "Снять выбор",
   "selection.selected": "Выбрана",
   "selection.readOnly": "Заметки сейчас доступны только для чтения, поэтому выбранные заметки нельзя изменить.",
+  "selection.progress": "{done} из {total}",
   "selection.done.color.one": "Цвет изменён у заметок: {count}.",
   "selection.done.color.other": "Цвет изменён у заметок: {count}.",
   "selection.done.pin.one": "Закреплено заметок: {count}.",

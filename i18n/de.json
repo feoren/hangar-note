@@ -717,6 +717,7 @@
   "selection.clear": "Auswahl aufheben",
   "selection.selected": "Ausgewählt",
   "selection.readOnly": "Die Notizen sind gerade schreibgeschützt, deshalb lassen sich die ausgewählten nicht ändern.",
+  "selection.progress": "{done} von {total}",
   "selection.done.color.one": "Farbe von {count} Notiz geändert.",
   "selection.done.color.other": "Farbe von {count} Notizen geändert.",
   "selection.done.pin.one": "{count} Notiz oben angeheftet.",

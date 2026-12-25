@@ -403,6 +403,10 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             let (gate, service) = hangar_note_core::open_notes(&root, &data_dir);
             let writable = gate.current() == access::Access::Writable;
             let service = Arc::new(service);
+            // What a delete cut off by a crash left in a trash goes, on a thread of its own so
+            // that no window waits for it (ADR 0055).
+            let store = service.store().clone();
+            std::thread::spawn(move || store.drop_leftover_records());
             // Shared project notes (ADR 0021): a debug build never touches the keychain unless
             // asked to (`HANGAR_NOTE_REAL_KEYCHAIN=1`). Their earlier versions live in the private
             // notes' tree (ADR 0023).
@@ -628,6 +632,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::restore_note,
             commands::set_note_color,
             commands::set_note_cards,
+            commands::change_notes,
             commands::set_note_on_top,
             commands::set_note_see_through,
             commands::set_note_rolled_up,

@@ -1406,12 +1406,39 @@ export const setNotePinned = (folder: NoteFolder, id: string, pinned: boolean) =
 export const setNoteCards = (
   cards: readonly { folder: NoteFolder; id: string; card: CardPlace | null }[],
 ) => invoke<null>("set_note_cards", { cards });
+/** One note of an action on many; `color`: the color it gets, for a change of color. */
+export interface NoteTarget {
+  folder: NoteFolder;
+  id: string;
+  color?: NoteColor;
+}
+
+/** What an action on many notes does to them (`change_notes`, ADR 0055). */
+export type BulkChange =
+  | { kind: "color" }
+  | { kind: "pin"; pinned: boolean }
+  | { kind: "category"; category: string; member: boolean }
+  | { kind: "archive"; archived: boolean }
+  | { kind: "delete" }
+  | { kind: "restore" };
+
+/** The most notes one call takes (`MAX_BULK_NOTES` in the core). */
+export const MAX_BULK_NOTES = 100;
+
+/**
+ * One action on several notes, with one write per file. Answers for each note, in the order given:
+ * `null`, or the error code the command for that note alone would have failed with.
+ */
+export const changeNotes = (notes: readonly NoteTarget[], change: BulkChange) =>
+  invoke<(string | null)[]>("change_notes", { notes, change });
+
 /**
  * Moves a note into the archive or brings it back (ADR 0032); answers whether it is archived. A
  * note on the desktop is taken off it first.
  */
 export const setNoteArchived = (folder: NoteFolder, id: string, archived: boolean) =>
   invoke<boolean>("set_note_archived", { folder, id, archived });
+
 /** The note of `day` (`YYYY-MM-DD`, local) in General, `null` while there is none. */
 export const findTodayNote = (day: string, title: string) =>
   invoke<TodayNote | null>("find_today_note", { day, title });

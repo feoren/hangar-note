@@ -717,6 +717,7 @@
   "selection.clear": "Désélectionner",
   "selection.selected": "Sélectionnée",
   "selection.readOnly": "Les notes sont actuellement en lecture seule, les notes sélectionnées ne peuvent donc pas être modifiées.",
+  "selection.progress": "{done} sur {total}",
   "selection.done.color.one": "Couleur modifiée pour {count} note.",
   "selection.done.color.other": "Couleur modifiée pour {count} notes.",
   "selection.done.pin.one": "{count} note épinglée en haut.",

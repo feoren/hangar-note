@@ -4,10 +4,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
+  BulkChange,
   DriveSyncView,
   HubRequest,
   NoteFolder,
   NoteRow,
+  NoteTarget,
   OpenedNote,
   OpenTasks,
   Status,
@@ -22,6 +24,7 @@ import type { EditorOptions } from "./editor";
 import { HANGAR_MIN_WIDTH, type Look } from "./looks";
 import type { Notice } from "./NoticeSlot";
 import { useCardPlaces } from "./useCardPlaces";
+import { PROGRESS_DELAY_MS } from "./useSelection";
 import { versionStamp } from "./versions";
 import { createTranslator, I18nContext } from "./i18n";
 import {
@@ -95,6 +98,7 @@ const api = vi.hoisted(() => ({
   arrangeStickies: vi.fn(),
   copyText: vi.fn(),
   restoreNote: vi.fn(),
+  changeNotes: vi.fn<(notes: readonly NoteTarget[], change: BulkChange) => Promise<unknown[]>>(),
   setSettings: vi.fn(),
   setAutostart: vi.fn(),
   setNewNoteShortcut: vi.fn(),
@@ -160,6 +164,19 @@ const api = vi.hoisted(() => ({
   restoreVersion: vi.fn(),
 }));
 
+/** Every tint asked for, to see which rows were drawn again. */
+const tints = vi.hoisted((): string[] => []);
+vi.mock("./colors", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./colors")>();
+  return {
+    ...actual,
+    noteTone: (...args: Parameters<typeof actual.noteTone>) => {
+      tints.push(args[0]);
+      return actual.noteTone(...args);
+    },
+  };
+});
+
 /** A build that does not update itself, as most tests have it. */
 const NO_UPDATE_VIEW: UpdateView = { enabled: false, current: "", phase: "idle" };
 
@@ -177,6 +194,46 @@ const drive = vi.hoisted((): { handler: (() => void) | null } => ({
 function driveChanged(view: DriveSyncView) {
   api.getDriveSyncStatus.mockResolvedValue(view);
   drive.handler?.();
+}
+
+/**
+ * `change_notes` as the backend answers it, told to the single commands' mocks: what one of them
+ * refuses is that note's answer, and read only is every further note's.
+ */
+async function changeOneByOne(
+  notes: readonly NoteTarget[],
+  change: BulkChange,
+): Promise<unknown[]> {
+  const answers: unknown[] = [];
+  const one = ({ folder, id, color }: NoteTarget): unknown => {
+    switch (change.kind) {
+      case "color":
+        return api.setNoteColor(folder, id, color);
+      case "pin":
+        return api.setNotePinned(folder, id, change.pinned);
+      case "category":
+        return api.setNoteCategory(folder, id, change.category, change.member);
+      case "archive":
+        return api.setNoteArchived(folder, id, change.archived);
+      case "delete":
+        return api.deleteNote(folder, id);
+      case "restore":
+        return api.restoreNote(folder, id);
+    }
+  };
+  for (const note of notes) {
+    if (answers.includes("read-only")) {
+      answers.push("read-only");
+      continue;
+    }
+    try {
+      await one(note);
+      answers.push(null);
+    } catch (error) {
+      answers.push(error);
+    }
+  }
+  return answers;
 }
 
 // The real error codes and their helpers (errors.ts reads them); the commands are mocked.
@@ -199,6 +256,7 @@ vi.mock("./api", async (importOriginal) => ({
   createNote: api.createNote,
   renameNote: api.renameNote,
   deleteNote: api.deleteNote,
+  changeNotes: api.changeNotes,
   deleteEmptyNote: api.deleteEmptyNote,
   restoreNote: api.restoreNote,
   listTrash: api.listTrash,
@@ -744,6 +802,7 @@ beforeEach(() => {
   api.copyText.mockResolvedValue(true);
   api.createNote.mockResolvedValue(opened(A, "Notiz 1", { autoTitled: true, text: "" }));
   api.restoreNote.mockImplementation((_folder: unknown, id: string) => Promise.resolve(id));
+  api.changeNotes.mockImplementation(changeOneByOne);
   api.setSettings.mockImplementation((value: unknown) => Promise.resolve(value));
   api.setSidebarOpen.mockImplementation((open: boolean) => Promise.resolve(open));
   api.setCardMode.mockImplementation((mode: string) => Promise.resolve(mode));
@@ -9983,5 +10042,131 @@ describe("notes area: the look while a locked note is open (ADR 0053)", () => {
     expect(api.setSettings).not.toHaveBeenCalled();
     expect(container.querySelector(".locked-note")).toBeNull();
     expect(container.querySelector(".layout-paper .locked-cards .card")).not.toBeNull();
+  });
+});
+
+describe("notes area, many notes at once (ADR 0055)", () => {
+  const MANY = 120;
+  const manyNotes = () => {
+    api.listNotes.mockResolvedValue(
+      Array.from({ length: MANY }, (_, n) =>
+        row(
+          `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`,
+          `Note ${String(n)}`,
+          "mint",
+          {
+            order: n,
+          },
+        ),
+      ),
+    );
+  };
+  const chooseAll = async () => {
+    const first = container.querySelector<HTMLElement>(".note-row");
+    if (!first) throw new Error("no row");
+    first.focus();
+    await press(first, "a", { ...COMMAND_KEY, code: "KeyA" });
+  };
+  const spoken = () =>
+    Array.from(container.querySelectorAll('.list-top [role="status"]'))
+      .map((status) => status.textContent)
+      .join("|");
+  const barText = () => container.querySelector(".selection-count")?.textContent;
+  const progressText = (done: number) => t("selection.progress", { done, total: MANY });
+
+  it("sends the notes in calls of fifty", async () => {
+    manyNotes();
+    await render();
+    await chooseAll();
+    await click(barButton(t("pin.pin")));
+    expect(api.changeNotes.mock.calls.map(([notes, change]) => [notes.length, change])).toEqual([
+      [50, { kind: "pin", pinned: true }],
+      [50, { kind: "pin", pinned: true }],
+      [20, { kind: "pin", pinned: true }],
+    ]);
+    expect(container.textContent).toContain(doneText("selection.done.pin", MANY));
+  });
+
+  it("shows how far a longer action is, and says it without counting every note", async () => {
+    manyNotes();
+    await render();
+    await chooseAll();
+    let release: () => void = () => undefined;
+    api.changeNotes.mockImplementation((notes: readonly NoteTarget[], change: BulkChange) => {
+      const answer = changeOneByOne(notes, change);
+      // The second call of the three hangs.
+      return api.changeNotes.mock.calls.length === 2
+        ? new Promise<unknown[]>((resolve) => {
+            release = () => {
+              resolve(answer);
+            };
+          })
+        : answer;
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await click(barButton(t("pin.pin")));
+      await act(async () => {
+        for (let i = 0; i < 300; i++) await Promise.resolve();
+      });
+      // Not before the action has lasted a moment.
+      expect(barText()).toBe(countText(MANY));
+      expect(spoken()).not.toContain(progressText(50));
+      act(() => {
+        vi.advanceTimersByTime(PROGRESS_DELAY_MS);
+      });
+      expect(barText()).toBe(progressText(50));
+      expect(spoken()).toContain(progressText(50));
+      await act(async () => {
+        release();
+        for (let i = 0; i < 300; i++) await Promise.resolve();
+      });
+      expect(barText()).toBe(countText(MANY));
+      expect(spoken()).not.toContain(progressText(50));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("draws only the rows a click changes, not every row", async () => {
+    threeNotes();
+    await render();
+    tints.length = 0;
+    await clickWith(rowButton("Einkaufen"), COMMAND);
+    expect(tints).toEqual(["mint"]);
+    // What a row shows still follows: the list loaded again, the look of the app.
+    api.listNotes.mockResolvedValue([row(A, "Einkauf", "rose"), row(B, "Projekt", "sky")]);
+    await act(async () => {
+      api.handlers.get("notes-changed")?.();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(rowButton("Einkauf").closest("li")?.classList.contains("selected")).toBe(true);
+  });
+
+  it("draws every row anew for another theme and another language", async () => {
+    threeNotes();
+    await render();
+    await clickWith(rowButton("Einkaufen"), COMMAND);
+    const rowStyle = () => rowButton("Projekt").closest("li")?.getAttribute("style");
+    const light = rowStyle();
+    const show = async (next: AppSettings) => {
+      app = next;
+      await act(async () => {
+        root.render(
+          <I18nContext.Provider value={next.t}>
+            <NotesArea app={next} />
+          </I18nContext.Provider>,
+        );
+        await Promise.resolve();
+      });
+      await settle();
+    };
+    await show({ ...app, theme: "dark" });
+    expect(rowStyle()).not.toBe(light);
+    const english = createTranslator("en");
+    await show({ ...app, language: "en", t: english });
+    expect(rowButton("Einkaufen").textContent).toContain(english("selection.selected"));
+    expect(rowButton("Einkaufen").textContent).not.toContain(t("selection.selected"));
   });
 });

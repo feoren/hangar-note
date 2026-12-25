@@ -213,6 +213,12 @@
           "markdownDescription": "Enables the attach_tab command without any pre-configured scope."
         },
         {
+          "description": "Enables the change_notes command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-change-notes",
+          "markdownDescription": "Enables the change_notes command without any pre-configured scope."
+        },
+        {
           "description": "Enables the chat_cancel command without any pre-configured scope.",
           "type": "string",
           "const": "allow-chat-cancel",
@@ -1663,6 +1669,12 @@
           "type": "string",
           "const": "deny-attach-tab",
           "markdownDescription": "Denies the attach_tab command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the change_notes command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-change-notes",
+          "markdownDescription": "Denies the change_notes command without any pre-configured scope."
         },
         {
           "description": "Denies the chat_cancel command without any pre-configured scope.",

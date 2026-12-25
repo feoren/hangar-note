@@ -212,7 +212,8 @@ impl From<&ServiceError> for ErrorCode {
             | ServiceError::OnDesktop
             | ServiceError::NotOpen
             | ServiceError::NotATask
-            | ServiceError::NoRepository => Self::Internal,
+            | ServiceError::NoRepository
+            | ServiceError::Shared(_) => Self::Internal,
         }
     }
 }

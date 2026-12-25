@@ -717,6 +717,7 @@
   "selection.clear": "取消选择",
   "selection.selected": "已选择",
   "selection.readOnly": "笔记目前为只读，因此无法更改所选笔记。",
+  "selection.progress": "{done}/{total}",
   "selection.done.color.one": "已更改 {count} 条笔记的颜色。",
   "selection.done.color.other": "已更改 {count} 条笔记的颜色。",
   "selection.done.pin.one": "已将 {count} 条笔记置顶。",

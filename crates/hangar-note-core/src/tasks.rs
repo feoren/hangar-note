@@ -102,27 +102,28 @@ pub(crate) fn fence(line: &str) -> Option<(u8, usize)> {
     (length >= 3).then_some((first, length))
 }
 
-/// Calls `visit` with each line outside fenced code blocks, its 0-based index and its byte offset
-/// in `text`; the line comes without its `\n` and without a `\r` before it.
-fn for_each_line(text: &str, mut visit: impl FnMut(&str, usize, usize)) {
+/// Each line outside fenced code blocks with its 0-based index and its byte offset in `text`; the
+/// line comes without its `\n` and without a `\r` before it. Lazy, so a search that found what it
+/// looks for reads no further.
+fn lines_outside_code(text: &str) -> impl Iterator<Item = (&str, usize, usize)> {
     let mut open: Option<(u8, usize)> = None;
     let mut offset = 0;
-    for (index, raw) in text.split('\n').enumerate() {
-        let line = raw.strip_suffix('\r').unwrap_or(raw);
-        let start = offset;
-        offset += raw.len() + 1;
-        if let Some((kind, length)) = fence(line) {
-            match open {
-                None => open = Some((kind, length)),
-                Some((was, at_least)) if kind == was && length >= at_least => open = None,
-                Some(_) => {}
+    text.split('\n')
+        .enumerate()
+        .filter_map(move |(index, raw)| {
+            let line = raw.strip_suffix('\r').unwrap_or(raw);
+            let start = offset;
+            offset += raw.len() + 1;
+            if let Some((kind, length)) = fence(line) {
+                match open {
+                    None => open = Some((kind, length)),
+                    Some((was, at_least)) if kind == was && length >= at_least => open = None,
+                    Some(_) => {}
+                }
+                return None;
             }
-            continue;
-        }
-        if open.is_none() {
-            visit(line, index, start);
-        }
-    }
+            open.is_none().then_some((line, index, start))
+        })
 }
 
 /// The text after the box, cut for a window.
@@ -311,7 +312,7 @@ pub fn due_date(text: &str) -> Option<String> {
 /// Every task of `text`, ticked or not, in the order of the lines.
 pub fn tasks(text: &str) -> Vec<Task> {
     let mut found = Vec::new();
-    for_each_line(text, |line, index, _| {
+    for (line, index, _) in lines_outside_code(text) {
         if let Some(mark) = task_mark(line) {
             let when = schedule(line.get(mark.inside + 2..).unwrap_or_default());
             found.push(Task {
@@ -323,7 +324,7 @@ pub fn tasks(text: &str) -> Vec<Task> {
                 repeat: when.and_then(|when| when.repeat.map(|(_, rule)| rule)),
             });
         }
-    });
+    }
     found
 }
 
@@ -336,24 +337,16 @@ pub fn open_tasks(text: &str) -> Vec<Task> {
 /// list. The `has:tasks` filter of the searches asks it (ADR 0025), so a note counts there as it
 /// counts in the list of open tasks.
 pub fn has_open_task(text: &str) -> bool {
-    let mut found = false;
-    for_each_line(text, |line, _, _| {
-        found = found || task_mark(line).is_some_and(|mark| !mark.done);
-    });
-    found
+    lines_outside_code(text).any(|(line, _, _)| task_mark(line).is_some_and(|mark| !mark.done))
 }
 
 /// `text` with the task on line `line` (0-based) ticked (`done`) or not. A task already in that
 /// state keeps its mark (`[X]` stays `[X]`); every other byte stays as it was, line endings too.
 /// `None` when that line is no task outside a code block.
 pub fn set_done(text: &str, line: usize, done: bool) -> Option<String> {
-    let mut found: Option<(usize, TaskMark)> = None;
-    for_each_line(text, |content, index, start| {
-        if index == line {
-            found = task_mark(content).map(|mark| (start, mark));
-        }
-    });
-    let (start, mark) = found?;
+    let (start, mark) = lines_outside_code(text)
+        .find(|&(_, index, _)| index == line)
+        .and_then(|(content, _, start)| task_mark(content).map(|mark| (start, mark)))?;
     if mark.done == done {
         return Some(text.to_owned());
     }

@@ -4,6 +4,20 @@
     "date": null,
     "items": [
       {
+        "de": "Aktionen für viele ausgewählte Notizen sind viel schneller. Dauert eine länger, siehst du in der Leiste, wie weit sie ist.",
+        "en": "Actions on many selected notes are much faster. If one takes longer, the bar shows how far it is.",
+        "el": "Οι ενέργειες σε πολλές σημειώσεις είναι πολύ πιο γρήγορες. Αν κάποια αργεί, η γραμμή δείχνει την πρόοδό της.",
+        "es": "Las acciones con muchas notas seleccionadas son mucho más rápidas. Si una tarda, la barra muestra cuánto lleva.",
+        "fr": "Les actions sur de nombreuses notes sont bien plus rapides. Si l’une dure, la barre montre où elle en est.",
+        "it": "Le azioni su molte note selezionate sono molto più veloci. Se una dura di più, la barra mostra a che punto è.",
+        "ja": "選択した多くのメモへの操作がずっと速くなりました。時間がかかるときは、バーに進み具合が表示されます。",
+        "pl": "Działania na wielu zaznaczonych notatkach są dużo szybsze. Gdy któreś trwa dłużej, pasek pokazuje postęp.",
+        "pt": "As ações em muitas notas selecionadas são muito mais rápidas. Se uma demorar, a barra mostra o progresso.",
+        "ru": "Действия с множеством выбранных заметок стали намного быстрее. Если действие идёт дольше, панель показывает ход.",
+        "tr": "Seçili birçok notla yapılan işlemler çok daha hızlı. Biri uzun sürerse çubuk ne kadar ilerlediğini gösterir.",
+        "zh": "对大量选中笔记的操作快了很多。如果耗时较长，操作栏会显示进度。"
+      },
+      {
         "de": "Gesperrte Notizen sehen entsperrt jetzt aus wie alle anderen, mit Liste, Farben und Fußzeile. Ein Schloss zeigt dir, dass sie gesperrt sind.",
         "en": "Unlocked, your locked notes now look like all the others, with list, colors and footer. A lock shows that they are locked notes.",
         "el": "Όταν τις ξεκλειδώνεις, οι κλειδωμένες σημειώσεις μοιάζουν πλέον με τις άλλες, με λίστα, χρώματα και υποσέλιδο. Ένα λουκέτο τις ξεχωρίζει.",
