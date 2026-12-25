@@ -30,11 +30,8 @@ import {
 import { noteKey } from "./notes";
 import { SharedGroup } from "./SharedGroup";
 import { cardLines } from "./noteText";
+import { keepTabIn } from "./sheetFocus";
 import { type NotesModel } from "./useNotesArea";
-
-/** What can take the focus inside the sheet, for keeping Tab in it. */
-const FOCUSABLE =
-  'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
 
 /** Where a cut card body starts to fade out, in px from its top (`.card-body.is-cut`). */
 const CARD_FADE_START = 156;
@@ -76,20 +73,7 @@ export function PaperLayout({ m }: { m: NotesModel }) {
       void m.backToList();
       return;
     }
-    if (event.key !== "Tab") return;
-    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-      (element) => !element.closest("[hidden]"),
-    );
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (first === undefined || last === undefined) return;
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
+    keepTabIn(event);
   };
 
   return (
