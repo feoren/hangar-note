@@ -183,6 +183,12 @@
           "markdownDescription": "Enables the activate_tab command without any pre-configured scope."
         },
         {
+          "description": "Enables the add_note_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-add-note-file",
+          "markdownDescription": "Enables the add_note_file command without any pre-configured scope."
+        },
+        {
           "description": "Enables the add_note_image command without any pre-configured scope.",
           "type": "string",
           "const": "allow-add-note-image",
@@ -193,6 +199,12 @@
           "type": "string",
           "const": "allow-add-own-color",
           "markdownDescription": "Enables the add_own_color command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the add_sticky_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-add-sticky-file",
+          "markdownDescription": "Enables the add_sticky_file command without any pre-configured scope."
         },
         {
           "description": "Enables the add_sticky_image command without any pre-configured scope.",
@@ -1011,6 +1023,12 @@
           "markdownDescription": "Enables the open_hub command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_note_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-note-file",
+          "markdownDescription": "Enables the open_note_file command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_programs command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-programs",
@@ -1023,10 +1041,28 @@
           "markdownDescription": "Enables the open_search_hit command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_sticky_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-sticky-file",
+          "markdownDescription": "Enables the open_sticky_file command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_tasks command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-tasks",
           "markdownDescription": "Enables the open_tasks command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pick_note_files command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pick-note-files",
+          "markdownDescription": "Enables the pick_note_files command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pick_sticky_files command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pick-sticky-files",
+          "markdownDescription": "Enables the pick_sticky_files command without any pre-configured scope."
         },
         {
           "description": "Enables the print_sticky command without any pre-configured scope.",
@@ -1053,6 +1089,12 @@
           "markdownDescription": "Enables the read_note command without any pre-configured scope."
         },
         {
+          "description": "Enables the read_note_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-read-note-file",
+          "markdownDescription": "Enables the read_note_file command without any pre-configured scope."
+        },
+        {
           "description": "Enables the read_note_image command without any pre-configured scope.",
           "type": "string",
           "const": "allow-read-note-image",
@@ -1063,6 +1105,12 @@
           "type": "string",
           "const": "allow-read-note-image-text",
           "markdownDescription": "Enables the read_note_image_text command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the read_sticky_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-read-sticky-file",
+          "markdownDescription": "Enables the read_sticky_file command without any pre-configured scope."
         },
         {
           "description": "Enables the read_sticky_image command without any pre-configured scope.",
@@ -1347,6 +1395,12 @@
           "markdownDescription": "Enables the set_quick_search_shortcut command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_screen_clip_shortcut command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-screen-clip-shortcut",
+          "markdownDescription": "Enables the set_screen_clip_shortcut command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_settings command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-settings",
@@ -1611,6 +1665,12 @@
           "markdownDescription": "Enables the take_hub_requests command without any pre-configured scope."
         },
         {
+          "description": "Enables the take_screen_clip command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-take-screen-clip",
+          "markdownDescription": "Enables the take_screen_clip command without any pre-configured scope."
+        },
+        {
           "description": "Enables the third_party_notices command without any pre-configured scope.",
           "type": "string",
           "const": "allow-third-party-notices",
@@ -1677,6 +1737,12 @@
           "markdownDescription": "Denies the activate_tab command without any pre-configured scope."
         },
         {
+          "description": "Denies the add_note_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-add-note-file",
+          "markdownDescription": "Denies the add_note_file command without any pre-configured scope."
+        },
+        {
           "description": "Denies the add_note_image command without any pre-configured scope.",
           "type": "string",
           "const": "deny-add-note-image",
@@ -1687,6 +1753,12 @@
           "type": "string",
           "const": "deny-add-own-color",
           "markdownDescription": "Denies the add_own_color command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the add_sticky_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-add-sticky-file",
+          "markdownDescription": "Denies the add_sticky_file command without any pre-configured scope."
         },
         {
           "description": "Denies the add_sticky_image command without any pre-configured scope.",
@@ -2505,6 +2577,12 @@
           "markdownDescription": "Denies the open_hub command without any pre-configured scope."
         },
         {
+          "description": "Denies the open_note_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-note-file",
+          "markdownDescription": "Denies the open_note_file command without any pre-configured scope."
+        },
+        {
           "description": "Denies the open_programs command without any pre-configured scope.",
           "type": "string",
           "const": "deny-open-programs",
@@ -2517,10 +2595,28 @@
           "markdownDescription": "Denies the open_search_hit command without any pre-configured scope."
         },
         {
+          "description": "Denies the open_sticky_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-sticky-file",
+          "markdownDescription": "Denies the open_sticky_file command without any pre-configured scope."
+        },
+        {
           "description": "Denies the open_tasks command without any pre-configured scope.",
           "type": "string",
           "const": "deny-open-tasks",
           "markdownDescription": "Denies the open_tasks command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pick_note_files command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pick-note-files",
+          "markdownDescription": "Denies the pick_note_files command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pick_sticky_files command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pick-sticky-files",
+          "markdownDescription": "Denies the pick_sticky_files command without any pre-configured scope."
         },
         {
           "description": "Denies the print_sticky command without any pre-configured scope.",
@@ -2547,6 +2643,12 @@
           "markdownDescription": "Denies the read_note command without any pre-configured scope."
         },
         {
+          "description": "Denies the read_note_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-read-note-file",
+          "markdownDescription": "Denies the read_note_file command without any pre-configured scope."
+        },
+        {
           "description": "Denies the read_note_image command without any pre-configured scope.",
           "type": "string",
           "const": "deny-read-note-image",
@@ -2557,6 +2659,12 @@
           "type": "string",
           "const": "deny-read-note-image-text",
           "markdownDescription": "Denies the read_note_image_text command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the read_sticky_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-read-sticky-file",
+          "markdownDescription": "Denies the read_sticky_file command without any pre-configured scope."
         },
         {
           "description": "Denies the read_sticky_image command without any pre-configured scope.",
@@ -2841,6 +2949,12 @@
           "markdownDescription": "Denies the set_quick_search_shortcut command without any pre-configured scope."
         },
         {
+          "description": "Denies the set_screen_clip_shortcut command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-screen-clip-shortcut",
+          "markdownDescription": "Denies the set_screen_clip_shortcut command without any pre-configured scope."
+        },
+        {
           "description": "Denies the set_settings command without any pre-configured scope.",
           "type": "string",
           "const": "deny-set-settings",
@@ -3103,6 +3217,12 @@
           "type": "string",
           "const": "deny-take-hub-requests",
           "markdownDescription": "Denies the take_hub_requests command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the take_screen_clip command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-take-screen-clip",
+          "markdownDescription": "Denies the take_screen_clip command without any pre-configured scope."
         },
         {
           "description": "Denies the third_party_notices command without any pre-configured scope.",

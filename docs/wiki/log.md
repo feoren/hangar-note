@@ -1067,3 +1067,6 @@ How the note list is grouped and sorted, and where saved searches live and what 
 
 ## [2026-12-25] ingest | ADR 0062: "Today" and the calendar
 What both views show, how a task moves to another day, and which version a tick or a move is written against. Pages changed: decisions/0062-today-and-calendar.md, index.md.
+
+## [2026-12-25] ingest | ADR 0065 and 0066: files attached to notes, and a screen area as a note
+Where attached files live, what opens and what is only shown, why shared and locked notes take none, and how the screen area is picked. Pages changed: decisions/0065-attached-files.md, decisions/0066-note-from-screen-area.md, index.md.

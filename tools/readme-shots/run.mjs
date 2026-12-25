@@ -1069,6 +1069,77 @@ const SCENES = [
     ready: `(${DOC}.querySelector(".cm-activeLineGutter")?.textContent.trim() === "4")`,
   },
   {
+    // Check only: the cards of attached files in the editor (ADR 0065).
+    name: "files",
+    file: "hangar-note-files",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row, .card-open", 7) },
+      ...openNote("Release checklist"),
+      { ready: `(${count(".note-file-card[aria-label]", 3)} && ${shows(".note-file-missing")})` },
+    ],
+  },
+  {
+    // Check only: the same in the preview.
+    name: "files-preview",
+    file: "hangar-note-files-preview",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row, .card-open", 7) },
+      ...openNote("Release checklist"),
+      {
+        run: click(`button[aria-label="${uiText("notes.preview")}"]`),
+        ready: count(".note-preview .note-file-card[aria-label]", 3),
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Check only: attached files on a sticky note.
+    name: "files-sticky",
+    file: "hangar-note-files-sticky",
+    check: true,
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    look: "hangar",
+    boot: STICKY_BOOT,
+    steps: [{ ready: count(".note-file-card[aria-label]", 2) }, { run: BLUR, ready: "true" }],
+  },
+  {
+    // Check only: the key of a note from a screen area (ADR 0066).
+    name: "settings-clip",
+    file: "hangar-note-settings-clip",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row, .card-open", 7) },
+      {
+        run: click('.nav-foot-button[data-focus-id="settings"]'),
+        ready: count(".settings-tab", 6),
+      },
+      {
+        run: click('[data-section="shortcuts"]'),
+        ready: count("[data-section='shortcuts'][aria-selected='true']", 1),
+      },
+      {
+        run: `(() => {
+          const titles = [...${DOC}.querySelectorAll("label")];
+          const field = titles.find((each) => each.textContent.includes(${JSON.stringify(uiText("settings.screenClipShortcut"))}));
+          if (!field) throw new Error("no field");
+          field.scrollIntoView({ block: "center" });
+          return true;
+        })()`,
+        ready: shows("label", uiText("settings.screenClipShortcut")),
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
     // Locked notes (ADR 0053), unlocked with Windows Hello: the list, the colors, the open note and
     // its footer as in the normal view, with a lock at every title and "Lock now" above the list.
     name: "locked",

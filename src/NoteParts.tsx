@@ -39,6 +39,8 @@ import {
   TrashIcon,
 } from "./icons";
 import { FilterSuggestionList } from "./FilterSuggestions";
+import { fillFiles } from "./fileCardView";
+import { openFile } from "./noteFiles";
 import { fillImages } from "./noteImageView";
 import { noteKey } from "./notes";
 import { MAX_SEARCH_CHARS } from "./quickSearch";
@@ -892,6 +894,17 @@ export function NotePage({ m, heading = true }: { m: NotesModel; heading?: boole
     if (root === null || previewHtml === null || previewImages === null) return;
     fillImages(root, previewImages, imageWords);
   }, [previewHtml, previewImages, imageWords, m.preview]);
+  // The same for the attached files (ADR 0065).
+  const { previewFiles, fileWords, fail, refuseFile } = m;
+  useLayoutEffect(() => {
+    const root = previewRef.current;
+    if (root === null || previewHtml === null || previewFiles === null) return;
+    void fillFiles(root, previewFiles, fileWords, {
+      open: (path) => {
+        openFile(previewFiles, path, refuseFile, fail);
+      },
+    });
+  }, [previewHtml, previewFiles, fileWords, fail, refuseFile, m.preview]);
   return (
     <div className="note-page">
       {note !== null && heading && m.renaming && <RenameField m={m} className="note-rename" />}

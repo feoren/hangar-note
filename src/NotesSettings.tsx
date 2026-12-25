@@ -21,6 +21,7 @@ import {
   removeOwnColor,
   setAutostart,
   setClipboardNoteShortcut,
+  setScreenClipShortcut,
   setNewNoteShortcut,
   setQuickSearchShortcut,
   setSettings,
@@ -80,6 +81,8 @@ import { LOOK_HINTS, LOOK_NAMES, LOOKS, type Look } from "./looks";
 import {
   CLIPBOARD_NOTE_SHORTCUTS,
   clipboardNoteShortcutLabel,
+  screenClipShortcutLabel,
+  SCREEN_CLIP_SHORTCUTS,
   currentPlatform,
   NEW_NOTE_SHORTCUTS,
   newNoteShortcutLabel,
@@ -772,6 +775,27 @@ export function NotesSettings({
                     labelOf={quickSearchShortcutLabel}
                     onChoose={(choice) => {
                       setQuickSearchShortcut(choice)
+                        .then((view) => {
+                          applyShortcut(view);
+                          setFailed(null);
+                        })
+                        .catch((e: unknown) => {
+                          setFailed(settingsError(e));
+                        });
+                    }}
+                  />
+                )}
+
+                {PLATFORM === "windows" && settings.screenClipShortcut !== undefined && (
+                  <GlobalShortcutField
+                    title={t("settings.screenClipShortcut")}
+                    hint={t("settings.screenClipShortcutHint")}
+                    choices={SCREEN_CLIP_SHORTCUTS}
+                    value={settings.screenClipShortcut}
+                    state={settings.screenClipShortcutState}
+                    labelOf={screenClipShortcutLabel}
+                    onChoose={(choice) => {
+                      setScreenClipShortcut(choice)
                         .then((view) => {
                           applyShortcut(view);
                           setFailed(null);

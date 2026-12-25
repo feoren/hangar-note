@@ -15,6 +15,7 @@ import type { Format } from "./editorFormat";
 import type { MessageKey } from "./i18n";
 import {
   ArchiveIcon,
+  ClipIcon,
   BoldIcon,
   BookmarkIcon,
   BranchIcon,
@@ -87,7 +88,9 @@ const SIZE = 16;
 
 /** Icon and further words by ID, or by the part of it before the colon ("look:paper"). */
 const DRESS: Readonly<Partial<Record<string, Dress>>> = {
+  screenClip: { words: "palette.words.screenClip" },
   // The open note
+  attachFile: { icon: <ClipIcon size={SIZE} />, words: "palette.words.file" },
   desktop: { icon: <DesktopIcon size={SIZE} />, words: "palette.words.desktop" },
   attach: { icon: <DesktopIcon size={SIZE} />, words: "palette.words.attach" },
   pin: { icon: <PinIcon size={SIZE} />, words: "palette.words.pin" },

@@ -74,7 +74,12 @@
 // with it. Inside the quick search, Up and Down choose a row, Enter opens it and Escape closes the
 // search; none of them types a character.
 
-import type { ClipboardNoteShortcut, NewNoteShortcut, QuickSearchShortcut } from "./api";
+import type {
+  ClipboardNoteShortcut,
+  NewNoteShortcut,
+  QuickSearchShortcut,
+  ScreenClipShortcut,
+} from "./api";
 import type { Direction } from "./cardLayout";
 import type { Translate } from "./i18n";
 
@@ -767,6 +772,22 @@ export function clipboardNoteShortcutLabel(
 ): string | null {
   if (choice === "off") return null;
   return globalLabel("V", choice === "win-shift-alt-v", platform, t);
+}
+
+/** The key of a note from a part of the screen (ADR 0066), Windows only. */
+export const SCREEN_CLIP_SHORTCUTS: readonly ScreenClipShortcut[] = [
+  "win-alt-s",
+  "win-shift-alt-s",
+  "off",
+];
+
+export function screenClipShortcutLabel(
+  choice: ScreenClipShortcut,
+  platform: Platform,
+  t: Translate,
+): string | null {
+  if (choice === "off") return null;
+  return globalLabel("S", choice === "win-shift-alt-s", platform, t);
 }
 
 export type SearchKey = "up" | "down" | "open" | "close";

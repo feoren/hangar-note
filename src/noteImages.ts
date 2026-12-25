@@ -8,6 +8,7 @@
 // allows beside the app's own files, and only with one of the four types below: never SVG.
 
 import { imageName, splitWidth } from "./imageWidth";
+import { fileLinks, fileNameOf } from "./noteFiles";
 
 const MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
   png: "image/png",
@@ -55,9 +56,17 @@ export function imageMarkdown(path: string): string {
   return `![](${path})`;
 }
 
-/** `text` with each image link as its name: titles and excerpts never show a hash or a width. */
+/**
+ * `text` with each image link, and each link to an attached file, as its name: titles and
+ * excerpts never show a hash or a width.
+ */
 export function withoutImageLinks(text: string): string {
-  return text.replace(IMAGE_LINK, (_link, alt: string) => imageName(alt));
+  let shown = text.replace(IMAGE_LINK, (_link, alt: string) => imageName(alt));
+  for (const link of fileLinks(shown).reverse()) {
+    const label = shown.slice(link.from, link.to).replace(/^!?\[([^\]]*)\].*$/s, "$1");
+    shown = shown.slice(0, link.from) + label + shown.slice(link.to);
+  }
+  return shown;
 }
 
 // Any mention of the exact form, but not as part of a longer path or word.
@@ -67,6 +76,12 @@ const ADDRESS = new RegExp(
 );
 /** The start of an image link that ends right before its address. */
 const LINK_START = /!\[([^[\]\n]*)\]\($/;
+/** The same for a link to an attached file (ADR 0065). */
+const FILE_LINK_START = /!?\[([^[\]\n]*)\]\(<?$/;
+const FILE_ADDRESS = new RegExp(
+  `(?<![\\p{Alphabetic}\\p{N}_\\-/\\\\.%])files\\/[0-9a-f]{32}\\/[^\\s()<>"]+`,
+  "gu",
+);
 
 /**
  * `text` as the backend hands out a card's preview, by the exact rule of its `without_images`
@@ -77,12 +92,24 @@ const LINK_START = /!\[([^[\]\n]*)\]\($/;
 export function withoutImages(text: string): string {
   let shown = "";
   let from = 0;
-  for (const match of text.matchAll(ADDRESS)) {
+  const files = Array.from(text.matchAll(FILE_ADDRESS)).filter(
+    (match) => fileNameOf(match[0]) !== null,
+  );
+  const images = Array.from(text.matchAll(ADDRESS));
+  for (const match of [...images, ...files].sort((a, b) => a.index - b.index)) {
     const end = match.index + match[0].length;
     const before = text.slice(from, match.index);
-    const link = text.startsWith(")", end) ? LINK_START.exec(before) : null;
-    shown += link === null ? before : before.slice(0, link.index) + imageName(link[1] ?? "");
-    from = link === null ? end : end + 1;
+    const image = !match[0].startsWith("files/");
+    // The address of a file may stand in angle brackets.
+    const angled = !image && before.endsWith("<") && text.startsWith(">)", end);
+    const close = angled ? end + 1 : end;
+    const link = text.startsWith(")", close)
+      ? (image ? LINK_START : FILE_LINK_START).exec(before)
+      : null;
+    const name = link?.[1] ?? "";
+    shown +=
+      link === null ? before : before.slice(0, link.index) + (image ? imageName(name) : name);
+    from = link === null ? end : close + 1;
   }
   return shown + text.slice(from);
 }
@@ -92,18 +119,23 @@ export function withoutImages(text: string): string {
  * a link at either end goes as well, and what is left of its width.
  */
 export function withoutCutImageLinks(excerpt: string): string {
-  return withoutImageLinks(excerpt)
-    .replace(
-      new RegExp(`^…([^[\\]]*)\\]\\(${PATH}\\)`),
-      // Digits alone are the end of a width more likely than a name.
-      (_rest, alt: string) => `…${/^\d{1,4}$/.test(alt) ? "" : imageName(alt)}`,
-    )
-    .replace(/^…(?:(?:[^\s/]*\/)?[0-9a-f]{0,64}\.)?(?:png|jpg|gif|webp)\)/, "…")
-    .replace(
-      /!\[([^[\]]*)\]\((?:assets\/[0-9a-f]{0,64}(?:\.[a-z]{0,4})?|[a-z]{0,6})…$/,
-      (_rest, alt: string) => `${imageName(alt)}…`,
-    )
-    .replace(/!\[([^[\]|]*)\\?\|\d{1,4}\]?…$/, "$1…");
+  return (
+    withoutImageLinks(excerpt)
+      .replace(
+        new RegExp(`^…([^[\\]]*)\\]\\(${PATH}\\)`),
+        // Digits alone are the end of a width more likely than a name.
+        (_rest, alt: string) => `…${/^\d{1,4}$/.test(alt) ? "" : imageName(alt)}`,
+      )
+      .replace(/^…(?:(?:[^\s/]*\/)?[0-9a-f]{0,64}\.)?(?:png|jpg|gif|webp)\)/, "…")
+      .replace(
+        /!\[([^[\]]*)\]\((?:assets\/[0-9a-f]{0,64}(?:\.[a-z]{0,4})?|[a-z]{0,6})…$/,
+        (_rest, alt: string) => `${imageName(alt)}…`,
+      )
+      .replace(/!\[([^[\]|]*)\\?\|\d{1,4}\]?…$/, "$1…")
+      // A link to an attached file the cut went through.
+      .replace(/!?\[([^[\]]*)\]\(files\/[^\s()]*…$/, "$1…")
+      .replace(/^…[^\s()[\]]*\/[0-9a-f]{32}\/[^\s()]*\)/, "…")
+  );
 }
 
 // ---- Pasting -----------------------------------------------------------------------------------

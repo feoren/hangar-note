@@ -1,6 +1,7 @@
 //! Hangar Note: Hangar's notes area as an app of its own, with sticky notes on the desktop
 //! (ADR 0001, ADR 0002 in `docs/wiki/pages/decisions/`).
 
+pub mod attachments;
 pub mod autostart;
 pub mod chat;
 pub mod clip_note;
@@ -18,6 +19,7 @@ pub mod locked_windows;
 pub mod ocr;
 pub mod project_sticky;
 pub mod reminders;
+pub mod screen_clip;
 pub mod secret_clipboard;
 pub mod session_lock;
 pub mod settings_view;
@@ -483,6 +485,12 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
                 GlobalAction::ClipboardNote,
                 stored.clipboard_note_shortcut,
             );
+            app.manage(screen_clip::Busy::default());
+            shortcut::apply(
+                app.handle(),
+                GlobalAction::ScreenClip,
+                stored.screen_clip_shortcut,
+            );
             app.manage(jumplist::JumpList::default());
             app.manage(BoundsSaver::start(service.clone()));
             app.manage(windows::RolledNotes::default());
@@ -623,6 +631,14 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::add_note_image,
             commands::read_sticky_image,
             commands::add_sticky_image,
+            attachments::add_note_file,
+            attachments::add_sticky_file,
+            attachments::pick_note_files,
+            attachments::pick_sticky_files,
+            attachments::read_note_file,
+            attachments::read_sticky_file,
+            attachments::open_note_file,
+            attachments::open_sticky_file,
             commands::create_note,
             commands::new_sticky,
             commands::rename_note,
@@ -721,6 +737,8 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::set_new_note_shortcut,
             commands::set_quick_search_shortcut,
             commands::set_clipboard_note_shortcut,
+            commands::set_screen_clip_shortcut,
+            commands::take_screen_clip,
             commands::search_settings,
             commands::quick_search,
             commands::open_search_hit,

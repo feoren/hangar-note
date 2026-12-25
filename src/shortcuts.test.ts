@@ -53,6 +53,8 @@ import {
   tabTarget,
   type KeyInfo,
   type Platform,
+  screenClipShortcutLabel,
+  SCREEN_CLIP_SHORTCUTS,
 } from "./shortcuts";
 
 interface Press {
@@ -1067,5 +1069,15 @@ describe("matchTableBarShortcut", () => {
     for (const other of [{ altKey: false }, { ctrlKey: true }, { shiftKey: true }, { key: "F9" }]) {
       expect(matchTableBarShortcut(event(other))).toBe(false);
     }
+  });
+});
+
+describe("the key of a note from a screen area", () => {
+  it("is offered off and as two combinations of the Windows key", () => {
+    const t = createTranslator("en");
+    expect(SCREEN_CLIP_SHORTCUTS).toContain("off");
+    expect(screenClipShortcutLabel("off", "windows", t)).toBeNull();
+    expect(screenClipShortcutLabel("win-alt-s", "windows", t)).toBe("Win+Alt+S");
+    expect(screenClipShortcutLabel("win-shift-alt-s", "windows", t)).toBe("Win+Shift+Alt+S");
   });
 });

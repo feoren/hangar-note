@@ -168,6 +168,9 @@ pub enum AppError {
     /// An image pasted into a private note or linked by one (ADR 0038).
     #[error(transparent)]
     Image(#[from] ImageError),
+    /// A file attached to a private note (ADR 0065).
+    #[error(transparent)]
+    Attach(#[from] hangar_note_core::attachments::AttachError),
     /// A desk set (ADR 0048).
     #[error(transparent)]
     Sets(#[from] hangar_note_core::sets::SetError),
@@ -253,6 +256,9 @@ impl AppError {
             Self::Settings(error) => error.storage_code(),
             Self::Export(error) => error.storage_code(),
             Self::Image(ImageError::Notes(error)) => error.storage_code(),
+            Self::Attach(hangar_note_core::attachments::AttachError::Notes(error)) => {
+                error.storage_code()
+            }
             _ => None,
         }
     }
@@ -270,6 +276,7 @@ impl AppError {
                 .storage_code()
                 .map_or(hangar_note_core::notes::INVALID_CODE, StorageCode::as_str),
             Self::Image(error) => error.code(),
+            Self::Attach(error) => error.code(),
             Self::Family(error) => error.code(),
             Self::Notices(error) => error.code(),
             Self::Import(error) => error.code(),
@@ -3153,6 +3160,7 @@ mod tests {
             | AppError::Autostart(_)
             | AppError::Sets(_)
             // Their own codes are the core's to test.
+            | AppError::Attach(_)
             | AppError::Locked(
                 SessionError::Slot(_)
                 | SessionError::Move(_)
@@ -3167,7 +3175,7 @@ mod tests {
             | AppError::Clipboard(_)
             | AppError::Task(_)
             | AppError::Tauri(_)
-            | AppError::Move(MoveError::Vault(_) | MoveError::Service(_))
+            | AppError::Move(MoveError::Vault(_) | MoveError::Service(_) | MoveError::HasFiles)
             | AppError::Import(
                 ImportError::NotLocal
                 | ImportError::NotAFolder

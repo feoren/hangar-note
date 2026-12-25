@@ -34,6 +34,8 @@ pub enum GlobalAction {
     QuickSearch,
     /// A new note from the text on the clipboard (ADR 0017).
     ClipboardNote,
+    /// A new note from a part of the screen (ADR 0066).
+    ScreenClip,
 }
 
 /// The stored choice of `settings.json` for any choice type: an unknown value reads as its
@@ -119,6 +121,27 @@ impl GlobalChoice for ClipboardNoteShortcut {
             Self::Off => None,
             Self::WinAltV => Some("super+alt+KeyV"),
             Self::WinShiftAltV => Some("super+shift+alt+KeyV"),
+        }
+    }
+}
+
+/// The key combination of a part of the screen as a note (ADR 0066). Off by default: the person
+/// switches it on. Strict like [`NewNoteShortcut`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ScreenClipShortcut {
+    #[default]
+    Off,
+    WinAltS,
+    WinShiftAltS,
+}
+
+impl GlobalChoice for ScreenClipShortcut {
+    fn accelerator(self) -> Option<&'static str> {
+        match self {
+            Self::Off => None,
+            Self::WinAltS => Some("super+alt+KeyS"),
+            Self::WinShiftAltS => Some("super+shift+alt+KeyS"),
         }
     }
 }

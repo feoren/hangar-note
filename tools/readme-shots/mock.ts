@@ -311,6 +311,38 @@ const dayNotes = (): MockNote[] => [
   })),
 ];
 
+/** The check scenes of attached files (ADR 0065): made-up files a note links, one gone. */
+const FILE_SCENE = SCENE.startsWith("files");
+const FILES: Readonly<Record<string, { name: string; size: number; action: "open" | "show" }>> = {
+  [`files/${"1".repeat(32)}/Booking.pdf`]: { name: "Booking.pdf", size: 245_760, action: "open" },
+  [`files/${"2".repeat(32)}/Budget%202027.xlsx`]: {
+    name: "Budget 2027.xlsx",
+    size: 18_432,
+    action: "open",
+  },
+  [`files/${"3".repeat(32)}/deploy.ps1`]: { name: "deploy.ps1", size: 1_320, action: "show" },
+};
+
+function fileLines(): string[] {
+  if (!FILE_SCENE) return [];
+  const [booking, budget, script] = Object.entries(FILES).map(
+    ([address, file]) => `[${file.name}](${address})`,
+  );
+  return [
+    "",
+    booking ?? "",
+    budget ?? "",
+    script ?? "",
+    `[Old.pdf](files/${"0".repeat(32)}/Old.pdf)`,
+  ];
+}
+
+function mockFile(args: Record<string, unknown>): unknown {
+  const file = FILES[String(args.address)];
+  if (file === undefined) throw new Error("file-missing");
+  return file;
+}
+
 const PRIVATE: MockNote[] = [
   ...(DAY_SCENE ? dayNotes() : []),
   {
@@ -318,7 +350,10 @@ const PRIVATE: MockNote[] = [
     title: "Release checklist",
     color: "lemon",
     updatedAt: ago(4 * MINUTE),
-    text: RELEASE_CHECKLIST,
+    // Shorter in the files scenes, so the cards stand in the window.
+    text: FILE_SCENE
+      ? lines("# Release checklist", "", "Everything for the trip and the release.", ...fileLines())
+      : RELEASE_CHECKLIST,
   },
   {
     id: "b2c3d4e5f6a1",
@@ -404,6 +439,7 @@ const PRIVATE: MockNote[] = [
       "- [x] Book the train",
       tickedForTasks("Pack the rain jacket"),
       "- [ ] Find a place for dinner",
+      ...(SCENE === "files-sticky" ? fileLines().slice(0, 3) : []),
     ),
     onDesktop: !ROUTE_SCENE,
   },
@@ -975,6 +1011,8 @@ const settings: SettingsView = {
   quickSearchShortcutState: "active",
   clipboardNoteShortcut: "win-alt-v",
   clipboardNoteShortcutState: "active",
+  screenClipShortcut: SCENE === "settings-clip" ? "win-alt-s" : "off",
+  screenClipShortcutState: SCENE === "settings-clip" ? "active" : "off",
   updateChecks: true,
   keepVersions: true,
   lockedMinutes: 5,
@@ -1632,6 +1670,8 @@ const handlers: Record<string, (args: Args) => unknown> = {
   },
   read_note_image: mockImage,
   read_sticky_image: mockImage,
+  read_note_file: mockFile,
+  read_sticky_file: mockFile,
   add_note_image: () => PASTED_PATH,
   add_sticky_image: () => PASTED_PATH,
   // Nothing is ever written: a save answers a new version and changes nothing.

@@ -9,6 +9,7 @@
 //!     folder.json              original path, title, order and stable IDs
 //!     <title>.md               the notes, readable in Explorer as well
 //!     assets/                  images the notes link (Hangar Note only, `images.rs`)
+//!     files/<hash>/            attached files (Hangar Note only, `attachments.rs`)
 //!     .trash/                  deleted notes (moved, not deleted)
 //!       trash.json             ID, title and time of each deleted note, for restoring
 //! ```
@@ -1771,7 +1772,7 @@ impl NotesStore {
         }
         let now = SystemTime::now();
         let mut removed = sweep_temps_in(dir, now);
-        for below in [TRASH_DIR, IMAGES_DIR] {
+        for below in [TRASH_DIR, IMAGES_DIR, crate::attachments::FILES_DIR] {
             let below = dir.join(below);
             if is_plain_dir(&below) {
                 removed += sweep_temps_in(&below, now);

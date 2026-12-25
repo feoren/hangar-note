@@ -9,6 +9,7 @@ import { CloseIcon } from "./icons";
 import type { ShortcutState } from "./api";
 import {
   clipboardNoteShortcutLabel,
+  screenClipShortcutLabel,
   dictationKeyName,
   followLinkLabels,
   levelShortcutLabel,
@@ -76,6 +77,8 @@ export type KeyListModel = Pick<
   | "quickSearchShortcutState"
   | "clipboardNoteShortcut"
   | "clipboardNoteShortcutState"
+  | "screenClipShortcut"
+  | "screenClipShortcutState"
 >;
 
 /** The keys and what they do, in the order they matter to someone new. */
@@ -110,6 +113,14 @@ export function keyList(m: KeyListModel, dictation: DictationKey | null = null):
         : clipboardNoteShortcutLabel(m.clipboardNoteShortcut, PLATFORM, t),
       m.clipboardNoteShortcutState,
       t("keys.clipboardNote"),
+      hints,
+    ),
+    ...anywhereEntry(
+      PLATFORM !== "windows" || m.screenClipShortcut === undefined
+        ? undefined
+        : screenClipShortcutLabel(m.screenClipShortcut, PLATFORM, t),
+      m.screenClipShortcutState,
+      t("keys.screenClip"),
       hints,
     ),
   ];

@@ -15,6 +15,8 @@ import type { Rule } from "./dueDates";
 import { renderMarkdown } from "./markdownPreview";
 import { loadNoteFont } from "./noteTextStyle";
 import type { ImageSource } from "./noteImages";
+import { FILE_SLOT, fillFiles, type FileWords } from "./fileCardView";
+import type { FileScope } from "./noteFiles";
 import { fillImages, type ImageWords } from "./noteImageView";
 import { titleFromText } from "./notes";
 
@@ -44,6 +46,8 @@ export interface PrintWords {
 export interface PrintImages {
   source: ImageSource;
   words: ImageWords;
+  /** The note's attached files (ADR 0065), drawn as cards nothing can be done with. */
+  files?: { source: FileScope; words: FileWords };
 }
 
 /** How long the dialog waits for the note's images; what is not there by then is left out. */
@@ -122,8 +126,13 @@ export function printNote(
   const sheet = buildSheet(win.document, note, words);
   const drawn = images === undefined ? null : fillImages(sheet, images.source, images.words);
   const pictures = drawn === null || drawn.count === 0 ? null : drawn.done;
+  const files = images?.files;
+  const cards =
+    files === undefined || sheet.querySelector(`[${FILE_SLOT}]`) === null
+      ? null
+      : fillFiles(sheet, files.source, files.words);
   const font = loadNoteFont(win.document, `${note.title}\n${note.text}`);
-  if (pictures === null && font === null) {
+  if (pictures === null && cards === null && font === null) {
     openDialog(win, sheet, printFileTitle(note.title, words.untitled));
     return;
   }
@@ -131,7 +140,7 @@ export function printNote(
   const waited = new Promise<void>((resolve) => {
     timer = win.setTimeout(resolve, IMAGE_WAIT_MS);
   });
-  void Promise.race([Promise.all([pictures, font]), waited]).then(() => {
+  void Promise.race([Promise.all([pictures, cards, font]), waited]).then(() => {
     win.clearTimeout(timer);
     if (mine === latest) openDialog(win, sheet, printFileTitle(note.title, words.untitled));
   });

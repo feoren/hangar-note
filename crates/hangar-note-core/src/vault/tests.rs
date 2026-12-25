@@ -1557,6 +1557,23 @@ fn notes_move_between_private_and_shared() {
             crate::meta::NoteColor::Mint,
         )
         .unwrap();
+    // An attached file is not encrypted: a note naming one stays private.
+    let with_file = service
+        .create_with_text(
+            &scope,
+            "Attached",
+            &format!("[a.txt](files/{}/a.txt)", "0".repeat(32)),
+            crate::meta::NoteColor::Mint,
+        )
+        .unwrap();
+    assert!(matches!(
+        moves::move_to_shared(&service, &notes, &repo, &with_file),
+        Err(moves::MoveError::HasFiles)
+    ));
+    assert!(notes.list(&repo).unwrap().is_empty());
+    assert!(service.store().read_note(&scope, &with_file).is_ok());
+    service.delete(&scope, &with_file).unwrap();
+
     let moved = moves::move_to_shared(&service, &notes, &repo, &private).unwrap();
     assert!(!moved.source_kept);
     assert!(service.store().list_notes(&scope).unwrap().is_empty());

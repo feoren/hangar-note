@@ -22,13 +22,20 @@ pub enum MoveError {
     Vault(#[from] VaultError),
     #[error(transparent)]
     Service(#[from] ServiceError),
+    /// An attached file is not encrypted, so a note naming one never becomes a shared, sealed one.
+    #[error("the note has attached files")]
+    HasFiles,
 }
+
+/// The code of [`MoveError::HasFiles`].
+pub const HAS_FILES_CODE: &str = "has-files";
 
 impl MoveError {
     pub fn code(&self) -> &'static str {
         match self {
             Self::Vault(error) => error.code(),
             Self::Service(error) => error.code(),
+            Self::HasFiles => HAS_FILES_CODE,
         }
     }
 }
@@ -64,6 +71,9 @@ pub fn move_to_shared(
         .store()
         .read_note_versioned(&scope, id)
         .map_err(ServiceError::from)?;
+    if !crate::attachments::named_in(&text).is_empty() {
+        return Err(MoveError::HasFiles);
+    }
     let title = service
         .store()
         .title(&scope, id)

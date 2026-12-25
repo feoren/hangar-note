@@ -6,6 +6,7 @@
 
 pub mod access;
 pub mod after_start;
+pub mod attachments;
 pub mod bounds;
 pub mod branch;
 pub mod capture;
@@ -51,6 +52,7 @@ pub mod reminders;
 pub mod replies;
 pub mod requests;
 pub mod saved_searches;
+pub mod screen_clip;
 pub mod search_filters;
 pub mod service;
 pub mod sets;

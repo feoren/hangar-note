@@ -1484,6 +1484,89 @@ kbd {
   font-style: italic;
 }
 
+/* An attached file (ADR 0065): one quiet card in the editor, the preview and on paper. Its colors
+   come from the note's own, so it sits on a colored sticky note as on the notes area. */
+.note-file {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.note-preview .note-file {
+  margin-block: 2px;
+}
+
+.note-file-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 0.9em;
+  line-height: 1.4;
+  text-align: start;
+}
+
+button.note-file-card {
+  cursor: pointer;
+}
+
+button.note-file-card:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+button.note-file-card:disabled {
+  cursor: default;
+}
+
+.note-file-icon {
+  flex: none;
+  color: var(--note-muted);
+}
+
+.note-file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-file-meta {
+  flex: none;
+  color: var(--note-muted);
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+
+.note-file-missing {
+  border-style: dashed;
+  background: transparent;
+}
+
+.cm-content .cm-note-file {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+  white-space: normal;
+}
+
+/* Alone on its line the card takes the line's width without adding to it: a long name is cut with
+   an ellipsis instead of widening a sticky note past its window. */
+.cm-content .cm-note-file-alone {
+  width: 0;
+  min-width: 100%;
+  padding: 2px 0;
+}
+
+.cm-content .cm-note-file:not(.cm-note-file-alone) .note-file-name {
+  max-width: 12em;
+}
+
 /* Below its line in the editor. Padding, not margin: the editor measures a block without margins. */
 .cm-content .cm-note-image {
   --image-shown: min(

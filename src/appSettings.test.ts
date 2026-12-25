@@ -25,6 +25,7 @@ describe("settings", () => {
       allNotes: "Alle Notizen",
       newNote: "Neue Notiz",
       today: "Notiz für heute",
+      screenClip: "Notiz aus Bildschirmausschnitt",
       showAll: "Alle Notizen anzeigen",
       arrange: "Haftnotizen ordnen",
       deskSets: "Schreibtisch-Sets",

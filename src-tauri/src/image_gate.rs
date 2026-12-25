@@ -33,15 +33,26 @@ impl ImageGate {
         &self,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Result<T, AppError> {
+        self.run_taking(|| (), |()| work()).await
+    }
+
+    /// [`Self::run`] for work on a large input: `take` makes it only once a place is free, so
+    /// waiting calls hold no copy of it.
+    pub async fn run_taking<I: Send + 'static, T: Send + 'static>(
+        &self,
+        take: impl FnOnce() -> I,
+        work: impl FnOnce(I) -> T + Send + 'static,
+    ) -> Result<T, AppError> {
         let place = self
             .places
             .clone()
             .reserve_owned()
             .await
             .map_err(|error| AppError::Task(error.to_string()))?;
+        let input = take();
         spawn_blocking(move || {
             let _place = place;
-            work()
+            work(input)
         })
         .await
         .map_err(|error| AppError::Task(error.to_string()))
@@ -55,6 +66,35 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn the_input_is_taken_only_once_a_place_is_free() {
+        let gate = Arc::new(ImageGate::default());
+        let taken = Arc::new(AtomicUsize::new(0));
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let held = Arc::new(std::sync::Mutex::new(held));
+        let tasks: Vec<_> = (0..AT_ONCE + 2)
+            .map(|_| {
+                let (gate, taken, held) = (gate.clone(), taken.clone(), held.clone());
+                tauri::async_runtime::spawn(async move {
+                    gate.run_taking(
+                        || taken.fetch_add(1, Ordering::SeqCst),
+                        move |_| {
+                            let _ = held.lock().unwrap().recv();
+                        },
+                    )
+                    .await
+                })
+            })
+            .collect();
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(taken.load(Ordering::SeqCst), AT_ONCE);
+        drop(release);
+        for task in tasks {
+            tauri::async_runtime::block_on(task).unwrap().unwrap();
+        }
+        assert_eq!(taken.load(Ordering::SeqCst), AT_ONCE + 2);
+    }
 
     #[test]
     fn only_a_few_images_are_worked_on_at_once() {

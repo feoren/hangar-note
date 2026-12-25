@@ -25,7 +25,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import {
   activateTab,
   moveTab,
+  addStickyFile,
   addStickyImage,
+  openStickyFile,
+  pickStickyFiles,
+  readStickyFile,
   closeNote,
   closeTab,
   closeTabs,
@@ -134,6 +138,8 @@ import {
 import { ChatButton, NoteChat } from "./NoteChat";
 import { inChat } from "./chatRules";
 import { useHangarInstalled, useHangarWaiting } from "./useHangar";
+import { fileWords } from "./fileCardView";
+import { fileScope, type FileRefusal } from "./noteFiles";
 import { createImageCache } from "./noteImages";
 import { useImageNotice } from "./useImageNotice";
 import { ProgramMenu } from "./ProgramMenu";
@@ -275,6 +281,15 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
   const [images] = useState(() =>
     createImageCache().scope("", { read: readStickyImage, add: addStickyImage }),
   );
+  /** The note's attached files (ADR 0065), as the images. */
+  const [files] = useState(() =>
+    fileScope({
+      read: readStickyFile,
+      open: openStickyFile,
+      add: addStickyFile,
+      pick: pickStickyFiles,
+    }),
+  );
   /** Whether text can be recognized in images here (ADR 0051). */
   const [textOffered] = useState(() =>
     imageTextStatus()
@@ -284,6 +299,10 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
   /** Why a pasted image was not taken, or what became of its text. */
   const imageNotice = useImageNotice();
   const { show: showImageNotice, clear: clearImageNotice } = imageNotice;
+  /** A file that was not opened (ADR 0065), with the ways on. */
+  const [refusal, setRefusal] = useState<FileRefusal | null>(null);
+  /** Large files being copied at the moment. */
+  const [copying, setCopying] = useState(0);
   /** The cursor's numbers for the status line; only the status line renders when they change. */
   const [cursor] = useState(createCursorStore);
   const progressTimer = useRef<number | null>(null);
@@ -327,9 +346,9 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
     }),
   );
   // The editor gets its callbacks once; they read the current values through this.
-  const latest = useRef({ t });
+  const latest = useRef({ t, language });
   useEffect(() => {
-    latest.current = { t };
+    latest.current = { t, language };
   });
 
   const folder = (open: OpenedNote): NoteFolder => ({ path: open.path });
@@ -374,6 +393,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
           onChange: (text) => {
             textRef.current = text;
             clearImageNotice();
+            setRefusal(null);
             if (progressTimer.current !== null) window.clearTimeout(progressTimer.current);
             progressTimer.current = window.setTimeout(() => {
               progressTimer.current = null;
@@ -410,6 +430,24 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
           due: editorDue(latest.current.t),
           calc: editorCalc(latest.current.t),
           formatBar: { ...formatBarWords(latest.current.t, PLATFORM), onShown: setSelecting },
+          files: {
+            scope: () => files,
+            words: fileWords(latest.current.t, latest.current.language),
+            onFailed: (error) => {
+              const message = errorMessage(error, "action");
+              if (message !== null) showImageNotice(message.key);
+            },
+            onDropped: () => {
+              showImageNotice("files.dropped");
+            },
+            onCopying: () => {
+              setCopying((count) => count + 1);
+              return () => {
+                setCopying((count) => count - 1);
+              };
+            },
+            onRefused: setRefusal,
+          },
           images: {
             text: {
               bind: () => ({
@@ -459,7 +497,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
       editor.current?.destroy();
       editor.current = null;
     };
-  }, [saver, retitle, file, cursor, images, textOffered, showImageNotice, clearImageNotice]);
+  }, [saver, retitle, file, cursor, images, files, textOffered, showImageNotice, clearImageNotice]);
 
   // The window is hidden until this says so. An effect, so what it waited for is on the page.
   useEffect(() => {
@@ -1565,6 +1603,40 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
         >
           {t(imageNotice.key)}
         </p>
+      )}
+
+      {copying > 0 && (
+        <p key="copying" className="note-message" role="status">
+          {t("files.copying")}
+        </p>
+      )}
+
+      {refusal !== null && !rolledUp && (
+        <div key="refusal" className="note-message note-stuck note-ask" role="alert">
+          <p>{t(refusal.message)}</p>
+          {refusal.actions.map((action) => (
+            <button
+              key={action.label}
+              type="button"
+              className="secondary-button"
+              onClick={() => {
+                setRefusal(null);
+                action.run();
+              }}
+            >
+              {t(action.label)}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => {
+              setRefusal(null);
+            }}
+          >
+            {t("notes.dismiss")}
+          </button>
+        </div>
       )}
 
       {rollNotice !== null && !rolledUp && (

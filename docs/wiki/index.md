@@ -6,6 +6,8 @@ Catalog of all wiki pages. Updated on every ingest.
 - [[overview]]: state of knowledge, open risks and questions (sources: 14, updated: 2026-12-22)
 
 ## Decisions
+- [[0066-note-from-screen-area]]: accepted: a part of the screen becomes a private note, Windows only, by tray, menu, command search or a key that is off by default; nothing goes to the clipboard (sources: 0, updated: 2026-12-25)
+- [[0065-attached-files]]: accepted: private notes take files as copies in files/<hash>/, linked as Markdown and drawn as cards; only listed types open, a changed file only on request, shared and locked notes take none (sources: 0, updated: 2026-12-25)
 - [[0062-today-and-calendar]]: accepted: "Today" and a month calendar over the open tasks; a task moves to another day by drag or keyboard, only the ten characters of its date change, and writes follow only versions our own writes made (sources: 0, updated: 2026-12-25)
 - [[0061-note-list-and-saved-searches]]: accepted: the note list is grouped by calendar date and sorted by last change or title; saved searches live in their own searches.json, hold only the search text and clear the filters when opened (sources: 0, updated: 2026-12-25)
 - [[0060-tables-and-slash-menu]]: accepted: tables stay GFM in the file and are drawn as a grid without replacing text; Tab, Enter and a small bar edit them, pasted text stays in its cell; "/" opens a menu of blocks, date, time and links (sources: 0, updated: 2026-12-25)

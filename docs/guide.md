@@ -41,6 +41,28 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
   With the keyboard, the arrow keys on the corner do the same, `Enter` keeps the size, `Escape`
   takes it back. The width stands in the text, as in `![Name|400](...)`.
   The images lie in the folder `assets` beside your notes, and an export takes them along.
+- **Files.** Attach a PDF or any other file to a private note: drop it into the text, type `/` and
+  pick _File_, or choose _Attach file_ in the note's menu or the command search. Hangar Note copies
+  the file, up to 100 MB, into the folder `files` beside your notes; your original stays as it is.
+  The text holds an ordinary Markdown link; a card with name, type and size stands in its place,
+  and the Markdown shows while the cursor is in that line. With the card focused, `Delete` or
+  `Backspace` removes the link (undo brings it back). A click
+  opens documents, pictures, audio and video in their usual program. Everything else, such as
+  programs, scripts, web pages and office files with macros, is only shown in its folder. An export
+  takes the files along. Attached files are not encrypted, so shared and locked notes take none, and
+  a note with files can neither be locked nor moved to shared notes: remove the link first. When
+  you changed a file after attaching it, a click says so and offers _Open anyway_ (only for the types
+  that open) and _Show in folder_; a file another program has open is said so as well. Files in `files` stay there, also after
+  you delete the note; to free the space, delete the folders there that no note links any more
+  (earlier versions of a note may still name them). Importing exported notes brings back neither
+  images nor attached files. Hangar Drive does not sync the `files` and `assets` folders.
+- **A note from a screen area (Windows).** Choose _New note from screen area_ in the tray menu, the
+  _File_ menu or the command search, or turn on its key under _Settings_ (`Win+Alt+S` or
+  `Win+Shift+Alt+S`). The screen stands still and dims: drag over the part you want, or press
+  `Enter` for the whole screen under the pointer; `Escape` or a right click cancels. The picture
+  lands in a new note in _General_, shown briefly on your desktop, and the text in it can be
+  searched. Hangar Note's own windows step aside for the moment. Only the chosen part is stored,
+  nothing goes to the clipboard or over the network. On HDR screens the colors can look different.
 - **Calculations.** End a sum with `=`, as in `Rent: 3 * 450 =`, and its result stands pale
   behind it. `Tab` right behind the `=`, or a click, writes it into the note; otherwise the note
   stays as it is. `+ - * / × ÷ ^`, brackets, percent (`200 + 19 % =` is 238) and currency signs

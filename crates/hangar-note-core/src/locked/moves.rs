@@ -29,6 +29,7 @@ use super::loan::{with_ring, RingAccess};
 use super::steps::step;
 use super::store::{scope_of, LockedNote, LockedStore};
 use super::LockedError;
+use crate::attachments;
 use crate::docfile::DocIo;
 use crate::fsio;
 use crate::history::HistoryError;
@@ -47,7 +48,7 @@ const MAX_JOURNALS: usize = 1000;
 const RUN_WAIT: Duration = Duration::from_secs(2);
 const RUN_RETRY: Duration = Duration::from_millis(10);
 
-/// The note names images, which stay plaintext beside it.
+/// The note names images or attached files, which stay plaintext beside it.
 pub const HAS_IMAGES_CODE: &str = "has-images";
 
 /// No variant carries a title, a text or a path.
@@ -61,7 +62,7 @@ pub enum MoveError {
     Reminders(#[from] DocIo),
     #[error(transparent)]
     Sets(#[from] SetError),
-    #[error("the note names images")]
+    #[error("the note names images or files")]
     HasImages,
     /// This note is on its way already; [`Moves::resume`] carries on.
     #[error("the note is being locked or unlocked already")]
@@ -540,7 +541,8 @@ impl Moves<'_> {
             return Err(ServiceError::OnDesktop.into());
         }
         let note = self.service.store().read_for_locking(folder, id)?;
-        if !images::named_in(&note.text).is_empty() {
+        if !images::named_in(&note.text).is_empty() || !attachments::named_in(&note.text).is_empty()
+        {
             return Err(MoveError::HasImages);
         }
         let mut meta = LockedMeta::new(&note.title)?;
@@ -623,6 +625,10 @@ impl Moves<'_> {
             .flat_map(|text| images::named_in(text))
             .map(|image| image.hash().to_owned())
             .collect();
+        let files: std::collections::HashSet<_> = texts
+            .iter()
+            .flat_map(|text| attachments::named_in(text))
+            .collect();
         let mut trash = Vec::new();
         for (copy, bytes) in self.service.store().deleted_copies(note)? {
             if let Ok(text) = std::str::from_utf8(&bytes) {
@@ -640,7 +646,7 @@ impl Moves<'_> {
             trash,
             reminders,
             links: self.service.backlinks(folder, &note.id)?.len(),
-            images: images.len(),
+            images: images.len() + files.len(),
         })
     }
 

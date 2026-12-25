@@ -30,6 +30,8 @@ import {
 } from "@codemirror/view";
 
 import { codeTint } from "./codeColors";
+import { fileCards, FileWidget } from "./editorFiles";
+import { fileLinks } from "./noteFiles";
 import { foundIn, foundSpan } from "./editorFind";
 import { LINK_DOUBLE_CLICK_MS, lineLinks } from "./links";
 import { imageLinks } from "./noteImages";
@@ -42,7 +44,7 @@ export interface Span {
 
 /** What the editor draws in place of a stretch of Markdown, or how it draws it. */
 export interface QuietMark extends Span {
-  kind: "mark" | "bullet" | "image" | "code";
+  kind: "mark" | "bullet" | "image" | "code" | "file";
   /** The name an image's address folds into; empty for every other kind. */
   text: string;
 }
@@ -137,6 +139,14 @@ export function quietMarks(
           add("image", node.from, node.to, link.alt.trim() === "" ? options.image : link.alt);
           return false;
         }
+        // An attached file's link stands as the file's card (ADR 0065).
+        if (node.name === "Link" && state.facet(fileCards) !== null) {
+          const link = fileLinks(state.sliceDoc(node.from, node.to))[0];
+          if (link?.from === 0 && link.to === node.to - node.from) {
+            if (!touches(shown, node.from, node.to)) add("file", node.from, node.to, link.path);
+            return false;
+          }
+        }
         if (node.name === "ListMark") {
           const drawnAsBox = node.node.nextSibling?.name === "Task";
           const text = state.sliceDoc(node.from, node.to + 1);
@@ -218,8 +228,13 @@ const hidden = Decoration.replace({});
 const bullet = Decoration.replace({ widget: new BulletWidget() });
 const inlineCode = Decoration.mark({ class: "cm-inline-code" });
 
-function drawn(mark: QuietMark): Range<Decoration> {
+function drawn(state: EditorState, mark: QuietMark): Range<Decoration> {
   const { kind, from, to, text } = mark;
+  const cards = state.facet(fileCards);
+  if (kind === "file" && cards !== null) {
+    const alone = state.doc.lineAt(from).text.trim() === state.sliceDoc(from, to);
+    return Decoration.replace({ widget: new FileWidget(text, alone, cards) }).range(from, to);
+  }
   if (kind === "code") return inlineCode.range(from, to);
   if (kind === "bullet") return bullet.range(from, to);
   if (kind === "image") {
@@ -270,9 +285,10 @@ class QuietMarks {
   private draw() {
     const { state, visibleRanges } = this.view;
     const marks = quietMarks(state, visibleRanges, this.shown, this.options);
-    this.decorations = Decoration.set(marks.map(drawn), true);
+    const draw = (mark: QuietMark) => drawn(state, mark);
+    this.decorations = Decoration.set(marks.map(draw), true);
     this.atoms = state.readOnly
-      ? Decoration.set(marks.filter(({ kind }) => kind !== "code").map(drawn), true)
+      ? Decoration.set(marks.filter(({ kind }) => kind !== "code").map(draw), true)
       : Decoration.none;
   }
 
@@ -293,6 +309,7 @@ class QuietMarks {
       update.viewportChanged ||
       syntaxTree(update.startState) !== syntaxTree(update.state) ||
       !sameSpans(before, this.shown) ||
+      update.startState.facet(fileCards) !== update.state.facet(fileCards) ||
       update.startState.readOnly !== update.state.readOnly
     ) {
       if (this.clicked !== null && !sameSpans(before, this.shown)) this.clicked.moved = true;

@@ -31,7 +31,9 @@ import MarkdownIt, { type StateCore, type Token } from "markdown-it";
 import { lineDue, parseRule, ruleWord, type Rule } from "./dueDates";
 import { markHiddenChars } from "./hiddenChars";
 import { lineLinks } from "./links";
+import { FILE_SLOT } from "./fileCardView";
 import { splitWidth } from "./imageWidth";
+import { fileLinks, fileNameOf, isFilePath } from "./noteFiles";
 import { isImagePath } from "./noteImages";
 import { IMAGE_SLOT, IMAGE_SLOT_ALT, IMAGE_SLOT_WIDTH } from "./noteImageView";
 
@@ -107,6 +109,11 @@ function badgeDue(NewToken: StateCore["Token"], inline: Token): void {
       rule: ruleWord(mark.repeat).slice(1),
     });
   }
+}
+
+/** An address with its name decoded: markdown-it encodes what the source writes as it is. */
+function fileNameKey(path: string): string {
+  return `${path.slice(0, path.lastIndexOf("/"))}/${fileNameOf(path) ?? ""}`;
 }
 
 function createRenderer(editableTasks: boolean) {
@@ -230,6 +237,42 @@ function createRenderer(editableTasks: boolean) {
     }
     return false;
   });
+
+  // A link to an attached file (ADR 0065) becomes an empty slot holding its name; `fillFiles`
+  // draws the card. The link's own words are dropped: they cannot disguise the file.
+  md.core.ruler.push("note_files", (state) => {
+    for (const block of state.tokens) {
+      if (block.type !== "inline" || !block.children) continue;
+      const children: typeof block.children = [];
+      let inside = false;
+      // Only an address that stands literally in the source, as the editor and the lock see it.
+      const written = new Set(fileLinks(block.content).map((link) => fileNameKey(link.path)));
+      for (const child of block.children) {
+        const href = child.type === "link_open" ? String(child.attrGet("href") ?? "") : "";
+        if (isFilePath(href) && written.has(fileNameKey(href))) {
+          const token = new state.Token("note_file", "span", 0);
+          token.meta = { path: href };
+          children.push(token);
+          inside = true;
+        } else if (inside) {
+          if (child.type === "link_close") inside = false;
+        } else {
+          children.push(child);
+        }
+      }
+      block.children = children;
+    }
+    return false;
+  });
+
+  md.renderer.rules["note_file"] = (tokens, index) => {
+    const meta: unknown = tokens[index]?.meta;
+    const path =
+      typeof meta === "object" && meta !== null && "path" in meta && typeof meta.path === "string"
+        ? meta.path
+        : "";
+    return `<span class="note-file" ${FILE_SLOT}="${escape(path)}">${escape(fileNameOf(path) ?? "")}</span>`;
+  };
 
   md.renderer.rules["note_link"] = (tokens, index) => {
     const meta: unknown = tokens[index]?.meta;

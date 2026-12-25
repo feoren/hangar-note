@@ -89,6 +89,18 @@ export function appMenuGroups(
       run: m.newNote,
     },
     { type: "action", id: "today", label: t("tray.today"), run: m.openToday },
+    // Reading the screen exists on Windows only (ADR 0066).
+    ...(PLATFORM === "windows"
+      ? [
+          {
+            type: "action",
+            id: "screenClip",
+            label: t("screenClip.menu"),
+            disabled: !m.canCreate,
+            run: m.takeScreenClip,
+          } satisfies AppMenuItem,
+        ]
+      : []),
     // Only while the project has a branch checked out (ADR 0027): nothing to grey out otherwise.
     ...(m.branchLabel === null
       ? []

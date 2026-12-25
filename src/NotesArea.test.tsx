@@ -87,6 +87,8 @@ const api = vi.hoisted(() => ({
   listNotes: vi.fn(),
   readNote: vi.fn(),
   readNoteImage: vi.fn(),
+  readNoteFile: vi.fn(),
+  openNoteFile: vi.fn(),
   writeNote: vi.fn(),
   createNote: vi.fn(),
   renameNote: vi.fn(),
@@ -266,6 +268,8 @@ vi.mock("./api", async (importOriginal) => ({
   searchNotes: vi.fn(() => Promise.resolve([])),
   readNote: api.readNote,
   readNoteImage: api.readNoteImage,
+  readNoteFile: api.readNoteFile,
+  openNoteFile: api.openNoteFile,
   writeNote: api.writeNote,
   createNote: api.createNote,
   renameNote: api.renameNote,
@@ -287,6 +291,7 @@ vi.mock("./api", async (importOriginal) => ({
   revealNote: vi.fn(),
   revealNotesFolder: vi.fn(),
   noteFlushed: api.noteFlushed,
+  onScreenClipFailed: vi.fn(() => Promise.resolve(() => undefined)),
   onNotesChanged: vi.fn((handler: () => void) => {
     api.handlers.set("notes-changed", handler);
     return Promise.resolve(() => undefined);
@@ -7030,6 +7035,57 @@ describe("notes area: open tasks and links between notes (ADR 0016)", () => {
     await vi.waitFor(() => {
       expect(editor.found.map(({ action }) => action)).toEqual(["find"]);
     });
+  });
+
+  it("keeps the cards of the preview, and the focus on one, when the window renders again", async () => {
+    const path = `files/${"1".repeat(32)}/a.txt`;
+    api.readNoteFile.mockResolvedValue({ name: "a.txt", size: 3, action: "open" });
+    api.readNote.mockImplementation((_folder: unknown, id: string) =>
+      Promise.resolve(opened(id, "Einkaufen", { text: `[a.txt](${path})` })),
+    );
+    await render();
+    await click(rowButton("Einkaufen"));
+    await click(button(t("notes.preview")));
+    await act(async () => {
+      await import("./markdownPreview");
+    });
+    await settle();
+    const card = container.querySelector<HTMLButtonElement>(".note-preview button.note-file-card");
+    if (!card) throw new Error("no card");
+    card.focus();
+    await rerender("hangar");
+    await rerender("hangar");
+    await pressWindow("Shift", {});
+    await settle();
+    expect(container.querySelector(".note-preview button.note-file-card")).toBe(card);
+    expect(document.activeElement).toBe(card);
+  });
+
+  it("asks about a changed file, and opens it only on Open anyway", async () => {
+    const path = `files/${"1".repeat(32)}/a.txt`;
+    api.readNoteFile.mockResolvedValue({ name: "a.txt", size: 3, action: "open" });
+    api.openNoteFile.mockRejectedValueOnce("file-changed").mockResolvedValue("open");
+    api.readNote.mockImplementation((_folder: unknown, id: string) =>
+      Promise.resolve(opened(id, "Einkaufen", { text: `[a.txt](${path})` })),
+    );
+    await render();
+    await click(rowButton("Einkaufen"));
+    await click(button(t("notes.preview")));
+    await act(async () => {
+      await import("./markdownPreview");
+    });
+    await settle();
+    const card = container.querySelector<HTMLButtonElement>(".note-preview button.note-file-card");
+    if (!card) throw new Error("no card");
+    await click(card);
+    expect(alertText()).toContain(t("files.changed"));
+    expect(alertText()).toContain(t("files.reveal"));
+    await click(button(t("files.openAnyway")));
+    expect(api.openNoteFile.mock.calls.map((call: unknown[]) => call[2])).toEqual([
+      "open",
+      "anyway",
+    ]);
+    expect(container.textContent).not.toContain(t("files.changed"));
   });
 
   it("says so when a repeating task's tick can no longer be undone", async () => {

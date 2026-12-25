@@ -92,6 +92,15 @@ fn is_hidden(name: &OsStr, meta: &fs::Metadata) -> bool {
     }
 }
 
+/// Whether `name` in `dir` has the form of a folder of an attached file: `files/<32 hex>`.
+fn is_attachment_folder(dir: &Path, name: &OsStr) -> bool {
+    let name = name.to_string_lossy();
+    dir.file_name()
+        .is_some_and(|dir| dir == crate::attachments::FILES_DIR)
+        && name.len() == 32
+        && name.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 struct Walker<'a> {
     limits: &'a Limits,
     /// The chosen folder as resolved (`fs::canonicalize`): every file read must lie below it.
@@ -176,7 +185,10 @@ impl Walker<'_> {
             } else if is_link_meta(&meta) {
                 self.problem(&shown_path, SkipReason::Link);
             } else if meta.is_dir() {
-                if depth >= self.limits.depth {
+                // A file attached to an exported note (ADR 0065): no note, whatever its name.
+                if is_attachment_folder(dir, &name) {
+                    self.scan.other_files += 1;
+                } else if depth >= self.limits.depth {
                     self.problem(&shown_path, SkipReason::TooDeep);
                 } else if !self.stopped {
                     self.folder(

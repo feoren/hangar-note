@@ -734,6 +734,19 @@ fn a_note_with_images_or_on_the_desktop_is_refused() {
         .write(Editor::Hub, &general, &w.id, &text, None)
         .unwrap();
     assert!(matches!(app.lock(&w), Err(MoveError::HasImages)));
+    // An attached file is as little encrypted as an image.
+    let file =
+        crate::attachments::add_bytes(app.service.store(), &general, "a.txt", b"marker").unwrap();
+    app.service
+        .write(
+            Editor::Hub,
+            &general,
+            &w.id,
+            &format!("marker-body [a.txt]({})", file.address),
+            None,
+        )
+        .unwrap();
+    assert!(matches!(app.lock(&w), Err(MoveError::HasImages)));
     assert!(app.locked_notes(&w).is_empty());
     assert_eq!(w.journals(), 0);
     // Only an earlier version names it now: said, not refused.

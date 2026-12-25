@@ -3,7 +3,7 @@
 // capability grants (src-tauri/capabilities), and a sticky note only for its own note.
 
 import type { Accent, Appearance } from "./appearance";
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import type { CardMode, CardPlace } from "./cardLayout";
@@ -19,6 +19,7 @@ import type { Language, MessageKey } from "./i18n";
 import type { Look } from "./looks";
 import type { RollAnswer } from "./rollUp";
 import type { NoteVersions, VersionsSummary } from "./versions";
+import type { FileWish } from "./noteFiles";
 
 /** A scope: a working folder (absolute) or `null` for "General". */
 export interface NoteFolder {
@@ -321,6 +322,8 @@ export interface ShortcutView {
 export type QuickSearchShortcut = "off" | "win-alt-f" | "win-shift-alt-f";
 /** The key combination of a note from the clipboard (ADR 0017). */
 export type ClipboardNoteShortcut = "off" | "win-alt-v" | "win-shift-alt-v";
+/** The key combination of a note from a part of the screen (ADR 0066), Windows only. */
+export type ScreenClipShortcut = "off" | "win-alt-s" | "win-shift-alt-s";
 
 /** As `set_quick_search_shortcut` answers. */
 export interface QuickSearchShortcutView {
@@ -332,6 +335,12 @@ export interface QuickSearchShortcutView {
 export interface ClipboardNoteShortcutView {
   clipboardNoteShortcut: ClipboardNoteShortcut;
   clipboardNoteShortcutState: ShortcutState;
+}
+
+/** As `set_screen_clip_shortcut` answers. */
+export interface ScreenClipShortcutView {
+  screenClipShortcut: ScreenClipShortcut;
+  screenClipShortcutState: ShortcutState;
 }
 
 /** What the quick search window learns of the settings: its look, nothing else. */
@@ -465,6 +474,8 @@ export interface SettingsView extends Settings {
   quickSearchShortcutState?: ShortcutState;
   clipboardNoteShortcut?: ClipboardNoteShortcut;
   clipboardNoteShortcutState?: ShortcutState;
+  screenClipShortcut?: ScreenClipShortcut;
+  screenClipShortcutState?: ShortcutState;
   /** Whether the app looks for updates by itself (ADR 0014); left out by an older backend. */
   updateChecks?: boolean;
   /** Whether earlier versions of the notes are kept (ADR 0019); left out by an older backend. */
@@ -498,6 +509,8 @@ export interface TrayLabels {
   newNote: string;
   /** "Note for today" (ADR 0015). */
   today: string;
+  /** "New note from screen area" (ADR 0066); the tray shows it on Windows only. */
+  screenClip: string;
   showAll: string;
   /** "Arrange sticky notes" (ADR 0018). */
   arrange: string;
@@ -993,6 +1006,13 @@ export const COMMAND_ERRORS = [
   "image-type",
   "image-too-large",
   "image-missing",
+  "file-too-large",
+  "file-missing",
+  "file-not-plain",
+  "file-too-many",
+  "file-changed",
+  "file-busy",
+  "has-files",
 ] as const;
 export type CommandError = (typeof COMMAND_ERRORS)[number];
 
@@ -1079,6 +1099,42 @@ export const readNoteImage = (folder: NoteFolder, path: string) =>
 /** The same for a sticky note; the backend knows its scope by the window. */
 export const addStickyImage = (data: string) => invoke<string>("add_sticky_image", { data });
 export const readStickyImage = (path: string) => invoke<unknown>("read_sticky_image", { path });
+
+// Files attached to private notes (ADR 0065). `noteFiles.ts` checks what comes back. A drop's
+// bytes go as the raw body; name and folder travel percent encoded in headers.
+export interface PickedFiles {
+  files: { address: string; name: string }[];
+  /** The code of the first chosen file that was not attached. */
+  failed: string | null;
+}
+export const addNoteFile = (folder: NoteFolder, name: string, bytes: Uint8Array) =>
+  invoke<{ address: string; name: string }>("add_note_file", bytes, {
+    headers: {
+      "x-folder": encodeURIComponent(JSON.stringify(folder)),
+      "x-name": encodeURIComponent(name),
+    },
+  });
+export const addStickyFile = (name: string, bytes: Uint8Array) =>
+  invoke<{ address: string; name: string }>("add_sticky_file", bytes, {
+    headers: { "x-name": encodeURIComponent(name) },
+  });
+/** `copying` is called once files are chosen, with whether copying them takes a moment. */
+function copyingChannel(copying: (large: boolean) => void): Channel<boolean> {
+  const channel = new Channel<boolean>();
+  channel.onmessage = copying;
+  return channel;
+}
+export const pickNoteFiles = (folder: NoteFolder, copying: (large: boolean) => void) =>
+  invoke<PickedFiles>("pick_note_files", { folder, copying: copyingChannel(copying) });
+export const pickStickyFiles = (copying: (large: boolean) => void) =>
+  invoke<PickedFiles>("pick_sticky_files", { copying: copyingChannel(copying) });
+export const readNoteFile = (folder: NoteFolder, address: string) =>
+  invoke<unknown>("read_note_file", { folder, address });
+export const readStickyFile = (address: string) => invoke<unknown>("read_sticky_file", { address });
+export const openNoteFile = (folder: NoteFolder, address: string, wish: FileWish) =>
+  invoke<unknown>("open_note_file", { folder, address, wish });
+export const openStickyFile = (address: string, wish: FileWish) =>
+  invoke<unknown>("open_sticky_file", { address, wish });
 /** A new note titled "`base` N" (the smallest free N). */
 export const createNote = (folder: NoteFolder, base: string) =>
   invoke<OpenedNote>("create_note", { folder, base });
@@ -1299,6 +1355,11 @@ export const setQuickSearchShortcut = (choice: QuickSearchShortcut) =>
 /** The same for a note from the clipboard (ADR 0017). */
 export const setClipboardNoteShortcut = (choice: ClipboardNoteShortcut) =>
   invoke<ClipboardNoteShortcutView>("set_clipboard_note_shortcut", { choice });
+/** The same for a note from a part of the screen (ADR 0066). */
+export const setScreenClipShortcut = (choice: ScreenClipShortcut) =>
+  invoke<ScreenClipShortcutView>("set_screen_clip_shortcut", { choice });
+/** Starts the selection of a part of the screen. */
+export const takeScreenClip = () => invoke<null>("take_screen_clip");
 
 /**
  * The rows of the quick search as the window keeps them: each field checked, a row that lacks
@@ -1568,6 +1629,17 @@ export function onUpdateChanged(handler: (view: UpdateView) => void): Promise<Un
 
 export const onDriveSyncChanged = (handler: () => void) =>
   onSignal(DRIVE_SYNC_CHANGED_EVENT, handler);
+
+/** No note came of a screen selection (ADR 0066); the payload is the error's code. */
+export function onScreenClipFailed(handler: (code: unknown) => void): Promise<UnlistenFn> {
+  return listen<unknown>(
+    "screen-clip-failed",
+    (event) => {
+      handler(event.payload);
+    },
+    { target: "hub" },
+  );
+}
 
 /** An import's progress (ADR 0029); the notes area reads the payload (`importFlow.ts`). */
 export function onImportProgress(handler: (payload: unknown) => void): Promise<UnlistenFn> {

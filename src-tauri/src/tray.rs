@@ -30,6 +30,7 @@ use tauri::{AppHandle, Manager as _, Runtime};
 
 use crate::desk_sets;
 use crate::jumplist::JumpList;
+use crate::screen_clip;
 use crate::updates::{self, Updates};
 use crate::windows;
 use hangar_note_core::fsio::lock;
@@ -46,6 +47,7 @@ const SHOW_ALL_ITEM: &str = "show-all";
 const ARRANGE_ITEM: &str = "arrange";
 const QUIT_ITEM: &str = "quit";
 const UPDATE_ITEM: &str = "update";
+const SCREEN_CLIP_ITEM: &str = "screen-clip";
 /// Before the ID of a desk set in its menu item's ID.
 const SET_ITEM: &str = "set:";
 /// Where the update's version goes in [`TrayLabels::install_update`].
@@ -60,6 +62,8 @@ pub struct TrayLabels {
     pub new_note: String,
     /// "Note for today" (ADR 0015): the notes area opens the note of the day.
     pub today: String,
+    /// "New note from a screen area" (ADR 0066), Windows only.
+    pub screen_clip: String,
     pub show_all: String,
     /// "Arrange sticky notes" (ADR 0018): every sticky note in columns on the primary monitor.
     pub arrange: String,
@@ -79,6 +83,7 @@ impl Default for TrayLabels {
             all_notes: "All notes".into(),
             new_note: "New note".into(),
             today: "Note for today".into(),
+            screen_clip: "New note from a screen area".into(),
             show_all: "Show all notes".into(),
             arrange: "Arrange sticky notes".into(),
             desk_sets: "Desktop sets".into(),
@@ -112,6 +117,7 @@ impl TrayLabels {
             all_notes: clean(&self.all_notes, fallback.all_notes),
             new_note: clean(&self.new_note, fallback.new_note),
             today: clean(&self.today, fallback.today),
+            screen_clip: clean(&self.screen_clip, fallback.screen_clip),
             show_all: clean(&self.show_all, fallback.show_all),
             arrange: clean(&self.arrange, fallback.arrange),
             desk_sets: clean(&self.desk_sets, fallback.desk_sets),
@@ -363,6 +369,7 @@ fn menu<R: Runtime>(app: &AppHandle<R>, labels: &TrayLabels) -> tauri::Result<Me
     let hub = item(HUB_ITEM, &labels.all_notes)?;
     let new = item(NEW_ITEM, &labels.new_note)?;
     let today = item(TODAY_ITEM, &labels.today)?;
+    let screen_clip = item(SCREEN_CLIP_ITEM, &labels.screen_clip)?;
     let show_all = item(SHOW_ALL_ITEM, &labels.show_all)?;
     let arrange = item(ARRANGE_ITEM, &labels.arrange)?;
     let separator = PredefinedMenuItem::separator(app)?;
@@ -400,6 +407,11 @@ fn menu<R: Runtime>(app: &AppHandle<R>, labels: &TrayLabels) -> tauri::Result<Me
             .iter()
             .map(|item| *item as &dyn tauri::menu::IsMenuItem<R>),
     );
+    if hangar_note_core::screen_clip::available() {
+        // Right after the other ways to make a note.
+        let at = entries.len() - 2;
+        entries.insert(at, &screen_clip);
+    }
     // The desk sets (ADR 0048), only once there is one.
     let sets = desk_sets::tray_sets(app)
         .into_iter()
@@ -448,6 +460,10 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, item: &str) {
         NEW_ITEM => windows::new_sticky(app),
         TODAY_ITEM => {
             windows::open_today(app);
+            Ok(())
+        }
+        SCREEN_CLIP_ITEM => {
+            screen_clip::take(app);
             Ok(())
         }
         SHOW_ALL_ITEM => {
@@ -549,6 +565,7 @@ mod tests {
             all_notes: "Alle Notizen".into(),
             new_note: "Neue Notiz\r\n".into(),
             today: "Notiz für heute".into(),
+            screen_clip: "Notiz aus Bildschirmausschnitt".into(),
             show_all: "x".repeat(200),
             arrange: "Haftnotizen ordnen".into(),
             desk_sets: "Sets".into(),
@@ -641,7 +658,7 @@ mod tests {
         let labels: TrayLabels = serde_json::from_value(serde_json::json!({
             "allNotes": "a", "newNote": "b", "showAll": "c", "quit": "d", "tooltip": "e",
             "untitled": "f", "installUpdate": "g {version}", "today": "h", "arrange": "i",
-            "deskSets": "j"
+            "deskSets": "j", "screenClip": "k"
         }))
         .unwrap();
         assert_eq!(labels.show_all, "c");

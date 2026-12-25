@@ -102,6 +102,7 @@ import {
   shownImages,
   type EditorImages,
 } from "./editorImages";
+import { attachFile, fileAttach, type EditorFiles } from "./editorFiles";
 import { inCode, quietMarkdown, touchedLines } from "./editorMarks";
 import { markdownWhileLight } from "./editorPlain";
 import { SECRET_ATTRIBUTES, secretText, type EditorSecret } from "./editorSecret";
@@ -174,6 +175,8 @@ export interface NoteEditor {
   edit: (command: EditCommand) => void;
   /** Shows or hides the line numbers in place: text, cursor, selection and history stay. */
   setLineNumbers: (on: boolean) => void;
+  /** "Attach file" (ADR 0065); nothing for a note that takes none or is read only. */
+  attachFile: () => void;
   /** Draws the links again, after the notes they can name changed (ADR 0016). */
   refreshLinks: () => void;
   /** Puts the cursor on line `index` (0-based; after a task's box) and scrolls it into view. */
@@ -293,6 +296,8 @@ export interface EditorOptions {
   calc?: EditorCalc;
   /** Images in the text (ADR 0038): shown below their line and taken from a paste. */
   images?: EditorImages;
+  /** Attached files (ADR 0065), only together with `images`: cards, drops and "Attach file". */
+  files?: EditorFiles;
   /** Instead of `images`, for a note that takes none: called when an image is pasted. */
   onImageRefused?: () => void;
   /** The format bar over a selection (ADR 0040); without it, none shows. */
@@ -1541,7 +1546,14 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     }
     const scope = options.images.scope();
     const text = options.images.text?.bind() ?? null;
-    return [shownImages(scope, options.images.words, text), imagePaste(scope, options.images)];
+    const attached = options.files?.scope();
+    return [
+      shownImages(scope, options.images.words, text),
+      imagePaste(scope, options.images),
+      options.files === undefined || attached === undefined
+        ? []
+        : [fileAttach(options.files, attached, options.images)],
+    ];
   };
   /** Set while a proposal of the AI is open. */
   let chatDropped: (() => void) | null = null;
@@ -1692,6 +1704,9 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
       if (on === numbered) return;
       numbered = on;
       view.dispatch({ effects: numbers.reconfigure(lineNumberColumn(on)) });
+    },
+    attachFile: () => {
+      view.state.facet(attachFile)?.(view);
     },
     refreshLinks: () => {
       view.dispatch({ effects: linksChanged.of(null) });

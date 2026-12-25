@@ -16,6 +16,7 @@ use crate::image_gate::ImageGate;
 use crate::image_text;
 use crate::project_sticky::{self, HiddenSticky, ProjectStickies};
 use crate::reminders;
+use crate::screen_clip;
 use crate::settings_view::{self, WindowSettings};
 use crate::shortcut::{self, ShortcutStatus};
 use crate::sticky_tabs;
@@ -32,7 +33,8 @@ use hangar_note_core::export::{self, ExportError};
 use hangar_note_core::family::{self, FamilyApp, FamilyAppView, FamilyGate};
 use hangar_note_core::history::HistorySummary;
 use hangar_note_core::hotkey::{
-    ClipboardNoteShortcut, GlobalAction, NewNoteShortcut, QuickSearchShortcut, ShortcutState,
+    ClipboardNoteShortcut, GlobalAction, NewNoteShortcut, QuickSearchShortcut, ScreenClipShortcut,
+    ShortcutState,
 };
 use hangar_note_core::images::{self, ImageData};
 use hangar_note_core::meta::{NoteColor, NoteLook};
@@ -75,6 +77,15 @@ pub struct SettingsView {
     pub new_note_shortcut_state: ShortcutState,
     pub quick_search_shortcut_state: ShortcutState,
     pub clipboard_note_shortcut_state: ShortcutState,
+    pub screen_clip_shortcut_state: ShortcutState,
+}
+
+/// The stored key combination of a part of the screen and whether it is registered.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenClipShortcutView {
+    pub screen_clip_shortcut: ScreenClipShortcut,
+    pub screen_clip_shortcut_state: ShortcutState,
 }
 
 /// The stored key combination of the quick search and whether it is registered.
@@ -1104,6 +1115,7 @@ pub async fn export_note(
     let worker = Arc::clone(service.inner());
     let missing = tauri::async_runtime::spawn_blocking(move || {
         images::copy_beside(worker.store(), &folder, &content, &path)
+            + hangar_note_core::attachments::copy_beside(worker.store(), &folder, &content, &path)
     })
     .await
     .map_err(|error| AppError::Task(error.to_string()))?;
@@ -1214,6 +1226,7 @@ pub async fn get_settings(
         new_note_shortcut_state: status.state(GlobalAction::NewNote),
         quick_search_shortcut_state: status.state(GlobalAction::QuickSearch),
         clipboard_note_shortcut_state: status.state(GlobalAction::ClipboardNote),
+        screen_clip_shortcut_state: status.state(GlobalAction::ScreenClip),
     })))
 }
 
@@ -1276,6 +1289,33 @@ pub async fn set_clipboard_note_shortcut(
         clipboard_note_shortcut: saved.clipboard_note_shortcut,
         clipboard_note_shortcut_state: state,
     })
+}
+
+/// The key combination of a part of the screen as a note (ADR 0066), stored and registered as the
+/// one for a new note is.
+#[tauri::command]
+pub async fn set_screen_clip_shortcut(
+    app: AppHandle,
+    window: WebviewWindow,
+    settings: State<'_, SettingsStore>,
+    choice: ScreenClipShortcut,
+) -> Result<ScreenClipShortcutView, AppError> {
+    hub_only(&window)?;
+    let saved = settings.set_screen_clip_shortcut(choice)?;
+    let state = shortcut::apply(&app, GlobalAction::ScreenClip, saved.screen_clip_shortcut);
+    announce_settings(&app);
+    Ok(ScreenClipShortcutView {
+        screen_clip_shortcut: saved.screen_clip_shortcut,
+        screen_clip_shortcut_state: state,
+    })
+}
+
+/// "New note from a screen area" of the notes area (ADR 0066): the selection starts.
+#[tauri::command]
+pub async fn take_screen_clip(app: AppHandle, window: WebviewWindow) -> Result<(), AppError> {
+    hub_only(&window)?;
+    screen_clip::take(&app);
+    Ok(())
 }
 
 #[tauri::command]

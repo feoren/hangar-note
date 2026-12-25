@@ -62,6 +62,13 @@ export const COMMAND_ERROR_TEXTS: Readonly<Record<CommandError, MessageKey>> = {
   "image-type": "image.type",
   "image-too-large": "image.tooLarge",
   "image-missing": "image.unavailable",
+  "file-too-large": "files.tooLarge",
+  "file-missing": "files.unavailable",
+  "file-not-plain": "files.notPlain",
+  "file-too-many": "files.tooMany",
+  "file-changed": "files.changed",
+  "file-busy": "files.busy",
+  "has-files": "files.notShared",
 };
 
 /** The sentence (and the helpful button) for `error`; `null` for "read-only". */

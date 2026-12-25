@@ -25,7 +25,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::fsio::{
     lock, lock_path_beside, read_capped, take_lock, try_set_aside, write_atomic, StorageCode,
 };
-use crate::hotkey::{ClipboardNoteShortcut, NewNoteShortcut, QuickSearchShortcut};
+use crate::hotkey::{
+    ClipboardNoteShortcut, NewNoteShortcut, QuickSearchShortcut, ScreenClipShortcut,
+};
 use crate::locked::IdleLimit;
 use crate::meta::NoteColor;
 use crate::palette::{self, OwnColor, Palette, PaletteRead};
@@ -407,6 +409,11 @@ pub struct Settings {
     /// through `set_clipboard_note_shortcut`, kept by [`SettingsStore::set`].
     #[serde(default, deserialize_with = "crate::hotkey::tolerant_choice")]
     pub clipboard_note_shortcut: ClipboardNoteShortcut,
+    /// The key combination of a part of the screen as a note (ADR 0066), stored through
+    /// `set_screen_clip_shortcut`, kept by [`SettingsStore::set`]; off unless chosen, an unknown
+    /// value reads as off.
+    #[serde(default, deserialize_with = "crate::hotkey::tolerant_choice")]
+    pub screen_clip_shortcut: ScreenClipShortcut,
     /// The app looks for updates by itself, once a day (ADR 0014); on by default, and a file
     /// without the field or with a value that is no switch gives on. Changed only through
     /// `set_update_checks`, kept by [`SettingsStore::set`].
@@ -596,6 +603,7 @@ impl Default for Settings {
             new_note_shortcut: NewNoteShortcut::default(),
             quick_search_shortcut: QuickSearchShortcut::default(),
             clipboard_note_shortcut: ClipboardNoteShortcut::default(),
+            screen_clip_shortcut: ScreenClipShortcut::default(),
             update_checks: true,
             last_update_check: None,
             today_template: TodayTemplate::Blank,
@@ -887,7 +895,7 @@ impl SettingsStore {
     /// Everything but what the notes area changes through its own commands
     /// ([`Settings::hub_on_top`], [`Settings::sidebar_open`], [`Settings::sidebar_width`],
     /// [`Settings::list_width`], [`Settings::last_project`], [`Settings::new_note_shortcut`],
-    /// [`Settings::quick_search_shortcut`], [`Settings::clipboard_note_shortcut`],
+    /// [`Settings::quick_search_shortcut`], [`Settings::clipboard_note_shortcut`], [`Settings::screen_clip_shortcut`],
     /// [`Settings::update_checks`], [`Settings::last_update_check`], [`Settings::keep_versions`],
     /// [`Settings::card_mode`], [`Settings::list_sort`], [`Settings::locked_minutes`]): those keep their stored values, since the settings page sends its
     /// settings without them.
@@ -911,6 +919,7 @@ impl SettingsStore {
             new_note_shortcut: _,
             quick_search_shortcut: _,
             clipboard_note_shortcut: _,
+            screen_clip_shortcut: _,
             update_checks: _,
             last_update_check: _,
             today_template,
@@ -1158,6 +1167,14 @@ impl SettingsStore {
         self.update(|settings| settings.clipboard_note_shortcut = shortcut)
     }
 
+    /// Stores the key combination of a part of the screen as a note.
+    pub fn set_screen_clip_shortcut(
+        &self,
+        shortcut: ScreenClipShortcut,
+    ) -> Result<Settings, SettingsError> {
+        self.update(|settings| settings.screen_clip_shortcut = shortcut)
+    }
+
     /// Switches the automatic check for updates on or off and stores it.
     pub fn set_update_checks(&self, enabled: bool) -> Result<Settings, SettingsError> {
         self.update(|settings| settings.update_checks = enabled)
@@ -1223,6 +1240,7 @@ mod tests {
             new_note_shortcut: NewNoteShortcut::WinAltN,
             quick_search_shortcut: QuickSearchShortcut::WinAltF,
             clipboard_note_shortcut: ClipboardNoteShortcut::WinAltV,
+            screen_clip_shortcut: ScreenClipShortcut::Off,
             update_checks: true,
             last_update_check: None,
             today_template: TodayTemplate::DayPlan,
@@ -1253,6 +1271,7 @@ mod tests {
                 "listWidth": null,
                 "lastProject": null, "newNoteShortcut": "win-alt-n",
                 "quickSearchShortcut": "win-alt-f", "clipboardNoteShortcut": "win-alt-v",
+                "screenClipShortcut": "off",
                 "updateChecks": true,
                 "lastUpdateCheck": null, "todayTemplate": "day-plan",
                 "keepVersions": true, "cardMode": "free", "listSort": "changed", "openStickies": "window", "listLines": 3, "noteTint": "full", "reminders": false, "reminderTime": "07:30",

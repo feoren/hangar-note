@@ -16,7 +16,7 @@ use tauri_plugin_global_shortcut::{
     GlobalShortcutExt as _, Shortcut, ShortcutEvent, ShortcutState as KeyState,
 };
 
-use crate::{clip_note, windows};
+use crate::{clip_note, screen_clip, windows};
 
 /// Per action the registered accelerator and its state.
 #[derive(Debug, Default)]
@@ -61,6 +61,8 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
 fn pressed<R: Runtime>(app: &AppHandle<R>, action: GlobalAction) {
     match action {
         GlobalAction::ClipboardNote => clip_note::take(app),
+        // Runs on a thread of its own, as the note from the clipboard does.
+        GlobalAction::ScreenClip => screen_clip::take(app),
         GlobalAction::NewNote | GlobalAction::QuickSearch => {
             crate::from_outside(app, crate::Outside::Key(action));
         }
@@ -77,6 +79,7 @@ pub(crate) fn run<R: Runtime>(app: &AppHandle<R>, action: GlobalAction) {
         }
         GlobalAction::QuickSearch => windows::toggle_quick_search(app),
         GlobalAction::ClipboardNote => clip_note::take(app),
+        GlobalAction::ScreenClip => screen_clip::take(app),
     }
 }
 
@@ -101,6 +104,11 @@ pub fn apply<R: Runtime>(
     // The note from the clipboard stays off where the clipboard's privacy mark cannot be read
     // (ADR 0035); its key is never registered there.
     if action == GlobalAction::ClipboardNote && !hangar_note_core::clip_note::available() {
+        current.insert(action, (None, ShortcutState::Unavailable));
+        return ShortcutState::Unavailable;
+    }
+    // A part of the screen as a note is Windows only (ADR 0066).
+    if action == GlobalAction::ScreenClip && !hangar_note_core::screen_clip::available() {
         current.insert(action, (None, ShortcutState::Unavailable));
         return ShortcutState::Unavailable;
     }

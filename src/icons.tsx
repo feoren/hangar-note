@@ -250,6 +250,15 @@ export function PinIcon(props: IconProps) {
   );
 }
 
+/** A paperclip: an attached file (ADR 0065). */
+export function ClipIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M13 7.5l-5.2 5.2a3 3 0 0 1-4.3-4.3l5.7-5.7a2 2 0 0 1 2.9 2.9L6.5 11.2a1 1 0 0 1-1.4-1.4l5-5" />
+    </Svg>
+  );
+}
+
 /** A calendar sheet: the note of the day (ADR 0015). */
 export function CalendarIcon(props: IconProps) {
   return (

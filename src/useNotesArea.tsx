@@ -14,7 +14,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import {
+  addNoteFile,
   addNoteImage,
+  openNoteFile,
+  pickNoteFiles,
+  readNoteFile,
+  takeScreenClip,
   arrangeStickies,
   copyNote,
   createBranchNote,
@@ -43,6 +48,7 @@ import {
   onFlushRequested,
   onHubRequests,
   onNotesChanged,
+  onScreenClipFailed,
   moveCategory,
   noteTitles,
   noteBacklinks,
@@ -206,6 +212,8 @@ import {
   type ChecklistProgress,
 } from "./noteText";
 import { gatedRead } from "./gatedRead";
+import { fileWords } from "./fileCardView";
+import { fileScope, type FileRefusal, type FileScope } from "./noteFiles";
 import { createImageCache, withoutImages } from "./noteImages";
 import type { EditorImageWords } from "./editorImages";
 import type { Look } from "./looks";
@@ -622,6 +630,31 @@ export function useNotesArea(app: AppSettings) {
     }),
     [t],
   );
+  /** The files attached to the notes shown here (ADR 0065), reached in their note's folder. */
+  const [fileScopes] = useState(() => new Map<string, FileScope>());
+  const filesOf = useCallback(
+    (folder: NoteFolder) => {
+      // One per folder, kept: a new one would draw the preview's cards again and lose the focus.
+      const key = folderId(folder);
+      const kept = fileScopes.get(key);
+      if (kept !== undefined) return kept;
+      const made = fileScope({
+        read: (path) => readNoteFile(folder, path),
+        open: (path, wish) => openNoteFile(folder, path, wish),
+        add: (name, bytes) => addNoteFile(folder, name, bytes),
+        pick: (copying) => pickNoteFiles(folder, copying),
+      });
+      fileScopes.set(key, made);
+      return made;
+    },
+    [fileScopes],
+  );
+  const cardWords = useMemo(() => fileWords(t, language), [t, language]);
+  /** The language of the sizes on the cards, current after a change of language. */
+  const languageRef = useRef(language);
+  useEffect(() => {
+    languageRef.current = language;
+  });
   /** Whether text can be recognized in images here (ADR 0051). */
   const [textOffered] = useState(() =>
     imageTextStatus()
@@ -959,6 +992,32 @@ export function useNotesArea(app: AppSettings) {
     },
     [report, toNotice],
   );
+
+  /** A file that was not opened (ADR 0065): why, with the ways on; a button answers it. */
+  const refuseFile = useCallback(
+    ({ message, actions }: FileRefusal) => {
+      const notice: Notice = { message: t(message) };
+      const [first, second] = actions.map((action) => ({
+        label: t(action.label),
+        run: () => {
+          setNotices((slots) => clearNotice(slots, "error", notice));
+          action.run();
+        },
+      }));
+      notice.action = first;
+      notice.secondAction = second;
+      report(notice);
+    },
+    [report, t],
+  );
+  /** Large files being copied at the moment (ADR 0065). */
+  const [copying, setCopying] = useState(0);
+  const startCopying = useCallback(() => {
+    setCopying((count) => count + 1);
+    return () => {
+      setCopying((count) => count - 1);
+    };
+  }, []);
 
   // The app's own updates (ADR 0014): an update found is told once, as a quiet info with
   // "Install"; an installation that did not happen as an error with "Try again". Never a dialog,
@@ -1499,6 +1558,17 @@ export function useNotesArea(app: AppSettings) {
       due: editorDue(t),
       calc: editorCalc(t),
       formatBar: formatBarWords(t, PLATFORM),
+      files: {
+        scope: () => filesOf(noteRef.current?.folder ?? GENERAL_FOLDER),
+        words: fileWords(t, languageRef.current),
+        onFailed: fail,
+        onDropped: () => {
+          report({ message: t("files.dropped") });
+        },
+        onCopying: startCopying,
+        onRefused: refuseFile,
+        takes: () => noteRef.current !== null && !noteRef.current.onDesktop,
+      },
       images: {
         text: {
           bind: () => {
@@ -1530,7 +1600,21 @@ export function useNotesArea(app: AppSettings) {
       },
     });
     return editor.current;
-  }, [flush, t, cursor, linkScope, imagesOf, imageWords, textOffered, fail, inform, report]);
+  }, [
+    flush,
+    t,
+    cursor,
+    linkScope,
+    imagesOf,
+    filesOf,
+    imageWords,
+    textOffered,
+    fail,
+    inform,
+    report,
+    startCopying,
+    refuseFile,
+  ]);
 
   useEffect(
     () => () => {
@@ -1814,6 +1898,13 @@ export function useNotesArea(app: AppSettings) {
       void unlisten.then((stop) => stop?.());
     };
   }, [loadStatus, reloadFolders, reloadCategories, reloadTemplates]);
+
+  useEffect(() => {
+    const unlisten = onScreenClipFailed(fail).catch(() => null);
+    return () => {
+      void unlisten.then((stop) => stop?.());
+    };
+  }, [fail]);
 
   // Search across all notes, shortly after the last keystroke. Filters without a text (ADR 0025)
   // look through every private note, as "All notes" lists them; the rows show filtered.
@@ -4219,6 +4310,18 @@ export function useNotesArea(app: AppSettings) {
             { folder: note.folder, id: note.id },
             note.folderKey ?? keyOfFolder(note.folder),
           ),
+          ...(canEdit && !preview
+            ? [
+                {
+                  type: "action" as const,
+                  key: "attachFile",
+                  label: t("files.attach"),
+                  run: () => {
+                    editor.current?.attachFile();
+                  },
+                },
+              ]
+            : []),
           ...templateItem({ folder: note.folder, id: note.id }),
           ...sharedMoveItem({ folder: note.folder, id: note.id }, note.title, note.onDesktop),
           ...lockItem({ folder: note.folder, id: note.id }, note.title),
@@ -5076,6 +5179,10 @@ export function useNotesArea(app: AppSettings) {
       sheet.printNote(window, { title: printed.title, text: printed.text }, words, {
         source: imagesOf(here ? open.folder : ref.folder),
         words: imageWords,
+        files: {
+          source: filesOf(here ? open.folder : ref.folder),
+          words: fileWords(t, language),
+        },
       });
     })().catch(fail);
   };
@@ -5509,6 +5616,7 @@ export function useNotesArea(app: AppSettings) {
   const noticeSlot: ReactNode = (
     <NoticeSlot
       shown={slotNotice}
+      busy={copying > 0 ? t("files.copying") : null}
       onDismiss={(kind, notice) => {
         setNotices((slots) => clearNotice(slots, kind, notice));
       }}
@@ -5583,6 +5691,9 @@ export function useNotesArea(app: AppSettings) {
     hangarDialog,
     // "Import notes" (ADR 0029)
     openImport,
+    takeScreenClip: () => {
+      void takeScreenClip().catch(fail);
+    },
     openImportSticky,
     importDialog,
     rowWaiting,
@@ -5721,6 +5832,10 @@ export function useNotesArea(app: AppSettings) {
     /** The open note's images and their words, for the preview's image slots (ADR 0038). */
     previewImages: note === null ? null : imagesOf(note.folder),
     imageWords,
+    previewFiles: note === null ? null : filesOf(note.folder),
+    refuseFile,
+    fileWords: cardWords,
+    fail,
     onPreviewClick,
     onPreviewKeyDown,
     togglePreview,
@@ -5750,6 +5865,8 @@ export function useNotesArea(app: AppSettings) {
     quickSearchShortcutState: settings?.quickSearchShortcutState,
     clipboardNoteShortcut: settings?.clipboardNoteShortcut,
     clipboardNoteShortcutState: settings?.clipboardNoteShortcutState,
+    screenClipShortcut: settings?.screenClipShortcut,
+    screenClipShortcutState: settings?.screenClipShortcutState,
     // Actions
     openNote,
     newNote,

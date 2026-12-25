@@ -16,6 +16,7 @@ import { EditorSelection, type EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 
 import { blockText } from "./blockInsert";
+import { attachFile } from "./editorFiles";
 import { inCode } from "./editorMarks";
 import { tableInsertion } from "./editorTables";
 import {
@@ -31,7 +32,7 @@ import { textStart } from "./noteText";
 import { slashLine, slashRank, slashTrigger, type LineEntry } from "./slashMenu";
 import { localDay, localTime } from "./templates";
 
-export type SlashEntry = LineEntry | "table" | "code" | "rule" | "date" | "time" | "link";
+export type SlashEntry = LineEntry | "table" | "code" | "rule" | "date" | "time" | "link" | "file";
 
 /** Drawn as in icons.tsx and the format bar. */
 const ICONS: Readonly<Record<SlashEntry, readonly IconShape[]>> = {
@@ -59,6 +60,14 @@ const ICONS: Readonly<Record<SlashEntry, readonly IconShape[]>> = {
   time: [
     ["circle", { cx: "8", cy: "8", r: "6" }],
     ["path", { d: "M8 4.8V8l2.2 1.4" }],
+  ],
+  file: [
+    [
+      "path",
+      {
+        d: "M13 7.5l-5.2 5.2a3 3 0 0 1-4.3-4.3l5.7-5.7a2 2 0 0 1 2.9 2.9L6.5 11.2a1 1 0 0 1-1.4-1.4l5-5",
+      },
+    ],
   ],
   link: [
     ["path", { d: "M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.9.9" }],
@@ -100,6 +109,7 @@ const ENTRIES: readonly Entry[] = [
   { id: "date", name: "slash.date", words: "slash.find.date", value: localDay, inline: true },
   { id: "time", name: "slash.time", words: "slash.find.time", value: localTime, inline: true },
   { id: "link", name: "slash.link", words: "slash.find.link", inline: true },
+  { id: "file", name: "slash.file", words: "slash.find.file", inline: true },
 ];
 
 /** Where nothing typed is a command: addresses, link targets and HTML. */
@@ -132,6 +142,11 @@ function insert(view: EditorView, entry: SlashEntry, from: number, to: number): 
   };
   if (entry === "table") {
     view.dispatch(tableInsertion(state, from, to));
+    return;
+  }
+  if (entry === "file") {
+    done({ changes: { from, to }, selection: EditorSelection.cursor(from) });
+    view.state.facet(attachFile)?.(view);
     return;
   }
   if (entry === "date" || entry === "time" || entry === "link") {
@@ -201,8 +216,12 @@ export function slashSource({ links }: SlashOptions): CompletionSource {
     const t = createTranslator(lang);
     const others: Translate[] = [createTranslator("de"), createTranslator("en")];
     const now = new Date();
+    const attaches = state.facet(attachFile) !== null;
     const options = ENTRIES.filter(
-      (entry) => (entry.id !== "link" || links) && (!table || entry.inline === true),
+      (entry) =>
+        (entry.id !== "link" || links) &&
+        (entry.id !== "file" || attaches) &&
+        (!table || entry.inline === true),
     )
       .map((entry, order) => {
         const words = [t, ...others].flatMap((each) => [each(entry.name), each(entry.words)]);
