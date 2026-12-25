@@ -30,6 +30,20 @@
         "ru": "Наборы рабочего стола: окно остаётся на месте после щелчка. Корзина больше не съезжает под указатель мыши.",
         "tr": "Masaüstü setleri: tıkladıktan sonra pencere yerinde kalır. Çöp kutusu artık farenin altına kaymaz.",
         "zh": "桌面组合：点击后对话框不再移动，回收站图标不会再滑到鼠标下面。"
+      },
+      {
+        "de": "Ein Doppelklick auf den Papierkorb löscht nur noch ein Schreibtisch-Set oder eine Vorlage, nicht gleich die nächste mit.",
+        "en": "A double click on the trash now deletes only one desktop set or template, not the next one too.",
+        "el": "Ένα διπλό κλικ στον κάδο διαγράφει πλέον μόνο ένα σύνολο επιφάνειας εργασίας ή ένα πρότυπο, όχι και το επόμενο.",
+        "es": "Un doble clic en la papelera borra ahora solo un conjunto del escritorio o una plantilla, no también el siguiente.",
+        "fr": "Un double clic sur la corbeille ne supprime plus qu'un seul ensemble du bureau ou modèle, et non le suivant avec.",
+        "it": "Un doppio clic sul cestino ora elimina un solo set del desktop o modello, non anche il successivo.",
+        "ja": "ごみ箱をダブルクリックしても、削除されるデスクトップセットやテンプレートは1つだけになりました。次の項目まで消えることはありません。",
+        "pl": "Dwukrotne kliknięcie kosza usuwa teraz tylko jeden zestaw pulpitu lub szablon, a nie także następny.",
+        "pt": "Um duplo clique no lixo elimina agora apenas um conjunto do ambiente de trabalho ou modelo, e não também o seguinte.",
+        "ru": "Двойной щелчок по корзине теперь удаляет только один набор рабочего стола или шаблон, а не следующий вместе с ним.",
+        "tr": "Çöp kutusuna çift tıklamak artık yalnızca bir masaüstü setini veya şablonu siler, sıradakini de silmez.",
+        "zh": "双击回收站图标现在只会删除一个桌面组合或模板，不会连同下一个一起删除。"
       }
     ]
   },

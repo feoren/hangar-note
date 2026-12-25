@@ -181,6 +181,18 @@ describe("the templates in the settings (ADR 0015)", () => {
     expect(container.textContent).not.toContain(t("templates.deleted", { name: "Woche" }));
   });
 
+  it("lose one template to a double click, not the next one too", async () => {
+    await render();
+    for (const name of ["Woche", "Fehler"]) {
+      await act(async () => {
+        button(t("templates.delete", { name })).click();
+        await Promise.resolve();
+      });
+      await settle();
+    }
+    expect(api.deleteTemplate.mock.calls).toEqual([[WEEK.id]]);
+  });
+
   it("choose the start of a new note for today", async () => {
     await render();
     const select = container.querySelector("select");

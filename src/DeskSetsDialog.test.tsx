@@ -131,6 +131,14 @@ describe("DeskSetsDialog", () => {
     expect(host.querySelector(".sets-row")).not.toBeNull();
   });
 
+  it("deletes one set with a double click, not the next one too", async () => {
+    const home = { id: "b", name: "Home", count: 1 };
+    api.deleteDeskSet.mockResolvedValue([home]);
+    await click("Delete the set Work");
+    await click("Delete the set Home");
+    expect(api.deleteDeskSet.mock.calls).toEqual([["a"]]);
+  });
+
   it("says why a set was not saved", async () => {
     api.saveDeskSet.mockRejectedValue("set-empty");
     const field = host.querySelector<HTMLInputElement>(".sets-new input");

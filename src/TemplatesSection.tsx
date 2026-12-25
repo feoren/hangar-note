@@ -13,6 +13,7 @@ import {
   type Template,
   type TodayTemplate,
 } from "./api";
+import { createDeleteGuard } from "./deleteGuard";
 import { errorMessage } from "./errors";
 import { useT, type MessageKey } from "./i18n";
 import { TrashIcon } from "./icons";
@@ -39,6 +40,7 @@ export function TemplatesSection({
   const [failed, setFailed] = useState<MessageKey | null>(null);
   /** Counts refused renames, so the fields are made anew with the stored names. */
   const [round, setRound] = useState(0);
+  const [deletes] = useState(() => createDeleteGuard());
 
   useEffect(() => {
     let live = true;
@@ -70,6 +72,7 @@ export function TemplatesSection({
   };
 
   const remove = (template: Template) => {
+    if (!deletes.begin()) return;
     deleteTemplate(template.id)
       .then((taken) => {
         setList((old) => old?.filter((each) => each.id !== template.id) ?? old);
@@ -78,7 +81,8 @@ export function TemplatesSection({
       })
       .catch((e: unknown) => {
         setFailed(failedText(e));
-      });
+      })
+      .finally(deletes.end);
   };
 
   const undo = () => {

@@ -13,6 +13,7 @@ import {
   updateDeskSet,
   type DeskSet,
 } from "./api";
+import { createDeleteGuard } from "./deleteGuard";
 import { errorMessage } from "./errors";
 import { useT, type MessageKey } from "./i18n";
 import { CloseIcon, TrashIcon } from "./icons";
@@ -35,6 +36,7 @@ export function DeskSetsDialog({ onClose }: { onClose: () => void }) {
   const [status, setStatus] = useState<Status | null>(null);
   /** One action at a time: a switch waits for the sticky notes to save. */
   const [busy, setBusy] = useState(false);
+  const [deletes] = useState(() => createDeleteGuard());
   const say = (key: MessageKey, params?: Record<string, string>, undo?: string) => {
     setStatus({ text: t(key, params), ...(undo === undefined ? {} : { undo }) });
   };
@@ -124,10 +126,11 @@ export function DeskSetsDialog({ onClose }: { onClose: () => void }) {
   };
 
   const remove = (set: DeskSet) => {
+    if (!deletes.begin()) return;
     void run(async () => {
       setSets(await deleteDeskSet(set.id));
       say("sets.deleted", { name: set.name }, set.id);
-    });
+    }).finally(deletes.end);
   };
 
   const undo = (id: string) => {
