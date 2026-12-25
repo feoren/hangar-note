@@ -2747,6 +2747,9 @@ export function useNotesArea(app: AppSettings) {
   /** The text before a tick back, only while nothing changed the note since. */
   const takeBack = (ref: NoteRef, previous: string, version: string) => {
     void (async () => {
+      // What was typed into the open note since goes to disk first: the write back is then refused
+      // as changed, instead of putting the old text under it. Not saved: nothing is taken back.
+      if (isOpen(ref) && !(await flush())) return;
       try {
         await writeNote(ref.folder, ref.id, previous, version);
       } catch (e) {

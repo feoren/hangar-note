@@ -114,6 +114,20 @@
         "ru": "Исправлено: отмена могла перепутать текст, если стикер тем временем изменили в другом месте.",
         "tr": "Düzeltildi: yapışkan not bu arada başka bir yerde değiştiyse geri alma metni karıştırabiliyordu.",
         "zh": "已修复：便笺在别处被更改后，撤销可能会弄乱文本。"
+      },
+      {
+        "de": "Behoben: In „Offene Aufgaben“ konnte in seltenen Fällen die falsche Aufgabe abgehakt werden, wenn ein anderes Programm die Notiz im selben Moment änderte.",
+        "en": "Fixed: in \"Open tasks\", the wrong task could be ticked in rare cases when another program changed the note at the same moment.",
+        "el": "Διορθώθηκε: σε σπάνιες περιπτώσεις σημειωνόταν λάθος εργασία στη λίστα ανοιχτών εργασιών, αν άλλο πρόγραμμα άλλαζε τη σημείωση την ίδια στιγμή.",
+        "es": "Corregido: en la lista de tareas pendientes podía marcarse, en casos raros, la tarea equivocada si otro programa cambiaba la nota en ese mismo momento.",
+        "fr": "Corrigé : dans la liste des tâches ouvertes, la mauvaise tâche pouvait, dans de rares cas, être cochée si un autre programme modifiait la note au même moment.",
+        "it": "Corretto: nell'elenco delle attività aperte, in rari casi veniva spuntata l'attività sbagliata se un altro programma modificava la nota nello stesso momento.",
+        "ja": "修正: 未完了のタスクの一覧で、別のプログラムが同時にノートを変更すると、まれに違うタスクにチェックが付くことがある問題を直しました。",
+        "pl": "Naprawiono: na liście otwartych zadań w rzadkich przypadkach mogło zostać odhaczone niewłaściwe zadanie, gdy inny program zmienił notatkę w tej samej chwili.",
+        "pt": "Corrigido: na lista de tarefas abertas, em casos raros, a tarefa errada podia ser marcada se outro programa alterasse a nota no mesmo momento.",
+        "ru": "Исправлено: в списке открытых задач в редких случаях могла отмечаться не та задача, если другая программа меняла заметку в тот же момент.",
+        "tr": "Düzeltildi: açık görevler listesinde, başka bir program notu aynı anda değiştirdiğinde nadiren yanlış görev işaretlenebiliyordu.",
+        "zh": "已修复：在未完成的任务列表中，如果另一个程序同时更改笔记，极少数情况下可能会勾选错误的任务。"
       }
     ]
   },

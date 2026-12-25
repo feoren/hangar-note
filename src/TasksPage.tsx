@@ -69,12 +69,12 @@ export function TasksPage(props: TasksPageProps) {
   const [load, setLoad] = useState<TasksLoad>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const today = useToday();
-  const loadRef = useRef(load);
-  useEffect(() => {
-    loadRef.current = load;
-  });
   /** Ticks one after the other, so each sends the version the one before it brought back. */
   const queue = useRef<Promise<void>>(Promise.resolve());
+  /** The versions our own ticks wrote, by note and the version written over. */
+  const written = useRef(new Map<string, string>());
+  /** A load is on its way: a write that ends meanwhile may be missing in its answer. */
+  const loading = useRef(false);
   const back = useRef<HTMLButtonElement>(null);
   const retryButton = useRef<HTMLButtonElement>(null);
   const key = folders.map((folder) => folder.path ?? "").join("|");
@@ -93,12 +93,20 @@ export function TasksPage(props: TasksPageProps) {
 
   useEffect(() => {
     let live = true;
+    loading.current = true;
     openTasks([...folders])
       .then((answer) => {
-        if (live) setLoad(readyFrom(answer));
+        if (!live) return;
+        loading.current = false;
+        // A version the list has just read is the note as it is: it leads nowhere further.
+        for (const note of answer.notes)
+          written.current.delete(`${groupKey(note)}\n${note.version}`);
+        setLoad(readyFrom(answer));
       })
       .catch(() => {
-        if (live) setLoad({ state: "failed" });
+        if (!live) return;
+        loading.current = false;
+        setLoad({ state: "failed" });
       });
     return () => {
       live = false;
@@ -125,19 +133,32 @@ export function TasksPage(props: TasksPageProps) {
     const done = !task.done;
     setLoad((old) => withTask(old, noteKey, task.line, { busy: true }));
     queue.current = queue.current.then(async () => {
-      // The version as it is now: a tick before this one on the same note brought a new one.
-      const now = loadRef.current;
-      const latest =
-        now.state === "ready" ? now.groups.find((each) => groupKey(each) === noteKey) : undefined;
-      const result = await onTick(latest ?? group, task.line, done);
+      // The clicked list's version, followed only through our own ticks: a list loaded meanwhile
+      // may have other lines, and its version with this line number would tick a wrong task.
+      let { version } = group;
+      const seen = new Set([version]);
+      for (;;) {
+        const next = written.current.get(`${noteKey}\n${version}`);
+        // Versions are hashes of the text, so a tick and its untick lead back to the first one.
+        if (next === undefined || seen.has(next)) break;
+        version = next;
+        seen.add(next);
+      }
+      const result = await onTick({ ...group, version }, task.line, done);
       if (result.kind === "done") {
+        written.current.set(`${noteKey}\n${version}`, result.version);
+        written.current.delete(`${noteKey}\n${result.version}`);
         setLoad((old) =>
-          withVersion(
-            withTask(old, noteKey, task.line, { busy: false, done }),
-            noteKey,
-            result.version,
-          ),
+          old.state === "ready" &&
+          old.groups.some((each) => groupKey(each) === noteKey && each.version === version)
+            ? withVersion(
+                withTask(old, noteKey, task.line, { busy: false, done }),
+                noteKey,
+                result.version,
+              )
+            : old,
         );
+        if (loading.current) setAttempt((n) => n + 1);
       } else if (result.kind === "changed" || result.kind === "repeated") {
         // Changed meanwhile, or a new turn of the task: the list shows the note as it is now.
         setAttempt((n) => n + 1);
