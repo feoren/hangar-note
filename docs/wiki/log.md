@@ -1019,3 +1019,6 @@ A yes to other shared notes replaces the earlier confirmation, the first vault i
 
 ## [2026-12-25] update | release-process: README scenes of 0.11.0
 The README shows ten scenes, new are locked, chat, tabs, themes and sums; tasks has times and a repeat; images, format-bar, colors and search are the guide's alone. Pages changed: syntheses/release-process.md, index.md.
+
+## [2026-12-25] update | release-process: a fix push for a red CI run
+The run of 0.11.0 failed on Linux and macOS on two lints Windows does not raise; `--push-main` pushes a fix without a release. Pages changed: syntheses/release-process.md.

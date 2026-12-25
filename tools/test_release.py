@@ -252,6 +252,109 @@ class PushCommandTest(unittest.TestCase):
             release.push_command(self.URL, COMMIT, "main")
 
 
+class PushMainTest(unittest.TestCase):
+    URL = "git@github.com:owner/repo.git"
+    OLD = "f" * 40
+
+    def push(
+        self, where="github", branch="main", dirty=False, there=OLD, unknown=(), unrelated=(), tags=True, runs="[]",
+        config=None, dry_run=False,
+    ):
+        """Runs push_main with a git that knows every commit but `unknown` and takes all but
+        `unrelated` for ancestors; returns the pushes and what fail() printed."""
+        pushed = []
+        self.checked = []
+        self.gh_calls = []
+
+        def fake_check(host, url):
+            self.checked.append((host, url))
+            if config:
+                release.fail(config)
+
+        def fake_gh_run(argv):
+            self.gh_calls.append(argv)
+            return mock.Mock(stdout=runs)
+
+        def fake_git_run(*args, allowed=(0,), network=False):
+            if args[0] == "symbolic-ref":
+                return mock.Mock(returncode=0, stdout=branch + "\n")
+            if args[:2] == ("ls-remote", "--tags"):
+                return mock.Mock(returncode=0, stdout="x\t%s\n" % args[3] if tags else "")
+            if args[0] == "ls-remote":
+                return mock.Mock(returncode=0, stdout="%s\trefs/heads/main\n" % there if there else "")
+            if args[0] == "cat-file":
+                return mock.Mock(returncode=128 if args[2].startswith(tuple(unknown) or ("-",)) else 0)
+            if args[0] == "merge-base":
+                return mock.Mock(returncode=1 if args[2].startswith(tuple(unrelated) or ("-",)) else 0)
+            if args[0] == "push":
+                pushed.append(args)
+                return mock.Mock(returncode=0, stdout="To %s\n" % args[3])
+            raise AssertionError(args)
+
+        fakes = {
+            "git_run": fake_git_run,
+            "git": lambda *args: COMMIT if args[0] == "rev-parse" else "[]",
+            "working_tree_dirty": lambda: dirty,
+            "last_published": lambda entries, folder: (0, 11, 0),
+            "local_tag_commit": lambda tag: "a" * 40 if tag == "v0.11.0" else None,
+            "github_repository": lambda: (self.URL, "owner/repo"),
+            "forgejo_repository": lambda: (PushCommandTest.URL, mock.Mock(host="forge.example.invalid"), None),
+            "check_push_config": fake_check,
+            "resolve_tool": lambda name: name,
+            "gh_run": fake_gh_run,
+            "RELEASE_DIR": TMP,
+        }
+        stderr = io.StringIO()
+        with mock.patch.multiple(release, **fakes), contextlib.redirect_stdout(io.StringIO()):
+            with contextlib.redirect_stderr(stderr), contextlib.suppress(SystemExit):
+                release.push_main(where, dry_run)
+        return pushed, stderr.getvalue()
+
+    def test_pushes_main_alone_to_the_url(self):
+        cases = (("github", "github.com", self.URL), ("forgejo", "forge.example.invalid", PushCommandTest.URL))
+        for where, host, url in cases:
+            with self.subTest(where=where):
+                pushed, error = self.push(where)
+                self.assertEqual(error, "")
+                self.assertEqual(pushed, [("push", "--atomic", "--porcelain", url, COMMIT + ":refs/heads/main")])
+                self.assertEqual(self.checked, [(host, url)])
+
+    def test_asks_for_every_run_on_main_of_the_repository(self):
+        self.push()
+        self.assertEqual(
+            self.gh_calls,
+            [["gh", "run", "list", "--repo", "github.com/owner/repo", "--branch", "main", "--json", "status"]],
+        )
+
+    def test_refusals_push_nothing(self):
+        cases = (
+            ({"branch": "topic"}, "check out main"),
+            ({"dirty": True}, "not clean"),
+            ({"unknown": ("a",)}, "newest release (v0.11.0)"),
+            ({"unknown": ("f",)}, "missing here"),
+            ({"unrelated": ("a",)}, "newest release (v0.11.0)"),
+            ({"unrelated": ("f",)}, "missing here"),
+            ({"tags": False}, "does not have the release v0.11.0 yet"),
+            ({"config": "bad config"}, "bad config"),
+            ({"there": None}, "missing here"),
+            ({"there": COMMIT}, "at this commit already"),
+            ({"runs": '[{"status": "completed"}, {"status": "queued"}]'}, "not finished"),
+            ({"runs": "oops"}, "not readable"),
+        )
+        for options, message in cases:
+            with self.subTest(options=options):
+                pushed, error = self.push(**options)
+                self.assertEqual(pushed, [])
+                self.assertIn(message, error)
+
+    def test_a_dry_run_pushes_nothing(self):
+        self.assertEqual(self.push(dry_run=True), ([], ""))
+
+    def test_never_a_remote_name(self):
+        with self.assertRaises(ValueError):
+            release.push_main_command("origin", COMMIT)
+
+
 class PushConfigTest(unittest.TestCase):
     URL = "ssh://git@forge.example.invalid:2222/owner/repo.git"
     HOST = "forge.example.invalid"

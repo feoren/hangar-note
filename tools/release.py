@@ -7,6 +7,7 @@ Usage:
   py -3 tools/release.py --publish forgejo --prerelease  # upload the built state to Forgejo
   py -3 tools/release.py --publish github --release 0.1.0   # later: the same files to GitHub
   py -3 tools/release.py --next 0.2.0                    # after the release: the upcoming version
+  py -3 tools/release.py --push-main github              # a fix for a red CI run, without a release
   py -3 tools/release.py --linux 0.9.0                   # add the Linux bundles of the CI run (see below)
   py -3 tools/release.py --publish github --release 0.9.0 --complete   # ... and publish the draft
   py -3 tools/release.py --publish github --release 0.9.0 --complete --windows-only   # ... Windows only
@@ -101,6 +102,12 @@ undated; it is refused while the current top entry is not released.
   release notes reach gh through standard input, never as a file in the release folder. The
   hashes are checked again right before and after gh reads the files. --release X.Y.Z names the
   release once --next has moved the files on.
+
+--push-main forgejo, then --push-main github (after a release whose CI run failed):
+  Pushes the clean HEAD of main, without a tag and without a release, so that a fix gets a CI run
+  of its own. Same URL and Git config checks as --publish. It refuses when HEAD does not contain
+  the newest release tag or main of the other side (never a force push), when that release is not
+  published there yet, and for GitHub also while any workflow run on main is not finished.
 
 Linux (docs/wiki/pages/decisions/0035-linux-release.md): the CI job linux-bundle builds the AppImage
 and the .deb of a pushed commit, unsigned, as the workflow artifact "linux-bundles"; the updater key
@@ -2284,6 +2291,26 @@ def push_command(destination, commit, tag):
     ]
 
 
+def push_main_command(destination, commit):
+    """`git push` arguments for `commit` as main alone, to a URL; the rules of `push_command`."""
+    command = push_command(destination, commit, "v0.0.0")
+    return command[:-1]
+
+
+def remote_main_commit(url):
+    """The commit of main at `url`, or None when there is no such branch."""
+    listed = git_run("ls-remote", "--heads", url, "refs/heads/main", network=True).stdout.split()
+    return listed[0] if listed else None
+
+
+def contains_commit(ancestor, commit):
+    """Whether `commit` contains `ancestor`; False as well when `ancestor` is unknown here."""
+    known = git_run("cat-file", "-e", ancestor + "^{commit}", allowed=(0, 1, 128))
+    if known.returncode != 0:
+        return False
+    return git_run("merge-base", "--is-ancestor", ancestor, commit, allowed=(0, 1)).returncode == 0
+
+
 def remote_tag_exists(url, tag):
     listed = git_run("ls-remote", "--tags", url, "refs/tags/" + tag, network=True).stdout
     return bool(listed.strip())
@@ -2378,7 +2405,11 @@ def porcelain_destination_problem(output, url):
 def push(url, commit, tag, where, on_failure=""):
     """Pushes `commit` as main and `tag` to `url`; `on_failure` is added to the error message."""
     print("Pushing %s as main and %s to %s ..." % (commit[:12], tag, where))
-    result = git_run(*push_command(url, commit, tag), allowed=tuple(range(256)), network=True)
+    run_push(push_command(url, commit, tag), url, where, on_failure)
+
+
+def run_push(command, url, where, on_failure=""):
+    result = git_run(*command, allowed=tuple(range(256)), network=True)
     if result.returncode != 0:
         fail("git push to %s failed: %s%s" % (where, result.stderr.strip(), on_failure))
     output = result.stdout
@@ -2732,7 +2763,8 @@ def released_entry(base):
     return entry
 
 
-def publish_forgejo(rel, prerelease, draft, allow_unsigned, dry_run):
+def forgejo_repository():
+    """The fetch URL of origin, its parts and the Forgejo settings, once their hosts agree."""
     try:
         origin = git("remote", "get-url", "origin")
         remote = parse_remote_url(origin)
@@ -2747,6 +2779,11 @@ def publish_forgejo(rel, prerelease, draft, allow_unsigned, dry_run):
         fail("%s (%s)" % (error, settings.url_source))
     if remote.host != (api_host(settings.base_url) or "").lower():
         fail("the fetch URL of origin does not point at the host of the Forgejo URL (%s)" % settings.url_source)
+    return origin, remote, settings
+
+
+def publish_forgejo(rel, prerelease, draft, allow_unsigned, dry_run):
+    origin, remote, settings = forgejo_repository()
     if not settings.token:
         fail("no Forgejo token: FORGEJO_TOKEN is set neither in the environment nor in %s" % DOTENV.name)
     print("Forgejo URL: %s; token: %s (value not shown)." % (settings.url_source, settings.token_source))
@@ -2991,6 +3028,62 @@ def publish_github(rel, prerelease, draft, allow_unsigned, dry_run, complete=Fal
     print("GitHub release %s %s." % (tag, "saved as a draft" if draft else "published"))
 
 
+def unfinished_run_problem(runs_json):
+    """Why a push to GitHub has to wait, from `gh run list --json status`, or None."""
+    try:
+        runs = json.loads(runs_json)
+    except ValueError:
+        runs = None
+    if not isinstance(runs, list) or not all(isinstance(run, dict) for run in runs):
+        return "the output of gh run list is not readable"
+    if any(run.get("status") != "completed" for run in runs):
+        return "a run on main is not finished; wait for it or cancel it first"
+    return None
+
+
+def push_main(where, dry_run):
+    """Pushes the clean HEAD of main without a tag (see "--push-main" above)."""
+    if git_run("symbolic-ref", "--quiet", "--short", "HEAD", allowed=(0, 1)).stdout.strip() != "main":
+        fail("check out main; only main is pushed")
+    if working_tree_dirty():
+        fail("the working tree is not clean; commit the fix first")
+    commit = git("rev-parse", "HEAD")
+    entries = json.loads(git("show", "HEAD:src/changelog.json"))
+    released = last_published(entries, RELEASE_DIR)
+    tag = tag_name(dotted(released)) if released else None
+    tagged = local_tag_commit(tag) if tag else None
+    if tagged is None or not contains_commit(tagged, commit):
+        fail("main does not contain the newest release (%s); publish it first" % (tag or "none yet"))
+    if where == "forgejo":
+        url, remote, _ = forgejo_repository()
+        host, name = remote.host, "Forgejo"
+    else:
+        url, repo = github_repository()
+        host, name = GITHUB_HOST, "GitHub"
+    check_push_config(host, url)
+    # Otherwise main would overtake a release that is still to come there, and its own push of the
+    # tagged commit as main would be refused.
+    if not remote_tag_exists(url, tag):
+        fail("%s does not have the release %s yet; publish it there first" % (name, tag))
+    there = remote_main_commit(url)
+    if there is None or not contains_commit(there, commit):
+        fail("main on %s holds commits that are missing here; fetch and look at them first" % name)
+    if there == commit:
+        fail("main on %s is at this commit already" % name)
+    if where == "github":
+        argv = [resolve_tool("gh"), "run", "list", "--repo", gh_repo(repo), "--branch", "main", "--json", "status"]
+        problem = unfinished_run_problem(gh_run(argv).stdout)
+        if problem:
+            fail(problem)
+    command = push_main_command(url, commit)
+    if dry_run:
+        print("Dry run, nothing changed. It would: git %s" % " ".join(command))
+        return
+    print("Pushing %s as main to %s ..." % (commit[:12], name))
+    run_push(command, url, name)
+    print("main on %s is at %s." % (name, commit[:12]))
+
+
 def complete_github(rel, files, gh, push_url, repo, tag, commit, prerelease, draft, dry_run, windows_only=False):
     """--complete: adds the Linux files to the draft release `--publish github --draft` made, then
     publishes it; with `windows_only` nothing is added and the draft with the Windows files is
@@ -3114,6 +3207,9 @@ def main():
     mode.add_argument("--publish", choices=("forgejo", "github"), help="upload the built release")
     mode.add_argument("--next", metavar="X.Y.Z", help="after a release: start the upcoming version")
     mode.add_argument(
+        "--push-main", choices=("forgejo", "github"), help="push main without a release, for a fix of a red CI run"
+    )
+    mode.add_argument(
         "--linux",
         metavar="X.Y.Z",
         help="after --publish github --draft: sign and add the Linux bundles of the CI run of the release commit",
@@ -3162,6 +3258,10 @@ def main():
         if args.allow_unsigned:
             fail("--allow-unsigned does not apply to --next")
         prepare_next(args.next, args.dry_run)
+    elif args.push_main is not None:
+        if args.allow_unsigned:
+            fail("--allow-unsigned does not apply to --push-main")
+        push_main(args.push_main, args.dry_run)
     elif args.version is not None:
         release(args.version, args.allow_unsigned, args.dry_run)
     elif args.linux is not None:

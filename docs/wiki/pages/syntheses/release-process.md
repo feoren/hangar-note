@@ -44,6 +44,13 @@ Three separate steps; the script never commits and prints the files to commit.
    `--allow-unsigned` flags, so a pre-release never becomes GitHub's latest release.
 5. `py -3 tools/release.py --next X.Y.Z` starts the upcoming version (files without B, empty
    undated changelog entry).
+6. Only when the CI run of the release is red: fix it on main, then
+   `py -3 tools/release.py --push-main forgejo` and `--push-main github [--dry-run]`. This pushes
+   main alone, without a tag, and so starts a new run. It refuses a release that is not published
+   there yet, a main that has moved on elsewhere and, for GitHub, a run on main that is not
+   finished. Lints that only fail on Linux and macOS (0.11.0: dead code behind `cfg(windows)`,
+   `drop` of a type without `Drop`) show up locally by running clippy and the tests in a Linux
+   container before the release.
 
 ## Updater signing
 
