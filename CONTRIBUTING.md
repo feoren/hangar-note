@@ -38,6 +38,10 @@ GitHub Actions runs the same suite on Windows, macOS and Linux for every push to
 pull request (`.github/workflows/ci.yml`); the Python tool tests (`python -m unittest discover tools`)
 run on Windows only, because the tools are Windows tools.
 
+On Windows with Docker, `py -3 tools/check_all.py` runs the checks for Windows and Linux and the lints
+for macOS in one go. macOS tests need a Mac, so GitHub Actions stays the proof there. The first run
+downloads and builds several gigabytes; the head of the script says how to remove them again.
+
 A change to `src-tauri/Cargo.lock` or to the production packages of `pnpm-lock.yaml` also needs a
 fresh `THIRD_PARTY_NOTICES.md`: run `py -3 tools/third_party_notices.py` (it needs
 [cargo-about](https://github.com/EmbarkStudios/cargo-about) 0.9, `cargo install cargo-about

@@ -1028,3 +1028,6 @@ The Windows Server runner lists the WebP decoder but failed to read the test ima
 
 ## [2026-12-25] update | ADR 0053: the open area looks like the normal view
 Unlocked, the area uses the columns, cards, note head and footer of the normal view; a strip with "Lock now" and a lock at every title say that the notes are locked. Pages changed: decisions/0053-locked-notes.md, index.md.
+
+## [2026-12-25] ingest | ADR 0054: one local check for all platforms
+`tools/check_all.py` runs the suite for Windows and Linux and the lints for macOS before a push. Pages changed: decisions/0054-local-check-for-all-platforms.md, index.md.

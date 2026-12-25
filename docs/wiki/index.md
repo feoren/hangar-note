@@ -6,6 +6,7 @@ Catalog of all wiki pages. Updated on every ingest.
 - [[overview]]: state of knowledge, open risks and questions (sources: 14, updated: 2026-12-22)
 
 ## Decisions
+- [[0054-local-check-for-all-platforms]]: accepted: `tools/check_all.py` runs the suite for Windows and Linux and the lints for macOS on one Windows machine, with Docker (sources: 0, updated: 2026-12-25)
 - [[0053-locked-notes]]: accepted: single private notes sealed in a folder of their own beside the scopes, opened with a Windows Hello key or the required recovery code, no back door; Hangar needs no change (sources: 0, updated: 2026-12-25)
 - [[0052-pinned-to-a-program]]: accepted: a sticky note shows only while one program is in front, by the gate of ADR 0028 and a foreground hook; the program file's name and the program's own name are kept (sources: 0, updated: 2026-12-24)
 - [[0051-text-in-images]]: accepted: text in images read by Windows' engine on the computer, searched, copied or put into the note; cached per image content in the app's data (sources: 1, updated: 2026-12-25)
