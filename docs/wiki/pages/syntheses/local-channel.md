@@ -4,7 +4,7 @@ type: synthesis
 tags: [contract, ipc, cli, security]
 sources: []
 created: 2026-11-26
-updated: 2026-11-30
+updated: 2026-12-25
 ---
 
 # Local channel and command line
@@ -428,10 +428,13 @@ was its draft). Code: `crates/hangar-note-core/src/to_hangar/team.rs`.
 - Bodies, plaintexts and answers are held in `Zeroizing` buffers; nothing of them is logged.
 
 ## Hangar Note's client of the chat routes
-Decision: [[0050-ai-chat-in-a-note]]; contract: Hangar's ADR 0052 (binding). Code:
+Decisions: [[0050-ai-chat-in-a-note]], [[0056-every-model-in-the-chat]]; contract: Hangar's ADR 0052 (binding). Code:
 `crates/hangar-note-core/src/to_hangar/chat.rs`.
 - `POST /chat/models`, `/chat/start`, `/chat/next`, `/chat/cancel`, each with `version: 1`, one
-  proven exchange with `token` like `sessions`. `models` is read anew before every `start`.
+  proven exchange with `token` like `sessions`. The list is read anew before every `start`.
+- `POST /chat/catalog` (Hangar 0.25.0) is asked first: `providers` and all `models`, at most 512 KiB
+  and 500 models. Only a 404 `unknown-route` leads to `/chat/models`, each time anew. `start` has the
+  optional `effort`, sent only if that list names it for the model.
 - `next` is a long poll: the cursor goes back as text; the text of an answer with `done: true` is
   appended before its `reason`. A failed poll is repeated with the same cursor, which reads the
   same text again.

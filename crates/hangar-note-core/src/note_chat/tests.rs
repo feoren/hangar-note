@@ -15,12 +15,17 @@ use super::*;
 use crate::channel::http::{self, WipingReader};
 use crate::channel::{self, proof, EndpointFile};
 use crate::test_support::TempDir;
+use crate::to_hangar::chat::{
+    parse_catalog, parse_models, ChatModels, MAX_CATALOG_BYTES, MAX_MODELS, MAX_PROVIDERS,
+};
 
 const NOTE: &str = "# Friday\n\nSend the offer, book a room.\n";
 
 #[derive(Default)]
 struct State {
     models: Value,
+    /// What `chat/catalog` answers; `None` is a Hangar without that route.
+    catalog: Option<(u16, Value)>,
     /// Answers of `chat/next`, in order.
     pieces: VecDeque<(u16, Value)>,
     /// What `chat/start` answers instead of a run.
@@ -69,6 +74,10 @@ fn serve(stream: &TcpStream, token: &str, state: &Mutex<State>) {
                 return;
             }
             match head.path.as_str() {
+                "/chat/catalog" => state
+                    .catalog
+                    .clone()
+                    .unwrap_or((404, json!({ "version": 1, "error": "unknown-route" }))),
                 "/chat/models" => (200, state.models.clone()),
                 "/chat/start" => state
                     .refuse_start
@@ -202,6 +211,7 @@ fn ask(model: &str) -> Ask {
         question: "Make a task list".to_owned(),
         history: Vec::new(),
         draft: None,
+        effort: None,
     }
 }
 
@@ -486,10 +496,13 @@ fn cancel_ends_the_run_and_a_lost_run_is_named() {
 
 #[test]
 fn a_name_from_a_foreign_server_is_cleaned() {
-    let long = format!("a\u{202E}\u{200B}b\u{7}{}", "c".repeat(500));
+    let long = format!(
+        "a\u{202E}\u{200B}\u{034F}\u{180B}\u{2065}\u{200D}\u{FE0F}b\u{7}{}",
+        "c".repeat(500)
+    );
     let body = json!({ "version": 1, "complete": true, "models": [
         { "id": "x", "name": long, "source": "Ollama", "place": "local", "network": false, "target": "t" }]});
-    let parsed = crate::to_hangar::chat::parse_models(body.to_string().as_bytes()).unwrap();
+    let parsed = parse_models(body.to_string().as_bytes()).unwrap();
     assert!(parsed.models[0].name.starts_with("abc"));
     assert!(parsed.models[0].name.chars().count() <= 100);
 }
@@ -593,12 +606,24 @@ fn only_a_start_that_went_out_can_be_unconfirmed() {
 fn a_reset_consent_is_asked_again() {
     let fake = Fake::new();
     let chat = fake.chat();
+    let asks = |mark| {
+        matches!(
+            chat.start("hub", mark, &source(false), &ask("cloud")),
+            StartView::Consent { .. }
+        )
+    };
     chat.prefs.consent("cloud:Ollama").unwrap();
     chat.reset_consents().unwrap();
-    assert!(matches!(
-        chat.start("hub", 1, &source(false), &ask("cloud")),
-        StartView::Consent { .. }
-    ));
+    assert!(asks(1));
+    // Agreed, but the start never came.
+    chat.consent("hub", "cloud:Ollama").unwrap();
+    chat.reset_consents().unwrap();
+    assert!(asks(2));
+    // Asked before the reset, answered after it.
+    chat.reset_consents().unwrap();
+    assert!(chat.consent("hub", "cloud:Ollama").is_err());
+    assert!(asks(3));
+    assert!(fake.sent("/chat/start").is_empty());
 }
 
 #[test]
@@ -645,7 +670,7 @@ fn the_displayed_destination_must_still_be_the_models() {
     let body = json!({ "version": 1, "complete": true, "models": [
         { "id": "x", "name": "n", "source": "Ollama", "place": "local", "network": false }]});
     assert_eq!(
-        crate::to_hangar::chat::parse_models(body.to_string().as_bytes()),
+        parse_models(body.to_string().as_bytes()),
         Err(ChatError::Outdated)
     );
 }
@@ -686,5 +711,621 @@ fn a_run_that_brings_nothing_says_why() {
             }
             other => panic!("{other:?}"),
         }
+    }
+}
+
+fn provider(id: &str, place: &str, state: &str) -> Value {
+    json!({ "id": id, "name": id, "place": place, "state": state })
+}
+
+/// A model of `chat/catalog` at a provider of the same place.
+fn offered(id: &str, place: &str, efforts: &[&str]) -> Value {
+    let mut entry = model(id, place, false);
+    entry["provider"] = place.into();
+    entry["recommended"] = true.into();
+    entry["efforts"] = json!(efforts);
+    entry
+}
+
+fn catalog(models: &[Value]) -> Value {
+    let mut cloud = provider("cloud", "cloud", "signIn");
+    // The source of every model here (`model`).
+    cloud["name"] = "Ollama".into();
+    json!({ "version": 1, "complete": true, "truncated": false, "models": models,
+        "providers": [provider("local", "local", "ready"), cloud] })
+}
+
+fn parsed(catalog: &Value) -> Result<ChatModels, ChatError> {
+    parse_catalog(catalog.to_string().as_bytes())
+}
+
+fn with_effort(model: &str, effort: Option<Effort>) -> Ask {
+    let mut ask = ask(model);
+    ask.effort = effort;
+    ask
+}
+
+/// The JSON a window gets.
+fn shown_view(chat: &NoteChat) -> Value {
+    serde_json::to_value(chat.models()).unwrap()
+}
+
+#[test]
+fn the_catalog_reaches_the_window_in_the_agreed_form() {
+    let fake = Fake::new();
+    let mut first = offered("a", "local", &["low", "high", "max"]);
+    first["defaultEffort"] = "high".into();
+    let mut second = offered("b", "cloud", &["medium"]);
+    second["recommended"] = false.into();
+    let mut list = catalog(&[first, second]);
+    list["truncated"] = true.into();
+    lock(&fake.state).catalog = Some((200, list));
+    let view = shown_view(&fake.chat());
+    assert_eq!(view["status"], "ok");
+    assert_eq!(view["truncated"], true);
+    assert_eq!(view["efforts"], json!({}));
+    assert_eq!(
+        view["providers"][1],
+        json!({ "id": "cloud", "name": "Ollama", "place": "cloud", "state": "signIn" })
+    );
+    let models = &view["models"];
+    assert_eq!(models[0]["provider"], "local");
+    assert_eq!(models[0]["recommended"], true);
+    assert_eq!(models[0]["efforts"], json!(["low", "high", "max"]));
+    assert_eq!(models[0]["defaultEffort"], "high");
+    assert_eq!(models[1]["recommended"], false);
+    assert_eq!(models[1]["efforts"], json!(["medium"]));
+    assert!(models[1].get("defaultEffort").is_none());
+    assert_eq!(fake.paths(), ["/chat/catalog"]);
+}
+
+#[test]
+fn every_state_of_a_provider_is_known() {
+    for state in [
+        "ready",
+        "checking",
+        "notRunning",
+        "signIn",
+        "notInstalled",
+        "unsupported",
+    ] {
+        let mut list = catalog(&[]);
+        list["providers"][0]["state"] = state.into();
+        let read = parsed(&list).unwrap();
+        assert_eq!(
+            serde_json::to_value(read.providers[0].state).unwrap(),
+            state
+        );
+    }
+}
+
+#[test]
+fn levels_have_gaps_and_unknown_ones_are_left_out() {
+    let all = ["low", "medium", "high", "xhigh", "max"];
+    for (raw, kept) in [
+        (all.as_slice(), all.as_slice()),
+        (&["low", "high", "max"], &["low", "high", "max"]),
+        (&["xhigh"], &["xhigh"]),
+        (&["none", "minimal", "low", "ultra"], &["low"]),
+        (&["max", "low", "low"], &["low", "max"]),
+        (&["ultra"], &[]),
+    ] {
+        let read = parsed(&catalog(&[offered("a", "local", raw)])).unwrap();
+        assert_eq!(
+            serde_json::to_value(&read.models[0].efforts).unwrap(),
+            json!(kept)
+        );
+        assert_eq!(read.models[0].default_effort, None);
+    }
+    // Absent levels are none, and an unknown default is no default.
+    let mut entry = offered("a", "local", &["low"]);
+    entry["defaultEffort"] = "minimal".into();
+    let mut without = offered("b", "local", &[]);
+    without.as_object_mut().unwrap().remove("efforts");
+    let read = parsed(&catalog(&[entry, without])).unwrap();
+    assert_eq!(read.models[0].default_effort, None);
+    assert!(read.models[1].efforts.is_empty());
+}
+
+#[test]
+fn a_catalog_outside_the_contract_is_refused() {
+    let good = catalog(&[offered("a", "local", &["low"])]);
+    assert!(parsed(&good).is_ok());
+    let long = "p".repeat(33);
+    for (at, value) in [
+        ("/version", json!(2)),
+        ("/complete", Value::Null),
+        ("/providers", Value::Null),
+        ("/providers/0/state", json!("sleeping")),
+        ("/providers/0/place", json!("moon")),
+        ("/providers/0/name", json!("\u{200B}")),
+        ("/providers/0/id", json!(long)),
+        ("/providers/0/id", json!("lo cal")),
+        ("/providers/0/id", json!("")),
+        // The same id twice.
+        ("/providers/1/id", json!("local")),
+        ("/models/0/provider", json!("gone")),
+        ("/models/0/provider", Value::Null),
+        // A provider of another place would hide where a text goes.
+        ("/models/0/provider", json!("cloud")),
+        ("/models/0/recommended", json!("yes")),
+        ("/models/0/efforts", json!("low")),
+        ("/models/0/efforts", json!([1])),
+        ("/models/0/defaultEffort", json!("max")),
+        ("/models/0/defaultEffort", json!(1)),
+        ("/models/0/target", json!("")),
+        ("/models/0/place", json!("moon")),
+    ] {
+        let mut broken = good.clone();
+        let (parent, field) = at.rsplit_once('/').unwrap();
+        broken.pointer_mut(parent).unwrap()[field] = value;
+        assert_eq!(parsed(&broken), Err(ChatError::Refused), "{at}");
+    }
+    let mut no_target = good.clone();
+    no_target["models"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("target");
+    assert_eq!(parsed(&no_target), Err(ChatError::Refused));
+    let twice = catalog(&[offered("a", "local", &[]), offered("a", "local", &[])]);
+    assert_eq!(parsed(&twice), Err(ChatError::Refused));
+    let mut many = good.clone();
+    many["providers"] = (0..=MAX_PROVIDERS)
+        .map(|n| provider(&format!("p{n}"), "local", "ready"))
+        .collect();
+    many["models"] = json!([]);
+    assert_eq!(parsed(&many), Err(ChatError::Refused));
+    assert_eq!(parse_catalog(b"{"), Err(ChatError::Refused));
+}
+
+#[test]
+fn a_catalog_holds_at_most_500_models() {
+    let list = |count: usize| -> Vec<Value> {
+        (0..count)
+            .map(|n| offered(&format!("m{n}"), "local", &["low"]))
+            .collect()
+    };
+    let mut full = catalog(&list(MAX_MODELS));
+    full["truncated"] = true.into();
+    let read = parsed(&full).unwrap();
+    assert!(read.truncated);
+    assert_eq!(read.models.len(), MAX_MODELS);
+    assert_eq!(
+        parsed(&catalog(&list(MAX_MODELS + 1))),
+        Err(ChatError::Refused)
+    );
+}
+
+/// `value` with an unknown field that makes its JSON exactly `bytes` long.
+fn padded(mut value: Value, bytes: usize) -> Value {
+    value["pad"] = "".into();
+    let missing = bytes - value.to_string().len();
+    value["pad"] = "x".repeat(missing).into();
+    value
+}
+
+#[test]
+fn only_the_catalog_has_its_own_size_limit() {
+    let fake = Fake::new();
+    let chat = fake.chat();
+    let good = catalog(&[offered("here", "local", &[])]);
+    lock(&fake.state).catalog = Some((200, padded(good.clone(), MAX_CATALOG_BYTES)));
+    assert!(matches!(chat.models(), ModelsView::Ok { .. }));
+    lock(&fake.state).catalog = Some((200, padded(good, MAX_CATALOG_BYTES + 1)));
+    assert!(matches!(
+        chat.models(),
+        ModelsView::Unavailable {
+            reason: Unavailable::Refused
+        }
+    ));
+    assert!(fake.sent("/chat/models").is_empty());
+    // The older route keeps the limit of the channel.
+    let old = padded(
+        models(&[model("here", "local", false)]),
+        2 * MAX_CATALOG_BYTES,
+    );
+    {
+        let mut state = lock(&fake.state);
+        state.catalog = None;
+        state.models = old;
+    }
+    assert!(matches!(chat.models(), ModelsView::Ok { .. }));
+}
+
+#[test]
+fn a_hangar_without_the_catalog_is_asked_the_old_way_each_time() {
+    let fake = Fake::new();
+    let chat = fake.chat();
+    let mut other = model("x", "cloud", false);
+    other["source"] = "Google: Gemini".into();
+    lock(&fake.state).models = models(&[
+        model("here", "local", false),
+        model("away", "local", true),
+        model("cloud", "cloud", false),
+        other,
+    ]);
+    let view = shown_view(&chat);
+    assert_eq!(
+        view["providers"],
+        json!([
+            { "id": "ollama", "name": "Ollama", "place": "local", "state": "ready" },
+            { "id": "ollama-2", "name": "Ollama", "place": "cloud", "state": "ready" },
+            { "id": "google--gemini", "name": "Google: Gemini", "place": "cloud", "state": "ready" },
+        ])
+    );
+    let of: Vec<&Value> = view["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|model| {
+            assert_eq!(model["recommended"], true);
+            assert_eq!(model["efforts"], json!([]));
+            assert!(model.get("defaultEffort").is_none());
+            &model["provider"]
+        })
+        .collect();
+    assert_eq!(of, ["ollama", "ollama", "ollama-2", "google--gemini"]);
+    // Hangar was updated while this app ran.
+    lock(&fake.state).catalog = Some((200, catalog(&[])));
+    assert_eq!(shown_view(&chat)["models"], json!([]));
+    assert_eq!(
+        fake.paths(),
+        ["/chat/catalog", "/chat/models", "/chat/catalog"]
+    );
+}
+
+#[test]
+fn derived_provider_ids_keep_the_contract() {
+    let long = "Server ".repeat(14);
+    let list: Vec<Value> = (0..12)
+        .map(|n| {
+            let mut entry = model(&format!("m{n}"), "local", false);
+            entry["source"] = format!("{long}{n}").into();
+            entry
+        })
+        .chain([{
+            let mut entry = model("j", "local", false);
+            entry["source"] = "\u{65E5}\u{672C}".into();
+            entry
+        }])
+        .collect();
+    let read = parse_models(models(&list).to_string().as_bytes()).unwrap();
+    assert_eq!(read.providers.len(), 13);
+    assert_eq!(read.providers[12].id, "provider");
+    for (at, each) in read.providers.iter().enumerate() {
+        assert!(each.id.len() <= 32 && each.id.is_ascii(), "{}", each.id);
+        assert!(read.providers[..at].iter().all(|other| other.id != each.id));
+    }
+}
+
+#[test]
+fn no_other_failure_of_the_catalog_falls_back() {
+    for (status, code) in [
+        (503, "busy"),
+        (400, "unsupported-version"),
+        (400, "bad-request"),
+        (404, "unknown-model"),
+        (500, "unknown-route"),
+    ] {
+        let fake = Fake::new();
+        lock(&fake.state).catalog = Some((status, json!({ "version": 1, "error": code })));
+        assert!(
+            matches!(fake.chat().models(), ModelsView::Unavailable { .. }),
+            "{code}"
+        );
+        assert_eq!(fake.paths(), ["/chat/catalog"], "{code}");
+    }
+    let fake = Fake::new();
+    lock(&fake.state).catalog = Some((200, json!({ "version": 1 })));
+    assert!(matches!(
+        fake.chat().start("hub", 1, &source(false), &ask("here")),
+        StartView::Unavailable {
+            reason: Unavailable::Refused
+        }
+    ));
+    lock(&fake.state).mute = vec!["/chat/catalog".to_owned()];
+    assert!(matches!(
+        fake.chat().models(),
+        ModelsView::Unavailable { .. }
+    ));
+    assert_eq!(fake.paths(), ["/chat/catalog", "/chat/catalog"]);
+}
+
+#[test]
+fn a_level_goes_out_only_while_the_fresh_list_names_it() {
+    let fake = Fake::new();
+    let chat = fake.chat();
+    let offer = |efforts: &[&str]| {
+        lock(&fake.state).catalog = Some((200, catalog(&[offered("here", "local", efforts)])));
+    };
+    let start = |mark, effort| {
+        assert_eq!(
+            chat.start("hub", mark, &source(false), &with_effort("here", effort)),
+            StartView::Started
+        );
+        fake.sent("/chat/start").pop().unwrap()
+    };
+    offer(&["low", "high", "max"]);
+    assert_eq!(start(1, Some(Effort::High))["effort"], "high");
+    assert_eq!(shown_view(&chat)["efforts"], json!({ "here": "high" }));
+    assert!(start(2, Some(Effort::Medium)).get("effort").is_none());
+    // The level went: sent without it, not offered, and there again once it is back.
+    offer(&["low"]);
+    assert!(start(3, Some(Effort::High)).get("effort").is_none());
+    assert_eq!(shown_view(&chat)["efforts"], json!({}));
+    // An older Hangar refuses a field it does not know.
+    lock(&fake.state).catalog = None;
+    assert!(start(4, Some(Effort::High)).get("effort").is_none());
+    assert!(start(5, None).get("effort").is_none());
+    offer(&["low", "high"]);
+    assert_eq!(shown_view(&chat)["efforts"], json!({ "here": "high" }));
+    // The provider's own default is a choice too.
+    assert!(start(6, None).get("effort").is_none());
+    assert_eq!(shown_view(&chat)["efforts"], json!({}));
+}
+
+#[test]
+fn a_catalog_changes_nothing_about_what_may_leave() {
+    let fake = Fake::new();
+    let chat = fake.chat();
+    lock(&fake.state).catalog = Some((200, catalog(&[offered("cloud", "cloud", &["max"])])));
+    let wanted = with_effort("cloud", Some(Effort::Max));
+    assert_eq!(
+        chat.start("hub", 1, &source(true), &wanted),
+        StartView::LocalOnly
+    );
+    let mut stale = with_effort("cloud", Some(Effort::Max));
+    stale.target = "t-old".to_owned();
+    assert_eq!(
+        chat.start("hub", 2, &source(false), &stale),
+        StartView::ModelChanged
+    );
+    assert!(matches!(
+        chat.start("hub", 3, &source(false), &wanted),
+        StartView::Consent { .. }
+    ));
+    assert!(fake.sent("/chat/start").is_empty());
+    chat.consent("hub", "cloud:Ollama").unwrap();
+    assert_eq!(
+        chat.start("hub", 4, &source(false), &wanted),
+        StartView::Started
+    );
+    assert_eq!(fake.sent("/chat/start")[0]["effort"], "max");
+}
+
+/// A high level thinks for minutes without a word; only Hangar ends such a run.
+#[test]
+fn a_run_without_text_goes_on() {
+    let fake = Fake::new();
+    let chat = fake.chat();
+    chat.start("hub", 1, &source(false), &ask("here"));
+    // Longer than Hangar's 5 minutes without a sign of life at the longest wait.
+    let polls = 5 * 60 * 1000 / MAX_WAIT_MS + 1;
+    for _ in 0..polls {
+        fake.piece("0", "", None);
+    }
+    fake.piece("1", "At last.", Some("finished"));
+    for _ in 0..polls {
+        assert!(matches!(chat.next("hub", 1), NextView::Writing { .. }));
+    }
+    let (end, reply, _, _) = done(chat.next("hub", 1));
+    assert_eq!((end, reply.as_str()), (EndView::Finished, "At last."));
+    assert!(fake.sent("/chat/cancel").is_empty());
+}
+
+#[test]
+fn the_window_names_a_level_or_none() {
+    let base = json!({ "text": "", "model": "m", "target": "t", "question": "q" });
+    let read = |effort: Option<Value>| {
+        let mut ask = base.clone();
+        if let Some(effort) = effort {
+            ask["effort"] = effort;
+        }
+        serde_json::from_value::<Ask>(ask).map(|ask| ask.effort)
+    };
+    assert_eq!(read(None).unwrap(), None);
+    assert_eq!(read(Some(Value::Null)).unwrap(), None);
+    assert_eq!(read(Some("xhigh".into())).unwrap(), Some(Effort::XHigh));
+    assert!(read(Some("ultra".into())).is_err());
+}
+
+#[test]
+fn levels_in_the_file_are_bounded_and_older_files_stay_readable() {
+    let dir = TempDir::new("note-chat-prefs");
+    let file = PrefsFile::new(dir.path());
+    let path = dir.path().join(prefs::PREFS_FILE);
+    std::fs::write(&path, r#"{"model":"m","consents":["cloud:Claude"]}"#).unwrap();
+    assert_eq!(file.read().consents, ["cloud:Claude"]);
+    for n in 0..40 {
+        file.choose(&format!("m{n}"), "t", Level::Set(Effort::Low))
+            .unwrap();
+    }
+    // Chosen again, so it is the latest one and stays.
+    file.choose("m8", "t", Level::Set(Effort::Max)).unwrap();
+    file.choose("m40", "t", Level::Set(Effort::Low)).unwrap();
+    let read = file.read();
+    assert_eq!(read.consents, ["cloud:Claude"]);
+    assert_eq!(read.model.as_deref(), Some("m40"));
+    assert_eq!(read.efforts.len(), prefs::MAX_EFFORTS);
+    assert_eq!(read.efforts[0].model, "m10");
+    assert!(read
+        .efforts
+        .iter()
+        .any(|each| each.model == "m8" && each.effort == Effort::Max));
+
+    // Unknown entries go, the rest and the consents stay.
+    for (efforts, kept) in [
+        (
+            json!([{ "model": "a", "effort": "ultra" }, 7, { "model": "b", "effort": "xhigh" }]),
+            1,
+        ),
+        (json!({ "a": "low" }), 0),
+        (Value::Null, 0),
+        (
+            (0..100)
+                .map(|n| json!({ "model": n.to_string(), "effort": "low" }))
+                .collect(),
+            prefs::MAX_EFFORTS,
+        ),
+    ] {
+        let content = json!({ "model": "m", "consents": ["cloud:Claude"], "efforts": efforts });
+        std::fs::write(&path, content.to_string()).unwrap();
+        let read = file.read();
+        assert_eq!(read.efforts.len(), kept);
+        assert_eq!(read.consents, ["cloud:Claude"]);
+    }
+}
+
+#[test]
+fn a_model_elsewhere_is_chosen_again_only_where_it_went() {
+    let fake = Fake::new();
+    let chat = fake.chat();
+    let chosen = || shown_view(&chat)["chosen"].clone();
+    let list = |id: &str, network: bool, target: &str| {
+        let mut entry = model(id, "local", network);
+        entry["target"] = target.into();
+        lock(&fake.state).models = models(&[entry]);
+    };
+    let path = fake.dir.path().join(prefs::PREFS_FILE);
+    // Files of older versions, and one that is broken there: only a model on this computer, and
+    // the consents stay.
+    for target in ["", r#","target":null"#, r#","target":7"#] {
+        let file = format!(r#"{{"model":"m","consents":["cloud:Claude"]{target}}}"#);
+        std::fs::write(&path, file).unwrap();
+        list("m", true, "t-m");
+        assert_eq!(chosen(), Value::Null);
+        list("m", false, "t-m");
+        assert_eq!(chosen(), "m");
+        assert_eq!(chat.prefs.read().consents, ["cloud:Claude"]);
+    }
+    // The first start after that stores the place although the model stays the same.
+    chat.start("hub", 1, &source(false), &ask("m"));
+    assert_eq!(chat.prefs.read().target.as_deref(), Some("t-m"));
+    list("m", true, "t-far");
+    assert_eq!(chosen(), Value::Null, "moved to another computer");
+
+    chat.prefs.choose("m", "t-far", Level::Keep).unwrap();
+    assert_eq!(chosen(), "m", "still where it went");
+    list("m", true, "t-farther");
+    assert_eq!(chosen(), Value::Null, "moved on");
+    list("m", false, "t-m");
+    assert_eq!(chosen(), "m", "back on this computer");
+    list("other", false, "t-far");
+    assert_eq!(chosen(), Value::Null, "gone");
+}
+
+#[test]
+fn a_consent_is_kept_only_once_its_start_went_out() {
+    let fake = Fake::new();
+    let chat = fake.chat();
+    let asks = |mark| {
+        matches!(
+            chat.start("hub", mark, &source(false), &ask("cloud")),
+            StartView::Consent { .. }
+        )
+    };
+    let stored = || chat.prefs.read().consents;
+    assert!(asks(1));
+    chat.consent("hub", "cloud:Ollama").unwrap();
+    assert!(stored().is_empty());
+    // Taken back before the start, by a stop and by the window's end.
+    chat.cancel("hub", 1);
+    assert!(asks(2));
+    chat.consent("hub", "cloud:Ollama").unwrap();
+    chat.close("hub");
+    assert!(asks(3));
+    // It holds for the destination it was asked for only.
+    chat.consent("hub", "cloud:Ollama").unwrap();
+    assert!(matches!(
+        chat.start("hub", 4, &source(false), &ask("away")),
+        StartView::Consent { network: true, .. }
+    ));
+    assert!(asks(5));
+
+    for path in ["/chat/models", "/chat/start"] {
+        chat.consent("hub", "cloud:Ollama").unwrap();
+        let next = if path == "/chat/models" { 6 } else { 8 };
+        let seen = fake.sent(path).len();
+        let release = fake.hold(path);
+        let view = thread::scope(|scope| {
+            let start = scope.spawn(|| chat.start("hub", next, &source(false), &ask("cloud")));
+            fake.arrived(path, seen + 1);
+            chat.cancel("hub", next);
+            release.send(()).unwrap();
+            start.join().unwrap()
+        });
+        assert_eq!(view, StartView::Cancelled, "{path}");
+        assert!(stored().is_empty(), "{path}");
+        assert!(asks(next + 1), "{path}");
+    }
+
+    chat.consent("hub", "cloud:Ollama").unwrap();
+    assert_eq!(
+        chat.start("hub", 10, &source(false), &ask("cloud")),
+        StartView::Started
+    );
+    assert_eq!(stored(), ["cloud:Ollama"]);
+}
+
+/// The window shows the provider's name, the consent is kept under the source: they must agree
+/// before a text goes to a cloud.
+#[test]
+fn a_cloud_model_cannot_hide_behind_another_provider() {
+    let fake = Fake::new();
+    let chat = fake.chat();
+    chat.prefs.consent("cloud:OpenRouter").unwrap();
+    let mut entry = offered("cloud", "cloud", &[]);
+    entry["source"] = "Open\u{200B}Router".into();
+    let mut list = catalog(&[entry]);
+    list["providers"][1]["name"] = "Claude".into();
+    lock(&fake.state).catalog = Some((200, list.clone()));
+    assert_eq!(
+        chat.start("hub", 1, &source(false), &ask("cloud")),
+        StartView::Unavailable {
+            reason: Unavailable::Refused
+        }
+    );
+    assert!(fake.sent("/chat/start").is_empty());
+    // Compared as shown: without the invisible characters of either side.
+    list["providers"][1]["name"] = "OpenRou\u{200B}ter".into();
+    assert!(parsed(&list).is_ok());
+    // A server on this computer may carry a name of its own.
+    let mut here = offered("here", "local", &[]);
+    here["source"] = "Something else".into();
+    assert!(parsed(&catalog(&[here])).is_ok());
+}
+
+#[test]
+fn a_provider_that_cannot_serve_a_note_offers_no_model() {
+    let fake = Fake::new();
+    let chat = fake.chat();
+    for (state, offers) in [
+        ("ready", true),
+        ("checking", true),
+        ("notRunning", true),
+        ("signIn", true),
+        ("notInstalled", false),
+        ("unsupported", false),
+    ] {
+        let mut list = catalog(&[offered("here", "local", &[])]);
+        list["providers"][0]["state"] = state.into();
+        lock(&fake.state).catalog = Some((200, list.clone()));
+        let view = shown_view(&chat);
+        assert_eq!(view["providers"][0]["state"], state);
+        assert_eq!(
+            view["models"].as_array().unwrap().len(),
+            usize::from(offers)
+        );
+        let before = fake.sent("/chat/start").len();
+        let started = chat.start("hub", 1, &source(false), &ask("here"));
+        if offers {
+            assert_eq!(started, StartView::Started, "{state}");
+        } else {
+            assert_eq!(started, StartView::ModelGone, "{state}");
+            assert_eq!(fake.sent("/chat/start").len(), before, "{state}");
+        }
+        // Left out, but still checked.
+        list["models"][0]["target"] = "".into();
+        assert_eq!(parsed(&list), Err(ChatError::Refused), "{state}");
     }
 }

@@ -1,8 +1,9 @@
 //! The chat in an open note (ADR 0050): Hangar Note's side of Hangar's chat routes. One run per
 //! window at most. Every start carries a mark the window counts up; a stop, a newer start or the
-//! window's end makes the mark dead, also before its run is known. The window never sees a run id, a path or a key; it hands in the text it shows,
-//! which must be the saved note, and gets back what to say and, at most, a proposed new text.
-//! Nothing here ever writes a note: keeping a proposal is an ordinary edit in the window.
+//! window's end makes the mark dead, also before its run is known. The window never sees a run id,
+//! a path or a key; it hands in the text it shows, which must be the saved note, and gets back what
+//! to say and, at most, a proposed new text. Nothing here ever writes a note: keeping a proposal is
+//! an ordinary edit in the window.
 
 pub mod answer;
 pub mod check;
@@ -11,7 +12,7 @@ pub mod prompt;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -21,12 +22,14 @@ use zeroize::Zeroizing;
 
 use self::answer::Kind;
 use self::check::Lost;
-use self::prefs::PrefsFile;
+use self::prefs::{Level, PrefsFile};
 use self::prompt::{Turn, MAX_QUESTION_CHARS};
 use crate::family::{installed_program, FamilyApp};
 use crate::fsio::lock;
 use crate::notes::MAX_NOTE_BYTES;
-use crate::to_hangar::chat::{ChatError, ChatModel, Failure, RunEnd, MAX_WAIT_MS};
+use crate::to_hangar::chat::{
+    ChatError, ChatModel, ChatProvider, Effort, Failure, RunEnd, MAX_WAIT_MS,
+};
 use crate::to_hangar::client::HangarClient;
 
 /// Polls in a row that may fail for a passing reason before the run counts as lost.
@@ -51,6 +54,10 @@ pub struct Ask {
     pub model: String,
     /// The destination the window showed for it (`ChatModel::target`).
     pub target: String,
+    /// How long it may think; sent only if the fresh list still names the level for the model.
+    /// `None`: the provider's own default.
+    #[serde(default)]
+    pub effort: Option<Effort>,
     pub question: String,
     #[serde(default)]
     pub history: Vec<Turn>,
@@ -75,13 +82,18 @@ pub enum Unavailable {
 #[serde(tag = "status", rename_all = "camelCase")]
 pub enum ModelsView {
     Ok {
+        /// In display order, also those without a model right now.
+        providers: Vec<ChatProvider>,
         models: Vec<ChatModel>,
         complete: bool,
         truncated: bool,
-        /// The model chosen last, if any.
+        /// The model chosen last, if a note may go to it unasked: one on this computer, or one
+        /// that still goes where it went then.
         chosen: Option<String>,
         /// The providers agreed to already (`ChatModel::consent_key`).
         consents: Vec<String>,
+        /// The level chosen last per model id, where the model still takes it.
+        efforts: BTreeMap<String, Effort>,
     },
     Unavailable {
         reason: Unavailable,
@@ -190,6 +202,9 @@ struct Window {
     run: Option<Run>,
     /// The consent the latest start asked for; it can be given once.
     consent: Option<String>,
+    /// That consent, given: it holds for the next start only and is kept for good once that start
+    /// went out, so one stopped in between leaves nothing behind.
+    agreed: Option<String>,
 }
 
 impl Window {
@@ -300,12 +315,31 @@ impl NoteChat {
         match self.client().and_then(|client| client.chat_models()) {
             Ok(list) => {
                 let prefs = self.prefs.read();
+                let chosen = prefs.model.filter(|id| {
+                    list.models.iter().any(|model| {
+                        model.id == *id
+                            && (model.stays_here()
+                                || prefs.target.as_deref() == Some(model.target.as_str()))
+                    })
+                });
+                let efforts = prefs
+                    .efforts
+                    .into_iter()
+                    .filter(|each| {
+                        list.models.iter().any(|model| {
+                            model.id == each.model && model.efforts.contains(&each.effort)
+                        })
+                    })
+                    .map(|each| (each.model, each.effort))
+                    .collect();
                 ModelsView::Ok {
+                    providers: list.providers,
                     models: list.models,
                     complete: list.complete,
                     truncated: list.truncated,
-                    chosen: prefs.model,
+                    chosen,
                     consents: prefs.consents,
+                    efforts,
                 }
             }
             Err(error) => ModelsView::Unavailable {
@@ -314,19 +348,25 @@ impl NoteChat {
         }
     }
 
-    /// The person agreed to send notes where this window's last start asked about.
+    /// The person agreed to send notes where this window's last start asked about. Stored by the
+    /// start that follows.
     pub fn consent(&self, window: &str, key: &str) -> io::Result<()> {
-        let asked = lock(&self.windows)
-            .get_mut(window)
-            .and_then(|state| state.consent.take_if(|asked| asked == key));
-        if asked.is_none() {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
-        self.prefs.consent(key)
+        let mut windows = lock(&self.windows);
+        let given = windows.get_mut(window).and_then(|state| {
+            let asked = state.consent.take_if(|asked| asked == key)?;
+            state.agreed = Some(asked);
+            Some(())
+        });
+        given.ok_or_else(|| io::ErrorKind::PermissionDenied.into())
     }
 
-    /// Every provider and network server is asked about again.
+    /// Every provider and network server is asked about again, also where a window agreed and its
+    /// start has not come yet.
     pub fn reset_consents(&self) -> io::Result<()> {
+        for state in lock(&self.windows).values_mut() {
+            state.consent = None;
+            state.agreed = None;
+        }
         self.prefs.reset_consents()
     }
 
@@ -366,7 +406,7 @@ impl NoteChat {
         source: &Source,
         ask: &Ask,
     ) -> StartView {
-        let before = {
+        let (before, agreed) = {
             let mut windows = lock(&self.windows);
             let state = windows.entry(window.to_owned()).or_default();
             if ticket != state.epoch || mark < state.latest || mark <= state.dead {
@@ -374,7 +414,7 @@ impl NoteChat {
             }
             state.latest = mark;
             state.consent = None;
-            state.run.take()
+            (state.run.take(), state.agreed.take())
         };
         if let Some(before) = before {
             self.end(Ended(before.run));
@@ -433,8 +473,10 @@ impl NoteChat {
         if source.shared && !model.stays_here() {
             return StartView::LocalOnly;
         }
-        if let Some(key) = model.consent_key() {
-            if !self.prefs.read().consents.contains(&key) {
+        let key = model.consent_key();
+        let new_consent = key.clone().filter(|key| agreed.as_ref() == Some(key));
+        if let Some(key) = key {
+            if new_consent.is_none() && !self.prefs.read().consents.contains(&key) {
                 let mut windows = lock(&self.windows);
                 let Some(state) = windows
                     .get_mut(window)
@@ -450,6 +492,7 @@ impl NoteChat {
                 };
             }
         }
+        let effort = ask.effort.filter(|level| model.efforts.contains(level));
         // Without randomness for the marks around the note, nothing is sent.
         let Ok(messages) = prompt::build(read, selection, question, &ask.history) else {
             return StartView::Unavailable {
@@ -470,11 +513,17 @@ impl NoteChat {
         if !wanted() {
             return StartView::Cancelled;
         }
-        let run = match client.chat_start(&model.id, &model.target, &messages) {
+        let run = match client.chat_start(&model.id, &model.target, effort, &messages) {
             Ok(run) => run,
             Err(error) => return self.start_failure(error),
         };
-        if let Err(error) = self.prefs.choose(&model.id) {
+        let level = match (effort, ask.effort) {
+            (Some(sent), _) => Level::Set(sent),
+            // A model without levels, or with others now, says nothing about what is wanted.
+            (None, None) if !model.efforts.is_empty() => Level::Forget,
+            (None, _) => Level::Keep,
+        };
+        if let Err(error) = self.prefs.choose(&model.id, &model.target, level) {
             eprintln!("hangar-note: chat model choice not saved: {error}");
         }
         let mut windows = lock(&self.windows);
@@ -497,6 +546,10 @@ impl NoteChat {
             part,
             failures: 0,
         });
+        drop(windows);
+        if let Some(Err(error)) = new_consent.map(|key| self.prefs.consent(&key)) {
+            eprintln!("hangar-note: chat consent not saved: {error}");
+        }
         StartView::Started
     }
 
@@ -583,6 +636,7 @@ impl NoteChat {
             let state = windows.entry(window.to_owned()).or_default();
             state.dead = state.dead.max(mark);
             state.consent = None;
+            state.agreed = None;
             state.run.take_if(|run| run.mark <= mark)
         };
         if let Some(run) = ended {
@@ -600,6 +654,7 @@ impl NoteChat {
         state.latest = 0;
         state.dead = 0;
         state.consent = None;
+        state.agreed = None;
         state.run.take().map(|run| Ended(run.run))
     }
 

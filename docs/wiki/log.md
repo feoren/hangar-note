@@ -1041,8 +1041,17 @@ Actions on a selection run in calls of 50 notes with one write per file and show
 ## [2026-12-25] update | release-process: the frontend is built away from sync clients
 A sync client renamed `dist/index.html` and `dist/assets` during the build of 0.12.0, so its program had no user interface. The release script now builds the frontend beside the finished releases and checks that the program carries every file. Pages changed: syntheses/release-process.md.
 
+## [2026-12-25] ingest | ADR 0056: every model and its thinking levels in the chat
+The chat reads `chat/catalog`, falls back to `chat/models` only for a Hangar without that route, sends a level only if the fresh list names it, and sets no time limit of its own for a run. Pages changed: decisions/0056-every-model-in-the-chat.md, decisions/0050-ai-chat-in-a-note.md, syntheses/local-channel.md, index.md.
+
+## [2026-12-25] update | ADR 0056: a model that moved, and what "on this computer" says
+A model whose destination changed is chosen anew, also after a restart; a consent is stored only once its start went out; the group says "Server on this computer" again. Pages changed: decisions/0056-every-model-in-the-chat.md, decisions/0050-ai-chat-in-a-note.md.
+
 ## [2026-12-25] ingest | ADR 0057: a calm note color, and line numbers on demand
 An open note in the notes area wears its color on head and edge unless "Whole note" is chosen; line numbers are off there until they are switched on. Pages changed: decisions/0057-calm-note-color.md, syntheses/release-process.md, index.md.
 
 ## [2026-12-25] ingest | ADR 0058: find and replace in the open note
 Own search instead of a package, the focus rule, whole characters as places, and what holds for locked notes. Pages changed: decisions/0058-find-and-replace-in-a-note.md, index.md.
+
+## [2026-12-25] update | ADR 0056: a missing model comes back, a darker chat area
+An unused consent goes with a failed save and with a reset; a model that a list leaves out for a moment is taken up again; the chat area is darker than the note. Pages changed: decisions/0056-every-model-in-the-chat.md.

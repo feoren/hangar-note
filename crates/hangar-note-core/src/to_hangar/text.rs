@@ -44,6 +44,29 @@ pub(crate) fn is_hidden(c: char) -> bool {
     )
 }
 
+/// Whether a name from Hangar loses `c` before a window shows it: everything [`is_hidden`] removes
+/// and what else draws as nothing or changes the direction (the list of `src/hiddenChars.ts`), so
+/// no name differs from another by something nobody sees. Look-alike letters stay. There joiners and variation selectors count only
+/// where they stand oddly; no name needs them. Apart from `is_hidden`, which has to remove exactly
+/// what Hangar removes, or a text would be counted wrong.
+pub(crate) fn hides_in_name(c: char) -> bool {
+    is_hidden(c)
+        || matches!(
+            c,
+            '\u{034F}'
+                | '\u{17B4}'..='\u{17B5}'
+                | '\u{180B}'..='\u{180F}'
+                | '\u{200C}'..='\u{200D}'
+                | '\u{2028}'..='\u{2029}'
+                | '\u{2065}'
+                | '\u{FE00}'..='\u{FE0F}'
+                | '\u{FFF0}'..='\u{FFF8}'
+                | '\u{1BCA0}'..='\u{1BCA3}'
+                | '\u{1D173}'..='\u{1D17A}'
+                | '\u{E0080}'..='\u{E0FFF}'
+        )
+}
+
 /// The text as Hangar would paste it: line breaks (also U+2028 and U+2029) as `\n`, every control
 /// character but newline and tab and every invisible character removed, trimmed.
 fn cleaned(text: &str) -> String {
@@ -115,6 +138,41 @@ mod tests {
         );
         // Characters, not bytes: 8000 emoji are fine.
         assert_eq!(check_text(&"😀".repeat(MAX_SEND_CHARS)), Ok(MAX_SEND_CHARS));
+    }
+
+    #[test]
+    fn a_name_loses_every_character_the_editor_marks() {
+        // Both lists of `src/hiddenChars.ts`, without the control characters.
+        let marked = [
+            (0xAD, 0xAD),
+            (0x34F, 0x34F),
+            (0x61C, 0x61C),
+            (0x115F, 0x1160),
+            (0x17B4, 0x17B5),
+            (0x180B, 0x180F),
+            (0x200B, 0x200F),
+            (0x2028, 0x202E),
+            (0x2060, 0x206F),
+            (0x3164, 0x3164),
+            (0xFE00, 0xFE0F),
+            (0xFEFF, 0xFEFF),
+            (0xFFA0, 0xFFA0),
+            (0xFFF0, 0xFFFB),
+            (0x1BCA0, 0x1BCA3),
+            (0x1D173, 0x1D17A),
+            (0xE0000, 0xE0FFF),
+        ];
+        for code in 0xA0..=0x10_FFFF {
+            let Some(c) = char::from_u32(code) else {
+                continue;
+            };
+            let expected = marked
+                .iter()
+                .any(|(from, to)| (*from..=*to).contains(&code));
+            assert_eq!(hides_in_name(c), expected, "U+{code:04X}");
+        }
+        // What Hangar counts stays counted.
+        assert_eq!(check_text("a\u{034F}\u{180B}\u{2065}"), Ok(4));
     }
 
     #[test]

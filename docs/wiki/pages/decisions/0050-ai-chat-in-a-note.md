@@ -6,7 +6,7 @@ superseded_by:
 tags: [hangar, models, ai, ui, security, privacy]
 sources: []
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # ADR 0050: A chat with an AI in the open note
@@ -18,6 +18,9 @@ takes the smallest model of each cloud provider and writes live into the note. H
 knows the local model servers and holds the cloud keys, and serves it through four routes of its
 channel (Hangar's ADR 0052): `chat/models`, `chat/start`, `chat/next` (long poll) and
 `chat/cancel`, with the sign-in and server proof of `sessions` ([[0020-send-to-hangar]]).
+
+Amended by [[0056-every-model-in-the-chat]]: every model Hangar reaches is offered, with thinking levels.
+The rules below on what may leave the computer hold unchanged.
 
 ## Options
 
@@ -56,7 +59,7 @@ nothing: there are no tools, and the only effect is a proposal the person keeps.
 
 - The model list is read anew right before every send, and `place` and `network` are taken from
   that answer: a model's id stays when its server moves to another computer. Neither is stored
-  with the id. The window sends the `target` it showed; when the fresh list names another one,
+  with the id, only the opaque `target` of the model chosen last (ADR 0056). The window sends the `target` it showed; when the fresh list names another one,
   nothing is sent, and Hangar refuses a start whose target no longer fits (`target-changed`).
 - Before the first note goes to a cloud provider, or to a server on another computer, the person
   is asked once, by name: per cloud provider, and per server and target on another computer. Such a server may also be
@@ -68,7 +71,8 @@ nothing: there are no tools, and the only effect is a proposal the person keeps.
   `chat.json` of the data folder; no text, question or answer is stored or logged. The history
   lives in memory while the note is open.
 - Without a choice the default is a model on this computer, never one elsewhere. When the model
-  in use goes, a model on this computer takes its place or none.
+  in use goes, a model on this computer takes its place or none; one that is missing only for a
+  moment comes back ([[0056-every-model-in-the-chat]]).
 - Shared and team notes go to models on this computer only: they lie encrypted in their
   repository, and sending them out would undo that.
 - Model names may come from foreign servers: invisible and direction characters are removed, the

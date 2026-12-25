@@ -1,13 +1,14 @@
-//! The client of Hangar's chat routes (Hangar's ADR 0052, ADR 0050 here): `chat/models`,
-//! `chat/start`, `chat/next` (a long poll) and `chat/cancel`, over the same proven exchange as the
-//! other routes of [`super::client`]. Every answer is checked whole; anything outside the contract
-//! refuses it. Hangar is only the line: the prompt is Hangar Note's (`note_chat`), and no text of
-//! a note or an answer reaches a log or an error.
+//! The client of Hangar's chat routes (Hangar's ADR 0052, ADR 0050 and 0056 here): `chat/catalog`
+//! (`chat/models` where Hangar does not have it yet), `chat/start`, `chat/next` (a long poll) and
+//! `chat/cancel`, over the same proven exchange as the other routes of [`super::client`]. Every
+//! answer is checked whole; anything outside the contract refuses it. Hangar is only the line: the
+//! prompt is Hangar Note's (`note_chat`), and no text of a note or an answer reaches a log or an
+//! error.
 
 use std::collections::HashSet;
 use std::time::Duration;
 
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value};
 use zeroize::Zeroizing;
 
@@ -15,6 +16,7 @@ use super::client::{HangarClient, LinkError};
 use crate::channel;
 
 pub const MODELS_PATH: &str = "/chat/models";
+pub const CATALOG_PATH: &str = "/chat/catalog";
 pub const START_PATH: &str = "/chat/start";
 pub const NEXT_PATH: &str = "/chat/next";
 pub const CANCEL_PATH: &str = "/chat/cancel";
@@ -24,6 +26,13 @@ pub const MAX_START_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_WAIT_MS: u64 = 2_000;
 /// The most models one answer may hold; more refuses the answer.
 pub const MAX_MODELS: usize = 500;
+/// The largest answer of `chat/catalog` that is used. Checked once the answer is read, which the
+/// channel's own limit for every route (4 MiB) bounds before.
+pub const MAX_CATALOG_BYTES: usize = 512 * 1024;
+/// The most providers one catalog may hold; more refuses the answer.
+pub const MAX_PROVIDERS: usize = 100;
+/// The longest id of a provider.
+const MAX_PROVIDER_ID: usize = 32;
 /// The most bytes of one piece (Hangar sends at most 10 KiB).
 const MAX_PIECE_BYTES: usize = 64 * 1024;
 const REQUEST_TIME: Duration = Duration::from_secs(10);
@@ -38,6 +47,68 @@ const MAX_NAME_CHARS: usize = 100;
 pub enum Place {
     Local,
     Cloud,
+}
+
+/// How long a model may think, in ascending order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Effort {
+    Low,
+    Medium,
+    High,
+    XHigh,
+    Max,
+}
+
+impl Effort {
+    /// `None` for a level this build does not know.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "low" => Some(Self::Low),
+            "medium" => Some(Self::Medium),
+            "high" => Some(Self::High),
+            "xhigh" => Some(Self::XHigh),
+            "max" => Some(Self::Max),
+            _ => None,
+        }
+    }
+}
+
+/// Whether a provider can answer now, and what is missing if not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProviderState {
+    Ready,
+    Checking,
+    /// A local server that does not answer.
+    NotRunning,
+    /// No key, or not signed in.
+    SignIn,
+    NotInstalled,
+    /// Hangar cannot run it locked for a note.
+    Unsupported,
+}
+
+impl ProviderState {
+    /// Whether its models may be offered. A missing sign-in or a server that is off can change
+    /// at any moment; a program that is missing or cannot be locked gets no note.
+    fn offers_models(self) -> bool {
+        match self {
+            Self::Ready | Self::Checking | Self::NotRunning | Self::SignIn => true,
+            Self::NotInstalled | Self::Unsupported => false,
+        }
+    }
+}
+
+/// One way Hangar knows to reach models, also without a model right now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatProvider {
+    pub id: String,
+    /// Plain text, shown as text only.
+    pub name: String,
+    pub place: Place,
+    pub state: ProviderState,
 }
 
 /// The traffic light of a local model.
@@ -58,9 +129,9 @@ pub struct ChatModel {
     pub name: String,
     pub source: String,
     pub place: Place,
-    /// A local server on another computer, which may also be one on the internet. The id stays the same when the person
-    /// moves the server to another address, so this is read anew before every send and never
-    /// remembered with the id.
+    /// A local server on another computer, which may also be one on the internet. The id stays the
+    /// same when the person moves the server to another address, so this is read anew before every
+    /// send and never remembered with the id.
     pub network: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fit: Option<Fit>,
@@ -70,6 +141,15 @@ pub struct ChatModel {
     pub length_checked: bool,
     /// Hangar's opaque name for where a text sent to it goes; it changes with place and address.
     pub target: String,
+    /// The id of a provider of the same list.
+    pub provider: String,
+    /// Shown first; the others are below "all models".
+    pub recommended: bool,
+    /// The levels it takes, ascending; there may be gaps or only one.
+    pub efforts: Vec<Effort>,
+    /// One of `efforts`; absent where Hangar does not know the provider's own default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_effort: Option<Effort>,
 }
 
 impl ChatModel {
@@ -93,6 +173,8 @@ impl ChatModel {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatModels {
+    /// In display order.
+    pub providers: Vec<ChatProvider>,
     pub models: Vec<ChatModel>,
     /// `false`: a cloud way is still being checked.
     pub complete: bool,
@@ -189,11 +271,20 @@ impl From<LinkError> for ChatError {
     }
 }
 
+const UNKNOWN_ROUTE: &str = "unknown-route";
+
+/// Whether a proven refusal says that this Hangar does not have the route at all.
+fn no_such_route(status: u16, body: &[u8]) -> bool {
+    status == 404
+        && serde_json::from_slice::<Value>(body)
+            .is_ok_and(|value| value.get("error").and_then(Value::as_str) == Some(UNKNOWN_ROUTE))
+}
+
 /// The error of a proven refusal: a code counts only with the status the contract gives it.
 fn refusal(status: u16, body: &[u8]) -> ChatError {
     let value = serde_json::from_slice::<Value>(body).unwrap_or(Value::Null);
     match (status, value.get("error").and_then(Value::as_str)) {
-        (404, Some("unknown-route")) | (400, Some("unsupported-version")) => ChatError::Outdated,
+        (404, Some(UNKNOWN_ROUTE)) | (400, Some("unsupported-version")) => ChatError::Outdated,
         (404, Some("unknown-model")) => ChatError::UnknownModel,
         (404, Some("unknown-run")) => ChatError::UnknownRun,
         (409, Some("target-changed")) => ChatError::TargetChanged,
@@ -224,15 +315,176 @@ fn printable(text: &str, max: usize) -> bool {
 fn shown(text: &str) -> Option<String> {
     let kept: String = text
         .chars()
-        .filter(|c| !c.is_control() && !super::text::is_hidden(*c))
+        .filter(|c| !c.is_control() && !super::text::hides_in_name(*c))
         .take(MAX_NAME_CHARS)
         .collect();
     let kept = kept.trim().to_owned();
     (!kept.is_empty()).then_some(kept)
 }
 
+/// What `chat/catalog` says about a model beyond `chat/models`.
+struct Offer {
+    provider: String,
+    recommended: bool,
+    efforts: Vec<Effort>,
+    default_effort: Option<Effort>,
+}
+
+fn place_of(entry: &Value) -> Result<Place, ChatError> {
+    match entry.get("place").and_then(Value::as_str) {
+        Some("local") => Ok(Place::Local),
+        Some("cloud") => Ok(Place::Cloud),
+        _ => Err(ChatError::Refused),
+    }
+}
+
+/// The answer of `chat/models`. It names no providers: they come from the sources of its models,
+/// which are all ready and few enough to be shown first.
 pub fn parse_models(body: &[u8]) -> Result<ChatModels, ChatError> {
     let top = object(body)?;
+    let mut providers: Vec<ChatProvider> = Vec::new();
+    let mut list = read_list(&top, |_, source, place| {
+        let known = providers
+            .iter()
+            .find(|each| each.name == source && each.place == place);
+        let provider = match known {
+            Some(known) => known.id.clone(),
+            None => {
+                let id = provider_id(source, &providers);
+                providers.push(ChatProvider {
+                    id: id.clone(),
+                    name: source.to_owned(),
+                    place,
+                    state: ProviderState::Ready,
+                });
+                id
+            }
+        };
+        Ok(Offer {
+            provider,
+            recommended: true,
+            efforts: Vec::new(),
+            default_effort: None,
+        })
+    })?;
+    list.providers = providers;
+    Ok(list)
+}
+
+/// An id for a source that `chat/models` only names, unlike those in `taken`.
+fn provider_id(source: &str, taken: &[ChatProvider]) -> String {
+    let mut base: String = source
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .take(MAX_PROVIDER_ID - 4)
+        .collect();
+    base = base.trim_matches('-').to_owned();
+    if base.is_empty() {
+        base.push_str("provider");
+    }
+    let mut id = base.clone();
+    let mut number = 1;
+    while taken.iter().any(|each| each.id == id) {
+        number += 1;
+        id = format!("{base}-{number}");
+    }
+    id
+}
+
+/// The answer of `chat/catalog`.
+pub fn parse_catalog(body: &[u8]) -> Result<ChatModels, ChatError> {
+    let top = object(body)?;
+    let entries = top
+        .get("providers")
+        .and_then(Value::as_array)
+        .filter(|list| list.len() <= MAX_PROVIDERS)
+        .ok_or(ChatError::Refused)?;
+    let mut providers: Vec<ChatProvider> = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let text = |name: &str| entry.get(name).and_then(Value::as_str);
+        let id = text("id")
+            .filter(|id| printable(id, MAX_PROVIDER_ID))
+            .filter(|id| !providers.iter().any(|each| each.id == *id))
+            .ok_or(ChatError::Refused)?;
+        providers.push(ChatProvider {
+            id: id.to_owned(),
+            name: text("name").and_then(shown).ok_or(ChatError::Refused)?,
+            place: place_of(entry)?,
+            state: match text("state") {
+                Some("ready") => ProviderState::Ready,
+                Some("checking") => ProviderState::Checking,
+                Some("notRunning") => ProviderState::NotRunning,
+                Some("signIn") => ProviderState::SignIn,
+                Some("notInstalled") => ProviderState::NotInstalled,
+                Some("unsupported") => ProviderState::Unsupported,
+                _ => return Err(ChatError::Refused),
+            },
+        });
+    }
+    let mut list = read_list(&top, |entry, source, place| {
+        // A model listed below a provider of another place would be shown as staying here.
+        let provider = entry
+            .get("provider")
+            .and_then(Value::as_str)
+            .and_then(|id| providers.iter().find(|each| each.id == id))
+            .filter(|provider| provider.place == place)
+            // The window shows the provider's name, the consent is kept under the source.
+            .filter(|provider| place == Place::Local || provider.name == source)
+            .ok_or(ChatError::Refused)?;
+        let efforts = match entry.get("efforts") {
+            None => Vec::new(),
+            Some(value) => efforts_of(value)?,
+        };
+        let default_effort = match entry.get("defaultEffort") {
+            None => None,
+            Some(value) => Effort::parse(value.as_str().ok_or(ChatError::Refused)?),
+        };
+        if default_effort.is_some_and(|level| !efforts.contains(&level)) {
+            return Err(ChatError::Refused);
+        }
+        Ok(Offer {
+            provider: provider.id.clone(),
+            recommended: entry
+                .get("recommended")
+                .and_then(Value::as_bool)
+                .ok_or(ChatError::Refused)?,
+            efforts,
+            default_effort,
+        })
+    })
+    // A list without destinations is an older Hangar's; the catalog always has them.
+    .map_err(|_| ChatError::Refused)?;
+    list.models.retain(|model| {
+        providers
+            .iter()
+            .any(|each| each.id == model.provider && each.state.offers_models())
+    });
+    Ok(ChatModels { providers, ..list })
+}
+
+/// The levels of a model, ascending and each once. One this build does not know is left out.
+fn efforts_of(value: &Value) -> Result<Vec<Effort>, ChatError> {
+    let mut efforts = Vec::new();
+    for level in value.as_array().ok_or(ChatError::Refused)? {
+        efforts.extend(Effort::parse(level.as_str().ok_or(ChatError::Refused)?));
+    }
+    efforts.sort_unstable();
+    efforts.dedup();
+    Ok(efforts)
+}
+
+/// What both lists have in common; `offer` reads or derives the rest of a model from its entry,
+/// its source and its place. The providers stay with the caller.
+fn read_list(
+    top: &Map<String, Value>,
+    mut offer: impl FnMut(&Value, &str, Place) -> Result<Offer, ChatError>,
+) -> Result<ChatModels, ChatError> {
     let complete = top
         .get("complete")
         .and_then(Value::as_bool)
@@ -252,11 +504,7 @@ pub fn parse_models(body: &[u8]) -> Result<ChatModels, ChatError> {
         if !seen.insert(id) {
             return Err(ChatError::Refused);
         }
-        let place = match text("place") {
-            Some("local") => Place::Local,
-            Some("cloud") => Place::Cloud,
-            _ => return Err(ChatError::Refused),
-        };
+        let place = place_of(entry)?;
         let fit = match entry.get("fit") {
             None => None,
             Some(value) => Some(match value.as_str() {
@@ -279,10 +527,12 @@ pub fn parse_models(body: &[u8]) -> Result<ChatModels, ChatError> {
                 .filter(|target| printable(target, 64))
                 .ok_or(ChatError::Refused)?,
         };
+        let source = text("source").and_then(shown).ok_or(ChatError::Refused)?;
+        let offer = offer(entry, &source, place)?;
         models.push(ChatModel {
             id: id.to_owned(),
             name: text("name").and_then(shown).ok_or(ChatError::Refused)?,
-            source: text("source").and_then(shown).ok_or(ChatError::Refused)?,
+            source,
             place,
             network: entry
                 .get("network")
@@ -292,11 +542,16 @@ pub fn parse_models(body: &[u8]) -> Result<ChatModels, ChatError> {
             loaded,
             length_checked: entry.get("lengthChecked").and_then(Value::as_bool) == Some(true),
             target: target.to_owned(),
+            provider: offer.provider,
+            recommended: offer.recommended,
+            efforts: offer.efforts,
+            default_effort: offer.default_effort,
         });
     }
     // Added later (Hangar's ADR 0052): absent means nothing was said.
     let truncated = top.get("truncated").and_then(Value::as_bool) == Some(true);
     Ok(ChatModels {
+        providers: Vec::new(),
         models,
         complete,
         truncated,
@@ -368,16 +623,32 @@ impl HangarClient {
         }
     }
 
+    /// Every model Hangar reaches: `chat/catalog`, or `chat/models` of a Hangar that does not know
+    /// that route. Asked anew each time, since Hangar may be updated in between; any other
+    /// failure of the catalog is one, so a broken answer is never papered over.
     pub fn chat_models(&self) -> Result<ChatModels, ChatError> {
         let body = serde_json::json!({ "version": 1 }).to_string();
+        let answer = self.exchange(CATALOG_PATH, body.as_bytes(), MODELS_TIME, None)?;
+        if answer.body.len() > MAX_CATALOG_BYTES {
+            return Err(ChatError::Refused);
+        }
+        if answer.status == 200 {
+            return parse_catalog(&answer.body);
+        }
+        if !no_such_route(answer.status, &answer.body) {
+            return Err(refusal(answer.status, &answer.body));
+        }
         parse_models(&self.chat_call(MODELS_PATH, body.as_bytes(), MODELS_TIME)?)
     }
 
-    /// Starts a run and returns its id. The body holds a note's text: built in a wiped buffer.
+    /// Starts a run and returns its id. `effort` is one the fresh list names for the model: an
+    /// older Hangar refuses the unknown field, so without one it is not sent at all. The body
+    /// holds a note's text: built in a wiped buffer.
     pub fn chat_start(
         &self,
         model: &str,
         target: &str,
+        effort: Option<Effort>,
         messages: &[Message],
     ) -> Result<String, ChatError> {
         #[derive(Serialize)]
@@ -385,6 +656,8 @@ impl HangarClient {
             version: u64,
             model: &'a str,
             target: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            effort: Option<Effort>,
             messages: &'a [Message],
         }
         let body = channel::to_json_wiped(
@@ -392,6 +665,7 @@ impl HangarClient {
                 version: 1,
                 model,
                 target,
+                effort,
                 messages,
             },
             false,
