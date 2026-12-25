@@ -63,6 +63,13 @@ describe("heavyParagraph", () => {
     },
   );
 
+  it("ends a comment where the parser does, not where a browser would", () => {
+    const text = `<!--\n--!>\n${fill("Some words.\n\n", 64 * KB)}`;
+    const block = markdownLanguage.parser.parse(text).topNode.firstChild;
+    expect([block?.name, block?.to]).toEqual(["CommentBlock", text.length]);
+    expect(heavy(text)).toBe(true);
+  });
+
   it("starts anew at blank lines once such a block is closed", () => {
     const rest = fill("Some words.\n\n", 64 * KB);
     expect(heavy(`<!-- a note -->\n${rest}`)).toBe(false);

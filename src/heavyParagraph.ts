@@ -27,21 +27,36 @@ const DOUBT = /^[\s>*+\-\d.)]*(?:<|```|~~~)/;
 /** The line under a table's head, at the left edge; the parser takes no blank after the last bar. */
 const DELIMITER = /^\|(?:[ \t]*:?-+:?[ \t]*\|)+$/;
 
-/** A block of HTML that blank lines do not close (CommonMark), each with what closes it. */
-const HTML_BLOCKS: readonly [RegExp, RegExp][] = (
+/** Whether a line closes an HTML block. */
+type Closes = (line: string) => boolean;
+
+const holds =
+  (end: string): Closes =>
+  (line) =>
+    line.includes(end);
+
+/**
+ * A block of HTML that blank lines do not close (CommonMark), each with what closes it. This
+ * follows the Markdown parser and filters nothing: a comment goes on behind `--!>`, where a
+ * browser would end it.
+ */
+const HTML_BLOCKS: readonly [RegExp, Closes][] = (
   [
-    ["(?:pre|script|style|textarea)(?![a-z0-9-])", "</(?:pre|script|style|textarea)>"],
-    ["!--", "-->"],
-    ["\\?", "\\?>"],
-    ["!\\[CDATA\\[", "\\]\\]>"],
-    ["![a-z]", ">"],
-  ] as const
-).map(([open, close]) => [new RegExp(`^[\\s>*+\\-\\d.)]*<${open}`, "i"), new RegExp(close, "i")]);
+    [
+      "(?:pre|script|style|textarea)(?![a-z0-9-])",
+      (line) => /<\/(?:pre|script|style|textarea)>/i.test(line),
+    ],
+    ["!--", holds("-->")],
+    ["\\?", holds("?>")],
+    ["!\\[CDATA\\[", holds("]]>")],
+    ["![a-z]", holds(">")],
+  ] satisfies [string, Closes][]
+).map(([open, closes]) => [new RegExp(`^[\\s>*+\\-\\d.)]*<${open}`, "i"), closes]);
 
 /** What closes the HTML block that `line` opens and leaves open, or null. */
-function openHtml(line: string): RegExp | null {
-  const close = HTML_BLOCKS.find(([open]) => open.test(line))?.[1];
-  return close === undefined || close.test(line) ? null : close;
+function openHtml(line: string): Closes | null {
+  const closes = HTML_BLOCKS.find(([open]) => open.test(line))?.[1];
+  return closes === undefined || closes(line) ? null : closes;
 }
 
 /** How many bars a line between bars has; 0 for any other line and with an escape in it. */
@@ -110,7 +125,7 @@ export function heavyParagraph(lines: Iterable<string>, share = 1): boolean {
   let rowLengths = 0;
   let rowMarks = 0;
   /** Inside an HTML block, what closes it. */
-  let html: RegExp | null = null;
+  let html: Closes | null = null;
   const start = () => {
     marks = 0;
     length = 0;
@@ -133,7 +148,7 @@ export function heavyParagraph(lines: Iterable<string>, share = 1): boolean {
     if (DOUBT.test(line)) trusted = false;
     const inHtml: boolean = html !== null;
     if (html === null) html = openHtml(line);
-    else if (html.test(line)) html = null;
+    else if (html(line)) html = null;
     if (!inHtml && BLANK.test(line)) {
       first = true;
       item = null;
