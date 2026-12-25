@@ -6921,6 +6921,42 @@ describe("notes area: open tasks and links between notes (ADR 0016)", () => {
     expect(api.writeNote).toHaveBeenCalledWith(GENERAL, A, "before", "v-next");
   });
 
+  it("saves what was typed before that way back, which then leaves the text alone", async () => {
+    // A file as the backend keeps it: a write against another version is refused.
+    let file = { text: "Einkaufen\n- [x] eins", version: "v-next" };
+    api.openTasks.mockResolvedValue(tasks());
+    api.setTaskDone.mockResolvedValue({
+      version: "v-next",
+      previous: "before",
+      next: "2030-01-02",
+    });
+    api.readNote.mockImplementation(() => Promise.resolve(opened(A, "Einkaufen", file)));
+    api.writeNote.mockImplementation(
+      (_folder: unknown, _id: string, text: string, expected: string) => {
+        if (expected !== file.version) {
+          // The backend answers with a bare code.
+          // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+          return Promise.reject("changed");
+        }
+        file = { text, version: `${file.version}+` };
+        return Promise.resolve(file.version);
+      },
+    );
+    await render("hangar");
+    await click(navItem(t("tasks.title")));
+    await click(taskBox());
+    await click(button(t("notes.back")));
+    await click(rowButton("Einkaufen"));
+    const typed = `${file.text}\nBrot`;
+    await act(async () => {
+      editor.text = typed;
+      editor.options?.onChange(typed);
+      await Promise.resolve();
+    });
+    await click(button(t("notes.undo")));
+    expect(file.text).toBe(typed);
+  });
+
   it("shows every level's tasks after a click on the reminders' summary (ADR 0046)", async () => {
     api.listNoteFolders.mockResolvedValue([
       {
