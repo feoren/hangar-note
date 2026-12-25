@@ -131,7 +131,7 @@ renders the README images into `docs/images/` from the real frontend with a mock
 scheme, 1296 x 839, at most 300 KB. `--scene <name>` renders single scenes. Temporary files stay
 under `tests/.tmp/readme-shots/` and are removed at the end; a running app is never touched.
 
-Current scenes (files `<file>-dark.png` and `<file>-light.png`, since 0.11.0). The first ten are
+Current scenes (files `<file>-dark.png` and `<file>-light.png`, since 0.12.0). The first ten are
 the README's, in the order it shows them; the guide shows all but the hero, and the last nine
 appear only there. `SCENES` in `run.mjs` lists them in the same order:
 
@@ -139,18 +139,18 @@ appear only there. `SCENES` in `run.mjs` lists them in the same order:
 | --- | --- | --- |
 | `overview` | `hangar-note` | the README hero: main window in the Hangar look, a pinned note, category pills, color dots, the release checklist open with its line numbers and "Links to this note" under it |
 | `sticky` | `hangar-note-sticky` | two sticky notes docked to each other at the edge of a drawn desktop (program window and taskbar in `sticky.html`, only for this scene and `tabs`), one being edited |
-| `locked` | `hangar-note-locked` | the page of the locked notes while it is locked: Windows Hello, the code, and nothing of the notes but their number (ADR 0053) |
+| `locked` | `hangar-note-locked` | the locked notes after unlocking: list, colors, open note and footer as in the normal view, a lock at every title and "Lock now" (ADR 0053); the page while it is locked is the check scene `locked-unlock` |
 | `chat` | `hangar-note-chat` | the AI chat of a note: two lines struck through, two new tasks below them, "Keep" and "Discard" (ADR 0050); sidebar folded |
 | `tabs` | `hangar-note-tabs` | one sticky note window with three tabs over the drawn desktop of `sticky` (ADR 0043) |
 | `tasks` | `hangar-note-tasks` | "Open tasks" of All notes, one group per due date, with times and a weekly task (ADR 0036, 0046); the mock dates the tasks relative to the scene's day |
 | `themes` | `hangar-note-themes` | the settings with their menu and the twelve color themes (ADR 0044, 0045); the light image wears Paper, the dark one Ocean; sidebar folded |
-| `sums` | `hangar-note-sums` | a budget whose results stand pale behind their `=`, one already written (ADR 0047) |
+| `selection` | `hangar-note-selection` | five notes selected, their check marks and the selection's bar with their number (ADR 0033, 0055); sidebar folded. The progress of a running action stays the check scene `selection-progress`: the app shows it only from 400 ms on, which five notes do not normally take |
 | `paper` | `hangar-note-paper` | the Paper look with ten cards placed by hand in fixed and own colors, Free chosen beside Fixed and Snap (ADR 0039, 0041) |
 | `shared-open` | `hangar-note-shared` | a project's encrypted shared notes under its private notes |
 | `images` | `hangar-note-images` | a note with a route map and the handle that changes its size, and with the buttons for the text in it (ADR 0038, 0051); the map is drawn by `routeMap.ts` |
 | `format-bar` | `hangar-note-format-bar` | bold words selected with the bar above them, the marks shown only in that line (ADR 0040) |
 | `links` | `hangar-note-links` | a project note with `[[Title]]` links and "Links to this note" naming a private and a project note |
-| `selection` | `hangar-note-selection` | three notes selected, their check marks and the selection's bar |
+| `sums` | `hangar-note-sums` | a budget whose results stand pale behind their `=`, one already written (ADR 0047) |
 | `search` | `hangar-note-search` | the quick search window with a word typed and the first hit chosen |
 | `search-tasks` | `hangar-note-filters` | `has:tasks` in the notes area's search: the notes with open tasks of two places |
 | `colors` | `hangar-note-colors` | the color picker over the settings with its preview in light and dark, the row of colors clear above it and the sidebar folded (ADR 0041) |
@@ -159,15 +159,17 @@ appear only there. `SCENES` in `run.mjs` lists them in the same order:
 
 The README shows its images at half width, where the full window is hard to read. `closeUp`
 enlarges the open note (`sums`, `images`, `format-bar`), `zoom` renders the whole app in a smaller
-window and enlarges it (`locked`, `chat`, `tasks`, `themes`, `paper`, `shared-open`, `colors`).
+window and enlarges it (`locked`, `chat`, `tasks`, `themes`, `selection`, `paper`, `shared-open`,
+`colors`).
 
 Every other scene in `run.mjs` is a check scene (`check: true`): it renders only when named and
 only with `--out`, for a look at a change. Since 0.10.0 the check scenes for pasting an image, for
 its size and for the format bar on a list are named `images-paste`, `images-size` and
 `format-bar-list`. The check scene `quick-search` became the README's `search`, and the filter
 search that had this name is `search-tasks`. Since 0.11.0 `images`, `format-bar`, `colors` and
-`search` are the guide's alone. The check scenes `locked-...`, `chat-...` and `tabs-...` show the
-other states of those features.
+`search` are the guide's alone, and since 0.12.0 `sums`, while `selection` is in the
+README. The check scenes `locked-...`, `chat-...` and `tabs-...` show the other states of those
+features.
 
 The Team level overview (`team`, a check scene) stays out of the README: titles and times alone
 leave most of the window empty. Rolled up sticky notes (`rolled-up`) stay out as well: a 36 px

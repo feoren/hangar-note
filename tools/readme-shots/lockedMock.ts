@@ -53,14 +53,33 @@ export function lockedHandlers(
   let session: number | null = startsOpen ? 1 : null;
   let ready = !setUpScene;
 
-  const text = [
-    "Router at home",
-    "",
-    "- Name: Lighthouse",
-    "- The word is on the card in the blue folder",
-    "",
-    "Guests get the second network. Restart it when the lamp blinks.",
-  ].join("\n");
+  const text = (
+    scene === "locked"
+      ? // The README's scene: enough text to look like a note in use.
+        [
+          "# Router at home",
+          "",
+          "The network is called **Lighthouse**.",
+          "",
+          "## When it stops working",
+          "",
+          "- Pull the plug and wait ten seconds",
+          "- Plug it in and wait for the green light",
+          "- Still nothing? Call the provider",
+          "",
+          "## Visitors",
+          "",
+          "Guests get the second network. The card is in the *blue folder*.",
+        ]
+      : [
+          "Router at home",
+          "",
+          "- Name: Lighthouse",
+          "- The word is on the card in the blue folder",
+          "",
+          "Guests get the second network. Restart it when the lamp blinks.",
+        ]
+  ).join("\n");
   const rows =
     state === "empty"
       ? []

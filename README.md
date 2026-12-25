@@ -49,10 +49,10 @@ agents: both show the same notes, and nothing has to be imported.
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-locked-light.png">
-        <img alt="The page Locked notes while it is locked: a lock, the words Your notes are locked, the button Unlock with Windows Hello and, below it, Type the code; no title shows, only that there are 4 notes" src="docs/images/hangar-note-locked-dark.png">
+        <img alt="The locked notes after unlocking: four notes in a list, each with its color and a small lock, the button Lock now above them, and the note Router at home open in blue with a lock beside its title" src="docs/images/hangar-note-locked-dark.png">
       </picture>
       <br><strong>Locked notes</strong><br>
-      Lock private notes with a code or Windows Hello. After 5 minutes without input they lock themselves. Keep the code safe: <a href="docs/guide.md#locked-notes">without it and Hello, the notes are lost</a>.
+      Lock private notes with a code or Windows Hello. Unlocked, they look like all your other notes, only with a small lock. After 5 minutes without input they lock themselves. Keep the code safe: <a href="docs/guide.md#locked-notes">without it and Hello, the notes are lost</a>.
     </td>
   </tr>
   <tr>
@@ -94,11 +94,11 @@ agents: both show the same notes, and nothing has to be imported.
   <tr>
     <td width="50%" valign="top">
       <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-sums-light.png">
-        <img alt="The note Trip budget with four sums that end in an equals sign, each with its result in pale text behind it, such as House: 3 * 145 = 435" src="docs/images/hangar-note-sums-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-selection-light.png">
+        <img alt="The list with five notes selected, each outlined and with a check mark; the bar below it reads 5 notes selected and has buttons to color, file, pin, archive and delete them; the note Release checklist is open beside it" src="docs/images/hangar-note-selection-dark.png">
       </picture>
-      <br><strong>A note that calculates</strong><br>
-      End a sum with <code>=</code> and its result appears in pale text behind it. Press <code>Tab</code> or click it to write it into the note.
+      <br><strong>Many notes at once</strong><br>
+      Select notes with <code>Ctrl+click</code> or <code>Shift+click</code>, then color, file, pin, archive or delete them together. It stays quick with hundreds of notes, and one <em>Undo</em> takes it back.
     </td>
     <td width="50%" valign="top">
       <picture>
@@ -125,6 +125,8 @@ agents: both show the same notes, and nothing has to be imported.
 
 - **Reminders.** Windows notifies you of due tasks, with _Done_ and _Later_. Hangar Note has to be
   running; the notification area is enough.
+- **Sums in your text.** End a sum with `=` and its result appears behind it; `Tab` writes it into the
+  note.
 - **Dictation.** Turn it on in the settings, then hold a key or click the microphone and speak. The
   recognition runs on your PC only.
 - **Images and the text in them.** Paste a picture into a private note with `Ctrl+V`. The search finds

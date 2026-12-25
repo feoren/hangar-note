@@ -167,7 +167,8 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
   Ticking a task there ticks it in its note; a click jumps to it.
 - **Several notes at once.** `Ctrl+click` adds a note to the selection and `Shift+click` selects a
   range. A bar at the foot of the list colors, files, pins, archives or deletes them together, and
-  one _Undo_ takes the whole action back.
+  one _Undo_ takes the whole action back. If an action on many notes takes a moment, the bar shows
+  how far it is, such as _150 of 500_.
 - **Pinned notes.** Pin a note from its menu and it stays at the top of the list, however long ago
   you last changed it.
 - **An archive for finished notes.** _Move to archive_ takes a note out of the list without
@@ -195,7 +196,7 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-selection-light.png">
-        <img alt="The notes area with Release checklist open in lemon; in the list API ideas, Weekly sync and Reading list are selected, each outlined and with a check mark, and the bar at the foot of the list reads 3 notes selected, with buttons to color, file, pin, archive and delete them and one to end the selection" src="images/hangar-note-selection-dark.png">
+        <img alt="The notes area with the sidebar folded and Release checklist open in lemon; in the list API ideas, Weekly sync, Reading list, Trip to the coast and Shell snippets are selected, each outlined and with a check mark, and the bar at the foot of the list reads 5 notes selected, with buttons to color, file, pin, archive and delete them and one to end the selection" src="images/hangar-note-selection-dark.png">
       </picture>
       <br><sub>Ctrl+click and Shift+click select several notes; the bar acts on all of them.</sub>
     </td>
@@ -348,6 +349,9 @@ your recovery code or Windows Hello opens it.
   you like.
 - **Lock a note.** Choose _Lock note_ in the menu of a private note. It leaves the list and moves to
   _Locked notes_, where you can also write new ones. _Remove lock_ makes it an ordinary note again.
+- **Open them.** Choose _Unlock with Windows Hello_ or _Type the code_. Your locked notes then look
+  like all the others, with list, colors and footer. A small lock beside each title shows that they
+  are locked notes. Until you unlock them, the app shows only how many there are.
 - **Locks itself.** After 5 minutes without input everything closes again; the settings offer 1, 5
   or 15 minutes. `Win+L`, standby, signing out and quitting always lock, and so does _Lock now_.
 - **On the desktop too.** A locked note can be a sticky note. While it is locked it shows only a
@@ -360,9 +364,9 @@ your recovery code or Windows Hello opens it.
     <td valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-locked-light.png">
-        <img alt="The page Locked notes while it is locked: a lock, the words Your notes are locked, the button Unlock with Windows Hello, below it Type the code and Lost your code?; in the sidebar Locked notes with the number 4" src="images/hangar-note-locked-dark.png">
+        <img alt="The page Locked notes after unlocking: above the list the words Locked notes with a lock, the button Lock now and a menu; in the list Router at home, Present for Mia, Bank appointment and Letter to myself, each with its color and a small lock; Router at home is open in blue with a lock beside its title, line numbers and the footer; in the sidebar Locked notes is chosen, with the number 4" src="images/hangar-note-locked-dark.png">
       </picture>
-      <br><sub>While they are locked, the app shows nothing of them but their number.</sub>
+      <br><sub>Unlocked, they look like all other notes; the lock tells them apart.</sub>
     </td>
   </tr>
 </table>

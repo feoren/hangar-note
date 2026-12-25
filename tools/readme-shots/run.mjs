@@ -542,18 +542,26 @@ const SCENES = [
     ready: `(${DOC}.querySelector(".cm-activeLineGutter")?.textContent.trim() === "4")`,
   },
   {
-    // Locked notes (ADR 0053): the place of the locked notes while it is locked. Nothing of them
-    // shows but their number; Windows Hello or the code opens them.
+    // Locked notes (ADR 0053), unlocked with Windows Hello: the list, the colors, the open note and
+    // its footer as in the normal view, with a lock at every title and "Lock now" above the list.
     name: "locked",
     file: "hangar-note-locked",
     maxBytes: 300 * KB,
     look: "hangar",
-    zoom: 1.28,
+    zoom: 1.2,
     steps: [
       { ready: count(".note-row", 7) },
       {
         run: click('[data-focus-id="locked"]'),
         ready: shows(".locked-card", uiText("locked.closed")),
+      },
+      {
+        run: click("button", uiText("locked.unlockHello")),
+        ready: count(".locked-list .note-row", 4),
+      },
+      {
+        run: click(".locked-list .note-row", "Router"),
+        ready: shows(".locked-note .cm-content", "Guests"),
       },
       { run: BLUR, ready: "true" },
     ],
@@ -623,18 +631,27 @@ const SCENES = [
     ],
   },
   {
-    // Calculations in a note (ADR 0047), enlarged to the open note: results pale behind their "=",
-    // and one already written into the text.
-    name: "sums",
-    file: "hangar-note-sums",
+    // Many notes at once (ADR 0033, ADR 0055): beside the open release checklist, five notes chosen
+    // with Ctrl+click and Shift+click, each with its check mark, and the selection's bar at the foot
+    // of the list with their number and its actions. How far a running action is shows only when it
+    // takes longer, which five notes normally do not: that is the check scene selection-progress.
+    name: "selection",
+    file: "hangar-note-selection",
     maxBytes: 300 * KB,
     look: "hangar",
+    zoom: 1.25,
     steps: [
-      { ready: count(".note-row", 8) },
-      ...openNote("Trip budget"),
-      { ready: count(".cm-calc", 4) },
+      { ready: count(".note-row", 7) },
+      // The sidebar folded: the list keeps its titles whole beside the check marks.
+      { run: click(".edge-toggle"), ready: shows(".edge-toggle.collapsed") },
+      ...openNote("Release checklist"),
+      { run: modClick(".note-row", "API ideas"), ready: count(".note-item.selected", 1) },
+      {
+        run: modClick(".note-row", "Shell snippets", true),
+        ready: `(${count(".note-item.selected", 5)} && ${shows(".selection-bar")})`,
+      },
+      { run: BLUR, ready: "true" },
     ],
-    closeUp: ".hangar-head",
   },
   {
     // The Paper look: the notes as cards on a table, each in its color with its first lines.
@@ -722,23 +739,18 @@ const SCENES = [
     ],
   },
   {
-    // Several notes at once (ADR 0033): beside the open release checklist, three notes chosen with
-    // Ctrl+click and Shift+click, each with its check mark, and the selection's bar at the foot of
-    // the list with its actions. The toast after an action is the check scene selection-toast.
-    name: "selection",
-    file: "hangar-note-selection",
+    // Calculations in a note (ADR 0047), enlarged to the open note: results pale behind their "=",
+    // and one already written into the text.
+    name: "sums",
+    file: "hangar-note-sums",
     maxBytes: 300 * KB,
     look: "hangar",
     steps: [
-      { ready: count(".note-row", 7) },
-      ...openNote("Release checklist"),
-      { run: modClick(".note-row", "API ideas"), ready: count(".note-item.selected", 1) },
-      {
-        run: modClick(".note-row", "Reading list", true),
-        ready: `(${count(".note-item.selected", 3)} && ${shows(".selection-bar")})`,
-      },
-      { run: BLUR, ready: "true" },
+      { ready: count(".note-row", 8) },
+      ...openNote("Trip budget"),
+      { ready: count(".cm-calc", 4) },
     ],
+    closeUp: ".hangar-head",
   },
   {
     // The quick search (ADR 0017) over a calm desktop, first with the notes changed last, then with
