@@ -1343,5 +1343,15 @@
   "calendar.onDesktop": "该笔记在桌面上：请在那里修改日期。",
   "keys.moveTask": "在日历中移动任务",
   "palette.words.today": "今天, 到期, 逾期, 当日笔记",
-  "palette.words.calendar": "日历, 月份, 日期, 日程, 周"
+  "palette.words.calendar": "日历, 月份, 日期, 日程, 周",
+  "intro.title": "入门",
+  "intro.write": "写下第一条笔记",
+  "intro.writeText": "输入时会自动保存。",
+  "intro.desktop": "把笔记放到桌面上",
+  "intro.desktopText": "关闭此窗口后，它仍会留在那里。",
+  "intro.desktopDo": "新建便笺",
+  "intro.find": "用 {keys} 查找任何命令",
+  "intro.findText": "直接输入你想做的事。",
+  "intro.skip": "跳过",
+  "palette.words.intro": "帮助, 介绍, 教程, 开始"
 }

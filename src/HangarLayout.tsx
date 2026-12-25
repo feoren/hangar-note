@@ -9,6 +9,7 @@
 
 import { colorName, noteTone, openNoteVariables } from "./colors";
 import { DesktopIcon, MoreIcon, PlusIcon, TaskIcon } from "./icons";
+import { Intro } from "./Intro";
 import { KeysList } from "./KeysDialog";
 import { LookSwitch } from "./LookSwitch";
 import {
@@ -35,9 +36,11 @@ export const LIST_ID = "notes-list";
 
 export function HangarLayout({
   m,
+  openPalette,
   listResize,
 }: {
   m: NotesModel;
+  openPalette: () => void;
   /** The list's right edge (NotesArea.tsx), between the list and the note. */
   listResize: React.ReactNode;
 }) {
@@ -52,7 +55,7 @@ export function HangarLayout({
           <div className="hangar-empty">
             <p className="hangar-empty-title">{t("notes.emptyTitle")}</p>
             {(writable || m.shownScope.kind !== "all") && <p>{emptyAreaText(m)}</p>}
-            {m.canCreate && (
+            {m.canCreate && !m.introShown && (
               <button
                 type="button"
                 className="primary-button"
@@ -95,7 +98,9 @@ export function HangarLayout({
           </div>
         )}
         {note === null &&
-          (emptyMode && writable ? (
+          (m.introShown ? (
+            <Intro m={m} openPalette={openPalette} extras={false} />
+          ) : emptyMode && writable ? (
             <div className="hangar-keys">
               <h2>{t("menu.keys")}</h2>
               <KeysList m={m} />

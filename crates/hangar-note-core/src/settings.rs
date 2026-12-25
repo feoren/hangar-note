@@ -476,6 +476,11 @@ pub struct Settings {
         deserialize_with = "tolerant_locked_minutes"
     )]
     pub locked_minutes: u64,
+    /// The introduction still waits (ADR 0064): on only for a person who never used the app here
+    /// ([`SettingsStore::open`]). A file without the field, or with a value that is no switch, is
+    /// one of earlier use, so it reads as off. A window can end it, never bring it back.
+    #[serde(default, deserialize_with = "tolerant_off")]
+    pub intro: bool,
 }
 
 pub const REMINDER_TIME_DEFAULT: &str = "09:00";
@@ -520,6 +525,12 @@ fn tolerant_on<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Er
     Ok(serde_json::Value::deserialize(deserializer)?
         .as_bool()
         .unwrap_or(true))
+}
+
+/// A switch that is off unless the file says `true`, as `tolerant_on` the other way round.
+fn tolerant_off<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value.as_bool().unwrap_or(false))
 }
 
 /// Whole seconds since the epoch, or `None` for anything else.
@@ -610,6 +621,7 @@ impl Default for Settings {
             reminders: true,
             reminder_time: default_reminder_time(),
             locked_minutes: default_locked_minutes(),
+            intro: false,
         }
     }
 }
@@ -627,6 +639,41 @@ struct SettingsFile {
         skip_serializing_if = "Option::is_none"
     )]
     new_note_shade: Option<String>,
+    /// What another build keeps in the file and this one does not know: read and written back.
+    #[serde(flatten)]
+    rest: serde_json::Map<String, serde_json::Value>,
+}
+
+/// Fields that are not carried along: the removed native app's (ADR 0010), and the own colors,
+/// which live in `colors.json`.
+const NOT_KEPT: [&str; 2] = ["stickyLineNumbers", "ownColors"];
+
+/// The files of the data folder that only use of the app leaves behind. `install.json` and
+/// `endpoint.json` are not among them: the very first start writes them itself. Nor are files that
+/// say nothing new: `image-text.json` is a cache that can fill from Hangar's notes, and
+/// `locked-seen.json`, `lock-slots.json` and `program-names.json` only come beside one of these.
+const SIGNS_OF_USE: [&str; 12] = [
+    crate::meta::META_FILE,
+    palette::PALETTE_FILE,
+    crate::categories::CATEGORIES_FILE,
+    crate::marks::MARKS_FILE,
+    crate::templates::TEMPLATES_FILE,
+    crate::sets::SETS_FILE,
+    crate::saved_searches::SEARCHES_FILE,
+    crate::reminders::STATE_FILE,
+    crate::locked::DESK_FILE,
+    crate::locked::known::KNOWN_FILE,
+    crate::note_chat::prefs::PREFS_FILE,
+    crate::dictation::prefs::PREFS_FILE,
+];
+
+/// Whether nobody used the app with this data folder yet: neither settings nor any other trace of
+/// use. A file that cannot be looked at counts as a trace, so a doubt never shows the
+/// introduction. Notes written elsewhere (Hangar's folder) are the notes area's to look at.
+fn never_used(dir: &Path) -> bool {
+    std::iter::once(SETTINGS_FILE)
+        .chain(SIGNS_OF_USE)
+        .all(|name| matches!(dir.join(name).try_exists(), Ok(false)))
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -827,6 +874,24 @@ fn read_valid(path: &Path) -> Option<Settings> {
     }
 }
 
+/// The fields of the stored file this build does not know; none for a file that is not readable or
+/// of another version, which is written over as a whole.
+fn unknown_fields(path: &Path) -> serde_json::Map<String, serde_json::Value> {
+    let Ok(Some(bytes)) = read_capped(path, MAX_SETTINGS_BYTES) else {
+        return serde_json::Map::new();
+    };
+    match parse_file(&bytes) {
+        Ok(file) if file.version == SETTINGS_VERSION => {
+            let mut rest = file.rest;
+            rest.retain(|name, _| !NOT_KEPT.contains(&name.as_str()));
+            rest
+        }
+        _ => serde_json::Map::new(),
+    }
+}
+
+/// Writes `settings` over the file, with the fields it holds that this build does not know. The
+/// caller holds the file's lock.
 pub fn save(path: &Path, settings: &Settings) -> Result<(), SettingsError> {
     validate(settings)?;
     let (base, shade) = settings.new_note_color.stored();
@@ -834,16 +899,25 @@ pub fn save(path: &Path, settings: &Settings) -> Result<(), SettingsError> {
     stored.new_note_color = base;
     stored.color_names.retain(|color, _| color.is_classic());
     stored.own_colors.clear();
-    let file = SettingsFile {
+    let mut file = SettingsFile {
         version: SETTINGS_VERSION,
         settings: stored,
         new_note_shade: shade,
+        rest: unknown_fields(path),
     };
     let io_error = |source| SettingsError::Io {
         path: path.to_path_buf(),
         source,
     };
-    let bytes = serde_json::to_vec_pretty(&file).map_err(|e| io_error(io::Error::other(e)))?;
+    let encode = |file: &SettingsFile| {
+        serde_json::to_vec_pretty(file).map_err(|e| io_error(io::Error::other(e)))
+    };
+    let mut bytes = encode(&file)?;
+    // A file over the limit would not be read again: the known settings come first.
+    if bytes.len() > MAX_SETTINGS_BYTES {
+        file.rest.clear();
+        bytes = encode(&file)?;
+    }
     write_atomic(path, &bytes).map_err(io_error)
 }
 
@@ -868,10 +942,14 @@ struct UnsavedSize {
 }
 
 impl SettingsStore {
+    /// In a data folder nobody used yet the introduction waits (ADR 0064); only memory says so
+    /// until something is saved, so a start alone writes nothing.
     pub fn open(dir: &Path) -> Self {
         let path = dir.join(SETTINGS_FILE);
         let lock_path = lock_path_beside(&path);
-        let current = Mutex::new(load_all(&path));
+        let mut settings = load_all(&path);
+        settings.intro |= never_used(dir);
+        let current = Mutex::new(settings);
         Self {
             path,
             lock_path,
@@ -890,7 +968,7 @@ impl SettingsStore {
     /// [`Settings::quick_search_shortcut`], [`Settings::clipboard_note_shortcut`],
     /// [`Settings::update_checks`], [`Settings::last_update_check`], [`Settings::keep_versions`],
     /// [`Settings::card_mode`], [`Settings::list_sort`], [`Settings::locked_minutes`]): those keep their stored values, since the settings page sends its
-    /// settings without them.
+    /// settings without them. [`Settings::intro`] can only be ended here.
     /// The fields are named one by one, so a new field has to be sorted to one side or the other.
     pub fn set(&self, settings: Settings) -> Result<Settings, SettingsError> {
         let Settings {
@@ -925,6 +1003,7 @@ impl SettingsStore {
             reminder_time,
             note_font,
             text_size: _,
+            intro,
         } = tidy(settings);
         // An own color's name lives with the color (`update_own_color`).
         color_names.retain(|color, _| !matches!(color, NoteColor::Own(_)));
@@ -944,6 +1023,7 @@ impl SettingsStore {
             stored.note_tint = note_tint;
             stored.reminders = reminders;
             stored.reminder_time = reminder_time;
+            stored.intro &= intro;
         })
     }
 
@@ -1204,7 +1284,11 @@ mod tests {
     fn defaults_without_a_file_and_a_round_trip() {
         let dir = TempDir::new("settings-roundtrip");
         let store = SettingsStore::open(dir.path());
-        assert_eq!(store.get(), Settings::default());
+        let untouched = Settings {
+            intro: true,
+            ..Settings::default()
+        };
+        assert_eq!(store.get(), untouched, "nobody used it yet");
         let changed = Settings {
             language: Some("pl".into()),
             theme: Theme::Dark,
@@ -1237,6 +1321,7 @@ mod tests {
             locked_minutes: 5,
             note_font: NoteFont::JetbrainsMono,
             text_size: TEXT_SIZE_DEFAULT,
+            intro: true,
         };
         store.set(changed.clone()).unwrap();
         assert_eq!(SettingsStore::open(dir.path()).get(), changed);
@@ -1256,9 +1341,88 @@ mod tests {
                 "updateChecks": true,
                 "lastUpdateCheck": null, "todayTemplate": "day-plan",
                 "keepVersions": true, "cardMode": "free", "listSort": "changed", "openStickies": "window", "listLines": 3, "noteTint": "full", "reminders": false, "reminderTime": "07:30",
-                "noteFont": "jetbrains-mono", "textSize": 100
+                "noteFont": "jetbrains-mono", "textSize": 100, "intro": true
             })
         );
+    }
+
+    /// ADR 0064: only a data folder without any trace of use has the introduction waiting.
+    #[test]
+    fn the_introduction_waits_only_where_nobody_used_the_app() {
+        let fresh = TempDir::new("settings-intro-fresh");
+        // The first start writes these itself, before the settings are read.
+        fs::write(fresh.path().join("install.json"), "{}").unwrap();
+        fs::write(fresh.path().join("endpoint.json"), "{}").unwrap();
+        assert!(SettingsStore::open(fresh.path()).get().intro);
+        assert!(!fresh.path().join(SETTINGS_FILE).exists(), "written later");
+        // By name, so that a file which moves or goes from the list is noticed here.
+        let signs = [
+            "meta.json",
+            "colors.json",
+            "categories.json",
+            "searches.json",
+            "locked-vaults.json",
+            "chat.json",
+            "dictation.json",
+        ];
+        for sign in SIGNS_OF_USE.into_iter().chain(signs) {
+            let dir = TempDir::new("settings-intro-sign");
+            fs::write(dir.path().join(sign), "{}").unwrap();
+            assert!(!SettingsStore::open(dir.path()).get().intro, "{sign}");
+        }
+        // Settings of an earlier version, a broken file and a value that is no switch.
+        for text in [
+            r#"{"version":1,"theme":"dark"}"#,
+            "{ broken",
+            r#"{"version":7}"#,
+            r#"{"version":1,"intro":"yes"}"#,
+        ] {
+            let dir = TempDir::new("settings-intro-known");
+            fs::write(dir.path().join(SETTINGS_FILE), text).unwrap();
+            assert!(!SettingsStore::open(dir.path()).get().intro, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_introduction_survives_other_changes_and_never_comes_back() {
+        let dir = TempDir::new("settings-intro-end");
+        let store = SettingsStore::open(dir.path());
+        // The first check for updates writes the file: the introduction still waits after it.
+        store.set_last_update_check(7).unwrap();
+        let store = SettingsStore::open(dir.path());
+        assert!(store.get().intro);
+        let sent = |text: &str| serde_json::from_str::<Settings>(text).unwrap();
+        assert!(
+            store
+                .set(sent(r#"{"theme":"dark","intro":true}"#))
+                .unwrap()
+                .intro
+        );
+        assert!(!store.set(sent(r#"{"intro":false}"#)).unwrap().intro);
+        assert!(!store.set(sent(r#"{"intro":true}"#)).unwrap().intro);
+        assert!(!SettingsStore::open(dir.path()).get().intro);
+    }
+
+    /// Another build's fields stay as it wrote them; what was retired and the own colors do not.
+    #[test]
+    fn a_change_keeps_the_fields_it_does_not_know() {
+        let dir = TempDir::new("settings-unknown");
+        let path = dir.path().join(SETTINGS_FILE);
+        fs::write(
+            &path,
+            r#"{"version":1,"theme":"dark","later":{"a":[1,2]},"ownColors":[],"stickyLineNumbers":true}"#,
+        )
+        .unwrap();
+        let store = SettingsStore::open(dir.path());
+        store.set_hub_on_top(true).unwrap();
+        store.set(Settings::default()).unwrap();
+        let raw: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(raw["later"], serde_json::json!({ "a": [1, 2] }));
+        assert_eq!(
+            (&raw["theme"], &raw["hubOnTop"]),
+            (&"system".into(), &true.into())
+        );
+        assert!(raw.get("ownColors").is_none() && raw.get("stickyLineNumbers").is_none());
     }
 
     /// ADR 0042: the size has a command of its own, shows at once and is written later, once.
@@ -1682,7 +1846,11 @@ mod tests {
             store.set(bad),
             Err(SettingsError::UnknownLanguage)
         ));
-        assert_eq!(store.get(), Settings::default());
+        let untouched = Settings {
+            intro: true,
+            ..Settings::default()
+        };
+        assert_eq!(store.get(), untouched);
         fs::write(
             store.path(),
             r#"{"version":1,"language":"xx","theme":"light","newNoteColor":"sky"}"#,

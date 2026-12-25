@@ -86,7 +86,7 @@ import {
 import { copyText } from "./clipboard";
 import { ColorPicker } from "./ColorPicker";
 import { CursorFooter } from "./CursorFooter";
-import { dictation, useDictationTarget } from "./useDictation";
+import { dictation, useDictationTarget, useDictationView } from "./useDictation";
 import { useNoteSynced } from "./driveSync";
 import { DriveSign } from "./DriveSign";
 import { createCursorStore } from "./cursorStats";
@@ -121,6 +121,8 @@ import { loadNoteFont } from "./noteTextStyle";
 import { checklistProgress, type ChecklistProgress } from "./noteText";
 import { hasTrouble, isRollGesture, noticeKey, useRollUp } from "./rollUp";
 import { createSaver, type SaveState } from "./saver";
+import { useStickyCalm } from "./stickyCalm";
+import { UnsavedMark } from "./UnsavedMark";
 import { fadeVariables, isFaded } from "./stickyFade";
 import {
   currentPlatform,
@@ -1082,6 +1084,11 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
   const formatLabel = (format: (typeof FORMATS)[number]) => t(`format.${format}`);
 
   const toolsShown = focused || hovered;
+  const dictating = useDictationView().mode !== "idle";
+  const { calm, footRest, overlay, unsaved } = useStickyCalm({
+    busy: menuOpen || picking || hangarOpen || dictating,
+    saving: saveState === "pending" || saveState === "saving",
+  });
   const chatOffered = hangar.installed && writable && note !== null;
   const savedText =
     saveState === "failed" || tooLarge
@@ -1125,7 +1132,15 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
 
   return (
     <div
-      className={["note", hovered && "hovered", faded && "faded", rolledUp && "rolled"]
+      className={[
+        "note",
+        hovered && "hovered",
+        faded && "faded",
+        rolledUp && "rolled",
+        overlay && "overlay",
+        calm && "calm",
+        footRest && "foot-rest",
+      ]
         .filter(Boolean)
         .join(" ")}
       data-look={look}
@@ -1174,6 +1189,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
                 <span className="sr-only">{progressText}</span>
               </span>
             )}
+            <span className="note-head-fill" data-tauri-drag-region />
             {!rolledUp && tabs.length < 2 && newButton}
           </>
         ) : (
@@ -1183,6 +1199,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
           </>
         )}
         <DriveSign language={language} compact />
+        {unsaved && <UnsavedMark />}
         {rolledUp ? (
           // The menu would not fit a rolled-up window, so rolling out has a button of its own.
           <button

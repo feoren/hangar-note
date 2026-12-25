@@ -97,7 +97,7 @@ const PROJECT_STICKY =
   SCENE === "project-sticky" || SCENE === "project-hidden" || SCENE === "program-hidden";
 const PROJECT_STICKY_ID = "aa11bb22cc33";
 /** The import scene of a new user (ADR 0029): nothing written anywhere yet. */
-const NO_NOTES = SCENE === "import-empty";
+const NO_NOTES = SCENE === "import-empty" || SCENE.startsWith("intro");
 /** The import scene of a run under way (ADR 0029): `import_run` never answers. */
 const IMPORT_RUNNING = SCENE === "import-running";
 /** The sticky note's frame (sticky.html) loads the app with `?window=<label>`. */
@@ -818,7 +818,7 @@ function opened(path: string | null, note: MockNote): OpenedNote {
     onDesktop: onDesktop(note),
     onTop: false,
     // The check scene of ADR 0018 shows the sticky note see-through.
-    seeThrough: SCENE === "see-through",
+    seeThrough: SCENE === "see-through" || CALM_STATE === "faded",
     projectOnly: PROJECT_STICKY && note.id === PROJECT_STICKY_ID,
     autoTitled: false,
     version: "v1",
@@ -977,6 +977,8 @@ const settings: SettingsView = {
   clipboardNoteShortcutState: "active",
   updateChecks: true,
   keepVersions: true,
+  // A person who never used the app (ADR 0064).
+  intro: SCENE.startsWith("intro"),
   lockedMinutes: 5,
   ownColors: [
     { color: RASPBERRY, name: "Raspberry" },
@@ -1116,7 +1118,19 @@ function quickHits(query: string): QuickHit[] {
   }));
 }
 
-const status: Status = { access: { state: "writable" }, rootKind: "hangar", project: null };
+/** The states a calm sticky note is checked in (ADR 0064): `calm-state-<state>[-hover]`. */
+const CALM_STATE = /^calm-state-([a-z]+)/.exec(SCENE)?.[1] ?? null;
+/** A save that never answers, in every kind of sticky note. */
+const SAVE_WAITS = /-waiting(-hover)?$/.test(SCENE);
+
+const status: Status = {
+  access:
+    CALM_STATE === "readonly"
+      ? { state: "readOnly", reason: "otherWriter" }
+      : { state: "writable" },
+  rootKind: "hangar",
+  project: null,
+};
 
 /**
  * Every note synced except the one on the desktop and the gift ideas, two minutes ago: those two
@@ -1188,7 +1202,7 @@ const SHARED_SCENE =
  * asks Hangar's question first (`shared-sticky-old-key`).
  */
 const SHARED_STICKY =
-  SCENE === "shared-sticky"
+  SCENE === "shared-sticky" || SCENE.startsWith("shared-sticky-calm")
     ? "open"
     : SCENE === "shared-sticky-locked"
       ? "locked"
@@ -1495,7 +1509,8 @@ const sharedHandlers: Record<string, (args: Args) => unknown> = {
   // A shared sticky note: nothing is ever written, a look asked for is the look answered.
   shared_sticky_status: stickyState,
   shared_sticky_read: stickyNote,
-  shared_sticky_save: () => ({ outcome: "saved", version: SHARED_VERSION }),
+  shared_sticky_save: () =>
+    SAVE_WAITS ? new Promise(() => undefined) : { outcome: "saved", version: SHARED_VERSION },
   shared_sticky_rename: () => SHARED_VERSION,
   shared_sticky_set_look: (args) => {
     const change = asArgs(args.change);
@@ -1636,7 +1651,14 @@ const handlers: Record<string, (args: Args) => unknown> = {
   add_sticky_image: () => PASTED_PATH,
   // Nothing is ever written: a save answers a new version and changes nothing.
   write_note: () => "v2",
-  write_sticky: () => "v2",
+  // The calm sticky note with text that is not saved (ADR 0064).
+  write_sticky: () => {
+    if (SAVE_WAITS) return new Promise(() => undefined);
+    // The codes of the backend: another program changed the file, the disk refused.
+    if (CALM_STATE === "outside") return Promise.reject("changed");
+    if (SCENE.endsWith("-failed") || CALM_STATE === "failed") throw new Error("io");
+    return "v2";
+  },
   list_trash: () => [],
   // Desk sets (check scene sets): an update answers the same list, so the line with Undo shows.
   list_desk_sets: () => DESK_SETS,
@@ -1691,13 +1713,14 @@ const handlers: Record<string, (args: Args) => unknown> = {
   // The scenes of a window with tabs (ADR 0043): the sticky note is the first of them.
   note_tabs: () => ({
     onTop: false,
-    tabs: SCENE.startsWith("tabs")
-      ? [
-          { tab: 1, title: STICKY_NOTE?.title ?? "", color: STICKY_NOTE?.color ?? "lemon" },
-          { tab: 2, title: "Release checklist", color: "lemon" },
-          { tab: 3, title: "API ideas", color: "sky" },
-        ].map((each, at) => ({ ...each, active: at === 0, own: at === 0 }))
-      : [],
+    tabs:
+      SCENE.startsWith("tabs") || SCENE === "calm-tabs"
+        ? [
+            { tab: 1, title: STICKY_NOTE?.title ?? "", color: STICKY_NOTE?.color ?? "lemon" },
+            { tab: 2, title: "Release checklist", color: "lemon" },
+            { tab: 3, title: "API ideas", color: "sky" },
+          ].map((each, at) => ({ ...each, active: at === 0, own: at === 0 }))
+        : [],
   }),
   move_tab: () => null,
   note_rolled_up: () => false,

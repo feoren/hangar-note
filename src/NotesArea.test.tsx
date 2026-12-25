@@ -1759,6 +1759,177 @@ describe("notes area: direction A", () => {
     expect(container.textContent).toContain(t("notes.emptyTitle"));
   });
 
+  describe("the introduction (ADR 0064)", () => {
+    const folders = (noteCount: number, archivedCount = 0) => [
+      { folderKey: "general", path: null, name: null, noteCount, archivedCount },
+    ];
+    const intro = () => container.querySelector(".intro");
+
+    beforeEach(() => {
+      stored = { intro: true };
+      api.listNotes.mockResolvedValue([]);
+      api.listNoteFolders.mockResolvedValue(folders(0));
+    });
+
+    it.each(["hangar", "hangarNarrow", "paper"] as const)(
+      "stands in the empty state's place for a new person (%s)",
+      async (variant) => {
+        await render(variant);
+        expect(intro()?.querySelectorAll("li")).toHaveLength(3);
+        expect(intro()?.closest("dialog")).toBeNull();
+        const news = Array.from(container.querySelectorAll("button")).filter(
+          (element) => element.textContent === t("notes.new"),
+        );
+        expect(news).toHaveLength(1);
+        // Nothing is made or stored unasked.
+        expect(api.createNote).not.toHaveBeenCalled();
+        expect(api.setSettings).not.toHaveBeenCalled();
+      },
+    );
+
+    it("goes for good with one click", async () => {
+      await render();
+      await click(button(t("intro.skip")));
+      expect(api.setSettings).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ intro: false }),
+      );
+      expect(intro()).toBeNull();
+      expect(container.textContent).toContain(t("notes.emptyTitle"));
+      await frames();
+      expect(document.activeElement?.textContent).toBe(t("notes.new"));
+    });
+
+    it("starts the first note", async () => {
+      await render();
+      await click(button(t("notes.new")));
+      expect(intro()).toBeNull();
+      expect(api.createNote).not.toHaveBeenCalled();
+    });
+
+    it("puts a new note on the desktop when asked to", async () => {
+      await render();
+      await click(button(t("intro.desktopDo")));
+      expect(api.createNote).toHaveBeenCalledWith(GENERAL, t("notes.untitled"));
+      expect(api.toDesktop).toHaveBeenCalledWith(GENERAL, A);
+      expect(api.deleteEmptyNote).not.toHaveBeenCalled();
+    });
+
+    it("makes one sticky note of a double click, and another one only when asked again", async () => {
+      let arrive: (note: unknown) => void = () => undefined;
+      const slow = () =>
+        new Promise((resolve) => {
+          arrive = resolve;
+        });
+      api.createNote.mockImplementation(slow);
+      await render();
+      const make = button(t("intro.desktopDo"));
+      await click(make);
+      await click(make);
+      expect(api.createNote).toHaveBeenCalledTimes(1);
+      // Made already, but the introduction still stands there until the counts are back.
+      let count: (list: unknown) => void = () => undefined;
+      api.listNoteFolders.mockReturnValueOnce(
+        new Promise((resolve) => {
+          count = resolve;
+        }),
+      );
+      arrive(opened(A, "Notiz 1", { autoTitled: true, text: "" }));
+      await settle();
+      expect(api.toDesktop).toHaveBeenCalledTimes(1);
+      await click(make);
+      expect(api.createNote).toHaveBeenCalledTimes(1);
+      count(folders(0));
+      await settle();
+      await click(button(t("intro.desktopDo")));
+      expect(api.createNote).toHaveBeenCalledTimes(2);
+    });
+
+    it("can be asked again after making a sticky note failed", async () => {
+      api.createNote.mockRejectedValueOnce("broken");
+      await render();
+      await click(button(t("intro.desktopDo")));
+      expect(api.toDesktop).not.toHaveBeenCalled();
+      await click(button(t("intro.desktopDo")));
+      expect(api.toDesktop).toHaveBeenCalledTimes(1);
+    });
+
+    it("makes one note of a double click on New note, once something is typed", async () => {
+      await render();
+      const make = button(t("notes.new"));
+      await click(make);
+      await click(make);
+      expect(api.createNote).not.toHaveBeenCalled();
+      await type("Milch");
+      await settle();
+      expect(api.createNote).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves no empty note behind when its window does not open", async () => {
+      api.toDesktop.mockRejectedValue("broken");
+      await render();
+      await click(button(t("intro.desktopDo")));
+      expect(api.deleteEmptyNote).toHaveBeenCalledWith(GENERAL, A);
+    });
+
+    it("opens the command search", async () => {
+      await render();
+      await click(button(t("palette.open")));
+      expect(container.querySelector(".command-palette")).not.toBeNull();
+    });
+
+    it("is over, unseen, once there are notes, archived ones too", async () => {
+      api.listNoteFolders.mockResolvedValue(folders(0, 1));
+      await render();
+      expect(intro()).toBeNull();
+      expect(api.setSettings).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ intro: false }),
+      );
+    });
+
+    it("stays away after an update, read-only and when the notes did not load", async () => {
+      stored = {};
+      await render();
+      expect(intro()).toBeNull();
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+      stored = { intro: true };
+      api.getStatus.mockResolvedValue({
+        ...writable,
+        access: { state: "readOnly", reason: "otherWriter" },
+      });
+      await render();
+      expect(intro()).toBeNull();
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+      api.getStatus.mockResolvedValue(writable);
+      api.listNotes.mockRejectedValue("broken");
+      await render();
+      expect(intro()).toBeNull();
+      expect(api.setSettings).not.toHaveBeenCalled();
+    });
+
+    it("comes back from Help, in a dialog", async () => {
+      stored = {};
+      api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint")]);
+      await render();
+      await openAppMenu(t("menu.help"));
+      await click(appMenuItem(t("intro.title")));
+      await frames();
+      const dialog = container.querySelector("dialog");
+      expect(dialog?.querySelectorAll(".intro-step")).toHaveLength(3);
+      expect(dialog?.textContent).not.toContain(t("intro.skip"));
+      await click(button(t("intro.desktopDo")));
+      await frames();
+      await settle();
+      expect(container.querySelector("dialog")).toBeNull();
+      expect(api.toDesktop).toHaveBeenCalledWith(GENERAL, A);
+    });
+  });
+
   it("opens a row's menu with Shift+F10 and puts the note on the desktop from it", async () => {
     await render();
     const row = rowButton("Projekt");
@@ -4347,7 +4518,7 @@ describe("notes area: Help's Check for updates", () => {
   it("is not in Help in a build that does not update itself", async () => {
     await render("hangar");
     await openAppMenu(t("menu.help"));
-    expect(helpLabels()).toEqual([t("menu.keys"), t("menu.licenses")]);
+    expect(helpLabels()).toEqual([t("intro.title"), t("menu.keys"), t("menu.licenses")]);
   });
 
   it.each(ALL_LOOKS)(
@@ -4358,7 +4529,12 @@ describe("notes area: Help's Check for updates", () => {
       await scrolling(async (scrolled) => {
         await render(look);
         await openAppMenu(t("menu.help"));
-        expect(helpLabels()).toEqual([t("menu.keys"), t("update.check"), t("menu.licenses")]);
+        expect(helpLabels()).toEqual([
+          t("intro.title"),
+          t("menu.keys"),
+          t("update.check"),
+          t("menu.licenses"),
+        ]);
         await click(appMenuItem(t("update.check")));
         await frames();
         expect(currentPlaces()).toEqual([t("notes.settings")]);

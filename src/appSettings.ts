@@ -84,6 +84,8 @@ export function settingsWith(view: Settings, look: Look, change: Partial<Setting
     ...(view.lightAppearance === undefined ? {} : { lightAppearance: view.lightAppearance }),
     ...(view.darkAppearance === undefined ? {} : { darkAppearance: view.darkAppearance }),
     ...(view.accent === undefined ? {} : { accent: view.accent }),
+    // Without it the backend would take the introduction as over.
+    ...(view.intro === undefined ? {} : { intro: view.intro }),
     ...change,
   };
 }

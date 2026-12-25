@@ -1343,5 +1343,15 @@
   "calendar.onDesktop": "A nota está na área de trabalho: mude a data lá.",
   "keys.moveTask": "Mover uma tarefa no calendário",
   "palette.words.today": "hoje, dia, vencimento, atrasado, nota diária",
-  "palette.words.calendar": "calendário, mês, data, agenda, semana"
+  "palette.words.calendar": "calendário, mês, data, agenda, semana",
+  "intro.title": "Primeiros passos",
+  "intro.write": "Escreva a sua primeira nota",
+  "intro.writeText": "Ela é salva enquanto você digita.",
+  "intro.desktop": "Coloque uma nota na área de trabalho",
+  "intro.desktopText": "Ela fica lá mesmo com esta janela fechada.",
+  "intro.desktopDo": "Nova nota adesiva",
+  "intro.find": "Encontre qualquer comando com {keys}",
+  "intro.findText": "Basta digitar o que você quer fazer.",
+  "intro.skip": "Pular",
+  "palette.words.intro": "ajuda, introdução, tutorial, início"
 }

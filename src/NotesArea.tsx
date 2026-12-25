@@ -39,6 +39,7 @@ import {
 } from "./columnWidth";
 import { ArchivePage } from "./ArchivePage";
 import { DeskSetsDialog } from "./DeskSetsDialog";
+import { IntroDialog } from "./Intro";
 import { KeysDialog } from "./KeysDialog";
 import { LEVEL_PANEL_ID, levelTabId } from "./LevelBar";
 import { layoutFor, narrowRoom, navFolded, type Layout } from "./looks";
@@ -149,6 +150,11 @@ export function NotesArea({ app }: { app: AppSettings }) {
   const [setsShown, setSetsShown] = useState(false);
   const [licensesShown, setLicensesShown] = useState(false);
   const [paletteShown, setPaletteShown] = useState(false);
+  const openPalette = () => {
+    setPaletteShown(true);
+  };
+  /** Help's "First steps" (ADR 0064). */
+  const [stepsShown, setStepsShown] = useState(false);
   const updates = useUpdate();
   /**
    * Help's "Check for updates" waits here until the settings show its section, which takes the
@@ -332,6 +338,9 @@ export function NotesArea({ app }: { app: AppSettings }) {
         showKeys: () => {
           setKeysShown(true);
         },
+        showIntro: () => {
+          setStepsShown(true);
+        },
         showLicenses: () => {
           setLicensesShown(true);
         },
@@ -345,9 +354,7 @@ export function NotesArea({ app }: { app: AppSettings }) {
       () => {
         setSetsShown(true);
       },
-      () => {
-        setPaletteShown(true);
-      },
+      openPalette,
     );
   /**
    * Whether the open note is on the screen and meant by "this note": not on other pages, nor behind
@@ -428,6 +435,7 @@ export function NotesArea({ app }: { app: AppSettings }) {
               layout={layout}
               narrow={narrow}
               listResize={listResize}
+              openPalette={openPalette}
               revealUpdates={updatesAsked}
               onUpdatesRevealed={updatesRevealed}
             />
@@ -453,6 +461,15 @@ export function NotesArea({ app }: { app: AppSettings }) {
             m={m}
             onClose={() => {
               setKeysShown(false);
+            }}
+          />
+        )}
+        {stepsShown && (
+          <IntroDialog
+            m={m}
+            openPalette={openPalette}
+            onClose={() => {
+              setStepsShown(false);
             }}
           />
         )}
@@ -507,6 +524,7 @@ function View({
   layout,
   narrow,
   listResize,
+  openPalette,
   revealUpdates,
   onUpdatesRevealed,
 }: {
@@ -516,6 +534,7 @@ function View({
   narrow: boolean;
   /** The list's edge in hangar's two columns; the other layouts have no such edge. */
   listResize: ReactNode;
+  openPalette: () => void;
   /** Help's "Check for updates" asks the settings for their section on updates. */
   revealUpdates: boolean;
   onUpdatesRevealed: () => void;
@@ -680,7 +699,8 @@ ${target.id}`}
       </div>
     );
   }
-  if (layout === "paper") return <PaperLayout m={m} />;
-  if (layout === "hangar") return <HangarLayout m={m} listResize={listResize} />;
-  return <HangarNarrowLayout m={m} narrow={narrow} />;
+  if (layout === "paper") return <PaperLayout m={m} openPalette={openPalette} />;
+  if (layout === "hangar")
+    return <HangarLayout m={m} openPalette={openPalette} listResize={listResize} />;
+  return <HangarNarrowLayout m={m} openPalette={openPalette} narrow={narrow} />;
 }

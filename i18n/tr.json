@@ -1343,5 +1343,15 @@
   "calendar.onDesktop": "Not masaüstünde: tarihi orada değiştir.",
   "keys.moveTask": "Takvimde bir görevi taşı",
   "palette.words.today": "bugün, gün, son tarih, geciken, günlük not",
-  "palette.words.calendar": "takvim, ay, tarih, ajanda, hafta"
+  "palette.words.calendar": "takvim, ay, tarih, ajanda, hafta",
+  "intro.title": "İlk adımlar",
+  "intro.write": "İlk notunu yaz",
+  "intro.writeText": "Sen yazarken kaydedilir.",
+  "intro.desktop": "Masaüstüne bir not koy",
+  "intro.desktopText": "Bu pencere kapalıyken de orada kalır.",
+  "intro.desktopDo": "Yeni yapışkan not",
+  "intro.find": "{keys} ile her komutu bul",
+  "intro.findText": "Ne yapmak istediğini yazman yeterli.",
+  "intro.skip": "Atla",
+  "palette.words.intro": "yardım, giriş, tanıtım, başlangıç"
 }

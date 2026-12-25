@@ -99,6 +99,8 @@ import {
   type StickyLookChange,
   type StickyNote,
 } from "./sharedNotes";
+import { useStickyCalm } from "./stickyCalm";
+import { UnsavedMark } from "./UnsavedMark";
 import { fadeVariables, isFaded } from "./stickyFade";
 import {
   currentPlatform,
@@ -570,7 +572,9 @@ export function SharedNoteWindow({
       asking,
   });
   // Dictation writes into the note this session shows: a session that ended takes no text.
-  const dictationOn = useDictationView().prefs.enabled;
+  const dictationView = useDictationView();
+  const dictationOn = dictationView.prefs.enabled;
+  const dictating = dictationView.mode !== "idle";
   useDictationTarget(() => {
     const started = session.current;
     if (editor.current === null || started === null || !open || rolledUp) return null;
@@ -590,6 +594,10 @@ export function SharedNoteWindow({
   const withKeys = (text: string, action: (typeof FORMATS)[number]) =>
     t("common.withShortcut", { label: text, keys: shortcutLabel(action, PLATFORM, t) });
   const toolsShown = (focused || hovered) && open;
+  const { calm, footRest, overlay, unsaved } = useStickyCalm({
+    busy: menuOpen || picking || asking || sending !== null || dictating,
+    saving: saveState === "pending" || saveState === "saving",
+  });
   const chatOffered = hangar.installed && textShown && editing !== null;
   const savedText =
     saveState === "failed"
@@ -606,6 +614,9 @@ export function SharedNoteWindow({
         hovered && "hovered",
         faded && "faded",
         rolledUp && "rolled",
+        overlay && "overlay",
+        calm && "calm",
+        footRest && "foot-rest",
       ]
         .filter(Boolean)
         .join(" ")}
@@ -650,6 +661,10 @@ export function SharedNoteWindow({
         <span className="shared-badge" data-tauri-drag-region>
           {t("sharedNotes.group")}
         </span>
+        {(look === "hangar" || rolledUp) && (
+          <span className="note-head-fill" data-tauri-drag-region />
+        )}
+        {unsaved && <UnsavedMark />}
         {rolledUp ? (
           // The menu would not fit a rolled-up window, so rolling out has a button of its own.
           <button

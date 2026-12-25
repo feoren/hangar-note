@@ -62,6 +62,19 @@ describe("settingsWith", () => {
       look: "paper",
     });
   });
+
+  it("hands on where the introduction stands, and nothing when the backend does not say", () => {
+    const view = {
+      language: null,
+      theme: "system" as const,
+      newNoteColor: "mint" as const,
+      colorNames: {},
+      look: "hangar" as const,
+    };
+    expect(settingsWith({ ...view, intro: true }, "hangar", {}).intro).toBe(true);
+    expect(settingsWith({ ...view, intro: true }, "hangar", { intro: false }).intro).toBe(false);
+    expect(settingsWith(view, "hangar", {})).not.toHaveProperty("intro");
+  });
 });
 
 describe("saved settings", () => {

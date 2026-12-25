@@ -988,16 +988,243 @@ function lockedScenes() {
         ? [press("sharedNotes.unlockButton", shows(".locked-cover", uiText("locked.helloHint")))]
         : [],
   }));
+  // More text than the window shows: typed at its end, only the text scrolls, the header with its
+  // lock and its close button stays, and the cursor is in sight.
+  const typedAtEnd = {
+    run: `(() => {
+      const doc = ${DOC};
+      const text = doc.querySelector(".cm-content");
+      text.focus();
+      doc.getSelection().selectAllChildren(text);
+      doc.getSelection().collapseToEnd();
+      return doc.execCommand("insertText", false, "The end.");
+    })()`,
+    ready: `(() => {
+      const doc = ${DOC};
+      const box = (selector) => doc.querySelector(selector)?.getBoundingClientRect();
+      const [head, text] = [".note-head", ".cm-scroller"].map(box);
+      const cursor = doc.getSelection().getRangeAt(0).getClientRects()[0];
+      return Boolean(
+        head && text && cursor && head.top === 0 && text.bottom <= doc.documentElement.clientHeight &&
+          cursor.top >= text.top && cursor.bottom <= text.bottom + 1,
+      );
+    })()`,
+  };
+  const long = [
+    [200, 200, "hangar", ""],
+    [320, 160, "hangar", ""],
+    [240, 200, "paper", ""],
+    [200, 160, "hangar", "-failed"],
+    [200, 160, "hangar", "-older"],
+  ].map(([width, height, look, notice]) => ({
+    ...stickies[1],
+    name: `locked-sticky-open-long-${width}${notice}`,
+    file: `hangar-note-locked-sticky-open-long-${width}${notice}`,
+    look,
+    steps: [
+      resizeSticky(width, height),
+      // An older state is read-only.
+      ...(notice === "-older" ? [] : [typedAtEnd]),
+      ...(notice === "" ? [] : [{ ready: shows(".note-message") }]),
+    ],
+  }));
   return [
     ...hub,
     ...phone,
     ...stickies,
-    ...[[200, 160]].map(([width, height]) => ({
-      ...stickies[0],
-      name: `locked-sticky-${width}`,
-      file: `hangar-note-locked-sticky-${width}`,
-      steps: [resizeSticky(width, height)],
-    })),
+    ...long,
+    // The smallest window shows the words and the button without scrolling, whatever it says.
+    ...stickies
+      .filter((each) => each.name !== "locked-sticky-open")
+      .map((each) => {
+        const name = each === stickies[0] ? "locked-sticky-200" : `${each.name}-narrow`;
+        const fits = `(() => {
+          const cover = ${DOC}.querySelector(".locked-cover");
+          return cover.scrollHeight <= cover.clientHeight && cover.scrollWidth <= cover.clientWidth;
+        })()`;
+        return {
+          ...each,
+          name,
+          file: `hangar-note-${name}`,
+          steps: [...each.steps, resizeSticky(200, 160), { ready: fits }],
+        };
+      }),
+  ];
+}
+
+/**
+ * Check scenes of the calm sticky notes (ADR 0064): at rest and under the pointer, private, shared
+ * and locked, down to 200 px, and with text that is not saved (mock.ts fails or never answers).
+ */
+function calmScenes() {
+  const over = { hover: { selector: ".note > .note-body, .locked-cover", index: 0 } };
+  const typed = {
+    run: `(() => {
+      ${DOC}.querySelector(".note .cm-content").focus();
+      return ${DOC}.execCommand("insertText", false, " Done.");
+    })()`,
+    ready: "true",
+  };
+  const scene = (name, more = {}) => ({
+    name,
+    file: `hangar-note-${name}`,
+    check: true,
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    look: "hangar",
+    boot: STICKY_BOOT,
+    steps: [{ run: BLUR, ready: "true" }],
+    ...more,
+  });
+  const small = [{ run: BLUR, ready: "true" }, resizeSticky(200, 160)];
+  const shared = { page: "sticky.html?window=shared-note-0", boot: SHARED_STICKY_BOOT };
+  const locked = {
+    page: "sticky.html?window=locked-note-0",
+    boot: shows(".locked-sticky .cm-content", "Router"),
+  };
+  const toEnd = {
+    run: `(() => {
+      const text = ${DOC}.querySelector(".note .cm-scroller");
+      text.scrollTop = text.scrollHeight;
+      return true;
+    })()`,
+    ready: "true",
+  };
+  const rest = { run: BLUR, ready: "true" };
+  const states = {
+    faded: [
+      rest,
+      { ready: shows(".note.faded") },
+      // The fade waits 400 ms and takes 240 ms (styles.css, .note.faded).
+      {
+        run: "window.__waited = performance.now(); true",
+        ready: "performance.now() - window.__waited > 900",
+      },
+    ],
+    rolled: [
+      {
+        run: `(() => {
+          const title = ${DOC}.querySelector(".note-head [data-tauri-drag-region]");
+          title.dispatchEvent(
+            new MouseEvent("mousedown", { bubbles: true, button: 0, detail: 2 }),
+          );
+          return true;
+        })()`,
+        ready: `(${DOC}.querySelector(".note.rolled") !== null)`,
+      },
+      {
+        run: `(() => {
+          document.querySelector(".window").style.height = "36px";
+          return true;
+        })()`,
+        ready: `(${DOC}.documentElement.clientHeight === 36)`,
+      },
+      rest,
+    ],
+    chat: openChat(),
+    find: [
+      {
+        run: `(() => {
+          const win = ${DOC}.defaultView;
+          const text = ${DOC}.querySelector(".note .cm-content");
+          text.focus();
+          return text.dispatchEvent(
+            new win.KeyboardEvent("keydown", { key: "f", code: "KeyF", keyCode: 70, ctrlKey: true, bubbles: true, cancelable: true }),
+          ) || true;
+        })()`,
+        ready: shows(".cm-find"),
+      },
+    ],
+    outside: [typed, { ready: shows(".note-message") }],
+    readonly: [rest, { ready: shows(".note-message") }],
+    failed: [typed, { ready: shows(".note-message") }],
+  };
+  return [
+    scene("calm-rest"),
+    scene("calm-hover", over),
+    scene("calm-numbers", { storage: { [LINE_NUMBERS_KEY]: "1" }, steps: [typed] }),
+    scene("calm-tabs", { steps: [{ run: BLUR, ready: count(".note-tab", 3) }] }),
+    scene("calm-waiting", { steps: [typed, { ready: shows(".note-head-unsaved") }] }),
+    scene("calm-failed", { steps: [typed, { ready: shows(".note-message") }] }),
+    // At the narrowest and beside the buttons; the mark stays under the pointer.
+    ...[200, 240, 320].flatMap((width) =>
+      [
+        ["calm", {}],
+        ["shared-sticky-calm", shared],
+        ["locked-sticky-open-calm", locked],
+      ].flatMap(([name, kind]) => {
+        const steps = [resizeSticky(width, 200), typed, { ready: shows(".note-head-unsaved") }];
+        return [
+          scene(`${name}-${width}-waiting`, { ...kind, steps }),
+          scene(`${name}-${width}-waiting-hover`, { ...kind, steps, ...over }),
+        ];
+      }),
+    ),
+    // The foot of a long and of a scrolled note.
+    ...[200, 240, 320].flatMap((width) => [
+      scene(`calm-foot-${width}`, { steps: [resizeSticky(width, 200)], ...over }),
+      scene(`calm-foot-${width}-end`, { steps: [resizeSticky(width, 200), toEnd], ...over }),
+    ]),
+    // Every state a note can be in, at rest and under the pointer.
+    ...Object.entries(states).flatMap(([name, steps]) => [
+      scene(`calm-state-${name}`, { steps }),
+      scene(`calm-state-${name}-hover`, {
+        steps,
+        hover: { selector: name === "rolled" ? ".note-head" : over.hover.selector, index: 0 },
+      }),
+    ]),
+    scene("calm-low", { steps: [{ run: BLUR, ready: "true" }, resizeSticky(300, 200)] }),
+    scene("calm-low-hover", { steps: [resizeSticky(300, 200)], ...over }),
+    scene("calm-200", { steps: small }),
+    scene("calm-200-hover", { steps: small, ...over }),
+    scene("calm-200-failed", {
+      steps: [resizeSticky(200, 200), typed, { ready: shows(".note-message") }],
+    }),
+    scene("shared-sticky-calm", shared),
+    scene("shared-sticky-calm-hover", { ...shared, ...over }),
+    scene("shared-sticky-calm-200", { ...shared, steps: small }),
+    scene("locked-sticky-open-calm", locked),
+    scene("locked-sticky-open-calm-hover", { ...locked, ...over }),
+    scene("locked-sticky-open-calm-200", { ...locked, steps: small }),
+  ];
+}
+
+/** Check scenes of the introduction (ADR 0064): in the empty window, and again from Help. */
+function introScenes() {
+  const scene = (name, more = {}) => ({
+    name,
+    file: `hangar-note-${name}`,
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    boot: count(".intro-step", 3),
+    steps: [],
+    ...more,
+  });
+  const dialog = [
+    {
+      run: `(() => {
+        ${DOC}.defaultView.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true, bubbles: true }),
+        );
+        return true;
+      })()`,
+      ready: shows(".command-palette"),
+    },
+    {
+      run: click(".command-palette [role=option]", uiText("intro.title")),
+      ready: shows("dialog .intro-steps"),
+    },
+  ];
+  return [
+    scene("intro"),
+    scene("intro-narrow", { width: 420 }),
+    scene("first-steps", { boot: HUB_BOOT, steps: dialog }),
+    scene("first-steps-narrow", {
+      boot: count(".note-row, .card-open", 7),
+      steps: dialog,
+      width: 420,
+    }),
   ];
 }
 
@@ -1021,6 +1248,8 @@ function lockedScenes() {
  * `SCENE`).
  */
 const SCENES = [
+  ...calmScenes(),
+  ...introScenes(),
   ...["day", "calendar"].flatMap((place) => [
     dayScene({ name: viewName(place), place }),
     dayScene({ name: `${viewName(place)}-narrow`, place, width: 420 }),
@@ -1067,6 +1296,8 @@ const SCENES = [
     // --lang as well.
     keys: ["ArrowUp", "End"],
     ready: `(${DOC}.querySelector(".cm-activeLineGutter")?.textContent.trim() === "4")`,
+    // At rest its tools are out of sight (ADR 0064).
+    hover: { selector: ".note > .note-body", index: 0 },
   },
   {
     // Locked notes (ADR 0053), unlocked with Windows Hello: the list, the colors, the open note and
@@ -1119,6 +1350,8 @@ const SCENES = [
     look: "hangar",
     boot: STICKY_BOOT,
     steps: [{ ready: count(".note-tab", 3) }],
+    // The plus and the crosses show under the pointer (ADR 0064).
+    hover: { selector: ".note > .note-body", index: 0 },
   },
   {
     // Open tasks (ADR 0016) by due date (ADR 0036): the open tasks of "All notes" under Overdue,
@@ -3407,10 +3640,20 @@ async function render(page, url, scene, scheme, { look, lang }) {
       const target = ${DOC}.querySelectorAll(${JSON.stringify(selector)})[${index}];
       if (!target) return null;
       const box = target.getBoundingClientRect();
-      return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+      // A sticky note stands in a frame of its own somewhere in the page, enlarged there.
+      const frame = target.ownerDocument.defaultView.frameElement;
+      const at = frame?.getBoundingClientRect() ?? { left: 0, top: 0 };
+      const scale = frame ? at.width / frame.offsetWidth : 1;
+      return {
+        x: Math.round(at.left + ((frame?.clientLeft ?? 0) + box.left + box.width / 2) * scale),
+        y: Math.round(at.top + ((frame?.clientTop ?? 0) + box.top + box.height / 2) * scale),
+      };
     })()`);
     if (point === null) throw new Error(`Nothing to point at: ${selector} #${index}`);
-    await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+    // A mouse comes along a way: a sticky note tells a movement from a jump (stickyCalm.ts).
+    for (const x of [point.x - 12, point.x]) {
+      await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y: point.y });
+    }
   }
   const frozen = `(() => {
     for (const win of [window, document.querySelector("iframe")?.contentWindow].filter(Boolean)) {

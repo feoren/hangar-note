@@ -1073,6 +1073,59 @@ describe("sticky note: see-through when not in use (ADR 0018)", () => {
   });
 });
 
+describe("sticky note: calm at rest (ADR 0064)", () => {
+  const calm = () => get(".note", HTMLElement).classList.contains("calm");
+  const pointer = (name: "mouseenter" | "mouseleave") => {
+    act(() => {
+      document.documentElement.dispatchEvent(new MouseEvent(name));
+    });
+  };
+
+  it("keeps every button in its place with its name, in sight only under the pointer", async () => {
+    await render();
+    const names = () =>
+      Array.from(container.querySelectorAll(".note-head button"), (each) =>
+        each.getAttribute("aria-label"),
+      );
+    const atRest = names();
+    expect(calm()).toBe(true);
+    expect(atRest).toContain(t("note.close"));
+    pointer("mouseenter");
+    expect(calm()).toBe(false);
+    expect(names()).toEqual(atRest);
+  });
+
+  it("says that text is not saved for as long as it is not, also under the pointer", async () => {
+    await render();
+    api.writeSticky.mockReturnValue(new Promise(() => undefined));
+    vi.useFakeTimers();
+    try {
+      await type("Neuer Text");
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      const mark = () => container.querySelector(".note-head [role=status]")?.textContent;
+      expect(mark()).toBe(t("notes.unsaved"));
+      pointer("mouseenter");
+      expect(calm()).toBe(false);
+      expect(mark()).toBe(t("notes.unsaved"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stays awake while its menu is open", async () => {
+    await render();
+    pointer("mouseenter");
+    act(() => {
+      get("[aria-haspopup=menu]", HTMLButtonElement).click();
+    });
+    pointer("mouseleave");
+    expect(container.querySelector(".note-menu")).not.toBeNull();
+    expect(calm()).toBe(false);
+  });
+});
+
 describe("sticky note: rolled up to its title bar (ADR 0034)", () => {
   const shown = () => get(".note", HTMLElement);
   /** The second press of a double click on a part of the header. */

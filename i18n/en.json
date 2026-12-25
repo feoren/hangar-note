@@ -1343,5 +1343,15 @@
   "calendar.onDesktop": "The note is on the desktop: change the date there.",
   "keys.moveTask": "Move a task on the calendar",
   "palette.words.today": "today, day, due, overdue, daily note",
-  "palette.words.calendar": "calendar, month, date, schedule, week"
+  "palette.words.calendar": "calendar, month, date, schedule, week",
+  "intro.title": "First steps",
+  "intro.write": "Write your first note",
+  "intro.writeText": "It is saved as you type.",
+  "intro.desktop": "Put a note on the desktop",
+  "intro.desktopText": "It stays there, even when this window is closed.",
+  "intro.desktopDo": "New sticky note",
+  "intro.find": "Find any command with {keys}",
+  "intro.findText": "Just type what you want to do.",
+  "intro.skip": "Skip",
+  "palette.words.intro": "help, introduction, tutorial, start"
 }

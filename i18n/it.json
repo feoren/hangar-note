@@ -1343,5 +1343,15 @@
   "calendar.onDesktop": "La nota è sul desktop: cambia la data lì.",
   "keys.moveTask": "Spostare un'attività nel calendario",
   "palette.words.today": "oggi, giorno, scadenza, ritardo, nota del giorno",
-  "palette.words.calendar": "calendario, mese, data, agenda, settimana"
+  "palette.words.calendar": "calendario, mese, data, agenda, settimana",
+  "intro.title": "Primi passi",
+  "intro.write": "Scrivi la tua prima nota",
+  "intro.writeText": "Viene salvata mentre scrivi.",
+  "intro.desktop": "Metti una nota sul desktop",
+  "intro.desktopText": "Resta lì anche quando questa finestra è chiusa.",
+  "intro.desktopDo": "Nuovo post-it",
+  "intro.find": "Trova ogni comando con {keys}",
+  "intro.findText": "Scrivi semplicemente cosa vuoi fare.",
+  "intro.skip": "Salta",
+  "palette.words.intro": "aiuto, introduzione, guida, inizio"
 }

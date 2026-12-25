@@ -700,6 +700,167 @@ kbd {
   color: var(--note-text);
 }
 
+/* A calm sticky note (ADR 0064, stickyCalm.ts): at rest only the note shows. The tools keep their
+   room and their place in the tab order and are only out of sight, so nothing moves when they
+   come. The bars at the foot rest on their own (`foot-rest`): the pointer brings them only where
+   they cover no text. What a person has to know stays: the title and the progress, the tabs, the "Shared" and
+   the lock, a chat that is open, a trouble of Hangar Drive, and every notice below the text. */
+.note > .note-head,
+.note > .note-tabs,
+.note > .cursor-footer {
+  transition:
+    background-color 120ms var(--ease-out),
+    border-color 120ms var(--ease-out);
+}
+
+.note > .note-head > .icon-button,
+.note > .note-tabs > .icon-button {
+  transition:
+    background-color 120ms var(--ease-out),
+    transform 120ms var(--ease-out),
+    opacity 120ms var(--ease-out);
+}
+
+.note > .note-head > .drive-sign-wrap,
+.note > .note-tabs .note-tab-close,
+.note > .cursor-footer > *,
+.note > .format-slot > .format-bar {
+  transition: opacity 120ms var(--ease-out);
+}
+
+.note.calm > .note-head,
+.note.calm > .note-tabs,
+.note.foot-rest > .cursor-footer {
+  border-color: transparent;
+  background: var(--note-bg);
+}
+
+.note.calm > .note-head > .icon-button:not(.on, .stays),
+.note.calm > .note-head > .drive-sign-wrap:not(:has([data-sign="problem"])),
+.note.calm > .note-tabs > .icon-button,
+.note.calm > .note-tabs .note-tab-close,
+.note.foot-rest > .cursor-footer > *,
+.note.foot-rest > .format-slot > .format-bar {
+  opacity: 0;
+}
+
+/* Out of sight they take no press either: it is meant for the text. */
+.note.foot-rest > .cursor-footer,
+.note.foot-rest > .format-slot,
+.note.foot-rest > .format-slot > .format-bar {
+  pointer-events: none;
+}
+
+/* The Drive sign cuts its badge out of the color behind it. */
+.note.calm > .note-head .drive-sign-wrap {
+  --drive-ground: var(--note-bg);
+}
+
+/* The tools lie over the text's end, which has as much room below it, so at rest the note is used
+   down to its edge and nothing moves when they come. Not with a finger or a pen or in high
+   contrast, where they always stay, nor above a notice, the chat or the search. */
+.note.overlay:not(.rolled, :has(> .note-message, .note-chat, .cm-find)) {
+  --tools-height: 0px;
+
+  &:has(> .cursor-footer) {
+    --tools-height: 23px;
+  }
+
+  &[data-look="hangar"]:has(> .format-slot) {
+    --tools-height: 36px;
+  }
+
+  &[data-look="hangar"]:has(> .format-slot):has(> .cursor-footer) {
+    --tools-height: 59px;
+  }
+
+  & > .note-body {
+    margin-bottom: calc(-1 * var(--tools-height));
+  }
+
+  &[data-look="hangar"] .cm-content {
+    padding-bottom: calc(var(--tools-height) + 8px);
+  }
+
+  &[data-look="paper"] .cm-content {
+    padding-bottom: calc(var(--tools-height) + 60px);
+  }
+
+  & > .format-slot {
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  &[data-look="hangar"] > .format-slot {
+    position: relative;
+  }
+
+  &[data-look="hangar"] > .format-slot:empty::before {
+    content: none;
+  }
+
+  &:not(.foot-rest) > .format-slot > .format-bar {
+    pointer-events: auto;
+  }
+
+  & > .cursor-footer {
+    position: relative;
+    z-index: 1;
+  }
+
+  &.foot-rest > .cursor-footer {
+    background: transparent;
+  }
+}
+
+/* Out of sight, the buttons leave their room to a long title, unless one of them stays. */
+.note.calm
+  > .note-head:not(:has(> .icon-button.on, > .icon-button.stays, [data-sign]))
+  > .icon-button,
+.note.calm > .note-head > .note-head-unsaved + .icon-button:not(.on, .stays) {
+  margin-inline-start: -34px;
+}
+
+/* A save that takes long, at rest and under the pointer. */
+.note-head-unsaved {
+  display: inline-flex;
+  flex: 0 1 auto;
+  gap: 4px;
+  align-items: center;
+  min-width: 22px;
+  padding: 2px 4px;
+  overflow: hidden;
+  color: var(--note-text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+
+  & > svg {
+    flex: none;
+  }
+}
+
+.note-head-unsaved-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Beside the buttons there is no room for its words in a narrow note; the sign has them as its
+   name and its tooltip. */
+@media (max-width: 379px) {
+  .note[data-look="hangar"]:not(.calm, .locked-sticky) .note-head-unsaved-text {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
+@media (max-width: 299px) {
+  .note:not(.calm) .note-head-unsaved-text {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
 .note-head-fill {
   flex: 1;
   align-self: stretch;
@@ -3556,6 +3717,116 @@ kbd {
 
 .notes-welcome .notes-empty-hint {
   margin-top: 14px;
+}
+
+/* The introduction (ADR 0064, Intro.tsx): three steps in place of the empty state, each with its
+   button at the end of the row, below the words where the room is narrow. */
+.intro {
+  container-type: inline-size;
+  flex: 1;
+  width: 100%;
+  max-width: 640px;
+  margin: auto;
+  padding: var(--space-3);
+  overflow-y: auto;
+  color: var(--text);
+}
+
+.hangar-editor > .intro {
+  flex: 0 1 auto;
+}
+
+.intro h2 {
+  margin: 0 0 var(--space-2);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.intro-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.intro-step {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  padding: var(--space-2) 0;
+}
+
+.intro-step + .intro-step {
+  border-top: 1px solid var(--border);
+}
+
+.intro-number {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--hover);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.intro-words h3 {
+  margin: 0 0 2px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.intro-words p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+@container (max-width: 480px) {
+  .intro-step {
+    grid-template-columns: 24px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .intro-step > button {
+    grid-column: 2;
+    justify-self: start;
+    max-width: 100%;
+    white-space: normal;
+  }
+}
+
+.intro-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--space-1);
+}
+
+/* Its words stay in a narrow window too, where a ghost button shrinks to an icon. */
+.intro-foot > .ghost-button {
+  width: auto;
+  margin-inline-start: -12px;
+  padding: 0 12px;
+}
+
+/* In line with the words above it: its box has 8 px at either side. */
+.intro-foot > .import-hint,
+.layout-hangar .import-hint {
+  margin-inline: -8px;
+  text-align: start;
+}
+
+.keys-dialog.wide {
+  width: min(600px, calc(100vw - 32px));
+}
+
+.keys-dialog .keys-box:has(.intro-steps) {
+  container-type: inline-size;
 }
 
 .welcome-mark {
@@ -7572,8 +7843,10 @@ pre.versions-text {
   pointer-events: none;
 }
 
+/* As high without the bar as with it, so the text and the notice stay where they are. */
 .note[data-look="paper"]:has(> .note-message) .format-slot {
   position: static;
+  min-height: 50px;
   padding: 6px 0;
 }
 
@@ -7610,8 +7883,24 @@ pre.versions-text {
   padding: 0 2px 0 12px;
 }
 
+.note-head-title + .shared-badge {
+  margin-inline-start: 6px;
+}
+
+/* Where the header gets too narrow, the title gives way first, then the badge, and "Not saved"
+   (`.note-head-unsaved`) and the buttons last: factors so far apart that the next one loses not
+   even part of a pixel, which would already cut its text. */
+.note-head > .shared-badge {
+  display: block;
+  flex: 0 100000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .note-head-title {
-  flex: 1;
+  flex: 0 1000000000 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--note-text);
@@ -7661,7 +7950,7 @@ pre.versions-text {
   height: 100%;
   padding: 0 4px;
   background: var(--note-head);
-  animation: none;
+  animation: fade-in 120ms var(--ease-out);
 }
 
 .format-saved {
@@ -7672,6 +7961,14 @@ pre.versions-text {
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* On the narrowest note the buttons need the room: a failed save has its notice, one that takes
+   long its mark in the header. */
+@media (max-width: 259px) {
+  .format-saved {
+    display: none;
+  }
 }
 
 .format-saved.unsaved {
@@ -8899,6 +9196,12 @@ p.shared-line {
   margin: 0 0 10px;
 }
 
+/* An open locked note on the desktop: its text scrolls inside the window. Without the height the
+   editor grows with the text, the wheel does nothing and the cursor pushes the header away. */
+.locked-sticky .note-editor {
+  height: 100%;
+}
+
 /* On the desktop: a lock, one name for every locked note, one button. */
 .locked-cover {
   display: flex;
@@ -8930,6 +9233,34 @@ p.shared-line {
 .locked-cover-line,
 .locked-cover .locked-problem {
   font-size: 12.5px;
+}
+
+.locked-cover .locked-problem {
+  margin: 0;
+}
+
+/* Without a problem its line stays for screen readers and takes back the gap above it. */
+.locked-cover .locked-problem:empty {
+  margin-top: -8px;
+}
+
+/* In some languages the words are longer than the smallest window. */
+.locked-cover button {
+  max-width: 100%;
+  padding-block: 4px;
+  white-space: normal;
+}
+
+/* In a low window the words and the button come before the picture. */
+@media (max-height: 200px) {
+  .locked-cover:has(.locked-cover-line, .locked-problem:not(:empty)) {
+    gap: 6px;
+    padding-block: 0 6px;
+  }
+
+  .locked-cover:has(.locked-cover-line, .locked-problem:not(:empty)) svg {
+    display: none;
+  }
 }
 
 /* Printing a note (ADR 0037, printNote.ts). The sheet sits at the end of <body> and never shows on

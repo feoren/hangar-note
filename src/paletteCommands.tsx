@@ -114,6 +114,7 @@ const DRESS: Readonly<Partial<Record<string, Dress>>> = {
   find: { icon: <SearchIcon size={SIZE} />, words: "palette.words.find" },
   replace: { icon: <SearchIcon size={SIZE} />, words: "palette.words.find" },
   // General
+  intro: { icon: <SparkleIcon size={SIZE} />, words: "palette.words.intro" },
   new: { icon: <PlusIcon size={SIZE} />, words: "palette.words.new" },
   builtIn: { icon: <TemplateIcon size={SIZE} />, words: "palette.words.new" },
   own: { icon: <TemplateIcon size={SIZE} />, words: "palette.words.new" },
