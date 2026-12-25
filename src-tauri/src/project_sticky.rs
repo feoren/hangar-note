@@ -10,7 +10,9 @@
 //! watched only while some note is pinned.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+#[cfg(windows)]
+use std::sync::Mutex;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 #[cfg(windows)]
@@ -46,8 +48,6 @@ pub struct ProjectStickies {
     names: OnceLock<Names>,
     #[cfg(windows)]
     watch: Mutex<Option<program::Watch>>,
-    #[cfg(not(windows))]
-    watch: Mutex<()>,
 }
 
 /// A sticky note hidden now, as the notes area names it.

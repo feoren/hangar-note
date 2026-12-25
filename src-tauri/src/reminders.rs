@@ -480,7 +480,7 @@ mod toast {
     }
 
     #[derive(Clone, Default)]
-    pub struct Toasts;
+    pub struct Toasts {}
 
     impl Toasts {
         pub fn drop_kept(&self, _gone: impl Fn(&str) -> bool) {}

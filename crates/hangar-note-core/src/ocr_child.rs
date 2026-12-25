@@ -99,6 +99,8 @@ pub fn read_with(mut command: Command, input: Vec<u8>, limits: Limits) -> Result
     };
     // Ends a hanging one, and whatever an ended one left behind.
     tree.terminate(&mut child);
+    // Closes the job, which ends what is left in it; elsewhere there is nothing to close.
+    #[cfg(windows)]
     drop(tree);
     let _ = writer.join();
     let text = reader.join().ok().and_then(Result::ok);

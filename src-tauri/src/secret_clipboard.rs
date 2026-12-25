@@ -45,6 +45,8 @@ impl Mark {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Cleared {
+    // Elsewhere nothing is ever copied, so nothing is cleared.
+    #[cfg(any(windows, test))]
     Done,
     /// Something else was copied since. Left alone.
     NotOurs,

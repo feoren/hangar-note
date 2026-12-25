@@ -228,12 +228,14 @@ impl Follow {
 }
 
 /// Tells the gate that nothing is known once the watch ends without being asked to, so a dead
-/// watch leaves no note hidden.
+/// watch leaves no note hidden. Only Windows has a watch.
+#[cfg(any(windows, test))]
 struct FailOpen<F: Fn(Front)> {
     tell: F,
     asked: bool,
 }
 
+#[cfg(any(windows, test))]
 impl<F: Fn(Front)> Drop for FailOpen<F> {
     fn drop(&mut self) {
         if !self.asked {

@@ -8,8 +8,11 @@
 //! [`SessionWatch::may_unlock`] is false: without the news the notes would stay open behind a
 //! locked screen.
 
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+#[cfg(windows)]
+use std::sync::atomic::AtomicIsize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+#[cfg(any(windows, test))]
 use std::time::Duration;
 
 use hangar_note_core::locked::state::LockReason;
@@ -22,9 +25,12 @@ pub enum Event {
 }
 
 /// The first wait after a refused registration; doubled each time up to [`LONGEST_WAIT`].
+#[cfg(any(windows, test))]
 const FIRST_WAIT: Duration = Duration::from_secs(1);
+#[cfg(any(windows, test))]
 const LONGEST_WAIT: Duration = Duration::from_secs(30);
 
+#[cfg(any(windows, test))]
 fn wait_before_retry(first: Duration, refused: u32) -> Duration {
     first
         .saturating_mul(1 << refused.saturating_sub(1).min(16))
@@ -35,6 +41,7 @@ fn wait_before_retry(first: Duration, refused: u32) -> Duration {
 struct Shared {
     registered: AtomicBool,
     stopping: AtomicBool,
+    #[cfg(windows)]
     window: AtomicIsize,
 }
 
