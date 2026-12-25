@@ -1,7 +1,7 @@
 [
   {
     "version": "0.12.1",
-    "date": null,
+    "date": "2026-12-25",
     "items": [
       {
         "de": "Hangar Note startet wieder richtig. Im Installer von 0.12.0 fehlte die Oberfläche, deshalb kam nur eine Fehlermeldung.",
