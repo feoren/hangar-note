@@ -1022,3 +1022,6 @@ The README shows ten scenes, new are locked, chat, tabs, themes and sums; tasks 
 
 ## [2026-12-25] update | release-process: a fix push for a red CI run
 The run of 0.11.0 failed on Linux and macOS on two lints Windows does not raise; `--push-main` pushes a fix without a release. Pages changed: syntheses/release-process.md.
+
+## [2026-12-25] update | ADR 0051: a listed WebP decoder may not work
+The Windows Server runner lists the WebP decoder but failed to read the test image; the test now asks a reference file first. Pages changed: decisions/0051-text-in-images.md, index.md.

@@ -332,17 +332,33 @@ mod tests {
         webp
     }
 
-    /// Windows brings its WebP decoder as a codec that can be missing.
-    fn has_decoder(id: windows::core::GUID) -> bool {
-        windows::Graphics::Imaging::BitmapDecoder::GetDecoderInformationEnumerator()
-            .unwrap()
-            .into_iter()
-            .any(|codec| codec.CodecId() == Ok(id))
+    /// One pixel from the reference encoder, so that a fault in [`webp`] never passes for a missing
+    /// codec.
+    const REFERENCE_WEBP: &[u8] =
+        b"RIFF\x1a\0\0\0WEBPVP8L\x0d\0\0\0\x2f\0\0\0\x10\x07\x10\x11\x11\x88\x88\xfe\x07\0";
+
+    /// Windows brings its WebP decoder as a codec that can be missing. The list of decoders does not
+    /// settle it: the CI's Windows Server lists it but failed to read the image of [`webp`]. So a
+    /// file is decoded.
+    fn decode_webp(bytes: &[u8]) -> windows::core::Result<()> {
+        use windows::Graphics::Imaging::BitmapDecoder;
+        use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream};
+
+        let stream = InMemoryRandomAccessStream::new()?;
+        let writer = DataWriter::CreateDataWriter(&stream)?;
+        writer.WriteBytes(bytes)?;
+        writer.StoreAsync()?.join()?;
+        writer.DetachStream()?;
+        stream.Seek(0)?;
+        let decoder =
+            BitmapDecoder::CreateWithIdAsync(BitmapDecoder::WebpDecoderId()?, &stream)?.join()?;
+        decoder.GetPixelDataAsync()?.join()?;
+        Ok(())
     }
 
     #[test]
     fn each_accepted_format_is_decoded_and_read() {
-        use windows::Graphics::Imaging::{BitmapDecoder, BitmapEncoder};
+        use windows::Graphics::Imaging::BitmapEncoder;
 
         if engine_tag().is_err() {
             return;
@@ -357,10 +373,14 @@ mod tests {
                 encoded(BitmapEncoder::GifEncoderId().unwrap(), "HELLO HOTEL", 12),
             ),
         ];
-        if has_decoder(BitmapDecoder::WebpDecoderId().unwrap()) {
-            images.push((ImageKind::Webp, webp("HELLO HOTEL", 12)));
-        } else {
-            println!("no WebP codec here");
+        match decode_webp(REFERENCE_WEBP) {
+            Ok(()) => {
+                let image = webp("HELLO HOTEL", 12);
+                // Its error has the code that `recognize_here` leaves out.
+                decode_webp(&image).unwrap();
+                images.push((ImageKind::Webp, image));
+            }
+            Err(error) => println!("no working WebP codec here: {error}"),
         }
         for (kind, bytes) in images {
             assert_eq!(ImageKind::of(&bytes), Some(kind));

@@ -6,7 +6,7 @@ superseded_by:
 tags: [images, search, ocr, windows, security, storage]
 sources: ["[[windows-ocr-measurement]]"]
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # ADR 0051: Text in images
@@ -78,5 +78,6 @@ Text in the note itself (rejected): the note would change by itself and Hangar w
 `image_text::tests`, `ocr_child::tests` (a stand-in that crashes, hangs or says too much),
 `notes::tests::a_search_finds_a_note_by_the_text_of_its_image`,
 `ocr::tests` (Windows: PNG, JPEG, GIF and WebP; skips the reading without a language, and WebP
-without its codec), `src/editorImageText.test.ts`,
+when a reference file does not decode either: the Windows Server runner of the CI lists the WebP
+decoder but failed to read the WebP test image, 2026-12-25), `src/editorImageText.test.ts`,
 harness scene `images-text`.

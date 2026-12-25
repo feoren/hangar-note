@@ -8,7 +8,7 @@ Catalog of all wiki pages. Updated on every ingest.
 ## Decisions
 - [[0053-locked-notes]]: accepted: single private notes sealed in a folder of their own beside the scopes, opened with a Windows Hello key or the required recovery code, no back door; Hangar needs no change (sources: 0, updated: 2026-12-24)
 - [[0052-pinned-to-a-program]]: accepted: a sticky note shows only while one program is in front, by the gate of ADR 0028 and a foreground hook; the program file's name and the program's own name are kept (sources: 0, updated: 2026-12-24)
-- [[0051-text-in-images]]: accepted: text in images read by Windows' engine on the computer, searched, copied or put into the note; cached per image content in the app's data (sources: 1, updated: 2026-12-24)
+- [[0051-text-in-images]]: accepted: text in images read by Windows' engine on the computer, searched, copied or put into the note; cached per image content in the app's data (sources: 1, updated: 2026-12-25)
 - [[0047-calculations-in-notes]]: accepted: a line ending in `=` shows its result pale, taken with Tab or a click; own exact parser, nothing shown in doubt (sources: 0, updated: 2026-12-24)
 - [[0048-desk-sets]]: accepted: the sticky notes on the desktop saved under a name and switched with one click, never losing unsaved text (sources: 0, updated: 2026-12-24)
 - [[0040-simpler-writing]]: accepted: simpler writing and a calmer sidebar: Markdown marks hidden outside the line being edited, a small format bar at a selection, the colors as one row of dots, and the update button beside the app's name in the sidebar's head (top right only while the sidebar is folded) (sources: 0, updated: 2026-12-22)
