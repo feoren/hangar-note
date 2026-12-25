@@ -3997,8 +3997,11 @@ kbd {
   padding-inline-start: 1.4em;
 }
 
+/* The tasks page lays its rows out under the same class name; here a task is flowing text. */
 .note-preview .task-item {
+  display: list-item;
   margin-inline-start: -1.3em;
+  padding: 0;
   list-style: none;
 }
 
