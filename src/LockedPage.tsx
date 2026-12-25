@@ -53,6 +53,7 @@ export type LockedHost = Pick<
   | "language"
   | "now"
   | "theme"
+  | "noteTint"
   | "newNoteColor"
   | "colorNames"
   | "ownColors"

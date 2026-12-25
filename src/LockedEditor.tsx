@@ -30,7 +30,7 @@ interface Props {
 }
 
 export function LockedEditor(props: Props) {
-  const { className, readOnly, editorRef } = props;
+  const { className, readOnly, lineNumbers, editorRef } = props;
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const latest = useRef(props);
@@ -79,6 +79,10 @@ export function LockedEditor(props: Props) {
   useLayoutEffect(() => {
     editorRef.current?.setReadOnly(readOnly);
   }, [editorRef, readOnly]);
+
+  useLayoutEffect(() => {
+    editorRef.current?.setLineNumbers(lineNumbers);
+  }, [editorRef, lineNumbers]);
 
   return (
     <div

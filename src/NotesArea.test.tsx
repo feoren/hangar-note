@@ -442,6 +442,8 @@ const editor = vi.hoisted(
     pending: Promise<void> | null;
     /** What was dictated, each with the note's text it went into. */
     spoken: string[];
+    /** The switch for the line numbers, as the area asked for it. */
+    numbers: (on: boolean) => void;
   } => ({
     options: null,
     text: "",
@@ -451,6 +453,7 @@ const editor = vi.hoisted(
     edits: [],
     pending: null,
     spoken: [],
+    numbers: vi.fn(),
   }),
 );
 
@@ -476,7 +479,7 @@ vi.mock("./editor", () => ({
       },
       toggleTask: vi.fn(() => editor.next),
       setReadOnly: vi.fn(),
-      setLineNumbers: vi.fn(),
+      setLineNumbers: editor.numbers,
       pendingImages: () => editor.pending,
       dictate: (text: string) => {
         editor.text = `${editor.text}${text}`;
@@ -752,6 +755,8 @@ beforeEach(() => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
   editor.pending = null;
   editor.next = null;
+  // The choice of line numbers is kept in storage, and belongs to one test alone.
+  localStorage.removeItem("hangar-note.area.lineNumbers");
   // A test that needs another width mocks it again; `render` sets the one of its variant.
   vi.spyOn(window, "innerWidth", "get").mockImplementation(() => windowWidth);
   api.getStatus.mockResolvedValue(writable);
@@ -967,12 +972,21 @@ describe("notes area", () => {
     expect(container.textContent).not.toContain(t("notes.pick"));
   });
 
-  it("asks for line numbers beside the open note", async () => {
+  it("shows line numbers beside the open note only once they are switched on", async () => {
     await render();
     const first = container.querySelector(".note-row");
     if (!(first instanceof HTMLButtonElement)) throw new Error("row missing");
     await click(first);
-    expect(editor.options?.lineNumbers).toBe(true);
+    expect(editor.options?.lineNumbers).toBe(false);
+    const numbers = container.querySelector<HTMLButtonElement>('.cursor-footer [role="switch"]');
+    if (numbers === null) throw new Error("switch missing");
+    expect(numbers.getAttribute("aria-checked")).toBe("false");
+    await click(numbers);
+    expect(numbers.getAttribute("aria-checked")).toBe("true");
+    expect(editor.numbers).toHaveBeenLastCalledWith(true);
+    // Kept for the next start, apart from the sticky notes' own choice.
+    expect(localStorage.getItem("hangar-note.area.lineNumbers")).toBe("1");
+    expect(localStorage.getItem("hangar-note.sticky.lineNumbers")).toBeNull();
   });
 
   it("shows a note that sits on the desktop instead of a second editor", async () => {
@@ -1950,10 +1964,13 @@ describe.each(ALL_LOOKS)("notes area, shared behaviour in the look %s", (look) =
     expect(footer.title).toBe("Zeile 2, Spalte 5, 1.234 Zeichen");
     expect(footer.getAttribute("role")).toBe("group");
     expect(footer.getAttribute("aria-label")).toBe(t("footer.label"));
-    // Information only: no Tab stop, nothing read aloud on every keystroke, in the note's color.
-    expect(footer.querySelector("[tabindex], button, [aria-live]")).toBeNull();
+    // Information only: no Tab stop, nothing read aloud on every keystroke. Its one control is
+    // the switch for the line numbers.
+    expect(footer.querySelector("[tabindex], button:not([role=switch]), [aria-live]")).toBeNull();
+    expect(footer.querySelector("[role=switch]")?.getAttribute("aria-label")).toBe(
+      t("footer.lineNumbers"),
+    );
     expect(footer.hasAttribute("aria-live")).toBe(false);
-    expect(footer.style.getPropertyValue("--note-head")).not.toBe("");
     // Outside the page that scrolls, so it stays in place.
     expect(footer.closest(".note-body")).toBeNull();
     await act(async () => {
@@ -8717,7 +8734,7 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     expect(page?.querySelector(".pane-head .shared-badge")?.textContent).toBe(
       t("sharedNotes.group"),
     );
-    expect(editor.options?.lineNumbers).toBe(true);
+    expect(editor.options?.lineNumbers).toBe(false);
     // "Rename" from the "…" menu shows the title field.
     const more = page?.querySelector<HTMLButtonElement>(
       `.pane-head button[aria-haspopup="menu"][aria-label="${t("notes.more")}"]`,
@@ -9807,6 +9824,52 @@ describe("notes area: the menu of the settings", () => {
     const three = container.querySelector<HTMLInputElement>('input[name="listLines"][value="3"]');
     await click(three ?? container);
     expect(api.setSettings).toHaveBeenCalledWith(expect.objectContaining({ listLines: 3 }));
+  });
+});
+
+describe("notes area: how much of an open note is colored (ADR 0057)", () => {
+  const style = (selector: string) =>
+    container.querySelector(selector)?.getAttribute("style") ?? "";
+
+  it("colors the head and the edge alone unless the whole note is chosen", async () => {
+    await render("hangar");
+    await click(container.querySelector(".note-row") ?? container);
+    expect(style(".hangar-head")).toContain("--note-bg");
+    expect(style(".hangar-editor")).toContain("--note-edge");
+    expect(style(".hangar-editor")).not.toContain("--note-bg");
+    expect(style(".cursor-footer")).toBe("");
+    expect(style(".note-chat-tone")).toBe("");
+  });
+
+  it("colors all of it when the whole note is chosen", async () => {
+    stored = { noteTint: "full" };
+    await render("hangar");
+    await click(container.querySelector(".note-row") ?? container);
+    for (const place of [".hangar-editor", ".hangar-head", ".cursor-footer", ".note-chat-tone"]) {
+      expect(style(place), place).toContain("--note-bg");
+    }
+  });
+
+  it("keeps the sheet of the paper look in its whole color, and offers no choice there", async () => {
+    await render("paper");
+    await click(container.querySelector(".card-open") ?? container);
+    expect(style(".paper-sheet")).toContain("--note-bg");
+    await openSettings("appearance");
+    expect(container.querySelector('input[name="noteTint"]')).toBeNull();
+  });
+
+  it("saves the choice, and the line numbers' beside it", async () => {
+    await render("hangar");
+    await openSettings("appearance");
+    const calm = container.querySelector<HTMLInputElement>('input[name="noteTint"][value="calm"]');
+    expect(calm?.checked).toBe(true);
+    await click(container.querySelector('input[name="noteTint"][value="full"]') ?? container);
+    expect(api.setSettings).toHaveBeenCalledWith(expect.objectContaining({ noteTint: "full" }));
+    const numbers = container.querySelector<HTMLInputElement>('input[name="lineNumbers"]');
+    expect(numbers?.checked).toBe(false);
+    await click(numbers ?? container);
+    expect(numbers?.checked).toBe(true);
+    expect(localStorage.getItem("hangar-note.area.lineNumbers")).toBe("1");
   });
 });
 

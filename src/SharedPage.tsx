@@ -18,6 +18,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 import { editorDue } from "./dueDates";
+import { CursorFooter } from "./CursorFooter";
+import { createCursorStore } from "./cursorStats";
 import { createNoteEditor, type NoteEditor } from "./editor";
 import { editorCalc } from "./editorCalc";
 import { DictationButton } from "./DictationButton";
@@ -29,6 +31,7 @@ import { BackIcon, HistoryIcon, MoreIcon, PaletteIcon } from "./icons";
 import { PopupMenu, type MenuItem } from "./PopupMenu";
 import type { SaveState } from "./saver";
 import { UNTITLED_TITLES } from "./i18n";
+import { AREA_LINE_NUMBERS, readLineNumbers, useLineNumbers } from "./lineNumbersChoice";
 import { titleFromText } from "./notes";
 import { checklistProgress } from "./noteText";
 import { copyText } from "./clipboard";
@@ -67,6 +70,11 @@ export function SharedPage({ m }: { m: NotesModel }) {
   const hangar = useHangarInstalled();
   /** The chat at the foot of the note (ADR 0050). */
   const [chatOpen, setChatOpen] = useState(false);
+  const [cursor] = useState(createCursorStore);
+  const [lineNumbers, setLineNumbers] = useLineNumbers(AREA_LINE_NUMBERS);
+  useEffect(() => {
+    editor.current?.setLineNumbers(lineNumbers);
+  }, [lineNumbers]);
   const askId = useId();
   const askCancel = useRef<HTMLButtonElement>(null);
   const host = useRef<HTMLDivElement>(null);
@@ -114,7 +122,8 @@ export function SharedPage({ m }: { m: NotesModel }) {
           },
           onFocus: () => undefined,
           // As the private notes have them in the notes area (useNotesArea.tsx).
-          lineNumbers: true,
+          lineNumbers: readLineNumbers(AREA_LINE_NUMBERS),
+          onCursor: cursor.set,
           codeCopy: { label: t("code.copy"), copied: t("code.copied"), copy: copyText },
           hiddenChar: (code) => t("code.hiddenChar", { code }),
           due: editorDue(t),
@@ -501,6 +510,18 @@ export function SharedPage({ m }: { m: NotesModel }) {
             offered={chatOffered}
             open={chatOpen}
             onOpenChange={setChatOpen}
+          />
+        )}
+        {ready && (
+          <CursorFooter
+            store={cursor}
+            language={m.language}
+            lineNumbers={{
+              on: lineNumbers,
+              onToggle: () => {
+                setLineNumbers(!lineNumbers);
+              },
+            }}
           />
         )}
       </section>

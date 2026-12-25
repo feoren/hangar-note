@@ -216,7 +216,7 @@ vi.mock("./editor", () => ({
 const { askChat, chatStandIn } = await import("./chatTesting");
 const { NoteWindow } = await import("./NoteWindow");
 const { forgetDictation, heard, speak } = await import("./dictationTesting");
-const { STICKY_LINE_NUMBERS_KEY } = await import("./stickyLineNumbers");
+const STICKY_LINE_NUMBERS_KEY = "hangar-note.sticky.lineNumbers";
 
 const t = createTranslator("de");
 let root: Root;

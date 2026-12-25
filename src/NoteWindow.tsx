@@ -89,7 +89,6 @@ import { CursorFooter } from "./CursorFooter";
 import { dictation, useDictationTarget } from "./useDictation";
 import { useNoteSynced } from "./driveSync";
 import { DriveSign } from "./DriveSign";
-import { readStickyLineNumbers, useStickyLineNumbers } from "./stickyLineNumbers";
 import { createCursorStore } from "./cursorStats";
 import { editorDue } from "./dueDates";
 import { createNoteEditor, type NoteEditor } from "./editor";
@@ -109,6 +108,7 @@ import {
   TaskIcon,
 } from "./icons";
 import { createLeaveAnyway } from "./leaveAnyway";
+import { readLineNumbers, STICKY_LINE_NUMBERS, useLineNumbers } from "./lineNumbersChoice";
 import type { Look } from "./looks";
 import { NoteTabs, PANEL_ID, tabId } from "./NoteTabs";
 import { movedTo } from "./tabDrag";
@@ -289,7 +289,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<NoteEditor | null>(null);
   /** One choice for every sticky note; the editor reads it once at its start, then follows. */
-  const [lineNumbers, setLineNumbers] = useStickyLineNumbers();
+  const [lineNumbers, setLineNumbers] = useLineNumbers(STICKY_LINE_NUMBERS);
   useEffect(() => {
     editor.current?.setLineNumbers(lineNumbers);
   }, [lineNumbers]);
@@ -367,7 +367,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
           placeholder: latest.current.t("note.placeholder"),
           taskLabel: latest.current.t("note.task"),
           readOnly: !canWrite,
-          lineNumbers: readStickyLineNumbers(),
+          lineNumbers: readLineNumbers(STICKY_LINE_NUMBERS),
           onCursor: cursor.set,
           onChange: (text) => {
             textRef.current = text;

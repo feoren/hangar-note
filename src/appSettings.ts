@@ -78,6 +78,7 @@ export function settingsWith(view: Settings, look: Look, change: Partial<Setting
     ...(view.noteFont === undefined ? {} : { noteFont: view.noteFont }),
     ...(view.openStickies === undefined ? {} : { openStickies: view.openStickies }),
     ...(view.listLines === undefined ? {} : { listLines: view.listLines }),
+    ...(view.noteTint === undefined ? {} : { noteTint: view.noteTint }),
     ...(view.reminders === undefined ? {} : { reminders: view.reminders }),
     ...(view.reminderTime === undefined ? {} : { reminderTime: view.reminderTime }),
     ...(view.lightAppearance === undefined ? {} : { lightAppearance: view.lightAppearance }),

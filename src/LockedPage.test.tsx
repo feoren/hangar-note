@@ -82,6 +82,7 @@ async function page(status: LockedStatus, { layout = "hangar", narrow = false }:
     language: "en" as const,
     now: 3,
     theme: "light" as const,
+    noteTint: "calm" as const,
     newNoteColor: "mint" as const,
     colorNames: {},
     ownColors: [],
@@ -478,13 +479,25 @@ it("stands in the same columns as the other notes, without a page of its own aro
   expect(names()).not.toContain(t("notes.backToNotes"));
   // The chosen row and the note in the note's color, its name and tools in the head.
   expect(one(".note-item.active").getAttribute("style")).toContain("--row-bg");
-  expect(one(".hangar-editor").getAttribute("style")).toContain("--note-bg");
+  // Calm (ADR 0057): the head in the note's color, the pane with its edge alone.
+  expect(one(".hangar-head").getAttribute("style")).toContain("--note-bg");
+  expect(one(".hangar-editor").getAttribute("style")).not.toContain("--note-bg");
+  expect(one(".hangar-editor").getAttribute("style")).toContain("--note-edge");
   expect(one(".hangar-head .hangar-title").textContent).toBe(TITLE);
   expect(one(".hangar-head .hangar-progress").textContent).toContain("1/2");
   expect(names()).toEqual(expect.arrayContaining([t("notes.color"), t("notes.toDesktop")]));
   expect(document.querySelector(".hangar-head .look-switch")).not.toBeNull();
-  expect(document.querySelector(".cm-lineNumbers")).not.toBeNull();
   expect(one(".cursor-footer").textContent).toContain("Ln ");
+  // Line numbers only once they are switched on, in the same editor.
+  expect(document.querySelector(".cm-lineNumbers")).toBeNull();
+  const content = one(".cm-content");
+  await act(async () => {
+    const numbers = one('.cursor-footer [role="switch"]');
+    if (numbers instanceof HTMLElement) numbers.click();
+    await Promise.resolve();
+  });
+  expect(document.querySelector(".cm-lineNumbers")).not.toBeNull();
+  expect(one(".cm-content")).toBe(content);
 });
 
 it("marks a locked note with a lock that a screen reader hears, in the list and in the head", async () => {
@@ -734,9 +747,9 @@ it("keeps Tab inside paper's sheet at both ends", async () => {
   const sheet = one(".paper-sheet");
   const first = sheet.querySelector<HTMLElement>("button:not([tabindex='-1'])");
   if (first === null) throw new Error("no button");
-  // Without dictation the text comes last; the format bar's buttons after it are out of Tab's way.
-  const last = sheet.querySelector<HTMLElement>(".cm-content");
-  if (last === null) throw new Error("no text");
+  // The status line's switch for the line numbers comes last.
+  const last = sheet.querySelector<HTMLElement>('.cursor-footer [role="switch"]');
+  if (last === null) throw new Error("no switch");
   act(() => {
     last.focus();
   });

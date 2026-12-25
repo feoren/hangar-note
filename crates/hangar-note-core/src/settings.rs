@@ -208,6 +208,28 @@ pub enum StickyOpen {
     Tabs,
 }
 
+/// How much of an open note the notes area shows in the note's color (ADR 0057). An unknown value
+/// reads as [`NoteTint::Calm`], so it never throws away the other settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NoteTint {
+    /// The head and an edge; the text stands on the color set's own background.
+    #[default]
+    Calm,
+    /// The whole note.
+    Full,
+}
+
+impl<'de> Deserialize<'de> for NoteTint {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            Some("full") => Self::Full,
+            _ => Self::Calm,
+        })
+    }
+}
+
 /// The lines of a note in the list when none were chosen: the title and one line of text.
 pub const LIST_LINES_DEFAULT: u8 = 2;
 
@@ -399,6 +421,10 @@ pub struct Settings {
         deserialize_with = "tolerant_list_lines"
     )]
     pub list_lines: u8,
+    /// How much of an open note shows its color; set by the settings page. An older build drops it
+    /// when it writes the file, and the default applies.
+    #[serde(default)]
+    pub note_tint: NoteTint,
     /// The font of the notes' text; set by the settings page like the color of new notes. An
     /// older build drops it when it writes the file, and the default applies.
     #[serde(default)]
@@ -552,6 +578,7 @@ impl Default for Settings {
             card_mode: CardMode::default(),
             open_stickies: StickyOpen::default(),
             list_lines: LIST_LINES_DEFAULT,
+            note_tint: NoteTint::default(),
             note_font: NoteFont::default(),
             text_size: TEXT_SIZE_DEFAULT,
             reminders: true,
@@ -866,6 +893,7 @@ impl SettingsStore {
             locked_minutes: _,
             open_stickies,
             list_lines,
+            note_tint,
             reminders,
             reminder_time,
             note_font,
@@ -886,6 +914,7 @@ impl SettingsStore {
             stored.note_font = note_font;
             stored.open_stickies = open_stickies;
             stored.list_lines = list_lines;
+            stored.note_tint = note_tint;
             stored.reminders = reminders;
             stored.reminder_time = reminder_time;
         })
@@ -1169,6 +1198,7 @@ mod tests {
             card_mode: CardMode::Free,
             open_stickies: StickyOpen::Window,
             list_lines: 3,
+            note_tint: NoteTint::Full,
             reminders: false,
             reminder_time: "07:30".to_owned(),
             locked_minutes: 5,
@@ -1192,7 +1222,7 @@ mod tests {
                 "quickSearchShortcut": "win-alt-f", "clipboardNoteShortcut": "win-alt-v",
                 "updateChecks": true,
                 "lastUpdateCheck": null, "todayTemplate": "day-plan",
-                "keepVersions": true, "cardMode": "free", "openStickies": "window", "listLines": 3, "reminders": false, "reminderTime": "07:30",
+                "keepVersions": true, "cardMode": "free", "openStickies": "window", "listLines": 3, "noteTint": "full", "reminders": false, "reminderTime": "07:30",
                 "noteFont": "jetbrains-mono", "textSize": 100
             })
         );
@@ -1365,6 +1395,29 @@ mod tests {
             fs::write(store.path(), &text).unwrap();
             let loaded = load(store.path());
             assert_eq!(loaded.list_lines, 2, "{text}");
+            assert_eq!(loaded.theme, Theme::Dark, "{text}");
+        }
+    }
+
+    /// ADR 0057: only the head and an edge are colored unless the person chose the whole note; a
+    /// file of an older build and an unknown value read as that default.
+    #[test]
+    fn an_open_note_is_tinted_calmly_unless_the_whole_note_is_chosen() {
+        let dir = TempDir::new("settings-note-tint");
+        let store = SettingsStore::open(dir.path());
+        assert_eq!(store.get().note_tint, NoteTint::Calm);
+        let mut sent = store.get();
+        sent.note_tint = NoteTint::Full;
+        assert_eq!(store.set(sent).unwrap().note_tint, NoteTint::Full);
+        assert_eq!(load(store.path()).note_tint, NoteTint::Full);
+        for text in [
+            r#"{"version":1,"theme":"dark"}"#,
+            r#"{"version":1,"theme":"dark","noteTint":"half"}"#,
+            r#"{"version":1,"theme":"dark","noteTint":7}"#,
+        ] {
+            fs::write(store.path(), text).unwrap();
+            let loaded = load(store.path());
+            assert_eq!(loaded.note_tint, NoteTint::Calm, "{text}");
             assert_eq!(loaded.theme, Theme::Dark, "{text}");
         }
     }

@@ -294,6 +294,19 @@ export function toneVariables(tone: NoteTone): Record<string, string> {
 }
 
 /**
+ * An open note of the notes area as CSS custom properties, for the pane and for its head (ADR
+ * 0057). Calm: the pane keeps the color set's own surfaces and inks (`.note-pane` in styles.css)
+ * and knows the note's edge alone, the head is the note's. Full: the whole pane is the note's.
+ */
+export function openNoteVariables(
+  tone: NoteTone,
+  tint: "calm" | "full",
+): { pane: Record<string, string>; head: Record<string, string> } {
+  const all = toneVariables(tone);
+  return { pane: tint === "full" ? all : { "--note-edge": tone.edge }, head: all };
+}
+
+/**
  * The tone as CSS custom properties for a row of the notes list: the edge always, the rest tints
  * the row while it is the chosen one (styles.css). Text, meta and the checklist count keep 4.5 : 1
  * on the row, the tools' hover surface is the header tone (colors.test.ts).

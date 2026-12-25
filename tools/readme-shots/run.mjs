@@ -51,7 +51,7 @@ const HEIGHT = 839;
 const KB = 1024;
 const SCHEMES = ["dark", "light"];
 const TITLE = "README-SHOTS-HARNESS";
-/** The sticky notes' choice of line numbers (src/stickyLineNumbers.ts). */
+/** The sticky notes' choice of line numbers (src/lineNumbersChoice.ts). */
 const LINE_NUMBERS_KEY = "hangar-note.sticky.lineNumbers";
 
 /**
@@ -303,6 +303,82 @@ function chatScenes() {
       steps: [resizeSticky(width, height), ...steps()],
     })),
   ]);
+}
+
+/** Check scenes of how much of an open note is colored, and of its line numbers (ADR 0057). */
+function tintScenes() {
+  const NOTES = {
+    lemon: "Release checklist",
+    mint: "Weekly sync",
+    sky: "API ideas",
+    rose: "Gift ideas",
+  };
+  const NUMBERS = { "hangar-note.area.lineNumbers": "1" };
+  const scene = (name, steps, storage = {}) => ({
+    name: `tint-${name}`,
+    file: `hangar-note-tint-${name}`,
+    check: true,
+    maxBytes: 600 * KB,
+    look: "hangar",
+    storage,
+    steps: [{ ready: count(".note-row, .card-open", 7) }, ...steps],
+  });
+  const settings = [
+    {
+      run: click('.nav-foot-button[data-focus-id="settings"]'),
+      ready: count(".settings-tab", 6),
+    },
+    { run: click('[data-section="appearance"]'), ready: count("input[name='appearance']", 13) },
+  ];
+  const themed = (theme) => [
+    ...settings,
+    {
+      run: click(`input[name='appearance'][value='${theme}']`),
+      ready: count(`html[data-appearance='${theme}']`, 1),
+    },
+    { run: click(".pane-head .icon-button"), ready: count(".note-row", 7) },
+  ];
+  const preview = {
+    run: click(`button[aria-label="${uiText("notes.preview")}"]`),
+    ready: shows(".note-preview"),
+  };
+  const sheet = [
+    { run: click(".card-open", NOTES.lemon), ready: shows(".paper-sheet .cm-content") },
+  ];
+  const paper = [
+    { ...scene("sheet", sheet), look: "paper" },
+    { ...scene("sheet-numbers", sheet, NUMBERS), look: "paper" },
+  ];
+  const tinted = ["calm", "full"].flatMap((tint) => [
+    ...Object.entries(NOTES).map(([color, title]) => scene(`${tint}-${color}`, openNote(title))),
+    scene(`${tint}-numbers`, openNote(NOTES.lemon), NUMBERS),
+    scene(`${tint}-preview`, [...openNote(NOTES.lemon), preview]),
+    ...["paper", "fog", "contrast"].map((theme) =>
+      scene(`${tint}-theme-${theme}`, [...themed(theme), ...openNote(NOTES.lemon)]),
+    ),
+    scene(`${tint}-settings`, [
+      ...settings,
+      {
+        run: `(() => {
+          ${DOC}.querySelector("input[name='noteTint']")?.closest("fieldset").scrollIntoView({ block: "center" });
+          return true;
+        })()`,
+        ready: "true",
+      },
+      { run: BLUR, ready: "true" },
+    ]),
+  ]);
+  // Twice: the samples of the fonts arrive after the first scroll and push the page down.
+  const toEnd = {
+    run: `document.fonts.ready.then(() => {
+      const panel = ${DOC}.querySelector(".settings-panel");
+      panel.scrollTop = panel.scrollHeight;
+      return true;
+    })`,
+    ready: count("input[name='lineNumbers']", 1),
+  };
+  const numbers = scene("settings-numbers", [...settings, toEnd, toEnd]);
+  return [...paper, ...tinted, numbers];
 }
 
 /** Check scenes of the locked notes (ADR 0053, lockedMock.ts reads their names). */
@@ -1788,6 +1864,8 @@ const SCENES = [
         { run: BLUR, ready: "true" },
       ],
     })),
+  // Check only (ADR 0057): an open note with its color on head and edge, and on the whole note.
+  ...tintScenes(),
   {
     // Check only: the notes list with 1 line a note, chosen in the settings.
     name: "list-lines-1",

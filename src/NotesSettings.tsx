@@ -3,7 +3,8 @@
 //
 // - General: language, "Start with the system", the app's own updates (UpdateSection.tsx, ADR 0014;
 //   Help's "Check for updates" leads there).
-// - Appearance: color set and accent (AppearanceFields.tsx, ADR 0045), look (ADR 0004), lines per note in the list, font and text size (ADR 0042).
+// - Appearance: color set and accent (AppearanceFields.tsx, ADR 0045), lines per note in
+//   the list, note color (ADR 0057), look (ADR 0004), font and text size (ADR 0042), line numbers.
 // - Notes: where sticky notes open (ADR 0043), templates (TemplatesSection.tsx, ADR 0015), earlier
 //   versions (VersionsSection.tsx, ADR 0019).
 // - Colors: the color of new notes, own colors (ADR 0041), names of the fixed ones (ADR 0002).
@@ -27,6 +28,7 @@ import {
   type Settings,
   type ShortcutState,
   type ListLines,
+  type NoteTint,
   type StickyOpen,
 } from "./api";
 import { AppearanceFields } from "./AppearanceFields";
@@ -71,6 +73,7 @@ import {
   InfoIcon,
   PlusIcon,
 } from "./icons";
+import { AREA_LINE_NUMBERS, useLineNumbers } from "./lineNumbersChoice";
 import { lockedSetMinutes } from "./lockedApi";
 import { LockedSection } from "./LockedSection";
 import { LOOK_HINTS, LOOK_NAMES, LOOKS, type Look } from "./looks";
@@ -96,6 +99,11 @@ const PLATFORM = currentPlatform();
 const STICKY_OPEN: readonly { value: StickyOpen; label: MessageKey }[] = [
   { value: "window", label: "settings.openStickiesWindow" },
   { value: "tabs", label: "settings.openStickiesTabs" },
+];
+
+const NOTE_TINTS: readonly { value: NoteTint; label: MessageKey }[] = [
+  { value: "calm", label: "settings.noteTintCalm" },
+  { value: "full", label: "settings.noteTintFull" },
 ];
 
 const LIST_LINES: readonly ListLines[] = [1, 2, 3];
@@ -156,6 +164,32 @@ function GlobalShortcutField<C extends string>({
               : hint}
       </span>
     </label>
+  );
+}
+
+/** Whether notes open in the notes area show line numbers; kept like the switch under the note. */
+function LineNumbersField() {
+  const t = useT();
+  const hintId = useId();
+  const [on, setOn] = useLineNumbers(AREA_LINE_NUMBERS);
+  return (
+    <div className="field">
+      <label className="check-field">
+        <input
+          type="checkbox"
+          name="lineNumbers"
+          checked={on}
+          aria-describedby={hintId}
+          onChange={(event) => {
+            setOn(event.target.checked);
+          }}
+        />
+        {t("settings.lineNumbers")}
+      </label>
+      <span className="field-hint" id={hintId}>
+        {t("settings.lineNumbersHint")}
+      </span>
+    </div>
   );
 }
 
@@ -419,6 +453,33 @@ export function NotesSettings({
                   </fieldset>
                 )}
 
+                {/* The paper look and the sticky notes are always in full color (ADR 0057). */}
+                {app.look === "hangar" && (
+                  <fieldset className="field">
+                    <legend>{t("settings.noteTint")}</legend>
+                    <div className="segmented">
+                      {NOTE_TINTS.map(({ value, label }) => (
+                        <label
+                          key={value}
+                          className={(settings.noteTint ?? "calm") === value ? "selected" : ""}
+                        >
+                          <input
+                            type="radio"
+                            name="noteTint"
+                            value={value}
+                            checked={(settings.noteTint ?? "calm") === value}
+                            onChange={() => {
+                              save({ noteTint: value });
+                            }}
+                          />
+                          {t(label)}
+                        </label>
+                      ))}
+                    </div>
+                    <p className="field-hint">{t("settings.noteTintHint")}</p>
+                  </fieldset>
+                )}
+
                 <fieldset className="field">
                   <legend>{t("settings.look")}</legend>
                   {/* Native radios: the arrow keys move between the two, and each choice applies at once. */}
@@ -439,7 +500,7 @@ export function NotesSettings({
                             save({ look });
                           }}
                         />
-                        <LookPreview look={look} />
+                        <LookPreview look={look} tint={settings.noteTint ?? "calm"} />
                         <span className="look-name">
                           {t(LOOK_NAMES[look])}
                           {app.look === look && <CheckIcon size={14} />}
@@ -468,6 +529,8 @@ export function NotesSettings({
                     });
                   }}
                 />
+
+                <LineNumbersField />
               </>
             )}
             {section === "notes" && (
@@ -846,7 +909,7 @@ export function DriveSyncSection({ language }: { language: Language }) {
 }
 
 /** A small drawing of a look, in the colors of the current theme; decoration only. */
-function LookPreview({ look }: { look: Look }) {
+function LookPreview({ look, tint }: { look: Look; tint: NoteTint }) {
   return (
     <span className={`look-preview look-preview-${look}`} aria-hidden="true">
       {look === "paper" && (
@@ -869,7 +932,7 @@ function LookPreview({ look }: { look: Look }) {
             <i className="lp-row lp-sky" />
             <i className="lp-row lp-mint" />
           </span>
-          <span className="lp-page lp-tinted">
+          <span className={tint === "full" ? "lp-page lp-tinted" : "lp-page lp-calm"}>
             <i className="lp-line wide" />
             <i className="lp-line" />
           </span>

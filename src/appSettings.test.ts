@@ -95,6 +95,8 @@ describe("settingsWith and where sticky notes open (ADR 0043)", () => {
     expect(settingsWith(view, "paper", {})).not.toHaveProperty("openStickies");
     expect(settingsWith({ ...view, listLines: 3 }, "paper", {}).listLines).toBe(3);
     expect(settingsWith(view, "paper", {})).not.toHaveProperty("listLines");
+    expect(settingsWith({ ...view, noteTint: "full" }, "paper", {}).noteTint).toBe("full");
+    expect(settingsWith(view, "paper", {})).not.toHaveProperty("noteTint");
     const colors = { lightAppearance: "sage", darkAppearance: "ocean", accent: "pink" } as const;
     expect(settingsWith({ ...view, ...colors }, "paper", {})).toMatchObject(colors);
     expect(settingsWith(view, "paper", {})).not.toHaveProperty("accent");

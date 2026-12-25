@@ -68,10 +68,10 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 - **Saved as you type.** There is no save button. If a save fails, one plain sentence at the
   bottom of the window says what happened and what helps, and the text stays in the editor so you
   can copy it.
-- **Line numbers and a status line.** The notes area shows quiet line numbers beside the text. A
-  thin status line in the note's color shows line, column, the character count and your selection,
-  in the notes area and in every sticky note. Sticky notes show line numbers when you switch them
-  on at the bottom left of their status line; the choice applies to every sticky note.
+- **Line numbers and a status line.** A thin status line shows line, column, the character count
+  and your selection, in the notes area and in every sticky note. The switch at its left end shows
+  quiet line numbers beside the text. The notes area keeps one choice, all sticky notes together
+  another.
 - **Templates.** The arrow beside _+_ starts a checklist, a meeting or a day plan. Save any note as
   a template of your own, rename it or delete it. `{{date}}`, `{{time}}`, `{{project}}` and
   `{{branch}}` in a template become today's date, the time, the project's name and its checked out
@@ -424,6 +424,9 @@ Good to know before you lock something:
 - **Color themes.** Pick one of twelve in the settings, under Appearance, from Paper to Ocean to
   High contrast, and the accent color for buttons, selection and links. The app remembers one light
   and one dark theme, and the switch in the sidebar changes between them.
+- **As much of a note's color as you like.** In the look Hangar an open note wears its color on its
+  head and its edge, and the text stands on the theme's own background. _Whole note_ in the
+  settings, under Appearance, colors all of it. Sticky notes and the look Paper always do.
 - **A sidebar that gets out of the way.** Resize it by dragging, fold it away with the round button
   on its edge or with `Ctrl+Shift+S`.
 - **In the notification area.** A click on the tray icon opens a new sticky note. Its menu offers

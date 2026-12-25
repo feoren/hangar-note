@@ -963,9 +963,10 @@ kbd {
 }
 
 /* The status line under a note (CursorFooter.tsx), in the sticky note and the notes area alike:
-   thin, in the note's color a step softer than its header, the numbers small and quiet. Digits
-   keep their width, so nothing jumps while the cursor moves. It is a container: in a narrow note
-   the line and column give way to a selection first, and on the narrowest only the length stays. */
+   thin, a step softer than the note's header (calm, in the color set's own tones), the numbers
+   small and quiet. Digits keep their width, so nothing jumps while the cursor moves. It is a
+   container: in a narrow note the line and column give way to a selection first, and on the
+   narrowest only the length stays. */
 .cursor-footer {
   --footer-height: 23px;
   container-type: inline-size;
@@ -1026,7 +1027,7 @@ kbd {
   flex: none;
 }
 
-/* The sticky note's switch for its line numbers: a small icon button in the note's tones, quiet
+/* The switch for the line numbers: a small icon button in the note's tones, quiet
    while off, in the note's text color on a soft tint while on (--note-text keeps far more than
    3 : 1 on every note tone, as the text itself). It stays within the slim line's height. */
 .footer-switch {
@@ -1070,6 +1071,13 @@ kbd {
 .note-pane > .cursor-footer {
   --footer-height: var(--foot-height);
   padding-inline: 16px;
+}
+
+/* The taller line has room for a larger target; its icon stays where the smaller one has it. */
+.note-pane > .cursor-footer > .footer-switch {
+  width: 28px;
+  height: 28px;
+  margin-inline-start: -9px;
 }
 
 /* A notice floats above the open note's status line, not over it. */
@@ -5875,6 +5883,12 @@ pre.versions-text {
   background: color-mix(in srgb, #e3c84a 24%, var(--bg));
 }
 
+/* Calm (ADR 0057): the color on the head and the edge. */
+.lp-calm {
+  border-top: 10px solid color-mix(in srgb, #e3c84a 45%, var(--bg));
+  border-inline-start: 2px solid #e3c84a;
+}
+
 /* ---- Look "paper" (direction B): cards on a table, the open note as a sheet ---- */
 
 .layout-paper {
@@ -6524,6 +6538,20 @@ pre.versions-text {
   container-type: inline-size;
   background: var(--note-bg);
   color: var(--note-text);
+}
+
+/* Calm (ADR 0057, openNoteVariables in colors.ts): the pane keeps the color set's surfaces, only the
+   head is the note's, and this edge carries the color down the note, as a row's does in the list.
+   Above the column of line numbers, which reaches the pane's side. */
+.hangar-editor[data-tint="calm"]::before {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 3px;
+  background: color-mix(in srgb, #000 var(--edge-shade), var(--note-edge));
+  content: "";
+  pointer-events: none;
 }
 
 .hangar-head {
