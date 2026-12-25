@@ -1290,8 +1290,13 @@ const SCENES = [
         ready: count(".sets-row", 2),
       },
       {
-        run: click(".sets-row-more button", uiText("sets.update")),
-        ready: shows(".sets-dialog [role=status] button"),
+        // The line and its "Undo" must not push the rows: the trash would slide under the pointer.
+        run: `(() => {
+          globalThis.setsRowTop = ${DOC}.querySelector(".sets-row").getBoundingClientRect().top;
+          return ${click(".sets-row-more button", uiText("sets.update"))};
+        })()`,
+        ready: `(${shows(".sets-dialog [role=status] button")} &&
+          ${DOC}.querySelector(".sets-row").getBoundingClientRect().top === globalThis.setsRowTop)`,
       },
     ],
   },

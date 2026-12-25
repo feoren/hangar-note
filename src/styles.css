@@ -8232,6 +8232,13 @@ p.shared-line {
 }
 
 /* Desktop sets (ADR 0048): the dialog of the keys, with a row per set. */
+/* It hangs from a fixed top and grows downward only: centered, the line under the list would move
+   the rows, and the trash would slide under a pointer that just clicked "Show". */
+.sets-dialog {
+  margin-top: 12vh;
+  max-height: calc(88vh - 24px);
+}
+
 .sets-dialog .keys-box {
   display: grid;
   gap: 12px;

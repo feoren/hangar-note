@@ -16,6 +16,20 @@
         "ru": "После разблокировки закрытые заметки выглядят как все остальные: со списком, цветами и нижней строкой. Их отличает значок замка.",
         "tr": "Kilidi açılınca kilitli notlar artık diğerleri gibi görünür: liste, renkler ve alt bilgiyle. Bir kilit simgesi onları ayırt eder.",
         "zh": "解锁后，锁定的笔记现在与其他笔记外观一致，有列表、颜色和页脚。锁形图标表示它们是锁定的笔记。"
+      },
+      {
+        "de": "Schreibtisch-Sets: Der Dialog bleibt nach einem Klick stehen. Der Papierkorb rutscht nicht mehr unter die Maus.",
+        "en": "Desktop sets: the dialog stays in place after a click. The trash no longer slides under your mouse.",
+        "el": "Σύνολα επιφάνειας εργασίας: το παράθυρο μένει στη θέση του μετά από ένα κλικ. Ο κάδος δεν γλιστρά πια κάτω από το ποντίκι.",
+        "es": "Conjuntos del escritorio: el diálogo no se mueve tras un clic. La papelera ya no se desliza bajo el ratón.",
+        "fr": "Ensembles du bureau : la fenêtre ne bouge plus après un clic. La corbeille ne glisse plus sous ta souris.",
+        "it": "Set del desktop: la finestra resta ferma dopo un clic. Il cestino non scivola più sotto il mouse.",
+        "ja": "デスクトップセット: クリックしてもダイアログが動かなくなりました。ごみ箱がマウスの下にずれてくることはありません。",
+        "pl": "Zestawy pulpitu: okno nie przesuwa się po kliknięciu. Kosz nie wjeżdża już pod kursor myszy.",
+        "pt": "Conjuntos do ambiente de trabalho: a janela fica no lugar após um clique. O lixo já não desliza para baixo do rato.",
+        "ru": "Наборы рабочего стола: окно остаётся на месте после щелчка. Корзина больше не съезжает под указатель мыши.",
+        "tr": "Masaüstü setleri: tıkladıktan sonra pencere yerinde kalır. Çöp kutusu artık farenin altına kaymaz.",
+        "zh": "桌面组合：点击后对话框不再移动，回收站图标不会再滑到鼠标下面。"
       }
     ]
   },
