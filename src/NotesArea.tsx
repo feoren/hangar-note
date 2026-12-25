@@ -52,7 +52,9 @@ import { PaperLayout } from "./PaperLayout";
 import { SharedPage } from "./SharedPage";
 import { matchPaletteShortcut, matchSidebarShortcut, sidebarShortcutLabel } from "./shortcuts";
 import { EdgeToggle, Sidebar } from "./Sidebar";
+import { CalendarPage } from "./CalendarPage";
 import { TasksPage } from "./TasksPage";
+import { TodayPage } from "./TodayPage";
 import { TeamLevel } from "./TeamLevel";
 import { Trash } from "./Trash";
 import { useUpdate } from "./update";
@@ -496,8 +498,8 @@ export function NotesArea({ app }: { app: AppSettings }) {
 }
 
 /**
- * The notes in the look's layout, the team level, or the trash, the settings or the open tasks in
- * their place. Those keep their "Back" in a narrow window, where the sidebar is folded away.
+ * The notes in the look's layout, the team level, or the trash, the settings, the open tasks, "Today"
+ * or the calendar in their place. Those keep their "Back" in a narrow window, where the sidebar is folded away.
  */
 function View({
   m,
@@ -540,6 +542,8 @@ function View({
     m.view === "trash" ||
     m.view === "archive" ||
     m.view === "tasks" ||
+    m.view === "day" ||
+    m.view === "calendar" ||
     m.view === "versions" ||
     m.view === "sharedVersions"
   ) {
@@ -593,6 +597,40 @@ ${target.id}`}
               projectLabel={m.projectLabel}
               onOpen={m.openNoteAt}
               onTick={m.tickTask}
+              onBack={m.backToNotes}
+            />
+          ) : m.view === "day" ? (
+            <TodayPage
+              folders={m.listFolders}
+              scopeLabel={m.shownScopeLabel}
+              mixed={m.mixed}
+              language={m.language}
+              theme={m.theme}
+              writable={m.writable}
+              refresh={m.outsideChanges}
+              now={m.now}
+              projectLabel={m.projectLabel}
+              onOpen={m.openNoteAt}
+              onOpenNote={(ref) => void m.openNote(ref, true)}
+              onOpenToday={m.openToday}
+              onTick={m.tickTask}
+              onBack={m.backToNotes}
+            />
+          ) : m.view === "calendar" ? (
+            <CalendarPage
+              folders={m.listFolders}
+              scopeLabel={m.shownScopeLabel}
+              mixed={m.mixed}
+              language={m.language}
+              theme={m.theme}
+              writable={m.writable}
+              refresh={m.outsideChanges}
+              projectLabel={m.projectLabel}
+              onOpen={m.openNoteAt}
+              onOpenNote={(ref) => void m.openNote(ref, true)}
+              onOpenToday={m.openToday}
+              onTick={m.tickTask}
+              onMove={m.moveTaskDue}
               onBack={m.backToNotes}
             />
           ) : m.view === "archive" ? (

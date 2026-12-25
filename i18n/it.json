@@ -1326,5 +1326,22 @@
   "locked.gaveUpHere": "La nota potrebbe essere già aperta nell’elenco. Dai un’occhiata lì.",
   "locked.already": "Le note bloccate sono già configurate, forse su un altro PC.",
   "locked.openWithCode": "Apri con il tuo codice",
-  "locked.setUpNew": "Configura da capo"
+  "locked.setUpNew": "Configura da capo",
+  "day.today": "Oggi",
+  "day.nothing": "Niente in ritardo e niente in scadenza. Hai la giornata libera.",
+  "day.recent": "Modificate di recente",
+  "calendar.title": "Calendario",
+  "calendar.prev": "Mese precedente",
+  "calendar.next": "Mese successivo",
+  "calendar.more": "+ {count} altre",
+  "calendar.dailyNote": "Nota del giorno",
+  "calendar.dayEmpty": "In questo giorno non scade nulla.",
+  "calendar.hint": "Trascina un'attività su un altro giorno, oppure premi Spazio su di essa e usa le frecce.",
+  "calendar.carry": "Spostamento al {date}: Invio rilascia, Esc annulla.",
+  "calendar.moved": "Spostata al {date}.",
+  "calendar.changed": "«{title}» è cambiata nel frattempo, non è stato spostato nulla. La vista è stata ricaricata, riprova.",
+  "calendar.onDesktop": "La nota è sul desktop: cambia la data lì.",
+  "keys.moveTask": "Spostare un'attività nel calendario",
+  "palette.words.today": "oggi, giorno, scadenza, ritardo, nota del giorno",
+  "palette.words.calendar": "calendario, mese, data, agenda, settimana"
 }

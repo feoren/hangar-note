@@ -209,7 +209,7 @@ import { gatedRead } from "./gatedRead";
 import { createImageCache, withoutImages } from "./noteImages";
 import type { EditorImageWords } from "./editorImages";
 import type { Look } from "./looks";
-import type { TaskGroup } from "./openTasks";
+import type { TaskGroup, TaskItem } from "./openTasks";
 import { lookToHold, opensOnlyByChoice } from "./paperSheet";
 import { PopupMenu, type MenuItem } from "./PopupMenu";
 import { ColorPicker } from "./ColorPicker";
@@ -253,7 +253,8 @@ import {
 import { noticeKey, updateNotice, useUpdate } from "./update";
 import { hiddenSticky, isHiddenSticky } from "./projectSticky";
 import { useHangarInstalled, useHangarWaiting, useHiddenStickies } from "./useHangar";
-import type { TickResult } from "./TasksPage";
+import { moveDue } from "./moveDue";
+import type { TickResult } from "./useTaskList";
 import type { RestoreResult } from "./VersionsPage";
 import { versionStamp, type VersionRow } from "./versions";
 import {
@@ -414,6 +415,8 @@ export type View =
   | "archive"
   | "settings"
   | "tasks"
+  | "day"
+  | "calendar"
   | "versions"
   | "shared"
   | "sharedVersions"
@@ -457,7 +460,15 @@ export type MenuKind = MenuState["kind"];
 
 /** Where the focus goes back to after the trash, the settings or the open tasks (`data-focus-id`). */
 export type ReturnFocus =
-  "trash" | "archive" | "settings" | "tasks" | "versions" | "shared" | "locked";
+  | "trash"
+  | "archive"
+  | "settings"
+  | "tasks"
+  | "day"
+  | "calendar"
+  | "versions"
+  | "shared"
+  | "locked";
 
 /** An entry of the sidebar: "All notes" or one project (which the "Project" level then shows). */
 export interface ScopeEntry {
@@ -484,7 +495,8 @@ export interface LevelTab {
 }
 
 /** The sidebar entry shown as the current place besides the areas. */
-export type Place = "trash" | "archive" | "settings" | "tasks" | "locked" | null;
+export type Place =
+  "trash" | "archive" | "settings" | "tasks" | "day" | "calendar" | "locked" | null;
 
 function current(note: OpenedNote): Current {
   return {
@@ -2768,6 +2780,9 @@ export function useNotesArea(app: AppSettings) {
   /** The text before a tick back, only while nothing changed the note since. */
   const takeBack = (ref: NoteRef, previous: string, version: string) => {
     void (async () => {
+      // What was typed into the open note since goes to disk first: the write back is then refused
+      // as changed, instead of putting the old text under it. Not saved: nothing is taken back.
+      if (isOpen(ref) && !(await flush())) return;
       try {
         await writeNote(ref.folder, ref.id, previous, version);
       } catch (e) {
@@ -2964,6 +2979,60 @@ export function useNotesArea(app: AppSettings) {
       if (message === null) fail(e);
       else report(toNotice(message));
       return { kind: "failed" };
+    }
+  };
+
+  /**
+   * A task moved to another day on the calendar (ADR 0062): the note is read again and written
+   * only while it is still at the version the page read, so a note changed meanwhile is never
+   * written over and no other line is ever changed. "Undo" brings the old date back.
+   */
+  const moveTaskDue = async (
+    group: TaskGroup,
+    task: TaskItem,
+    day: string,
+  ): Promise<string | null> => {
+    if (!writableRef.current || group.onDesktop) return null;
+    const ref: NoteRef = { folder: { path: group.path }, id: group.id };
+    const changed = () => {
+      inform({ message: t("calendar.changed", { title: group.title }) });
+    };
+    try {
+      const fresh = await readNote(ref.folder, ref.id);
+      if (fresh.onDesktop) {
+        inform({ message: t("calendar.onDesktop") });
+        return null;
+      }
+      const next = fresh.version === group.version && moveDue(fresh.text, task.line, task, day);
+      if (next === false || next === null) {
+        changed();
+        return null;
+      }
+      const version = await writeNote(ref.folder, ref.id, next, fresh.version);
+      setOutsideChanges((n) => n + 1);
+      if (isOpen(ref)) void refreshRef.current();
+      void reloadRef.current();
+      const notice: Notice = {
+        message: t("calendar.moved", { date: editorDue(t).format(day) }),
+        action: {
+          label: t("notes.undo"),
+          run: () => {
+            setNotices((slots) => clearNotice(slots, "info", notice));
+            takeBack(ref, fresh.text, version);
+          },
+        },
+      };
+      inform(notice);
+      return version;
+    } catch (e) {
+      if (isChanged(e)) {
+        changed();
+        return null;
+      }
+      const message = errorMessage(e, "action");
+      if (message === null) fail(e);
+      else report(toNotice(message));
+      return null;
     }
   };
 
@@ -5710,6 +5779,7 @@ export function useNotesArea(app: AppSettings) {
     openBacklink,
     openNoteAt,
     tickTask,
+    moveTaskDue,
     // Shared project notes (ADR 0021)
     shared,
     sharedDialog: shared.dialog,

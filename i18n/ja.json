@@ -1326,5 +1326,22 @@
   "locked.gaveUpHere": "メモはすでにロックなしで一覧にあるかもしれません。一覧を確認してください。",
   "locked.already": "ロックしたメモはすでに設定されています。別の PC で設定したのかもしれません。",
   "locked.openWithCode": "自分のコードで開く",
-  "locked.setUpNew": "新しく設定する"
+  "locked.setUpNew": "新しく設定する",
+  "day.today": "今日",
+  "day.nothing": "期限切れも今日が期限のタスクもありません。予定は空いています。",
+  "day.recent": "最近編集したノート",
+  "calendar.title": "カレンダー",
+  "calendar.prev": "前の月",
+  "calendar.next": "次の月",
+  "calendar.more": "ほか {count} 件",
+  "calendar.dailyNote": "この日のノート",
+  "calendar.dayEmpty": "この日が期限のタスクはありません。",
+  "calendar.hint": "タスクを別の日にドラッグするか、タスク上でスペースキーを押して矢印キーで移動します。",
+  "calendar.carry": "{date} へ移動中: Enter で確定、Esc で取り消し。",
+  "calendar.moved": "{date} に移動しました。",
+  "calendar.changed": "「{title}」はその間に変更されたため、何も移動していません。表示を読み込み直しました。もう一度お試しください。",
+  "calendar.onDesktop": "このノートはデスクトップにあります。日付はそちらで変更してください。",
+  "keys.moveTask": "カレンダーでタスクを移動",
+  "palette.words.today": "今日, 期限, 期限切れ, デイリーノート",
+  "palette.words.calendar": "カレンダー, 月, 日付, 予定, 週"
 }

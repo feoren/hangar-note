@@ -39,6 +39,10 @@ async function render(answer: OpenTasks, language: "de" | "en" = "de") {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
+  await show(0, language);
+}
+
+async function show(refresh: number, language: "de" | "en" = "de") {
   await act(async () => {
     root.render(
       <I18nContext.Provider value={createTranslator(language)}>
@@ -49,7 +53,7 @@ async function render(answer: OpenTasks, language: "de" | "en" = "de") {
           language={language}
           theme="light"
           writable
-          refresh={0}
+          refresh={refresh}
           projectLabel={() => "Allgemein"}
           onOpen={vi.fn()}
           onTick={onTick}
@@ -193,5 +197,98 @@ describe("times and repeating tasks on the page (ADR 0046)", () => {
       for (let i = 0; i < 10; i++) await Promise.resolve();
     });
     expect(api.openTasks).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("ticking while the list loads again", () => {
+  it("never sends a newer version with the line number of an older list", async () => {
+    const before: OpenTasks = {
+      cut: false,
+      notes: [
+        note("x", "Erste", [{ line: 0, text: "a" }]),
+        note("y", "Zweite", [{ line: 2, text: "b" }]),
+      ],
+    };
+    // Another program put a line above the task of the second note.
+    const after: OpenTasks = {
+      cut: false,
+      notes: [
+        note("x", "Erste", [{ line: 0, text: "a" }]),
+        { ...note("y", "Zweite", [{ line: 3, text: "b" }]), version: "v-y-new" },
+      ],
+    };
+    let finish: (result: unknown) => void = () => undefined;
+    onTick.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    onTick.mockResolvedValue({ kind: "changed" });
+    await render(before);
+    const boxes = () => container.querySelectorAll<HTMLInputElement>(".task-box");
+    await act(async () => {
+      boxes()[0]?.click();
+      boxes()[1]?.click();
+      await Promise.resolve();
+    });
+    api.openTasks.mockResolvedValue(after);
+    await show(1);
+    await act(async () => {
+      finish({ kind: "done", version: "v-x-ticked" });
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    expect(onTick).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: "y", version: "v-y" }),
+      2,
+      true,
+    );
+  });
+
+  it("loads again when a tick was written while the list was loading", async () => {
+    const list: OpenTasks = { cut: false, notes: [note("x", "Erste", [{ line: 0, text: "a" }])] };
+    await render(list);
+    // This load read the note before the tick and answers after it.
+    let answer: (list: OpenTasks) => void = () => undefined;
+    api.openTasks.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    api.openTasks.mockResolvedValue({ cut: false, notes: [] });
+    await show(1);
+    onTick.mockResolvedValueOnce({ kind: "done", version: "v-x-ticked" });
+    await act(async () => {
+      container.querySelector<HTMLInputElement>(".task-box")?.click();
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    await act(async () => {
+      answer(list);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    expect(container.querySelector(".task-box")).toBeNull();
+  });
+
+  it("marks nothing in a list that was loaded with moved lines meanwhile", async () => {
+    let finish: (result: unknown) => void = () => undefined;
+    onTick.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    await render({ cut: false, notes: [note("x", "Erste", [{ line: 2, text: "a" }])] });
+    await act(async () => {
+      container.querySelector<HTMLInputElement>(".task-box")?.click();
+      await Promise.resolve();
+    });
+    api.openTasks.mockResolvedValue({
+      cut: false,
+      notes: [
+        {
+          ...note("x", "Erste", [
+            { line: 2, text: "new above" },
+            { line: 3, text: "a" },
+          ]),
+          version: "v-x-new",
+        },
+      ],
+    });
+    await show(1);
+    await act(async () => {
+      finish({ kind: "done", version: "v-x-ticked" });
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    const checked = Array.from(
+      container.querySelectorAll<HTMLInputElement>(".task-box"),
+      (box) => box.checked,
+    );
+    expect(checked).toEqual([false, false]);
   });
 });

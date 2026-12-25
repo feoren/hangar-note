@@ -1326,5 +1326,22 @@
   "locked.gaveUpHere": "Notatka może już być na liście bez blokady. Zajrzyj tam.",
   "locked.already": "Zablokowane notatki są już skonfigurowane, może na innym komputerze.",
   "locked.openWithCode": "Otwórz swoim kodem",
-  "locked.setUpNew": "Skonfiguruj od nowa"
+  "locked.setUpNew": "Skonfiguruj od nowa",
+  "day.today": "Dzisiaj",
+  "day.nothing": "Nic zaległego i nic na dziś. Masz wolny dzień.",
+  "day.recent": "Ostatnio edytowane",
+  "calendar.title": "Kalendarz",
+  "calendar.prev": "Poprzedni miesiąc",
+  "calendar.next": "Następny miesiąc",
+  "calendar.more": "+ {count} więcej",
+  "calendar.dailyNote": "Notatka dnia",
+  "calendar.dayEmpty": "W tym dniu nic nie ma terminu.",
+  "calendar.hint": "Przeciągnij zadanie na inny dzień albo naciśnij na nim spację i użyj strzałek.",
+  "calendar.carry": "Przenoszenie na {date}: Enter upuszcza, Esc anuluje.",
+  "calendar.moved": "Przeniesiono na {date}.",
+  "calendar.changed": "„{title}” zmieniła się w międzyczasie, nic nie przeniesiono. Widok wczytano ponownie, spróbuj jeszcze raz.",
+  "calendar.onDesktop": "Notatka leży na pulpicie: zmień datę tam.",
+  "keys.moveTask": "Przenieś zadanie w kalendarzu",
+  "palette.words.today": "dzisiaj, dzień, termin, zaległe, notatka dnia",
+  "palette.words.calendar": "kalendarz, miesiąc, data, terminarz, tydzień"
 }

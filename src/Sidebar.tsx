@@ -41,7 +41,9 @@ import {
   NotesIcon,
   PlusIcon,
   SunIcon,
+  CalendarIcon,
   TasksIcon,
+  TodayIcon,
   TrashIcon,
   AlertIcon,
   LockIcon,
@@ -145,6 +147,8 @@ export function Sidebar({
     ...m.savedSearches.list.map((search) => `search:${search.id}`),
     ...categoryKeys,
     ...dots.map((dot) => `color:${dot.color}`),
+    "day",
+    "calendar",
     "tasks",
     "locked",
     "archive",
@@ -246,6 +250,28 @@ export function Sidebar({
       <div className="nav-scroll">
         <ul className="nav-list">
           {main.map((entry) => area(entry, <NotesIcon size={16} />))}
+          {/* "Today" and the calendar (ADR 0062), places like the open tasks. "day", since "today"
+              names the list's button for the note of today. */}
+          {(["day", "calendar"] as const).map((name) => (
+            <li key={name}>
+              <button
+                type="button"
+                className="nav-item"
+                data-focus-id={name}
+                aria-current={m.place === name ? "page" : undefined}
+                {...entryProps(name)}
+                onClick={() => {
+                  m.openPlace(name);
+                  close();
+                }}
+              >
+                {name === "day" ? <TodayIcon size={16} /> : <CalendarIcon size={16} />}
+                <span className="nav-label">
+                  {t(name === "day" ? "day.today" : "calendar.title")}
+                </span>
+              </button>
+            </li>
+          ))}
           {/* The open tasks of what the list shows (ADR 0016), a place like the trash. */}
           <li>
             <button

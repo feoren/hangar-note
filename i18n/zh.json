@@ -1326,5 +1326,22 @@
   "locked.gaveUpHere": "这条笔记可能已经以未锁定的形式出现在列表中。请到那里看看。",
   "locked.already": "锁定的笔记已经设置好了，可能是在另一台电脑上。",
   "locked.openWithCode": "用你的代码打开",
-  "locked.setUpNew": "重新设置"
+  "locked.setUpNew": "重新设置",
+  "day.today": "今天",
+  "day.nothing": "没有逾期任务，今天也没有到期任务。今天很清闲。",
+  "day.recent": "最近编辑",
+  "calendar.title": "日历",
+  "calendar.prev": "上个月",
+  "calendar.next": "下个月",
+  "calendar.more": "还有 {count} 项",
+  "calendar.dailyNote": "当日笔记",
+  "calendar.dayEmpty": "这一天没有到期任务。",
+  "calendar.hint": "将任务拖到另一天，或在任务上按空格键后用方向键移动。",
+  "calendar.carry": "正在移到 {date}：按 Enter 放下，按 Esc 取消。",
+  "calendar.moved": "已移到 {date}。",
+  "calendar.changed": "“{title}”在此期间已更改，没有移动任何内容。视图已重新加载，请再试一次。",
+  "calendar.onDesktop": "该笔记在桌面上：请在那里修改日期。",
+  "keys.moveTask": "在日历中移动任务",
+  "palette.words.today": "今天, 到期, 逾期, 当日笔记",
+  "palette.words.calendar": "日历, 月份, 日期, 日程, 周"
 }

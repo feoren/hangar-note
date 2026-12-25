@@ -2,6 +2,7 @@
 // midnight, the start of the week and the clock changes are tested. Days are compared by their
 // calendar date, never by hours passed, so a day of 23 or 25 hours is one day.
 
+import { weekStartOf } from "./dueDates";
 import { dayNumber } from "./format";
 import type { Language, Translate } from "./i18n";
 import { byLastChange, pinnedFirst } from "./notes";
@@ -28,16 +29,6 @@ export function sortRows<T extends Sortable>(
   return pinnedFirst([...rows].sort((a, b) => collator.compare(a.title, b.title)));
 }
 
-/**
- * The first day of the week by the app's language (0 = Sunday), as CLDR has it for the language's
- * main region: en (US), ja and pt (Brazil) start on Sunday.
- */
-const SUNDAY_FIRST: ReadonlySet<Language> = new Set<Language>(["en", "ja", "pt"]);
-
-export function weekStart(language: Language): 0 | 1 {
-  return SUNDAY_FIRST.has(language) ? 0 : 1;
-}
-
 export type GroupKey =
   | "pinned"
   | "today"
@@ -59,7 +50,7 @@ export function dateGroup(row: Sortable, now: number, language: Language): Group
   // A time ahead of this computer's clock (another computer's note) counts as today.
   if (age <= 0) return "today";
   if (age === 1) return "yesterday";
-  const intoWeek = (today.getDay() - weekStart(language) + 7) % 7;
+  const intoWeek = (today.getDay() - weekStartOf(language) + 7) % 7;
   if (age <= intoWeek) return "week";
   const year = changed.getFullYear();
   const month = changed.getMonth();

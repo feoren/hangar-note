@@ -168,6 +168,12 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
   by due date under _Overdue_, _Today_, _This week_, _Later_ and _No date_, and within each by
   note. A date shows as a small badge, and an overdue one says so in words, not only in red.
   Ticking a task there ticks it in its note; a click jumps to it.
+- **Today.** _Today_ in the sidebar gathers what is overdue and due today, the note of today and
+  the notes you edited last. Tick a task right there; a click on it opens its note at that line.
+- **Calendar.** One month with your open tasks on their due days and the notes of the day. Click a
+  day to see its list below. Drag a task to another day, or press `Space` on it in that list and use
+  the arrow keys, then `Enter`; `Esc` cancels. Only the date changes, and _Undo_ brings it back. In a
+  narrow window the days show dots.
 - **Several notes at once.** `Ctrl+click` adds a note to the selection and `Shift+click` selects a
   range. A bar at the foot of the list colors, files, pins, archives or deletes them together, and
   one _Undo_ takes the whole action back. If an action on many notes takes a moment, the bar shows

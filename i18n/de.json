@@ -1326,5 +1326,22 @@
   "locked.gaveUpHere": "Die Notiz kann schon offen in der Liste stehen. Sieh dort nach.",
   "locked.already": "Gesperrte Notizen sind schon eingerichtet, vielleicht auf einem anderen PC.",
   "locked.openWithCode": "Mit deinem Code öffnen",
-  "locked.setUpNew": "Neu einrichten"
+  "locked.setUpNew": "Neu einrichten",
+  "day.today": "Heute",
+  "day.nothing": "Nichts überfällig und nichts fällig. Du hast freie Bahn.",
+  "day.recent": "Zuletzt bearbeitet",
+  "calendar.title": "Kalender",
+  "calendar.prev": "Vorheriger Monat",
+  "calendar.next": "Nächster Monat",
+  "calendar.more": "+ {count} weitere",
+  "calendar.dailyNote": "Notiz des Tages",
+  "calendar.dayEmpty": "An diesem Tag ist nichts fällig.",
+  "calendar.hint": "Zieh eine Aufgabe auf einen anderen Tag, oder drück auf ihr die Leertaste und nutz die Pfeiltasten.",
+  "calendar.carry": "Verschieben auf {date}: Eingabetaste legt ab, Esc bricht ab.",
+  "calendar.moved": "Auf {date} verschoben.",
+  "calendar.changed": "„{title}“ hat sich inzwischen geändert, es wurde nichts verschoben. Die Ansicht ist neu geladen, versuch es noch einmal.",
+  "calendar.onDesktop": "Die Notiz liegt auf dem Desktop: ändere das Datum dort.",
+  "keys.moveTask": "Aufgabe im Kalender verschieben",
+  "palette.words.today": "heute, tag, fällig, überfällig, tagesnotiz",
+  "palette.words.calendar": "kalender, monat, termin, datum, woche"
 }

@@ -1326,5 +1326,22 @@
   "locked.gaveUpHere": "La note est peut-être déjà lisible dans la liste. Jettes-y un œil.",
   "locked.already": "Les notes verrouillées sont déjà configurées, peut-être sur un autre PC.",
   "locked.openWithCode": "Ouvrir avec ton code",
-  "locked.setUpNew": "Configurer à nouveau"
+  "locked.setUpNew": "Configurer à nouveau",
+  "day.today": "Aujourd'hui",
+  "day.nothing": "Rien en retard et rien à faire aujourd'hui. Ta journée est libre.",
+  "day.recent": "Modifiées récemment",
+  "calendar.title": "Calendrier",
+  "calendar.prev": "Mois précédent",
+  "calendar.next": "Mois suivant",
+  "calendar.more": "+ {count} autres",
+  "calendar.dailyNote": "Note du jour",
+  "calendar.dayEmpty": "Rien n'est prévu ce jour-là.",
+  "calendar.hint": "Fais glisser une tâche sur un autre jour, ou appuie sur Espace dessus et utilise les flèches.",
+  "calendar.carry": "Déplacement au {date} : Entrée dépose, Échap annule.",
+  "calendar.moved": "Déplacée au {date}.",
+  "calendar.changed": "« {title} » a changé entre-temps, rien n'a été déplacé. La vue est rechargée, réessaie.",
+  "calendar.onDesktop": "La note est sur le bureau : change la date là-bas.",
+  "keys.moveTask": "Déplacer une tâche dans le calendrier",
+  "palette.words.today": "aujourd'hui, jour, échéance, retard, note du jour",
+  "palette.words.calendar": "calendrier, mois, date, agenda, semaine"
 }

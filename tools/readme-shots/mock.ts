@@ -31,6 +31,7 @@ import { lineDue, ruleWord } from "../../src/dueDates";
 import { isNoteColor, type CustomColor, type NoteColor } from "../../src/colors";
 import { resolveLink, textLinks } from "../../src/links";
 import { LANGUAGES } from "../../src/i18n";
+import { todayTitle } from "../../src/templates";
 import type { NoteVersions, VersionRow } from "../../src/versions";
 import { APP_VERSION } from "../../src/version";
 import thirdPartyNotices from "../../THIRD_PARTY_NOTICES.md?raw";
@@ -153,10 +154,12 @@ const ARCHIVE_SCENE = SCENE === "archive";
 
 /** The README's scene of the open tasks: fewer of them, so every group stands whole in the window. */
 const TASKS_SCENE = SCENE === "tasks";
+/** The check scenes of "Today" and the calendar (ADR 0062), with a week plan and notes of days. */
+const DAY_SCENE = SCENE.startsWith("today") || SCENE.startsWith("calendar");
 /** A task ticked only in the README's scene of the open tasks. */
 const tickedForTasks = (text: string) => `- [${TASKS_SCENE ? "x" : " "}] ${text}`;
 /** A time or a repeat (ADR 0046) that only the README's scene of the open tasks shows. */
-const forTasks = (words: string) => (TASKS_SCENE ? ` ${words}` : "");
+const forTasks = (words: string) => (TASKS_SCENE || DAY_SCENE ? ` ${words}` : "");
 
 const RELEASE_CHECKLIST = lines(
   "# Release checklist",
@@ -278,7 +281,38 @@ function weeklySync(): string[] {
   ];
 }
 
+/** The week plan and two notes of earlier days, only in the scenes of ADR 0062. */
+const dayNotes = (): MockNote[] => [
+  {
+    id: "d1a2b3c4d5e6",
+    title: "Wochenplan",
+    color: "peach",
+    updatedAt: ago(20 * MINUTE),
+    text: lines(
+      "# Wochenplan",
+      "",
+      "- [ ] Angebot an die Werkstatt schicken @2026-12-07",
+      "- [ ] Zahnarzt anrufen @2026-12-10 08:00",
+      "- [ ] Protokoll vom Montag verteilen @2026-12-10",
+      "- [ ] Geschenk für Mira besorgen @2026-12-18",
+      "- [ ] Fahrrad zur Inspektion @2026-12-18 10:00",
+      "- [ ] Reisekosten einreichen @2026-12-18",
+      "- [ ] Blumen gießen @2026-12-18 @weekly",
+      "- [ ] Karten fürs Konzert abholen @2026-12-18",
+      "- [ ] Jahresrückblick beginnen @2026-12-28",
+    ),
+  },
+  ...[7, 9].map((day) => ({
+    id: `d0000000000${String(day)}`,
+    title: todayTitle(new Date(2026, 11, day, 12), LANGUAGE),
+    color: "sand" as const,
+    updatedAt: ago((10 - day) * DAY),
+    text: lines("Notizen vom Tag."),
+  })),
+];
+
 const PRIVATE: MockNote[] = [
+  ...(DAY_SCENE ? dayNotes() : []),
   {
     id: "a1b2c3d4e5f6",
     title: "Release checklist",

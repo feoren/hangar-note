@@ -1326,5 +1326,22 @@
   "locked.gaveUpHere": "The note may already be in the list, unlocked. Have a look there.",
   "locked.already": "Locked notes are already set up, perhaps on another PC.",
   "locked.openWithCode": "Open with your code",
-  "locked.setUpNew": "Set up anew"
+  "locked.setUpNew": "Set up anew",
+  "day.today": "Today",
+  "day.nothing": "Nothing overdue and nothing due. Your day is clear.",
+  "day.recent": "Recently edited",
+  "calendar.title": "Calendar",
+  "calendar.prev": "Previous month",
+  "calendar.next": "Next month",
+  "calendar.more": "+ {count} more",
+  "calendar.dailyNote": "Note of the day",
+  "calendar.dayEmpty": "Nothing is due on this day.",
+  "calendar.hint": "Drag a task to another day, or press Space on it and use the arrow keys.",
+  "calendar.carry": "Moving to {date}: Enter drops, Esc cancels.",
+  "calendar.moved": "Moved to {date}.",
+  "calendar.changed": "\"{title}\" has changed in the meantime, nothing was moved. The view is loaded again, try once more.",
+  "calendar.onDesktop": "The note is on the desktop: change the date there.",
+  "keys.moveTask": "Move a task on the calendar",
+  "palette.words.today": "today, day, due, overdue, daily note",
+  "palette.words.calendar": "calendar, month, date, schedule, week"
 }

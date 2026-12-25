@@ -548,6 +548,51 @@ export function arrowDirection(event: KeyInfo): Direction | null {
   return ARROWS[event.key] ?? null;
 }
 
+export type CalendarKey =
+  | { kind: "days"; days: number }
+  | { kind: "month"; step: 1 | -1 }
+  | { kind: "weekStart" }
+  | { kind: "weekEnd" };
+
+const DAY_STEPS: Readonly<Partial<Record<string, number>>> = {
+  ArrowLeft: -1,
+  ArrowRight: 1,
+  ArrowUp: -7,
+  ArrowDown: 7,
+};
+
+/** A key on a day of the calendar (ADR 0062): the day or month the choice moves to, or `null`. */
+export function matchCalendarKey(event: KeyInfo): CalendarKey | null {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
+  const days = DAY_STEPS[event.key];
+  if (days !== undefined) return { kind: "days", days };
+  if (event.key === "PageUp") return { kind: "month", step: -1 };
+  if (event.key === "PageDown") return { kind: "month", step: 1 };
+  if (event.key === "Home") return { kind: "weekStart" };
+  return event.key === "End" ? { kind: "weekEnd" } : null;
+}
+
+/** Space on a task of the calendar picks it up to move it. */
+export function matchPickUpKey(event: KeyInfo): boolean {
+  return event.key === " " && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+}
+
+export type CarryKey =
+  { kind: "days"; days: number } | { kind: "drop" } | { kind: "cancel" } | { kind: "leave" };
+
+/**
+ * A key while a task is held on the calendar: move it, drop it (Enter, Space), cancel (Escape) or
+ * leave it behind (Tab, which still moves the focus); `null` for any other.
+ */
+export function matchCarryKey(event: KeyInfo): CarryKey | null {
+  if (event.key === "Escape") return { kind: "cancel" };
+  if (event.key === "Tab") return { kind: "leave" };
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
+  if (event.key === "Enter" || event.key === " ") return { kind: "drop" };
+  const days = DAY_STEPS[event.key];
+  return days === undefined ? null : { kind: "days", days };
+}
+
 export type SelectionKey =
   "extendUp" | "extendDown" | "extendLeft" | "extendRight" | "toggle" | "all" | "clear";
 

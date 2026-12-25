@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { createTranslator, LANGUAGES } from "./i18n";
-import { dateGroup, groupHeading, groupRows, sortRows, weekStart } from "./listGroups";
+import { createTranslator } from "./i18n";
+import { dateGroup, groupHeading, groupRows, sortRows } from "./listGroups";
 
 const at = (year: number, month: number, day: number, hour = 12, minute = 0) =>
   new Date(year, month - 1, day, hour, minute).getTime();
@@ -14,22 +14,6 @@ const row = (title: string, updatedAt: number | null, pinned = false) => ({
 
 /** Thursday, 17 December 2026. */
 const NOW = at(2026, 12, 17);
-
-describe("weekStart", () => {
-  it("matches what Intl knows about each language's main region", () => {
-    for (const language of LANGUAGES) {
-      const locale = new Intl.Locale(language).maximize();
-      const info: unknown = Reflect.get(locale, "weekInfo") ?? callWeekInfo(locale);
-      if (typeof info !== "object" || info === null || !("firstDay" in info)) continue;
-      expect(weekStart(language), language).toBe(info.firstDay === 7 ? 0 : 1);
-    }
-  });
-});
-
-function callWeekInfo(locale: Intl.Locale): unknown {
-  const read: unknown = Reflect.get(locale, "getWeekInfo");
-  return typeof read === "function" ? Reflect.apply(read, locale, []) : undefined;
-}
 
 describe("dateGroup", () => {
   const group = (time: number | null, now = NOW, language: "de" | "en" = "de") =>

@@ -164,6 +164,8 @@ export function keyList(m: KeyListModel, dictation: DictationKey | null = null):
     fixed(choose.clear, t("keys.selectClear")),
     // The free board of the paper look (ADR 0039).
     fixed(moveShortcutLabel(PLATFORM, t), t("keys.moveCard")),
+    // The calendar (ADR 0062): a task is picked up, moved with the arrows and dropped.
+    fixed(t("dictation.keySpace"), t("keys.moveTask")),
   ];
 }
 

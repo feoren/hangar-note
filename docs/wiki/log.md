@@ -1064,3 +1064,6 @@ How a table is drawn and edited in the source, what a paste into a cell does, an
 
 ## [2026-12-25] ingest | ADR 0061: groups, sorting and saved searches
 How the note list is grouped and sorted, and where saved searches live and what they hold. Pages changed: decisions/0061-note-list-and-saved-searches.md, index.md.
+
+## [2026-12-25] ingest | ADR 0062: "Today" and the calendar
+What both views show, how a task moves to another day, and which version a tick or a move is written against. Pages changed: decisions/0062-today-and-calendar.md, index.md.

@@ -4488,6 +4488,9 @@ describe.each(ALL_LOOKS)("notes area, the sidebar in the look %s", (look) => {
       ]),
     ).toEqual([
       [t("note.allNotes"), "3"],
+      // "Today" and the calendar (ADR 0062), places without a count.
+      [t("day.today"), null],
+      [t("calendar.title"), null],
       // The open tasks of what the list shows (ADR 0016), a place without a count.
       [t("tasks.title"), null],
       // The locked notes (ADR 0053), counted once there are any.
@@ -4517,6 +4520,9 @@ describe.each(ALL_LOOKS)("notes area, the sidebar in the look %s", (look) => {
     );
     expect(stops).toEqual([navItem(t("note.allNotes"))]);
     await press(navItem(t("note.allNotes")), "ArrowDown");
+    expect(document.activeElement).toBe(navItem(t("day.today")));
+    await press(navItem(t("day.today")), "ArrowDown");
+    await press(navItem(t("calendar.title")), "ArrowDown");
     expect(document.activeElement).toBe(navItem(t("tasks.title")));
     await press(navItem(t("tasks.title")), "ArrowDown");
     expect(document.activeElement).toBe(navItem(t("locked.title")));
@@ -5653,6 +5659,8 @@ describe("notes area: the sidebar's colors", () => {
       );
     expect(order()).toEqual([
       "all",
+      "day",
+      "calendar",
       "tasks",
       "locked",
       "categories-new",
@@ -5664,6 +5672,9 @@ describe("notes area: the sidebar's colors", () => {
       "theme",
     ]);
     await press(navItem(t("note.allNotes")), "ArrowDown");
+    expect(document.activeElement).toBe(navItem(t("day.today")));
+    await press(navItem(t("day.today")), "ArrowDown");
+    await press(navItem(t("calendar.title")), "ArrowDown");
     expect(document.activeElement).toBe(navItem(t("tasks.title")));
     await press(navItem(t("tasks.title")), "ArrowDown");
     await press(navItem(t("locked.title")), "ArrowDown");
@@ -6747,6 +6758,102 @@ describe("notes area: categories (ADR 0011)", () => {
     // Filtering still works.
     await click(pill("Beruf"));
     expect(titles()).toEqual(["Projekt"]);
+  });
+});
+
+describe("notes area: moving a task on the calendar (ADR 0062)", () => {
+  const TEXT = "Einkaufen\r\n\r\n- [ ] Milch @2026-12-23 09:00 @weekly\r\n";
+  const found = (): OpenTasks => ({
+    cut: false,
+    notes: [
+      {
+        folderKey: "general",
+        path: null,
+        id: A,
+        title: "Einkaufen",
+        version: "v-read",
+        updatedAt: 1,
+        color: "mint",
+        onDesktop: false,
+        tasks: [{ line: 2, text: "Milch", due: "2026-12-23", time: "09:00", repeat: "weekly" }],
+      },
+    ],
+  });
+
+  it("gives the focus back to the sidebar entry, not to the button of the note of today", async () => {
+    await render("hangar");
+    await click(navItem(t("day.today")));
+    expect(currentPlaces()).toEqual([t("day.today")]);
+    await act(async () => {
+      button(t("notes.back")).click();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(document.activeElement).toBe(navItem(t("day.today")));
+  });
+
+  async function moveOneDay() {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 23, 12, 0, 0));
+    api.openTasks.mockResolvedValue(found());
+    await render("hangar");
+    await click(navItem(t("calendar.title")));
+    const task = container.querySelector<HTMLElement>(".cal-list .task-text");
+    if (!task) throw new Error("task missing");
+    await press(task, " ");
+    await press(document.body, "ArrowRight");
+    await press(document.body, "Enter");
+    vi.useRealTimers();
+  }
+
+  it("changes only the date, against the version read, and undoes it", async () => {
+    api.readNote.mockResolvedValue(opened(A, "Einkaufen", { text: TEXT, version: "v-read" }));
+    api.writeNote.mockResolvedValue("v-moved");
+    await moveOneDay();
+    expect(api.writeNote).toHaveBeenCalledWith(
+      GENERAL,
+      A,
+      TEXT.replace("2026-12-23", "2026-12-24"),
+      "v-read",
+    );
+    await click(button(t("notes.undo")));
+    expect(api.writeNote).toHaveBeenLastCalledWith(GENERAL, A, TEXT, "v-moved");
+  });
+
+  it("saves what was typed before Undo, which then leaves the text alone", async () => {
+    // A file as the backend keeps it: a write against another version is refused.
+    let file = { text: TEXT, version: "v-read" };
+    api.readNote.mockImplementation(() => Promise.resolve(opened(A, "Einkaufen", file)));
+    api.writeNote.mockImplementation(
+      (_folder: unknown, _id: string, text: string, expected: string) => {
+        if (expected !== file.version) {
+          // The backend answers with a bare code.
+          // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+          return Promise.reject("changed");
+        }
+        file = { text, version: `${file.version}+` };
+        return Promise.resolve(file.version);
+      },
+    );
+    await moveOneDay();
+    await click(button(t("notes.back")));
+    await click(rowButton("Einkaufen"));
+    const typed = `${file.text}Brot\r\n`;
+    await act(async () => {
+      editor.text = typed;
+      editor.options?.onChange(typed);
+      await Promise.resolve();
+    });
+    await click(button(t("notes.undo")));
+    expect(file.text).toBe(typed);
+  });
+
+  it("writes nothing into a note changed since it was read, and says so", async () => {
+    api.readNote.mockResolvedValue(
+      opened(A, "Einkaufen", { text: `new\n${TEXT}`, version: "v-other" }),
+    );
+    await moveOneDay();
+    expect(api.writeNote).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(t("calendar.changed", { title: "Einkaufen" }));
   });
 });
 

@@ -1326,5 +1326,22 @@
   "locked.gaveUpHere": "Not listede zaten açık duruyor olabilir. Oraya bir bak.",
   "locked.already": "Kilitli notlar zaten kurulmuş, belki başka bir bilgisayarda.",
   "locked.openWithCode": "Kodunla aç",
-  "locked.setUpNew": "Yeniden kur"
+  "locked.setUpNew": "Yeniden kur",
+  "day.today": "Bugün",
+  "day.nothing": "Geciken ya da bugün yapılacak bir şey yok. Günün boş.",
+  "day.recent": "Son düzenlenenler",
+  "calendar.title": "Takvim",
+  "calendar.prev": "Önceki ay",
+  "calendar.next": "Sonraki ay",
+  "calendar.more": "+ {count} daha",
+  "calendar.dailyNote": "Günün notu",
+  "calendar.dayEmpty": "Bu günde yapılacak bir şey yok.",
+  "calendar.hint": "Bir görevi başka bir güne sürükle ya da üzerindeyken Boşluk tuşuna basıp ok tuşlarını kullan.",
+  "calendar.carry": "{date} tarihine taşınıyor: Enter bırakır, Esc iptal eder.",
+  "calendar.moved": "{date} tarihine taşındı.",
+  "calendar.changed": "\"{title}\" bu arada değişti, hiçbir şey taşınmadı. Görünüm yeniden yüklendi, bir daha dene.",
+  "calendar.onDesktop": "Not masaüstünde: tarihi orada değiştir.",
+  "keys.moveTask": "Takvimde bir görevi taşı",
+  "palette.words.today": "bugün, gün, son tarih, geciken, günlük not",
+  "palette.words.calendar": "takvim, ay, tarih, ajanda, hafta"
 }

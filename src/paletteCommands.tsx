@@ -55,6 +55,7 @@ import {
   SunIcon,
   TableIcon,
   TaskIcon,
+  TodayIcon,
   TasksIcon,
   TeamIcon,
   TemplateIcon,
@@ -137,6 +138,8 @@ const DRESS: Readonly<Partial<Record<string, Dress>>> = {
   update: { icon: <UpdateIcon size={SIZE} />, words: "palette.words.update" },
   licenses: { icon: <InfoIcon size={SIZE} /> },
   theme: { words: "palette.words.theme" },
+  "place:day": { icon: <TodayIcon size={SIZE} />, words: "palette.words.today" },
+  "place:calendar": { icon: <CalendarIcon size={SIZE} />, words: "palette.words.calendar" },
   "place:tasks": { icon: <TasksIcon size={SIZE} />, words: "palette.words.task" },
   "place:archive": { icon: <ArchiveIcon size={SIZE} />, words: "palette.words.archive" },
   "place:trash": { icon: <TrashIcon size={SIZE} />, words: "palette.words.trash" },
@@ -360,6 +363,8 @@ export function paletteCommands({
 
   function places(): PaletteCommand[] {
     const names = {
+      day: "day.today",
+      calendar: "calendar.title",
       tasks: "tasks.title",
       archive: "archive.title",
       trash: "notes.trash",
@@ -376,7 +381,7 @@ export function paletteCommands({
           },
         }),
       ),
-      ...(["tasks", "archive", "trash", "locked"] as const).map((place) =>
+      ...(["day", "calendar", "tasks", "archive", "trash", "locked"] as const).map((place) =>
         make({
           id: `place:${place}`,
           group: "general",

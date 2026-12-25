@@ -259,6 +259,16 @@ export function CalendarIcon(props: IconProps) {
   );
 }
 
+/** The sun coming up, apart from the calendar and the full sun of the theme: "Today" (ADR 0062). */
+export function TodayIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M2 12.5h12M4.75 12.5a3.25 3.25 0 0 1 6.5 0" />
+      <path d="M8 3.5v2.75M3 7.25l1.5 1.5M13 7.25l-1.5 1.5" />
+    </Svg>
+  );
+}
+
 /** Two commits and a line branching off: the note of the project's branch (ADR 0027). */
 export function BranchIcon(props: IconProps) {
   return (

@@ -268,6 +268,38 @@ function listScene({ name, look = "hangar", width, menu = false, type, save = fa
   };
 }
 
+/** The name of the scene of a view: its place "day" is the view "today". */
+const viewName = (place) => (place === "day" ? "today" : place);
+
+/** "Today" or the calendar (ADR 0062), in a window of `width` with the sidebar as a drawer. */
+function dayScene({ name, place, look = "hangar", width }) {
+  const open = {
+    run: click(`[data-focus-id="${place}"]`),
+    ready: place === "day" ? count(".day-note", 5) : count(".cal-task, .cal-dot", 6),
+  };
+  return {
+    name,
+    file: `hangar-note-${name}`,
+    check: true,
+    ...(width === undefined ? {} : { width, boot: count(".note-row, .card-open", 7) }),
+    maxBytes: 400 * KB,
+    look,
+    steps: [
+      { ready: count(".note-row, .card-open", 7) },
+      ...(width === undefined
+        ? []
+        : [
+            {
+              run: click(`button[aria-label="${uiText("nav.show")}"]`),
+              ready: shows(`[data-focus-id="${place}"]`),
+            },
+          ]),
+      open,
+      { run: BLUR, ready: "true" },
+    ],
+  };
+}
+
 /**
  * File > "Import notes ..." (ADR 0029), up to the preview of the folder the mock "chose", or
  * File > "Import from Sticky Notes ..." (ADR 0031), up to the preview of the mock's notes.
@@ -989,6 +1021,11 @@ function lockedScenes() {
  * `SCENE`).
  */
 const SCENES = [
+  ...["day", "calendar"].flatMap((place) => [
+    dayScene({ name: viewName(place), place }),
+    dayScene({ name: `${viewName(place)}-narrow`, place, width: 420 }),
+    dayScene({ name: `${viewName(place)}-paper`, place, look: "paper" }),
+  ]),
   {
     // The hero: the Hangar look with the sidebar (levels, All notes, the project folders, the
     // colors), the dense list in the "Private" level and the release checklist open beside it in

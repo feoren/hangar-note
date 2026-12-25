@@ -213,10 +213,11 @@ export type WeekStart = 0 | 1;
 
 /**
  * The first day of the week in the places each language is mostly written (CLDR's week data):
- * Sunday for English, Japanese, Chinese and Portuguese (Brazil), Monday for the rest.
+ * Sunday for English, Japanese and Portuguese (Brazil), Monday for the rest, the simplified
+ * Chinese of `zh` among them.
  */
 export function weekStartOf(language: Language): WeekStart {
-  return language === "en" || language === "ja" || language === "zh" || language === "pt" ? 0 : 1;
+  return language === "en" || language === "ja" || language === "pt" ? 0 : 1;
 }
 
 /** The last day of the week `iso` lies in. */
