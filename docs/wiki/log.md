@@ -1037,3 +1037,6 @@ Actions on a selection run in calls of 50 notes with one write per file and show
 
 ## [2026-12-25] update | release-process: README scenes of 0.12.0
 `locked` shows the notes unlocked in the normal view, `selection` moves into the README and `sums` is the guide's alone. Pages changed: syntheses/release-process.md.
+
+## [2026-12-25] update | release-process: the frontend is built away from sync clients
+A sync client renamed `dist/index.html` and `dist/assets` during the build of 0.12.0, so its program had no user interface. The release script now builds the frontend beside the finished releases and checks that the program carries every file. Pages changed: syntheses/release-process.md.

@@ -926,7 +926,7 @@ class WebviewBootstrapperTest(unittest.TestCase):
         ), mock.patch.object(release, "webview2_bootstrapper", return_value=file), mock.patch.object(
             release, "authenticode_problem", fake_check
         ):
-            release.build(None)
+            release.build(None, cache / "frontend")
         self.assertEqual(neighbor.read_bytes(), b"kept")
         return file, seen
 
@@ -979,12 +979,56 @@ class BuildTest(unittest.TestCase):
         ), mock.patch.object(release, "authenticode_problem", return_value=None), mock.patch.object(
             release, "RELEASE_DIR", releases
         ), mock.patch.dict(release.os.environ, environ, clear=True):
-            release.build(signing)
+            release.build(signing, releases / "frontend")
         self.assertTrue(release.is_inside(seen["config"], folder))
         self.assertEqual(list(releases.iterdir()), [])
         self.assertFalse(seen["config"].exists())
+        dist = seen["data"].pop("build")["frontendDist"]
+        self.assertEqual((release.TAURI_CONF.parent / dist).resolve(), (releases / "frontend").resolve())
+        self.assertFalse(Path(dist).is_absolute())
         self.assertEqual(seen["data"], signing)
-        self.assertEqual(seen["env"], {"PATH": "p"})
+        self.assertEqual(seen["env"], {"PATH": "p", "HANGAR_NOTE_FRONTEND_DIR": str(releases / "frontend")})
+
+
+class FrontendTest(unittest.TestCase):
+    """0.12.0 shipped with dist/index.html renamed by a sync client and showed an empty window."""
+
+    PAGE = '<script type="module" src="/assets/index-a1.js"></script><link href="/assets/index-b2.css">'
+
+    def built(self, names, embedded=None):
+        folder = fresh_folder("frontend")
+        self.addCleanup(shutil.rmtree, folder, True)
+        for name in names:
+            path = folder / "dist" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(self.PAGE if name.endswith(".html") else "x", encoding="utf-8")
+        program = folder / "app.exe"
+        keys = names if embedded is None else embedded
+        program.write_bytes(b"MZ" + b"\0".join(("/" + name).encode() for name in keys))
+        return release.frontend_problem(folder / "dist", program)
+
+    FILES = ["index.html", "assets/index-a1.js", "assets/index-b2.css", "assets/lazy-c3.js"]
+
+    def test_a_complete_frontend_passes(self):
+        self.assertIsNone(self.built(self.FILES))
+
+    def test_files_a_sync_client_renamed_stop_the_release(self):
+        copy = " (conflict PC 2026-12-25 2)"
+        self.assertIn("renamed", self.built(["index%s.html" % copy, *self.FILES[1:]]))
+        self.assertIn("renamed", self.built([name.replace("assets", "assets" + copy) for name in self.FILES]))
+
+    def test_a_missing_file_stops_the_release(self):
+        self.assertIn("no index.html", self.built(self.FILES[1:]))
+        self.assertIn("index-b2.css", self.built([self.FILES[0], self.FILES[1], self.FILES[3]]))
+        self.assertIn("lazy-c3.js", self.built(self.FILES, embedded=self.FILES[:3]))
+
+    def test_every_build_gets_its_own_folder_beside_the_releases(self):
+        root = fresh_folder("frontend-root")
+        self.addCleanup(shutil.rmtree, root, True)
+        first, second = release.new_frontend_folder(root), release.new_frontend_folder(root)
+        self.assertNotEqual(first, second)
+        self.assertEqual(first.parent, root)
+        self.assertEqual(release.release_folders(root), {})
 
 
 class CmakeTest(unittest.TestCase):

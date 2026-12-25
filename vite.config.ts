@@ -16,6 +16,9 @@ export default defineConfig({
   },
   build: {
     target: "es2022",
+    // tools/release.py builds into its own folder: a sync client that watches the repository
+    // renamed files in dist/ during the build of 0.12.0, and the app then had no index.html.
+    outDir: process.env.HANGAR_NOTE_FRONTEND_DIR ?? "dist",
     // The note window's chunk is CodeMirror with Markdown (about 510 kB). It loads from the app
     // bundle on disk, never over the network, so the default 500 kB warning does not apply.
     chunkSizeWarningLimit: 700,

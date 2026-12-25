@@ -26,6 +26,10 @@ Three separate steps; the script never commits and prints the files to commit.
    for the updater (see "Updater signing" below). The result goes to `release/X.Y.Z-B/`:
    `Hangar-Note_X.Y.Z-B_x64-setup.exe`, its `.sig`, `SHA256SUMS.txt` (the installer only),
    `latest.json` and `BUILD_COMMIT` (the id of the built commit, not uploaded).
+   The frontend goes into a temporary folder beside the finished releases, on the repository's
+   drive, not into `dist/`: a sync client renamed `dist/index.html` and `dist/assets` during the
+   build of 0.12.0, whose program then had no user interface (2026-12-25). After the build the
+   script stops if the program lacks a file of the frontend or a file carries a conflict name.
 2. Commit the release state as one commit that changes only the version files and the changelog.
 3. `py -3 tools/release.py --publish forgejo [--prerelease] [--draft] [--allow-unsigned]`: tags
    `vX.Y.Z`, pushes main and the tag to the project's own Git server and creates the release

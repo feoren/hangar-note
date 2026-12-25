@@ -45,7 +45,8 @@ undated; it is refused while the current top entry is not released.
   3. Runs `tauri build --bundles nsis` (with CMake from PATH, the variable CMAKE or Visual
      Studio, for the dictation's whisper.cpp; libclang comes from LLVM; no GGML_*, WHISPER_*,
      CMAKE_* or RUSTFLAGS of the shell reaches it) and checks that the program imports no
-     Visual C++ runtime DLL. It runs through node.exe and the CLI's tauri.js directly, never
+     Visual C++ runtime DLL and carries every file of the frontend, which is built into a
+     temporary folder beside the finished releases, away from sync clients. It runs through node.exe and the CLI's tauri.js directly, never
      through the pnpm.cmd shim, so no argument passes cmd.exe. No build process sees a variable
      named like a credential (ending in _TOKEN, _SECRET, _PASSWORD, _API_KEY and the like), a Tauri
      signing key variable or the HANGAR_NOTE_* signing settings; the
@@ -2056,22 +2057,69 @@ def runtime_problem(program):
     return None
 
 
-def build(signing):
+# Tells vite.config.ts where to write the frontend.
+FRONTEND_VARIABLE = "HANGAR_NOTE_FRONTEND_DIR"
+# What Vite names its files; a sync client's conflict copy ("index (conflict ...).html") does not fit.
+FRONTEND_FILE = re.compile(r"[A-Za-z0-9_./-]+")
+
+
+def new_frontend_folder(release_root):
+    """A new empty folder for the frontend of one build. It lies beside the finished releases,
+    not in the repository: a sync client may watch that, and one renamed dist/index.html and
+    dist/assets between Vite and Cargo, so 0.12.0 shipped without its user interface."""
+    release_root.mkdir(parents=True, exist_ok=True)
+    folder = release_root / (".frontend-%s" % secrets.token_hex(8))
+    folder.mkdir()
+    return folder
+
+
+def frontend_problem(folder, program):
+    """Why `program` does not carry the whole frontend built into `folder`, or None. Tauri embeds
+    every file under its path as the key; without the key of a file the window stays empty."""
+    try:
+        files = sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file())
+        data = program.read_bytes()
+    except OSError as error:
+        return "the built frontend cannot be checked: %s" % error
+    renamed = [name for name in files if not FRONTEND_FILE.fullmatch(name)]
+    if renamed:
+        return "a file of the frontend was renamed during the build: %s" % renamed[0]
+    if "index.html" not in files:
+        return "the built frontend has no index.html"
+    page = (folder / "index.html").read_text(encoding="utf-8")
+    linked = re.findall(r"""(?:src|href)="/([^"]+)\"""", page)
+    if not any(name.endswith(".js") for name in linked):
+        return "the built index.html loads no script"
+    missing = [name for name in linked if name not in files]
+    # "/index.html" is in every program, embedded or not; the files it loads are the proof.
+    missing += [name for name in files if ("/" + name).encode("ascii") not in data]
+    if missing:
+        return "%s does not carry the frontend file %s" % (program.name, missing[0])
+    return None
+
+
+def build(signing, frontend):
     command = tauri_command("build", "--bundles", "nsis")
     # Gone before the build, so the bundler has to fetch it anew; checked after it.
     bootstrapper = webview2_bootstrapper()
     bootstrapper.unlink(missing_ok=True)
     config_file = None
     try:
-        if signing is not None:
-            # A file instead of a JSON argument keeps the thumbprint out of the process list; see
-            # SIGNING_CONFIG_DIR for why it does not go into the release folder.
-            SIGNING_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-            config_file = SIGNING_CONFIG_DIR / (".signing-config-%s.json" % secrets.token_hex(8))
-            with open(config_file, "x", encoding="utf-8") as handle:
-                json.dump(signing, handle)
-            command += ["--config", str(config_file)]
+        # Relative to tauri.conf.json: Tauri reads "E:/..." as a URL with the scheme "e".
+        try:
+            dist = Path(os.path.relpath(frontend, TAURI_CONF.parent)).as_posix()
+        except ValueError:
+            fail("the release folder must be on the same drive as the repository: %s" % frontend)
+        config = {**(signing or {}), "build": {"frontendDist": dist}}
+        # A file instead of a JSON argument keeps the thumbprint out of the process list; see
+        # SIGNING_CONFIG_DIR for why it does not go into the release folder.
+        SIGNING_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        config_file = SIGNING_CONFIG_DIR / (".signing-config-%s.json" % secrets.token_hex(8))
+        with open(config_file, "x", encoding="utf-8") as handle:
+            json.dump(config, handle)
+        command += ["--config", str(config_file)]
         env = build_environment(os.environ, find_cmake(os.environ), find_libclang(os.environ))
+        env[FRONTEND_VARIABLE] = str(frontend)
         result = subprocess.run(command, cwd=ROOT, env=env, check=False)
     finally:
         if config_file is not None:
@@ -2192,7 +2240,14 @@ def release(version, allow_unsigned, dry_run):
     print("Changelog %s dated %s, version %s (shown as %s) set." % (version, entry["date"], full, display(full)))
 
     started = time.time()
-    build(signing)
+    frontend = new_frontend_folder(RELEASE_DIR)
+    try:
+        build(signing, frontend)
+        problem = frontend_problem(frontend, MAIN_EXE)
+    finally:
+        shutil.rmtree(frontend, ignore_errors=True)
+    if problem:
+        fail(problem)
     problem = runtime_problem(MAIN_EXE)
     if problem:
         fail(problem)
