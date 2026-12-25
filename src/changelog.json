@@ -128,6 +128,20 @@
         "ru": "Исправлено: в списке открытых задач в редких случаях могла отмечаться не та задача, если другая программа меняла заметку в тот же момент.",
         "tr": "Düzeltildi: açık görevler listesinde, başka bir program notu aynı anda değiştirdiğinde nadiren yanlış görev işaretlenebiliyordu.",
         "zh": "已修复：在未完成的任务列表中，如果另一个程序同时更改笔记，极少数情况下可能会勾选错误的任务。"
+      },
+      {
+        "de": "Behoben: Lange gesperrte Notizen lassen sich auf dem Desktop scrollen, und der Kopf mit „Schließen“ bleibt beim Tippen stehen.",
+        "en": "Fixed: long locked notes can be scrolled on the desktop, and the header with \"Close\" stays in place while you type.",
+        "el": "Διορθώθηκε: οι μεγάλες κλειδωμένες σημειώσεις κυλούν στην επιφάνεια εργασίας και η κεφαλίδα με το κουμπί κλεισίματος μένει στη θέση της όσο γράφεις.",
+        "es": "Corregido: las notas bloqueadas largas se pueden desplazar en el escritorio y la cabecera con el botón de cerrar se queda en su sitio mientras escribes.",
+        "fr": "Corrigé : les longues notes verrouillées défilent sur le bureau, et l'en-tête avec le bouton de fermeture reste en place pendant que tu écris.",
+        "it": "Corretto: le note bloccate lunghe si possono scorrere sul desktop e l'intestazione con il pulsante di chiusura resta al suo posto mentre scrivi.",
+        "ja": "修正: 長いロック済みノートをデスクトップでスクロールできるようになり、入力中も閉じるボタンのあるヘッダーが動かなくなりました。",
+        "pl": "Naprawiono: długie zablokowane notatki można przewijać na pulpicie, a nagłówek z przyciskiem zamykania zostaje na miejscu podczas pisania.",
+        "pt": "Corrigido: as notas bloqueadas longas já deslizam no ambiente de trabalho, e o cabeçalho com o botão de fechar fica no lugar enquanto escreves.",
+        "ru": "Исправлено: длинные заблокированные заметки прокручиваются на рабочем столе, а заголовок с кнопкой закрытия остаётся на месте при вводе текста.",
+        "tr": "Düzeltildi: uzun kilitli notlar masaüstünde kaydırılabiliyor ve kapatma düğmesinin bulunduğu başlık yazarken yerinde kalıyor.",
+        "zh": "已修复：桌面上较长的锁定笔记现在可以滚动，输入时带有关闭按钮的标题栏会保持不动。"
       }
     ]
   },

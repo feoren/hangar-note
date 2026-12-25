@@ -8174,6 +8174,12 @@ p.shared-line {
   margin: 0 0 10px;
 }
 
+/* An open locked note on the desktop: its text scrolls inside the window. Without the height the
+   editor grows with the text, the wheel does nothing and the cursor pushes the header away. */
+.locked-sticky .note-editor {
+  height: 100%;
+}
+
 /* On the desktop: a lock, one name for every locked note, one button. */
 .locked-cover {
   display: flex;
