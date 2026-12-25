@@ -18,7 +18,6 @@ import {
   ListTop,
   NoteFooter,
   NotePage,
-  NoteRowItem,
   OnDesktopPanel,
   PreviewToggle,
   Progress,
@@ -27,7 +26,7 @@ import {
   HangarWaitingMark,
   UnsavedMark,
 } from "./NoteParts";
-import { noteKey } from "./notes";
+import { NoteList } from "./NoteList";
 import { SharedGroup } from "./SharedGroup";
 import type { NotesModel } from "./useNotesArea";
 
@@ -76,11 +75,7 @@ export function HangarLayout({
         ) : (
           <div className="list-wrap">
             <ListMessages m={m} />
-            <ul className="note-list">
-              {m.visible.map((row, index) => (
-                <NoteRowItem key={noteKey(row)} m={m} row={row} index={index} tools={false} />
-              ))}
-            </ul>
+            <NoteList m={m} tools={false} />
             <SharedGroup m={m} />
           </div>
         )}

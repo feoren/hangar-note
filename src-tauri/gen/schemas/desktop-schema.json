@@ -327,6 +327,12 @@
           "markdownDescription": "Enables the create_note command without any pre-configured scope."
         },
         {
+          "description": "Enables the create_saved_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-create-saved-search",
+          "markdownDescription": "Enables the create_saved_search command without any pre-configured scope."
+        },
+        {
           "description": "Enables the create_today_note command without any pre-configured scope.",
           "type": "string",
           "const": "allow-create-today-note",
@@ -349,6 +355,12 @@
           "type": "string",
           "const": "allow-delete-note",
           "markdownDescription": "Enables the delete_note command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the delete_saved_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-saved-search",
+          "markdownDescription": "Enables the delete_saved_search command without any pre-configured scope."
         },
         {
           "description": "Enables the delete_template command without any pre-configured scope.",
@@ -571,6 +583,12 @@
           "type": "string",
           "const": "allow-list-notes",
           "markdownDescription": "Enables the list_notes command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_saved_searches command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-saved-searches",
+          "markdownDescription": "Enables the list_saved_searches command without any pre-configured scope."
         },
         {
           "description": "Enables the list_templates command without any pre-configured scope.",
@@ -1089,6 +1107,12 @@
           "markdownDescription": "Enables the rename_note command without any pre-configured scope."
         },
         {
+          "description": "Enables the rename_saved_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-rename-saved-search",
+          "markdownDescription": "Enables the rename_saved_search command without any pre-configured scope."
+        },
+        {
           "description": "Enables the rename_template command without any pre-configured scope.",
           "type": "string",
           "const": "allow-rename-template",
@@ -1111,6 +1135,12 @@
           "type": "string",
           "const": "allow-restore-note",
           "markdownDescription": "Enables the restore_note command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the restore_saved_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-restore-saved-search",
+          "markdownDescription": "Enables the restore_saved_search command without any pre-configured scope."
         },
         {
           "description": "Enables the restore_template command without any pre-configured scope.",
@@ -1225,6 +1255,12 @@
           "type": "string",
           "const": "allow-set-last-project",
           "markdownDescription": "Enables the set_last_project command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_list_sort command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-list-sort",
+          "markdownDescription": "Enables the set_list_sort command without any pre-configured scope."
         },
         {
           "description": "Enables the set_list_width command without any pre-configured scope.",
@@ -1785,6 +1821,12 @@
           "markdownDescription": "Denies the create_note command without any pre-configured scope."
         },
         {
+          "description": "Denies the create_saved_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-create-saved-search",
+          "markdownDescription": "Denies the create_saved_search command without any pre-configured scope."
+        },
+        {
           "description": "Denies the create_today_note command without any pre-configured scope.",
           "type": "string",
           "const": "deny-create-today-note",
@@ -1807,6 +1849,12 @@
           "type": "string",
           "const": "deny-delete-note",
           "markdownDescription": "Denies the delete_note command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the delete_saved_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-saved-search",
+          "markdownDescription": "Denies the delete_saved_search command without any pre-configured scope."
         },
         {
           "description": "Denies the delete_template command without any pre-configured scope.",
@@ -2029,6 +2077,12 @@
           "type": "string",
           "const": "deny-list-notes",
           "markdownDescription": "Denies the list_notes command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_saved_searches command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-saved-searches",
+          "markdownDescription": "Denies the list_saved_searches command without any pre-configured scope."
         },
         {
           "description": "Denies the list_templates command without any pre-configured scope.",
@@ -2547,6 +2601,12 @@
           "markdownDescription": "Denies the rename_note command without any pre-configured scope."
         },
         {
+          "description": "Denies the rename_saved_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-rename-saved-search",
+          "markdownDescription": "Denies the rename_saved_search command without any pre-configured scope."
+        },
+        {
           "description": "Denies the rename_template command without any pre-configured scope.",
           "type": "string",
           "const": "deny-rename-template",
@@ -2569,6 +2629,12 @@
           "type": "string",
           "const": "deny-restore-note",
           "markdownDescription": "Denies the restore_note command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the restore_saved_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-restore-saved-search",
+          "markdownDescription": "Denies the restore_saved_search command without any pre-configured scope."
         },
         {
           "description": "Denies the restore_template command without any pre-configured scope.",
@@ -2683,6 +2749,12 @@
           "type": "string",
           "const": "deny-set-last-project",
           "markdownDescription": "Denies the set_last_project command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_list_sort command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-list-sort",
+          "markdownDescription": "Denies the set_list_sort command without any pre-configured scope."
         },
         {
           "description": "Denies the set_list_width command without any pre-configured scope.",

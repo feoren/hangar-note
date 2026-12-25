@@ -2000,6 +2000,7 @@ kbd {
 }
 
 .nav-item[aria-current="page"],
+.nav-item[aria-current="true"],
 .nav-item[aria-pressed="true"] {
   background: var(--selected);
   font-weight: 600;
@@ -2326,6 +2327,18 @@ kbd {
   background: transparent;
   color: var(--text);
   font: inherit;
+}
+
+.nav-search-rename {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+}
+
+.nav-search-rename .nav-rename {
+  flex: none;
+  width: 100%;
 }
 
 .nav-field-error {
@@ -3324,6 +3337,78 @@ kbd {
   white-space: nowrap;
 }
 
+/* Naming a search (ADR 0061), where the filter words would be. */
+.save-search {
+  position: absolute;
+  top: calc(100% - 4px);
+  right: var(--row-inset);
+  left: var(--row-inset);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: 0 6px 18px var(--shadow);
+  color: var(--text);
+}
+
+.layout-paper .save-search {
+  right: auto;
+  width: min(420px, calc(100% - 2 * var(--row-inset)));
+}
+
+.save-search-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.save-search-label .nav-rename {
+  flex: none;
+  width: 100%;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.save-search-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.save-search-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.search-save[aria-disabled="true"] {
+  color: var(--accent);
+  cursor: default;
+}
+
+/* A narrow search with text in it (ADR 0061): the magnifier and part of the buttons' width go to
+   the text, so the bookmark beside the clear button does not squeeze it away. */
+@container (max-width: 520px) {
+  .search:has(.search-save) > svg {
+    display: none;
+  }
+
+  .search:has(.search-save) .icon-button {
+    width: 24px;
+  }
+
+  .search-save + .search-clear {
+    margin-inline-start: -8px;
+  }
+}
+
 .quick-search-list.filter-list {
   margin-bottom: 6px;
   padding-bottom: 6px;
@@ -3469,6 +3554,47 @@ kbd {
 /* Spaced and rounded like the sidebar's entries. */
 .note-list {
   gap: var(--row-gap);
+}
+
+/* The group headings of the list (ADR 0061): quiet, the first one's line holds the order. */
+.note-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  padding: 10px 6px 0 16px;
+}
+
+.note-group:first-child {
+  padding-top: 0;
+}
+
+.note-group-head {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list-sort {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.list-sort:hover {
+  color: var(--text);
 }
 
 .note-item {
@@ -3624,6 +3750,18 @@ kbd {
 
 .note-progress.complete {
   color: var(--accent);
+}
+
+/* The share of ticked tasks; a finished list shows a check mark in its place. */
+.note-progress-bar {
+  width: 24px;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    currentColor var(--done),
+    color-mix(in srgb, currentColor 25%, transparent) var(--done)
+  );
 }
 
 /* The row's tools: on hover and on keyboard focus, never the only way (the row also has its
@@ -6214,6 +6352,12 @@ pre.versions-text {
 
 /* Cards are slips apart, so they keep a gap where hangar's rows touch (--row-gap); it is the same
    inset as the edges, one even rhythm. */
+.paper-order {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 4px;
+}
+
 .paper-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

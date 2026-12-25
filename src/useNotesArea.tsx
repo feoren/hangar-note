@@ -65,6 +65,7 @@ import {
   setCardMode,
   setHubOnTop,
   setLastProject,
+  setListSort,
   setNoteArchived,
   setNoteCategory,
   setNoteColor,
@@ -82,6 +83,7 @@ import {
   writeNote,
   type BranchLookup,
   type Category,
+  type SavedSearch,
   type FolderInfo,
   type HubRequest,
   type LinkTarget,
@@ -189,7 +191,9 @@ import {
 } from "./notesScope";
 import { clearNotice, noNotices, putNotice, shownNotice, type NoticeSlots } from "./notices";
 import { contextKey } from "./selection";
+import { sortRows, type ListSort } from "./listGroups";
 import { useCardPlaces } from "./useCardPlaces";
+import { useSavedSearches } from "./useSavedSearches";
 import { useSelection } from "./useSelection";
 import { NoticeSlot, type Notice } from "./NoticeSlot";
 import {
@@ -432,7 +436,8 @@ export type MenuState =
         | "project"
         | "newFrom"
         | "selectionColor"
-        | "selectionCategories";
+        | "selectionCategories"
+        | "sort";
       anchor: HTMLElement;
     }
   | { kind: "row" | "rowColor"; anchor: HTMLElement; row: Row; at?: { x: number; y: number } }
@@ -445,7 +450,8 @@ export type MenuState =
       color: NoteColor;
       at?: { x: number; y: number };
     }
-  | { kind: "navCategory"; anchor: HTMLElement; id: string; at?: { x: number; y: number } };
+  | { kind: "navCategory"; anchor: HTMLElement; id: string; at?: { x: number; y: number } }
+  | { kind: "navSearch"; anchor: HTMLElement; id: string; at?: { x: number; y: number } };
 
 export type MenuKind = MenuState["kind"];
 
@@ -1674,6 +1680,15 @@ export function useNotesArea(app: AppSettings) {
     setCardModeSet(mode);
     void setCardMode(mode).catch(() => null);
   };
+
+  /** The list's order (ADR 0061), chosen as the cards' behavior is. */
+  const [listSortSet, setListSortSet] = useState<ListSort | null>(null);
+  const listSort = listSortSet ?? settings?.listSort ?? "changed";
+  const chooseSort = (sort: ListSort) => {
+    setListSortSet(sort);
+    void setListSort(sort).catch(() => null);
+  };
+  const savedSearches = useSavedSearches({ t, writable, inform, fail });
 
   const reloadList = useCallback(async () => {
     const load = cardsLoading();
@@ -3119,15 +3134,24 @@ export function useNotesArea(app: AppSettings) {
 
   // ---- What the list shows ---------------------------------------------------------------------
 
+  const sortedList = useMemo(
+    () => (list === null ? null : sortRows(list, listSort, language)),
+    [list, listSort, language],
+  );
+  const sortedHits = useMemo(
+    () => (hits === null ? null : sortRows(hits.rows, listSort, language)),
+    [hits, listSort, language],
+  );
   const searching = query.trim() !== "";
   /** The search holds filters (ADR 0025): "nothing found" then says "matches", not "contains". */
   const searchFiltered = searched.filters !== null;
   const shownHits =
     searching &&
+    sortedHits !== null &&
     hits?.query === query.trim() &&
     hits.text === searchText &&
     hits.wantsTasks === wantsTasks
-      ? filteredRows(hits.rows, searched.filters, (row) => ({
+      ? filteredRows(sortedHits, searched.filters, (row) => ({
           color: row.color,
           onDesktop: row.onDesktop,
           project: row.folder.path === null ? null : folderName(row.folder.path),
@@ -3139,7 +3163,7 @@ export function useNotesArea(app: AppSettings) {
       : null;
   /** `has:tasks` could not read every note: the list may miss some (said once the answer is in). */
   const tasksCut = shownHits !== null && wantsTasks && hits?.cut === true;
-  const allRows = cards.shown(shownHits ?? (searching ? [] : (list ?? [])));
+  const allRows = cards.shown(shownHits ?? (searching ? [] : (sortedList ?? [])));
   /** The chosen categories that still exist. */
   const shownCategories = liveChoice(chosenCategories, categories);
   // Any chosen color and any chosen category; each count says what a click on it would show.
@@ -3420,7 +3444,10 @@ export function useNotesArea(app: AppSettings) {
 
   /** Opens a menu at its button, or closes it when that one is open already. */
   const toggleMenu = (
-    kind: Exclude<MenuKind, "row" | "rowColor" | "navColor" | "navCategory" | "sharedColor">,
+    kind: Exclude<
+      MenuKind,
+      "row" | "rowColor" | "navColor" | "navCategory" | "navSearch" | "sharedColor"
+    >,
     event: React.MouseEvent<HTMLElement>,
   ) => {
     const anchor = event.currentTarget;
@@ -3429,7 +3456,10 @@ export function useNotesArea(app: AppSettings) {
 
   /** Opens a menu at `anchor` from the keyboard (the project tab's Down and Enter). */
   const openMenu = (
-    kind: Exclude<MenuKind, "row" | "rowColor" | "navColor" | "navCategory" | "sharedColor">,
+    kind: Exclude<
+      MenuKind,
+      "row" | "rowColor" | "navColor" | "navCategory" | "navSearch" | "sharedColor"
+    >,
     anchor: HTMLElement,
   ) => {
     setMenu({ kind, anchor });
@@ -4643,10 +4673,10 @@ export function useNotesArea(app: AppSettings) {
    * An area of the sidebar: its notes in the list, from the trash or the settings too. A search
    * ends (it spans all notes, the area would not show), and a narrow window shows the list.
    */
-  const goTo = (next: NotesScope, before?: () => void) => {
+  const goTo = (next: NotesScope, before?: () => void, search = "") => {
     const go = () => {
       before?.();
-      goToNowRef.current(next);
+      goToNowRef.current(next, search);
     };
     // A shared note's page saves first and stays, with its level and project, while it cannot.
     if (viewRef.current === "shared") {
@@ -4657,23 +4687,68 @@ export function useNotesArea(app: AppSettings) {
     }
     go();
   };
-  const goToNow = (next: NotesScope) => {
+  const goToNow = (next: NotesScope, search: string) => {
     // Paper opens a note only by choice: another area shows its cards, the open note is saved and
     // closed first, and stays open if it cannot be saved.
     if (opensOnlyByChoice(lookRef.current) && noteRef.current !== null) {
       void closeForList(true).then((closed) => {
-        if (closed && noteRef.current === null) goToRef.current(next);
+        if (closed && noteRef.current === null) goToRef.current(next, undefined, search);
       });
       return;
     }
     setScope(next);
-    setQuery("");
+    setQuery(search);
     setPane("list");
     if (view !== "browse") {
       setView("browse");
       void reloadRef.current();
     }
   };
+  /** A saved search in the list, from any place (ADR 0061); the team level has no list. */
+  const openSavedSearch = (search: SavedSearch) => {
+    // A saved search is its text alone: a filter left on would hide some of what it finds.
+    clearFilters();
+    goTo(shownScope.kind === "team" ? { kind: "all" } : shownScope, undefined, search.query);
+  };
+  /** A saved search's menu: at the pointer for a right click, else below its entry. */
+  const openSearchMenu = (id: string, anchor: HTMLElement, at?: { x: number; y: number }) => {
+    if (!savedSearches.writable()) return;
+    setMenu({ kind: "navSearch", anchor, id, ...(at === undefined ? {} : { at }) });
+  };
+  const searchMenu = (id: string): MenuItem[] => [
+    {
+      type: "action",
+      key: "rename",
+      label: t("notes.rename"),
+      shortcut: "F2",
+      run: () => {
+        savedSearches.startRename(id);
+      },
+    },
+    { type: "separator", key: "sep-delete" },
+    {
+      type: "action",
+      key: "delete",
+      label: t("savedSearch.delete"),
+      danger: true,
+      run: () => {
+        savedSearches.remove(id);
+      },
+    },
+  ];
+  /** The list's two orders; the chosen one is checked. */
+  const sortMenu = (): MenuItem[] =>
+    (["changed", "title"] as const).map((sort) => ({
+      type: "action",
+      key: sort,
+      label: t(sort === "changed" ? "list.sortChanged" : "list.sortTitle"),
+      radio: true,
+      checked: listSort === sort,
+      run: () => {
+        chooseSort(sort);
+      },
+    }));
+
   /** A level tab: its notes in the list. */
   const chooseLevel = (next: Level) => {
     goTo(scopeOfLevel(next));
@@ -5198,6 +5273,10 @@ export function useNotesArea(app: AppSettings) {
         return colorMenu(open.color);
       case "navCategory":
         return categoryMenu(open.id);
+      case "navSearch":
+        return searchMenu(open.id);
+      case "sort":
+        return sortMenu();
       case "sharedColor":
         return [
           {
@@ -5233,6 +5312,10 @@ export function useNotesArea(app: AppSettings) {
           : t("notes.actionsFor", { title: open.row.title });
       case "navColor":
         return colorName(open.color, colorNames, t);
+      case "navSearch":
+        return savedSearches.list.find((each) => each.id === open.id)?.name ?? "";
+      case "sort":
+        return t("list.sort");
       case "navCategory":
         return categories.find((each) => each.id === open.id)?.name ?? t("categories.heading");
     }
@@ -5324,6 +5407,7 @@ export function useNotesArea(app: AppSettings) {
           menu.kind === "project" ||
           menu.kind === "navColor" ||
           menu.kind === "navCategory" ||
+          menu.kind === "navSearch" ||
           menu.kind === "sharedColor"
             ? "start"
             : "end"
@@ -5332,6 +5416,7 @@ export function useNotesArea(app: AppSettings) {
           menu.kind === "row" ||
           menu.kind === "navColor" ||
           menu.kind === "navCategory" ||
+          menu.kind === "navSearch" ||
           menu.kind === "sharedColor"
             ? menu.at
             : undefined
@@ -5486,6 +5571,11 @@ export function useNotesArea(app: AppSettings) {
     addCategory,
     renameCategory,
     openCategoryMenu,
+    // Sorting and saved searches (ADR 0061)
+    listSort,
+    savedSearches,
+    openSavedSearch,
+    openSearchMenu,
     rowDragProps,
     registerBoard,
     cards,

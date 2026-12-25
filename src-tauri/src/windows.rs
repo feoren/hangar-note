@@ -2906,6 +2906,7 @@ mod tests {
 
     use hangar_note_core::locked::views::SessionError;
     use hangar_note_core::locked::{LockedError, MoveError as LockedMoveError, SlotError};
+    use hangar_note_core::saved_searches::SearchError;
     use hangar_note_core::to_hangar::team::{Refusal, TeamCode, TeamError};
     use hangar_note_core::vault::moves::MoveError;
     use hangar_note_core::vault::NotesCryptoError;
@@ -2928,6 +2929,7 @@ mod tests {
         let notes = |error: NotesError| AppError::Service(ServiceError::Notes(error));
         let categories = |error: CategoryError| AppError::Service(ServiceError::Categories(error));
         let templates = |error: TemplateError| AppError::Service(ServiceError::Templates(error));
+        let searches = |error: SearchError| AppError::Service(ServiceError::Searches(error));
         let vault = AppError::Vault;
         vec![
             AppError::NotAllowed,
@@ -2975,6 +2977,17 @@ mod tests {
                 path: path(),
                 source: io(),
             }))),
+            searches(SearchError::InvalidName("too long")),
+            searches(SearchError::InvalidQuery("too long")),
+            searches(SearchError::Exists),
+            searches(SearchError::Limit),
+            searches(SearchError::Newer),
+            searches(SearchError::Unknown),
+            searches(SearchError::InvalidId),
+            searches(SearchError::Io(DocIo {
+                path: path(),
+                source: io(),
+            })),
             templates(TemplateError::InvalidName("too long")),
             templates(TemplateError::Exists),
             templates(TemplateError::Limit),
@@ -3221,6 +3234,16 @@ mod tests {
                     | MarkError::TooManyBranches
                     | MarkError::Io(_),
                 )
+                | ServiceError::Searches(
+                    SearchError::InvalidName(_)
+                    | SearchError::InvalidQuery(_)
+                    | SearchError::Exists
+                    | SearchError::Limit
+                    | SearchError::Newer
+                    | SearchError::Unknown
+                    | SearchError::InvalidId
+                    | SearchError::Io(_),
+                )
                 | ServiceError::Templates(
                     TemplateError::InvalidName(_)
                     | TemplateError::Exists
@@ -3301,6 +3324,14 @@ mod tests {
             "invalid",
             "invalid",
             "too-large",
+            "io",
+            "search-name-invalid",
+            "search-query-invalid",
+            "search-exists",
+            "search-limit",
+            "search-newer",
+            "not-found",
+            "invalid-id",
             "io",
             "invalid-title",
             "template-exists",

@@ -29,6 +29,7 @@ import {
 } from "./NoteParts";
 import { noteKey } from "./notes";
 import { SharedGroup } from "./SharedGroup";
+import { SortButton } from "./SortButton";
 import { cardLines } from "./noteText";
 import { keepTabIn } from "./sheetFocus";
 import { type NotesModel } from "./useNotesArea";
@@ -95,6 +96,10 @@ export function PaperLayout({ m }: { m: NotesModel }) {
         ) : (
           <>
             <section className="paper-board" aria-label={t("notes.list")}>
+              {/* Not in the head: there it would take the search's room. */}
+              <div className="paper-order">
+                <SortButton m={m} />
+              </div>
               <ListMessages m={m} />
               <CardBoard m={m} card={Card} />
               <SharedGroup m={m} />

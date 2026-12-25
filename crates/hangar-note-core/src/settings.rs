@@ -196,6 +196,27 @@ impl<'de> Deserialize<'de> for CardMode {
     }
 }
 
+/// What the notes list is sorted by (ADR 0061). A value this version does not know reads as
+/// [`ListSort::Changed`], so it never throws away the other settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ListSort {
+    /// The last change first.
+    #[default]
+    Changed,
+    Title,
+}
+
+impl<'de> Deserialize<'de> for ListSort {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            Some("title") => Self::Title,
+            _ => Self::Changed,
+        })
+    }
+}
+
 /// Where a sticky note opens (ADR 0043). A value this version does not know reads as
 /// [`StickyOpen::Window`], so it never throws away the other settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
@@ -410,6 +431,10 @@ pub struct Settings {
     /// `set_card_mode`, kept by [`SettingsStore::set`].
     #[serde(default)]
     pub card_mode: CardMode,
+    /// What the notes list is sorted by (ADR 0061). Changed only through `set_list_sort`, kept by
+    /// [`SettingsStore::set`].
+    #[serde(default)]
+    pub list_sort: ListSort,
     /// Where a sticky note opens; set by the settings page like the color of new notes. An older
     /// build drops it when it writes the file, and the default applies.
     #[serde(default)]
@@ -576,6 +601,7 @@ impl Default for Settings {
             today_template: TodayTemplate::Blank,
             keep_versions: true,
             card_mode: CardMode::default(),
+            list_sort: ListSort::default(),
             open_stickies: StickyOpen::default(),
             list_lines: LIST_LINES_DEFAULT,
             note_tint: NoteTint::default(),
@@ -863,7 +889,7 @@ impl SettingsStore {
     /// [`Settings::list_width`], [`Settings::last_project`], [`Settings::new_note_shortcut`],
     /// [`Settings::quick_search_shortcut`], [`Settings::clipboard_note_shortcut`],
     /// [`Settings::update_checks`], [`Settings::last_update_check`], [`Settings::keep_versions`],
-    /// [`Settings::card_mode`], [`Settings::locked_minutes`]): those keep their stored values, since the settings page sends its
+    /// [`Settings::card_mode`], [`Settings::list_sort`], [`Settings::locked_minutes`]): those keep their stored values, since the settings page sends its
     /// settings without them.
     /// The fields are named one by one, so a new field has to be sorted to one side or the other.
     pub fn set(&self, settings: Settings) -> Result<Settings, SettingsError> {
@@ -890,6 +916,7 @@ impl SettingsStore {
             today_template,
             keep_versions: _,
             card_mode: _,
+            list_sort: _,
             locked_minutes: _,
             open_stickies,
             list_lines,
@@ -1147,6 +1174,11 @@ impl SettingsStore {
         self.update(|settings| settings.locked_minutes = minutes)
     }
 
+    /// Stores what the notes list is sorted by (ADR 0061).
+    pub fn set_list_sort(&self, sort: ListSort) -> Result<Settings, SettingsError> {
+        self.update(|settings| settings.list_sort = sort)
+    }
+
     /// Stores how the paper look's cards behave when they are moved; no card's place changes.
     pub fn set_card_mode(&self, mode: CardMode) -> Result<Settings, SettingsError> {
         self.update(|settings| settings.card_mode = mode)
@@ -1196,6 +1228,7 @@ mod tests {
             today_template: TodayTemplate::DayPlan,
             keep_versions: true,
             card_mode: CardMode::Free,
+            list_sort: ListSort::Changed,
             open_stickies: StickyOpen::Window,
             list_lines: 3,
             note_tint: NoteTint::Full,
@@ -1222,7 +1255,7 @@ mod tests {
                 "quickSearchShortcut": "win-alt-f", "clipboardNoteShortcut": "win-alt-v",
                 "updateChecks": true,
                 "lastUpdateCheck": null, "todayTemplate": "day-plan",
-                "keepVersions": true, "cardMode": "free", "openStickies": "window", "listLines": 3, "noteTint": "full", "reminders": false, "reminderTime": "07:30",
+                "keepVersions": true, "cardMode": "free", "listSort": "changed", "openStickies": "window", "listLines": 3, "noteTint": "full", "reminders": false, "reminderTime": "07:30",
                 "noteFont": "jetbrains-mono", "textSize": 100
             })
         );
@@ -1420,6 +1453,34 @@ mod tests {
             assert_eq!(loaded.note_tint, NoteTint::Calm, "{text}");
             assert_eq!(loaded.theme, Theme::Dark, "{text}");
         }
+    }
+
+    /// ADR 0061: the order has its own command, and a value of a newer build loses nothing.
+    #[test]
+    fn the_list_sort_has_its_own_command_and_reads_an_unknown_value_as_changed() {
+        let dir = TempDir::new("settings-list-sort");
+        let store = SettingsStore::open(dir.path());
+        assert_eq!(store.get().list_sort, ListSort::Changed);
+        assert_eq!(
+            store.set_list_sort(ListSort::Title).unwrap().list_sort,
+            ListSort::Title
+        );
+        // The settings page sends its settings without it; the stored order stays.
+        let sent = Settings {
+            list_sort: ListSort::Changed,
+            ..store.get()
+        };
+        assert_eq!(store.set(sent).unwrap().list_sort, ListSort::Title);
+        fs::write(
+            store.path(),
+            r#"{"version":1,"theme":"dark","listSort":"created"}"#,
+        )
+        .unwrap();
+        let loaded = load(store.path());
+        assert_eq!(
+            (loaded.list_sort, loaded.theme),
+            (ListSort::Changed, Theme::Dark)
+        );
     }
 
     /// ADR 0039: cards are free unless the person chose otherwise, only the board's own switch

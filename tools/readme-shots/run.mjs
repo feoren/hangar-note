@@ -194,7 +194,7 @@ function paletteScene({ name, look = "hangar", width, type }) {
     name,
     file: `hangar-note-${name}`,
     check: true,
-    ...(width === undefined ? {} : { width, boot: count(".note-row", 7) }),
+    ...(width === undefined ? {} : { width, boot: count(".note-row, .card-open", 7) }),
     maxBytes: 300 * KB,
     look,
     steps: [
@@ -223,6 +223,47 @@ function paletteScene({ name, look = "hangar", width, type }) {
               ready: `${DOC}.querySelector(".command-field input").value === ${JSON.stringify(typed)}`,
             },
           ]),
+    ],
+  };
+}
+
+/**
+ * The list's groups and saved searches (ADR 0061): `menu` opens the order's menu, `type` searches,
+ * `save` then asks for the search's name.
+ */
+function listScene({ name, look = "hangar", width, menu = false, type, save = false }) {
+  // In a narrower window the sidebar may be a closed drawer.
+  const drawer = width !== undefined;
+  const rows = count(".note-row, .card-open", 3);
+  return {
+    name,
+    file: `hangar-note-${name}`,
+    check: true,
+    ...(width === undefined ? {} : { width, boot: count(".note-row", 7) }),
+    maxBytes: 300 * KB,
+    look,
+    steps: [
+      { ready: count(".note-row, .card-open", 7) },
+      ...(drawer ? [] : [{ ready: shows(".nav-item", "Open tasks") }]),
+      ...(menu
+        ? [{ run: click(".list-sort"), ready: count(".popup-menu [role='menuitemradio']", 2) }]
+        : []),
+      ...(type === undefined
+        ? []
+        : [
+            {
+              run: `(() => {
+                const field = ${DOC}.querySelector(".search input");
+                const view = field.ownerDocument.defaultView;
+                field.focus();
+                Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, "value").set.call(field, ${JSON.stringify(type)});
+                field.dispatchEvent(new view.Event("input", { bubbles: true }));
+                return true;
+              })()`,
+              ready: `(${shows(".search-save", "")} && ${rows.replace("3", "1")})`,
+            },
+          ]),
+      ...(save ? [{ run: click(".search-save"), ready: shows(".save-search") }] : []),
     ],
   };
 }
@@ -1656,6 +1697,13 @@ const SCENES = [
   },
   // Check only (ADR 0059): the command search over an open note, empty and with a word typed, in
   // both looks and in the smallest window (420 px).
+  listScene({ name: "list-groups" }),
+  listScene({ name: "list-sort", menu: true }),
+  listScene({ name: "list-search", type: "is:pinned" }),
+  listScene({ name: "list-save", type: "color:mint", save: true }),
+  listScene({ name: "list-paper", look: "paper", menu: true }),
+  listScene({ name: "list-narrow", width: 760 }),
+  listScene({ name: "list-paper-phone", look: "paper", width: 420, type: "is:pinned" }),
   paletteScene({ name: "palette" }),
   paletteScene({ name: "palette-search", type: "palette.words.sky" }),
   paletteScene({ name: "palette-none", type: "qqq" }),

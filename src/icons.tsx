@@ -78,6 +78,15 @@ export function CloseIcon(props: IconProps) {
   );
 }
 
+/** A bookmark: a saved search (ADR 0061); filled once the search is saved. */
+export function BookmarkIcon({ filled = false, ...props }: IconProps & { filled?: boolean }) {
+  return (
+    <Svg {...props}>
+      <path d="M4.5 2.5h7v11L8 10.8l-3.5 2.7z" fill={filled ? "currentColor" : "none"} />
+    </Svg>
+  );
+}
+
 export function CheckIcon(props: IconProps) {
   return (
     <Svg {...props}>

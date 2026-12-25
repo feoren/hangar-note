@@ -164,6 +164,12 @@ const api = vi.hoisted(() => ({
   listVersions: vi.fn(),
   readVersion: vi.fn(),
   restoreVersion: vi.fn(),
+  setListSort: vi.fn(),
+  listSavedSearches: vi.fn(),
+  createSavedSearch: vi.fn(),
+  renameSavedSearch: vi.fn(),
+  deleteSavedSearch: vi.fn(),
+  restoreSavedSearch: vi.fn(),
 }));
 
 /** Every tint asked for, to see which rows were drawn again. */
@@ -251,6 +257,12 @@ vi.mock("./api", async (importOriginal) => ({
   hubMemory: vi.fn(() => Promise.resolve(null)),
   listNoteFolders: api.listNoteFolders,
   listNotes: api.listNotes,
+  setListSort: api.setListSort,
+  listSavedSearches: api.listSavedSearches,
+  createSavedSearch: api.createSavedSearch,
+  renameSavedSearch: api.renameSavedSearch,
+  deleteSavedSearch: api.deleteSavedSearch,
+  restoreSavedSearch: api.restoreSavedSearch,
   searchNotes: vi.fn(() => Promise.resolve([])),
   readNote: api.readNote,
   readNoteImage: api.readNoteImage,
@@ -836,6 +848,9 @@ beforeEach(() => {
   api.setLastProject.mockImplementation((folder: string | null) => Promise.resolve(folder));
   api.getDriveSyncStatus.mockResolvedValue({ phase: "absent", synced: {} });
   api.listCategories.mockResolvedValue([]);
+  api.listSavedSearches.mockResolvedValue([]);
+  api.setListSort.mockImplementation((sort: string) => Promise.resolve(sort));
+  api.deleteSavedSearch.mockResolvedValue(null);
   api.getFamilyApps.mockResolvedValue([
     { app: "hangar", installed: true },
     { app: "hangar-drive", installed: false },
@@ -10827,5 +10842,232 @@ describe("notes area: the command search (ADR 0059)", () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(new Set(names()).size).toBe(names().length);
     expect(container.querySelectorAll(".command-icon:empty")).toHaveLength(0);
+  });
+});
+
+describe("notes area: groups, order and saved searches (ADR 0061)", () => {
+  const headings = () =>
+    Array.from(container.querySelectorAll(".note-group-head")).map((each) => each.textContent);
+  const WORK = { id: "9a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", name: "Milch", query: "milch" };
+
+  async function type(value: string) {
+    const field = container.querySelector<HTMLInputElement>(".search input");
+    if (!field) throw new Error("no search field");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await settle();
+  }
+
+  it("groups the list by date, pinned notes first, and tells each row its group", async () => {
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint", { updatedAt: Date.now() }),
+      row(B, "Projekt", "sky", { updatedAt: 1, pinned: true }),
+    ]);
+    await render("hangar");
+    expect(headings()).toEqual([t("list.pinned"), t("list.today")]);
+    const described = rowButton("Einkaufen").getAttribute("aria-describedby") ?? "";
+    expect(container.ownerDocument.getElementById(described)?.textContent).toBe(t("list.today"));
+  });
+
+  it("moves the focus with the arrow keys across a group heading", async () => {
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint", { updatedAt: Date.now() }),
+      row(B, "Projekt", "sky", { updatedAt: 1, pinned: true }),
+    ]);
+    await render("hangar");
+    await act(async () => {
+      rowButton("Projekt").focus();
+      rowButton("Projekt").dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+      );
+      await Promise.resolve();
+    });
+    expect(container.ownerDocument.activeElement).toBe(rowButton("Einkaufen"));
+  });
+
+  it("sorts by title without date groups and stores the choice", async () => {
+    api.listNotes.mockResolvedValue([
+      row(B, "Projekt", "sky", { updatedAt: 5 }),
+      row(A, "Einkaufen", "mint", { updatedAt: 1 }),
+    ]);
+    await render("hangar");
+    expect(titles()).toEqual(["Projekt", "Einkaufen"]);
+    await click(button(`${t("list.sort")}: ${t("list.sortChanged")}`));
+    await click(menuItem(t("list.sortTitle")));
+    expect(api.setListSort).toHaveBeenCalledWith("title");
+    expect(titles()).toEqual(["Einkaufen", "Projekt"]);
+    expect(headings()).toEqual([t("list.titles")]);
+  });
+
+  it("starts with the stored order", async () => {
+    stored = { listSort: "title" };
+    api.listNotes.mockResolvedValue([
+      row(B, "Projekt", "sky", { updatedAt: 5 }),
+      row(A, "Einkaufen", "mint", { updatedAt: 1 }),
+    ]);
+    await render("paper");
+    expect(
+      Array.from(container.querySelectorAll(".card-open"), (each) => each.textContent),
+    ).toEqual(["Einkaufen", "Projekt"]);
+    expect(headings()).toEqual([]);
+  });
+
+  it("saves the search's text under the proposed name", async () => {
+    api.createSavedSearch.mockResolvedValue(WORK);
+    await render("hangar");
+    expect(container.querySelector(".search-save")).toBeNull();
+    expect(container.textContent).not.toContain(t("savedSearch.heading"));
+    await type("milch");
+    await click(button(t("savedSearch.save")));
+    const name = container.querySelector<HTMLInputElement>(".save-search input");
+    expect(name?.value).toBe("milch");
+    await click(button(t("savedSearch.confirm")));
+    expect(api.createSavedSearch).toHaveBeenCalledWith("milch", "milch");
+    expect(navItem("Milch").getAttribute("aria-current")).toBe("true");
+  });
+
+  it("opens a saved search and deletes it with undo", async () => {
+    api.listSavedSearches.mockResolvedValue([WORK]);
+    api.restoreSavedSearch.mockResolvedValue(WORK);
+    await render("hangar");
+    await click(navItem("Milch"));
+    expect(container.querySelector<HTMLInputElement>(".search input")?.value).toBe("milch");
+    await act(async () => {
+      navItem("Milch").dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      );
+      await Promise.resolve();
+    });
+    await click(menuItem(t("savedSearch.delete")));
+    expect(api.deleteSavedSearch).toHaveBeenCalledWith(WORK.id);
+    expect(container.textContent).not.toContain(t("savedSearch.heading"));
+    await click(button(t("notes.undo")));
+    expect(api.restoreSavedSearch).toHaveBeenCalledWith(WORK.id);
+    expect(navItem("Milch")).toBeDefined();
+  });
+
+  const searchInput = () => {
+    const field = container.querySelector<HTMLInputElement>(".search input");
+    if (!field) throw new Error("no search field");
+    return field;
+  };
+  const CAT = { id: "c-work", name: "Beruf", color: "sky" as const };
+
+  /** Both sidebar filters set, so that nothing of "Einkaufen" is shown. */
+  async function filterToProject() {
+    api.listCategories.mockResolvedValue([CAT]);
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint"),
+      row(B, "Projekt", "sky", { categories: [CAT.id] }),
+    ]);
+    api.listSavedSearches.mockResolvedValue([WORK]);
+    await render("hangar");
+    await click(navColor("Arbeit"));
+    const pill = container.querySelector<HTMLButtonElement>(".nav-pill");
+    if (!pill) throw new Error("no category");
+    await click(pill);
+    expect(titles()).toEqual(["Projekt"]);
+  }
+  const noFilter = () => {
+    expect(container.querySelector('.nav-color[aria-pressed="true"]')).toBeNull();
+    expect(container.querySelector('.nav-pill[aria-pressed="true"]')).toBeNull();
+  };
+
+  it("clears the color and category filters when a saved search is opened", async () => {
+    await filterToProject();
+    await click(navItem("Milch"));
+    noFilter();
+  });
+
+  it("clears the filters too when the search is opened from the command search", async () => {
+    await filterToProject();
+    await press(document.body, "k", { code: "KeyK", ctrlKey: true });
+    const option = container.querySelector<HTMLElement>(`[data-command="search:${WORK.id}"]`);
+    if (!option) throw new Error("command missing");
+    await click(option);
+    await frames();
+    expect(searchInput().value).toBe("milch");
+    noFilter();
+  });
+
+  it("says while naming that only the search text is saved, only with a filter set", async () => {
+    await render("hangar");
+    await type("e");
+    await click(button(t("savedSearch.save")));
+    expect(container.textContent).not.toContain(t("savedSearch.textOnly"));
+    await click(button(t("savedSearch.cancel")));
+    await click(navColor("Arbeit"));
+    await click(button(t("savedSearch.save")));
+    expect(container.querySelector(".save-search")?.textContent).toContain(
+      t("savedSearch.textOnly"),
+    );
+  });
+
+  it("tells at the field that a name of blanks is none", async () => {
+    await render("hangar");
+    await type("milch");
+    await click(button(t("savedSearch.save")));
+    const name = container.querySelector<HTMLInputElement>(".save-search input");
+    if (!name) throw new Error("no name field");
+    name.value = "   ";
+    await click(button(t("savedSearch.confirm")));
+    expect(api.createSavedSearch).not.toHaveBeenCalled();
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    const told = name.getAttribute("aria-describedby") ?? "";
+    expect(container.ownerDocument.getElementById(told)?.textContent).toBe(
+      t("savedSearch.invalidName"),
+    );
+  });
+
+  it("names the search first in the tooltip and keeps direction marks out of it", async () => {
+    api.listSavedSearches.mockResolvedValue([{ ...WORK, query: "\u202Emilch\u2066" }]);
+    await render("hangar");
+    expect(navItem("Milch").title).toBe(`Milch\nmilch\n${t("savedSearch.hint")}`);
+  });
+
+  it("turns a tab typed or pasted into the search into a blank", async () => {
+    api.createSavedSearch.mockResolvedValue({ ...WORK, query: "a b" });
+    await render("hangar");
+    await type("a\tb");
+    expect(searchInput().value).toBe("a b");
+    await click(button(t("savedSearch.save")));
+    await click(button(t("savedSearch.confirm")));
+    expect(api.createSavedSearch).toHaveBeenCalledWith("a b", "a b");
+  });
+
+  it("selects a range with Shift+click across group headings, both ways", async () => {
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint", { updatedAt: 1, pinned: true }),
+      row(B, "Projekt", "sky", { updatedAt: Date.now() }),
+      row(C, "Ideen", "rose", { updatedAt: 1 }),
+    ]);
+    await render("hangar");
+    expect(headings()).toHaveLength(3);
+    await clickWith(rowButton("Einkaufen"), COMMAND);
+    await clickWith(rowButton("Ideen"), { shiftKey: true });
+    expect(selectedTitles()).toEqual(["Einkaufen", "Projekt", "Ideen"]);
+    await press(rowButton("Ideen"), "Escape");
+    await clickWith(rowButton("Ideen"), COMMAND);
+    await clickWith(rowButton("Einkaufen"), { shiftKey: true });
+    expect(selectedTitles()).toEqual(["Einkaufen", "Projekt", "Ideen"]);
+  });
+
+  it("moves a note to yesterday when the day changes while the window is open", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    try {
+      vi.setSystemTime(new Date(2026, 10, 10, 23, 59, 50));
+      api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint", { updatedAt: Date.now() })]);
+      await render("hangar");
+      expect(headings()).toEqual([t("list.today")]);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(headings()).toEqual([t("list.yesterday")]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -41,7 +41,7 @@ export function cleanCategoryName(text: string): string | null {
  */
 export function categoryNameProblem(
   text: string,
-  categories: readonly Category[],
+  categories: readonly { id: string; name: string }[],
   except: string | null = null,
 ): NameProblem | null {
   if (text.trim() === "") return "empty";

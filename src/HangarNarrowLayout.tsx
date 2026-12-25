@@ -16,7 +16,6 @@ import {
   ListTop,
   NoteFooter,
   NotePage,
-  NoteRowItem,
   OnDesktopPanel,
   PreviewToggle,
   SelectionBar,
@@ -24,7 +23,7 @@ import {
   UnsavedMark,
   Welcome,
 } from "./NoteParts";
-import { noteKey } from "./notes";
+import { NoteList } from "./NoteList";
 import { SharedGroup } from "./SharedGroup";
 import { dotStyle, type NotesModel } from "./useNotesArea";
 
@@ -50,11 +49,7 @@ export function HangarNarrowLayout({ m, narrow }: { m: NotesModel; narrow: boole
         ) : (
           <div className="list-wrap">
             <ListMessages m={m} />
-            <ul className="note-list">
-              {m.visible.map((row, index) => (
-                <NoteRowItem key={noteKey(row)} m={m} row={row} index={index} tools />
-              ))}
-            </ul>
+            <NoteList m={m} tools />
             <SharedGroup m={m} />
           </div>
         )}

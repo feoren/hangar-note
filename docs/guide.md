@@ -392,6 +392,8 @@ Good to know before you lock something:
   encrypted drive keeps them from someone who takes the PC.
 - **Only on this PC.** The note disappears from Hangar, and with Hangar Drive from your other
   computers too. Locked notes do not travel with Hangar Drive yet.
+- **Saved searches stay readable.** A saved search stays readable even when a note it was made for
+  is locked. Delete it if its words give something away.
 - **What a locked note cannot do:** hold pictures, remind you of due tasks, be printed or exported,
   go to Hangar or be used in a chat with an AI. A note with pictures cannot be locked.
 
@@ -649,7 +651,8 @@ and keeps the text.
   Hangar keeps them.
 - **Locked notes:** encrypted, in the folder `locked` inside the notes folder. Back it up like your
   notes; without your code a copy opens nothing.
-- **Hangar Note's own data:** colors, color names, categories, sticky note places, settings, the
+- **Hangar Note's own data:** colors, color names, categories, saved searches, sticky note places,
+  settings, the
   earlier versions of your notes and the trash of shared notes, on Windows under `%LOCALAPPDATA%\com.feoren.hangar-note`.
 
 If another Hangar Note already writes the notes, or the folder cannot be locked, the notes open

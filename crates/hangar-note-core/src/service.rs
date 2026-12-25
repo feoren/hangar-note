@@ -51,6 +51,7 @@ use crate::notes::{
 };
 use crate::program::ProgramName;
 use crate::recur;
+use crate::saved_searches::{DeletedSearch, SavedSearch, SearchError, SearchStore, MAX_UNDO};
 use crate::sets::{self, Applied, SetNote};
 use crate::tasks;
 use crate::templates::{
@@ -204,6 +205,8 @@ pub enum ServiceError {
     #[error(transparent)]
     Templates(#[from] TemplateError),
     #[error(transparent)]
+    Searches(#[from] SearchError),
+    #[error(transparent)]
     History(#[from] HistoryError),
     /// The note sits on the desktop: its sticky note is its only editor.
     #[error("The note sits on the desktop; its sticky note is its editor")]
@@ -232,6 +235,7 @@ impl ServiceError {
             Self::Categories(error) => error.code(),
             Self::Marks(error) => error.code(),
             Self::Templates(error) => error.code(),
+            Self::Searches(error) => error.code(),
             Self::History(error) => error.code(),
             Self::OnDesktop => ON_DESKTOP_CODE,
             Self::NotOpen => NOT_OPEN_CODE,
@@ -568,6 +572,10 @@ pub struct NotesService {
     categories: CategoryStore,
     marks: MarkStore,
     templates: TemplateStore,
+    /// Saved searches (ADR 0061); `None` unless [`Self::with_saved_searches`] gives a file.
+    searches: Option<SearchStore>,
+    /// Deleted saved searches, for "Undo": a window names one by its ID.
+    deleted_searches: Mutex<Vec<DeletedSearch>>,
     /// Earlier versions of the notes (ADR 0019); off unless [`Self::with_history`] gives a folder.
     /// Shared with the shared notes, whose versions live in the same tree (ADR 0023).
     history: Arc<HistoryStore>,
@@ -655,6 +663,8 @@ impl NotesService {
             categories,
             marks,
             templates,
+            searches: None,
+            deleted_searches: Mutex::default(),
             history: Arc::new(HistoryStore::off()),
             auto_titled: Mutex::default(),
             blank: Mutex::default(),
@@ -677,6 +687,13 @@ impl NotesService {
     #[must_use]
     pub fn with_history(mut self, history: HistoryStore) -> Self {
         self.history = Arc::new(history);
+        self
+    }
+
+    /// The service keeping the saved searches in `searches` (ADR 0061).
+    #[must_use]
+    pub fn with_saved_searches(mut self, searches: SearchStore) -> Self {
+        self.searches = Some(searches);
         self
     }
 
@@ -2053,6 +2070,64 @@ impl NotesService {
         Ok(TemplateView::from(&restored))
     }
 
+    // ---- Saved searches (ADR 0061) --------------------------------------------------------------
+
+    fn searches(&self) -> Result<&SearchStore, ServiceError> {
+        self.searches
+            .as_ref()
+            .ok_or_else(|| SearchError::Unknown.into())
+    }
+
+    /// The saved searches as the file holds them now.
+    pub fn list_saved_searches(&self) -> Vec<SavedSearch> {
+        self.searches
+            .as_ref()
+            .map_or_else(Vec::new, |store| store.refresh().list())
+    }
+
+    pub fn create_saved_search(
+        &self,
+        name: &str,
+        query: &str,
+    ) -> Result<SavedSearch, ServiceError> {
+        self.check_writable()?;
+        let id = uuid::Uuid::new_v4().to_string();
+        Ok(self
+            .searches()?
+            .change(|data| data.create(&id, name, query))?)
+    }
+
+    pub fn rename_saved_search(&self, id: &str, name: &str) -> Result<SavedSearch, ServiceError> {
+        self.check_writable()?;
+        Ok(self.searches()?.change(|data| data.rename(id, name))?)
+    }
+
+    /// Deletes a saved search, never a note; [`Self::restore_saved_search`] takes it back.
+    pub fn delete_saved_search(&self, id: &str) -> Result<(), ServiceError> {
+        self.check_writable()?;
+        let deleted = self.searches()?.change(|data| data.delete(id))?;
+        let mut kept = lock(&self.deleted_searches);
+        kept.push(deleted);
+        if kept.len() > MAX_UNDO {
+            kept.remove(0);
+        }
+        Ok(())
+    }
+
+    pub fn restore_saved_search(&self, id: &str) -> Result<SavedSearch, ServiceError> {
+        self.check_writable()?;
+        let id = check_id(id).map_err(|_| SearchError::InvalidId)?;
+        let id = id.as_str();
+        let deleted = lock(&self.deleted_searches)
+            .iter()
+            .find(|other| other.id() == id)
+            .cloned()
+            .ok_or(SearchError::Unknown)?;
+        let restored = self.searches()?.change(|data| data.restore(&deleted))?;
+        lock(&self.deleted_searches).retain(|other| other.id() != id);
+        Ok(restored)
+    }
+
     // ---- Open tasks and links (ADR 0016) ------------------------------------------------------
 
     /// The open tasks of the notes in `folders` (the scopes the list shows), grouped by note,
@@ -2600,6 +2675,35 @@ mod tests {
         });
         assert!(tabs::join(service.meta(), &a, &b, None).unwrap());
         (a, b)
+    }
+
+    #[test]
+    fn saved_searches_are_kept_undone_and_need_writable_notes() {
+        let dir = TempDir::new("service-searches");
+        let flag = Arc::new(AtomicBool::new(true));
+        let store = NotesStore::new(&dir.path().join("notes"), Arc::clone(&flag));
+        let meta = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Allowed);
+        let categories =
+            CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Allowed);
+        let (marks, templates) = crate::test_support::own_stores(dir.path());
+        let service =
+            NotesService::new(store, meta, categories, marks, templates).with_saved_searches(
+                SearchStore::open(&dir.path().join("searches.json"), MetaWrites::Allowed),
+            );
+        let first = service
+            .create_saved_search("Work", "has:tasks work")
+            .unwrap();
+        service.create_saved_search("Milk", "milk").unwrap();
+        service.delete_saved_search(&first.id).unwrap();
+        assert_eq!(service.list_saved_searches().len(), 1);
+        service.restore_saved_search(&first.id).unwrap();
+        assert_eq!(service.list_saved_searches()[0], first);
+        flag.store(false, Ordering::SeqCst);
+        assert_eq!(
+            service.create_saved_search("No", "x").unwrap_err().code(),
+            "read-only"
+        );
+        assert_eq!(service.list_saved_searches().len(), 2);
     }
 
     /// ADR 0052: what a program's remembered name lives by.

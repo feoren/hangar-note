@@ -16,6 +16,7 @@ import type { MessageKey } from "./i18n";
 import {
   ArchiveIcon,
   BoldIcon,
+  BookmarkIcon,
   BranchIcon,
   BulletIcon,
   CalendarIcon,
@@ -139,6 +140,7 @@ const DRESS: Readonly<Partial<Record<string, Dress>>> = {
   "place:archive": { icon: <ArchiveIcon size={SIZE} />, words: "palette.words.archive" },
   "place:trash": { icon: <TrashIcon size={SIZE} />, words: "palette.words.trash" },
   "place:locked": { icon: <LockIcon size={SIZE} />, words: "palette.words.lock" },
+  search: { icon: <BookmarkIcon size={SIZE} /> },
   "scope:all": { icon: <NotesIcon size={SIZE} /> },
   scope: { icon: <FolderIcon size={SIZE} /> },
 };
@@ -233,6 +235,16 @@ export function paletteCommands({
           .flatMap((item) => fromItem(item, item.key === "manage" ? undefined : "palette.template"))
       : []),
     ...places(),
+    ...m.savedSearches.list.map((search) =>
+      make({
+        id: `search:${search.id}`,
+        group: "general",
+        label: t("savedSearch.open", { name: search.name }),
+        run: () => {
+          m.openSavedSearch(search);
+        },
+      }),
+    ),
     make({
       id: "theme",
       group: "general",

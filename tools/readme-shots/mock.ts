@@ -1741,6 +1741,15 @@ const handlers: Record<string, (args: Args) => unknown> = {
   },
   hub_memory: () => null,
   remember_hub: () => null,
+  // Saved searches (ADR 0061), only in their own scenes, so the README's images stay as they are.
+  list_saved_searches: () =>
+    SCENE.startsWith("list-")
+      ? [
+          { id: "d1a2b3c4-0000-4000-8000-000000000001", name: "Open tasks", query: "has:tasks" },
+          { id: "d1a2b3c4-0000-4000-8000-000000000002", name: "Pinned", query: "is:pinned" },
+        ]
+      : [],
+  set_list_sort: (args) => args.sort,
   list_categories: () => CATEGORIES,
   // Categories live in memory only, for as long as the page is open.
   create_category: (args) => {

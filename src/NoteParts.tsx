@@ -42,6 +42,7 @@ import { FilterSuggestionList } from "./FilterSuggestions";
 import { fillImages } from "./noteImageView";
 import { noteKey } from "./notes";
 import { MAX_SEARCH_CHARS } from "./quickSearch";
+import { SaveSearchButton, SaveSearchForm } from "./SaveSearch";
 import { SharedGroup } from "./SharedGroup";
 import { useFilterSuggestions } from "./useFilterSuggestions";
 import { PLATFORM, type NotesModel, type Row } from "./useNotesArea";
@@ -55,6 +56,7 @@ export function SearchField({ m, placeholder }: { m: NotesModel; placeholder?: s
   const { t, query } = m;
   const suggestions = useFilterSuggestions(query, m.setQuery, m.filterNames);
   const helpId = `${suggestions.listId}-help`;
+  const saved = m.savedSearches;
   return (
     <div className="search-wrap">
       <label className="search">
@@ -76,7 +78,8 @@ export function SearchField({ m, placeholder }: { m: NotesModel; placeholder?: s
           aria-describedby={helpId}
           maxLength={MAX_SEARCH_CHARS}
           onChange={(event) => {
-            m.setQuery(event.currentTarget.value);
+            // A search is one line: a pasted tab or line separator would not be saved.
+            m.setQuery(event.currentTarget.value.replace(/[\p{Cc}\u2028\u2029]/gu, " "));
           }}
           onKeyDown={(event) => {
             if (suggestions.onKeyDown(event)) return;
@@ -89,6 +92,7 @@ export function SearchField({ m, placeholder }: { m: NotesModel; placeholder?: s
             }
           }}
         />
+        {query.trim() !== "" && <SaveSearchButton m={m} />}
         {query !== "" && (
           <button
             type="button"
@@ -107,7 +111,11 @@ export function SearchField({ m, placeholder }: { m: NotesModel; placeholder?: s
       <span id={helpId} className="sr-only">
         {t("search.filtersTip")}
       </span>
-      <FilterSuggestionList s={suggestions} t={t} className="filter-suggestions" />
+      {saved.naming !== null && saved.naming === query.trim() ? (
+        <SaveSearchForm m={m} />
+      ) : (
+        <FilterSuggestionList s={suggestions} t={t} className="filter-suggestions" />
+      )}
     </div>
   );
 }
@@ -358,8 +366,16 @@ export function Progress({
   total: number;
 }) {
   const text = m.progressText({ done, total });
+  // A full bar and an open one differ by shape too: a finished list shows a check mark instead.
+  const complete = done === total;
+  const bar: Record<string, string> = { "--done": `${String(Math.round((done / total) * 100))}%` };
   return (
-    <span className={done === total ? "note-progress complete" : "note-progress"} title={text}>
+    <span className={complete ? "note-progress complete" : "note-progress"} title={text}>
+      {complete ? (
+        <CheckIcon size={12} />
+      ) : (
+        <span className="note-progress-bar" style={bar} aria-hidden="true" />
+      )}
       <span aria-hidden="true">
         {done}/{total}
       </span>
@@ -514,6 +530,8 @@ interface RowProps {
   row: Row;
   index: number;
   tools: boolean;
+  /** The group heading above the row, told with its name (ADR 0061). */
+  describedBy?: string | undefined;
 }
 
 /**
@@ -522,7 +540,7 @@ interface RowProps {
  * event happens. Whatever `RowView` shows of the model belongs into `seen`.
  */
 export function NoteRowItem(props: RowProps) {
-  const { m, row, tools } = props;
+  const { m, row, tools, describedBy } = props;
   const latest = useRef(props);
   useLayoutEffect(() => {
     latest.current = props;
@@ -537,6 +555,7 @@ export function NoteRowItem(props: RowProps) {
   const seen = [
     row,
     tools,
+    describedBy,
     key === m.activeKey,
     key === m.rovingKey,
     m.selection.isSelected(row),
@@ -569,6 +588,7 @@ const RowView = memo(
     tools,
     latest,
     register,
+    describedBy,
   }: RowProps & {
     seen: readonly unknown[];
     latest: { readonly current: RowProps };
@@ -605,6 +625,7 @@ const RowView = memo(
             ...(m.listLines === 1 ? ["one-line"] : []),
           ].join(" ")}
           aria-current={active ? "true" : undefined}
+          aria-describedby={describedBy}
           tabIndex={tabStop}
           ref={register}
           title={row.folder.path ?? t("notes.general")}

@@ -44,6 +44,7 @@ use hangar_note_core::program::{OpenProgram, ProgramName};
 use hangar_note_core::quick_search::QuickHit;
 use hangar_note_core::replies::{NoteReply, Replies};
 use hangar_note_core::requests::{HubRequest, LinkGate, Requests};
+use hangar_note_core::saved_searches::SavedSearch;
 use hangar_note_core::service::{
     BranchCreated, BranchLookup, CardChange, Editor, HitRow, LinkTarget, LinkedNote, NoteRow,
     NoteVersions, NotesService, OpenTasks, OpenedNote, ProjectBranch, Renamed, TaskNotes,
@@ -51,7 +52,7 @@ use hangar_note_core::service::{
 };
 use hangar_note_core::service::{BulkChange, NoteTarget, MAX_BULK_NOTES};
 use hangar_note_core::settings::{
-    Accent, Appearance, CardMode, Look, Settings, SettingsStore, Theme,
+    Accent, Appearance, CardMode, ListSort, Look, Settings, SettingsStore, Theme,
 };
 use hangar_note_core::templates::{DeletedTemplateRef, TemplateView};
 use hangar_note_core::to_hangar::{HangarLink, SendView, SessionsView, WaitingNote};
@@ -1386,6 +1387,20 @@ pub async fn set_card_mode(
     Ok(saved.card_mode)
 }
 
+/// What the notes list is sorted by (ADR 0061), stored in `settings.json`. Returns the stored value.
+#[tauri::command]
+pub async fn set_list_sort(
+    app: AppHandle,
+    window: WebviewWindow,
+    settings: State<'_, SettingsStore>,
+    sort: ListSort,
+) -> Result<ListSort, AppError> {
+    hub_only(&window)?;
+    let saved = settings.set_list_sort(sort)?;
+    announce_settings(&app);
+    Ok(saved.list_sort)
+}
+
 /// The size of every note's text in percent (ADR 0042), from the notes area or either kind of
 /// sticky note. Every window gets it at once; the file is written when the steps pause.
 #[tauri::command]
@@ -1521,6 +1536,62 @@ pub async fn drive_sync_status(
     drive: State<'_, Arc<DriveSync>>,
 ) -> Result<DriveSyncView, AppError> {
     Ok(drive_view_for(window.label(), drive.view()))
+}
+
+/// The saved searches (ADR 0061), read anew from disk.
+#[tauri::command]
+pub async fn list_saved_searches(
+    window: WebviewWindow,
+    service: Service<'_>,
+) -> Result<Vec<SavedSearch>, AppError> {
+    hub_only(&window)?;
+    Ok(service.list_saved_searches())
+}
+
+/// A new saved search at the end.
+#[tauri::command]
+pub async fn create_saved_search(
+    window: WebviewWindow,
+    service: Service<'_>,
+    name: String,
+    query: String,
+) -> Result<SavedSearch, AppError> {
+    hub_only(&window)?;
+    Ok(service.create_saved_search(&name, &query)?)
+}
+
+/// A new name for a saved search.
+#[tauri::command]
+pub async fn rename_saved_search(
+    window: WebviewWindow,
+    service: Service<'_>,
+    id: String,
+    name: String,
+) -> Result<SavedSearch, AppError> {
+    hub_only(&window)?;
+    Ok(service.rename_saved_search(&id, &name)?)
+}
+
+/// Deletes a saved search, never a note.
+#[tauri::command]
+pub async fn delete_saved_search(
+    window: WebviewWindow,
+    service: Service<'_>,
+    id: String,
+) -> Result<(), AppError> {
+    hub_only(&window)?;
+    Ok(service.delete_saved_search(&id)?)
+}
+
+/// "Undo" of a delete: the saved search back at its place.
+#[tauri::command]
+pub async fn restore_saved_search(
+    window: WebviewWindow,
+    service: Service<'_>,
+    id: String,
+) -> Result<SavedSearch, AppError> {
+    hub_only(&window)?;
+    Ok(service.restore_saved_search(&id)?)
 }
 
 /// The person's categories in their order (ADR 0011), read anew from disk.

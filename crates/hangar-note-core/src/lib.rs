@@ -50,6 +50,7 @@ pub mod recur;
 pub mod reminders;
 pub mod replies;
 pub mod requests;
+pub mod saved_searches;
 pub mod search_filters;
 pub mod service;
 pub mod sets;
@@ -91,6 +92,8 @@ const DEV_MARKS_FILE: &str = ".hangar-note-marks.json";
 const DEV_TEMPLATES_FILE: &str = ".hangar-note-templates.json";
 /// `sets.json` of a development root (ADR 0048), for the same reason.
 const DEV_SETS_FILE: &str = ".hangar-note-sets.json";
+/// `searches.json` of a development root (ADR 0061), for the same reason.
+const DEV_SEARCHES_FILE: &str = ".hangar-note-searches.json";
 
 /// Hangar Note's local data folder, without Tauri (for the `capture` client): the one the app's
 /// setup resolves, so a debug client with [`access::DATA_ENV`] talks to the isolated app only.
@@ -149,6 +152,10 @@ pub fn open_notes(root: &NotesRoot, data_dir: &Path) -> (AccessGate, NotesServic
             root.path.join(DEV_TEMPLATES_FILE),
         ),
     };
+    let searches_path = match root.kind {
+        RootKind::Hangar => data_dir.join(saved_searches::SEARCHES_FILE),
+        RootKind::Development => root.path.join(DEV_SEARCHES_FILE),
+    };
     let gate = AccessGate::open(root.clone());
     let writes = MetaWrites::for_access(gate.current() == Access::Writable);
     let store = NotesStore::new(&root.path, gate.writable_flag());
@@ -162,7 +169,8 @@ pub fn open_notes(root: &NotesRoot, data_dir: &Path) -> (AccessGate, NotesServic
             marks::MarkStore::open(&marks_path, writes),
             templates::TemplateStore::open(&templates_path, writes),
         )
-        .with_history(history::HistoryStore::open(&history_dir(root, data_dir))),
+        .with_history(history::HistoryStore::open(&history_dir(root, data_dir)))
+        .with_saved_searches(saved_searches::SearchStore::open(&searches_path, writes)),
     )
 }
 

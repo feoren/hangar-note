@@ -13,6 +13,12 @@ describe("relativeTime", () => {
     expect(relativeTime(now + 60_000, now, "en")).toBe("now");
   });
 
+  it("counts days by the calendar, not by 24 hours", () => {
+    const morning = new Date(2026, 10, 12, 1, 0).getTime();
+    // 26 hours back, but two calendar days.
+    expect(relativeTime(new Date(2026, 10, 10, 23, 0).getTime(), morning, "en")).toBe("2 days ago");
+  });
+
   it("names the date for older notes", () => {
     expect(relativeTime(Date.UTC(2026, 0, 5, 12), now, "en")).toBe("Jan 5");
     expect(relativeTime(Date.UTC(2024, 0, 5, 12), now, "en")).toBe("Jan 5, 2024");

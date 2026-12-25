@@ -7,6 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import type { CardMode, CardPlace } from "./cardLayout";
+import type { ListSort } from "./listGroups";
 import type {
   DictationModel,
   DictationOutcome,
@@ -189,6 +190,13 @@ export interface Category {
   id: string;
   name: string;
   color: NoteColor;
+}
+
+/** A saved search (`SavedSearch` in saved_searches.rs, ADR 0061). */
+export interface SavedSearch {
+  id: string;
+  name: string;
+  query: string;
 }
 
 /** One of the person's own templates (`Template` in templates.rs, ADR 0015). */
@@ -438,6 +446,8 @@ export interface SettingsView extends Settings {
   sidebarOpen?: boolean;
   /** How the paper look's cards behave when moved (ADR 0039); left out by an older backend. */
   cardMode?: CardMode;
+  /** What the list is sorted by (ADR 0061); left out by an older backend. */
+  listSort?: ListSort;
   /** The sidebar's width in px as dragged (`settings.json`); left out by an older backend. */
   sidebarWidth?: number;
   /**
@@ -959,6 +969,11 @@ export const COMMAND_ERRORS = [
   "not-allowed",
   "invalid",
   "category-exists",
+  "search-name-invalid",
+  "search-query-invalid",
+  "search-exists",
+  "search-limit",
+  "search-newer",
   "category-limit",
   "set-exists",
   "set-limit",
@@ -1381,6 +1396,16 @@ export const setUpdateChecks = (enabled: boolean) =>
 /** Every note's text in another size (ADR 0042); answers the size. */
 export const setNoteTextSize = (size: number) => invoke<number>("set_note_text_size", { size });
 export const setTrayLabels = (labels: TrayLabels) => invoke<null>("set_tray_labels", { labels });
+export const setListSort = (sort: ListSort) => invoke<ListSort>("set_list_sort", { sort });
+export const listSavedSearches = () => invoke<SavedSearch[]>("list_saved_searches");
+export const createSavedSearch = (name: string, query: string) =>
+  invoke<SavedSearch>("create_saved_search", { name, query });
+export const renameSavedSearch = (id: string, name: string) =>
+  invoke<SavedSearch>("rename_saved_search", { id, name });
+export const deleteSavedSearch = (id: string) => invoke<null>("delete_saved_search", { id });
+/** "Undo" of a delete; the backend kept what was deleted. */
+export const restoreSavedSearch = (id: string) =>
+  invoke<SavedSearch>("restore_saved_search", { id });
 export const listCategories = () => invoke<Category[]>("list_categories");
 /** A new category at the end; without `color` in the next free one. */
 export const createCategory = (name: string, color: NoteColor | null = null) =>

@@ -56,6 +56,7 @@ import {
   sidebarTarget,
 } from "./shortcuts";
 import { colorDots, type ColorDot } from "./sidebarColors";
+import { SavedSearchList } from "./SavedSearchList";
 import { UpdatePillButton } from "./UpdatePillButton";
 import { PLATFORM, type NotesModel, type ScopeEntry } from "./useNotesArea";
 import { APP_VERSION, versionParts } from "./version";
@@ -141,6 +142,7 @@ export function Sidebar({
     : [];
   const keys = [
     ...m.scopeEntries.map((entry) => entry.key),
+    ...m.savedSearches.list.map((search) => `search:${search.id}`),
     ...categoryKeys,
     ...dots.map((dot) => `color:${dot.color}`),
     "tasks",
@@ -280,6 +282,10 @@ export function Sidebar({
               {projects.map((entry) => area(entry, <FolderIcon size={16} />))}
             </ul>
           </>
+        )}
+
+        {!m.emptyMode && m.savedSearches.list.length > 0 && (
+          <SavedSearchList m={m} entryProps={entryProps} list={list} onOpened={close} />
         )}
 
         {categoriesShown && <CategoryList m={m} entryProps={entryProps} list={list} />}
