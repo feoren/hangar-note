@@ -11,7 +11,7 @@ import { syntaxTree } from "@codemirror/language";
 import { Prec, type EditorState, type Extension } from "@codemirror/state";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 
-import { activeFormats, canLink, inCodeBlock, type Format } from "./editorFormat";
+import { activeFormats, canInsertTable, canLink, inCodeBlock, type Format } from "./editorFormat";
 import type { Translate } from "./i18n";
 import { lineIcon, type IconShape } from "./lineIcon";
 import { LINK_DOUBLE_CLICK_MS } from "./links";
@@ -31,6 +31,10 @@ export function formatBarWords(t: Translate, platform: Platform): EditorFormatBa
   return {
     label: t("format.bar"),
     words: (format) => {
+      if (format === "table") {
+        const name = t("table.insert");
+        return { name, title: name };
+      }
       const name = t(`format.${format}`);
       const keys = shortcutLabel(format, platform, t);
       return { name, title: t("common.withShortcut", { label: name, keys }) };
@@ -112,6 +116,7 @@ const ICONS: Partial<Record<Format, readonly IconShape[]>> = {
     ["path", { d: "M2.8 11.6l1.2 1.2 2.2-2.6" }],
     ["path", { d: "M8.5 4.5h5M8.5 11.5h5" }],
   ],
+  table: [["path", { d: "M2 3h12v10H2zM2 6.5h12M6 6.5V13M10 6.5V13" }]],
   link: [
     ["path", { d: "M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.9.9" }],
     ["path", { d: "M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l.9-.9" }],
@@ -123,7 +128,16 @@ const LETTERS: Partial<Record<Format, readonly ["b" | "i" | "s", string]>> = {
   strike: ["s", "S"],
 };
 
-const ORDER: readonly Format[] = ["bold", "italic", "strike", "heading", "bullet", "task", "link"];
+const ORDER: readonly Format[] = [
+  "bold",
+  "italic",
+  "strike",
+  "heading",
+  "bullet",
+  "task",
+  "table",
+  "link",
+];
 
 /** After the last press: a double click is over, and the marks of the line have come (260 ms). */
 const AFTER_PRESS_MS = LINK_DOUBLE_CLICK_MS + 30;
@@ -287,7 +301,9 @@ class FormatBar {
     const { state } = this.view;
     const active = activeFormats(state);
     for (const [format, button] of this.buttons) {
-      button.setAttribute("aria-pressed", String(active.has(format)));
+      // A table is put in, never taken away: it has no pressed state.
+      if (format === "table") button.disabled = !canInsertTable(state);
+      else button.setAttribute("aria-pressed", String(active.has(format)));
       if (format === "link") button.disabled = !canLink(state);
     }
   }

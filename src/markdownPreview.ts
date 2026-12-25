@@ -120,6 +120,26 @@ function createRenderer(editableTasks: boolean) {
 
   md.renderer.rules.link_close = () => "</span>";
 
+  // A wide table scrolls in its own box. The column's alignment is a class: markdown-it's `style`
+  // attribute is one the content security policy refuses.
+  md.renderer.rules.table_open = () => `<div class="md-table"><table>\n`;
+  md.renderer.rules.table_close = () => "</table></div>\n";
+  const cell: NonNullable<typeof md.renderer.rules.th_open> = (
+    tokens,
+    index,
+    options,
+    _env,
+    self,
+  ) => {
+    const token = tokens[index];
+    const align = /text-align:(center|right)/.exec(String(token?.attrGet("style") ?? ""))?.[1];
+    if (token?.attrs) token.attrs = token.attrs.filter(([name]) => name !== "style");
+    if (align !== undefined) token?.attrJoin("class", `md-align-${align}`);
+    return self.renderToken(tokens, index, options);
+  };
+  md.renderer.rules.th_open = cell;
+  md.renderer.rules.td_open = cell;
+
   /** Rendered code with its hidden characters as marked dots (hiddenChars.ts). */
   const marked = (html: string) =>
     markHiddenChars(html, (code) => escape(hiddenName === undefined ? code : hiddenName(code)));

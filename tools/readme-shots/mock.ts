@@ -2157,7 +2157,11 @@ function chatNext(): unknown {
   const lines = chatText.trimEnd().split("\n");
   const kept = lines.slice(0, -2);
   const added = ["- [ ] Send the offer to the team", "- [ ] Book the meeting room for Thursday"];
-  const next = [...kept, ...added].join("\n");
+  let next = [...kept, ...added].join("\n");
+  // Over a table (chat-table): a row in the middle changed and one put in behind it.
+  if (SCENE.startsWith("chat-table")) {
+    next = chatText.replace("| Stove | Kim |", "| Stove and gas | Robin |\n| Chairs | Kim |");
+  }
   if (SCENE.startsWith("chat-writing")) {
     chatPolls += 1;
     if (chatPolls > 1) return new Promise<never>(() => undefined);

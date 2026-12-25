@@ -18,10 +18,12 @@ import {
 } from "@codemirror/state";
 
 import type { Span } from "./editorMarks";
+import { tableAt, tableInsertion } from "./editorTables";
 import { lineLinks, linkable } from "./links";
 import { hasLinePrefix, textStart, toggleLinePrefix, toggleWrap, type LineKind } from "./noteText";
 
-export type Format = "bold" | "italic" | "strike" | "heading" | "bullet" | "task" | "link";
+export type Format =
+  "bold" | "italic" | "strike" | "heading" | "bullet" | "task" | "table" | "link";
 
 type Inline = "bold" | "italic" | "strike";
 
@@ -404,6 +406,11 @@ function linkFormat(state: EditorState): TransactionSpec | null {
   };
 }
 
+/** A table goes neither into a table nor into code. */
+export function canInsertTable(state: EditorState): boolean {
+  return !inCodeBlock(state) && tableAt(state) === null;
+}
+
 /** The change that toggles `format` on the selection or the cursor's line; `null`: nothing to do. */
 export function formatChange(state: EditorState, format: Format): TransactionSpec | null {
   if (state.readOnly) return null;
@@ -411,6 +418,12 @@ export function formatChange(state: EditorState, format: Format): TransactionSpe
     return lineFormat(state, format);
   }
   if (format === "link") return linkFormat(state);
+  if (format === "table") {
+    // Below the selected lines: nothing written is replaced.
+    const { to } = state.selection.main;
+    const end = state.doc.lineAt(to).to;
+    return canInsertTable(state) ? tableInsertion(state, end, end) : null;
+  }
   const { main } = state.selection;
   if (!main.empty) return inlineFormat(state, format);
   const edit = toggleWrap(state.doc.toString(), main.from, main.to, INLINE[format].mark);

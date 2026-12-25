@@ -1079,7 +1079,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
   const style = { ...toneVariables(noteTone(color, theme)), ...fadeVariables() };
   const withKeys = (text: string, action: KeyedAction) =>
     t("common.withShortcut", { label: text, keys: shortcutLabel(action, PLATFORM, t) });
-  const formatLabel = (format: Format) => t(`format.${format}`);
+  const formatLabel = (format: (typeof FORMATS)[number]) => t(`format.${format}`);
 
   const toolsShown = focused || hovered;
   const chatOffered = hangar.installed && writable && note !== null;

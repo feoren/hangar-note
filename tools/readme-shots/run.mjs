@@ -554,6 +554,163 @@ function tintScenes() {
   return [...paper, ...tinted, numbers];
 }
 
+/** Check scenes of the tables and the "/" menu (ADR 0060), with a note pasted for them. */
+function tableScenes() {
+  const content = `${DOC}.querySelector(".cm-content")`;
+  const paste = (text) => ({
+    run: `(() => {
+      const content = ${content};
+      const win = content.ownerDocument.defaultView;
+      content.focus();
+      win.getSelection().selectAllChildren(content);
+      content.dispatchEvent(new win.KeyboardEvent("keydown", { key: "a", code: "KeyA", keyCode: 65, ctrlKey: true, bubbles: true, cancelable: true }));
+      const data = new win.DataTransfer();
+      data.setData("text/plain", ${JSON.stringify(text)});
+      content.dispatchEvent(new win.ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      return true;
+    })()`,
+    ready: `(${content}.textContent.includes("Sam"))`,
+  });
+  const note = [
+    "# Packing list",
+    "",
+    "| Item | Who | Note |",
+    "|---|---|--:|",
+    "| Tent 🏕️ | Sam | 1 |",
+    "| 寝袋 | Kim | 2 |",
+    "| Stove \\| gas | Alex | 12 |",
+    "",
+    "",
+  ].join("\n");
+  // The cursor into the last cell of the table, then one Tab back and forth, which aligns it.
+  const inTable = {
+    run: `(() => {
+      const content = ${content};
+      const win = content.ownerDocument.defaultView;
+      const line = [...content.querySelectorAll(".cm-table-line")].at(-1);
+      const first = content.ownerDocument.createTreeWalker(line, 4).nextNode();
+      win.getSelection().collapse(first, Math.min(3, first.length));
+      return new Promise((resolve) => setTimeout(() => {
+        const init = { key: "Tab", code: "Tab", keyCode: 9, bubbles: true, cancelable: true };
+        content.dispatchEvent(new win.KeyboardEvent("keydown", init));
+        resolve(true);
+      }, 400));
+    })()`,
+    ready: shows(".cm-table-bar:not([hidden])"),
+  };
+  const type = (text, ready) => ({
+    run: `(() => {
+      const content = ${content};
+      return new Promise((resolve) => setTimeout(() => {
+        content.ownerDocument.execCommand("insertText", false, ${JSON.stringify(text)});
+        resolve(true);
+      }, 300));
+    })()`,
+    ready,
+  });
+  const menu = shows(".cm-tooltip-autocomplete li");
+  // A word selected, so the floating formatting bar stands there with all its buttons.
+  const select = {
+    run: `(() => {
+      const content = ${content};
+      const win = content.ownerDocument.defaultView;
+      const line = [...content.querySelectorAll(".cm-line")].at(-1);
+      const text = content.ownerDocument.createTreeWalker(line, 4).nextNode();
+      win.getSelection().setBaseAndExtent(text, 0, text, 3);
+      return true;
+    })()`,
+    ready: shows('.cm-format-bar:not([hidden]) [data-format="table"]'),
+  };
+  const states = {
+    table: [paste(note), inTable],
+    "slash-menu": [paste(`${note}Sam `), type("/", menu)],
+    "slash-filter": [paste(`${note}Sam `), type("/ta", menu)],
+    "format-eight": [paste(`${note}Sam brings the tent and the stove.`), select],
+  };
+  const sticky = Object.entries(states).flatMap(([state, steps]) =>
+    [
+      ["", []],
+      ["-240", [resizeSticky(240, 320)]],
+      ["-200", [resizeSticky(200, 300)]],
+    ].map(([suffix, size]) => ({
+      name: `${state}-sticky${suffix}`,
+      file: `hangar-note-${state}-sticky${suffix}`,
+      page: "sticky.html",
+      boot: STICKY_BOOT,
+      look: "hangar",
+      check: true,
+      maxBytes: 600 * KB,
+      steps: [...size, ...steps],
+    })),
+  );
+  const preview = {
+    run: click(`button[aria-label="${uiText("notes.preview")}"]`),
+    ready: shows(".note-preview table"),
+  };
+  const hub = Object.entries({ ...states, "table-preview": [paste(note), preview] }).map(
+    ([state, steps]) => ({
+      name: `${state}-hub`,
+      file: `hangar-note-${state}-hub`,
+      look: "hangar",
+      check: true,
+      maxBytes: 600 * KB,
+      steps: [{ ready: count(".note-row, .card-open", 7) }, ...openNote("Weekly sync"), ...steps],
+    }),
+  );
+  // An AI proposal over a table (ADR 0050): struck and new rows have to stand where they go, in
+  // the columns of the others. The made-up answer changes one row in the middle and adds one.
+  const rows = [
+    "| Item | Who |",
+    "|---|---|",
+    "| Tent | Sam |",
+    "| Stove | Kim |",
+    "| Lamp | Al |",
+  ];
+  const columnsStand = `(() => {
+    const rows = [...${DOC}.querySelector(".cm-table-block").children].filter(
+      (row) => !row.classList.contains("cm-table-folded"),
+    );
+    const lefts = rows.map((row) =>
+      [...row.querySelectorAll(".cm-table-cell")]
+        .map((cell) => Math.round(cell.getBoundingClientRect().left))
+        .join(),
+    );
+    const tops = rows.map((row) => row.getBoundingClientRect().top);
+    const kinds = rows.map((row) =>
+      row.classList.contains("cm-ai-removed") ? "-" : row.classList.contains("cm-ai-row") ? "+" : "=",
+    );
+    return kinds.join("") === "==-++=" &&
+      tops.every((top, at) => at === 0 || top > tops[at - 1]) &&
+      new Set(lefts).size === 1;
+  })()`;
+  const proposal = {
+    name: "chat-table-hub",
+    file: "hangar-note-chat-table-hub",
+    look: "hangar",
+    check: true,
+    maxBytes: 600 * KB,
+    steps: [
+      { ready: count(".note-row, .card-open", 7) },
+      ...openNote("Weekly sync"),
+      paste(["# Packing list", "", ...rows].join("\n")),
+      ...askChat(columnsStand),
+    ],
+  };
+  const stickyProposal = {
+    ...proposal,
+    name: "chat-table-sticky",
+    file: "hangar-note-chat-table-sticky",
+    page: "sticky.html",
+    boot: STICKY_BOOT,
+    steps: [
+      resizeSticky(320, 420),
+      paste(["# Packing list", "", ...rows].join("\n")),
+      ...askChat(columnsStand),
+    ],
+  };
+  return [...sticky, ...hub, proposal, stickyProposal];
+}
+
 /** Check scenes of the locked notes (ADR 0053, lockedMock.ts reads their names). */
 function lockedScenes() {
   const open = (ready) => ({ run: click('[data-focus-id="locked"]'), ready });
@@ -1132,6 +1289,7 @@ const SCENES = [
   // From here on check scenes.
   ...chatScenes(),
   ...findScenes(),
+  ...tableScenes(),
   ...lockedScenes(),
   {
     // Check only (ADR 0039): a card of the free board under the pointer, over the others, which
