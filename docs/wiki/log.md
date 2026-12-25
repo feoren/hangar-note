@@ -1056,5 +1056,8 @@ Own search instead of a package, the focus rule, whole characters as places, and
 ## [2026-12-25] update | ADR 0056: a missing model comes back, a darker chat area
 An unused consent goes with a failed save and with a reset; a model that a list leaves out for a moment is taken up again; the chat area is darker than the note. Pages changed: decisions/0056-every-model-in-the-chat.md.
 
+## [2026-12-25] ingest | ADR 0059: find every command with Ctrl+K
+One search over the commands the menus already have, who keeps Ctrl+K, and when the search closes. Pages changed: decisions/0059-command-palette.md, index.md.
+
 ## [2026-12-25] ingest | ADR 0060: tables and the "/" menu
 How a table is drawn and edited in the source, what a paste into a cell does, and where "/" opens its menu. Pages changed: decisions/0060-tables-and-slash-menu.md, index.md.

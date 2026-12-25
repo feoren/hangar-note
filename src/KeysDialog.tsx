@@ -13,6 +13,7 @@ import {
   followLinkLabels,
   levelShortcutLabel,
   moveShortcutLabel,
+  paletteShortcutLabels,
   newNoteShortcutLabel,
   printShortcutLabel,
   quickSearchShortcutLabel,
@@ -116,9 +117,12 @@ export function keyList(m: KeyListModel, dictation: DictationKey | null = null):
   const follow = followLinkLabels(PLATFORM, t);
   // Choosing several notes in the list (ADR 0033).
   const choose = selectionKeyLabels(PLATFORM, t);
+  const palette = paletteShortcutLabels(PLATFORM, t);
   return [
     fixed(m.quickKeys, t("notes.new")),
     ...anywhere,
+    // The command search (ADR 0059): with text selected Ctrl+K links it, see below.
+    fixed(`${palette.short}, ${palette.always}`, t("palette.open")),
     // Only while dictation is on: the key does nothing otherwise (ADR 0049).
     ...(dictation === null ? [] : [fixed(dictationKeyName(dictation, t), t("dictation.button"))]),
     fixed("F2", t("notes.rename")),
@@ -142,7 +146,7 @@ export function keyList(m: KeyListModel, dictation: DictationKey | null = null):
     fixed(shortcutLabel("bullet", PLATFORM, t), t("format.bullet")),
     fixed(shortcutLabel("task", PLATFORM, t), t("format.task")),
     // A link `[[Title]]` to another note (ADR 0016).
-    fixed(shortcutLabel("link", PLATFORM, t), t("format.link")),
+    fixed(shortcutLabel("link", PLATFORM, t), t("palette.linkKey")),
     // The "/" menu and the bar of a table's rows and columns (ADR 0060).
     fixed("/", t("slash.keys")),
     fixed(tableBarShortcutLabel(PLATFORM, t), t("table.bar")),

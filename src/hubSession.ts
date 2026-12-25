@@ -1,5 +1,5 @@
 // What the notes area remembers while the app runs: the level, the project chosen by hand, the
-// color and category filters, the notes shown as preview and the open note. A notes area that
+// color and category filters, the notes shown as preview, the open note and the last commands. A notes area that
 // was hidden for a while closes for real to free its memory (windows.rs); the next one reads this
 // back from the backend (`hub_memory`), so it opens as the person left it. The backend keeps the
 // text in memory only and hands it back as it came, so it is checked here like any input.
@@ -9,6 +9,7 @@
 
 import { hubMemory, rememberHub } from "./api";
 import { isNoteColor, type NoteColor } from "./colors";
+import { withRecent } from "./commandSearch";
 import type { NoteRef } from "./notes";
 import type { NotesScope } from "./notesScope";
 
@@ -24,6 +25,8 @@ export interface HubSession {
   previews: Set<string>;
   /** The note open in the editor, to open again in a new notes area. */
   note: NoteRef | null;
+  /** The commands run last from the command search (ADR 0059), by ID, the latest first. */
+  commands: readonly string[];
 }
 
 /** The longest text kept for a path, an ID or a key; the backend takes at most 16 KiB in all. */
@@ -39,6 +42,7 @@ export function freshSession(): HubSession {
     categories: new Set(),
     previews: new Set(),
     note: null,
+    commands: [],
   };
 }
 
@@ -66,6 +70,7 @@ export function sessionText(value: HubSession): string {
     categories: [...value.categories],
     previews: [...value.previews].slice(-MAX_ITEMS),
     note: value.note,
+    commands: value.commands,
   });
 }
 
@@ -109,6 +114,7 @@ export function parseSession(raw: string | null): HubSession {
     categories: new Set(texts(field(value, "categories"))),
     previews: new Set(texts(field(value, "previews"))),
     note: id !== null && hasFolder ? { folder: { path }, id } : null,
+    commands: texts(field(value, "commands")),
   };
 }
 
@@ -131,4 +137,10 @@ export function rememberSession(): void {
   void rememberHub(next).catch(() => {
     lastSent = null;
   });
+}
+
+/** Notes that a command was run from the command search, for its "Used last" (ADR 0059). */
+export function rememberCommand(id: string): void {
+  session.commands = withRecent(session.commands, id);
+  rememberSession();
 }

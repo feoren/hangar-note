@@ -10,6 +10,7 @@ import type { EditorOptions, NoteEditor } from "./editor";
 import type { PageFind } from "./findKeys";
 import { createTranslator, I18nContext } from "./i18n";
 import type { SharedEditing, SharedNote, SharedSession } from "./sharedNotes";
+import { currentPlatform } from "./shortcuts";
 import type { NotesModel } from "./useNotesArea";
 
 const ID = "1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5";
@@ -380,5 +381,26 @@ describe("search on the shared note page", () => {
     expect(document.activeElement).toBe(insert);
     expect([query.value, insert.value]).toEqual(["milch", "Tee"]);
     expect(container.querySelector(".cm-find-count")?.textContent).toMatch(/^2 \S+ 2$/);
+  });
+});
+
+describe("the keys of a shared note", () => {
+  it("leaves Ctrl+K to the command search and keeps the others for its text (ADR 0059)", async () => {
+    await render("Plan");
+    const text = container.querySelector(".note-editor .cm-content");
+    if (!text) throw new Error("no editor");
+    const held = (key: string, code: string) => {
+      const event = new KeyboardEvent("keydown", {
+        key,
+        code,
+        ...(currentPlatform() === "mac" ? { metaKey: true } : { ctrlKey: true }),
+        bubbles: true,
+        cancelable: true,
+      });
+      text.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(held("k", "KeyK")).toBe(false);
+    expect(held("b", "KeyB")).toBe(true);
   });
 });

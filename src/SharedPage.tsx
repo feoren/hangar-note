@@ -503,6 +503,8 @@ export function SharedPage({ m }: { m: NotesModel }) {
               onKeyDownCapture={(event) => {
                 const action = matchNoteShortcut(event.nativeEvent, PLATFORM);
                 if (action === null || action === "leave" || action === "newNote") return;
+                // No links to other notes here: Ctrl+K is left to the command search (ADR 0059).
+                if (action === "link") return;
                 event.preventDefault();
                 event.stopPropagation();
                 editor.current?.format(action);

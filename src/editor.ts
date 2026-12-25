@@ -165,6 +165,11 @@ export interface NoteEditor {
   toggleTask: (index: number) => string | null;
   /** Read only: the text can be read, selected and copied, but not changed. */
   setReadOnly: (readOnly: boolean) => void;
+  /**
+   * Whether Ctrl+K has a text to link: words are selected in the text itself (not in its search
+   * bar), it can be changed, and this window links notes. Else the key is free (ADR 0059).
+   */
+  linksSelection: () => boolean;
   /** Undo, redo or select all from a menu; the editor takes the focus back. */
   edit: (command: EditCommand) => void;
   /** Shows or hides the line numbers in place: text, cursor, selection and history stay. */
@@ -1674,6 +1679,11 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
       readOnly = next;
       view.dispatch({ effects: lock.reconfigure(readOnlyLock(next)) });
     },
+    linksSelection: () =>
+      options.links !== undefined &&
+      !view.state.readOnly &&
+      !view.state.selection.main.empty &&
+      !search.focused(view),
     edit: (command) => {
       view.focus();
       EDIT_COMMANDS[command](view);

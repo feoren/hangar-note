@@ -30,6 +30,7 @@ import { HangarNarrowLayout } from "./HangarNarrowLayout";
 import type { AppMenuGroup, AppMenuItem } from "./AppMenu";
 import { appMenuGroups } from "./appMenuItems";
 import { ColumnResize } from "./ColumnResize";
+import { CommandPalette } from "./CommandPalette";
 import {
   clampColumnWidth,
   LIST_COLUMN,
@@ -41,13 +42,15 @@ import { DeskSetsDialog } from "./DeskSetsDialog";
 import { KeysDialog } from "./KeysDialog";
 import { LEVEL_PANEL_ID, levelTabId } from "./LevelBar";
 import { layoutFor, narrowRoom, navFolded, type Layout } from "./looks";
+import { swallowRepeats } from "./heldKey";
 import { lockedNoteShown } from "./lockedArea";
 import { LockedPage } from "./LockedPage";
 import { LookSwitch } from "./LookSwitch";
 import { NotesSettings } from "./NotesSettings";
+import { paletteCommands } from "./paletteCommands";
 import { PaperLayout } from "./PaperLayout";
 import { SharedPage } from "./SharedPage";
-import { matchSidebarShortcut, sidebarShortcutLabel } from "./shortcuts";
+import { matchPaletteShortcut, matchSidebarShortcut, sidebarShortcutLabel } from "./shortcuts";
 import { EdgeToggle, Sidebar } from "./Sidebar";
 import { TasksPage } from "./TasksPage";
 import { TeamLevel } from "./TeamLevel";
@@ -137,11 +140,13 @@ export function NotesArea({ app }: { app: AppSettings }) {
   const listRoom = windowWidth - (sideShown ? sideWidth : 0);
   const listWidth = clampColumnWidth(LIST_COLUMN, listWish.wish, listRoom);
   const [overlay, setOverlay] = useState(false);
+  const shownOverlay = folded && overlay;
   const opener = useRef<HTMLElement | null>(null);
 
   const [keysShown, setKeysShown] = useState(false);
   const [setsShown, setSetsShown] = useState(false);
   const [licensesShown, setLicensesShown] = useState(false);
+  const [paletteShown, setPaletteShown] = useState(false);
   const updates = useUpdate();
   /**
    * Help's "Check for updates" waits here until the settings show its section, which takes the
@@ -202,6 +207,49 @@ export function NotesArea({ app }: { app: AppSettings }) {
     };
   }, []);
 
+  // The command search (ADR 0059): Ctrl+K unless a selected text becomes a link with it, and
+  // Ctrl+Shift+P from everywhere. The same keys close it. Not over another dialog or a menu: they
+  // have the keys while they are open.
+  const paletteKey = (event: KeyboardEvent) => {
+    const key = matchPaletteShortcut(event, PLATFORM);
+    if (key === null || event.isComposing) return;
+    // `defaultPrevented`: the key has just made a link. Not asked for Ctrl+Shift+P, which the
+    // browser guard marks as well (browserGuard.ts).
+    if (key === "unlessLink" && (event.defaultPrevented || m.takesLinkKey(event.target))) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) return;
+    if (paletteShown) {
+      // With Ctrl let go first, the letter alone would go on into the note.
+      swallowRepeats(event);
+      setPaletteShown(false);
+      return;
+    }
+    if (document.querySelector("dialog[open], .menu-panel, .popup-menu") !== null) return;
+    if (!shownOverlay) {
+      setPaletteShown(true);
+      return;
+    }
+    // From the sidebar over the notes: that closes first, its commands run in the notes.
+    closeOverlay();
+    requestAnimationFrame(() => {
+      setPaletteShown(true);
+    });
+  };
+  const paletteKeyRef = useRef(paletteKey);
+  useEffect(() => {
+    paletteKeyRef.current = paletteKey;
+  });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      paletteKeyRef.current(event);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, []);
+
   // Closed: the focus goes back to the button that opened it, once the notes are no longer inert,
   // unless the choice put it somewhere on purpose (the trash's "Back").
   useEffect(() => {
@@ -211,9 +259,12 @@ export function NotesArea({ app }: { app: AppSettings }) {
     const active = document.activeElement;
     if (from?.isConnected && (active === null || active === document.body)) from.focus();
   }, [overlay]);
-  const shownOverlay = folded && overlay;
   const lockedOpen = useSyncExternalStore(m.locked.subscribe, () =>
     lockedNoteShown(m.locked.get()),
+  );
+  const lockedKey = useSyncExternalStore(
+    m.locked.subscribe,
+    () => m.locked.get().opened?.key ?? null,
   );
   /** The paper look's open note is a modal sheet: the sidebar waits behind it. */
   const behindSheet =
@@ -292,7 +343,29 @@ export function NotesArea({ app }: { app: AppSettings }) {
       () => {
         setSetsShown(true);
       },
+      () => {
+        setPaletteShown(true);
+      },
     );
+  /**
+   * Whether the open note is on the screen and meant by "this note": not on other pages, nor behind
+   * a narrow list, nor while the selection bar acts on other notes.
+   */
+  const noteShown =
+    m.view === "browse" &&
+    m.shownScope.kind !== "team" &&
+    m.note !== null &&
+    !m.selection.barShown &&
+    (layout === "paper" || !narrow || m.pane === "note");
+  /** What the command search was opened for; it closes when this changes (ADR 0059). */
+  const paletteSubject = JSON.stringify([
+    m.view,
+    m.shownScope,
+    noteShown,
+    m.note === null ? null : m.shownCount,
+    m.shared.openedId,
+    lockedKey,
+  ]);
   /** Whether the sidebar is shown beside the notes, where the edge button folds it away. */
   const besideShown = !folded && side.open;
 
@@ -378,6 +451,19 @@ export function NotesArea({ app }: { app: AppSettings }) {
             m={m}
             onClose={() => {
               setKeysShown(false);
+            }}
+          />
+        )}
+        {paletteShown && (
+          <CommandPalette
+            t={m.t}
+            look={m.look}
+            subject={paletteSubject}
+            noteTitle={m.note?.title || m.t("notes.untitled")}
+            commands={() => paletteCommands({ m, groups: menuGroups(), noteShown })}
+            restoreFocus={m.restoreFocus}
+            onClose={() => {
+              setPaletteShown(false);
             }}
           />
         )}

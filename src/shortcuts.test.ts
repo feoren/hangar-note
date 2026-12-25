@@ -24,7 +24,10 @@ import {
   matchTabShortcut,
   moveShortcutLabel,
   matchChatShortcut,
+  matchPaletteKey,
+  matchPaletteShortcut,
   matchPrintShortcut,
+  paletteShortcutLabels,
   matchRowShortcut,
   matchSidebarShortcut,
   matchTableBarShortcut,
@@ -285,6 +288,71 @@ describe("labels and bindings", () => {
     }
     expect(hubShortcutLabel("quickNote", "windows", de)).toBe("Strg+Umschalt+N");
     expect(hubShortcutLabel("quickNote", "mac", de)).toBe("⇧⌘N");
+  });
+});
+
+describe("the command search (ADR 0059)", () => {
+  const de = createTranslator("de");
+
+  it("opens with Ctrl+K unless a link takes it, and always with Ctrl+Shift+P", () => {
+    const k = { key: "k", code: "KeyK" };
+    const p = { key: "P", code: "KeyP", shift: true };
+    for (const platform of ["windows", "linux"] as const) {
+      expect(matchPaletteShortcut(press({ ...k, ctrl: true }), platform)).toBe("unlessLink");
+      expect(matchPaletteShortcut(press({ ...p, ctrl: true }), platform)).toBe("always");
+    }
+    expect(matchPaletteShortcut(press({ ...k, meta: true }), "mac")).toBe("unlessLink");
+    expect(matchPaletteShortcut(press({ ...p, meta: true }), "mac")).toBe("always");
+    // By the letter; the Cyrillic layout falls back to the key's place.
+    expect(matchPaletteShortcut(press({ key: "л", code: "KeyK", ctrl: true }), "windows")).toBe(
+      "unlessLink",
+    );
+  });
+
+  it("leaves typing, other chords and AltGr alone", () => {
+    const free: [Platform, Press][] = [
+      ["windows", { key: "k", code: "KeyK" }],
+      ["windows", { key: "K", code: "KeyK", ctrl: true, shift: true }],
+      ["windows", { key: "k", code: "KeyK", ctrl: true, alt: true }],
+      ["windows", { key: "p", code: "KeyP", ctrl: true }],
+      ["mac", { key: "k", code: "KeyK", ctrl: true }],
+    ];
+    for (const [platform, keys] of free) {
+      expect(matchPaletteShortcut(press(keys), platform), JSON.stringify(keys)).toBeNull();
+    }
+  });
+
+  it("shares its second key with nothing in a note or the notes area", () => {
+    const keys = press({ key: "P", code: "KeyP", ctrl: true, shift: true });
+    expect(matchNoteShortcut(keys, "windows")).toBeNull();
+    expect(matchHubShortcut(keys, "windows")).toBeNull();
+    expect(matchPrintShortcut(keys, "windows")).toBe(false);
+    expect(matchFindShortcut(keys, "windows")).toBeNull();
+    expect(matchChatShortcut(keys, "windows")).toBe(false);
+  });
+
+  it("names exactly the keys that open it", () => {
+    for (const platform of ["windows", "mac", "linux"] as const) {
+      const { short, always } = paletteShortcutLabels(platform, de);
+      expect(matchPaletteShortcut(pressOf(short, platform, de), platform)).toBe("unlessLink");
+      expect(matchPaletteShortcut(pressOf(always, platform, de), platform)).toBe("always");
+    }
+  });
+
+  it("chooses with the arrows, Home and End, and leaves everything else to the field", () => {
+    const keys = ["ArrowUp", "ArrowDown", "Home", "End", "Enter", "Escape", "a", "ArrowLeft"];
+    expect(keys.map((key) => matchPaletteKey(press({ key })))).toEqual([
+      "up",
+      "down",
+      "first",
+      "last",
+      "run",
+      "close",
+      null,
+      null,
+    ]);
+    // Shift+Home selects in the field.
+    expect(matchPaletteKey(press({ key: "Home", shift: true }))).toBeNull();
   });
 });
 

@@ -10,6 +10,7 @@ vi.mock("./api", () => api);
 const {
   freshSession,
   parseSession,
+  rememberCommand,
   rememberSession,
   resetSession,
   restoreSession,
@@ -77,6 +78,20 @@ describe("the notes area's session", () => {
     expect(session.chosen).toBeNull();
     // The notes area holds the preview set itself; it stays the same object.
     expect(session.previews).toBe(previews);
+  });
+
+  it("keeps the last commands, the latest first, and drops what is none", async () => {
+    rememberCommand("print");
+    rememberCommand("theme");
+    rememberCommand("print");
+    const sent = api.rememberHub.mock.calls.at(-1)?.[0] ?? null;
+    resetSession();
+    expect(session.commands).toEqual([]);
+    api.hubMemory.mockResolvedValueOnce(sent);
+    await restoreSession();
+    expect(session.commands).toEqual(["print", "theme"]);
+    expect(parseSession('{"commands":[1,"","print",null]}').commands).toEqual(["print"]);
+    expect(parseSession('{"commands":"print"}').commands).toEqual([]);
   });
 
   it("starts fresh without a backend", async () => {

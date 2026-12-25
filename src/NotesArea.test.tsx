@@ -33,6 +33,7 @@ import {
   matchHubShortcut,
   matchLevelShortcut,
   matchFindShortcut,
+  matchPaletteShortcut,
   matchPrintShortcut,
   matchSidebarShortcut,
   newNoteShortcutLabel,
@@ -447,6 +448,8 @@ const editor = vi.hoisted(
     found: { parent: HTMLElement; action: string }[];
     /** The real editor, for the tests that need it in place of the stand-in. */
     real: ((parent: HTMLElement, options: EditorOptions) => NoteEditor) | null;
+    /** Whether a text that Ctrl+K can link is selected. */
+    selected: boolean;
     /** The switch for the line numbers, as the area asked for it. */
     numbers: (on: boolean) => void;
   } => ({
@@ -460,6 +463,7 @@ const editor = vi.hoisted(
     pending: null,
     spoken: [],
     found: [],
+    selected: false,
     numbers: vi.fn(),
   }),
 );
@@ -495,6 +499,7 @@ vi.mock("./editor", () => ({
       toggleTask: vi.fn(() => editor.next),
       setReadOnly: vi.fn(),
       setLineNumbers: editor.numbers,
+      linksSelection: () => editor.selected,
       pendingImages: () => editor.pending,
       dictate: (text: string) => {
         editor.text = `${editor.text}${text}`;
@@ -6115,6 +6120,7 @@ describe("notes area: the app menu", () => {
         matchLevelShortcut(event, platform) !== null ||
         matchSidebarShortcut(event, platform) ||
         matchPrintShortcut(event, platform) ||
+        matchPaletteShortcut(event, platform) !== null ||
         matchFindShortcut(event, platform) !== null;
       expect(answered, `${label}: ${hint}`).toBe(true);
     }
@@ -10368,5 +10374,468 @@ describe("notes area, many notes at once (ADR 0055)", () => {
     await show({ ...app, language: "en", t: english });
     expect(rowButton("Einkaufen").textContent).toContain(english("selection.selected"));
     expect(rowButton("Einkaufen").textContent).not.toContain(t("selection.selected"));
+  });
+});
+
+describe("notes area: the command search (ADR 0059)", () => {
+  beforeEach(() => {
+    editor.selected = false;
+    editor.formatted = [];
+    editor.edits = [];
+  });
+  afterEach(() => {
+    lockedNotes.backend = null;
+  });
+
+  const palette = () => container.querySelector<HTMLDialogElement>(".command-palette");
+  function field(): HTMLInputElement {
+    const found = container.querySelector<HTMLInputElement>(".command-field input");
+    if (!found) throw new Error("the command search is closed");
+    return found;
+  }
+  const names = () =>
+    Array.from(container.querySelectorAll(".command-label")).map((each) => each.textContent);
+  const chosen = () =>
+    container.querySelector('.command-row[aria-selected="true"] .command-label')?.textContent;
+  const text = () => {
+    const found = container.querySelector<HTMLElement>(".note-editor .cm-content");
+    if (!found) throw new Error("no editor");
+    return found;
+  };
+  const ctrlK = (at: Element = document.body) => press(at, "k", { code: "KeyK", ctrlKey: true });
+  const ctrlShiftP = (at: Element = document.body) =>
+    press(at, "P", { code: "KeyP", ctrlKey: true, shiftKey: true });
+  async function search(query: string) {
+    await act(async () => {
+      Reflect.set(HTMLInputElement.prototype, "value", query, field());
+      field().dispatchEvent(new Event("input", { bubbles: true }));
+      await Promise.resolve();
+    });
+  }
+  /** Chooses with Enter, then waits for the command, which runs after the search is gone. */
+  async function enter() {
+    await press(field(), "Enter");
+    await frames();
+  }
+  async function openEinkaufen(variant: Variant = "hangar") {
+    await render(variant);
+    await click(rowButton("Einkaufen"));
+  }
+
+  it("opens with Ctrl+K and with Ctrl+Shift+P, and the same keys close it", async () => {
+    await render("hangar");
+    await ctrlK();
+    expect(palette()).not.toBeNull();
+    expect(document.activeElement).toBe(field());
+    await ctrlK(field());
+    expect(palette()).toBeNull();
+    await ctrlShiftP();
+    expect(palette()).not.toBeNull();
+    await ctrlShiftP(field());
+    expect(palette()).toBeNull();
+  });
+
+  it("opens from the menu View, with its key", async () => {
+    await render("hangar");
+    await openAppMenu(t("menu.view"));
+    const item = appMenuItem(t("palette.open"));
+    expect(item.querySelector(".menu-hint")?.textContent).toBe("Strg+K");
+    await click(item);
+    await frames();
+    expect(document.activeElement).toBe(field());
+    // It does not offer itself.
+    expect(names()).not.toContain(t("palette.open"));
+  });
+
+  it("leaves Ctrl+K to the link while words are selected in the note", async () => {
+    await openEinkaufen();
+    text().focus();
+    editor.selected = true;
+    await ctrlK(text());
+    expect(palette()).toBeNull();
+    expect(editor.formatted.map(({ format }) => format)).toEqual(["link"]);
+    // Ctrl+Shift+P is always the search's, and without a selection Ctrl+K is as well.
+    await ctrlShiftP(text());
+    expect(palette()).not.toBeNull();
+    await press(field(), "Escape");
+    editor.selected = false;
+    await ctrlK(text());
+    expect(palette()).not.toBeNull();
+    expect(editor.formatted).toHaveLength(1);
+  });
+
+  it("gives the focus back to the text on Escape, and before a command runs", async () => {
+    await openEinkaufen();
+    text().focus();
+    await ctrlK(text());
+    await press(field(), "Escape");
+    expect(palette()).toBeNull();
+    expect(document.activeElement).toBe(text());
+
+    await ctrlK(text());
+    await search("fett");
+    expect(chosen()).toBe(t("format.bold"));
+    await enter();
+    expect(palette()).toBeNull();
+    expect(document.activeElement).toBe(text());
+    expect(editor.formatted.map(({ format }) => format)).toEqual(["bold"]);
+  });
+
+  it("puts a table into the note", async () => {
+    await openEinkaufen();
+    text().focus();
+    await ctrlK(text());
+    await search("tabelle");
+    expect(chosen()).toBe(t("table.insert"));
+    await enter();
+    expect(editor.formatted.map(({ format }) => format)).toEqual(["table"]);
+  });
+
+  it("finds a color by its word and gives it to the note", async () => {
+    api.setNoteColor.mockResolvedValue("sky");
+    await openEinkaufen();
+    await ctrlK();
+    await search("blau");
+    // "Himmel" is called "Arbeit" here and is still found as a blue.
+    expect(names()).toContain(t("palette.color", { name: "Arbeit" }));
+    await search("arbeit");
+    expect(chosen()).toBe(t("palette.color", { name: "Arbeit" }));
+    await enter();
+    expect(api.setNoteColor).toHaveBeenCalledWith(expect.anything(), A, "sky");
+  });
+
+  it("puts the note on the desktop and prints it with the menus' own handlers", async () => {
+    await openEinkaufen();
+    await ctrlK();
+    await search("drucken");
+    expect(names()).toEqual([t("notes.print")]);
+    await press(field(), "Escape");
+    await ctrlK();
+    await search("auf den desktop");
+    expect(chosen()).toBe(t("notes.toDesktop"));
+    await enter();
+    expect(api.toDesktop).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers nothing of a note while none is open, and nothing that deletes for good", async () => {
+    await render("hangar");
+    await click(navItem(t("notes.trash")));
+    await ctrlK();
+    expect(headings()).toEqual([t("palette.general")]);
+    expect(names()).not.toContain(t("notes.delete"));
+    expect(names().filter((name) => /endgültig|leeren/i.test(name))).toEqual([]);
+    expect(names()).toContain(t("notes.new"));
+  });
+
+  it("deletes into the trash only, and never lists that under the last commands", async () => {
+    await openEinkaufen();
+    await ctrlK();
+    await search("löschen");
+    expect(chosen()).toBe(t("notes.delete"));
+    await enter();
+    expect(api.deleteNote).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(".notice-text")?.textContent).toContain("Einkaufen");
+    await ctrlK();
+    expect(container.querySelector(".command-heading")?.textContent).not.toBe(t("palette.recent"));
+  });
+
+  it("lists the last commands on top of the empty field", async () => {
+    await render("hangar");
+    await ctrlK();
+    await search("tastenkürzel");
+    await enter();
+    const close = container.querySelector<HTMLButtonElement>(".keys-head button");
+    if (!close) throw new Error("the shortcuts did not open");
+    // Not over another dialog.
+    await ctrlK();
+    expect(palette()).toBeNull();
+    await click(close);
+    await ctrlK();
+    expect(container.querySelector(".command-heading")?.textContent).toBe(t("palette.recent"));
+    expect(names()[0]).toBe(t("menu.keys"));
+    expect(names().filter((name) => name === t("menu.keys"))).toHaveLength(1);
+  });
+
+  it("chooses with the arrows, Home and End, and names the choice to a screen reader", async () => {
+    await render("hangar");
+    await ctrlK();
+    const all = names();
+    const told = () => {
+      const id = field().getAttribute("aria-activedescendant") ?? "";
+      return document.getElementById(id)?.querySelector(".command-label")?.textContent;
+    };
+    expect(told()).toBe(all[0]);
+    await press(field(), "ArrowDown");
+    expect(told()).toBe(all[1]);
+    await press(field(), "End");
+    expect(told()).toBe(all.at(-1));
+    await press(field(), "ArrowDown");
+    expect(told()).toBe(all[0]);
+    await press(field(), "ArrowUp");
+    expect(told()).toBe(all.at(-1));
+    await press(field(), "Home");
+    expect(chosen()).toBe(all[0]);
+    // Tab does not leave the search.
+    await press(field(), "Tab");
+    expect(document.activeElement).toBe(field());
+  });
+
+  it("leaves Enter and the arrows to a word being composed", async () => {
+    await render("hangar");
+    await ctrlK();
+    const first = chosen();
+    await press(field(), "ArrowDown", { isComposing: true });
+    expect(chosen()).toBe(first);
+    await press(field(), "Enter", { isComposing: true });
+    expect(palette()).not.toBeNull();
+  });
+
+  it("says so when nothing fits, and Enter does nothing then", async () => {
+    await render("hangar");
+    await ctrlK();
+    await search("qqq");
+    expect(container.querySelector(".command-none")?.textContent).toBe(
+      t("palette.none", { query: "qqq" }),
+    );
+    expect(field().getAttribute("aria-expanded")).toBe("false");
+    await press(field(), "Enter");
+    expect(palette()).not.toBeNull();
+  });
+
+  it("keeps the window's keys away from the notes behind it", async () => {
+    withProjects();
+    await openEinkaufen();
+    const saved = editor.text;
+    await ctrlK();
+    const before = chosenTabs();
+    api.createNote.mockClear();
+    await press(field(), "2", { code: "Digit2", ctrlKey: true });
+    await press(field(), "N", { code: "KeyN", ctrlKey: true, shiftKey: true });
+    await press(field(), "F2");
+    await press(field(), "f", { code: "KeyF", ctrlKey: true });
+    await press(field(), "b", { code: "KeyB", ctrlKey: true });
+    await search("ein Text");
+    expect(chosenTabs()).toEqual(before);
+    expect(api.createNote).not.toHaveBeenCalled();
+    expect(editor.formatted).toEqual([]);
+    expect(editor.text).toBe(saved);
+    expect(palette()).not.toBeNull();
+    expect(document.activeElement).toBe(field());
+  });
+
+  const headings = () =>
+    Array.from(container.querySelectorAll(".command-heading")).map((each) => each.textContent);
+  const noteHeadingOf = (title: string) => t("palette.noteNamed", { title });
+  const ids = () =>
+    Array.from(container.querySelectorAll(".command-row")).map((each) =>
+      each.getAttribute("data-command"),
+    );
+
+  it("names the open note, and offers nothing for it while several others are selected", async () => {
+    threeNotes();
+    await openEinkaufen();
+    await clickWith(rowButton("Projekt"), COMMAND);
+    await ctrlK();
+    // One selected note is no group yet: the heading says which note is meant.
+    expect(headings()).toContain(noteHeadingOf("Einkaufen"));
+    await press(field(), "Escape");
+
+    await clickWith(rowButton("Ideen"), COMMAND);
+    expect(container.querySelector(".selection-bar")).not.toBeNull();
+    await ctrlK();
+    expect(headings()).toEqual([t("palette.general")]);
+    expect(ids()).not.toContain("undo");
+    expect(ids()).not.toContain("find");
+    await search("löschen");
+    expect(names()).not.toContain(t("notes.delete"));
+    await enter();
+    expect(api.deleteNote).not.toHaveBeenCalled();
+  });
+
+  it("closes when several notes get selected behind it", async () => {
+    threeNotes();
+    await openEinkaufen();
+    await clickWith(rowButton("Projekt"), COMMAND);
+    await ctrlK();
+    await clickWith(rowButton("Ideen"), COMMAND);
+    expect(palette()).toBeNull();
+  });
+
+  it("closes when another note opens behind it, and does not take the focus back", async () => {
+    await openEinkaufen();
+    const before = button(t("tray.today"));
+    before.focus();
+    await ctrlK(before);
+    await search("löschen");
+    await click(rowButton("Projekt"));
+    expect(palette()).toBeNull();
+    // What is still being typed presses nothing: a space on that button would.
+    expect(document.activeElement).not.toBe(before);
+    await frames();
+    expect(document.activeElement).not.toBe(before);
+    expect(api.deleteNote).not.toHaveBeenCalled();
+  });
+
+  it("closes when the open note goes away, and when the view changes", async () => {
+    await render();
+    await click(rowButton("Einkaufen"));
+    await ctrlK();
+    await click(button(t("notes.backToList")));
+    expect(palette()).toBeNull();
+
+    await ctrlK();
+    expect(palette()).not.toBeNull();
+    await click(navItem(t("notes.trash")));
+    expect(palette()).toBeNull();
+  });
+
+  it("stays, with its choice, when a draft only becomes a note", async () => {
+    await render("hangar");
+    await click(button(t("tray.today")));
+    await ctrlK();
+    const before = chosen();
+    expect(ids()).not.toContain("delete");
+    await type("Zahnarzt um 10");
+    expect(api.createTodayNote).toHaveBeenCalledTimes(1);
+    expect(palette()).not.toBeNull();
+    expect(ids()).toContain("delete");
+    expect(chosen()).toBe(before);
+  });
+
+  /** A key as it comes to the page's text; `true` when something held it back. */
+  const heldBack = (key: string, repeat: boolean) => {
+    const event = new KeyboardEvent("keydown", {
+      key,
+      code: key,
+      repeat,
+      bubbles: true,
+      cancelable: true,
+    });
+    text().dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const release = (key: string) =>
+    window.dispatchEvent(new KeyboardEvent("keyup", { key, code: key }));
+
+  it.each(["Enter", "Escape"])(
+    "keeps a held %s out of the note until it is let go",
+    async (key) => {
+      await openEinkaufen();
+      text().focus();
+      const close = async () => {
+        await ctrlK(text());
+        await search("fett");
+        await press(field(), key, { code: key });
+        expect(palette()).toBeNull();
+      };
+      await close();
+      expect(heldBack(key, true)).toBe(true);
+      await frames();
+      expect(heldBack(key, true)).toBe(true);
+      // Another key is not held back meanwhile.
+      expect(heldBack("x", true)).toBe(false);
+      release(key);
+      expect(heldBack(key, true)).toBe(false);
+
+      // Let go while another window had the keys: nothing stays behind.
+      await close();
+      window.dispatchEvent(new Event("blur"));
+      expect(heldBack(key, true)).toBe(false);
+      // Neither does it when the key comes down anew.
+      await close();
+      expect(heldBack(key, false)).toBe(false);
+      expect(heldBack(key, true)).toBe(false);
+    },
+  );
+
+  it("keeps the focus in the field on a press anywhere else in the box", async () => {
+    await render("hangar");
+    await ctrlK();
+    const pressed = (selector: string) => {
+      const target = container.querySelector(selector);
+      if (!target) throw new Error(`${selector} missing`);
+      const event = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    for (const part of [".command-heading", ".command-foot", ".command-list", ".command-row"]) {
+      expect(pressed(part), part).toBe(true);
+    }
+    // In the field a press sets the cursor.
+    expect(pressed(".command-field input")).toBe(false);
+  });
+
+  it("opens with Ctrl+K on the page of a shared note, selected words or not", async () => {
+    withProjects();
+    const note = {
+      id: "5e6f7a8b-0000-4000-8000-000000000001",
+      title: "Plan",
+      createdAt: 1,
+      updatedAt: 2,
+      color: "lemon",
+    };
+    shared.sharedStatus.mockResolvedValue({
+      state: "unlocked",
+      uncommitted: 0,
+      ignored: false,
+      unreadable: 0,
+      resolved: [],
+    });
+    shared.sharedList.mockResolvedValue([note]);
+    shared.sharedRead.mockResolvedValue({ ...note, text: "Hallo", version: "1".repeat(64) });
+    await render("hangar");
+    await click(navItem("shop"));
+    await click(rowButton("Plan"));
+    editor.selected = true;
+    await ctrlK(text());
+    expect(palette()).not.toBeNull();
+    expect(headings()).toEqual([t("palette.general")]);
+    expect(editor.formatted).toEqual([]);
+  });
+
+  it("opens with Ctrl+K on the page of a locked note, selected words or not", async () => {
+    lockedNotes.backend = fakeBackend();
+    await render("hangar");
+    await click(navItem(t("locked.title")));
+    await settle();
+    const first = container.querySelector<HTMLElement>(".locked-list .note-row");
+    if (!first) throw new Error("no locked note");
+    await click(first);
+    await settle();
+    editor.selected = true;
+    await ctrlK(text());
+    expect(palette()).not.toBeNull();
+    // Neither this note nor the one of the private list behind it is "this note".
+    expect(headings()).toEqual([t("palette.general")]);
+    expect(names()).not.toContain(t("notes.toDesktop"));
+    // Its own search is still found.
+    expect(ids()).toContain("find");
+    await press(field(), "Escape");
+    await ctrlShiftP(text());
+    expect(palette()).not.toBeNull();
+  });
+
+  it("shows the state of a switch, and the other theme as the way to go", async () => {
+    await openEinkaufen("paper");
+    await ctrlK();
+    const checked = Array.from(container.querySelectorAll('.command-row[aria-checked="true"]')).map(
+      (each) => each.getAttribute("data-command"),
+    );
+    expect(checked).toContain("look:paper");
+    expect(checked).toContain("color:lemon");
+    expect(names()).toContain(t("nav.darkTheme"));
+    expect(names()).not.toContain(t("palette.light"));
+  });
+
+  it("names every command once and gives each an icon", async () => {
+    withProjects();
+    await openEinkaufen();
+    await ctrlK();
+    const ids = Array.from(container.querySelectorAll(".command-row")).map((each) =>
+      each.getAttribute("data-command"),
+    );
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(new Set(names()).size).toBe(names().length);
+    expect(container.querySelectorAll(".command-icon:empty")).toHaveLength(0);
   });
 });

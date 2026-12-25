@@ -185,6 +185,49 @@ const uiText = (key, values = {}) =>
   );
 
 /**
+ * The command search (ADR 0059) over an open note, opened with Ctrl+K; `type`: a UI text whose
+ * first word is typed into it (the first of several separated by commas).
+ */
+function paletteScene({ name, look = "hangar", width, type }) {
+  const typed = type === undefined ? null : uiText(type).split(",")[0];
+  return {
+    name,
+    file: `hangar-note-${name}`,
+    check: true,
+    ...(width === undefined ? {} : { width, boot: count(".note-row", 7) }),
+    maxBytes: 300 * KB,
+    look,
+    steps: [
+      { ready: count(".note-row, .card-open", 7) },
+      ...openNote("Release checklist"),
+      {
+        run: `(() => {
+          const target = ${DOC}.querySelector(".note-editor .cm-content");
+          target.focus();
+          target.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true, bubbles: true, cancelable: true }));
+          return true;
+        })()`,
+        ready: shows(".command-palette[open] .command-row"),
+      },
+      ...(typed === null
+        ? []
+        : [
+            {
+              run: `(() => {
+                const field = ${DOC}.querySelector(".command-field input");
+                const view = field.ownerDocument.defaultView;
+                Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, "value").set.call(field, ${JSON.stringify(typed)});
+                field.dispatchEvent(new view.Event("input", { bubbles: true }));
+                return true;
+              })()`,
+              ready: `${DOC}.querySelector(".command-field input").value === ${JSON.stringify(typed)}`,
+            },
+          ]),
+    ],
+  };
+}
+
+/**
  * File > "Import notes ..." (ADR 0029), up to the preview of the folder the mock "chose", or
  * File > "Import from Sticky Notes ..." (ADR 0031), up to the preview of the mock's notes.
  */
@@ -1769,6 +1812,13 @@ const SCENES = [
       { run: BLUR, ready: "true" },
     ],
   },
+  // Check only (ADR 0059): the command search over an open note, empty and with a word typed, in
+  // both looks and in the smallest window (420 px).
+  paletteScene({ name: "palette" }),
+  paletteScene({ name: "palette-search", type: "palette.words.sky" }),
+  paletteScene({ name: "palette-none", type: "qqq" }),
+  paletteScene({ name: "palette-paper", look: "paper", type: "notes.toDesktop" }),
+  paletteScene({ name: "palette-narrow", width: 420 }),
   {
     // Check only (ADR 0033): a phone-wide window of 360 px, where the narrow layout shows the list
     // alone and the bar wraps its actions under the count; the toast after pinning must float

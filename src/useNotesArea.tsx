@@ -125,6 +125,7 @@ import { editorDue, localIso } from "./dueDates";
 import { tickAtLine } from "./recur";
 import { dictation, useDictationTarget } from "./useDictation";
 import { createNoteEditor, type EditCommand, type NoteEditor } from "./editor";
+import type { Format } from "./editorFormat";
 import { editorCalc } from "./editorCalc";
 import { formatBarWords } from "./editorFormatBar";
 import { inNote, type PageFind } from "./findKeys";
@@ -698,6 +699,8 @@ export function useNotesArea(app: AppSettings) {
   const generation = useRef(0);
   /** Counts the notes shown, so a dictation knows whether its note is still the open one. */
   const shownNotes = useRef(0);
+  /** The same count for what renders: a draft that becomes a note is still the note shown. */
+  const [shownCount, setShownCount] = useState(0);
   const editorHost = useRef<HTMLDivElement>(null);
   /** The cursor's numbers for the status line; only the status line renders when they change. */
   const [cursor] = useState(createCursorStore);
@@ -1523,7 +1526,10 @@ export function useNotesArea(app: AppSettings) {
   const show = useCallback(
     (open: Current | null, content: string, focus: boolean) => {
       const same = open?.id != null && noteRef.current?.id === open.id;
-      if (!same) shownNotes.current += 1;
+      if (!same) {
+        shownNotes.current += 1;
+        setShownCount(shownNotes.current);
+      }
       // The note the editor shows already is changed in place: its cursor, its search bar and the
       // focus stay.
       const before = noteRef.current;
@@ -2950,6 +2956,12 @@ export function useNotesArea(app: AppSettings) {
   // Shortcuts: Ctrl+Shift+N quick note, F2 rename, and the formatting keys inside the editor.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // While the command search is open the keys are its own: nothing happens behind it. Printing
+      // stays caught, so the WebView never prints the window.
+      if (event.target instanceof Element && event.target.closest(".command-palette") !== null) {
+        if (matchPrintShortcut(event, PLATFORM)) event.preventDefault();
+        return;
+      }
       const hub = matchHubShortcut(event, PLATFORM);
       if (hub === "quickNote") {
         event.preventDefault();
@@ -3003,6 +3015,8 @@ export function useNotesArea(app: AppSettings) {
       if (!(editorHost.current?.contains(target) ?? false)) return;
       const action = matchNoteShortcut(event, PLATFORM);
       if (action === null || action === "leave" || action === "newNote") return;
+      // Without a selected text Ctrl+K is the command search's (NotesArea.tsx, ADR 0059).
+      if (action === "link" && editor.current?.linksSelection() !== true) return;
       event.preventDefault();
       event.stopPropagation();
       editor.current?.format(action);
@@ -5062,6 +5076,21 @@ export function useNotesArea(app: AppSettings) {
   };
 
   /** Undo, redo or select all in the open note, from the app menu. */
+  const formatOpen = (format: Format) => {
+    if (!canEdit) return;
+    editor.current?.focus();
+    editor.current?.format(format);
+  };
+  /**
+   * Whether Ctrl+K typed at `target` belongs to a text there and not to the command search
+   * (ADR 0059): words selected in the open note become a link. Shared and locked notes have no
+   * links to other notes, so on their pages the key is the search's.
+   */
+  const takesLinkKey = (target: EventTarget | null): boolean => {
+    if (!(target instanceof Node) || editorHost.current?.contains(target) !== true) return false;
+    return editor.current?.linksSelection() === true;
+  };
+
   const canEdit = writable && note !== null && !note.onDesktop && view === "browse";
   const editNote = (command: EditCommand) => {
     if (canEdit) editor.current?.edit(command);
@@ -5538,6 +5567,13 @@ export function useNotesArea(app: AppSettings) {
     togglePreview,
     attachEditorHost,
     focusEditor,
+    restoreFocus,
+    takesLinkKey,
+    shownCount,
+    formatOpen,
+    /** The open note's own menu and the templates, for the command search (ADR 0059). */
+    noteCommands: () => noteMenu(true),
+    newFromItems,
     cursor,
     held,
     copyOpenText,

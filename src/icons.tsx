@@ -114,6 +114,14 @@ export function SearchIcon(props: IconProps) {
   );
 }
 
+export function TableIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M2 3h12v10H2zM2 6.5h12M6 6.5V13M10 6.5V13" />
+    </Svg>
+  );
+}
+
 export function BulletIcon(props: IconProps) {
   return (
     <Svg {...props}>
@@ -527,6 +535,135 @@ export function StopIcon(props: IconProps) {
   return (
     <Svg {...props}>
       <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
+    </Svg>
+  );
+}
+
+/** A sheet coming out of a printer. */
+export function PrintIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4.5 6V2.5h7V6M4.5 11.5h-2V6h11v5.5h-2M4.5 9.5h7v4h-7z" />
+    </Svg>
+  );
+}
+
+export function PencilIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M3 13l.7-3L10.5 3.2a1.4 1.4 0 0 1 2 0l.3.3a1.4 1.4 0 0 1 0 2L6 12.3zM9.3 4.4l2.3 2.3" />
+    </Svg>
+  );
+}
+
+export function CopyIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="5.5" y="5.5" width="8" height="8" rx="1.2" />
+      <path d="M3.5 10.5h-1v-8h8v1" />
+    </Svg>
+  );
+}
+
+/** Out of the app: an arrow leaving a tray. */
+export function ExportIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M8 10V2.5M5 5.3l3-2.8 3 2.8M2.5 9.5v4h11v-4" />
+    </Svg>
+  );
+}
+
+/** Into the app: an arrow into a tray. */
+export function ImportIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M8 2.5V10M5 7.2L8 10l3-2.8M2.5 9.5v4h11v-4" />
+    </Svg>
+  );
+}
+
+export function UndoIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M5.5 3L2.5 6l3 3M2.5 6h7a3.5 3.5 0 0 1 0 7H6" />
+    </Svg>
+  );
+}
+
+export function RedoIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M10.5 3l3 3-3 3M13.5 6h-7a3.5 3.5 0 0 0 0 7H10" />
+    </Svg>
+  );
+}
+
+/** All of the text, marked. */
+export function SelectAllIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="2.5" y="2.5" width="11" height="11" rx="1.2" strokeDasharray="2 2" />
+      <path d="M5.5 6.5h5M5.5 9.5h5" />
+    </Svg>
+  );
+}
+
+export function BoldIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M5 3h3.7a2.4 2.4 0 0 1 0 4.8H5zM5 7.8h4.3a2.6 2.6 0 0 1 0 5.2H5z" />
+    </Svg>
+  );
+}
+
+export function ItalicIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M7 3h4.5M4.5 13H9M9.5 3l-3 10" />
+    </Svg>
+  );
+}
+
+export function StrikeIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M2.5 8h11M11.3 4.8C10.8 3.6 9.6 3 8 3 6 3 4.7 4 4.7 5.4c0 1 .6 1.7 1.7 2.2M4.6 11c.5 1.3 1.7 2 3.4 2 2 0 3.4-1 3.4-2.5 0-.4-.1-.8-.3-1.1" />
+    </Svg>
+  );
+}
+
+export function HeadingIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4 3v10M12 3v10M4 8h8" />
+    </Svg>
+  );
+}
+
+export function LinkIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.9.9" />
+      <path d="M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l.9-.9" />
+    </Svg>
+  );
+}
+
+export function SidebarIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="2" y="3" width="12" height="10" rx="1.5" />
+      <path d="M6 3v10" />
+    </Svg>
+  );
+}
+
+export function KeyboardIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="1.5" y="4" width="13" height="8.5" rx="1.5" />
+      <path d="M4.3 7h.1M6.8 7h.1M9.2 7h.1M11.7 7h.1M5.3 9.8h5.4" />
     </Svg>
   );
 }
