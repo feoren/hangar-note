@@ -1954,9 +1954,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
   // The chat in a note (ADR 0050), in the check scenes named `chat-...`: made-up models and an
   // answer built from the text the window sends.
   chat_models: () =>
-    SCENE.startsWith("chat-off")
-      ? { status: "unavailable", reason: "unreachable" }
-      : { status: "ok", models: CHAT_MODELS, complete: true, chosen: null, consents: [] },
+    SCENE.startsWith("chat-off") ? { status: "unavailable", reason: "unreachable" } : chatOffer(),
   chat_start: (args) => {
     chatText = String(field(args.ask, "text") ?? "");
     return SCENE.startsWith("chat-consent")
@@ -2054,43 +2052,102 @@ const handlers: Record<string, (args: Args) => unknown> = {
   ...sharedHandlers,
 };
 
-const CHAT_MODELS = [
-  {
-    id: "a",
-    name: "qwen3:8b",
-    source: "Ollama",
-    place: "local",
-    network: false,
-    fit: "good",
-    target: "t",
-  },
-  {
-    id: "b",
-    name: "gemma3:12b",
-    source: "Ollama",
-    place: "local",
-    network: false,
-    fit: "slower",
-    target: "t",
-  },
-  { id: "c", name: "llama3.3:70b", source: "Ollama", place: "local", network: true, target: "t" },
-  {
-    id: "d",
-    name: "Claude Haiku",
-    source: "Claude Code",
-    place: "cloud",
-    network: false,
-    target: "t",
-  },
-  {
-    id: "e",
-    name: "gpt-5-nano",
-    source: "OpenRouter",
-    place: "cloud",
-    network: false,
-    target: "t",
-  },
+type ChatRow = Record<string, unknown> & { id: string };
+
+const chatModel = (
+  provider: string,
+  source: string,
+  name: string,
+  more: Record<string, unknown> = {},
+): ChatRow => ({
+  id: `${provider}/${name}`,
+  name,
+  source,
+  place: ["ollama", "lmstudio"].includes(provider) ? "local" : "cloud",
+  network: false,
+  target: "t",
+  provider,
+  recommended: true,
+  efforts: [],
+  ...more,
+});
+
+const ALL_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+
+/** What a Hangar without `chat/catalog` offers: a short list, no levels, everybody ready. */
+const CHAT_SHORT = [
+  chatModel("ollama", "Ollama", "qwen3:8b", { fit: "good" }),
+  chatModel("ollama", "Ollama", "gemma3:12b", { fit: "slower" }),
+  chatModel("claude", "Claude", "Claude Haiku"),
+  chatModel("openrouter", "OpenRouter", "Google: Gemini 3.5 Flash Lite"),
 ];
+
+/** Every model of a made-up catalog; a few hundred behind "All models" of OpenRouter. */
+const CHAT_MODELS = [
+  ...CHAT_SHORT.slice(0, 2),
+  chatModel("ollama", "Ollama", "llama3.3:70b", { network: true }),
+  chatModel("claude", "Claude", "Claude Sonnet", {
+    efforts: ALL_EFFORTS,
+    defaultEffort: "medium",
+  }),
+  chatModel("claude", "Claude", "Claude Opus", { efforts: ALL_EFFORTS }),
+  chatModel("claude", "Claude", "Claude Haiku"),
+  chatModel("openrouter", "OpenRouter", "OpenAI: GPT Latest", { efforts: ["low", "high", "max"] }),
+  chatModel("openrouter", "OpenRouter", "Google: Gemini Flash Latest"),
+  chatModel("openrouter", "OpenRouter", "Mistral: Large Latest"),
+  ...Array.from({ length: 412 }, (_, index) =>
+    chatModel(
+      "openrouter",
+      "OpenRouter",
+      `${["Aurora", "Basalt", "Cobalt", "Drift", "Ember"][index % 5] ?? ""}: Model ${String(index + 1)}${index % 7 === 0 ? " with a rather long name for a small window" : ""}`,
+      { recommended: false },
+    ),
+  ),
+];
+
+const CHAT_PROVIDERS = [
+  ["ollama", "Ollama", "local", "ready"],
+  ["claude", "Claude", "cloud", "ready"],
+  ["openrouter", "OpenRouter", "cloud", "ready"],
+  ["lmstudio", "LM Studio", "local", "notRunning"],
+  ["openai", "OpenAI", "cloud", "signIn"],
+  ["codex", "Codex CLI", "cloud", "unsupported"],
+  ["jan", "Jan", "local", "notInstalled"],
+].map(([id, name, place, state]) => ({ id, name, place, state }));
+
+/** The model in use by check scene; without one the chat takes the first on this computer. */
+const CHAT_CHOSEN: readonly (readonly [string, string])[] = [
+  ["chat-levels", "claude/Claude Sonnet"],
+  ["chat-cloud", "claude/Claude Sonnet"],
+  ["chat-standard", "claude/Claude Opus"],
+  ["chat-consent", "openrouter/OpenAI: GPT Latest"],
+  ["chat-network", "ollama/llama3.3:70b"],
+  ["chat-selection", "ollama/llama3.3:70b"],
+];
+
+/** The models by check scene (run.mjs, chatScenes). */
+function chatOffer() {
+  const none = SCENE.startsWith("chat-none");
+  const short = SCENE.startsWith("chat-short");
+  return {
+    status: "ok",
+    models: none ? [] : short ? CHAT_SHORT : CHAT_MODELS,
+    providers: none
+      ? CHAT_PROVIDERS.map((each) =>
+          each.state === "ready"
+            ? { ...each, state: each.place === "local" ? "notRunning" : "signIn" }
+            : each,
+        )
+      : short
+        ? CHAT_PROVIDERS.slice(0, 3)
+        : CHAT_PROVIDERS,
+    complete: true,
+    truncated: !none && !short,
+    chosen: CHAT_CHOSEN.find(([scene]) => SCENE.startsWith(scene))?.[1] ?? null,
+    consents: [],
+    efforts: {},
+  };
+}
 
 let chatText = "";
 let chatPolls = 0;
@@ -2105,6 +2162,11 @@ function chatNext(): unknown {
     chatPolls += 1;
     if (chatPolls > 1) return new Promise<never>(() => undefined);
     return { state: "writing", reply: "", thinking: false, text: [...kept, added[0]].join("\n") };
+  }
+  if (SCENE.startsWith("chat-thinking")) {
+    chatPolls += 1;
+    if (chatPolls > 1) return new Promise<never>(() => undefined);
+    return { state: "writing", reply: "", thinking: true, text: null };
   }
   const failed = SCENE.startsWith("chat-error");
   const lossy = SCENE.startsWith("chat-lost");

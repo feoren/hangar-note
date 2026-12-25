@@ -2,15 +2,25 @@
 // take back. It lives as long as the note is open; its history is in memory only. The editor holds
 // the proposal; nothing here saves a note, and nothing keeps a proposal without the person.
 
-import type { ChatBackend, ChatNote, Lost, ModelsView, NextView } from "./chatApi";
+import type {
+  ChatBackend,
+  ChatModel,
+  ChatNote,
+  Effort,
+  Lost,
+  ModelsView,
+  NextView,
+} from "./chatApi";
 import type { NoteEditor } from "./editor";
 import type { MessageKey } from "./i18n";
 import { diffLines } from "./chatDiff";
 import type { ChatLabels } from "./editorChat";
+import { effortFor, type EffortChoices } from "./chatModels";
 import {
   allowed,
   destinationOf,
   failureText,
+  groupOf,
   nothingText,
   pickModel,
   startProblem,
@@ -72,6 +82,8 @@ export type Phase =
 export interface ChatState {
   models: ModelsView | null;
   modelId: string | null;
+  /** The levels chosen while this note is open. */
+  efforts: EffortChoices;
   phase: Phase;
   entries: readonly Entry[];
   problem: Problem | null;
@@ -79,7 +91,7 @@ export interface ChatState {
   unchecked: boolean;
   /** A proposal waits to be kept or discarded. */
   undecided: boolean;
-  /** The agreement to the question shown is being noted. */
+  /** The agreement to the question shown is being told to the backend. */
   agreeing: boolean;
 }
 
@@ -100,6 +112,10 @@ function newMark(): number {
 
 const POLL_PAUSE_MS = 90;
 const MODELS_PAUSE_MS = 2_000;
+/** While the person looks at the list, a provider that was started appears by itself. */
+const LOOK_PAUSE_MS = 5_000;
+/** Longer than the backend's own limits: a question for the list that never ends blocks no other. */
+const MODELS_LIMIT_MS = 45_000;
 const MAX_FAILED_POLLS = 3;
 const MAX_TURNS = 8;
 /** A note this long may not fit a small local model, some of which cut without a word. */
@@ -114,6 +130,7 @@ export function createChatController(
   let state: ChatState = {
     models: null,
     modelId: null,
+    efforts: {},
     phase: { kind: "idle" },
     entries: [],
     problem: null,
@@ -135,10 +152,24 @@ export function createChatController(
   /** Text of the running answer has arrived. */
   let streamed = false;
   let watching = false;
-  /** Counts the questions for the list of models; only the latest answer is taken. */
-  let asked = 0;
+  /** A question for the list of models is on its way; there is never a second one beside it. */
+  let loading = false;
+  /** The list is wanted anew since that question went out: asked once more after its answer. */
+  let wanted = false;
+  /** Nobody can see the panel: the list is not read until it is back in sight. */
+  let resting = false;
+  /** The open list outlived one answer without a list; the next one takes it away. */
+  let stumbled = false;
+  /** The window for choosing a model is open. */
+  let choosing = false;
   /** The model in use went: the one chosen last no longer stands in for it. */
   let wentAway = false;
+  /** Where the model in use went when a list last had it (`destinationOf`). */
+  let usedTo: string | null = null;
+  /** The model in use now goes elsewhere: none is in use until the person chooses again. */
+  let unchosen = false;
+  /** The model in use that a list left out, and where it went: taken up again once it is back. */
+  let missed: { id: string; to: string | null } | null = null;
 
   const set = (next: Partial<ChatState>) => {
     state = { ...state, ...next, undecided: proposal !== null };
@@ -259,33 +290,130 @@ export function createChatController(
     timer = null;
   };
 
+  /** The person sees which providers are ready: in the open list, or because there is no model. */
+  const looking = () =>
+    choosing ||
+    (state.models?.status === "ok" &&
+      !state.models.models.some((model) => allowed(model, options.shared)));
+
+  const askModels = () =>
+    new Promise<ModelsView>((resolve) => {
+      const limit = setTimeout(() => {
+        resolve({ status: "unavailable", reason: "busy" });
+      }, MODELS_LIMIT_MS);
+      const end = (view: ModelsView) => {
+        clearTimeout(limit);
+        resolve(view);
+      };
+      backend.models().then(end, () => {
+        end({ status: "unavailable", reason: "refused" });
+      });
+    });
+
+  const loadModelsIn = (wait: number) => {
+    if (!resting) timer = setTimeout(() => void loadModels(), wait);
+  };
+
+  const listed = (id: string | null) =>
+    state.models?.status === "ok"
+      ? state.models.models.find((model) => model.id === id)
+      : undefined;
+
+  /**
+   * The same model id can lead to another computer or into the internet after its server moved.
+   * The person chose the place too, so the choice ends with it; back to this computer is fine.
+   */
+  const movedAway = (models: readonly ChatModel[]) => {
+    const now = models.find((model) => model.id === state.modelId);
+    return (
+      now !== undefined &&
+      usedTo !== null &&
+      destinationOf(now) !== usedTo &&
+      groupOf(now) !== "here"
+    );
+  };
+
   const loadModels = async () => {
     forgetModelsTimer();
-    const ask = ++asked;
-    let view: ModelsView;
-    try {
-      view = await backend.models();
-    } catch {
-      view = { status: "unavailable", reason: "refused" };
+    if (resting) return;
+    if (loading) {
+      wanted = true;
+      return;
     }
-    if (!watching || ask !== asked) return;
+    loading = true;
+    const view = await askModels();
+    const outdated = wanted;
+    loading = false;
+    wanted = false;
+    if (!watching) return;
+    if (outdated) {
+      void loadModels();
+      return;
+    }
+    // Hangar has no time for the list right now, or did not answer once: the one being looked at
+    // stays. Nothing is sent by it unchecked: the backend asks Hangar again before every question.
+    if (choosing && view.status !== "ok" && state.models?.status === "ok") {
+      if (view.reason === "busy") {
+        loadModelsIn(LOOK_PAUSE_MS);
+        return;
+      }
+      if (view.reason !== "notInstalled" && !stumbled) {
+        stumbled = true;
+        loadModelsIn(MODELS_PAUSE_MS);
+        return;
+      }
+    }
+    stumbled = false;
+    // A run under way was sent where the person knew it to go: "nothing was sent" would be wrong.
+    const changed: Problem =
+      state.phase.kind === "starting" || state.phase.kind === "writing"
+        ? { key: "chat.chooseFirst" }
+        : { key: "chat.modelChanged" };
+    if (view.status === "ok" && movedAway(view.models)) {
+      unchosen = true;
+      if (state.phase.kind === "consent") afterConsent();
+      set({ modelId: null, problem: changed });
+    }
     let { modelId, problem } = state;
     if (view.status === "ok") {
       const used = modelId;
       wentAway ||=
         used !== null &&
         !view.models.some((model) => model.id === used && allowed(model, options.shared));
-      modelId = pickModel(view.models, used, wentAway ? null : view.chosen, options.shared);
+      const has = (id: string) =>
+        view.models.find((model) => model.id === id && allowed(model, options.shared));
+      if (used !== null && has(used) === undefined) missed = { id: used, to: usedTo };
+      const back = missed === null ? undefined : has(missed.id);
+      if (missed !== null && back !== undefined) {
+        // Elsewhere than before: the person chooses again, as when it moves while it is listed.
+        unchosen = destinationOf(back) !== missed.to && groupOf(back) !== "here";
+        modelId = unchosen ? null : back.id;
+        if (unchosen) problem = changed;
+        missed = null;
+      } else if (missed !== null && !view.complete) {
+        // Hangar is still looking; another model would step in for good.
+        modelId = null;
+      } else if (!unchosen) {
+        modelId = pickModel(view.models, used, wentAway ? null : view.chosen, options.shared);
+        if (modelId !== null) missed = null;
+      }
+      const now = view.models.find((model) => model.id === modelId);
+      usedTo = now === undefined ? null : destinationOf(now);
       // Hangar answers again: what said it does not is out of date.
       if (problem?.key === "chat.needsHangar") problem = null;
     }
-    set({ models: view, modelId, problem });
+    // The same answer changes nothing, so an open list is not drawn anew every few seconds.
+    const same = JSON.stringify(view) === JSON.stringify(state.models);
+    if (!same || modelId !== state.modelId || problem !== state.problem) {
+      set({ models: same ? state.models : view, modelId, problem });
+    }
     // Hangar starting, or a cloud way still being checked: asked again while the panel is open.
     const again =
       view.status === "ok"
         ? !view.complete
         : view.reason === "unreachable" || view.reason === "busy";
-    if (again) timer = setTimeout(() => void loadModels(), MODELS_PAUSE_MS);
+    const wait = again ? MODELS_PAUSE_MS : looking() ? LOOK_PAUSE_MS : null;
+    if (wait !== null) loadModelsIn(wait);
   };
 
   const history = (to: string) =>
@@ -308,14 +436,20 @@ export function createChatController(
     const words = question.trim();
     const before = state.phase.kind;
     const model = state.modelId;
-    if (words === "" || before === "starting" || before === "writing") return false;
+    if (words === "" || before === "starting" || before === "writing" || state.agreeing) {
+      return false;
+    }
     // What the window shows now is what goes with the question.
-    const listed = state.models?.status === "ok" ? state.models.models : [];
-    const shown = listed.find((each) => each.id === model);
+    const shown = listed(model);
     if (model === null || shown === undefined) {
       set({ problem: { key: "chat.chooseFirst" } });
       return false;
     }
+    const effort = effortFor(
+      shown,
+      state.efforts,
+      state.models?.status === "ok" ? state.models.efforts : {},
+    );
     // Asked before every question, a follow-up to an open proposal too: nothing goes out that
     // could not be kept.
     if (open !== null && !open.chatWritable()) {
@@ -361,6 +495,7 @@ export function createChatController(
         selection: proposal === null ? selection : null,
         model,
         target: shown.target,
+        effort,
         question: words,
         history: history(to),
         draft: proposal?.text ?? null,
@@ -421,6 +556,8 @@ export function createChatController(
     return fail(problem ?? { key: "chat.unavailable" });
   };
 
+  const asking = () => state.phase.kind === "consent";
+
   const afterConsent = () => {
     if (proposal !== null) showProposal(proposal);
     else set({ phase: { kind: "idle" } });
@@ -428,8 +565,7 @@ export function createChatController(
 
   /** Closes the question when its model or where it goes is no longer what it named. */
   const moved = (phase: Extract<Phase, { kind: "consent" }>) => {
-    const listed = state.models?.status === "ok" ? state.models.models : [];
-    const now = listed.find((each) => each.id === state.modelId);
+    const now = listed(state.modelId);
     if (state.modelId === phase.model && now?.target === phase.target) return false;
     afterConsent();
     set({ problem: { key: "chat.modelChanged" } });
@@ -465,6 +601,8 @@ export function createChatController(
     /** The panel closed: a run stops and a proposal goes; the history stays. */
     close: () => {
       watching = false;
+      choosing = false;
+      stumbled = false;
       forgetModelsTimer();
       const { kind } = state.phase;
       if (kind === "writing" || kind === "starting") {
@@ -479,7 +617,36 @@ export function createChatController(
     choose: (id: string) => {
       // The open question was about the other model; its text stays in the input.
       if (state.phase.kind === "consent") afterConsent();
+      const model = listed(id);
+      usedTo = model === undefined ? null : destinationOf(model);
+      unchosen = false;
+      missed = null;
       set({ modelId: id, problem: null });
+    },
+    /** `null`: back to the provider's own default. */
+    chooseEffort: (id: string, effort: Effort | null) => {
+      set({ efforts: { ...state.efforts, [id]: effort } });
+    },
+    /** The list of models opened or closed: while it is open it is read again and again. */
+    look: (open: boolean) => {
+      choosing = open;
+      if (open) {
+        if (watching && !loading) void loadModels();
+      } else if (
+        !stumbled &&
+        state.models?.status === "ok" &&
+        state.models.complete &&
+        !looking()
+      ) {
+        forgetModelsTimer();
+      }
+    },
+    /** Out of sight (window hidden, note rolled up) or back: a run goes on, the list waits. */
+    rest: (hidden: boolean) => {
+      if (hidden === resting) return;
+      resting = hidden;
+      if (resting) forgetModelsTimer();
+      else if (watching) void loadModels();
     },
     stop: () => {
       const { kind } = state.phase;
@@ -512,16 +679,31 @@ export function createChatController(
       set({ agreeing: true });
       try {
         await backend.consent(phase.key);
+        // Declined, closed or overtaken meanwhile: taken back before anything else can be sent.
+        if (state.phase !== phase) {
+          await backend.cancel(run).catch(() => null);
+          return false;
+        }
       } catch {
         set({ problem: { key: "chat.unavailable" } });
         return false;
       } finally {
         set({ agreeing: false });
       }
-      // Declined, closed or overtaken meanwhile.
-      if (state.phase !== phase || moved(phase)) return false;
+      if (moved(phase)) {
+        void backend.cancel(run).catch(() => null);
+        return false;
+      }
       afterConsent();
-      return send(phase.question);
+      const sending = send(phase.question);
+      const mine = run;
+      const sent = await sending;
+      // Nothing went out, the note could not be saved for example: the consent was for this question
+      // and must not wait for the next one. A newer run is left alone.
+      if (!sent && mine === run && !asking()) {
+        await backend.cancel(mine).catch(() => null);
+      }
+      return sent;
     },
     decline: () => {
       if (state.phase.kind === "consent") afterConsent();

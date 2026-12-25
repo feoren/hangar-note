@@ -91,7 +91,7 @@ describe("the color sets", () => {
       need("--panel", "--muted", 4.5);
       if (strong) need("--border", "--panel", 4.5);
       // An open note in the calm tint (ADR 0057) stands on --bg with the set's own inks, its status
-      // line and the chat on the blend that styles.css makes of --hover and --bg.
+      // line on the blend that styles.css makes of --hover and --bg.
       const base = tokens["--bg"] ?? "";
       const ink = tokens["--text"] ?? "";
       const foot = blend(tokens["--hover"] ?? "", base, 60);
@@ -99,6 +99,12 @@ describe("the color sets", () => {
       need("--accent", foot, 4.5, "status line");
       const shadeOfNumbers = 100 - parseInt(tokens["--number-shade"] ?? "", 10);
       need("--muted", blend(base, "#000000", shadeOfNumbers), 4.5, "column of numbers");
+      // The chat's area is as dark as that column, its box to decide is tinted with the accent.
+      const chat = blend(base, "#000000", shadeOfNumbers);
+      need("--text", chat, text, "chat");
+      need("--muted", chat, 4.5, "chat");
+      need("--accent", chat, 3, "chat");
+      need("--text", blend(tokens["--accent"] ?? "", chat, 10), text, "chat, decision");
       const code = blend(ink, base, CODE_TINT);
       for (const front of ["--text", "--muted", "--accent"]) need(front, code, 4.5, "code block");
       for (const [name, each] of Object.entries(CODE_INKS)) {
@@ -127,4 +133,21 @@ describe("the color sets", () => {
       expect(misses).toEqual([]);
     },
   );
+
+  it("high contrast draws the edge of the chat's field at 3 : 1 on every note", () => {
+    const share = parseInt(appearanceTokens("contrast", DEFAULT_ACCENT)["--field-edge"] ?? "", 10);
+    const part = (hex: string, at: number) => parseInt(hex.slice(at, at + 2), 16);
+    for (const color of [...NOTE_COLORS, ...OWN]) {
+      const tone = noteTone(color, "dark");
+      for (const ground of [tone.background, tone.header]) {
+        const channel = (at: number) =>
+          Math.round((part(tone.text, at) * share + part(ground, at) * (100 - share)) / 100)
+            .toString(16)
+            .padStart(2, "0");
+        const edge = `#${channel(1)}${channel(3)}${channel(5)}`;
+        expect(contrastRatio(edge, ground), color).toBeGreaterThanOrEqual(3);
+        expect(contrastRatio(edge, tone.background), color).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
 });

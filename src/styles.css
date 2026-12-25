@@ -53,6 +53,8 @@
   /* How much black a note color's edge takes on, for the color sets whose tinted surfaces it would
      not stand out from (appearance.ts). */
   --edge-shade: 0%;
+  /* How much of a note's text color is in the edge of its chat's field; high contrast takes more. */
+  --field-edge: 30%;
   /* Ring around color dots and swatches; they are pale, so the light theme needs a firm one. */
   --swatch-border: rgb(255 255 255 / 22%);
   /* The logo's two tones (the folded N of the app icon and its bar). */
@@ -8826,16 +8828,20 @@ p.shared-line {
   min-height: 0;
 }
 
+/* Darker than the note, by as much as the column of line numbers in each color mode; the card of the
+   question keeps the note's own color and stands out on it. */
 .note-chat {
+  --chat-bg: color-mix(in srgb, #000 var(--number-shade), var(--note-bg));
+  position: relative;
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   min-height: 0;
   max-height: 60vh;
-  padding: 8px 10px;
+  padding: 6px 12px 12px;
   border-top: 1px solid color-mix(in srgb, var(--note-text) 18%, transparent);
-  background: color-mix(in srgb, var(--note-head) 60%, var(--note-bg));
+  background: var(--chat-bg);
   color: var(--note-text);
   font-size: 13px;
   line-height: 1.4;
@@ -8869,6 +8875,7 @@ p.shared-line {
   flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overflow-wrap: anywhere;
 }
 
 .chat-consent > .chat-actions {
@@ -8879,7 +8886,6 @@ p.shared-line {
    the shadows at its ends. */
 .chat-body,
 .chat-consent > p {
-  --chat-bg: color-mix(in srgb, var(--note-head) 60%, var(--note-bg));
   --chat-shade: color-mix(in srgb, var(--note-text) 35%, transparent);
   background:
     linear-gradient(var(--chat-bg) 40%, transparent) top / 100% 18px no-repeat local,
@@ -8890,10 +8896,96 @@ p.shared-line {
       no-repeat scroll;
 }
 
+/* The panel's name and its way out, at the top right. */
+.chat-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--note-muted);
+}
+
+.chat-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.chat-head .icon-button {
+  margin-right: -4px;
+  color: var(--note-text);
+}
+
+/* An empty chat: what it is for, and ready questions to start from. */
+.chat-hello {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 4px;
+}
+
+.chat-hello > p {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.chat-hello > p > span {
+  color: var(--note-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.chat-ideas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chat-idea {
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid color-mix(in srgb, var(--note-text) 25%, transparent);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--note-text);
+  font: inherit;
+  text-align: start;
+  transition:
+    background-color 120ms var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+
+.chat-idea:hover {
+  background: color-mix(in srgb, var(--note-text) 10%, transparent);
+}
+
+.chat-idea:active {
+  transform: scale(0.97);
+}
+
+/* The question, the model and "Send" are one card; its ring is the field's focus ring. */
+.chat-card {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  border: 1px solid color-mix(in srgb, var(--note-text) var(--field-edge), transparent);
+  border-radius: 12px;
+  background: var(--note-bg);
+}
+
+.chat-card:has(.chat-input:focus-visible) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
 .chat-selection {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  padding: 8px 12px 0;
+  color: var(--note-muted);
+  font-size: 12px;
 }
 
 .chat-link {
@@ -8905,7 +8997,7 @@ p.shared-line {
   text-decoration: underline;
 }
 
-/* The second line of a model in the menu. */
+/* The second line of an entry in a menu. */
 .menu-item:has(.menu-item-hint) {
   padding-block: 4px;
 }
@@ -8918,11 +9010,6 @@ p.shared-line {
   text-overflow: ellipsis;
 }
 
-/* The model menu fits the smallest sticky note. */
-.popup-menu:has(.chat-menu-note) {
-  min-width: min(232px, calc(100vw - 16px));
-}
-
 .note-chat p {
   margin: 0;
 }
@@ -8930,9 +9017,9 @@ p.shared-line {
 .chat-log {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   min-height: 0;
-  max-height: 22vh;
+  max-height: 26vh;
   overflow-y: auto;
 }
 
@@ -8951,20 +9038,22 @@ p.shared-line {
 .chat-turn {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 
 .chat-question {
   align-self: flex-end;
   max-width: 85%;
-  padding: 4px 10px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--note-text) 10%, transparent);
+  padding: 6px 12px;
+  border-radius: 12px 12px 4px;
+  background: color-mix(in srgb, var(--note-text) 12%, transparent);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
 .chat-reply {
+  max-width: 75ch;
+  line-height: 1.5;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   user-select: text;
@@ -8979,13 +9068,104 @@ p.shared-line {
   font-weight: 600;
 }
 
+.chat-outcome {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 /* One line for what is missing, one for a text that shrank. */
 .chat-lost {
+  display: flex;
+  gap: 6px;
   white-space: pre-line;
 }
 
+.chat-lost > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.chat-working {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chat-working > p:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-dots {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.chat-dots > span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.chat-time {
+  color: var(--note-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-dots > span {
+    animation: chat-breathe 1.6s ease-in-out infinite;
+  }
+
+  .chat-dots > span:nth-child(2) {
+    animation-delay: 200ms;
+  }
+
+  .chat-dots > span:nth-child(3) {
+    animation-delay: 400ms;
+  }
+}
+
+@keyframes chat-breathe {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+  }
+
+  30% {
+    opacity: 1;
+  }
+}
+
+/* The decision about a proposal: what happens now on the left, both ways on at its side. */
+.chat-decide {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+/* It takes the focus only where a small sticky note has no room for the question. */
+.chat-decide:focus {
+  outline: none;
+}
+
+.chat-decide > p > span {
+  color: var(--note-text);
+}
+
 /* In a sticky note the question to agree to takes the field's place: it has the words already. */
-.note .chat-consent ~ .chat-input {
+.note .chat-consent ~ .chat-card .chat-input {
   display: none;
 }
 
@@ -8999,9 +9179,9 @@ p.shared-line {
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
-  padding: 8px 10px;
+  padding: 10px 12px;
   border: 1px solid color-mix(in srgb, var(--note-text) 25%, transparent);
-  border-radius: 8px;
+  border-radius: 12px;
 }
 
 .chat-actions {
@@ -9013,20 +9193,23 @@ p.shared-line {
 
 .chat-input {
   width: 100%;
-  min-height: 34px;
-  max-height: 96px;
-  padding: 6px 10px;
-  border: 1px solid color-mix(in srgb, var(--note-text) 30%, transparent);
-  border-radius: 8px;
-  background: var(--note-bg);
+  min-height: 38px;
+  max-height: 140px;
+  padding: 10px 12px 4px;
+  border: 0;
+  border-radius: 12px;
+  outline: none;
+  background: transparent;
   color: var(--note-text);
   font: inherit;
+  font-size: 14px;
   field-sizing: content;
   resize: none;
 }
 
 .chat-input::placeholder {
   color: var(--note-muted);
+  opacity: 1;
 }
 
 .chat-foot {
@@ -9034,6 +9217,25 @@ p.shared-line {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding: 4px;
+}
+
+.chat-send {
+  width: 36px;
+  padding: 0;
+}
+
+.chat-send,
+.chat-stop {
+  border-radius: 8px;
+}
+
+/* Nothing to send yet: quiet, so the button lights up with the first word. */
+.chat-send:disabled {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--note-text) 12%, transparent);
+  color: var(--note-text);
+  opacity: 0.6;
 }
 
 .chat-model {
@@ -9044,15 +9246,26 @@ p.shared-line {
   min-height: 32px;
   padding: 0 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
-  color: inherit;
+  color: var(--note-text);
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
-.chat-model:hover {
+.chat-model:hover,
+.chat-model[aria-expanded="true"] {
   background: color-mix(in srgb, var(--note-text) 10%, transparent);
+}
+
+/* Without a model nothing can be sent: this is the next step. */
+.chat-model.wanted {
+  border: 1px solid var(--accent);
+  font-weight: 600;
+}
+
+.chat-model > svg {
+  flex: none;
 }
 
 .chat-model-name {
@@ -9061,52 +9274,396 @@ p.shared-line {
   white-space: nowrap;
 }
 
+/* Where the note goes when it leaves this computer: the name gives way first, never this. */
 .chat-model-place {
-  overflow: hidden;
+  flex: none;
+  white-space: nowrap;
+}
+
+.chat-model-effort {
+  flex: none;
   color: var(--note-muted);
+}
+
+@media (max-width: 260px) {
+  .chat-model:has(.chat-model-place) {
+    gap: 4px;
+    padding-inline: 4px;
+  }
+
+  .chat-model-place ~ .chat-model-effort,
+  .chat-model-place ~ svg {
+    display: none;
+  }
+}
+
+.chat-model-wait {
+  padding: 0 8px;
+  color: var(--note-muted);
+  font-size: 12.5px;
+  line-height: 32px;
+}
+
+.chat-waiting {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  color: var(--note-muted);
+  font-size: 12px;
+  list-style: none;
+}
+
+/* The window for choosing a model (ChatModelPicker.tsx sets its place and height). */
+.chat-picker {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-raised);
+  box-shadow: 0 12px 32px var(--shadow);
+  color: var(--text);
+  font-size: 13px;
+  transform-origin: bottom left;
+  animation: menu-in 150ms var(--ease-out);
+}
+
+.chat-picker:focus {
+  outline: none;
+}
+
+.chat-picker .chat-waiting,
+.chat-picker .picker-note {
+  padding: 8px 10px 0;
+  color: var(--muted);
+}
+
+.picker-note {
+  font-size: 12px;
+}
+
+.picker-search {
+  flex: none;
+  margin: 8px 8px 0;
+}
+
+.picker-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+}
+
+.picker-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: 6px;
+  overflow-y: auto;
+  scroll-padding-block: 36px 6px;
+}
+
+.picker-section + .picker-section {
+  margin-top: 8px;
+}
+
+/* Provider and place stay in sight while its models pass below. */
+.picker-head {
+  position: sticky;
+  z-index: 1;
+  top: -6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+  padding: 8px 10px 4px;
+  background: var(--panel-raised);
+}
+
+.picker-provider {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.picker-goes {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.picker-goes > svg {
+  flex: none;
+}
+
+.picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+}
+
+/* Hundreds of rows: only those in sight are drawn. */
+.picker-rest > .picker-row {
+  content-visibility: auto;
+  contain-intrinsic-height: auto 34px;
+}
+
+.picker-row:hover {
+  background: var(--hover);
+}
+
+.picker-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.picker-row[aria-checked="true"] {
+  background: var(--selected);
+  font-weight: 600;
+}
+
+.picker-check {
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  width: 16px;
+  color: var(--accent);
+}
+
+.picker-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* The place is said in words; the dot only repeats how well a model fits this computer. */
-.chat-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--muted);
-}
-
-.chat-dot.good {
-  background: var(--ok);
-}
-
-.chat-dot.slower {
-  background: var(--warn);
-}
-
-.chat-dot.tooLarge {
-  background: var(--danger);
-}
-
-.chat-dot.cloud {
-  border: 1.5px solid currentColor;
-  background: transparent;
-}
-
-.chat-group span {
-  display: block;
-  font-weight: 400;
-  letter-spacing: normal;
-  text-transform: none;
-}
-
-.chat-menu-note {
-  max-width: min(260px, calc(100vw - 36px));
-  margin: 0;
-  padding: 6px 10px;
+.picker-hint {
+  flex: 0 1 auto;
+  overflow: hidden;
   color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-all {
+  color: var(--muted);
+}
+
+.picker-all .picker-check {
+  color: inherit;
+  transform: rotate(-90deg);
+}
+
+.picker-all[aria-expanded="true"] .picker-check {
+  transform: none;
+}
+
+.picker-foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+  padding: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.picker-done {
+  align-self: flex-end;
+}
+
+.chat-picker .secondary-button {
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.chat-picker .secondary-button:hover {
+  background: var(--hover);
+}
+
+.picker-effort {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.picker-effort legend {
+  padding: 0 4px 6px;
+  font-weight: 600;
+}
+
+/* Only where the steps have no room for their names. */
+.picker-effort-now {
+  display: none;
+}
+
+.chat-picker .picker-effort .picker-note {
+  padding: 6px 4px 0;
+}
+
+.effort-steps {
+  display: flex;
+  gap: 3px;
+}
+
+.effort-step {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 0 4px;
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
   font-size: 11.5px;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.effort-step::before {
+  align-self: stretch;
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text) 18%, transparent);
+  content: "";
+}
+
+.effort-step.filled::before {
+  background: var(--accent);
+}
+
+/* "Default" is no level: it stands a little apart from the bar. */
+.effort-step.standard {
+  margin-right: 8px;
+}
+
+.effort-step:hover {
+  background: var(--hover);
+}
+
+.effort-step.selected {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.effort-step:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+}
+
+.effort-step input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.effort-step > span {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* A narrow sticky note: the bar without names, the chosen level beside its title. */
+@media (max-width: 340px) {
+  .effort-step > span {
+    display: none;
+  }
+
+  .effort-step {
+    min-height: 28px;
+    padding-block: 11px;
+  }
+
+  .picker-effort-now {
+    display: inline;
+    margin-left: 8px;
+    color: var(--muted);
+    font-weight: 400;
+  }
+
+  .picker-goes {
+    font-size: 11.5px;
+  }
+}
+
+/* A low window scrolls as a whole: list, levels and "Done" one after the other. */
+@media (max-height: 360px) {
+  .chat-picker {
+    display: block;
+    overflow-y: auto;
+    scroll-padding-block: 48px 60px;
+  }
+
+  .picker-search {
+    height: 28px;
+    margin: 6px 6px 0;
+  }
+
+  .picker-list {
+    flex: none;
+    overflow: visible;
+  }
+
+  .picker-head {
+    top: 0;
+  }
+
+  .picker-foot {
+    position: sticky;
+    z-index: 2;
+    bottom: 0;
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 4px 6px;
+    background: var(--panel-raised);
+  }
+
+  .picker-effort {
+    flex: 1;
+  }
+
+  .picker-effort .picker-note {
+    display: none;
+  }
+
+  .picker-effort legend {
+    padding-bottom: 2px;
+  }
+
+  .effort-step {
+    min-height: 24px;
+    padding-block: 4px;
+  }
+
+  .chat-picker .picker-done {
+    min-height: 24px;
+    padding-block: 0;
+  }
 }
 
 .cm-ai-removed {
@@ -9183,7 +9740,8 @@ p.shared-line {
   .note-chat .chat-input {
     min-height: 26px;
     max-height: 48px;
-    padding: 3px 6px;
+    padding: 4px 8px 2px;
+    font-size: 12px;
   }
 
   .note-chat .chat-box {
@@ -9191,14 +9749,60 @@ p.shared-line {
     padding: 4px 6px;
   }
 
-  .chat-model-place {
+  /* The way out takes no line of its own: it stands in the corner, and what is there makes room. */
+  .chat-head {
+    position: absolute;
+    z-index: 1;
+    top: 3px;
+    right: 8px;
+  }
+
+  .chat-head > svg,
+  .chat-head h2,
+  .chat-hello > p {
     display: none;
   }
 
-  /* One line for model, stop or send, and close. */
-  .chat-foot .chat-actions {
-    flex: none;
-    flex-wrap: nowrap;
+  .chat-body:not(:empty) {
+    padding-right: 28px;
+  }
+
+  .chat-body:empty {
+    display: none;
+  }
+
+  /* One flowing sentence with its button at the end, so the field below stays whole. */
+  .chat-selection {
+    display: block;
+    padding: 2px 8px 0;
+    line-height: 1.2;
+  }
+
+  .chat-body:empty ~ .chat-card .chat-input,
+  .chat-body:empty ~ .chat-card .chat-selection {
+    padding-right: 32px;
+  }
+
+  .chat-ideas {
+    gap: 3px;
+  }
+
+  .note-chat .chat-idea {
+    min-height: 24px;
+    padding: 2px 8px;
+  }
+
+  .chat-foot {
+    padding: 2px;
+  }
+
+  .chat-send {
+    width: 30px;
+  }
+
+  .chat-decide {
+    gap: 3px 8px;
+    padding: 4px 6px;
   }
 
   /* What a proposal loses stands before the turns: it is read before "Keep". */
@@ -9232,8 +9836,27 @@ p.shared-line {
     line-height: 1.15;
   }
 
-  .note-chat:has(.chat-decide) .chat-input {
+  /* Clear of the button that closes the chat. */
+  .chat-selection {
+    padding-right: 32px;
+  }
+
+  .chat-consent > p {
+    padding-right: 22px;
+  }
+
+  .note-chat:has(.chat-decide) .chat-card,
+  .chat-decide > p,
+  .chat-body.deciding .chat-question,
+  .chat-hello {
     display: none;
+  }
+
+  .chat-decide {
+    justify-content: flex-start;
+    padding: 2px;
+    border: 0;
+    background: transparent;
   }
 
   .note:has(.note-chat:not([hidden])) > .cursor-footer {

@@ -215,10 +215,28 @@ const helpOpen = () => [
   },
 ];
 
-/** Opens the chat of the open note and asks for two tasks (ADR 0050). */
-const askChat = (ready) => [
-  { run: click(`button[aria-label="${uiText("chat.title")}"]`), ready: shows(".chat-input") },
-  { ready: shows(".chat-model-name", "qwen3:8b") },
+const chatToggle = (ready) => ({
+  run: click(`button[aria-label="${uiText("chat.title")}"]`),
+  ready,
+});
+
+/** Opens the chat of the open note (ADR 0050), its model known. */
+const openChat = (model = "qwen3:8b") => [
+  chatToggle(shows(".chat-input")),
+  { ready: shows(".chat-model-name", model) },
+];
+
+/** The window with the models over the open chat. */
+const openPicker = (model) => [
+  ...openChat(model),
+  { run: click(".chat-model"), ready: shows(".chat-picker .picker-row") },
+];
+
+const chatSendable = `(!${DOC}.querySelector(${JSON.stringify(`.chat-foot button[aria-label="${uiText("chat.send")}"]`)}).disabled)`;
+
+/** Opens the chat of the open note and asks for two tasks. */
+const askChat = (ready, model) => [
+  ...openChat(model),
   {
     run: `(() => {
       const input = ${DOC}.querySelector(".chat-input");
@@ -228,7 +246,7 @@ const askChat = (ready) => [
       input.dispatchEvent(new win.Event("input", { bubbles: true }));
       return true;
     })()`,
-    ready: `(!${DOC}.querySelector(${JSON.stringify(`.chat-foot button[aria-label="${uiText("chat.send")}"]`)}).disabled)`,
+    ready: chatSendable,
   },
   { run: click(`.chat-foot button[aria-label="${uiText("chat.send")}"]`), ready },
 ];
@@ -256,14 +274,66 @@ function chatScenes() {
     writing: () => askChat(shows(".cm-ai-added")),
     proposal: () => askChat(shows(".chat-decide")),
     lost: () => askChat(shows(".chat-decide")),
-    consent: () => askChat(shows(".chat-consent")),
+    consent: () => askChat(shows(".chat-consent"), "OpenAI: GPT Latest"),
     error: () => askChat(shows(".chat-turn .chat-status")),
-    menu: () => [
+    // Nothing asked yet; "none": no provider ready; "short": a Hangar without the full catalog.
+    empty: () => openChat(),
+    idea: () => [...openChat(), { run: click(".chat-idea"), ready: chatSendable }],
+    none: () => [chatToggle(shows(".chat-waiting"))],
+    thinking: () => askChat(shows(".chat-time")),
+    menu: () => openPicker(),
+    // The closed button: a model on the internet with a level, one on another computer.
+    cloud: () => openChat("Claude Sonnet"),
+    network: () => openChat("llama3.3:70b"),
+    selection: () => [
+      ...openChat("llama3.3:70b"),
       {
-        run: click(`button[aria-label="${uiText("chat.title")}"]`),
-        ready: shows(".chat-model-name", "qwen3:8b"),
+        run: `(() => {
+          const doc = ${DOC};
+          doc.querySelector(".cm-content").focus();
+          const lines = doc.querySelectorAll(".cm-line");
+          const range = doc.createRange();
+          range.selectNodeContents([...lines].find((line) => line.textContent.length > 5));
+          const picked = doc.defaultView.getSelection();
+          picked.removeAllRanges();
+          picked.addRange(range);
+          return true;
+        })()`,
+        ready: shows(".chat-selection"),
       },
-      { run: click(".chat-model"), ready: shows(".popup-menu .chat-menu-note") },
+    ],
+    short: () => openPicker("qwen3:8b"),
+    levels: () => openPicker("Claude Sonnet"),
+    standard: () => openPicker("Claude Opus"),
+    many: () => [
+      ...openPicker(),
+      {
+        run: click(".picker-all"),
+        ready: count(".picker-row", 400),
+      },
+      {
+        run: `(() => {
+          const doc = ${DOC};
+          const list = doc.querySelector(".picker-list");
+          const box = list.scrollHeight > list.clientHeight ? list : list.parentElement;
+          box.scrollTop = doc.querySelector(".picker-all").offsetTop - 60;
+          return true;
+        })()`,
+        ready: "true",
+      },
+    ],
+    search: () => [
+      ...openPicker(),
+      {
+        run: `(() => {
+          const input = ${DOC}.querySelector(".picker-search input");
+          const win = input.ownerDocument.defaultView;
+          Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value").set.call(input, "cobalt 13");
+          input.dispatchEvent(new win.Event("input", { bubbles: true }));
+          return true;
+        })()`,
+        ready: shows(".picker-row", "Cobalt: Model 13"),
+      },
     ],
     off: () => [
       { run: click(`button[aria-label="${uiText("chat.title")}"]`), ready: shows(".chat-box") },

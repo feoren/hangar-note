@@ -356,6 +356,7 @@ const DEFINITIONS: Record<Appearance, Definition> = {
       "--brand-mark": "#ffe7b8",
       "--shadow": "rgb(255 255 255 / 0%)",
       "--scrim": "rgb(0 0 0 / 55%)",
+      "--field-edge": "60%",
     },
   },
 };

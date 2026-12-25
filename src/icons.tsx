@@ -504,3 +504,29 @@ export function SparkleIcon(props: IconProps) {
     </Svg>
   );
 }
+
+/** Two computers: a text goes from this one to the other. */
+export function NetworkIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="1.5" y="2.5" width="8" height="5.5" rx="1" />
+      <rect x="6.5" y="8" width="8" height="5.5" rx="1" fill="none" />
+    </Svg>
+  );
+}
+
+export function CloudIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4.5 12.75h7a3 3 0 0 0 .55-5.95 4.25 4.25 0 0 0-8.2 1.15 2.5 2.5 0 0 0 .65 4.8z" />
+    </Svg>
+  );
+}
+
+export function StopIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
+    </Svg>
+  );
+}

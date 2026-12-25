@@ -5,20 +5,29 @@
 // keeps the panel there: nothing but "Keep" or "Discard" decides about it. So does a run or a
 // question while the note stops offering the chat: what waits never vanishes without a word.
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
-import { chatBackend, type ChatModel, type ModelsView } from "./chatApi";
+import { chatBackend } from "./chatApi";
 import {
   createChatController,
   LONG_NOTE_CHARS,
   type ChatHost,
   type ChatState,
 } from "./chatController";
+import { ModelButton, WaitingProviders } from "./ChatModelPicker";
+import { effortFor, elapsedText, withIdea } from "./chatModels";
+import { allowed, lostText, unavailableText } from "./chatRules";
 import { visible } from "./hiddenChars";
 import { useT, type MessageKey } from "./i18n";
-import { ChevronDownIcon, CloseIcon, SendIcon, SparkleIcon } from "./icons";
-import { allowed, groupOf, lostText, unavailableText, type ModelGroup } from "./chatRules";
-import { PopupMenu, type MenuItem } from "./PopupMenu";
+import { AlertIcon, CheckIcon, CloseIcon, SendIcon, SparkleIcon, StopIcon } from "./icons";
+import { Named } from "./Named";
 import { chatShortcutLabel, currentPlatform, matchChatShortcut } from "./shortcuts";
 
 const PLATFORM = currentPlatform();
@@ -43,128 +52,54 @@ export function ChatButton({ open, onToggle }: { open: boolean; onToggle: () => 
   );
 }
 
-const GROUPS: readonly { group: ModelGroup; title: MessageKey; hint: MessageKey }[] = [
-  { group: "here", title: "chat.groupHere", hint: "chat.groupHereHint" },
-  { group: "network", title: "chat.groupNetwork", hint: "chat.groupNetworkHint" },
-  { group: "cloud", title: "chat.groupCloud", hint: "chat.groupCloudHint" },
+/** Ready questions for a new chat: the words on the button and the question itself. */
+const IDEAS: readonly { name: MessageKey; text: MessageKey }[] = [
+  { name: "chat.ideaSummary", text: "chat.ideaSummaryText" },
+  { name: "chat.ideaTasks", text: "chat.ideaTasksText" },
+  { name: "chat.ideaSpelling", text: "chat.ideaSpellingText" },
+  { name: "chat.ideaShorter", text: "chat.ideaShorterText" },
 ];
 
-const PLACE: Record<ModelGroup, MessageKey> = {
-  here: "chat.placeHere",
-  network: "chat.placeNetwork",
-  cloud: "chat.placeCloud",
-};
+/** After this long without a word the wait is explained. */
+const LONG_THINKING_MS = 30_000;
 
-const FIT: Partial<Record<NonNullable<ChatModel["fit"]>, MessageKey>> = {
-  good: "chat.fitGood",
-  slower: "chat.fitSlower",
-  tooLarge: "chat.fitTooLarge",
-};
-
-function Dot({ model }: { model: ChatModel }) {
-  const tone = groupOf(model) === "cloud" ? "cloud" : (model.fit ?? "unknown");
-  return <span className={`chat-dot ${tone}`} aria-hidden="true" />;
-}
-
-function ModelButton({
-  models,
-  modelId,
-  shared,
-  truncated,
-  onChoose,
-}: {
-  models: Extract<ModelsView, { status: "ok" }>["models"];
-  modelId: string | null;
-  shared: boolean;
-  truncated: boolean;
-  onChoose: (id: string) => void;
-}) {
+/** That the AI is at work and for how long; a screen reader hears the turns of a run instead. */
+function Working({ thinking }: { thinking: boolean }) {
   const t = useT();
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const current = models.find((model) => model.id === modelId);
-  const items = (): MenuItem[] => {
-    const list: MenuItem[] = [];
-    for (const { group, title, hint } of GROUPS) {
-      const members = models.filter((model) => groupOf(model) === group);
-      if (members.length === 0) continue;
-      list.push({
-        type: "custom",
-        key: `head-${group}`,
-        content: (
-          <p className="menu-heading chat-group">
-            {t(title)}
-            <span>{shared && group !== "here" ? t("chat.teamOnly") : t(hint)}</span>
-          </p>
-        ),
-      });
-      for (const model of members) {
-        const fit = group === "cloud" ? undefined : FIT[model.fit ?? "unknown"];
-        list.push({
-          type: "action",
-          key: model.id,
-          label: model.name,
-          hint: [model.source, fit && t(fit)].filter(Boolean).join(" · "),
-          ariaLabel: [model.name, model.source, t(PLACE[group]), fit && t(fit)]
-            .filter(Boolean)
-            .join(", "),
-          leading: <Dot model={model} />,
-          checked: model.id === modelId,
-          radio: true,
-          disabled: !allowed(model, shared),
-          run: () => {
-            onChoose(model.id);
-          },
-        });
-      }
-    }
-    list.push({
-      type: "custom",
-      key: "note",
-      content: (
-        <p className="chat-menu-note">
-          {t("chat.listNote")} {truncated && t("chat.listTruncated")}
-        </p>
-      ),
-    });
-    return list;
-  };
+  const [passed, setPassed] = useState(0);
+  useEffect(() => {
+    const start = Date.now();
+    const timer = setInterval(() => {
+      setPassed(Date.now() - start);
+    }, 1_000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, []);
+  const time = elapsedText(passed);
   return (
-    <>
-      <button
-        type="button"
-        className="chat-model"
-        aria-haspopup="menu"
-        aria-expanded={anchor !== null}
-        disabled={models.length === 0}
-        onClick={(event) => {
-          setAnchor(anchor === null ? event.currentTarget : null);
-        }}
-      >
-        {current && <Dot model={current} />}
-        <span className="chat-model-name">{current?.name ?? t("chat.chooseModel")}</span>
-        {current && <span className="chat-model-place">{t(PLACE[groupOf(current)])}</span>}
-        <ChevronDownIcon size={12} />
-      </button>
-      {anchor !== null && (
-        <PopupMenu
-          items={items}
-          label={t("chat.model")}
-          anchor={anchor}
-          align="start"
-          onClose={() => {
-            setAnchor(null);
-          }}
-        />
+    <div className="chat-working" aria-hidden="true">
+      <p>
+        <span className="chat-dots">
+          <span />
+          <span />
+          <span />
+        </span>
+        {t(thinking ? "chat.thinking" : "chat.writing")}
+        {time !== null && <span className="chat-time">{time}</span>}
+      </p>
+      {thinking && passed >= LONG_THINKING_MS && (
+        <p className="chat-status">{t("chat.thinkingLong")}</p>
       )}
-    </>
+    </div>
   );
 }
 
-/** What a proposal does, to be read before it is kept. */
-function proposalLines(t: ReturnType<typeof useT>, state: ChatState): string[] {
+/** The links a proposal adds, to be read before it is kept. */
+function newLinks(t: ReturnType<typeof useT>, state: ChatState): string[] {
   if (state.phase.kind !== "proposal") return [];
-  const { lost, places } = state.phase;
-  const lines = [t("chat.changes", { count: places })];
+  const { lost } = state.phase;
+  const lines: string[] = [];
   if (lost.added.length > 0) {
     const links = t("chat.newLinks", { links: lost.added.map(visible).join(", ") });
     const more = lost.more > 0 ? t("chat.moreLinks", { count: lost.more }) : null;
@@ -184,7 +119,8 @@ function announcement(t: ReturnType<typeof useT>, state: ChatState): string {
       return [
         t("chat.ready"),
         lostText(t, state.phase.lost),
-        ...proposalLines(t, state),
+        t("chat.changes", { count: state.phase.places }),
+        ...newLinks(t, state),
         visible(last?.reply ?? ""),
       ]
         .filter(Boolean)
@@ -198,6 +134,13 @@ function announcement(t: ReturnType<typeof useT>, state: ChatState): string {
     default:
       return "";
   }
+}
+
+/** Takes the focus only where it can: a small sticky note leaves out the question for a while. */
+function focusOn(target: HTMLElement | null): boolean {
+  if (target === null || target.getClientRects().length === 0) return false;
+  target.focus();
+  return true;
 }
 
 /** A dialog that is not around the note holds the keys. */
@@ -238,12 +181,26 @@ export function NoteChat(props: NoteChatProps) {
   const section = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const consent = useRef<HTMLDivElement>(null);
+  const decision = useRef<HTMLDivElement>(null);
+  const without = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const { phase, entries, models, problem } = state;
   const busy = phase.kind === "starting" || phase.kind === "writing";
   // Opened and no longer offered, the panel stays for what it holds, until it is closed.
   const holds = phase.kind !== "idle" || entries.length > 0 || problem !== null;
   const shown = state.undecided || (open && (offered || holds));
+
+  // Before the panel is watched, so one that opens out of sight reads nothing yet.
+  useEffect(() => {
+    const tell = () => {
+      controller.rest(hidden || document.hidden);
+    };
+    tell();
+    document.addEventListener("visibilitychange", tell);
+    return () => {
+      document.removeEventListener("visibilitychange", tell);
+    };
+  }, [controller, hidden]);
 
   useEffect(() => {
     if (!shown) return;
@@ -279,34 +236,39 @@ export function NoteChat(props: NoteChatProps) {
   }, [reachable, open, hidden, onOpenChange]);
 
   // The focus follows the person, never the run: the question after opening, and again after a
-  // run only when the focus is in the chat already. It never lands on "Keep".
+  // step of the chat only when the focus was in the chat already. It never lands on
+  // "Keep" or "Start Hangar": the next key of someone typing would press it.
+  const toQuestion = useCallback(() => {
+    if (!focusOn(input.current) && !focusOn(decision.current)) focusOn(consent.current);
+  }, []);
   useEffect(() => {
-    if (open && !hidden) input.current?.focus();
-  }, [open, hidden]);
-  const wasBusy = useRef(false);
-  const stop = useRef<HTMLButtonElement>(null);
-  // Noted before the panel is drawn anew: "Stop" goes with the run and takes the focus with it.
-  const onStop = useRef(false);
+    if (open && !hidden) toQuestion();
+  }, [open, hidden, toQuestion]);
+  // Noted before the panel is drawn anew: what goes with a step takes the focus with it.
+  const inside = useRef(false);
   useEffect(
     () =>
       controller.subscribe(() => {
-        onStop.current = stop.current !== null && document.activeElement === stop.current;
+        inside.current = section.current?.contains(document.activeElement) === true;
       }),
     [controller],
   );
-  useEffect(() => {
-    if (
-      wasBusy.current &&
-      !busy &&
-      (onStop.current || section.current?.contains(document.activeElement))
-    ) {
-      input.current?.focus();
-    }
+  const missing = models?.status === "unavailable" ? models.reason : null;
+  const wasBusy = useRef(false);
+  // After the panel is drawn: only now the question to agree to is gone and the field is back.
+  useLayoutEffect(() => {
+    const ended = wasBusy.current && !busy;
     wasBusy.current = busy;
-  }, [busy]);
-  useEffect(() => {
-    if (phase.kind === "consent") consent.current?.focus();
-  }, [phase.kind]);
+    if (phase.kind === "consent") {
+      consent.current?.focus();
+      return;
+    }
+    const active = document.activeElement;
+    const kept = active !== null && active !== document.body && active.getClientRects().length > 0;
+    if (!inside.current || (kept && !ended)) return;
+    if (missing === null || busy) toQuestion();
+    else focusOn(without.current);
+  }, [phase.kind, busy, missing, toQuestion]);
 
   // The latest turn is in sight, in a small window the whole middle scrolls; there a proposal
   // shows from the top, where what it loses is said.
@@ -327,10 +289,12 @@ export function NoteChat(props: NoteChatProps) {
   if (!shown) return <span ref={anchor} hidden />;
 
   const usable = models?.status === "ok" ? models : null;
-  const missing = models?.status === "unavailable" ? models.reason : null;
   const needsHangar = missing === "unreachable" || missing === "notInstalled";
   const lost = phase.kind === "proposal" ? lostText(t, phase.lost) : null;
   const current = usable?.models.find((model) => model.id === state.modelId);
+  const effort = current ? effortFor(current, state.efforts, usable?.efforts ?? {}) : null;
+  const none = usable?.models.some((model) => allowed(model, shared)) === false;
+  const fresh = entries.length === 0 && phase.kind === "idle" && usable !== null && !none;
   // Said before the question goes and until the proposal is decided.
   const unchecked =
     busy || phase.kind === "proposal"
@@ -360,7 +324,53 @@ export function NoteChat(props: NoteChatProps) {
         <p className="sr-only" role="status">
           {announcement(t, state)}
         </p>
+        <div className="chat-head">
+          <SparkleIcon size={14} />
+          <h2>{t("chat.title")}</h2>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t("chat.close")}
+            title={t("chat.close")}
+            onClick={() => {
+              onOpenChange(false);
+            }}
+          >
+            <CloseIcon />
+          </button>
+        </div>
         <div className={phase.kind === "proposal" ? "chat-body deciding" : "chat-body"}>
+          {fresh && (
+            <div className="chat-hello">
+              <p>
+                {t("chat.hello")}{" "}
+                <span>{t(state.modelId === null ? "chat.helloChoose" : "chat.helloSafe")}</span>
+              </p>
+              <div className="chat-ideas" role="group" aria-label={t("chat.ideas")}>
+                {IDEAS.map(({ name, text }) => (
+                  <button
+                    key={name}
+                    type="button"
+                    className="chat-idea"
+                    title={t(text)}
+                    onClick={() => {
+                      // Filled in, not sent: the person sees what goes out and can change it.
+                      setQuestion(
+                        withIdea(
+                          question,
+                          t(text),
+                          IDEAS.map((each) => t(each.text)),
+                        ),
+                      );
+                      input.current?.focus();
+                    }}
+                  >
+                    {t(name)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {entries.length > 0 && (
             <div className="chat-log" ref={log}>
               {entries.map((entry) => (
@@ -370,7 +380,8 @@ export function NoteChat(props: NoteChatProps) {
                   {entry.status !== null && <p className="chat-status">{t(entry.status)}</p>}
                   {entry.cut && <p className="chat-problem">{t("chat.incomplete")}</p>}
                   {entry.outcome !== null && (
-                    <p className="chat-status">
+                    <p className="chat-status chat-outcome">
+                      {entry.outcome === "kept" && <CheckIcon size={12} />}
                       {t(entry.outcome === "kept" ? "chat.kept" : "chat.discarded")}
                     </p>
                   )}
@@ -378,15 +389,17 @@ export function NoteChat(props: NoteChatProps) {
               ))}
             </div>
           )}
-          {busy && (
-            <p className="chat-status chat-working" aria-hidden="true">
-              {t(phase.kind === "writing" && phase.thinking ? "chat.thinking" : "chat.writing")}
-            </p>
-          )}
+          {busy && <Working thinking={phase.kind === "writing" && phase.thinking} />}
           {unchecked && <p className="chat-problem">{t("chat.lengthUnchecked")}</p>}
           {problem && !said && <p className="chat-problem">{t(problem.key, problem.params)}</p>}
           {missing !== null && (
-            <div className="chat-box">
+            <div
+              className="chat-box"
+              ref={without}
+              tabIndex={-1}
+              role="group"
+              aria-label={t(unavailableText(missing))}
+            >
               <p>{t(unavailableText(missing))}</p>
               {needsHangar && (
                 <button
@@ -401,9 +414,19 @@ export function NoteChat(props: NoteChatProps) {
               )}
             </div>
           )}
-          {usable?.models.length === 0 && <p className="chat-problem">{t("chat.noModels")}</p>}
-          {lost !== null && <p className="chat-problem chat-lost">{lost}</p>}
-          {proposalLines(t, state).map((line) => (
+          {none && (
+            <div className="chat-box">
+              <p>{t(shared && usable.models.length > 0 ? "chat.teamOnly" : "chat.noModels")}</p>
+              <WaitingProviders offered={usable} shared={shared} />
+            </div>
+          )}
+          {lost !== null && (
+            <p className="chat-problem chat-lost">
+              <AlertIcon size={14} />
+              <span>{lost}</span>
+            </p>
+          )}
+          {newLinks(t, state).map((line) => (
             <p key={line} className="chat-status">
               {line}
             </p>
@@ -419,25 +442,20 @@ export function NoteChat(props: NoteChatProps) {
             aria-describedby="chat-consent-text"
           >
             <p id="chat-consent-text">
-              {[
-                t(phase.network ? "chat.consentNetwork" : "chat.consentCloud", {
-                  name: phase.source,
-                }),
-                t("chat.consentLasts"),
-                phase.history === null
-                  ? ""
-                  : t(phase.history ? "chat.consentHistoryAlong" : "chat.consentHistoryStays"),
-              ].join(" ")}
+              <Named
+                text={phase.network ? "chat.consentNetwork" : "chat.consentCloud"}
+                name={phase.source}
+              />{" "}
+              {t("chat.consentLasts")}
+              {phase.history !== null &&
+                ` ${t(phase.history ? "chat.consentHistoryAlong" : "chat.consentHistoryStays")}`}
             </p>
             <div className="chat-actions">
               <button
                 type="button"
                 className="secondary-button"
                 disabled={state.agreeing}
-                onClick={() => {
-                  controller.decline();
-                  input.current?.focus();
-                }}
+                onClick={controller.decline}
               >
                 {t("chat.cancel")}
               </button>
@@ -446,7 +464,8 @@ export function NoteChat(props: NoteChatProps) {
                 className="primary-button"
                 disabled={state.agreeing}
                 onClick={() => {
-                  input.current?.focus();
+                  // Both buttons lock meanwhile; Escape still declines from here.
+                  consent.current?.focus();
                   void controller.agree().then((sent) => {
                     if (sent) setQuestion("");
                   });
@@ -463,113 +482,124 @@ export function NoteChat(props: NoteChatProps) {
           </p>
         )}
         {phase.kind === "proposal" && (
-          <div className="chat-actions chat-decide">
-            <button
-              type="button"
-              className="primary-button"
-              onClick={() => {
-                controller.keep();
-                input.current?.focus();
-              }}
-            >
-              {t("chat.keep")}
-            </button>
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => {
-                controller.discard();
-                input.current?.focus();
-              }}
-            >
-              {t("chat.discard")}
-            </button>
-          </div>
-        )}
-        {note.selected && !busy && phase.kind !== "proposal" && usable !== null && (
-          <p className="chat-status chat-selection">
-            {t("chat.selectionOnly")}
-            <button type="button" className="chat-link" onClick={controller.unselect}>
-              {t("chat.selectionClear")}
-            </button>
-          </p>
-        )}
-        {missing === null && (
-          <textarea
-            ref={input}
-            className="chat-input"
-            rows={1}
-            maxLength={4000}
-            value={question}
-            readOnly={busy}
-            aria-label={t("chat.question")}
-            placeholder={t(
-              busy
-                ? "chat.lockedPlaceholder"
-                : phase.kind === "proposal"
-                  ? "chat.againPlaceholder"
-                  : "chat.placeholder",
-            )}
-            onChange={(event) => {
-              setQuestion(event.target.value);
-            }}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              submit();
-            }}
-          />
-        )}
-        <div className="chat-foot">
-          {usable ? (
-            <ModelButton
-              models={usable.models}
-              modelId={state.modelId}
-              shared={shared}
-              truncated={usable.truncated === true}
-              onChoose={controller.choose}
-            />
-          ) : (
-            <span />
-          )}
-          <span className="chat-actions">
-            {busy ? (
+          <div
+            ref={decision}
+            className="chat-decide"
+            role="group"
+            tabIndex={-1}
+            aria-label={t("chat.ready")}
+          >
+            <p>
+              <strong>{t("chat.ready")}</strong>{" "}
+              <span>{t("chat.changes", { count: phase.places })}</span>
+            </p>
+            <div className="chat-actions">
               <button
-                ref={stop}
                 type="button"
-                className="secondary-button"
+                className="primary-button"
                 onClick={() => {
-                  controller.stop();
+                  controller.keep();
                   input.current?.focus();
                 }}
               >
-                {t("chat.stop")}
+                {t("chat.keep")}
               </button>
-            ) : missing !== null ? null : (
               <button
                 type="button"
-                className="icon-button"
-                aria-label={t("chat.send")}
-                title={t("chat.send")}
-                disabled={question.trim() === "" || usable === null || state.modelId === null}
-                onClick={submit}
+                className="secondary-button"
+                onClick={() => {
+                  controller.discard();
+                  input.current?.focus();
+                }}
               >
-                <SendIcon />
+                {t("chat.discard")}
               </button>
+            </div>
+          </div>
+        )}
+        {(missing === null || busy) && (
+          <div className="chat-card">
+            {note.selected && !busy && phase.kind !== "proposal" && usable !== null && (
+              <p className="chat-selection">
+                {t("chat.selectionOnly")}{" "}
+                <button type="button" className="chat-link" onClick={controller.unselect}>
+                  {t("chat.selectionClear")}
+                </button>
+              </p>
             )}
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={t("chat.close")}
-              title={t("chat.close")}
-              onClick={() => {
-                onOpenChange(false);
-              }}
-            >
-              <CloseIcon />
-            </button>
-          </span>
-        </div>
+            {missing === null && (
+              <textarea
+                ref={input}
+                className="chat-input"
+                rows={1}
+                maxLength={4000}
+                value={question}
+                readOnly={busy}
+                aria-label={t("chat.question")}
+                placeholder={t(
+                  busy
+                    ? "chat.lockedPlaceholder"
+                    : phase.kind === "proposal"
+                      ? "chat.againPlaceholder"
+                      : "chat.placeholder",
+                )}
+                onChange={(event) => {
+                  setQuestion(event.target.value);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) {
+                    return;
+                  }
+                  event.preventDefault();
+                  submit();
+                }}
+              />
+            )}
+            <div className="chat-foot">
+              {missing === null ? (
+                <ModelButton
+                  offered={usable}
+                  modelId={state.modelId}
+                  effort={effort}
+                  shared={shared}
+                  hidden={hidden}
+                  onChoose={controller.choose}
+                  onEffort={controller.chooseEffort}
+                  onLook={controller.look}
+                  onDone={() => {
+                    input.current?.focus();
+                  }}
+                />
+              ) : (
+                <span />
+              )}
+              {busy ? (
+                <button
+                  type="button"
+                  className="secondary-button chat-stop"
+                  onClick={() => {
+                    controller.stop();
+                    input.current?.focus();
+                  }}
+                >
+                  <StopIcon size={14} />
+                  {t("chat.stop")}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="primary-button chat-send"
+                  aria-label={t("chat.send")}
+                  title={t("chat.send")}
+                  disabled={question.trim() === "" || usable === null || state.modelId === null}
+                  onClick={submit}
+                >
+                  <SendIcon />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </section>
     </>
   );

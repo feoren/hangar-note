@@ -23,11 +23,38 @@ vi.mock("./chatApi", () => ({ chatBackend: backend }));
 const LIST = {
   status: "ok",
   models: [
-    { id: "here", name: "m", source: "Ollama", place: "local", network: false, target: "t" },
+    {
+      id: "here",
+      name: "m",
+      source: "Ollama",
+      place: "local",
+      network: false,
+      target: "t",
+      provider: "ollama",
+      recommended: true,
+      efforts: [],
+    },
+    {
+      id: "far",
+      name: "Sonnet",
+      source: "Claude",
+      place: "cloud",
+      network: false,
+      target: "f",
+      provider: "claude",
+      recommended: true,
+      efforts: ["low", "high", "max"],
+    },
+  ],
+  providers: [
+    { id: "ollama", name: "Ollama", place: "local", state: "ready" },
+    { id: "claude", name: "Claude", place: "cloud", state: "ready" },
+    { id: "lm", name: "LM Studio", place: "local", state: "notRunning" },
   ],
   complete: true,
   chosen: null,
   consents: [],
+  efforts: {},
 };
 const DONE: NextView = {
   state: "done",
@@ -336,9 +363,235 @@ describe("the chat panel", () => {
     expect(container.textContent).toContain(createTranslator("en")("chat.moreLinks", { count: 3 }));
   });
 
+  const opener = () => container.querySelector<HTMLButtonElement>(".chat-model");
+  const picker = () => container.querySelector('[role="dialog"]');
+  const row = (name: string) =>
+    Array.from(container.querySelectorAll<HTMLButtonElement>(".picker-row")).find(
+      (each) => each.querySelector(".picker-name")?.textContent === name,
+    );
+  const click = async (target: HTMLElement | null | undefined) => {
+    await act(async () => {
+      target?.click();
+      await Promise.resolve();
+    });
+    await settle();
+  };
+
+  it("fills in a suggestion and sends nothing", async () => {
+    await render(true);
+    await click(button("Make it shorter"));
+    expect(input()?.value).toBe(createTranslator("en")("chat.ideaShorterText"));
+    expect(document.activeElement).toBe(input());
+    expect(backend.start).not.toHaveBeenCalled();
+  });
+
+  it("chooses a model and a level by keyboard, and goes on with the question", async () => {
+    await render(true);
+    await click(opener());
+    expect(document.activeElement).toBe(row("m"));
+    expect(picker()?.textContent).toContain("LM Studio is not running");
+    expect(container.querySelector("fieldset")).toBeNull();
+    await key({ key: "ArrowDown" }, document.activeElement ?? window);
+    expect(document.activeElement).toBe(row("Sonnet"));
+    await click(row("Sonnet"));
+    const levels = Array.from(container.querySelectorAll(".effort-step"));
+    expect(levels.map((each) => each.textContent)).toEqual(["Default", "Low", "High", "Maximum"]);
+    expect(levels[0]?.querySelector("input")?.checked).toBe(true);
+    await click(levels[2]?.querySelector("input"));
+    await click(button("Done"));
+    expect(picker()).toBeNull();
+    expect(document.activeElement).toBe(input());
+    expect(opener()?.textContent).toBe("Sonnet· internet· High");
+  });
+
+  it("closes the models first on Escape, with the focus back on their button", async () => {
+    await render(true);
+    await click(opener());
+    await key({ key: "Escape" }, document.activeElement ?? window);
+    expect(picker()).toBeNull();
+    expect(document.activeElement).toBe(opener());
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps the focus where it is when a provider appears, and catches it when one goes", async () => {
+    let answer: (view: unknown) => void = () => undefined;
+    const lists = () => {
+      backend.models.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    };
+    const give = (view: unknown) =>
+      act(async () => {
+        answer(view);
+        await Promise.resolve();
+      });
+    await render(true);
+    lists();
+    await click(opener());
+    row("Sonnet")?.focus();
+    const lm = { ...LIST.models[0], id: "lm", name: "phi", source: "LM Studio", provider: "lm" };
+    await give({ ...LIST, models: [...LIST.models, lm] });
+    expect(row("phi")).toBeDefined();
+    expect(document.activeElement).toBe(row("Sonnet"));
+    await click(button("Done"));
+    lists();
+    await click(opener());
+    row("Sonnet")?.focus();
+    await give({ ...LIST, models: LIST.models.slice(0, 1) });
+    expect(row("Sonnet")).toBeUndefined();
+    expect(document.activeElement).toBe(picker());
+  });
+
+  it("closes the models and stops reading them while the note is rolled up", async () => {
+    await render(true);
+    await click(opener());
+    await render(true, true);
+    expect(picker()).toBeNull();
+    backend.models.mockClear();
+    vi.useFakeTimers();
+    try {
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(backend.models).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+    await render(true, false);
+    expect(backend.models).toHaveBeenCalledTimes(1);
+    expect(picker()).toBeNull();
+    expect(document.activeElement).toBe(input());
+  });
+
+  it("stops reading the open list while its window is hidden", async () => {
+    await render(true);
+    await click(opener());
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    vi.useFakeTimers();
+    try {
+      document.dispatchEvent(new Event("visibilitychange"));
+      backend.models.mockClear();
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(backend.models).not.toHaveBeenCalled();
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event("visibilitychange"));
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      expect(backend.models).toHaveBeenCalledTimes(1);
+      expect(picker()).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+      hidden.mockRestore();
+    }
+  });
+
+  it("leads from the open list to the notice once Hangar is gone", async () => {
+    await render(true);
+    backend.models.mockResolvedValue({ status: "unavailable", reason: "unreachable" });
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        opener()?.click();
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(document.activeElement).toBe(row("m"));
+      await act(() => vi.advanceTimersByTimeAsync(2_000));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(picker()).toBeNull();
+    expect(document.activeElement).toBe(button("Start Hangar")?.closest('[role="group"]'));
+  });
+
+  it("never puts the focus on Start Hangar when Hangar is missing from the start", async () => {
+    backend.startHangar.mockClear();
+    backend.models.mockResolvedValue({ status: "unavailable", reason: "unreachable" });
+    await render(true);
+    const start = button("Start Hangar");
+    expect(start).toBeDefined();
+    expect(document.activeElement).toBe(start?.closest('[role="group"]'));
+    expect(document.activeElement?.getAttribute("aria-label")).toBeTruthy();
+    expect(backend.startHangar).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Cancel", "idle"],
+    ["Send", "a proposal"],
+  ])("puts the focus back in the question after %s", async (name) => {
+    backend.start.mockResolvedValueOnce({
+      status: "consent",
+      key: "cloud:OpenAI",
+      source: "OpenAI",
+      network: false,
+    });
+    await render(true);
+    await ask("Change it");
+    const pressed = button(name);
+    pressed?.focus();
+    // As in a sticky note: the field is out of sight until the question is gone.
+    const seen: (boolean | null)[] = [];
+    input()?.addEventListener("focus", () => {
+      seen.push(container.querySelector('[role="alertdialog"]') === null);
+    });
+    await click(pressed);
+    expect(seen[0]).toBe(true);
+    expect(seen).not.toContain(false);
+    expect(document.activeElement).toBe(input());
+  });
+
+  it("says on the button when a text leaves this computer", async () => {
+    const [here, far] = LIST.models;
+    const named = () => opener()?.querySelector(".chat-model-place")?.textContent;
+    await render(true);
+    expect(named()).toBeUndefined();
+    act(() => {
+      root.unmount();
+    });
+    root = createRoot(container);
+    backend.models.mockResolvedValue({ ...LIST, chosen: "far" });
+    await render(true);
+    expect(named()).toBe("· internet");
+    expect(opener()?.getAttribute("aria-label")).toBe("Choose model, Sonnet, internet");
+    act(() => {
+      root.unmount();
+    });
+    root = createRoot(container);
+    const away = { ...here, network: true };
+    backend.models.mockResolvedValue({ ...LIST, models: [away, far], chosen: "here" });
+    await render(true);
+    expect(named()).toBe("· other PC");
+  });
+
+  it("keeps names from outside apart in a sentence", async () => {
+    backend.start.mockResolvedValue({
+      status: "consent",
+      key: "cloud:שלום",
+      source: "שלום",
+      network: false,
+    });
+    await render(true);
+    await ask("Change it");
+    const text = container.querySelector("#chat-consent-text");
+    expect(text?.querySelector("bdi")?.textContent).toBe("שלום");
+    expect(text?.textContent).toContain("go to שלום. Send them? Your consent");
+  });
+
+  it("offers a shared note only models on this computer", async () => {
+    await render(true, false, true, true);
+    await click(opener());
+    expect(row("Sonnet")).toBeUndefined();
+    expect(picker()?.textContent).toContain(createTranslator("en")("chat.teamOnly"));
+  });
+
+  it("names the providers that are not ready when there is no model", async () => {
+    backend.models.mockResolvedValue({ ...LIST, models: [] });
+    await render(true);
+    expect(container.querySelector(".chat-body")?.textContent).toContain(
+      "LM Studio is not running",
+    );
+    expect(container.querySelector(".chat-idea")).toBeNull();
+  });
+
   it("says that only the selection is asked about", async () => {
     await render(true);
-    expect(container.textContent).toContain("Only the selected text");
+    expect(container.textContent).toContain(
+      "Changes only the selected text. The AI reads the whole note.",
+    );
     button("Clear")?.click();
     expect(unselect).toHaveBeenCalled();
   });

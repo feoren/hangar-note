@@ -650,10 +650,12 @@ describe("a run of the chat in a shared note", () => {
     const here = { id: "here", name: "m", source: "Ollama", place: "local", network: false };
     chatBackend.models.mockResolvedValue({
       status: "ok",
-      models: [{ ...here, target: "t" }],
+      models: [{ ...here, target: "t", provider: "ollama", recommended: true, efforts: [] }],
       complete: true,
       chosen: "here",
       consents: [],
+      providers: [{ id: "ollama", name: "Ollama", place: "local", state: "ready" }],
+      efforts: {},
     });
     chatBackend.start.mockResolvedValue({ status: "started" });
     chatBackend.next.mockReturnValue(new Promise(() => undefined));

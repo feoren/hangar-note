@@ -11,6 +11,9 @@ const model = (id: string, more: Partial<ChatModel> = {}): ChatModel => ({
   place: "local",
   network: false,
   target: `t-${id}`,
+  provider: "ollama",
+  recommended: true,
+  efforts: [],
   ...more,
 });
 

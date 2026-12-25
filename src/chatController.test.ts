@@ -5,7 +5,7 @@ import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ChatBackend, ModelsView, NextView, StartView } from "./chatApi";
+import type { ChatBackend, ChatModel, ModelsView, NextView, StartView } from "./chatApi";
 import { createChatController } from "./chatController";
 import { chatPreview } from "./editorChat";
 import { createNoteEditor, type NoteEditor } from "./editor";
@@ -45,12 +45,37 @@ const done = (more: Partial<Extract<NextView, { state: "done" }>> = {}): NextVie
 const models: Extract<ModelsView, { status: "ok" }> = {
   status: "ok",
   models: [
-    { id: "here", name: "m", source: "Ollama", place: "local", network: false, target: "t-here" },
-    { id: "far", name: "f", source: "OpenAI", place: "cloud", network: false, target: "t-far" },
+    {
+      id: "here",
+      name: "m",
+      source: "Ollama",
+      place: "local",
+      network: false,
+      target: "t-here",
+      provider: "ollama",
+      recommended: true,
+      efforts: [],
+    },
+    {
+      id: "far",
+      name: "f",
+      source: "OpenAI",
+      place: "cloud",
+      network: false,
+      target: "t-far",
+      provider: "openai",
+      recommended: true,
+      efforts: ["low", "high"],
+    },
   ],
   complete: true,
   chosen: null,
   consents: [],
+  providers: [
+    { id: "ollama", name: "Ollama", place: "local", state: "ready" },
+    { id: "openai", name: "OpenAI", place: "cloud", state: "ready" },
+  ],
+  efforts: { far: "high" },
 };
 
 let cleanup: (() => void)[] = [];
@@ -96,7 +121,7 @@ function setup(options: { starts?: StartView[]; pieces?: NextView[]; saved?: boo
       Promise.resolve(starts.shift() ?? { status: "started" }),
     ),
     next: vi.fn(next),
-    cancel: vi.fn(() => Promise.resolve()),
+    cancel: vi.fn<ChatBackend["cancel"]>(() => Promise.resolve()),
     consent: vi.fn(() => Promise.resolve()),
     startHangar: vi.fn(() => Promise.resolve()),
   };
@@ -318,6 +343,41 @@ describe("before anything is sent", () => {
     expect(s.phase()).toBe("writing");
   });
 
+  it("takes a consent back when the note could not be saved", async () => {
+    const options = {
+      saved: true,
+      starts: [
+        { status: "consent", key: "cloud:OpenAI", source: "OpenAI", network: false },
+      ] satisfies StartView[],
+    };
+    const s = setup(options);
+    await s.ready;
+    await s.controller.send("Make tasks");
+    expect(s.phase()).toBe("consent");
+    s.backend.cancel.mockClear();
+    options.saved = false;
+    expect(await s.controller.agree()).toBe(false);
+    expect(s.controller.get().problem).toEqual({ key: "chat.notSaved" });
+    expect(s.backend.start).toHaveBeenCalledTimes(1);
+    expect(s.backend.cancel).toHaveBeenCalledTimes(1);
+    // The mark is newer than the question's, so the backend forgets the consent.
+    expect(s.backend.cancel.mock.lastCall?.[0]).toBeGreaterThan(
+      s.backend.start.mock.calls[0]?.[0] ?? Infinity,
+    );
+  });
+
+  it("leaves a run alone that started with the consent", async () => {
+    const s = setup({
+      starts: [{ status: "consent", key: "cloud:OpenAI", source: "OpenAI", network: false }],
+    });
+    await s.ready;
+    await s.controller.send("Make tasks");
+    s.backend.cancel.mockClear();
+    expect(await s.controller.agree()).toBe(true);
+    expect(s.backend.cancel).not.toHaveBeenCalled();
+    expect(s.phase()).toBe("writing");
+  });
+
   it("warns when a model may cut a long note unnoticed", async () => {
     const s = setup();
     await s.ready;
@@ -396,6 +456,141 @@ describe("marks, destinations and entries", () => {
       await Promise.resolve();
       expect(s.controller.get().modelId).toBeNull();
     }
+  });
+
+  describe("a model that is missing for a moment", () => {
+    const [here, far] = models.models;
+    if (here === undefined || far === undefined) throw new Error("two models");
+    const second = { ...here, id: "second", recommended: false };
+    const list = (ids: ChatModel[], complete = true): typeof models => ({
+      ...models,
+      models: ids,
+      complete,
+    });
+    const reader = async (first: typeof models, id: string) => {
+      const s = setup();
+      await s.ready;
+      const read = async (view: ModelsView) => {
+        s.backend.models.mockResolvedValue(view);
+        s.controller.watch();
+        await vi.waitFor(() => {
+          expect(s.controller.get().models).toEqual(view);
+        });
+        return s.controller.get().modelId;
+      };
+      await read(first);
+      s.controller.choose(id);
+      return { s, read };
+    };
+
+    it.each([
+      ["Hangar still checks the internet", [here, far], "far", list([here], false)],
+      ["the same without a local model", [far], "far", list([], false)],
+      ["the list is empty once", [here, far], "far", list([])],
+      ["the local provider is away", [here, second], "second", list([])],
+    ])("is taken up again: %s", async (_name, all, id, without) => {
+      const { read } = await reader(list(all), id);
+      expect(await read(without)).toBeNull();
+      expect(await read(list(all))).toBe(id);
+    });
+
+    it("has to be chosen again when it comes back elsewhere", async () => {
+      const { s, read } = await reader(list([here, far]), "far");
+      expect(await read(list([here], false))).toBeNull();
+      const moved = { ...far, target: "t-other" };
+      expect(await read(list([here, moved]))).toBeNull();
+      expect(s.controller.get().problem).toEqual({ key: "chat.modelChanged" });
+      expect(await read(list([here, moved], false))).toBeNull();
+    });
+
+    it("does not say that nothing was sent while a run goes on", async () => {
+      const { s, read } = await reader(list([here, far]), "far");
+      await s.controller.send("Make tasks");
+      expect(s.phase()).toBe("writing");
+      expect(await read(list([here], false))).toBeNull();
+      expect(await read(list([here, { ...far, target: "t-other" }]))).toBeNull();
+      expect(s.controller.get().problem).toEqual({ key: "chat.chooseFirst" });
+      expect(s.phase()).toBe("writing");
+    });
+
+    it("changes nothing once another one was chosen or stepped in", async () => {
+      const chosen = await reader(list([here, second, far]), "far");
+      expect(await chosen.read(list([here, second], false))).toBeNull();
+      chosen.s.controller.choose("second");
+      expect(await chosen.read(list([here, second, far]))).toBe("second");
+      const stepped = await reader(list([here, far]), "far");
+      expect(await stepped.read(list([here]))).toBe("here");
+      expect(await stepped.read(list([here, far]))).toBe("here");
+    });
+  });
+
+  const at = (id: string, change: Partial<(typeof models.models)[number]>): typeof models => ({
+    ...models,
+    chosen: id,
+    models: models.models.map((model) => (model.id === id ? { ...model, ...change } : model)),
+  });
+  const network = { network: true, target: "t-network" };
+  const cloud = { place: "cloud", network: false, target: "t-cloud" } as const;
+
+  it.each([
+    ["this computer to another one", models, at("here", network)],
+    ["another computer to the internet", at("here", network), at("here", cloud)],
+    ["one computer to the next", at("here", network), at("here", { ...network, target: "t2" })],
+    ["one internet address to another", at("here", cloud), at("here", { ...cloud, target: "t2" })],
+  ])("asks to choose again after a model moved from %s", async (_name, before, after) => {
+    const s = setup();
+    await s.ready;
+    const read = async (view: ModelsView) => {
+      s.backend.models.mockResolvedValue(view);
+      s.controller.watch();
+      await vi.waitFor(() => {
+        expect(s.controller.get().models).toEqual(view);
+      });
+    };
+    await read(before);
+    s.controller.choose("here");
+    await read({ status: "unavailable", reason: "busy" });
+    await read(after);
+    // Neither the one chosen last nor one on this computer steps in, however often it is read.
+    await read({ ...after, complete: false });
+    expect(s.controller.get().modelId).toBeNull();
+    expect(s.controller.get().problem?.key).toBe("chat.modelChanged");
+    expect(await s.controller.send("Make tasks")).toBe(false);
+    expect(s.backend.start).not.toHaveBeenCalled();
+    s.controller.choose("here");
+    await read(after);
+    expect(await s.controller.send("Make tasks")).toBe(true);
+  });
+
+  it("keeps a model that moved back to this computer", async () => {
+    const s = setup();
+    await s.ready;
+    s.backend.models.mockResolvedValue(at("far", { place: "local", target: "t-local" }));
+    s.controller.choose("far");
+    s.controller.watch();
+    await vi.waitFor(() => {
+      expect(s.controller.get().models).not.toBe(models);
+    });
+    expect(s.controller.get().modelId).toBe("far");
+    expect(s.controller.get().problem).toBeNull();
+    expect(await s.controller.send("Make tasks")).toBe(true);
+  });
+
+  it("closes the question to agree to when its model moves", async () => {
+    const s = setup({
+      starts: [{ status: "consent", key: "cloud:OpenAI", source: "OpenAI", network: false }],
+    });
+    await s.ready;
+    s.controller.choose("far");
+    await s.controller.send("Make tasks");
+    s.backend.models.mockResolvedValue(at("far", { target: "t2" }));
+    s.controller.watch();
+    await vi.waitFor(() => {
+      expect(s.phase()).toBe("idle");
+    });
+    expect(s.controller.get().problem?.key).toBe("chat.modelChanged");
+    expect(await s.controller.agree()).toBe(false);
+    expect(s.backend.consent).not.toHaveBeenCalled();
   });
 
   it("drops the sentence about Hangar once Hangar answers", async () => {
@@ -572,6 +767,74 @@ describe("twice and out of order", () => {
     expect(s.backend.start).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["declined", "closed"])(
+    "takes the agreement back when %s right after it",
+    async (how) => {
+      const s = setup({ starts: [ask] });
+      await s.ready;
+      await s.controller.send("Make tasks");
+      const asked = s.backend.start.mock.lastCall?.[0];
+      const agreed = s.controller.agree();
+      if (how === "declined") s.controller.decline();
+      else s.controller.close();
+      // Nothing goes out while the agreement may still stand.
+      expect(await s.controller.send("Make tasks")).toBe(false);
+      expect(await agreed).toBe(false);
+      expect(s.backend.cancel).toHaveBeenCalledWith(asked);
+      expect(s.backend.start).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("sends the level shown, and none once Default is chosen", async () => {
+    const { ready, controller, backend, pieces, until } = setup();
+    await ready;
+    controller.choose("far");
+    pieces.push(done({ text: null }));
+    await controller.send("Change it");
+    expect(backend.start.mock.lastCall?.[2].effort).toBe("high");
+    await until("idle");
+    controller.chooseEffort("far", null);
+    await controller.send("Again");
+    expect(backend.start.mock.lastCall?.[2].effort).toBeNull();
+  });
+
+  it("reads the list again only while it is looked at, one question at a time", async () => {
+    vi.useFakeTimers();
+    try {
+      const { controller, backend } = setup();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(backend.models).toHaveBeenCalledTimes(1);
+      controller.look(true);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(backend.models).toHaveBeenCalledTimes(3);
+      let answer: (view: ModelsView) => void = () => undefined;
+      backend.models.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(backend.models).toHaveBeenCalledTimes(4);
+      // The same answer again draws nothing anew.
+      const drawn = controller.get().models;
+      answer(structuredClone(models));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(controller.get().models).toBe(drawn);
+      controller.look(false);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(backend.models).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the open list when Hangar has no time for it", async () => {
+    const { ready, controller, backend } = setup();
+    await ready;
+    backend.models.mockResolvedValueOnce({ status: "unavailable", reason: "busy" });
+    controller.look(true);
+    await vi.waitFor(() => {
+      expect(backend.models).toHaveBeenCalledTimes(2);
+    });
+    expect(controller.get().models?.status).toBe("ok");
+  });
+
   it("drops an overtaken list of models and keeps one timer", async () => {
     const s = setup();
     await s.ready;
@@ -584,14 +847,155 @@ describe("twice and out of order", () => {
       s.controller.watch();
       s.controller.watch();
       const unfinished: ModelsView = { ...models, complete: false };
-      answers[1]?.(unfinished);
       answers[0]?.({ status: "unavailable", reason: "refused" });
+      await vi.advanceTimersByTimeAsync(0);
+      answers[1]?.(unfinished);
       await vi.advanceTimersByTimeAsync(0);
       expect(s.controller.get().models?.status).toBe("ok");
       expect(vi.getTimerCount()).toBe(1);
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("the question for the list of models", () => {
+  const GONE: ModelsView = { status: "unavailable", reason: "unreachable" };
+  type Setup = ReturnType<typeof setup>;
+
+  /** A chat with its list, on a clock of the test, and every later question left open. */
+  async function held(starts: StartView[] = []) {
+    vi.useFakeTimers();
+    const s = setup({ starts });
+    await vi.advanceTimersByTimeAsync(0);
+    const answers: ((view: ModelsView) => void)[] = [];
+    s.backend.models.mockClear();
+    s.backend.models.mockImplementation(
+      () => new Promise<ModelsView>((resolve) => answers.push(resolve)),
+    );
+    return { ...s, answers };
+  }
+  const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const again: [string, StartView[], (s: Setup) => Promise<unknown>][] = [
+    ["a refused start", [{ status: "modelGone" }], (s) => s.controller.send("Change it")],
+    [
+      "the panel closed and opened",
+      [],
+      (s) => {
+        s.controller.close();
+        s.controller.watch();
+        s.controller.watch();
+        return Promise.resolve();
+      },
+    ],
+    ["Hangar started", [], (s) => s.controller.startHangar()],
+  ];
+
+  it.each(again)("goes out once more, never beside another: %s", async (_name, starts, act) => {
+    const s = await held(starts);
+    s.controller.look(true);
+    expect(s.backend.models).toHaveBeenCalledTimes(1);
+    await act(s);
+    await pass(0);
+    expect(s.backend.models).toHaveBeenCalledTimes(1);
+    // What was asked before counts no more: its answer may be out of date.
+    s.answers[0]?.(GONE);
+    await pass(0);
+    expect(s.backend.models).toHaveBeenCalledTimes(2);
+    expect(s.controller.get().models?.status).toBe("ok");
+    s.controller.look(false);
+    s.answers[1]?.(models);
+    await pass(60_000);
+    expect(s.backend.models).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["never answered", "refused"])("blocks no other when %s", async (how) => {
+    const s = await held();
+    if (how === "refused") s.backend.models.mockRejectedValueOnce(new Error("refused"));
+    s.controller.watch();
+    await s.controller.startHangar();
+    await pass(how === "refused" ? 0 : 45_000);
+    expect(s.backend.models).toHaveBeenCalledTimes(2);
+    s.answers.at(-1)?.({ ...models, chosen: "far" });
+    await pass(0);
+    expect(s.controller.get().models).toMatchObject({ chosen: "far" });
+  });
+
+  const waits: [string, ModelsView, boolean][] = [
+    ["an open list", models, true],
+    ["no model yet", { ...models, models: [] }, false],
+    ["Hangar still starting", GONE, false],
+    ["a list still being checked", { ...models, complete: false }, false],
+  ];
+
+  it.each(waits)("rests out of sight, then goes out at once: %s", async (_name, view, open) => {
+    const s = await held();
+    s.backend.models.mockResolvedValue(view);
+    s.controller.watch();
+    if (open) s.controller.look(true);
+    await pass(100);
+    s.controller.rest(true);
+    s.backend.models.mockClear();
+    await pass(60_000);
+    expect(s.backend.models).not.toHaveBeenCalled();
+    s.controller.rest(false);
+    await pass(1_000);
+    expect(s.backend.models).toHaveBeenCalledTimes(1);
+    await pass(5_000);
+    expect(s.backend.models.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it("sets no timer when its answer comes out of sight", async () => {
+    const s = await held();
+    s.controller.look(true);
+    s.controller.rest(true);
+    s.answers[0]?.(models);
+    await pass(60_000);
+    expect(s.backend.models).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not touch a running answer out of sight", async () => {
+    const s = await held();
+    await s.controller.send("Make tasks");
+    s.controller.rest(true);
+    s.pieces.push(done());
+    await pass(100);
+    expect(s.phase()).toBe("proposal");
+    expect(s.backend.cancel).not.toHaveBeenCalled();
+  });
+
+  it.each(["unreachable", "refused"] as const)(
+    "takes the open list away only at the second answer without one: %s",
+    async (reason) => {
+      const s = await held();
+      const without: ModelsView = { status: "unavailable", reason };
+      const shown = () => s.controller.get().models?.status;
+      s.backend.models.mockResolvedValueOnce(without).mockResolvedValueOnce(models);
+      s.controller.look(true);
+      await pass(100);
+      expect(shown()).toBe("ok");
+      await pass(2_000);
+      expect(s.backend.models).toHaveBeenCalledTimes(2);
+      s.backend.models.mockResolvedValue(without);
+      await pass(5_000);
+      expect(shown()).toBe("ok");
+      await pass(2_000);
+      expect(shown()).toBe("unavailable");
+    },
+  );
+
+  it("shows that Hangar went when the list closed after the first such answer", async () => {
+    const s = await held();
+    s.backend.models.mockResolvedValue(GONE);
+    s.controller.look(true);
+    await pass(100);
+    s.controller.look(false);
+    await pass(2_000);
+    expect(s.controller.get().models).toEqual(GONE);
   });
 });
 

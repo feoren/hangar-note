@@ -8,6 +8,16 @@ import type { NoteFolder } from "./api";
 /** The note the notes area asks about; a sticky note names none. */
 export type ChatNote = { folder: NoteFolder; id: string } | { folderKey: string; id: string };
 
+/** How thorough a model is asked to be, from the quickest to the most thorough. */
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+
+export interface ChatProvider {
+  id: string;
+  name: string;
+  place: "local" | "cloud";
+  state: "ready" | "checking" | "notRunning" | "signIn" | "notInstalled" | "unsupported";
+}
+
 export interface ChatModel {
   id: string;
   name: string;
@@ -20,6 +30,14 @@ export interface ChatModel {
   lengthChecked?: boolean | undefined;
   /** Hangar's opaque name for where a text sent to it goes. */
   target: string;
+  /** The `id` of its provider. */
+  provider: string;
+  /** One of the few to show first. */
+  recommended: boolean;
+  /** The levels it takes, ascending; there may be gaps. */
+  efforts: Effort[];
+  /** Absent where Hangar does not know it, also when there are levels. */
+  defaultEffort?: Effort | undefined;
 }
 
 export type Unavailable = "notInstalled" | "unreachable" | "outdated" | "busy" | "refused";
@@ -28,10 +46,14 @@ export type ModelsView =
   | {
       status: "ok";
       models: ChatModel[];
+      /** Every way Hangar knows, also those without models now, in display order. */
+      providers: ChatProvider[];
       complete: boolean;
       truncated?: boolean | undefined;
       chosen: string | null;
       consents: string[];
+      /** The level chosen last, by model. */
+      efforts: Record<string, Effort>;
     }
   | { status: "unavailable"; reason: Unavailable };
 
@@ -90,6 +112,8 @@ export interface ChatAsk {
   model: string;
   /** The model's `target` as the window showed it. */
   target: string;
+  /** `null`: the provider's own default. */
+  effort: Effort | null;
   question: string;
   history: { question: string; answer: string }[];
   /** A proposal to refine instead of the note; the note itself stays what is compared. */
@@ -102,6 +126,7 @@ export interface ChatBackend {
   start: (mark: number, note: ChatNote | null, ask: ChatAsk) => Promise<StartView>;
   next: (mark: number) => Promise<NextView>;
   cancel: (mark: number) => Promise<unknown>;
+  /** Holds for the next start of this window; kept for good once that start went out. */
   consent: (key: string) => Promise<unknown>;
   startHangar: () => Promise<unknown>;
 }
