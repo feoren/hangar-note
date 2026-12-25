@@ -401,6 +401,8 @@ export function createChatController(
       usedTo = now === undefined ? null : destinationOf(now);
       // Hangar answers again: what said it does not is out of date.
       if (problem?.key === "chat.needsHangar") problem = null;
+      // A model is set again, so there is nothing left to choose.
+      if (modelId !== null && problem?.key === "chat.chooseFirst") problem = null;
     }
     // The same answer changes nothing, so an open list is not drawn anew every few seconds.
     const same = JSON.stringify(view) === JSON.stringify(state.models);

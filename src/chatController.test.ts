@@ -513,6 +513,15 @@ describe("marks, destinations and entries", () => {
       expect(s.phase()).toBe("writing");
     });
 
+    it("no longer asks to choose once the model is back", async () => {
+      const { s, read } = await reader(list([here, far]), "far");
+      expect(await read(list([here], false))).toBeNull();
+      expect(await s.controller.send("Make tasks")).toBe(false);
+      expect(s.controller.get().problem).toEqual({ key: "chat.chooseFirst" });
+      expect(await read(list([here, far]))).toBe("far");
+      expect(s.controller.get().problem).toBeNull();
+    });
+
     it("changes nothing once another one was chosen or stepped in", async () => {
       const chosen = await reader(list([here, second, far]), "far");
       expect(await chosen.read(list([here, second], false))).toBeNull();
