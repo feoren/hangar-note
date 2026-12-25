@@ -24,6 +24,8 @@ import {
 export type AppMenuItem =
   | {
       type: "action";
+      /** Its name in the command search (paletteCommands.tsx); without one it is not in there. */
+      id?: string | undefined;
       label: string;
       /** Shown on the right, e.g. "Strg+N". */
       shortcut?: string | undefined;

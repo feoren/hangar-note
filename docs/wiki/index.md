@@ -6,6 +6,7 @@ Catalog of all wiki pages. Updated on every ingest.
 - [[overview]]: state of knowledge, open risks and questions (sources: 14, updated: 2026-12-22)
 
 ## Decisions
+- [[0059-command-palette]]: accepted: one field in the main window finds every command by name or related word and runs the existing handlers; Ctrl+K opens it unless words are selected in a private note, Ctrl+Shift+P always; the heading names the note, several selected notes hide its commands (sources: 0, updated: 2026-12-25)
 - [[0058-find-and-replace-in-a-note]]: accepted: own search and replace in the open note instead of `@codemirror/search`; keys count only in the note, places are whole characters, a change outside keeps the bar and the focus (sources: 0, updated: 2026-12-25)
 - [[0057-calm-note-color]]: accepted: an open note in the notes area wears its color on head and edge, "Whole note" brings the full color back; sticky notes and the look Paper stay fully colored; line numbers are off in the notes area, with a switch at its foot (sources: 0, updated: 2026-12-25)
 - [[0056-every-model-in-the-chat]]: accepted: the chat offers every model Hangar reaches with its thinking levels and the state of each provider, from `chat/catalog`, with `chat/models` as the fallback for older versions (sources: 0, updated: 2026-12-25)

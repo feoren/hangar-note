@@ -591,13 +591,16 @@ editor needs for typing.
 - `Shift+F10` or the menu key: open the menu of a note, a color or a category
 - `Ctrl+1` to `Ctrl+3`: show the level Private, Project or Team
 - `Ctrl+Shift+S`: show or hide the sidebar
+- `Ctrl+K` or `Ctrl+Shift+P` in the main window: find a command by typing, for example "print",
+  "blue" or "desktop"; the arrow keys choose, `Enter` runs it, `Escape` closes the search
 - `Ctrl+Plus`, `Ctrl+Minus` or `Ctrl` and the mouse wheel over a note: larger or smaller text
 - `Ctrl+0`: normal text size
 - Hold `Right Ctrl` (or the key you chose) in a note: dictate, once it is turned on
 - `Ctrl+B`, `Ctrl+I`, `Ctrl+Shift+X`: bold, italic, strikethrough
 - `Ctrl+Shift+H`: heading
 - `Ctrl+Shift+8`, `Ctrl+Shift+9`: bulleted list, checklist item
-- `Ctrl+K`: turn the selected words into a link to a note
+- `Ctrl+K` with words selected in a note: turn them into a link to a note; shared and locked notes
+  have no such links
 - `Escape`: close the bar over the selection; in a sticky note, once more leaves the editor and hides
   the format bar
 

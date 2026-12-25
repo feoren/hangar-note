@@ -5,7 +5,9 @@
 // Ctrl+Shift+8 bullet list and Ctrl+Shift+9 checklist (as in Google Docs), Ctrl+Shift+H heading.
 // Ctrl+Shift+A opens the chat with an AI (ADR 0050).
 // Ctrl+K makes a link, as in every editor; CodeMirror binds it on no platform (its Ctrl+K on macOS
-// is the Control key, not Cmd). Escape closes the bar over a selection first (editorFormatBar.ts),
+// is the Control key, not Cmd). In the notes area it does so only with text selected, else it opens
+// the command search (ADR 0059), as in Slack, GitHub and Linear; Ctrl+Shift+P opens that always.
+// Escape closes the bar over a selection first (editorFormatBar.ts),
 // then leaves the editor, which hides the formatting bar. A sticky window with tabs (ADR 0043)
 // switches them with Ctrl+Tab and Ctrl+Shift+Tab; without tabs the keys stay the editor's.
 //
@@ -174,6 +176,59 @@ export function matchChatShortcut(event: KeyInfo, platform: Platform): boolean {
 
 export function chatShortcutLabel(platform: Platform, t: Translate): string {
   return chordLabel(CHAT, platform, t);
+}
+
+/**
+ * The command search (ADR 0059): Ctrl+K, which is also the link of selected text, and Ctrl+Shift+P
+ * (as in VS Code), which nothing else uses.
+ */
+const PALETTE_OR_LINK: Chord = { shift: false, key: "K" };
+const PALETTE: Chord = { shift: true, key: "P" };
+
+/**
+ * The key that opens the command search, or `null`: "always", or "unlessLink" where a text that
+ * can become a link has it first.
+ */
+export function matchPaletteShortcut(
+  event: KeyInfo,
+  platform: Platform,
+): "always" | "unlessLink" | null {
+  if (pressed(event, PALETTE, platform)) return "always";
+  return pressed(event, PALETTE_OR_LINK, platform) ? "unlessLink" : null;
+}
+
+/** "Strg+K" and "Strg+Umschalt+P", or "⌘K" and "⇧⌘P". */
+export function paletteShortcutLabels(
+  platform: Platform,
+  t: Translate,
+): { short: string; always: string } {
+  return {
+    short: chordLabel(PALETTE_OR_LINK, platform, t),
+    always: chordLabel(PALETTE, platform, t),
+  };
+}
+
+export type PaletteKey = "up" | "down" | "first" | "last" | "run" | "close";
+
+/** The keys inside the command search; every other one is for its field. */
+export function matchPaletteKey(event: KeyInfo): PaletteKey | null {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return null;
+  switch (event.key) {
+    case "ArrowUp":
+      return "up";
+    case "ArrowDown":
+      return "down";
+    case "Home":
+      return "first";
+    case "End":
+      return "last";
+    case "Enter":
+      return "run";
+    case "Escape":
+      return "close";
+    default:
+      return null;
+  }
 }
 
 /** What the search in a note (editorFind.ts) does on a key. */

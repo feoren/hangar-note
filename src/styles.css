@@ -7460,6 +7460,177 @@ pre.versions-text {
   box-shadow: none;
 }
 
+/* ---- The command search (ADR 0059) ---- */
+
+/* Near the top, so the field stays where it is while the list grows and shrinks below it. */
+.command-palette {
+  width: min(560px, calc(100vw - 24px));
+  max-width: none;
+  margin: min(12vh, 96px) auto 0;
+  padding: 0;
+  overflow: visible;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-raised);
+  color: var(--text);
+  box-shadow: 0 16px 48px var(--shadow);
+}
+
+.command-palette::backdrop {
+  background: var(--scrim);
+}
+
+.command-box {
+  display: flex;
+  flex-direction: column;
+  max-height: min(480px, calc(88vh - 24px));
+  overflow: hidden;
+  border-radius: 11px;
+}
+
+/* The focus never leaves the field, so its ring is a line in the accent color below it. */
+.command-field {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--accent);
+  box-shadow: 0 1px 0 var(--accent);
+  color: var(--muted);
+}
+
+.command-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+
+.command-field input::placeholder {
+  color: var(--muted);
+}
+
+.command-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px var(--row-inset);
+  scroll-padding: 30px 0 6px;
+}
+
+.command-list[hidden] {
+  display: none;
+}
+
+.command-heading {
+  margin: 0;
+  padding: 8px 8px 4px;
+  /* The open note's title may be long. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.command-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 4px 10px;
+  border-radius: var(--row-radius);
+  cursor: pointer;
+}
+
+.command-row[aria-selected="true"] {
+  background: var(--selected);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.command-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  color: var(--muted);
+}
+
+.command-icon .swatch-dot {
+  width: 14px;
+  height: 14px;
+}
+
+.command-icon .menu-dot {
+  margin: 0;
+}
+
+.command-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-check {
+  display: inline-flex;
+  flex: none;
+  color: var(--accent);
+}
+
+.command-row.danger .command-label,
+.command-row.danger .command-icon {
+  color: var(--error);
+}
+
+.command-none {
+  margin: 0;
+  padding: 20px 16px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.command-none:empty {
+  padding: 0;
+}
+
+.command-foot {
+  flex: none;
+  margin: 0;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* The paper look keeps its softer corners on the chosen row. */
+.command-palette[data-look="paper"] .command-row {
+  border-radius: var(--radius);
+}
+
+.command-palette[data-look="paper"] .command-row[aria-selected="true"] {
+  box-shadow: none;
+}
+
+/* Windows' contrast themes drop the backgrounds: the choice gets a frame. */
+@media (forced-colors: active) {
+  .command-row[aria-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 /* ---- Shared project notes (ADR 0021) ---- */
 
 /* The "Shared" group under the project's private notes (SharedGroup.tsx): a quiet heading with a
