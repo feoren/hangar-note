@@ -12,6 +12,7 @@ import {
   appearanceTokens,
   DEFAULT_ACCENT,
 } from "./appearance";
+import { CODE_INKS, CODE_TINT } from "./codeColors";
 import { contrastRatio, hslToHex, NOTE_COLORS, noteTone, type NoteColor } from "./colors";
 
 /** The `#rrggbb` tokens of a mode's block in styles.css. */
@@ -20,10 +21,19 @@ function block(mode: "light" | "dark"): Record<string, string> {
   const start = css.indexOf(mode === "dark" ? ":root {" : ':root[data-theme="light"] {');
   return Object.fromEntries(
     Array.from(
-      css.slice(start, css.indexOf("}", start)).matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6})\s*;/gi),
+      css.slice(start, css.indexOf("}", start)).matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6}|\d+%)\s*;/gi),
       (m) => [m[1] ?? "", m[2] ?? ""],
     ),
   );
+}
+
+/** CSS `color-mix(in srgb, a share%, b)` of two opaque colors. */
+function blend(a: string, b: string, share: number): string {
+  const channel = (hex: string, at: number) => parseInt(hex.slice(at, at + 2), 16);
+  return `#${[1, 3, 5]
+    .map((at) => Math.round((channel(a, at) * share + channel(b, at) * (100 - share)) / 100))
+    .map((value) => value.toString(16).padStart(2, "0"))
+    .join("")}`;
 }
 
 const SURFACES = ["--bg", "--panel", "--panel-raised", "--hover", "--selected", "--table"] as const;
@@ -80,6 +90,24 @@ describe("the color sets", () => {
       need("--on-warn", "--warn", 4.5);
       need("--panel", "--muted", 4.5);
       if (strong) need("--border", "--panel", 4.5);
+      // An open note in the calm tint (ADR 0057) stands on --bg with the set's own inks, its status
+      // line and the chat on the blend that styles.css makes of --hover and --bg.
+      const base = tokens["--bg"] ?? "";
+      const ink = tokens["--text"] ?? "";
+      const foot = blend(tokens["--hover"] ?? "", base, 60);
+      for (const front of ["--text", "--muted"]) need(front, foot, text, "status line");
+      need("--accent", foot, 4.5, "status line");
+      const shadeOfNumbers = 100 - parseInt(tokens["--number-shade"] ?? "", 10);
+      need("--muted", blend(base, "#000000", shadeOfNumbers), 4.5, "column of numbers");
+      const code = blend(ink, base, CODE_TINT);
+      for (const front of ["--text", "--muted", "--accent"]) need(front, code, 4.5, "code block");
+      for (const [name, each] of Object.entries(CODE_INKS)) {
+        need(blend(tokens[each.token] ?? "", ink, each.share), code, 4.5, `code block (${name})`);
+      }
+      // The strongest selection a set draws, over the text's background.
+      const picked = mode === "dark" ? blend("#5aa9ff", base, 30) : blend("#0969da", base, 22);
+      need("--text", picked, 4.5, "selection");
+      need("--accent", picked, 4, "selection");
       // The chosen accent also marks links and ticked boxes on every note.
       for (const color of [...NOTE_COLORS, ...OWN]) {
         const tone = noteTone(color, mode);

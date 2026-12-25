@@ -141,7 +141,7 @@ appear only there. `SCENES` in `run.mjs` lists them in the same order:
 
 | Scene | File | Shows |
 | --- | --- | --- |
-| `overview` | `hangar-note` | the README hero: main window in the Hangar look, a pinned note, category pills, color dots, the release checklist open with its line numbers and "Links to this note" under it |
+| `overview` | `hangar-note` | the README hero: main window in the Hangar look, a pinned note, category pills, color dots, the release checklist open (color on head and edge, no line numbers since ADR 0057) and "Links to this note" under it |
 | `sticky` | `hangar-note-sticky` | two sticky notes docked to each other at the edge of a drawn desktop (program window and taskbar in `sticky.html`, only for this scene and `tabs`), one being edited |
 | `locked` | `hangar-note-locked` | the locked notes after unlocking: list, colors, open note and footer as in the normal view, a lock at every title and "Lock now" (ADR 0053); the page while it is locked is the check scene `locked-unlock` |
 | `chat` | `hangar-note-chat` | the AI chat of a note: two lines struck through, two new tasks below them, "Keep" and "Discard" (ADR 0050); sidebar folded |

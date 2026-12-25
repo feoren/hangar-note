@@ -18,6 +18,34 @@
         "zh": "在打开的笔记中查找和替换：Ctrl+F 查找，Ctrl+H 替换，F3 跳到下一处。“全部替换”一步即可撤销。"
       },
       {
+        "de": "Die offene Notiz ist im Hauptfenster ruhiger: Nur Kopf und Rand tragen ihre Farbe. Ganz farbig wird sie wieder unter Einstellungen, Darstellung.",
+        "en": "The open note is calmer in the main window: only its head and edge carry its color. Settings, Appearance brings the full color back.",
+        "el": "Η ανοιχτή σημείωση είναι πιο ήρεμη στο κύριο παράθυρο: μόνο η κεφαλίδα και η άκρη έχουν το χρώμα της. Στις ρυθμίσεις επαναφέρεις το πλήρες χρώμα.",
+        "es": "La nota abierta se ve más tranquila en la ventana principal: solo la cabecera y el borde llevan su color. En los ajustes recuperas el color completo.",
+        "fr": "La note ouverte est plus sobre dans la fenêtre principale : seuls l’en-tête et le bord portent sa couleur. Les réglages rétablissent la couleur entière.",
+        "it": "La nota aperta è più tranquilla nella finestra principale: solo intestazione e bordo hanno il suo colore. Nelle impostazioni torna il colore pieno.",
+        "ja": "メインウィンドウで開いたノートが落ち着いた見た目になりました。色が付くのは上部と端だけです。設定で全体の色に戻せます。",
+        "pl": "Otwarta notatka jest spokojniejsza w głównym oknie: kolor mają tylko nagłówek i krawędź. Pełny kolor przywrócisz w ustawieniach.",
+        "pt": "A nota aberta está mais calma na janela principal: só o cabeçalho e a margem têm a sua cor. Nas definições voltas à cor completa.",
+        "ru": "Открытая заметка в главном окне стала спокойнее: цветными остались только шапка и край. Полный цвет можно вернуть в настройках.",
+        "tr": "Açık not ana pencerede daha sakin: rengini yalnızca başlığı ve kenarı taşır. Tam rengi ayarlardan geri getirebilirsin.",
+        "zh": "主窗口中打开的笔记更加素净：只有顶部和边缘带有颜色。可在设置中恢复整体着色。"
+      },
+      {
+        "de": "Zeilennummern sind im Hauptfenster jetzt aus. Der Schalter unten in der Notiz blendet sie ein. Geteilte Notizen haben jetzt auch eine Statusleiste.",
+        "en": "Line numbers are now off in the main window. The switch at the bottom of the note shows them. Shared notes now have a status bar too.",
+        "el": "Οι αριθμοί γραμμών είναι πλέον κλειστοί. Τους εμφανίζει ο διακόπτης κάτω στη σημείωση. Και οι κοινόχρηστες έχουν γραμμή κατάστασης.",
+        "es": "Los números de línea están ahora ocultos. El interruptor de abajo en la nota los muestra. Las notas compartidas también tienen barra de estado.",
+        "fr": "Les numéros de ligne sont désormais masqués. L’interrupteur en bas de la note les affiche. Les notes partagées ont aussi une barre d’état.",
+        "it": "I numeri di riga sono ora nascosti. Li mostra l’interruttore in fondo alla nota. Anche le note condivise hanno una barra di stato.",
+        "ja": "メインウィンドウの行番号は初期状態でオフになりました。ノートの下のスイッチで表示できます。共有ノートにもステータスバーが付きました。",
+        "pl": "Numery wierszy są teraz wyłączone w głównym oknie. Pokazuje je przełącznik na dole notatki. Udostępnione notatki też mają pasek stanu.",
+        "pt": "Os números de linha estão agora desligados. O interruptor no fundo da nota mostra-os. As notas partilhadas também têm uma barra de estado.",
+        "ru": "Номера строк в главном окне теперь выключены. Их показывает переключатель внизу заметки. У общих заметок тоже есть строка состояния.",
+        "tr": "Satır numaraları artık ana pencerede kapalı. Notun altındaki anahtar onları gösterir. Paylaşılan notların da bir durum çubuğu var.",
+        "zh": "主窗口中的行号现在默认关闭。用笔记底部的开关即可显示。共享笔记现在也有状态栏。"
+      },
+      {
         "de": "Behoben: Rückgängig konnte Text durcheinanderbringen, wenn sich eine Haftnotiz zwischendurch an anderer Stelle geändert hatte.",
         "en": "Fixed: Undo could jumble the text when a sticky note had been changed elsewhere in the meantime.",
         "el": "Διορθώθηκε: η αναίρεση μπορούσε να μπερδέψει το κείμενο αν το αυτοκόλλητο σημείωμα είχε αλλάξει στο μεταξύ αλλού.",

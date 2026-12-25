@@ -88,6 +88,7 @@ import {
   type NoteFolder,
   type NoteRow,
   type ListLines,
+  type NoteTint,
   type OpenedNote,
   type ProjectBranch,
   type Status,
@@ -149,6 +150,7 @@ import {
 } from "./icons";
 import { hasReminders, writableHere } from "./lockedArea";
 import { createLeaveAnyway, leaveStep } from "./leaveAnyway";
+import { AREA_LINE_NUMBERS, readLineNumbers, useLineNumbers } from "./lineNumbersChoice";
 import { backlinkPlaces, linkable, linkSuggestions, normalizeTitle, resolveLink } from "./links";
 import {
   byLastChange,
@@ -1418,6 +1420,14 @@ export function useNotesArea(app: AppSettings) {
     },
     [computeStats, ensureCreated, flush],
   );
+  const [lineNumbers, setLineNumbers] = useLineNumbers(AREA_LINE_NUMBERS);
+  useEffect(() => {
+    editor.current?.setLineNumbers(lineNumbers);
+  }, [lineNumbers]);
+  const toggleLineNumbers = () => {
+    setLineNumbers(!lineNumbers);
+  };
+
   const onEditorChangeRef = useRef(onEditorChange);
   useEffect(() => {
     onEditorChangeRef.current = onEditorChange;
@@ -1439,7 +1449,7 @@ export function useNotesArea(app: AppSettings) {
       label: t("note.editorLabel"),
       placeholder: t("notes.placeholder"),
       taskLabel: t("notes.task"),
-      lineNumbers: true,
+      lineNumbers: readLineNumbers(AREA_LINE_NUMBERS),
       onCursor: cursor.set,
       onChange: (text) => {
         onEditorChangeRef.current(text);
@@ -3131,6 +3141,7 @@ export function useNotesArea(app: AppSettings) {
   ]);
   /** Rows name their project only where notes of several projects meet: All, and the search. */
   const listLines: ListLines = settings?.listLines ?? 2;
+  const noteTint: NoteTint = settings?.noteTint ?? "calm";
   const showProject = shownScope.kind === "all" || searching;
 
   /** How many notes a scope holds, once the folders are known. */
@@ -5423,6 +5434,9 @@ export function useNotesArea(app: AppSettings) {
     changeArchive,
     showProject,
     listLines,
+    noteTint,
+    lineNumbers,
+    toggleLineNumbers,
     projectLabel,
     colors,
     counts,

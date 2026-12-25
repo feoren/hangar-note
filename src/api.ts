@@ -383,6 +383,8 @@ export interface Settings {
   openStickies?: StickyOpen;
   /** The lines of a note in the list; left out by an older backend: 2. */
   listLines?: ListLines;
+  /** How much of an open note shows its color (ADR 0057); left out by an older backend: calm. */
+  noteTint?: NoteTint;
   /** The font of the notes' text (ADR 0042); left out, the system's. */
   noteFont?: NoteFont;
   /** Whether due tasks remind (ADR 0046) and when one without a time does, `HH:MM`. */
@@ -410,6 +412,9 @@ export type StickyOpen = "window" | "tabs";
 
 /** 1: the title alone; 2 and 3: the start of the text below it. */
 export type ListLines = 1 | 2 | 3;
+
+/** `calm`: the head and an edge; `full`: the whole note. The core's `NoteTint`. */
+export type NoteTint = "calm" | "full";
 
 /** The start of a new note of the day: nothing, or the built-in day plan. */
 export type TodayTemplate = "blank" | "day-plan";

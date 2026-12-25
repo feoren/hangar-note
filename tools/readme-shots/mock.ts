@@ -922,6 +922,8 @@ const settings: SettingsView = {
   look: LOOK,
   autostart: false,
   remindersSupported: true,
+  // Check scenes of a note in its whole color (ADR 0057).
+  noteTint: SCENE.startsWith("tint-full") ? "full" : "calm",
   reminders: true,
   reminderTime: "09:00",
   hubOnTop: false,

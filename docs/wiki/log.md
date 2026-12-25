@@ -1041,5 +1041,8 @@ Actions on a selection run in calls of 50 notes with one write per file and show
 ## [2026-12-25] update | release-process: the frontend is built away from sync clients
 A sync client renamed `dist/index.html` and `dist/assets` during the build of 0.12.0, so its program had no user interface. The release script now builds the frontend beside the finished releases and checks that the program carries every file. Pages changed: syntheses/release-process.md.
 
+## [2026-12-25] ingest | ADR 0057: a calm note color, and line numbers on demand
+An open note in the notes area wears its color on head and edge unless "Whole note" is chosen; line numbers are off there until they are switched on. Pages changed: decisions/0057-calm-note-color.md, syntheses/release-process.md, index.md.
+
 ## [2026-12-25] ingest | ADR 0058: find and replace in the open note
 Own search instead of a package, the focus rule, whole characters as places, and what holds for locked notes. Pages changed: decisions/0058-find-and-replace-in-a-note.md, index.md.

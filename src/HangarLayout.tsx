@@ -7,7 +7,7 @@
 // the two columns do not fit, the window shows hangar's narrow layout instead
 // (HangarNarrowLayout.tsx, looks.ts).
 
-import { colorName, noteTone, toneVariables } from "./colors";
+import { colorName, noteTone, openNoteVariables } from "./colors";
 import { DesktopIcon, MoreIcon, PlusIcon, TaskIcon } from "./icons";
 import { KeysList } from "./KeysDialog";
 import { LookSwitch } from "./LookSwitch";
@@ -44,6 +44,7 @@ export function HangarLayout({
 }) {
   const { t, note, writable, emptyMode, stats } = m;
   const noteColorName = note === null ? "" : colorName(note.color, m.colorNames, t);
+  const tone = note === null ? null : openNoteVariables(noteTone(note.color, m.theme), m.noteTint);
   return (
     <div className={emptyMode ? "notes-area layout-hangar is-empty" : "notes-area layout-hangar"}>
       <section id={LIST_ID} className="list-pane hangar-list" aria-label={t("notes.list")}>
@@ -90,7 +91,8 @@ export function HangarLayout({
       <section
         className="note-pane hangar-editor"
         aria-label={m.shownTitle === "" ? t("notes.noteLabel") : m.shownTitle}
-        style={note === null ? undefined : toneVariables(noteTone(note.color, m.theme))}
+        style={tone?.pane}
+        data-tint={note === null ? undefined : m.noteTint}
       >
         {note === null && (
           <div className="pane-tools">
@@ -109,7 +111,7 @@ export function HangarLayout({
             </div>
           ))}
         {note !== null && (
-          <div className="hangar-head">
+          <div className="hangar-head" style={tone?.head}>
             {m.renaming ? (
               <RenameField m={m} className="hangar-rename" />
             ) : (

@@ -957,14 +957,16 @@ function Backlinks({ m }: { m: NotesModel }) {
 }
 
 /**
- * The status line under the open note, in the note's color. It sits below the scrolling page, so
- * it stays in place while the text scrolls; a note on the desktop has none here.
+ * The status line under the open note, with the switch for the line numbers. It sits below the
+ * scrolling page, so it stays in place while the text scrolls; a note on the desktop has none
+ * here.
  */
 export function NoteFooter({ m }: { m: NotesModel }) {
   const { note } = m;
   const synced = useNoteSynced(note?.folderKey ?? null, note?.id ?? null);
   if (note === null || note.onDesktop) return null;
-  const tone = toneVariables(noteTone(note.color, m.theme));
+  // Calm, both stand on the pane's own surfaces; paper's sheet hands its color on either way.
+  const tone = m.noteTint === "full" ? toneVariables(noteTone(note.color, m.theme)) : undefined;
   return (
     <>
       <div className="note-chat-tone" style={tone}>
@@ -984,6 +986,10 @@ export function NoteFooter({ m }: { m: NotesModel }) {
         position={!m.preview}
         dictation={!m.preview && m.writable}
         synced={synced}
+        lineNumbers={
+          // The preview has no numbers to switch.
+          m.preview ? undefined : { on: m.lineNumbers, onToggle: m.toggleLineNumbers }
+        }
         style={tone}
       />
     </>

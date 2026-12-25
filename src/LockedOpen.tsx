@@ -11,6 +11,7 @@ import {
   colorName,
   noteTone,
   paletteColors,
+  openNoteVariables,
   rowToneVariables,
   toneVariables,
   type NoteColor,
@@ -43,6 +44,7 @@ import {
   type LockedView,
 } from "./lockedArea";
 import { LockedEditor } from "./LockedEditor";
+import { AREA_LINE_NUMBERS, useLineNumbers } from "./lineNumbersChoice";
 import type { LockedRow } from "./lockedNotes";
 import { LockedProblem, useLine } from "./LockedNotices";
 import type { LockedHost } from "./LockedPage";
@@ -508,6 +510,8 @@ function Note({ area, view, opened, m, layout, narrow, lines }: NoteProps) {
   const wide = layout === "hangar";
   const paper = layout === "paper";
   const tone = noteTone(note.color, m.theme);
+  const tinted = openNoteVariables(tone, paper ? "full" : m.noteTint);
+  const [lineNumbers, setLineNumbers] = useLineNumbers(AREA_LINE_NUMBERS);
 
   useEffect(() => {
     editor.current?.focus();
@@ -718,7 +722,8 @@ function Note({ area, view, opened, m, layout, narrow, lines }: NoteProps) {
       role={paper ? "dialog" : undefined}
       aria-modal={paper ? "true" : undefined}
       aria-label={note.title}
-      style={layout === "hangarNarrow" ? edgeStyle(note.color, m.theme) : toneVariables(tone)}
+      style={layout === "hangarNarrow" ? edgeStyle(note.color, m.theme) : tinted.pane}
+      data-tint={wide ? m.noteTint : undefined}
       onKeyDown={(event) => {
         if (event.defaultPrevented) return;
         if (event.key === "F2" && writable) {
@@ -734,7 +739,7 @@ function Note({ area, view, opened, m, layout, narrow, lines }: NoteProps) {
       }}
     >
       {wide ? (
-        <div className="hangar-head">
+        <div className="hangar-head" style={tinted.head}>
           <LockSign className="locked-sign" />
           {renaming !== null ? (
             rename("hangar-rename", renaming)
@@ -818,7 +823,7 @@ function Note({ area, view, opened, m, layout, narrow, lines }: NoteProps) {
             className="note-editor"
             text={area.text}
             readOnly={!typing}
-            lineNumbers
+            lineNumbers={lineNumbers}
             editorRef={editor}
             cursor={cursor}
             onChange={onText}
@@ -833,7 +838,14 @@ function Note({ area, view, opened, m, layout, narrow, lines }: NoteProps) {
         store={cursor}
         language={m.language}
         dictation={writable}
-        style={toneVariables(tone)}
+        lineNumbers={{
+          on: lineNumbers,
+          onToggle: () => {
+            setLineNumbers(!lineNumbers);
+          },
+        }}
+        // Calm, it stands on the pane's own surfaces; the sheet hands its color on either way.
+        style={m.noteTint === "full" ? toneVariables(tone) : undefined}
       />
       {paper && <div className="notice-float sheet-notice">{m.noticeSlot}</div>}
       {/* Beside the note, which is a container and would hold the menu inside itself. */}

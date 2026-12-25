@@ -41,7 +41,9 @@ const editor = vi.hoisted(() => {
     unticked: number;
     /** The real editor, for the tests that need it in place of the stand-in. */
     real: ((parent: HTMLElement, options: EditorOptions) => NoteEditor) | null;
-  } = { options: [], unticked: 0, real: null };
+    /** One for each editor the page created, in the order of `options`. */
+    numbers: ((on: boolean) => void)[];
+  } = { options: [], unticked: 0, numbers: [], real: null };
   return state;
 });
 
@@ -49,6 +51,8 @@ vi.mock("./editor", () => ({
   createNoteEditor: (parent: HTMLElement, options: EditorOptions) => {
     if (editor.real !== null) return editor.real(parent, options);
     editor.options.push(options);
+    const setLineNumbers = vi.fn();
+    editor.numbers.push(setLineNumbers);
     const content = document.createElement("div");
     content.className = "cm-content";
     parent.append(content);
@@ -57,7 +61,7 @@ vi.mock("./editor", () => ({
       format: vi.fn(),
       load: vi.fn(),
       update: vi.fn(),
-      setLineNumbers: vi.fn(),
+      setLineNumbers,
       untickAll: () => {
         editor.unticked += 1;
         return 1;
@@ -112,6 +116,8 @@ function isUsedModel(value: unknown): value is NotesModel {
   return (
     "t" in value &&
     typeof value.t === "function" &&
+    "language" in value &&
+    value.language === "de" &&
     "shownScopeLabel" in value &&
     typeof value.shownScopeLabel === "string" &&
     "backToNotes" in value &&
@@ -134,6 +140,7 @@ const setPageFind = vi.fn<(find: PageFind | null) => void>();
 function model(): NotesModel {
   const partial = {
     t,
+    language: "de",
     shownScopeLabel: "Project",
     backToNotes: noop,
     openSharedColors: noop,
@@ -151,8 +158,11 @@ async function settle() {
   });
 }
 
-async function render(text: string) {
-  sharedApi.read.mockResolvedValue(note(text));
+async function render(
+  text: string,
+  read: () => Promise<SharedNote> = () => Promise.resolve(note(text)),
+) {
+  sharedApi.read.mockImplementation(read);
   sharedApi.startSession.mockImplementation((read: SharedNote) =>
     fakeSession(
       { id: read.id, title: read.title, version: read.version, oldKey: read.oldKey },
@@ -206,6 +216,7 @@ function menuLabels(): (string | null)[] {
 beforeEach(() => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
   sharedApi.endSession.mockReturnValue(undefined);
+  localStorage.removeItem("hangar-note.area.lineNumbers");
 });
 
 afterEach(() => {
@@ -216,6 +227,7 @@ afterEach(() => {
   editor.options = [];
   editor.unticked = 0;
   editor.real = null;
+  editor.numbers = [];
   typed = "";
   vi.clearAllMocks();
 });
@@ -258,7 +270,7 @@ describe("code blocks on the shared note page", () => {
       copied: t("code.copied"),
       copy: copyText,
     });
-    expect(options?.lineNumbers).toBe(true);
+    expect(options?.lineNumbers).toBe(false);
     // Hidden characters (ADR 0024) are named in the window's language.
     expect(options?.hiddenChar?.("U+202E")).toBe(t("code.hiddenChar", { code: "U+202E" }));
   });
@@ -284,6 +296,39 @@ describe("code blocks on the shared note page", () => {
       expect(options.codeCopy?.copy).toBe(copyText);
       expect(options.codeCopy?.label).toBe(t("code.copy"));
     }
+  });
+});
+
+describe("the status line of the shared note page (ADR 0057)", () => {
+  it("switches the line numbers in the open editor and keeps the choice", async () => {
+    await render("Plan");
+    const numbers = container.querySelector<HTMLElement>('.cursor-footer [role="switch"]');
+    if (!numbers) throw new Error("switch missing");
+    expect(numbers.getAttribute("aria-checked")).toBe("false");
+    await press(numbers);
+    expect(numbers.getAttribute("aria-checked")).toBe("true");
+    expect(editor.numbers).toHaveLength(1);
+    expect(editor.numbers[0]).toHaveBeenLastCalledWith(true);
+    expect(localStorage.getItem("hangar-note.area.lineNumbers")).toBe("1");
+  });
+
+  it("shows where the cursor is", async () => {
+    await render("Plan");
+    await act(async () => {
+      editor.options[0]?.onCursor?.({ line: 2, column: 5, selected: 0, length: 1234 });
+      await Promise.resolve();
+    });
+    const footer = container.querySelector(".cursor-footer");
+    expect(footer?.textContent).toContain("Ze 2, Sp 5");
+    expect(footer?.textContent).toContain("1.234 Zeichen");
+  });
+
+  it("is missing when the note could not be loaded", async () => {
+    await render("Plan", () => Promise.reject(new Error("unreadable")));
+    expect(sharedApi.read).toHaveBeenCalled();
+    expect(editor.options).toHaveLength(0);
+    expect(container.querySelector(".note-pane, section")).not.toBeNull();
+    expect(container.querySelector(".cursor-footer")).toBeNull();
   });
 });
 

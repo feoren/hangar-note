@@ -5,7 +5,7 @@
 
 import type { ReactNode } from "react";
 
-import type { Settings } from "./api";
+import type { NoteTint, Settings } from "./api";
 import {
   accentColors,
   accentOf,
@@ -62,6 +62,7 @@ export function AppearanceFields({
   const t = useT();
   const pair = appearancePair(settings);
   const accent = accentOf(settings);
+  const tint = settings.noteTint ?? "calm";
   const fixed = settings.theme === "system" ? null : pair[settings.theme];
   return (
     <>
@@ -76,8 +77,8 @@ export function AppearanceFields({
               onChange({ theme: "system" });
             }}
           >
-            <Preview appearance={pair.light} accent={accent} />
-            <Preview appearance={pair.dark} accent={accent} />
+            <Preview appearance={pair.light} accent={accent} tint={tint} />
+            <Preview appearance={pair.dark} accent={accent} tint={tint} />
           </Tile>
           {APPEARANCES.map((appearance) => (
             <Tile
@@ -90,7 +91,7 @@ export function AppearanceFields({
                 onChange({ theme: mode, ...ofMode(mode, appearance) });
               }}
             >
-              <Preview appearance={appearance} accent={accent} />
+              <Preview appearance={appearance} accent={accent} tint={tint} />
             </Tile>
           ))}
         </div>
@@ -175,7 +176,15 @@ function Tile({
 }
 
 /** The window in small: the sidebar, two rows of the list and an open note. Decoration only. */
-function Preview({ appearance, accent }: { appearance: Appearance; accent: Accent }) {
+function Preview({
+  appearance,
+  accent,
+  tint,
+}: {
+  appearance: Appearance;
+  accent: Accent;
+  tint: NoteTint;
+}) {
   const s = surfaces(appearance);
   const note = noteTone("lemon", appearanceMode(appearance));
   const line = (background: string, width: string) => <span style={{ background, width }} />;
@@ -194,10 +203,13 @@ function Preview({ appearance, accent }: { appearance: Appearance; accent: Accen
       </span>
       <span
         className="appearance-note"
-        style={{ background: note.background, borderTopColor: note.edge }}
+        style={{
+          background: tint === "full" ? note.background : s.bg,
+          borderTopColor: note.edge,
+        }}
       >
-        {line(note.text, "80%")}
-        {line(note.muted, "55%")}
+        {line(tint === "full" ? note.text : s.text, "80%")}
+        {line(tint === "full" ? note.muted : s.muted, "55%")}
       </span>
     </span>
   );

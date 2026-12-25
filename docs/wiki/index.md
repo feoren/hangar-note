@@ -7,6 +7,7 @@ Catalog of all wiki pages. Updated on every ingest.
 
 ## Decisions
 - [[0058-find-and-replace-in-a-note]]: accepted: own search and replace in the open note instead of `@codemirror/search`; keys count only in the note, places are whole characters, a change outside keeps the bar and the focus (sources: 0, updated: 2026-12-25)
+- [[0057-calm-note-color]]: accepted: an open note in the notes area wears its color on head and edge, "Whole note" brings the full color back; sticky notes and the look Paper stay fully colored; line numbers are off in the notes area, with a switch at its foot (sources: 0, updated: 2026-12-25)
 - [[0055-bulk-commands]]: accepted: an action on many selected notes is one command per 50 notes, with one write per file, the index a note moves into written first, and "150 of 500" in the selection bar (sources: 0, updated: 2026-12-25)
 - [[0054-local-check-for-all-platforms]]: accepted: `tools/check_all.py` runs the suite for Windows and Linux and the lints for macOS on one Windows machine, with Docker (sources: 0, updated: 2026-12-25)
 - [[0053-locked-notes]]: accepted: single private notes sealed in a folder of their own beside the scopes, opened with a Windows Hello key or the required recovery code, no back door; Hangar needs no change (sources: 0, updated: 2026-12-25)

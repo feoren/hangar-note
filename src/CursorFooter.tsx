@@ -1,8 +1,8 @@
-// The thin status line under a note, in the note's color: the cursor's line and column, the
-// selection and the length of the text. It renders what cursorStats.ts measures and formats. The
+// The thin status line under a note, in the tones of the surface it stands on (ADR 0057): the
+// cursor's line and column, the selection and the length of the text. It renders what cursorStats.ts measures and formats. The
 // numbers are information only: no live region that would read every keystroke aloud; the full
-// words are its tooltip and, for screen readers, its text. Its one control is the sticky note's
-// line numbers switch at the line's start; a note that Hangar Drive keeps on your server says so
+// words are its tooltip and, for screen readers, its text. Its one control is the switch for the
+// line numbers at the line's start; a note that Hangar Drive keeps on your server says so
 // beside it, away from the numbers.
 
 import { useSyncExternalStore } from "react";
@@ -12,7 +12,7 @@ import { DictationButton } from "./DictationButton";
 import { useT, type Language } from "./i18n";
 import { CloudCheckIcon, LineNumbersIcon } from "./icons";
 
-/** The sticky note's switch for its line numbers. */
+/** The switch for the line numbers: the sticky notes have one choice, the notes area another. */
 export interface LineNumbersSwitch {
   on: boolean;
   onToggle: () => void;
@@ -33,11 +33,11 @@ export function CursorFooter({
   position?: boolean;
   /** The note is synced to your server through Hangar Drive. */
   synced?: boolean;
-  /** A switch for the line numbers at the line's start (the sticky note only). */
-  lineNumbers?: LineNumbersSwitch;
+  /** A switch for the line numbers at the line's start (left out in the preview). */
+  lineNumbers?: LineNumbersSwitch | undefined;
   /** The note can be dictated into: the microphone button, while dictation is on. */
   dictation?: boolean;
-  style?: React.CSSProperties;
+  style?: React.CSSProperties | undefined;
 }) {
   const t = useT();
   const stats = useSyncExternalStore(store.subscribe, store.get);
