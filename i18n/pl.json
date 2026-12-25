@@ -1360,5 +1360,15 @@
   "calendar.onDesktop": "Notatka leży na pulpicie: zmień datę tam.",
   "keys.moveTask": "Przenieś zadanie w kalendarzu",
   "palette.words.today": "dzisiaj, dzień, termin, zaległe, notatka dnia",
-  "palette.words.calendar": "kalendarz, miesiąc, data, terminarz, tydzień"
+  "palette.words.calendar": "kalendarz, miesiąc, data, terminarz, tydzień",
+  "intro.title": "Pierwsze kroki",
+  "intro.write": "Napisz pierwszą notatkę",
+  "intro.writeText": "Zapisuje się podczas pisania.",
+  "intro.desktop": "Połóż notatkę na pulpicie",
+  "intro.desktopText": "Zostaje tam, nawet gdy to okno jest zamknięte.",
+  "intro.desktopDo": "Nowa karteczka",
+  "intro.find": "Znajdź każde polecenie przez {keys}",
+  "intro.findText": "Po prostu wpisz, co chcesz zrobić.",
+  "intro.skip": "Pomiń",
+  "palette.words.intro": "pomoc, wprowadzenie, samouczek, początek"
 }

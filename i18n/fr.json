@@ -1360,5 +1360,15 @@
   "calendar.onDesktop": "La note est sur le bureau : change la date là-bas.",
   "keys.moveTask": "Déplacer une tâche dans le calendrier",
   "palette.words.today": "aujourd'hui, jour, échéance, retard, note du jour",
-  "palette.words.calendar": "calendrier, mois, date, agenda, semaine"
+  "palette.words.calendar": "calendrier, mois, date, agenda, semaine",
+  "intro.title": "Premiers pas",
+  "intro.write": "Écris ta première note",
+  "intro.writeText": "Elle est enregistrée pendant que tu écris.",
+  "intro.desktop": "Pose une note sur le bureau",
+  "intro.desktopText": "Elle y reste, même quand cette fenêtre est fermée.",
+  "intro.desktopDo": "Nouveau pense-bête",
+  "intro.find": "Trouve toutes les commandes avec {keys}",
+  "intro.findText": "Tape simplement ce que tu veux faire.",
+  "intro.skip": "Passer",
+  "palette.words.intro": "aide, introduction, tutoriel, début"
 }

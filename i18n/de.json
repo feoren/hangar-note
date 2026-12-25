@@ -1360,5 +1360,15 @@
   "calendar.onDesktop": "Die Notiz liegt auf dem Desktop: ändere das Datum dort.",
   "keys.moveTask": "Aufgabe im Kalender verschieben",
   "palette.words.today": "heute, tag, fällig, überfällig, tagesnotiz",
-  "palette.words.calendar": "kalender, monat, termin, datum, woche"
+  "palette.words.calendar": "kalender, monat, termin, datum, woche",
+  "intro.title": "Erste Schritte",
+  "intro.write": "Schreib deine erste Notiz",
+  "intro.writeText": "Alles wird beim Tippen gespeichert.",
+  "intro.desktop": "Leg eine Notiz auf den Desktop",
+  "intro.desktopText": "Dort bleibt sie, auch wenn dieses Fenster zu ist.",
+  "intro.desktopDo": "Haftnotiz anlegen",
+  "intro.find": "Finde jeden Befehl mit {keys}",
+  "intro.findText": "Tipp einfach ein, was du tun möchtest.",
+  "intro.skip": "Überspringen",
+  "palette.words.intro": "hilfe, einführung, anleitung, anfang"
 }

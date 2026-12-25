@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // A locked note on the desktop (ADR 0053): it starts covered, never shows a title but in its text,
 // and is empty again before it answers a cover.
+import { EditorView } from "@codemirror/view";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -52,6 +53,8 @@ const api = vi.hoisted(() => {
     lockedStickyStatus: vi.fn(),
     lockedStickyUnlock: vi.fn(),
     lockedStickyOpen: vi.fn(),
+    lockedSave: vi.fn(() => new Promise(() => undefined)),
+    lockedDraft: vi.fn(() => Promise.resolve(null)),
     lockedStickyClose: says("close"),
     lockedDrawn: says("drawn"),
     lockedHandedOver: says("handed"),
@@ -141,6 +144,41 @@ it("opens with its button", async () => {
   await settle();
   expect(document.querySelector(".cm-content")?.textContent).toContain("secret words");
   expect(document.title).not.toContain("Lantern");
+});
+
+it("rests with its lock in sight (ADR 0064)", async () => {
+  await start(OPEN);
+  const note = document.querySelector(".note");
+  expect(note?.classList.contains("calm")).toBe(true);
+  expect(document.querySelectorAll(".note-head .icon-button.stays")).toHaveLength(1);
+  act(() => {
+    document.documentElement.dispatchEvent(new MouseEvent("mouseenter"));
+  });
+  expect(note?.classList.contains("calm")).toBe(false);
+});
+
+it("says that text is not saved for as long as it is not, also under the pointer", async () => {
+  await start(OPEN);
+  const text = document.querySelector<HTMLElement>(".cm-content");
+  const view = text && EditorView.findFromDOM(text);
+  if (!view) throw new Error("no editor");
+  vi.useFakeTimers();
+  try {
+    act(() => {
+      view.dispatch({ changes: { from: 0, insert: "more " } });
+    });
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    const mark = () => document.querySelector(".note-head [role=status]")?.textContent;
+    expect(mark()).toBe(t("notes.unsaved"));
+    act(() => {
+      document.documentElement.dispatchEvent(new MouseEvent("mouseenter"));
+    });
+    expect(mark()).toBe(t("notes.unsaved"));
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("offers to leave the desktop when its note is gone", async () => {

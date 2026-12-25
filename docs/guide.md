@@ -2,6 +2,7 @@
 
 Everything Hangar Note can do, in detail. New here? Start with the [README](../README.md).
 
+- [First steps](#first-steps)
 - [Writing](#writing)
 - [Finding and sorting](#finding-and-sorting)
 - [Sticky notes](#sticky-notes)
@@ -13,6 +14,13 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Command line](#command-line)
 - [Where your notes live](#where-your-notes-live)
+
+## First steps
+
+A new installation starts with three short steps in place of the empty list: write your first note,
+put one on the desktop, and find any command with `Ctrl+K`. Each has its button, in any order.
+_Skip_ or your first note ends them. _First steps_ in the Help menu, or in the command search,
+opens them again.
 
 ## Writing
 
@@ -263,7 +271,12 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 ## Sticky notes
 
 - **Any note on the desktop.** One click puts a note into its own small, frameless window that
-  stays visible next to any program. The header in the note's color moves the window.
+  stays visible next to any program. Its header moves the window.
+- **Only the note at rest.** The buttons of a sticky note show when you point at it or reach them
+  with `Tab`, and step aside while you type. The formatting bar and the status line at its foot come
+  too where no text is below them: in a short note, or at the end of a long one. The text never
+  moves. What you need to know stays in sight: a note that is not saved, was changed elsewhere, is
+  read-only, shared or locked. With touch, a pen or high contrast the buttons always stay.
 - **Several notes in one window.** The plus beside the last tab adds a new note as a tab, and
   _Attach as tab_ in a note's menu in the list adds an existing one. Each tab has its note's color.
   Drag a tab to move it, or give it back a window with _Move to its own window_ in the menu. Choose

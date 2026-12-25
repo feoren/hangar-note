@@ -1360,5 +1360,15 @@
   "calendar.onDesktop": "このノートはデスクトップにあります。日付はそちらで変更してください。",
   "keys.moveTask": "カレンダーでタスクを移動",
   "palette.words.today": "今日, 期限, 期限切れ, デイリーノート",
-  "palette.words.calendar": "カレンダー, 月, 日付, 予定, 週"
+  "palette.words.calendar": "カレンダー, 月, 日付, 予定, 週",
+  "intro.title": "はじめに",
+  "intro.write": "最初のメモを書く",
+  "intro.writeText": "入力しながら自動で保存されます。",
+  "intro.desktop": "メモをデスクトップに置く",
+  "intro.desktopText": "このウィンドウを閉じても、そこに残ります。",
+  "intro.desktopDo": "新しい付箋",
+  "intro.find": "{keys} でどのコマンドも探せる",
+  "intro.findText": "したいことを入力するだけです。",
+  "intro.skip": "スキップ",
+  "palette.words.intro": "ヘルプ, 入門, 使い方, 開始"
 }

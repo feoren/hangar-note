@@ -44,6 +44,8 @@ export interface FocusState {
 export interface HelpActions {
   /** "Keyboard shortcuts". */
   showKeys: () => void;
+  /** "First steps": the introduction again (ADR 0064). */
+  showIntro: () => void;
   /** "Third-party licenses". */
   showLicenses: () => void;
   /** Whether this build updates itself (`UpdateView.enabled`): "Check for updates" only then. */
@@ -52,10 +54,11 @@ export interface HelpActions {
   checkUpdates: () => void;
 }
 
-/** Help: the shortcuts, then "Check for updates" where the build has updates, then the licenses. */
+/** Help: the first steps, the shortcuts, then "Check for updates" where the build has updates, then the licenses. */
 export function helpItems(t: Translate, help: HelpActions): AppMenuItem[] {
   const separator = (key: string): AppMenuItem => ({ type: "separator", key });
   return [
+    { type: "action", id: "intro", label: t("intro.title"), run: help.showIntro },
     { type: "action", id: "keys", label: t("menu.keys"), run: help.showKeys },
     ...(help.updates
       ? [

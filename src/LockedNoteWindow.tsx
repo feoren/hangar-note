@@ -25,6 +25,8 @@ import { LockedSticky, type StickyView } from "./lockedSticky";
 import type { Look } from "./looks";
 import { applyNoteTextStyle } from "./noteTextStyle";
 import { currentPlatform, findShortcutLabel } from "./shortcuts";
+import { useStickyCalm } from "./stickyCalm";
+import { UnsavedMark } from "./UnsavedMark";
 import { fadeVariables } from "./stickyFade";
 import { TEXT_SIZE_DEFAULT } from "./textSize";
 
@@ -92,17 +94,20 @@ export function LockedNoteWindow({ label, theme, look, font, size = TEXT_SIZE_DE
     applyNoteTextStyle(document, font, size);
   }, [font, size]);
 
+  const { calm, unsaved } = useStickyCalm({
+    busy: false,
+    saving: note !== null && (view.save === "pending" || view.save === "saving"),
+  });
+
   const copy = (event: React.ClipboardEvent) => {
     copySecret(event, copyText);
   };
   return (
     <div
       ref={page}
-      className={
-        note === null
-          ? "note shared-sticky locked-sticky covered"
-          : "note shared-sticky locked-sticky"
-      }
+      className={["note shared-sticky locked-sticky", note === null && "covered", calm && "calm"]
+        .filter(Boolean)
+        .join(" ")}
       data-look={look}
       // Covered every locked note looks alike.
       style={{ ...toneVariables(noteTone(note?.color ?? "slate", theme)), ...fadeVariables() }}
@@ -117,6 +122,7 @@ export function LockedNoteWindow({ label, theme, look, font, size = TEXT_SIZE_DE
     >
       <header className="note-head" data-tauri-drag-region title={t("note.drag")}>
         <span className="note-head-fill" data-tauri-drag-region />
+        {unsaved && <UnsavedMark />}
         {/* No menu here, so the search has a button of its own. */}
         {note !== null && (
           <button
@@ -137,7 +143,8 @@ export function LockedNoteWindow({ label, theme, look, font, size = TEXT_SIZE_DE
         {note !== null && (
           <button
             type="button"
-            className="icon-button"
+            // Stays in sight at rest: it also says that this note is a locked one, open now.
+            className="icon-button stays"
             title={t("locked.lockNow")}
             aria-label={t("locked.lockNow")}
             onClick={() => {

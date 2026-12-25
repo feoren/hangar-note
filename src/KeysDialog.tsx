@@ -3,8 +3,9 @@
 // it was when it closes. The hangar look shows the same list while there are no notes. Every key
 // comes from shortcuts.ts, the module that also binds it.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
+import type { Translate } from "./i18n";
 import { CloseIcon } from "./icons";
 import type { ShortcutState } from "./api";
 import {
@@ -206,7 +207,27 @@ export function KeysList({ m }: { m: NotesModel }) {
 }
 
 export function KeysDialog({ m, onClose }: { m: NotesModel; onClose: () => void }) {
-  const { t } = m;
+  return (
+    <HelpDialog t={m.t} title={m.t("menu.keys")} onClose={onClose}>
+      <KeysList m={m} />
+    </HelpDialog>
+  );
+}
+
+/** The small modal box of Help's pages. */
+export function HelpDialog({
+  t,
+  title,
+  wide = false,
+  onClose,
+  children,
+}: {
+  t: Translate;
+  title: string;
+  wide?: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -228,7 +249,7 @@ export function KeysDialog({ m, onClose }: { m: NotesModel; onClose: () => void 
   return (
     <dialog
       ref={dialog}
-      className="keys-dialog"
+      className={wide ? "keys-dialog wide" : "keys-dialog"}
       aria-labelledby="keys-title"
       onClose={onClose}
       onCancel={(event) => {
@@ -242,7 +263,7 @@ export function KeysDialog({ m, onClose }: { m: NotesModel; onClose: () => void 
     >
       <div className="keys-box">
         <header className="keys-head">
-          <h2 id="keys-title">{t("menu.keys")}</h2>
+          <h2 id="keys-title">{title}</h2>
           <button
             type="button"
             className="icon-button"
@@ -253,7 +274,7 @@ export function KeysDialog({ m, onClose }: { m: NotesModel; onClose: () => void 
             <CloseIcon />
           </button>
         </header>
-        <KeysList m={m} />
+        {children}
       </div>
     </dialog>
   );

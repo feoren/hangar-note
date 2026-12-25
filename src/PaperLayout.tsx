@@ -13,6 +13,7 @@ import { colorName, noteTone, toneVariables } from "./colors";
 import { CloseIcon, DesktopIcon, MoreIcon, TidyIcon } from "./icons";
 import { edgeDot } from "./HangarLayout";
 import { FocusLeave } from "./FocusLeave";
+import { Intro } from "./Intro";
 import { LookSwitch } from "./LookSwitch";
 import {
   HeldPanel,
@@ -52,7 +53,7 @@ function firstCutLine(body: HTMLElement): number | null {
   return at === -1 ? lines.length : at;
 }
 
-export function PaperLayout({ m }: { m: NotesModel }) {
+export function PaperLayout({ m, openPalette }: { m: NotesModel; openPalette: () => void }) {
   const { t, note, emptyMode } = m;
   const sheet = useRef<HTMLElement>(null);
   const close = useRef<HTMLButtonElement>(null);
@@ -96,7 +97,9 @@ export function PaperLayout({ m }: { m: NotesModel }) {
             </>
           }
         />
-        {emptyMode ? (
+        {m.introShown ? (
+          <Intro m={m} openPalette={openPalette} />
+        ) : emptyMode ? (
           <Welcome m={m} mark={<PaperStack m={m} />} />
         ) : (
           <>

@@ -270,6 +270,37 @@ afterEach(() => {
 });
 
 describe("a shared note on the desktop", () => {
+  it("rests like a private one and still says that it is shared (ADR 0064)", async () => {
+    await render();
+    const note = container.querySelector(".note");
+    expect(note?.classList.contains("calm")).toBe(true);
+    expect(container.querySelector(".shared-badge")?.textContent).toBe(t("sharedNotes.group"));
+    act(() => {
+      document.documentElement.dispatchEvent(new MouseEvent("mouseenter"));
+    });
+    expect(note?.classList.contains("calm")).toBe(false);
+  });
+
+  it("says that text is not saved for as long as it is not, also under the pointer", async () => {
+    await render();
+    api.save.mockReturnValue(new Promise(() => undefined));
+    vi.useFakeTimers();
+    try {
+      await type("Plan\nsecond");
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      const mark = () => container.querySelector(".note-head [role=status]")?.textContent;
+      expect(mark()).toBe(t("notes.unsaved"));
+      act(() => {
+        document.documentElement.dispatchEvent(new MouseEvent("mouseenter"));
+      });
+      expect(mark()).toBe(t("notes.unsaved"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows its text while its vault is open and saves against the version it read", async () => {
     await render();
     expect(api.windowReady).toHaveBeenCalled();
