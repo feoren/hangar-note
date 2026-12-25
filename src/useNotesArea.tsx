@@ -119,6 +119,7 @@ import {
   type NoteColor,
 } from "./colors";
 import { createCursorStore } from "./cursorStats";
+import { createDeleteGuard } from "./deleteGuard";
 import { editorDue, localIso } from "./dueDates";
 import { tickAtLine } from "./recur";
 import { dictation, useDictationTarget } from "./useDictation";
@@ -631,6 +632,7 @@ export function useNotesArea(app: AppSettings) {
   /** The switch as set in this window, until the settings bring the stored state. */
   const [onTopSet, setOnTopSet] = useState<boolean | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [clickDeletes] = useState(() => createDeleteGuard());
   /**
    * The look as the settings name it, once they were read. A change to a look whose note opens
    * only by choice (paper, paperSheet.ts) keeps the old look drawn (`heldLook`) until the open
@@ -2490,6 +2492,16 @@ export function useNotesArea(app: AppSettings) {
     } catch (e) {
       fail(e);
       return false;
+    }
+  };
+
+  /** `deleteRef` for a trash button in a list, where the next row moves up under the pointer. */
+  const deleteByClick = async (ref: NoteRef, title: string): Promise<boolean> => {
+    if (!clickDeletes.begin()) return false;
+    try {
+      return await deleteRef(ref, title);
+    } finally {
+      clickDeletes.end();
     }
   };
 
@@ -5411,7 +5423,7 @@ export function useNotesArea(app: AppSettings) {
     openRowColors,
     openRowMenu,
     rowToDesktop,
-    deleteRef,
+    deleteByClick,
     toggleRowTask,
     // The selection of notes (ADR 0033)
     selection,

@@ -521,7 +521,7 @@ ${target.id}`}
               projectLabel={m.projectLabel}
               onOpen={(ref) => void m.openNote(ref, true)}
               onRestore={(ref, title) => m.changeArchive(ref, title, false)}
-              onDelete={(ref, title) => m.deleteRef(ref, title)}
+              onDelete={(ref, title) => m.deleteByClick(ref, title)}
               onBack={m.backToNotes}
             />
           ) : (

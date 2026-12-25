@@ -1690,6 +1690,22 @@ describe("notes area: direction A", () => {
     );
   });
 
+  it("deletes one note with a double click on the row's trash, not the next one too", async () => {
+    await render();
+    const trash = (title: string) => {
+      const found = rowButton(title)
+        .closest("li")
+        ?.querySelector<HTMLButtonElement>(`[aria-label="${t("notes.delete")}"]`);
+      if (!found) throw new Error("trash missing");
+      return found;
+    };
+    api.listNotes.mockResolvedValue([row(B, "Projekt", "sky")]);
+    await click(trash("Einkaufen"));
+    expect(() => rowButton("Einkaufen")).toThrow();
+    await click(trash("Projekt"));
+    expect(api.deleteNote.mock.calls).toEqual([[GENERAL, A]]);
+  });
+
   it("gives only the current row a Tab stop and moves it with the arrow keys", async () => {
     await render();
     expect(rowButton("Einkaufen").tabIndex).toBe(0);
@@ -2014,6 +2030,26 @@ describe.each(ALL_LOOKS)("notes area, the archive in the look %s (ADR 0032)", (l
     expect(container.querySelector(".archive-list")).toBeNull();
     expect(titles()).toEqual(["Einkaufen", "Projekt"]);
     expect(document.activeElement).toBe(opener);
+  });
+
+  it("deletes one archived note with a double click, not the next one too", async () => {
+    api.listArchive.mockResolvedValue([
+      row(A, "Einkaufen", "mint", { archived: true, updatedAt: 2 }),
+      row(B, "Erledigt", "sky", { archived: true, updatedAt: 1 }),
+    ]);
+    await render(look);
+    await click(navItem(t("archive.title")));
+    const trash = (title: string) => {
+      const found = container.querySelector<HTMLButtonElement>(
+        `[aria-label="${t("archive.deleteNamed", { title })}"]`,
+      );
+      if (!found) throw new Error("trash missing");
+      return found;
+    };
+    await click(trash("Einkaufen"));
+    expect(() => trash("Einkaufen")).toThrow();
+    await click(trash("Erledigt"));
+    expect(api.deleteNote.mock.calls).toEqual([[GENERAL, A]]);
   });
 
   it("opens an archived note from the archive without taking it out", async () => {

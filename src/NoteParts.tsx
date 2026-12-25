@@ -637,7 +637,7 @@ export function NoteRowItem({
               tabIndex={tabStop}
               aria-label={t("notes.delete")}
               title={`${t("notes.delete")} (${t("key.delete")})`}
-              onClick={() => void m.deleteRef(row, row.title)}
+              onClick={() => void m.deleteByClick(row, row.title)}
             >
               <TrashIcon />
             </button>
