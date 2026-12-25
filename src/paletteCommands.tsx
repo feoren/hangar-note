@@ -53,6 +53,7 @@ import {
   SparkleIcon,
   StrikeIcon,
   SunIcon,
+  TableIcon,
   TaskIcon,
   TasksIcon,
   TeamIcon,
@@ -145,7 +146,8 @@ const DRESS: Readonly<Partial<Record<string, Dress>>> = {
   scope: { icon: <FolderIcon size={SIZE} /> },
 };
 
-/** The text's formats with their icons; "link" shows no key, Ctrl+K needs selected text for it. */
+/** The text's formats with their icons; "link" shows no key, Ctrl+K needs selected text for it, and
+ * a table has none. */
 const FORMATS: readonly { format: Format; name: MessageKey; icon: ReactNode }[] = [
   { format: "bold", name: "format.bold", icon: <BoldIcon size={SIZE} /> },
   { format: "italic", name: "format.italic", icon: <ItalicIcon size={SIZE} /> },
@@ -153,6 +155,7 @@ const FORMATS: readonly { format: Format; name: MessageKey; icon: ReactNode }[] 
   { format: "heading", name: "format.heading", icon: <HeadingIcon size={SIZE} /> },
   { format: "bullet", name: "format.bullet", icon: <BulletIcon size={SIZE} /> },
   { format: "task", name: "format.task", icon: <TaskIcon size={SIZE} /> },
+  { format: "table", name: "table.insert", icon: <TableIcon size={SIZE} /> },
   { format: "link", name: "format.link", icon: <LinkIcon size={SIZE} /> },
 ];
 
@@ -324,7 +327,10 @@ export function paletteCommands({
               label: t(name),
               icon,
               keywords: t("palette.words.format").split(","),
-              shortcut: format === "link" ? undefined : shortcutLabel(format, PLATFORM, t),
+              shortcut:
+                format === "link" || format === "table"
+                  ? undefined
+                  : shortcutLabel(format, PLATFORM, t),
               run: () => {
                 m.formatOpen(format);
               },

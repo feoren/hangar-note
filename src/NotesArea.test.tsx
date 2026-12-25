@@ -10496,6 +10496,16 @@ describe("notes area: the command search (ADR 0059)", () => {
     expect(editor.formatted.map(({ format }) => format)).toEqual(["bold"]);
   });
 
+  it("puts a table into the note", async () => {
+    await openEinkaufen();
+    text().focus();
+    await ctrlK(text());
+    await search("tabelle");
+    expect(chosen()).toBe(t("table.insert"));
+    await enter();
+    expect(editor.formatted.map(({ format }) => format)).toEqual(["table"]);
+  });
+
   it("finds a color by its word and gives it to the note", async () => {
     api.setNoteColor.mockResolvedValue("sky");
     await openEinkaufen();

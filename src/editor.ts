@@ -20,6 +20,8 @@
 
 import {
   autocompletion,
+  closeCompletion,
+  completionStatus,
   type Completion,
   type CompletionContext,
   type CompletionSource,
@@ -103,6 +105,8 @@ import {
 import { inCode, quietMarkdown, touchedLines } from "./editorMarks";
 import { markdownWhileLight } from "./editorPlain";
 import { SECRET_ATTRIBUTES, secretText, type EditorSecret } from "./editorSecret";
+import { acceptSlash, slashIcon, slashSource } from "./editorSlash";
+import { leaveTableBar, tables, tableTab } from "./editorTables";
 import {
   codePointName,
   contextualHiddenChars,
@@ -181,7 +185,10 @@ export interface NoteEditor {
   untickAll: () => number;
   /** Pasted images still on their way into this note (ADR 0038), `null` without one. */
   pendingImages: () => Promise<void> | null;
-  /** Closes the format bar over the selection (Escape); `false` when none is open. */
+  /**
+   * Closes what lies over the text (Escape): the suggestions, the format bar over the selection,
+   * or leaves the table's bar. `false` when there was none.
+   */
   closeFormatBar: () => boolean;
   /** Opens the search of the note, with replacing on "replace", or goes on in it (F3). */
   find: (action: FindAction) => void;
@@ -682,10 +689,40 @@ const completionTheme = EditorView.theme({
   },
   ".cm-tooltip.cm-tooltip-autocomplete > ul": {
     fontFamily: "inherit",
-    maxHeight: "16em",
+    // A small sticky note is narrower and lower than CodeMirror's own sizes.
+    minWidth: "min(250px, calc(100vw - 8px))",
+    maxWidth: "calc(100vw - 8px)",
+    maxHeight: "min(16em, 60vh)",
   },
   ".cm-tooltip.cm-tooltip-autocomplete > ul > li": {
     padding: "3px 12px",
+  },
+  // The "/" menu: an icon before each name, a value at the right, and the whole list in sight
+  // where the window has room. Where it does not, a shadow at the edge says that it goes on.
+  ".cm-tooltip.cm-tooltip-autocomplete > ul:has(.cm-slash-option)": {
+    maxHeight: "min(24em, 60vh)",
+    background: [
+      "linear-gradient(var(--note-bg) 40%, transparent) top / 100% 24px no-repeat local",
+      "linear-gradient(transparent, var(--note-bg) 60%) bottom / 100% 24px no-repeat local",
+      "linear-gradient(color-mix(in srgb, var(--note-text) 28%, transparent), transparent) top / 100% 10px no-repeat scroll",
+      "linear-gradient(transparent, color-mix(in srgb, var(--note-text) 28%, transparent)) bottom / 100% 10px no-repeat scroll",
+      "var(--note-bg)",
+    ].join(", "),
+  },
+  "& .cm-tooltip.cm-tooltip-autocomplete > ul > li.cm-slash-option": {
+    display: "flex",
+    // In a narrow window a value goes below its name rather than out of sight.
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: "8px",
+  },
+  ".cm-slash-icon": { flex: "none", color: "var(--note-muted)" },
+  ".cm-slash-option .cm-completionDetail": {
+    marginLeft: "auto",
+    paddingLeft: "8px",
+    fontStyle: "normal",
+    fontVariantNumeric: "tabular-nums",
+    color: "var(--note-muted)",
   },
   ".cm-tooltip-autocomplete ul li[aria-selected]": {
     backgroundColor: "var(--note-selection)",
@@ -1014,19 +1051,25 @@ function dueSource(due: EditorDue): CompletionSource {
 }
 
 /**
- * The suggestions: titles after `[[` and days after `@` in a task line. One `autocompletion`
- * serves both, since a state takes only one configuration.
+ * The suggestions: titles after `[[`, days after `@` in a task line and the "/" menu. One
+ * `autocompletion` serves them all, since a state takes only one configuration.
  */
 function completions(
   suggestTitles: ((typed: string) => string[]) | undefined,
   due: EditorDue | undefined,
+  links: boolean,
 ): Extension {
-  const sources: CompletionSource[] = [];
+  const sources: CompletionSource[] = [slashSource({ links })];
   if (suggestTitles !== undefined) sources.push(linkSource(suggestTitles));
   if (due !== undefined) sources.push(dueSource(due));
-  if (sources.length === 0) return [];
   return [
-    autocompletion({ override: sources, icons: false, activateOnTyping: true }),
+    autocompletion({
+      override: sources,
+      icons: false,
+      activateOnTyping: true,
+      optionClass: (option) => (option.type === "slash" ? "cm-slash-option" : ""),
+      addToOptions: [{ render: slashIcon, position: 20 }],
+    }),
     completionTheme,
   ];
 }
@@ -1538,10 +1581,14 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
         search.extension,
         nonce,
         past.of(history()),
+        // Before the Markdown language, whose Enter would come first otherwise.
+        tables(),
         keymap.of([
+          { key: "Tab", run: acceptSlash },
           ...(options.calc === undefined
             ? []
             : [{ key: "Tab", run: takeCalculation(options.calc) }]),
+          { key: "Tab", run: tableTab(1), shift: tableTab(-1) },
           { key: "Tab", run: indentList(true), shift: indentList(false) },
           ...defaultKeymap,
           ...historyKeymap,
@@ -1557,7 +1604,7 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
         hiddenChars(options.hiddenChar),
         options.links === undefined ? [] : linkPlugin(options.links),
         options.due === undefined ? [] : duePlugin(options.due),
-        completions(options.links?.suggest, options.due),
+        completions(options.links?.suggest, options.due, options.links !== undefined),
         options.calc === undefined ? [] : calculations(options.calc),
         images(),
         quietMarkdown({
@@ -1692,7 +1739,10 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
       });
       return true;
     },
-    closeFormatBar: () => closeFormatBar(view),
+    closeFormatBar: () =>
+      (completionStatus(view.state) === "active" && closeCompletion(view)) ||
+      leaveTableBar(view) ||
+      closeFormatBar(view),
     find: (action) => {
       search.run(view, action);
     },

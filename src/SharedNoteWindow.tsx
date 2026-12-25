@@ -586,7 +586,7 @@ export function SharedNoteWindow({
     menuOpen,
   });
   const style = { ...toneVariables(noteTone(stickyLook.color, theme)), ...fadeVariables() };
-  const formatLabel = (format: Format) => t(`format.${format}`);
+  const formatLabel = (format: (typeof FORMATS)[number]) => t(`format.${format}`);
   const withKeys = (text: string, action: (typeof FORMATS)[number]) =>
     t("common.withShortcut", { label: text, keys: shortcutLabel(action, PLATFORM, t) });
   const toolsShown = (focused || hovered) && open;

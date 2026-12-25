@@ -123,6 +123,14 @@ export function SearchIcon(props: IconProps) {
   );
 }
 
+export function TableIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M2 3h12v10H2zM2 6.5h12M6 6.5V13M10 6.5V13" />
+    </Svg>
+  );
+}
+
 export function BulletIcon(props: IconProps) {
   return (
     <Svg {...props}>

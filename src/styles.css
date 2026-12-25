@@ -935,6 +935,57 @@ kbd {
   background: color-mix(in srgb, var(--note-text) 12%, transparent);
 }
 
+/* The bar of a table's rows and columns (ADR 0060, editorTables.ts): quieter than the format
+   bar, placed beside the table. */
+.cm-table-bar {
+  position: fixed;
+  z-index: 19;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid color-mix(in srgb, var(--note-muted) 35%, transparent);
+  border-radius: 8px;
+  background: var(--note-bg);
+  box-shadow: 0 3px 10px rgb(0 0 0 / 0.16);
+  color: var(--note-muted);
+  animation: fade-in 120ms var(--ease-out);
+  user-select: none;
+}
+
+.cm-table-bar[hidden] {
+  display: none;
+}
+
+.cm-table-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.cm-table-bar button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--note-text) 12%, transparent);
+  color: var(--note-text);
+}
+
+.cm-table-bar button:focus-visible {
+  outline: 2px solid var(--note-accent);
+  outline-offset: -2px;
+  color: var(--note-text);
+}
+
+.cm-table-bar button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 /* What the selection already has: filled and ringed, so the state is not told by color alone. */
 .cm-format-bar button[aria-pressed="true"] {
   background: color-mix(in srgb, var(--note-text) 18%, transparent);
@@ -945,7 +996,7 @@ kbd {
   opacity: 0.4;
 }
 
-/* The smallest sticky note is 200 px wide (bounds.rs): all seven buttons still fit in one row. */
+/* The smallest sticky note is 200 px wide (bounds.rs): all eight buttons still fit in one row. */
 @media (max-width: 260px) {
   .cm-format-bar {
     gap: 0;
@@ -953,7 +1004,7 @@ kbd {
   }
 
   .cm-format-bar button {
-    width: 26px;
+    width: 23px;
     height: 28px;
   }
 }
@@ -4157,6 +4208,39 @@ kbd {
   padding-inline-start: 10px;
   border-inline-start: 3px solid var(--border);
   color: var(--muted);
+}
+
+/* Tables (ADR 0060): quiet lines in the note's own tones; a wide one scrolls sideways. */
+.note-preview .md-table {
+  max-width: 100%;
+  margin: 0.8em 0;
+  overflow-x: auto;
+}
+
+.note-preview table {
+  border-collapse: collapse;
+}
+
+.note-preview th,
+.note-preview td {
+  min-width: 4ch;
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, var(--note-text) 18%, transparent);
+  text-align: start;
+  vertical-align: top;
+}
+
+.note-preview th {
+  background: color-mix(in srgb, var(--note-text) 7%, transparent);
+  font-weight: 600;
+}
+
+.note-preview .md-align-center {
+  text-align: center;
+}
+
+.note-preview .md-align-right {
+  text-align: end;
 }
 
 .note-preview .md-link {
@@ -8796,6 +8880,16 @@ p.shared-line {
   .print-sheet blockquote,
   .print-sheet tr {
     break-inside: avoid;
+  }
+
+  /* Paper cannot scroll: a wide table shrinks and wraps its cells. */
+  .print-sheet .md-table {
+    overflow: visible;
+  }
+
+  .print-sheet th,
+  .print-sheet td {
+    border-color: #d0d7de;
   }
 
   /* Long lines of code wrap on paper instead of running off the page; a long block may still

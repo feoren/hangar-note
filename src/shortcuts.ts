@@ -169,6 +169,17 @@ const PRINT: Chord = { shift: false, key: "P" };
 /** The chat with an AI in the open note (ADR 0050): Shift, so Ctrl+A still selects all. */
 const CHAT: Chord = { shift: true, key: "A" };
 
+/** Alt+F10 (Option+F10): from the text to the bar of a table's rows and columns (ADR 0060). */
+export function matchTableBarShortcut(event: KeyInfo): boolean {
+  const { key, altKey, ctrlKey, metaKey, shiftKey } = event;
+  return key === "F10" && altKey && !ctrlKey && !metaKey && !shiftKey;
+}
+
+/** "Alt+F10" or "⌥F10", for the shortcuts dialog. */
+export function tableBarShortcutLabel(platform: Platform, t: Translate): string {
+  return platform === "mac" ? "⌥F10" : `${t("key.alt")}+F10`;
+}
+
 /** Ctrl+Shift+A (Shift+Cmd+A on macOS): open or close the chat of the note. */
 export function matchChatShortcut(event: KeyInfo, platform: Platform): boolean {
   return pressed(event, CHAT, platform);

@@ -7,6 +7,7 @@ Catalog of all wiki pages. Updated on every ingest.
 
 ## Decisions
 - [[0061-note-list-and-saved-searches]]: accepted: the note list is grouped by calendar date and sorted by last change or title; saved searches live in their own searches.json, hold only the search text and clear the filters when opened (sources: 0, updated: 2026-12-25)
+- [[0060-tables-and-slash-menu]]: accepted: tables stay GFM in the file and are drawn as a grid without replacing text; Tab, Enter and a small bar edit them, pasted text stays in its cell; "/" opens a menu of blocks, date, time and links (sources: 0, updated: 2026-12-25)
 - [[0059-command-palette]]: accepted: one field in the main window finds every command by name or related word and runs the existing handlers; Ctrl+K opens it unless words are selected in a private note, Ctrl+Shift+P always; the heading names the note, several selected notes hide its commands (sources: 0, updated: 2026-12-25)
 - [[0058-find-and-replace-in-a-note]]: accepted: own search and replace in the open note instead of `@codemirror/search`; keys count only in the note, places are whole characters, a change outside keeps the bar and the focus (sources: 0, updated: 2026-12-25)
 - [[0057-calm-note-color]]: accepted: an open note in the notes area wears its color on head and edge, "Whole note" brings the full color back; sticky notes and the look Paper stay fully colored; line numbers are off in the notes area, with a switch at its foot (sources: 0, updated: 2026-12-25)

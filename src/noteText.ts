@@ -4,6 +4,7 @@
 // (MIT, same owner); the toggles are this app's (ADR 0001).
 
 import { withoutCutImageLinks, withoutImageLinks } from "./noteImages";
+import { isRow, parseTable, splitRow } from "./tables";
 
 /** A Markdown task line: list marker, then `[ ]` or `[x]`. Group 1: everything before the box. */
 const TASK_LINE = /^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\](?=\s|$)/;
@@ -161,12 +162,40 @@ function cutExcerpt(text: string): string {
     : text;
 }
 
+/**
+ * What each line of a table reads as in a list or on a card, by line index: its filled cells, set
+ * apart as list items are, and `""` for the delimiter row. Lines of code keep their bars.
+ */
+function tableRows(lines: readonly string[]): ReadonlyMap<number, string> {
+  const rows = new Map<number, string>();
+  let fence: string | null = null;
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (marker !== undefined) {
+      if (fence === null) fence = marker;
+      else if (marker.startsWith(fence)) fence = null;
+    }
+    if (fence !== null || parseTable([line, lines[index + 1] ?? ""]) === null) continue;
+    const start = index;
+    for (; index < lines.length && isRow(lines[index] ?? ""); index += 1) {
+      const delimiter = index === start + 1;
+      const cells = delimiter ? [] : splitRow(lines[index] ?? "").filter((cell) => cell !== "");
+      rows.set(index, cells.join(EXCERPT_ITEM_SEPARATOR).replace(/\\\|/g, "|"));
+    }
+    index -= 1;
+  }
+  return rows;
+}
+
 /** The lines with text as the list shows them: plain, without the one that names the note. */
 function plainLines(text: string, title: string): { item: boolean; text: string }[] {
-  const lines = text
-    .split(/\r?\n/)
-    .map((raw) => ({
-      item: isListLine(raw),
+  const raws = text.split(/\r?\n/);
+  const tables = tableRows(raws);
+  const lines = raws
+    .map((source, index) => ({ raw: tables.get(index) ?? source, row: tables.has(index) }))
+    .map(({ raw, row }) => ({
+      item: row || isListLine(raw),
       text: withoutImageLinks(raw)
         .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)*/, "")
         .replace(/^(`{3,}|~{3,}).*$/, "")
@@ -208,6 +237,25 @@ export function noteExcerpt(text: string, title: string): string {
   return cutExcerpt(joined);
 }
 
+/** `|---|:-:|` in a line. */
+const DELIMITER_RUN = /\|(?:\s*:?-{3,}:?\s*\|)+/g;
+
+/**
+ * A search hit is one line, so a table in it shows by its delimiter row or by two rows meeting
+ * (`| a | | b |`): its cells are then set apart, and other text with a bar stays as it is.
+ */
+function withoutTableBars(excerpt: string): string {
+  const rows = /\|[^|]*[^|\s][^|]*\|\s+\|\s[^|]*\|/;
+  if (excerpt.search(DELIMITER_RUN) < 0 && !rows.test(excerpt)) return excerpt;
+  return excerpt
+    .replace(DELIMITER_RUN, "|")
+    .split(/(?<!\\)\|/)
+    .map((cell) => cell.trim())
+    .filter((cell) => cell !== "")
+    .join(EXCERPT_ITEM_SEPARATOR)
+    .replace(/\\\|/g, "|");
+}
+
 /**
  * A search hit's excerpt as plain text (ADR 0017). The backend's excerpt is already one line, so
  * Markdown sits in the middle of it: headings (`#` to `######`), list and task marks (`-`, `*`,
@@ -218,7 +266,7 @@ export function noteExcerpt(text: string, title: string): string {
  * text, never as its address.
  */
 export function plainExcerpt(excerpt: string, title: string): string {
-  const plain = withoutCutImageLinks(excerpt)
+  const plain = withoutTableBars(withoutCutImageLinks(excerpt))
     .replace(NOTE_LINK, "$1")
     .replace(/(^|\s)#{1,6}(?=\s|$)/g, "$1")
     .replace(/(^|\s)(?:[-*+]|\d{1,3}[.)])\s+\[[ xX]\](?=\s|$)/g, "$1")
@@ -230,7 +278,8 @@ export function plainExcerpt(excerpt: string, title: string): string {
   const name = title.trim();
   if (name !== "" && plain.toLowerCase().startsWith(name.toLowerCase())) {
     const rest = plain.slice(name.length);
-    if (rest === "" || rest.startsWith(" ")) return rest.trim();
+    // A table right below the title leaves its separator in front.
+    if (rest === "" || rest.startsWith(" ")) return rest.replace(/^\s*(?:·\s+)?/, "").trim();
   }
   return plain;
 }
@@ -420,7 +469,10 @@ function plainText(text: string): string {
 export function cardLines(text: string, title: string, max = CARD_LINES): CardLine[] {
   const result: CardLine[] = [];
   let first = true;
-  forEachLine(text, (source, line) => {
+  const tables = tableRows(text.split(/\r?\n/));
+  forEachLine(text, (raw, line) => {
+    const row = tables.get(line);
+    const source = row ?? raw;
     if (result.length >= max || source.trim() === "") return;
     const isFirst = first;
     first = false;

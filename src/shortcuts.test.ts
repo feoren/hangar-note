@@ -30,6 +30,7 @@ import {
   paletteShortcutLabels,
   matchRowShortcut,
   matchSidebarShortcut,
+  matchTableBarShortcut,
   NEW_NOTE_SHORTCUTS,
   newNoteShortcutLabel,
   CLIPBOARD_NOTE_SHORTCUTS,
@@ -1047,5 +1048,24 @@ describe("the search in a note", () => {
     expect(of({ key: "z", ctrl: true })).toBe("undo");
     expect(of({ key: "Enter", ctrl: true })).toBeNull();
     expect(of({ key: "a" })).toBeNull();
+  });
+});
+
+describe("matchTableBarShortcut", () => {
+  const event = (more: Partial<KeyInfo>): KeyInfo => ({
+    key: "F10",
+    code: "F10",
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: true,
+    metaKey: false,
+    ...more,
+  });
+
+  it("is Alt+F10 and nothing else", () => {
+    expect(matchTableBarShortcut(event({}))).toBe(true);
+    for (const other of [{ altKey: false }, { ctrlKey: true }, { shiftKey: true }, { key: "F9" }]) {
+      expect(matchTableBarShortcut(event(other))).toBe(false);
+    }
   });
 });

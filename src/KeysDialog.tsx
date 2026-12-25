@@ -21,6 +21,7 @@ import {
   chatShortcutLabel,
   findShortcutLabel,
   shortcutLabel,
+  tableBarShortcutLabel,
   textSizeShortcutLabel,
   sidebarShortcutLabel,
   type DictationKey,
@@ -146,6 +147,9 @@ export function keyList(m: KeyListModel, dictation: DictationKey | null = null):
     fixed(shortcutLabel("task", PLATFORM, t), t("format.task")),
     // A link `[[Title]]` to another note (ADR 0016).
     fixed(shortcutLabel("link", PLATFORM, t), t("palette.linkKey")),
+    // The "/" menu and the bar of a table's rows and columns (ADR 0060).
+    fixed("/", t("slash.keys")),
+    fixed(tableBarShortcutLabel(PLATFORM, t), t("table.bar")),
     fixed(chatShortcutLabel(PLATFORM, t), t("chat.title")),
     fixed(t("links.keys", follow), t("keys.followLink")),
     fixed(

@@ -1059,5 +1059,8 @@ An unused consent goes with a failed save and with a reset; a model that a list 
 ## [2026-12-25] ingest | ADR 0059: find every command with Ctrl+K
 One search over the commands the menus already have, who keeps Ctrl+K, and when the search closes. Pages changed: decisions/0059-command-palette.md, index.md.
 
+## [2026-12-25] ingest | ADR 0060: tables and the "/" menu
+How a table is drawn and edited in the source, what a paste into a cell does, and where "/" opens its menu. Pages changed: decisions/0060-tables-and-slash-menu.md, index.md.
+
 ## [2026-12-25] ingest | ADR 0061: groups, sorting and saved searches
 How the note list is grouped and sorted, and where saved searches live and what they hold. Pages changed: decisions/0061-note-list-and-saved-searches.md, index.md.
