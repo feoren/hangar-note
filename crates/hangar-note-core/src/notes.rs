@@ -2832,28 +2832,29 @@ impl NotesStore {
     /// set aside (`folder.json.broken-*`, `.trash/trash.json.broken-*`) lies beside it, or
     /// without the scope: the notes are then listed under derived IDs, the real ones are only in
     /// the broken copy, and data under them must stay until the person sorts it out.
+    ///
+    /// Both are read under one hold of the scope lock: a note restored between the two reads, here
+    /// or in Hangar, would be in neither, and its data would be cleaned up for good.
     pub fn indexed_ids(
         &self,
         folder: &NoteFolder,
     ) -> Result<Option<std::collections::BTreeSet<String>>, NotesError> {
         let key = folder_key(folder)?;
-        let mut ids = {
-            let _guard = lock(&self.guard);
-            let Some(opened) = self.open(folder, false, Hold::WhileSyncing)? else {
-                return Ok(None);
-            };
-            if opened.index_broken || has_set_aside(&opened.dir, META_FILE) {
-                return Ok(None);
-            }
-            opened
-                .meta
-                .notes
-                .iter()
-                .map(|note| note.id.clone())
-                .collect::<std::collections::BTreeSet<_>>()
-        };
-        let trash = self.root.join(&key).join(TRASH_DIR);
         let _guard = lock(&self.guard);
+        // Holds the scope lock until the end of this function.
+        let Some(opened) = self.open(folder, false, Hold::ForText)? else {
+            return Ok(None);
+        };
+        if opened.index_broken || has_set_aside(&opened.dir, META_FILE) {
+            return Ok(None);
+        }
+        let mut ids: std::collections::BTreeSet<_> = opened
+            .meta
+            .notes
+            .iter()
+            .map(|note| note.id.clone())
+            .collect();
+        let trash = opened.dir.join(TRASH_DIR);
         if is_plain_dir(&trash) {
             let (index, _) = self.synced_trash(&key, &trash, false)?;
             if index.broken || has_set_aside(&trash, TRASH_META_FILE) {
@@ -6395,5 +6396,22 @@ mod tests {
         t.0.restore_note(&folder, &id).unwrap();
         assert_eq!(t.0.read_note(&folder, &id).unwrap(), "marker-old-wide");
         assert!(dir.join("Plan.md").is_file());
+    }
+
+    /// Data kept by note ID is cleaned up by this answer, so it must not come from a moment in
+    /// which a note is on its way between the list and the trash.
+    #[test]
+    fn the_ids_are_not_told_while_another_program_changes_the_folder() {
+        let dir = crate::test_support::TempDir::new("indexed-ids-held");
+        let mut store = NotesStore::new(&dir.path().join("notes"), Arc::new(AtomicBool::new(true)));
+        store.lock_wait = Duration::from_millis(50);
+        let general = NoteFolder::general();
+        let id = store.create_note(&general, "Kept").unwrap();
+        let held = store
+            .lock_scope(&store.folder_dir(&general).unwrap())
+            .unwrap();
+        assert!(store.indexed_ids(&general).is_err());
+        drop(held);
+        assert!(store.indexed_ids(&general).unwrap().unwrap().contains(&id));
     }
 }
