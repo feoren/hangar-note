@@ -382,6 +382,7 @@ export function SharedNoteWindow({
   const close = useCallback(async () => {
     if (closing.current) return;
     closing.current = true;
+    const asked = Date.now();
     const spoken = dictation.mayClose();
     if (!(typeof spoken === "boolean" ? spoken : await spoken)) {
       closing.current = false;
@@ -389,7 +390,7 @@ export function SharedNoteWindow({
     }
     const started = session.current;
     const saved = started === null ? true : await started.flush();
-    if (!saved && !leaveAnyway.refused()) {
+    if (!saved && !leaveAnyway.refused(asked)) {
       setStuck(true);
       closing.current = false;
       return;

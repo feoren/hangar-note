@@ -380,6 +380,34 @@
         "ru": "Исправлено: в предпросмотре задачи со ссылками или жирным текстом больше не распадаются на узкие столбцы.",
         "tr": "Düzeltildi: önizlemede bağlantı veya kalın metin içeren görevler artık dar sütunlara bölünmüyor.",
         "zh": "已修复：预览中，包含链接或粗体文字的任务不再被拆成窄列。"
+      },
+      {
+        "de": "Behoben: Ließ sich eine Notiz nicht speichern, verwarf ein Doppelklick ihren Text. Jetzt wartet Hangar Note, bis du die Warnung sehen konntest.",
+        "en": "Fixed: when a note could not be saved, a double click threw its text away. Hangar Note now waits until you could see the warning.",
+        "el": "Διορθώθηκε: αν μια σημείωση δεν αποθηκευόταν, το διπλό κλικ πετούσε το κείμενό της. Τώρα πρώτα βλέπεις την προειδοποίηση.",
+        "es": "Corregido: si una nota no se podía guardar, un doble clic borraba su texto. Ahora Hangar Note espera a que puedas ver el aviso.",
+        "fr": "Corrigé : quand une note ne pouvait pas être enregistrée, un double clic jetait son texte. L’avertissement s’affiche d’abord.",
+        "it": "Corretto: se una nota non si poteva salvare, un doppio clic ne buttava il testo. Ora Hangar Note aspetta che tu veda l’avviso.",
+        "ja": "修正: ノートを保存できないときにダブルクリックすると本文が失われていました。今は警告が目に入るまで破棄しません。",
+        "pl": "Naprawiono: gdy notatki nie dało się zapisać, dwuklik wyrzucał jej tekst. Teraz Hangar Note czeka, aż zobaczysz ostrzeżenie.",
+        "pt": "Corrigido: se uma nota não podia ser guardada, um duplo clique deitava o texto fora. Agora o Hangar Note espera que vejas o aviso.",
+        "ru": "Исправлено: если заметка не сохранялась, двойной щелчок удалял её текст. Теперь сначала можно увидеть предупреждение.",
+        "tr": "Düzeltildi: bir not kaydedilemediğinde çift tıklama metnini siliyordu. Artık Hangar Note uyarıyı görmeni bekliyor.",
+        "zh": "已修复：笔记无法保存时，双击会丢掉其中的文字。现在 Hangar Note 会等你看到警告。"
+      },
+      {
+        "de": "Behoben: Neue Notizen, die sich nicht anlegen lassen, warnen jetzt auch. Tippen beim erneuten Öffnen oder Umbenennen geht nicht mehr verloren.",
+        "en": "Fixed: new notes that cannot be created now warn too. Text typed while a note is reopened or renamed is no longer lost.",
+        "el": "Διορθώθηκε: προειδοποίηση και για νέες σημειώσεις που δεν δημιουργούνται. Δεν χάνεται κείμενο σε νέο άνοιγμα ή μετονομασία.",
+        "es": "Corregido: las notas nuevas que no se pueden crear también avisan. No se pierde lo escrito al reabrir o renombrar una nota.",
+        "fr": "Corrigé : une nouvelle note impossible à créer avertit aussi. Le texte saisi en la rouvrant ou la renommant n’est plus perdu.",
+        "it": "Corretto: anche le note nuove che non si possono creare avvisano. Il testo scritto mentre si riapre o rinomina non va più perso.",
+        "ja": "修正: 作成できない新規ノートでも警告します。開き直しや名前変更の最中に入力した文字が失われなくなりました。",
+        "pl": "Naprawiono: ostrzeżenie także dla nowych notatek, których nie da się utworzyć. Tekst wpisany przy otwieraniu i zmianie nazwy zostaje.",
+        "pt": "Corrigido: notas novas que não podem ser criadas também avisam. O texto escrito ao reabrir ou mudar o nome já não se perde.",
+        "ru": "Исправлено: новые заметки, которые не создаются, тоже предупреждают. Текст при повторном открытии и переименовании не теряется.",
+        "tr": "Düzeltildi: oluşturulamayan yeni notlar da uyarıyor. Not yeniden açılırken veya adı değişirken yazılanlar kaybolmuyor.",
+        "zh": "已修复：无法创建的新笔记现在也会警告。重新打开或重命名笔记时输入的文字不再丢失。"
       }
     ]
   },

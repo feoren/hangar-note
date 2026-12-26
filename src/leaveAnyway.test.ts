@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createLeaveAnyway, LEAVE_ANYWAY_MS, leaveStep } from "./leaveAnyway";
+import { createLeaveAnyway, LEAVE_ANYWAY_MS, leaveStep, WARNING_SEEN_MS } from "./leaveAnyway";
 
 function clock(start = 1_000_000) {
   let now = start;
@@ -40,6 +40,19 @@ describe("createLeaveAnyway", () => {
     guard.reset();
     time.advance(1);
     expect(guard.refused()).toBe(false);
+  });
+
+  it("does not count a try that was asked for before the warning could be seen", () => {
+    const time = clock();
+    const guard = createLeaveAnyway(time.now);
+    const asked = time.now();
+    time.advance(300);
+    expect(guard.refused(asked)).toBe(false);
+    // Clicked while the first save was still on its way, and the second click of a double click.
+    expect(guard.refused(asked + 200)).toBe(false);
+    expect(guard.refused(time.now() + WARNING_SEEN_MS - 1)).toBe(false);
+    time.advance(WARNING_SEEN_MS);
+    expect(guard.refused(time.now())).toBe(true);
   });
 
   it("does not leave when the clock went back", () => {

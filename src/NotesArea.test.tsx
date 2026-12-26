@@ -1420,6 +1420,9 @@ describe("notes area: pins, the note of the day and templates (ADR 0015)", () =>
     expect(container.textContent).toContain(t("notes.heldHint"));
     await click(button(t("notes.copyMarkdown")));
     expect(api.copyText).toHaveBeenCalledWith("Neu und mehr");
+    // Leaving it would lose the text, which is nowhere on disk: it warns first.
+    await click(button(t("notes.backToList")));
+    expect(container.querySelector(".notes-stuck")?.textContent).toContain(t("notes.leaveUnsaved"));
     expect(api.deleteNote).not.toHaveBeenCalled();
   });
 
@@ -8864,6 +8867,10 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     });
     await settle();
     expect(container.querySelector(".shared-page")).not.toBeNull();
+    // The second click of a double click came before the warning could be seen.
+    now.mockReturnValue(5_000_300);
+    await click(button(t("notes.backToNotes")));
+    expect(container.querySelector(".shared-page")).not.toBeNull();
     // The person's second try within 10 s leaves.
     now.mockReturnValue(5_009_999);
     await click(button(t("notes.backToNotes")));
@@ -12066,5 +12073,174 @@ describe("notes area: focus mode, outline and folding (ADR 0063)", () => {
     await settle();
     expect(focused()).toBe(false);
     expect(container.querySelector(".locked-note")).toBeNull();
+  });
+});
+
+describe("notes area: no text lost on the way out", () => {
+  const C = "7a1c2e3f-4b5d-4e6f-8a9b-0c1d2e3f4a5b";
+
+  function paneName() {
+    return container.querySelector(".note-pane")?.getAttribute("aria-label");
+  }
+
+  async function newNote(text: string) {
+    api.createNote.mockRejectedValue("disk full");
+    await render();
+    await click(button(t("notes.new")));
+    await type(text);
+  }
+
+  function creates() {
+    api.createNote.mockResolvedValue(opened(C, "Notiz 1", { autoTitled: true, text: "" }));
+  }
+
+  it("keeps the note on a second click that came before the warning could be seen", async () => {
+    await render();
+    await click(rowButton("Einkaufen"));
+    await type("Einkaufen\nneu");
+    api.writeNote.mockRejectedValue("disk full");
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    await click(rowButton("Projekt"));
+    now.mockReturnValue(1_000_300);
+    await click(rowButton("Projekt"));
+    expect(paneName()).toBe("Einkaufen");
+    expect(api.readNote).toHaveBeenCalledTimes(1);
+    now.mockReturnValue(1_001_000);
+    await click(rowButton("Projekt"));
+    expect(paneName()).toBe("Projekt");
+    now.mockRestore();
+  });
+
+  it("keeps the note on a second click while the first save is still on its way", async () => {
+    await render();
+    await click(rowButton("Einkaufen"));
+    await type("Einkaufen\nneu");
+    let refuse: (reason: string) => void = () => undefined;
+    api.writeNote.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = reject;
+        }),
+    );
+    api.writeNote.mockRejectedValue("disk full");
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    await click(rowButton("Projekt"));
+    now.mockReturnValue(1_000_200);
+    await click(rowButton("Projekt"));
+    now.mockReturnValue(1_002_000);
+    await act(async () => {
+      refuse("disk full");
+      await Promise.resolve();
+    });
+    await settle();
+    expect(paneName()).toBe("Einkaufen");
+    expect(api.readNote).toHaveBeenCalledTimes(1);
+    now.mockRestore();
+  });
+
+  it("warns instead of dropping a new note that cannot be created", async () => {
+    await newNote("Nur hier");
+    await click(rowButton("Einkaufen"));
+    expect(api.readNote).not.toHaveBeenCalled();
+    expect(container.querySelector(".notes-stuck")?.textContent).toContain(t("notes.leaveUnsaved"));
+    await flushHub();
+    expect(api.noteFlushed).toHaveBeenLastCalledWith(false);
+  });
+
+  it("creates the new note after all on leaving", async () => {
+    await newNote("Nur hier");
+    creates();
+    await click(rowButton("Einkaufen"));
+    expect(api.writeNote).toHaveBeenCalledWith(GENERAL, C, "Nur hier", `v-${C}`);
+    expect(paneName()).toBe("Einkaufen");
+    expect(container.querySelector(".notes-stuck")).toBeNull();
+  });
+
+  it("creates the new note after all before quitting", async () => {
+    await newNote("Nur hier");
+    creates();
+    await flushHub();
+    expect(api.writeNote).toHaveBeenCalledWith(GENERAL, C, "Nur hier", `v-${C}`);
+    expect(api.noteFlushed).toHaveBeenLastCalledWith(true);
+  });
+
+  it("leaves a new note that cannot be created on a second try, and forgets it", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    await newNote("Nur hier");
+    await click(rowButton("Einkaufen"));
+    now.mockReturnValue(1_005_000);
+    await click(rowButton("Einkaufen"));
+    expect(paneName()).toBe("Einkaufen");
+    creates();
+    api.createNote.mockClear();
+    await flushHub();
+    expect(api.createNote).not.toHaveBeenCalled();
+    expect(api.noteFlushed).toHaveBeenLastCalledWith(true);
+    now.mockRestore();
+  });
+
+  it("lets an empty new note and an untouched template go quietly", async () => {
+    await newNote("   ");
+    await click(rowButton("Einkaufen"));
+    expect(paneName()).toBe("Einkaufen");
+    await click(button(t("templates.newFrom")));
+    await click(menuItem(t("templates.checklist")));
+    await click(rowButton("Projekt"));
+    expect(paneName()).toBe("Projekt");
+    expect(container.querySelector(".notes-stuck")).toBeNull();
+    expect(api.createNote).not.toHaveBeenCalled();
+  });
+
+  it("keeps what is typed while the open note is renamed and read again", async () => {
+    await render();
+    await click(rowButton("Einkaufen"));
+    let answer: (note: OpenedNote) => void = () => undefined;
+    api.readNote.mockImplementationOnce(
+      () =>
+        new Promise<OpenedNote>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await click(rowButton("Einkaufen"));
+    await press(document.body, "F2");
+    const field = container.querySelector<HTMLInputElement>(".note-rename");
+    if (!field) throw new Error("rename field missing");
+    field.value = "Liste";
+    await press(field, "Enter");
+    await type("Einkaufen\nneu");
+    await act(async () => {
+      answer(opened(A, "Einkaufen", { text: "Gelesen" }));
+      await Promise.resolve();
+    });
+    await settle();
+    expect(editor.text).not.toBe("Gelesen");
+    await flushHub();
+    expect(api.writeNote).toHaveBeenLastCalledWith(GENERAL, A, "Einkaufen\nneu", `v-${A}`);
+  });
+
+  it("never writes into the renamed note what is typed in the next one", async () => {
+    await render();
+    await click(rowButton("Einkaufen"));
+    let renamed: (value: null) => void = () => undefined;
+    api.renameNote.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          renamed = resolve;
+        }),
+    );
+    await press(document.body, "F2");
+    const field = container.querySelector<HTMLInputElement>(".note-rename");
+    if (!field) throw new Error("rename field missing");
+    field.value = "Liste";
+    await press(field, "Enter");
+    await click(rowButton("Projekt"));
+    await act(async () => {
+      renamed(null);
+      await Promise.resolve();
+    });
+    await settle();
+    await type("Projekt\nneu");
+    await flushHub();
+    expect(api.writeNote).toHaveBeenLastCalledWith(GENERAL, B, "Projekt\nneu", `v-${B}`);
   });
 });

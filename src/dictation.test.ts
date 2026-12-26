@@ -224,9 +224,15 @@ describe("Dictation keeps what was said", () => {
     dictation.press();
     await arrive(words(1, "eins"));
     expect(dictation.settle()).toBe(false);
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
     expect(dictation.mayClose()).toBe(false);
+    // The second click of a double click came before the note could say why.
+    now.mockReturnValue(1_000_300);
+    expect(dictation.mayClose()).toBe(false);
+    now.mockReturnValue(1_002_000);
     expect(dictation.mayClose()).toBe(true);
     expect(dictation.get().kept).toBe("eins");
+    now.mockRestore();
   });
 
   it("shows the recognition when the backend ended the recording itself", async () => {

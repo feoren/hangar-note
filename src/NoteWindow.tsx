@@ -571,6 +571,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
     async (tab?: number) => {
       if (closing.current) return;
       closing.current = true;
+      const asked = Date.now();
       // What the backend closes: it removes an empty new note itself, and refuses while another
       // tab cannot save, which then comes to the front.
       const tabbed =
@@ -595,7 +596,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
       // again within 10 s closes anyway (leaveAnyway.ts), so the note cannot trap the person.
       const saved = (await saver.flush()) && utf8Bytes(textRef.current) <= MAX_NOTE_BYTES;
       if (!saved) {
-        if (!leaveAnyway.refused()) {
+        if (!leaveAnyway.refused(asked)) {
           setStuck(true);
           closing.current = false;
           return;
