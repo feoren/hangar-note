@@ -1953,7 +1953,7 @@ dependencies = [
 
 [[package]]
 name = "hangar-note"
-version = "0.13.0"
+version = "0.13.0+426"
 dependencies = [
  "base64 0.23.1",
  "clipboard-win",
