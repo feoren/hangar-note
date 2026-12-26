@@ -9,7 +9,9 @@
 
 import { colorName, noteTone, openNoteVariables } from "./colors";
 import { DesktopIcon, MoreIcon, PlusIcon, TaskIcon } from "./icons";
+import { Intro } from "./Intro";
 import { KeysList } from "./KeysDialog";
+import { FocusLeave } from "./FocusLeave";
 import { LookSwitch } from "./LookSwitch";
 import {
   emptyAreaText,
@@ -27,6 +29,7 @@ import {
   UnsavedMark,
 } from "./NoteParts";
 import { NoteList } from "./NoteList";
+import { followRoom } from "./pageRoom";
 import { SharedGroup } from "./SharedGroup";
 import type { NotesModel } from "./useNotesArea";
 
@@ -35,9 +38,11 @@ export const LIST_ID = "notes-list";
 
 export function HangarLayout({
   m,
+  openPalette,
   listResize,
 }: {
   m: NotesModel;
+  openPalette: () => void;
   /** The list's right edge (NotesArea.tsx), between the list and the note. */
   listResize: React.ReactNode;
 }) {
@@ -52,7 +57,7 @@ export function HangarLayout({
           <div className="hangar-empty">
             <p className="hangar-empty-title">{t("notes.emptyTitle")}</p>
             {(writable || m.shownScope.kind !== "all") && <p>{emptyAreaText(m)}</p>}
-            {m.canCreate && (
+            {m.canCreate && !m.introShown && (
               <button
                 type="button"
                 className="primary-button"
@@ -95,7 +100,9 @@ export function HangarLayout({
           </div>
         )}
         {note === null &&
-          (emptyMode && writable ? (
+          (m.introShown ? (
+            <Intro m={m} openPalette={openPalette} extras={false} />
+          ) : emptyMode && writable ? (
             <div className="hangar-keys">
               <h2>{t("menu.keys")}</h2>
               <KeysList m={m} />
@@ -110,7 +117,7 @@ export function HangarLayout({
             {m.renaming ? (
               <RenameField m={m} className="hangar-rename" />
             ) : (
-              <h2 className="hangar-title">
+              <h2 className="hangar-title" data-own={m.titleShown ? "" : undefined}>
                 <button
                   type="button"
                   className="note-title"
@@ -177,11 +184,12 @@ export function HangarLayout({
             </button>
             <span className="bar-divider" aria-hidden="true" />
             <LookSwitch m={m} />
+            <FocusLeave m={m} />
           </div>
         )}
         <HeldPanel m={m} />
         <OnDesktopPanel m={m} />
-        <div className="note-body" hidden={note === null || note.onDesktop}>
+        <div className="note-body" ref={followRoom} hidden={note === null || note.onDesktop}>
           <NotePage m={m} heading={false} />
         </div>
         <NoteFooter m={m} />

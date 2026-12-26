@@ -37,6 +37,7 @@ export type ChatEditor = Pick<
   | "chatUnselect"
   | "chatWritable"
   | "pendingImages"
+  | "focus"
 >;
 
 /** Where a chat is. */

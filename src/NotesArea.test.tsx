@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ENDED_BEFORE } from "./compositionTesting";
 import type {
   BulkChange,
   DriveSyncView,
@@ -30,6 +31,7 @@ import { createTranslator, I18nContext } from "./i18n";
 import {
   currentPlatform,
   dictationKeyName,
+  matchFocusShortcut,
   matchHubShortcut,
   matchLevelShortcut,
   matchFindShortcut,
@@ -1773,6 +1775,177 @@ describe("notes area: direction A", () => {
     expect(container.querySelector('input[type="search"]')).toBeNull();
     expect(container.querySelector(".nav-color")).toBeNull();
     expect(container.textContent).toContain(t("notes.emptyTitle"));
+  });
+
+  describe("the introduction (ADR 0064)", () => {
+    const folders = (noteCount: number, archivedCount = 0) => [
+      { folderKey: "general", path: null, name: null, noteCount, archivedCount },
+    ];
+    const intro = () => container.querySelector(".intro");
+
+    beforeEach(() => {
+      stored = { intro: true };
+      api.listNotes.mockResolvedValue([]);
+      api.listNoteFolders.mockResolvedValue(folders(0));
+    });
+
+    it.each(["hangar", "hangarNarrow", "paper"] as const)(
+      "stands in the empty state's place for a new person (%s)",
+      async (variant) => {
+        await render(variant);
+        expect(intro()?.querySelectorAll("li")).toHaveLength(3);
+        expect(intro()?.closest("dialog")).toBeNull();
+        const news = Array.from(container.querySelectorAll("button")).filter(
+          (element) => element.textContent === t("notes.new"),
+        );
+        expect(news).toHaveLength(1);
+        // Nothing is made or stored unasked.
+        expect(api.createNote).not.toHaveBeenCalled();
+        expect(api.setSettings).not.toHaveBeenCalled();
+      },
+    );
+
+    it("goes for good with one click", async () => {
+      await render();
+      await click(button(t("intro.skip")));
+      expect(api.setSettings).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ intro: false }),
+      );
+      expect(intro()).toBeNull();
+      expect(container.textContent).toContain(t("notes.emptyTitle"));
+      await frames();
+      expect(document.activeElement?.textContent).toBe(t("notes.new"));
+    });
+
+    it("starts the first note", async () => {
+      await render();
+      await click(button(t("notes.new")));
+      expect(intro()).toBeNull();
+      expect(api.createNote).not.toHaveBeenCalled();
+    });
+
+    it("puts a new note on the desktop when asked to", async () => {
+      await render();
+      await click(button(t("intro.desktopDo")));
+      expect(api.createNote).toHaveBeenCalledWith(GENERAL, t("notes.untitled"));
+      expect(api.toDesktop).toHaveBeenCalledWith(GENERAL, A);
+      expect(api.deleteEmptyNote).not.toHaveBeenCalled();
+    });
+
+    it("makes one sticky note of a double click, and another one only when asked again", async () => {
+      let arrive: (note: unknown) => void = () => undefined;
+      const slow = () =>
+        new Promise((resolve) => {
+          arrive = resolve;
+        });
+      api.createNote.mockImplementation(slow);
+      await render();
+      const make = button(t("intro.desktopDo"));
+      await click(make);
+      await click(make);
+      expect(api.createNote).toHaveBeenCalledTimes(1);
+      // Made already, but the introduction still stands there until the counts are back.
+      let count: (list: unknown) => void = () => undefined;
+      api.listNoteFolders.mockReturnValueOnce(
+        new Promise((resolve) => {
+          count = resolve;
+        }),
+      );
+      arrive(opened(A, "Notiz 1", { autoTitled: true, text: "" }));
+      await settle();
+      expect(api.toDesktop).toHaveBeenCalledTimes(1);
+      await click(make);
+      expect(api.createNote).toHaveBeenCalledTimes(1);
+      count(folders(0));
+      await settle();
+      await click(button(t("intro.desktopDo")));
+      expect(api.createNote).toHaveBeenCalledTimes(2);
+    });
+
+    it("can be asked again after making a sticky note failed", async () => {
+      api.createNote.mockRejectedValueOnce("broken");
+      await render();
+      await click(button(t("intro.desktopDo")));
+      expect(api.toDesktop).not.toHaveBeenCalled();
+      await click(button(t("intro.desktopDo")));
+      expect(api.toDesktop).toHaveBeenCalledTimes(1);
+    });
+
+    it("makes one note of a double click on New note, once something is typed", async () => {
+      await render();
+      const make = button(t("notes.new"));
+      await click(make);
+      await click(make);
+      expect(api.createNote).not.toHaveBeenCalled();
+      await type("Milch");
+      await settle();
+      expect(api.createNote).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves no empty note behind when its window does not open", async () => {
+      api.toDesktop.mockRejectedValue("broken");
+      await render();
+      await click(button(t("intro.desktopDo")));
+      expect(api.deleteEmptyNote).toHaveBeenCalledWith(GENERAL, A);
+    });
+
+    it("opens the command search", async () => {
+      await render();
+      await click(button(t("palette.open")));
+      expect(container.querySelector(".command-palette")).not.toBeNull();
+    });
+
+    it("is over, unseen, once there are notes, archived ones too", async () => {
+      api.listNoteFolders.mockResolvedValue(folders(0, 1));
+      await render();
+      expect(intro()).toBeNull();
+      expect(api.setSettings).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ intro: false }),
+      );
+    });
+
+    it("stays away after an update, read-only and when the notes did not load", async () => {
+      stored = {};
+      await render();
+      expect(intro()).toBeNull();
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+      stored = { intro: true };
+      api.getStatus.mockResolvedValue({
+        ...writable,
+        access: { state: "readOnly", reason: "otherWriter" },
+      });
+      await render();
+      expect(intro()).toBeNull();
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+      api.getStatus.mockResolvedValue(writable);
+      api.listNotes.mockRejectedValue("broken");
+      await render();
+      expect(intro()).toBeNull();
+      expect(api.setSettings).not.toHaveBeenCalled();
+    });
+
+    it("comes back from Help, in a dialog", async () => {
+      stored = {};
+      api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint")]);
+      await render();
+      await openAppMenu(t("menu.help"));
+      await click(appMenuItem(t("intro.title")));
+      await frames();
+      const dialog = container.querySelector("dialog");
+      expect(dialog?.querySelectorAll(".intro-step")).toHaveLength(3);
+      expect(dialog?.textContent).not.toContain(t("intro.skip"));
+      await click(button(t("intro.desktopDo")));
+      await frames();
+      await settle();
+      expect(container.querySelector("dialog")).toBeNull();
+      expect(api.toDesktop).toHaveBeenCalledWith(GENERAL, A);
+    });
   });
 
   it("opens a row's menu with Shift+F10 and puts the note on the desktop from it", async () => {
@@ -4363,7 +4536,7 @@ describe("notes area: Help's Check for updates", () => {
   it("is not in Help in a build that does not update itself", async () => {
     await render("hangar");
     await openAppMenu(t("menu.help"));
-    expect(helpLabels()).toEqual([t("menu.keys"), t("menu.licenses")]);
+    expect(helpLabels()).toEqual([t("intro.title"), t("menu.keys"), t("menu.licenses")]);
   });
 
   it.each(ALL_LOOKS)(
@@ -4374,7 +4547,12 @@ describe("notes area: Help's Check for updates", () => {
       await scrolling(async (scrolled) => {
         await render(look);
         await openAppMenu(t("menu.help"));
-        expect(helpLabels()).toEqual([t("menu.keys"), t("update.check"), t("menu.licenses")]);
+        expect(helpLabels()).toEqual([
+          t("intro.title"),
+          t("menu.keys"),
+          t("update.check"),
+          t("menu.licenses"),
+        ]);
         await click(appMenuItem(t("update.check")));
         await frames();
         expect(currentPlaces()).toEqual([t("notes.settings")]);
@@ -6156,7 +6334,7 @@ describe("notes area: the app menu", () => {
       const key = parts.at(-1) ?? "";
       const shift = parts.includes(t("key.shift"));
       const event = {
-        key: shift ? key.toUpperCase() : key.toLowerCase(),
+        key: shift || /^F\d+$/.test(key) ? key.toUpperCase() : key.toLowerCase(),
         code: /^\d$/.test(key) ? `Digit${key}` : `Key${key.toUpperCase()}`,
         ctrlKey: parts.includes(t("key.ctrl")),
         shiftKey: shift,
@@ -6167,6 +6345,7 @@ describe("notes area: the app menu", () => {
         matchHubShortcut(event, platform) !== null ||
         matchLevelShortcut(event, platform) !== null ||
         matchSidebarShortcut(event, platform) ||
+        matchFocusShortcut(event, platform) ||
         matchPrintShortcut(event, platform) ||
         matchPaletteShortcut(event, platform) !== null ||
         matchFindShortcut(event, platform) !== null;
@@ -8354,6 +8533,55 @@ describe("notes area: shared project notes (ADR 0021)", () => {
       t("sharedNotes.otherVersion"),
     );
     expect(container.querySelector(".shared-page")).toBeNull();
+  });
+
+  it("shows a shared note alone, and Escape goes step by step (ADR 0063)", async () => {
+    const actual = await vi.importActual<typeof import("./editor")>("./editor");
+    editor.real = actual.createNoteEditor;
+    try {
+      shared.sharedStatus.mockResolvedValue(OPEN);
+      shared.sharedList.mockResolvedValue([
+        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, color: "lemon" },
+      ]);
+      shared.sharedRead.mockResolvedValue({
+        id: SHARED_ID,
+        title: "Plan",
+        text: "Hallo",
+        version: V1,
+        createdAt: 1,
+        updatedAt: 2,
+      });
+      await showShop();
+      await pressWindow("F11");
+      const focused = () =>
+        container.querySelector(".notes-shell")?.hasAttribute("data-focus") === true;
+      expect(focused()).toBe(false);
+      await click(rowButton("Plan"));
+      const content = container.querySelector<HTMLElement>(".shared-page .cm-content");
+      if (content === null) throw new Error("no editor");
+
+      await pressWindow("F11");
+      expect(focused()).toBe(true);
+      await press(content, "f", { code: "KeyF", ctrlKey: true });
+      const field = container.querySelector<HTMLInputElement>(".cm-find input");
+      if (field === null) throw new Error("no search");
+      await press(field, "Escape");
+      expect(container.querySelector(".cm-find")).toBeNull();
+      expect(focused()).toBe(true);
+      await press(content, "Escape");
+      expect(focused()).toBe(false);
+      expect(container.querySelector(".shared-page .cm-content")).toBe(content);
+
+      // The level's key saves and leaves the note, and the mode goes with it.
+      await pressWindow("F11");
+      expect(focused()).toBe(true);
+      await pressWindow("1", { code: "Digit1", ctrlKey: true });
+      await settle();
+      expect(container.querySelector(".shared-page")).toBeNull();
+      expect(focused()).toBe(false);
+    } finally {
+      editor.real = null;
+    }
   });
 
   it("shows a shared note's earlier versions after saving and brings one back (ADR 0023)", async () => {
@@ -11434,5 +11662,283 @@ describe("notes area: ask your notes", () => {
     api.getStatus.mockResolvedValue(readOnly);
     await answered();
     expect(saveButton()).toBeUndefined();
+  });
+});
+
+describe("notes area: focus mode, outline and folding (ADR 0063)", () => {
+  const LONG = [
+    "# Einkaufen",
+    "## Obst",
+    ...Array.from({ length: 20 }, (_, at) => `Zeile ${String(at)}`),
+    "## Brot",
+    ...Array.from({ length: 20 }, (_, at) => `Mehr ${String(at)}`),
+  ].join("\n");
+
+  beforeEach(async () => {
+    const actual = await vi.importActual<typeof import("./editor")>("./editor");
+    editor.real = actual.createNoteEditor;
+  });
+  afterEach(() => {
+    editor.real = null;
+    lockedNotes.backend = null;
+  });
+
+  const shell = () => container.querySelector(".notes-shell");
+  const focused = () => shell()?.hasAttribute("data-focus") === true;
+  const leaveButton = () => container.querySelector<HTMLButtonElement>(".focus-leave");
+  const outline = () => container.querySelector(".note-outline");
+  const items = () =>
+    Array.from(container.querySelectorAll<HTMLButtonElement>(".note-outline button"));
+  const content = () => {
+    const found = container.querySelector<HTMLElement>(".note-editor .cm-content");
+    if (!found) throw new Error("no editor");
+    return found;
+  };
+  async function openLong(variant: Variant = "hangar") {
+    api.readNote.mockResolvedValueOnce(opened(A, "Einkaufen", { text: LONG }));
+    await render(variant);
+    await click(rowButton("Einkaufen"));
+    await frames();
+  }
+  async function command(query: string) {
+    await pressWindow("k", { code: "KeyK", ctrlKey: true });
+    const field = container.querySelector<HTMLInputElement>(".command-field input");
+    if (!field) throw new Error("the command search is closed");
+    await act(async () => {
+      Reflect.set(HTMLInputElement.prototype, "value", query, field);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await press(field, "Enter");
+    await frames();
+  }
+
+  it.each<Variant>(["hangar", "hangarNarrow", "paper"])(
+    "shows the note alone with F11 and everything again with F11, Escape or the button in %s",
+    async (variant) => {
+      await openLong(variant);
+      expect(focused()).toBe(false);
+      expect(leaveButton()).toBeNull();
+      await pressWindow("F11");
+      expect(focused()).toBe(true);
+      expect(container.querySelector(".notes-shell > [role=status]")?.textContent).toBe(
+        t("focus.on"),
+      );
+      await pressWindow("F11");
+      expect(focused()).toBe(false);
+
+      await pressWindow("F11");
+      await press(content(), "Escape");
+      expect(focused()).toBe(false);
+      // The note is still open, in the paper look too.
+      expect(content().textContent).toContain("Obst");
+
+      await pressWindow("F11");
+      const button = leaveButton();
+      expect(button?.getAttribute("aria-label")).toBe(t("focus.leave"));
+      if (button) await click(button);
+      expect(focused()).toBe(false);
+      expect(document.activeElement).toBe(content());
+    },
+  );
+
+  it("has nothing to show alone without an open note", async () => {
+    await render("hangar");
+    await pressWindow("F11");
+    expect(focused()).toBe(false);
+    await openAppMenu(t("menu.view"));
+    expect(appMenuItem(t("focus.mode")).disabled).toBe(true);
+  });
+
+  it("leaves Escape to the search in the note first", async () => {
+    await openLong();
+    await pressWindow("F11");
+    await press(content(), "f", { code: "KeyF", ctrlKey: true });
+    const field = container.querySelector<HTMLInputElement>(".cm-find input");
+    if (!field) throw new Error("no search");
+    await press(field, "Escape");
+    expect(container.querySelector(".cm-find")).toBeNull();
+    expect(focused()).toBe(true);
+    await press(content(), "Escape");
+    expect(focused()).toBe(false);
+  });
+
+  it("leaves an Escape that ends a composition alone, and takes the next one", async () => {
+    await openLong();
+    await pressWindow("F11");
+    await press(content(), "Escape", { isComposing: true });
+    expect(focused()).toBe(true);
+    await act(async () => {
+      content().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await press(content(), "Escape", ENDED_BEFORE);
+    expect(focused()).toBe(true);
+    await press(content(), "Escape");
+    expect(focused()).toBe(false);
+  });
+
+  it("leaves the paper sheet open for an Escape that ends a composition", async () => {
+    await openLong("paper");
+    await press(content(), "Escape", { isComposing: true });
+    await press(content(), "Escape", ENDED_BEFORE);
+    await settle();
+    expect(container.querySelector(".note-editor .cm-content")).not.toBeNull();
+    await press(content(), "Escape");
+    await settle();
+    expect(container.querySelector(".paper-sheet")).toBeNull();
+  });
+
+  it.each<Variant>(["hangar", "hangarNarrow", "paper"])(
+    "ends when a level is chosen, however, in %s",
+    async (variant) => {
+      const reopen = async () => {
+        if (container.querySelector(".note-editor .cm-content") === null) {
+          await click(rowButton("Einkaufen"));
+          await frames();
+        }
+        await pressWindow("F11");
+        expect(focused()).toBe(true);
+      };
+      await openLong(variant);
+      await reopen();
+      await command(t("palette.goTo", { name: t("level.private") }));
+      expect(focused()).toBe(false);
+      await reopen();
+      await pressWindow("1", { code: "Digit1", ctrlKey: true });
+      await frames();
+      expect(focused()).toBe(false);
+    },
+  );
+
+  it("does nothing behind an open dialog", async () => {
+    await openLong();
+    await pressWindow("k", { code: "KeyK", ctrlKey: true });
+    await pressWindow("F11");
+    expect(focused()).toBe(false);
+  });
+
+  it("starts from the command search and the menu, and ends when the list is asked for", async () => {
+    await openLong();
+    await command("fokus");
+    expect(focused()).toBe(true);
+    await pressWindow("F11");
+    await openAppMenu(t("menu.view"));
+    const item = appMenuItem(t("focus.mode"));
+    expect(item.querySelector(".menu-hint")?.textContent).toBe("F11");
+    await click(item);
+    expect(focused()).toBe(true);
+    // "Offene Aufgaben" is another page: the note is gone and with it the mode.
+    await command("offene aufgaben");
+    expect(focused()).toBe(false);
+  });
+
+  it.each<Variant>(["hangar", "hangarNarrow", "paper"])(
+    "says that the text is not saved, in the strip that stays in %s",
+    async (variant) => {
+      editor.real = null;
+      await render(variant);
+      await click(rowButton("Einkaufen"));
+      await pressWindow("F11");
+      await type("Einkaufen\nneu");
+      const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+      api.writeNote.mockRejectedValue("disk full");
+      // Leaving saves first: a cheap way to a failed save.
+      await command("offene aufgaben");
+      now.mockRestore();
+      const strip = leaveButton()?.parentElement;
+      expect(strip?.querySelector(":scope > .note-unsaved")?.textContent).toBe(t("notes.unsaved"));
+      expect(container.querySelector(".notes-stuck")).not.toBeNull();
+    },
+  );
+
+  it("lists the headings beside a long note and goes to them", async () => {
+    await openLong();
+    expect(outline()?.getAttribute("aria-label")).toBe(t("outline.title"));
+    expect(items().map((each) => each.textContent)).toEqual(["Einkaufen", "Obst", "Brot"]);
+    expect(items().map((each) => each.dataset["depth"])).toEqual(["0", "1", "1"]);
+    // One stop for Tab, the arrows go on.
+    expect(items().filter((each) => each.tabIndex === 0)).toHaveLength(1);
+    items()[0]?.focus();
+    const [first, , last] = items();
+    if (first) await press(first, "ArrowDown");
+    expect(document.activeElement).toBe(items()[1]);
+    if (last) await click(last);
+    expect(document.activeElement).toBe(content());
+  });
+
+  it("needs no outline for a short note", async () => {
+    api.readNote.mockResolvedValueOnce(opened(A, "Einkaufen", { text: "# A\n# B\n# C" }));
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    expect(outline()).toBeNull();
+  });
+
+  it("goes to a heading of the preview, which folds nothing", async () => {
+    await openLong();
+    const toggle = container.querySelector<HTMLElement>(
+      `button[aria-label="${t("notes.preview")}"]`,
+    );
+    if (!toggle) throw new Error("no preview button");
+    await click(toggle);
+    // Opening the preview takes the focus to it.
+    await frames();
+    const last = items()[2];
+    if (!last) throw new Error("no outline");
+    await click(last);
+    expect(document.activeElement?.textContent).toBe("Brot");
+    expect(document.activeElement?.tagName).toBe("H2");
+  });
+
+  it("finds folding and the headings in the command search", async () => {
+    editor.real = null;
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    const store = editor.options?.sections?.store;
+    if (store === undefined) throw new Error("no outline store");
+    const own = { sectionLine: () => 0, revealHeading: vi.fn(), foldSections: vi.fn(() => true) };
+    await act(async () => {
+      store.attach(own);
+      store.set({ entries: [{ line: 7, depth: 0, text: "Brot" }], lines: 9 });
+      await Promise.resolve();
+    });
+    await command("alle abschnitte einklappen");
+    expect(own.foldSections).toHaveBeenLastCalledWith("foldAll");
+    await command("alle abschnitte aufklappen");
+    expect(own.foldSections).toHaveBeenLastCalledWith("openAll");
+    await command("gehe zu brot");
+    expect(own.revealHeading).toHaveBeenCalledExactlyOnceWith(7);
+  });
+
+  it("holds for a locked note too", async () => {
+    lockedNotes.backend = fakeBackend();
+    await render("hangar");
+    await click(navItem(t("locked.title")));
+    await settle();
+    const first = container.querySelector<HTMLElement>(".locked-list .note-row");
+    if (!first) throw new Error("no locked note");
+    await pressWindow("F11");
+    expect(focused()).toBe(false);
+    await click(first);
+    await settle();
+    await pressWindow("F11");
+    expect(focused()).toBe(true);
+    expect(leaveButton()).not.toBeNull();
+    await press(content(), "f", { code: "KeyF", ctrlKey: true });
+    const field = container.querySelector<HTMLInputElement>(".cm-find input");
+    if (!field) throw new Error("no search");
+    await press(field, "Escape");
+    expect(container.querySelector(".cm-find")).toBeNull();
+    expect(focused()).toBe(true);
+    await press(content(), "Escape");
+    expect(focused()).toBe(false);
+    expect(container.querySelector(".locked-note")).not.toBeNull();
+    // The level's key leads to the notes, and the locked note is closed with the mode.
+    await pressWindow("F11");
+    expect(focused()).toBe(true);
+    await pressWindow("1", { code: "Digit1", ctrlKey: true });
+    await settle();
+    expect(focused()).toBe(false);
+    expect(container.querySelector(".locked-note")).toBeNull();
   });
 });

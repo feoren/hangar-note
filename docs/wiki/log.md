@@ -1071,5 +1071,11 @@ What both views show, how a task moves to another day, and which version a tick 
 ## [2026-12-25] ingest | ADR 0065 and 0066: files attached to notes, and a screen area as a note
 Where attached files live, what opens and what is only shown, why shared and locked notes take none, and how the screen area is picked. Pages changed: decisions/0065-attached-files.md, decisions/0066-note-from-screen-area.md, index.md.
 
+## [2026-12-25] ingest | ADR 0064: calm sticky notes and the introduction
+When the tools of a sticky note show, what always stays in sight, and who sees the introduction. Pages changed: decisions/0064-calm-sticky-notes-and-introduction.md, index.md.
+
 ## [2026-12-26] ingest | ADR 0070: ask all notes
 How passages are chosen, what is shown and agreed before sending, what earlier questions carry along, and what goes when a note is locked. Pages changed: decisions/0070-ask-all-notes.md, index.md.
+
+## [2026-12-26] ingest | ADR 0063: reading width, focus mode, outline and folding
+How wide a line is, what the focus mode hides and who gets Escape first, which headings count, and how hidden text is guarded. Pages changed: decisions/0063-reading-width-focus-outline.md, index.md.

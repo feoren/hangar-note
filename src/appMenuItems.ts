@@ -19,6 +19,7 @@ import { LOOK_NAMES, LOOKS, type Look } from "./looks";
 import {
   editShortcutLabel,
   findShortcutLabel,
+  focusShortcutLabel,
   hubShortcutLabel,
   levelShortcutLabel,
   paletteShortcutLabels,
@@ -32,10 +33,19 @@ export interface SidebarState {
   toggle: () => void;
 }
 
+/** The focus mode (ADR 0063): offered while a note is in sight. */
+export interface FocusState {
+  on: boolean;
+  offered: boolean;
+  toggle: () => void;
+}
+
 /** What Help's items do; the dialogs and the way into the settings live in NotesArea.tsx. */
 export interface HelpActions {
   /** "Keyboard shortcuts". */
   showKeys: () => void;
+  /** "First steps": the introduction again (ADR 0064). */
+  showIntro: () => void;
   /** "Third-party licenses". */
   showLicenses: () => void;
   /** Whether this build updates itself (`UpdateView.enabled`): "Check for updates" only then. */
@@ -44,10 +54,11 @@ export interface HelpActions {
   checkUpdates: () => void;
 }
 
-/** Help: the shortcuts, then "Check for updates" where the build has updates, then the licenses. */
+/** Help: the first steps, the shortcuts, then "Check for updates" where the build has updates, then the licenses. */
 export function helpItems(t: Translate, help: HelpActions): AppMenuItem[] {
   const separator = (key: string): AppMenuItem => ({ type: "separator", key });
   return [
+    { type: "action", id: "intro", label: t("intro.title"), run: help.showIntro },
     { type: "action", id: "keys", label: t("menu.keys"), run: help.showKeys },
     ...(help.updates
       ? [
@@ -72,6 +83,7 @@ export function appMenuGroups(
   help: HelpActions,
   openDeskSets: () => void,
   openPalette: () => void,
+  focus: FocusState,
 ): AppMenuGroup[] {
   const { t } = m;
   const separator = (key: string): AppMenuItem => ({ type: "separator", key });
@@ -228,6 +240,15 @@ export function appMenuGroups(
       shortcut: sidebarShortcutLabel(PLATFORM, t),
       checked: side.shown,
       run: side.toggle,
+    },
+    {
+      type: "action",
+      id: "focus",
+      label: t("focus.mode"),
+      shortcut: focusShortcutLabel(PLATFORM, t),
+      checked: focus.on,
+      disabled: !focus.offered,
+      run: focus.toggle,
     },
     separator("sep-levels"),
     ...m.levelTabs.map((tab, index): AppMenuItem => ({

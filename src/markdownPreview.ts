@@ -127,6 +127,13 @@ function createRenderer(editableTasks: boolean) {
 
   md.renderer.rules.link_close = () => "</span>";
 
+  // The outline finds a heading by its line (ADR 0063).
+  md.renderer.rules.heading_open = (tokens, index, options, _env, self) => {
+    const token = tokens[index];
+    if (token?.map != null) token.attrSet("data-line", String(token.map[0]));
+    return self.renderToken(tokens, index, options);
+  };
+
   // A wide table scrolls in its own box. The column's alignment is a class: markdown-it's `style`
   // attribute is one the content security policy refuses.
   md.renderer.rules.table_open = () => `<div class="md-table"><table>\n`;

@@ -7,7 +7,13 @@ import { createTranslator } from "./i18n";
 const t = createTranslator("en");
 
 function actions(updates: boolean): HelpActions {
-  return { showKeys: vi.fn(), showLicenses: vi.fn(), updates, checkUpdates: vi.fn() };
+  return {
+    showIntro: vi.fn(),
+    showKeys: vi.fn(),
+    showLicenses: vi.fn(),
+    updates,
+    checkUpdates: vi.fn(),
+  };
 }
 
 /** The entries as the menu shows them, a separator as "---". */
@@ -20,6 +26,7 @@ describe("Help in the app menu", () => {
     const help = actions(true);
     const items = helpItems(t, help);
     expect(shown(items)).toEqual([
+      t("intro.title"),
       t("menu.keys"),
       "---",
       t("update.check"),
@@ -36,6 +43,7 @@ describe("Help in the app menu", () => {
 
   it("leaves it away in a build that does not update itself", () => {
     expect(shown(helpItems(t, actions(false)))).toEqual([
+      t("intro.title"),
       t("menu.keys"),
       "---",
       t("menu.licenses"),

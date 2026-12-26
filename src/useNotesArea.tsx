@@ -136,7 +136,9 @@ import { createNoteEditor, type EditCommand, type NoteEditor } from "./editor";
 import type { Format } from "./editorFormat";
 import { editorCalc } from "./editorCalc";
 import { formatBarWords } from "./editorFormatBar";
+import { foldWords } from "./editorFold";
 import { inNote, type PageFind } from "./findKeys";
+import { createOutlineStore, editorSections, type NoteSections } from "./outline";
 import { errorActionLabel, errorMessage, type ErrorAction, type ErrorMessage } from "./errors";
 import type { Passage, Source } from "./askApi";
 import { findLine } from "./askRules";
@@ -182,6 +184,7 @@ import {
   titleFromText,
   type NoteRef,
 } from "./notes";
+import { introOver, introShown } from "./introState";
 import {
   activeProject,
   isProject,
@@ -759,6 +762,10 @@ export function useNotesArea(app: AppSettings) {
   const editorHost = useRef<HTMLDivElement>(null);
   /** The cursor's numbers for the status line; only the status line renders when they change. */
   const [cursor] = useState(createCursorStore);
+  /** The open note's headings, for its outline and the command search (ADR 0063). */
+  const [outline] = useState(createOutlineStore);
+  /** Everything but the open note is out of sight (ADR 0063); NotesArea.tsx ends it with the note. */
+  const [focusMode, setFocusMode] = useState(false);
   const editor = useRef<NoteEditor | null>(null);
   /** The element the editor lives in, to notice when React replaced it. */
   const editorOn = useRef<HTMLElement | null>(null);
@@ -837,6 +844,8 @@ export function useNotesArea(app: AppSettings) {
   /** Where "New note" writes; `null` where nothing can be written (Team, or no project). */
   const newFolder = newNoteFolder(shownScope, project);
   const canCreate = writable && newFolder !== null;
+  /** The introduction was skipped or is over, until the settings say so too. */
+  const [introEnded, setIntroEnded] = useState(false);
   const mixed = mixesScopes(shownScope);
   const level = levelOf(shownScope);
   const general = t("notes.general");
@@ -1573,6 +1582,7 @@ export function useNotesArea(app: AppSettings) {
         onRefused: refuseFile,
         takes: () => noteRef.current !== null && !noteRef.current.onDesktop,
       },
+      sections: { words: foldWords(t), store: outline },
       images: {
         text: {
           bind: () => {
@@ -1618,6 +1628,7 @@ export function useNotesArea(app: AppSettings) {
     report,
     startCopying,
     refuseFile,
+    outline,
   ]);
 
   useEffect(
@@ -2266,6 +2277,40 @@ export function useNotesArea(app: AppSettings) {
       live = false;
     };
   }, [heldLook, closeForList]);
+
+  /**
+   * A new, empty note straight on the desktop (ADR 0064): a sticky note needs its file, and closed
+   * empty it goes again (ADR 0012).
+   */
+  const makingSticky = useRef(false);
+  const newStickyNote = () => {
+    // The second click of a double click, or one while the first note is still on its way.
+    if (!writable || newFolder === null || makingSticky.current) return;
+    makingSticky.current = true;
+    void (async () => {
+      try {
+        const made = await createNote(newFolder, t("notes.untitled"));
+        const at = made.path === null ? GENERAL_FOLDER : { path: made.path };
+        try {
+          await toDesktop(at, made.id);
+        } catch (error) {
+          // Without its window nobody would write into it.
+          await deleteEmptyNote(at, made.id).catch(() => null);
+          throw error;
+        }
+        await reloadRef.current();
+        // With the new count the introduction goes, and its button with it.
+        await listNoteFolders()
+          .then(setFolders)
+          .catch(() => null);
+        setOutsideChanges((n) => n + 1);
+      } catch (error) {
+        fail(error);
+      } finally {
+        makingSticky.current = false;
+      }
+    })();
+  };
 
   const newNote = () => {
     if (!writable || newFolder === null) return;
@@ -3408,6 +3453,39 @@ export function useNotesArea(app: AppSettings) {
     note === null &&
     archivedCount === 0 &&
     (allCount === undefined || allCount === 0);
+
+  /** The introduction (ADR 0064), in place of the empty state of a person new to the app. */
+  const introState = {
+    waits: settings?.intro === true,
+    ended: introEnded,
+    writable,
+    notes: allCount,
+    archived: archivedCount,
+  };
+  const introShows = introShown(introState, emptyMode && canCreate);
+  const storeIntroEnd = (onError: (error: unknown) => void) => {
+    setIntroEnded(true);
+    if (settings === null) return;
+    setSettings(settingsWith(settings, app.look, { intro: false }))
+      .then(app.applySaved)
+      .catch(onError);
+  };
+  const introIsOver = introOver(introState);
+  const endIntroRef = useRef(storeIntroEnd);
+  useEffect(() => {
+    endIntroRef.current = storeIntroEnd;
+  });
+  useEffect(() => {
+    // Nobody asked for this, so a failed save stays quiet; the next start tries again.
+    if (introIsOver) endIntroRef.current(() => undefined);
+  }, [introIsOver]);
+  const skipIntro = () => {
+    storeIntroEnd(fail);
+    // The button goes with the introduction; "New note" stands where it stood.
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>('[data-focus-id="new"]')?.focus();
+    });
+  };
 
   /**
    * The projects of the sidebar and of the project menu: every working folder with notes, the one
@@ -4842,7 +4920,15 @@ export function useNotesArea(app: AppSettings) {
     if (element !== null || editorHost.current === gone) editorHost.current = element;
   }, []);
   const focusSearch = () => {
-    searchInput.current?.focus();
+    if (!focusMode) {
+      searchInput.current?.focus();
+      return;
+    }
+    // The list's search is back only once the focus mode is over.
+    setFocusMode(false);
+    requestAnimationFrame(() => {
+      searchInput.current?.focus();
+    });
   };
   const focusEditor = () => {
     editor.current?.focus();
@@ -4907,6 +4993,8 @@ export function useNotesArea(app: AppSettings) {
       });
       return;
     }
+    // The person asked for this list: the focus mode would hide it (ADR 0063).
+    setFocusMode(false);
     setScope(next);
     setQuery(search);
     setPane("list");
@@ -5404,6 +5492,16 @@ export function useNotesArea(app: AppSettings) {
       if (noteRef.current === open) editor.current?.find(action);
     });
   };
+  /** The preview's heading on `line` to the top, and the reading place of screen readers with it. */
+  const jumpInPreview = (line: number) => {
+    const heading = editorHost.current?.parentElement?.querySelector<HTMLElement>(
+      `.note-preview [data-line="${String(line)}"]`,
+    );
+    if (heading == null) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: "start" });
+  };
   const searchable = note !== null && !note.onDesktop && view === "browse";
   useEffect(() => {
     findOpenRef.current = searchable ? searchHere : null;
@@ -5413,6 +5511,13 @@ export function useNotesArea(app: AppSettings) {
     if (searchable) searchHere(action);
     else pageFind?.run(action);
   };
+  const ownSections = editorSections(outline);
+  /** The headings of the note in sight and folding its sections; the preview folds nothing. */
+  const sections: NoteSections | null = !searchable
+    ? (pageFind?.sections ?? null)
+    : preview
+      ? { ...ownSections, jump: jumpInPreview, fold: null }
+      : ownSections;
   const canFind = searchable || pageFind !== null;
   const canReplace = searchable ? canEdit : pageFind?.writable === true;
 
@@ -5711,6 +5816,8 @@ export function useNotesArea(app: AppSettings) {
     list,
     listFailed,
     emptyMode,
+    introShown: introShows,
+    skipIntro,
     readOnlyReason,
     popup,
     colorPicker:
@@ -5824,6 +5931,9 @@ export function useNotesArea(app: AppSettings) {
     exportOpen,
     printOpen,
     findOpen,
+    sections,
+    focusMode,
+    setFocusMode,
     canFind,
     canReplace,
     setPageFind,
@@ -5911,6 +6021,7 @@ export function useNotesArea(app: AppSettings) {
     // Actions
     openNote,
     newNote,
+    newStickyNote,
     // Pins, the note of the day and templates (ADR 0015)
     templates,
     newNoteFrom,

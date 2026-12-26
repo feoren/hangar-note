@@ -409,6 +409,11 @@ export interface Settings {
   reminderTime?: string;
   /** The size of the notes' text in percent; changed only through `setNoteTextSize`. */
   textSize?: number;
+  /**
+   * The introduction still waits (ADR 0064); left out by an older backend. Saving can only end it,
+   * never bring it back.
+   */
+  intro?: boolean;
 }
 
 /** The fonts a note can be shown in; the same values as the core's `NoteFont`. */

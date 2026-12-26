@@ -2,6 +2,7 @@
 
 Everything Hangar Note can do, in detail. New here? Start with the [README](../README.md).
 
+- [First steps](#first-steps)
 - [Writing](#writing)
 - [Finding and sorting](#finding-and-sorting)
 - [Sticky notes](#sticky-notes)
@@ -13,6 +14,13 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Command line](#command-line)
 - [Where your notes live](#where-your-notes-live)
+
+## First steps
+
+A new installation starts with three short steps in place of the empty list: write your first note,
+put one on the desktop, and find any command with `Ctrl+K`. Each has its button, in any order.
+_Skip_ or your first note ends them. _First steps_ in the Help menu, or in the command search,
+opens them again.
 
 ## Writing
 
@@ -84,6 +92,15 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 - **Find and replace in the note.** `Ctrl+F` in a note opens a narrow bar at its top: it counts and
   marks every match, `Enter` goes to the next one. `Ctrl+H` adds replacing, one match or all at once;
   a single undo takes all of it back. Also in sticky notes, unlocked and shared notes.
+- **An outline for long notes.** From three headings on, a long note shows them beside its text in
+  a wide window, with the section you are in marked. One click goes there, in the editor and in the
+  preview. In a narrow window, press `Ctrl+K` and type a word of the heading.
+- **Fold sections away.** The small arrow behind a heading or `Ctrl+.` hides its section, and again
+  brings it back; the command search folds or opens all at once. Only the view changes: saving,
+  copying, printing and the search always use the whole text, and a match in a folded section opens
+  it. The next time you open the note, all of it is there again.
+- **Only the note.** `F11` hides the sidebar, the list and the tools of the main window. `F11`,
+  `Escape` or the button at the top right bring them back. Warnings stay in sight.
 - **Quick notes.** `Ctrl+Shift+N` starts a new note that takes its title from its first line until
   you rename it with `F2`.
 - **A new note in one click, from anywhere.** Pin _New note (Hangar Note)_ from the Start menu to
@@ -276,7 +293,12 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 ## Sticky notes
 
 - **Any note on the desktop.** One click puts a note into its own small, frameless window that
-  stays visible next to any program. The header in the note's color moves the window.
+  stays visible next to any program. Its header moves the window.
+- **Only the note at rest.** The buttons of a sticky note show when you point at it or reach them
+  with `Tab`, and step aside while you type. The formatting bar and the status line at its foot come
+  too where no text is below them: in a short note, or at the end of a long one. The text never
+  moves. What you need to know stays in sight: a note that is not saved, was changed elsewhere, is
+  read-only, shared or locked. With touch, a pen or high contrast the buttons always stay.
 - **Several notes in one window.** The plus beside the last tab adds a new note as a tab, and
   _Attach as tab_ in a note's menu in the list adds an existing one. Each tab has its note's color.
   Drag a tab to move it, or give it back a window with _Move to its own window_ in the menu. Choose
@@ -447,6 +469,8 @@ Good to know before you lock something:
   `Ctrl+Minus`; `Ctrl+0` brings the normal size back. The size goes from 70 to 250 percent, shows
   for a moment when it changes, and holds for all notes and sticky notes, also after a restart. Only
   the text and its line numbers change; buttons, lists, cards and prints keep their size.
+- **Lines of a good length.** However wide the main window is, a line stays about 80 characters
+  long. Wide tables and code use the free room beside the text.
 - **Font.** Choose the font of your notes in the settings, where each one shows a sample of itself.
   It applies to the text of all notes, also in sticky notes, on cards and in print; code keeps its
   fixed-width font. The fonts come with the app and work offline. Without a choice, notes use the
@@ -642,6 +666,8 @@ editor needs for typing.
 - `Ctrl+Shift+S`: show or hide the sidebar
 - `Ctrl+K` or `Ctrl+Shift+P` in the main window: find a command by typing, for example "print",
   "blue" or "desktop"; the arrow keys choose, `Enter` runs it, `Escape` closes the search
+- `F11` in the main window: only the open note, and everything back (macOS: `Shift+Cmd+F`)
+- `Ctrl+.` in a note of the main window: fold the section at the cursor away or open it
 - `Ctrl+Plus`, `Ctrl+Minus` or `Ctrl` and the mouse wheel over a note: larger or smaller text
 - `Ctrl+0`: normal text size
 - Hold `Right Ctrl` (or the key you chose) in a note: dictate, once it is turned on

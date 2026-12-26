@@ -548,6 +548,24 @@ describe("code blocks (ADR 0024)", () => {
     parent.remove();
   });
 
+  it("ends the frame with the block, not with the line below it", () => {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const editor = createNoteEditor(parent, {
+      ...options,
+      text: "Intro\n```\nx\n```\nBelow\n```\ny\n```",
+    });
+    const framed = Array.from(parent.querySelectorAll(".cm-code-block"), (block) =>
+      Array.from(block.querySelectorAll(".cm-line"), (line) => line.textContent),
+    );
+    expect(framed).toEqual([
+      ["```", "x", "```"],
+      ["```", "y", "```"],
+    ]);
+    editor.destroy();
+    parent.remove();
+  });
+
   it("draws no copy button without the window's copy", () => {
     const parent = document.createElement("div");
     document.body.append(parent);

@@ -44,6 +44,7 @@ import { lookAtNote } from "./askNotes";
 import { AskPage } from "./AskPage";
 import { chatBackend } from "./chatApi";
 import { DeskSetsDialog } from "./DeskSetsDialog";
+import { IntroDialog } from "./Intro";
 import { KeysDialog } from "./KeysDialog";
 import { LEVEL_PANEL_ID, levelTabId } from "./LevelBar";
 import { layoutFor, narrowRoom, navFolded, type Layout } from "./looks";
@@ -55,7 +56,13 @@ import { NotesSettings } from "./NotesSettings";
 import { paletteCommands } from "./paletteCommands";
 import { PaperLayout } from "./PaperLayout";
 import { SharedPage } from "./SharedPage";
-import { matchPaletteShortcut, matchSidebarShortcut, sidebarShortcutLabel } from "./shortcuts";
+import {
+  endsComposition,
+  matchFocusShortcut,
+  matchPaletteShortcut,
+  matchSidebarShortcut,
+  sidebarShortcutLabel,
+} from "./shortcuts";
 import { EdgeToggle, Sidebar } from "./Sidebar";
 import { CalendarPage } from "./CalendarPage";
 import { TasksPage } from "./TasksPage";
@@ -160,6 +167,11 @@ export function NotesArea({ app }: { app: AppSettings }) {
   const [setsShown, setSetsShown] = useState(false);
   const [licensesShown, setLicensesShown] = useState(false);
   const [paletteShown, setPaletteShown] = useState(false);
+  const openPalette = () => {
+    setPaletteShown(true);
+  };
+  /** Help's "First steps" (ADR 0064). */
+  const [stepsShown, setStepsShown] = useState(false);
   const updates = useUpdate();
   /**
    * Help's "Check for updates" waits here until the settings show its section, which takes the
@@ -181,6 +193,11 @@ export function NotesArea({ app }: { app: AppSettings }) {
   };
   const sideRef = useRef<HTMLDivElement>(null);
   const toggle = (from: HTMLElement | null) => {
+    // Out of the focus mode the sidebar comes back as it was.
+    if (m.focusMode) {
+      m.setFocusMode(false);
+      if (!folded && side.open) return;
+    }
     if (folded) {
       opener.current = from;
       setOverlay((shown) => !shown);
@@ -219,6 +236,49 @@ export function NotesArea({ app }: { app: AppSettings }) {
       window.removeEventListener("keydown", onKey);
     };
   }, []);
+
+  // The focus mode (ADR 0063): its key from anywhere, and Escape once nothing else wanted it. The
+  // search, a menu, the chat or a selection take Escape before it gets here and mark it as used.
+  const focusRef = useRef<{ on: boolean; toggle: () => void }>({ on: false, toggle: () => {} });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const own = matchFocusShortcut(event, PLATFORM);
+      const leave =
+        focusRef.current.on &&
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !endsComposition(event);
+      if (!own && !leave) return;
+      if (document.querySelector("dialog[open], .menu-panel, .popup-menu") !== null) return;
+      event.preventDefault();
+      if (!event.repeat) focusRef.current.toggle();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  // What had the focus may be out of sight now, or the button that left the mode is gone.
+  const { focusMode } = m;
+  const restoreFocusRef = useRef(m.restoreFocus);
+  useEffect(() => {
+    restoreFocusRef.current = m.restoreFocus;
+  });
+  const focusModeBefore = useRef(focusMode);
+  useEffect(() => {
+    if (focusModeBefore.current === focusMode) return;
+    focusModeBefore.current = focusMode;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body && active.offsetParent !== null) {
+      return;
+    }
+    const page = document.querySelector<HTMLElement>(
+      ".note-page .note-preview, .note-page .cm-content",
+    );
+    if (page === null) restoreFocusRef.current();
+    else page.focus({ preventScroll: true });
+  }, [focusMode]);
 
   // The command search (ADR 0059): Ctrl+K unless a selected text becomes a link with it, and
   // Ctrl+Shift+P from everywhere. The same keys close it. Not over another dialog or a menu: they
@@ -343,6 +403,9 @@ export function NotesArea({ app }: { app: AppSettings }) {
         showKeys: () => {
           setKeysShown(true);
         },
+        showIntro: () => {
+          setStepsShown(true);
+        },
         showLicenses: () => {
           setLicensesShown(true);
         },
@@ -356,9 +419,8 @@ export function NotesArea({ app }: { app: AppSettings }) {
       () => {
         setSetsShown(true);
       },
-      () => {
-        setPaletteShown(true);
-      },
+      openPalette,
+      { on: focused, offered: focusOffered, toggle: toggleFocus },
     );
   /**
    * Whether the open note is on the screen and meant by "this note": not on other pages, nor behind
@@ -370,6 +432,22 @@ export function NotesArea({ app }: { app: AppSettings }) {
     m.note !== null &&
     !m.selection.barShown &&
     (layout === "paper" || !narrow || m.pane === "note");
+  /** A note in sight on whichever page: what the focus mode shows alone (ADR 0063). */
+  const focusOffered =
+    (noteShown && m.note?.onDesktop !== true) ||
+    (m.view === "shared" && m.shared.openedId !== null) ||
+    (m.view === "locked" && lockedOpen);
+  // It ends with its note, so the list or another page is never missing.
+  if (m.focusMode && !focusOffered) m.setFocusMode(false);
+  const focused = m.focusMode && focusOffered;
+  const toggleFocus = () => {
+    if (!focused && !focusOffered) return;
+    setOverlay(false);
+    m.setFocusMode(!focused);
+  };
+  useEffect(() => {
+    focusRef.current = { on: focused, toggle: toggleFocus };
+  });
   /** What the command search was opened for; it closes when this changes (ADR 0059). */
   const paletteSubject = JSON.stringify([
     m.view,
@@ -392,6 +470,7 @@ export function NotesArea({ app }: { app: AppSettings }) {
         }
         data-nav={folded ? "folded" : "open"}
         data-side={sideShown ? "open" : "closed"}
+        data-focus={focused ? "" : undefined}
         style={shellStyle}
       >
         {!folded && (
@@ -440,6 +519,7 @@ export function NotesArea({ app }: { app: AppSettings }) {
               layout={layout}
               narrow={narrow}
               listResize={listResize}
+              openPalette={openPalette}
               revealUpdates={updatesAsked}
               onUpdatesRevealed={updatesRevealed}
             />
@@ -460,11 +540,23 @@ export function NotesArea({ app }: { app: AppSettings }) {
             </div>
           </div>
         )}
+        <p className="sr-only" role="status">
+          {focused ? m.t("focus.on") : ""}
+        </p>
         {keysShown && (
           <KeysDialog
             m={m}
             onClose={() => {
               setKeysShown(false);
+            }}
+          />
+        )}
+        {stepsShown && (
+          <IntroDialog
+            m={m}
+            openPalette={openPalette}
+            onClose={() => {
+              setStepsShown(false);
             }}
           />
         )}
@@ -520,6 +612,7 @@ function View({
   layout,
   narrow,
   listResize,
+  openPalette,
   revealUpdates,
   onUpdatesRevealed,
 }: {
@@ -530,6 +623,7 @@ function View({
   narrow: boolean;
   /** The list's edge in hangar's two columns; the other layouts have no such edge. */
   listResize: ReactNode;
+  openPalette: () => void;
   /** Help's "Check for updates" asks the settings for their section on updates. */
   revealUpdates: boolean;
   onUpdatesRevealed: () => void;
@@ -703,7 +797,8 @@ ${target.id}`}
       </div>
     );
   }
-  if (layout === "paper") return <PaperLayout m={m} />;
-  if (layout === "hangar") return <HangarLayout m={m} listResize={listResize} />;
-  return <HangarNarrowLayout m={m} narrow={narrow} />;
+  if (layout === "paper") return <PaperLayout m={m} openPalette={openPalette} />;
+  if (layout === "hangar")
+    return <HangarLayout m={m} openPalette={openPalette} listResize={listResize} />;
+  return <HangarNarrowLayout m={m} openPalette={openPalette} narrow={narrow} />;
 }

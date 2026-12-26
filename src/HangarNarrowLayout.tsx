@@ -8,6 +8,8 @@
 
 import { colorName } from "./colors";
 import { BackIcon, DesktopIcon, MoreIcon } from "./icons";
+import { FocusLeave } from "./FocusLeave";
+import { Intro } from "./Intro";
 import { LookSwitch } from "./LookSwitch";
 import {
   edgeStyle,
@@ -24,6 +26,7 @@ import {
   Welcome,
 } from "./NoteParts";
 import { NoteList } from "./NoteList";
+import { followRoom } from "./pageRoom";
 import { SharedGroup } from "./SharedGroup";
 import { dotStyle, type NotesModel } from "./useNotesArea";
 
@@ -31,7 +34,15 @@ import { dotStyle, type NotesModel } from "./useNotesArea";
  * `narrow`: the room beside the sidebar shows the list or the note one at a time (looks.ts,
  * `narrowRoom`).
  */
-export function HangarNarrowLayout({ m, narrow }: { m: NotesModel; narrow: boolean }) {
+export function HangarNarrowLayout({
+  m,
+  openPalette,
+  narrow,
+}: {
+  m: NotesModel;
+  openPalette: () => void;
+  narrow: boolean;
+}) {
   const { t, note, writable, emptyMode } = m;
   /** Where the look switch sits: in the list's top row while the list is all there is. */
   const switchInList = emptyMode || (narrow && m.pane !== "note");
@@ -44,7 +55,9 @@ export function HangarNarrowLayout({ m, narrow }: { m: NotesModel; narrow: boole
     >
       <section className="list-pane" aria-label={t("notes.list")}>
         <ListTop m={m} end={switchInList ? <LookSwitch m={m} /> : undefined} />
-        {emptyMode ? (
+        {m.introShown ? (
+          <Intro m={m} openPalette={openPalette} />
+        ) : emptyMode ? (
           <Welcome m={m} mark={<div className="welcome-mark" aria-hidden="true" />} />
         ) : (
           <div className="list-wrap">
@@ -131,6 +144,7 @@ export function HangarNarrowLayout({ m, narrow }: { m: NotesModel; narrow: boole
               </span>
             </>
           )}
+          <FocusLeave m={m} />
         </div>
 
         {note === null && (
@@ -142,7 +156,7 @@ export function HangarNarrowLayout({ m, narrow }: { m: NotesModel; narrow: boole
         <HeldPanel m={m} />
         <OnDesktopPanel m={m} />
 
-        <div className="note-body" hidden={note === null || note.onDesktop}>
+        <div className="note-body" ref={followRoom} hidden={note === null || note.onDesktop}>
           <NotePage m={m} />
         </div>
         <NoteFooter m={m} />

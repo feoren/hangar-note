@@ -9,7 +9,7 @@ use hangar_team_crypto::notes::{KeyRing, VaultId};
 use serde::{Deserialize, Serialize};
 use sha2_for_hkdf::{Digest as _, Sha256};
 
-pub(super) const KNOWN_FILE: &str = "locked-vaults.json";
+pub(crate) const KNOWN_FILE: &str = "locked-vaults.json";
 const LABEL_KEY_PRINT: &str = "hangar-note/locked/v1/key-print";
 pub(super) const SEEN_FILE: &str = "locked-seen.json";
 

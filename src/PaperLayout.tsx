@@ -12,6 +12,8 @@ import { CardModeSwitch } from "./CardModeSwitch";
 import { colorName, noteTone, toneVariables } from "./colors";
 import { CloseIcon, DesktopIcon, MoreIcon, TidyIcon } from "./icons";
 import { edgeDot } from "./HangarLayout";
+import { FocusLeave } from "./FocusLeave";
+import { Intro } from "./Intro";
 import { LookSwitch } from "./LookSwitch";
 import {
   HeldPanel,
@@ -28,11 +30,13 @@ import {
   Welcome,
 } from "./NoteParts";
 import { noteKey } from "./notes";
+import { followRoom } from "./pageRoom";
 import { SharedGroup } from "./SharedGroup";
 import { SortButton } from "./SortButton";
 import { cardLines } from "./noteText";
 import { keepTabIn } from "./sheetFocus";
 import { type NotesModel } from "./useNotesArea";
+import { endsComposition } from "./shortcuts";
 
 /** Where a cut card body starts to fade out, in px from its top (`.card-body.is-cut`). */
 const CARD_FADE_START = 156;
@@ -49,7 +53,7 @@ function firstCutLine(body: HTMLElement): number | null {
   return at === -1 ? lines.length : at;
 }
 
-export function PaperLayout({ m }: { m: NotesModel }) {
+export function PaperLayout({ m, openPalette }: { m: NotesModel; openPalette: () => void }) {
   const { t, note, emptyMode } = m;
   const sheet = useRef<HTMLElement>(null);
   const close = useRef<HTMLButtonElement>(null);
@@ -70,6 +74,8 @@ export function PaperLayout({ m }: { m: NotesModel }) {
 
   const onSheetKey = (event: React.KeyboardEvent<HTMLElement>) => {
     if (event.key === "Escape" && !event.defaultPrevented) {
+      // The focus mode ends first (NotesArea.tsx); the sheet stays.
+      if (m.focusMode || endsComposition(event.nativeEvent)) return;
       event.preventDefault();
       void m.backToList();
       return;
@@ -91,7 +97,9 @@ export function PaperLayout({ m }: { m: NotesModel }) {
             </>
           }
         />
-        {emptyMode ? (
+        {m.introShown ? (
+          <Intro m={m} openPalette={openPalette} />
+        ) : emptyMode ? (
           <Welcome m={m} mark={<PaperStack m={m} />} />
         ) : (
           <>
@@ -178,10 +186,11 @@ export function PaperLayout({ m }: { m: NotesModel }) {
               >
                 <CloseIcon />
               </button>
+              <FocusLeave m={m} />
             </div>
             <HeldPanel m={m} />
             <OnDesktopPanel m={m} />
-            <div className="note-body" hidden={note.onDesktop}>
+            <div className="note-body" ref={followRoom} hidden={note.onDesktop}>
               <NotePage m={m} />
             </div>
             <NoteFooter m={m} />

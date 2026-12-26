@@ -6,6 +6,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ENDED_BEFORE } from "./compositionTesting";
 import { openHub } from "./api";
 import type { EditorOptions, NoteEditor } from "./editor";
 import { createTranslator, I18nContext } from "./i18n";
@@ -269,6 +270,37 @@ afterEach(() => {
 });
 
 describe("a shared note on the desktop", () => {
+  it("rests like a private one and still says that it is shared (ADR 0064)", async () => {
+    await render();
+    const note = container.querySelector(".note");
+    expect(note?.classList.contains("calm")).toBe(true);
+    expect(container.querySelector(".shared-badge")?.textContent).toBe(t("sharedNotes.group"));
+    act(() => {
+      document.documentElement.dispatchEvent(new MouseEvent("mouseenter"));
+    });
+    expect(note?.classList.contains("calm")).toBe(false);
+  });
+
+  it("says that text is not saved for as long as it is not, also under the pointer", async () => {
+    await render();
+    api.save.mockReturnValue(new Promise(() => undefined));
+    vi.useFakeTimers();
+    try {
+      await type("Plan\nsecond");
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      const mark = () => container.querySelector(".note-head [role=status]")?.textContent;
+      expect(mark()).toBe(t("notes.unsaved"));
+      act(() => {
+        document.documentElement.dispatchEvent(new MouseEvent("mouseenter"));
+      });
+      expect(mark()).toBe(t("notes.unsaved"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows its text while its vault is open and saves against the version it read", async () => {
     await render();
     expect(api.windowReady).toHaveBeenCalled();
@@ -711,21 +743,23 @@ describe("search in a shared sticky note", () => {
     expect(document.activeElement).toBe(query);
     expect(query.value).toBe("plan");
     expect(container.querySelector(".cm-find-count")?.textContent).toMatch(/^1 \S+ 2$/);
-    const escape = (isComposing: boolean) => {
+    const escape = (init: KeyboardEventInit) => {
       act(() => {
         query.dispatchEvent(
           new KeyboardEvent("keydown", {
             key: "Escape",
-            isComposing,
+            ...init,
             bubbles: true,
             cancelable: true,
           }),
         );
       });
     };
-    escape(true);
+    escape({ isComposing: true });
+    // WebKit tells the end of the composition before the key that ended it.
+    escape(ENDED_BEFORE);
     expect(container.querySelector(".cm-find")).not.toBeNull();
-    escape(false);
+    escape({});
     expect(container.querySelector(".cm-find")).toBeNull();
   });
 });

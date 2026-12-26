@@ -6,7 +6,7 @@ import { renderMarkdown } from "./markdownPreview";
 describe("renderMarkdown", () => {
   it("understands common Markdown", () => {
     const html = renderMarkdown("# Title\n\n- **bold** and `code`\n- two");
-    expect(html).toContain("<h1>Title</h1>");
+    expect(html).toContain('<h1 data-line="0">Title</h1>');
     expect(html).toContain("<strong>bold</strong>");
     expect(html).toContain("<code>code</code>");
     expect(html).toContain("<li>two</li>");
