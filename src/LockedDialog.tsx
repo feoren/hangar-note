@@ -53,6 +53,7 @@ export function LockedDialog({ ask, onYes, onClose }: Props) {
               <p>{t("locked.lockGone")}</p>
               {ask.target.reminders && <p>{t("locked.lockReminders")}</p>}
               <p>{t("locked.lockDeleted")}</p>
+              <p>{t("locked.lockElsewhere")}</p>
               <p>
                 <strong>{t("locked.lockStaysHead")}</strong> {t("locked.lockStays")}
               </p>

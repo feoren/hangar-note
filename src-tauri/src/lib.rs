@@ -21,6 +21,7 @@ pub mod locked_windows;
 pub mod ocr;
 pub mod project_sticky;
 pub mod reminders;
+mod restructure;
 pub mod screen_clip;
 pub mod secret_clipboard;
 pub mod session_lock;
@@ -453,6 +454,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
                 &data_dir.join(STATE_FILE),
                 MetaWrites::for_access(writable),
             ));
+            service.follow_reminders(reminded.clone());
             app.manage(locked_windows::Covers::default());
             app.manage(secret_clipboard::SecretClipboard::default());
             let notes_root = service.store().root().to_path_buf();
@@ -656,6 +658,9 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::note_flushed,
             commands::list_trash,
             commands::restore_note,
+            restructure::split_note,
+            restructure::merge_notes,
+            restructure::undo_restructure,
             commands::set_note_color,
             commands::set_note_cards,
             commands::change_notes,
@@ -704,6 +709,8 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::set_tray_labels,
             commands::set_hub_on_top,
             commands::set_sidebar_open,
+            commands::ignore_link_title,
+            commands::reset_ignored_links,
             commands::set_card_mode,
             commands::set_list_sort,
             commands::set_note_text_size,

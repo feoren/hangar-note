@@ -42,6 +42,23 @@ opens them again.
   beside it gets no offer. `Ctrl+Z` takes it back in one step, `Escape` hides the hint for that
   line. It understands the language of the interface, only days ahead, and nothing in code, links,
   headings or tables. Shared and locked notes have no hint.
+- **Boxes for tips and warnings.** Type `/` and pick _Tip_, _Important_ or _Warning_, or choose
+  one in the command search: a colored box with a symbol and the word. `Enter` goes on in the box,
+  `Enter` on an empty line leaves it. In the text it is a quote starting with `> [!TIP]`,
+  `> [!IMPORTANT]` or `> [!WARNING]`, as on GitHub, so other programs show a readable quote;
+  `[!NOTE]` and `[!CAUTION]` are shown too.
+- **Split and merge.** Select a part of a note, or put the cursor in a section, and choose _Move
+  into its own note_ in the note's menu, the command search or the bar over a selection: the part
+  becomes a note beside it, named after its first line, and a link stays in its place. Select
+  several notes in the list and choose _Merge notes_: a small window shows their order and the new
+  name, each note keeps its title as a heading, links to them follow, and the old notes go to the
+  trash. _Undo_ takes either back, unless one of the notes was changed since. At most 100 notes
+  are merged at once, and notes on the desktop have to come back first.
+- **Task board.** _View_ > _Task board_, or the command search, shows the tasks of the open note
+  in the columns _To do_, _In progress_ and _Done_. Drag a card, or pick it up with Space, move it
+  with the arrows and drop it with Enter. Click a card to change its words; _+ Card_ adds one to a
+  column. Due dates and subtasks show on the cards. The note stays plain text: a task in progress
+  ends with `#doing`. _Back to text_ returns to the editor.
 - **Times and repeating tasks.** After a date, `@` also offers a time and _Daily_, _Weekdays_,
   _Weekly_, _Monthly_ or _Yearly_; in the text they read like `@2026-12-01 09:00 @weekly`. Tick a
   repeating task and the next one appears right above it; one _Undo_ takes both back.
@@ -159,6 +176,10 @@ opens them again.
   `[[` suggests titles, and renaming a note updates the links to it. In the main window, _Links to
   this note_ under the open note lists the notes that point to it, naming the project of one from
   elsewhere.
+- **Link suggestions.** When a note's text holds the title of another note, the words get a fine
+  dotted line. Rest the pointer on them, or press `Alt+Shift+Enter`, for a box with _Link_ and
+  _Don't suggest_; `Alt+Enter` links at once. Nothing is offered in code, headings, links or
+  addresses, for short or common titles, or for a title two notes share. _Settings_ switches it off.
 - **A look at a linked note.** Rest the pointer on a `[[link]]`, or press `Alt+Shift+Enter` with
   the cursor in it, and a small box shows the start of that note and how many tasks are done,
   without opening it. `Escape` closes it. It works in the main window; web links have none, and a

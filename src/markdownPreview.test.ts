@@ -373,3 +373,11 @@ describe("tables", () => {
     expect(html).not.toContain("style=");
   });
 });
+
+describe("a callout whose mark ends in two blanks", () => {
+  it("keeps its first line", () => {
+    const html = renderMarkdown("> [!TIP]  \n> first line\n> second");
+    expect(html).toContain("first line");
+    expect(html).toContain("md-callout-tip");
+  });
+});

@@ -36,6 +36,13 @@ interface Disk {
   copied: string[];
   /** The text snippets (ADR 0072). */
   snippets: { id: string; key: string; text: string }[];
+  /** The suggestion of links (ADR 0076) and the titles never offered. */
+  linkHints: boolean;
+  ignored: string[];
+  /** What takes the splits and merges back (ADR 0075), by their number. */
+  undos: (() => void)[];
+  /** The code merging is refused with, `null` while it works. */
+  mergeRefused: string | null;
   handlers: Map<string, Set<() => void>>;
 }
 
@@ -51,8 +58,30 @@ const disk = vi.hoisted((): Disk => ({
   creates: 0,
   copied: [],
   snippets: [],
+  linkHints: false,
+  ignored: [],
+  undos: [],
+  mergeRefused: null,
   handlers: new Map(),
 }));
+
+/** Keeps the notes of `ids` as they are; the answer takes back what is done to them after it. */
+function takeBack(ids: readonly string[]): (made: string) => number {
+  const before = ids.map((id) => ({ id, file: { ...disk.files.get(id) } }));
+  return (made) => {
+    const after = [...ids, made].map((id) => ({ id, version: disk.files.get(id)?.version }));
+    disk.undos.push(() => {
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- as the backend answers
+      if (after.some((each) => disk.files.get(each.id)?.version !== each.version)) throw "changed";
+      disk.files.delete(made);
+      for (const { id, file } of before) {
+        const { title = "", text = "", version = 0 } = file;
+        disk.files.set(id, { title, text, version: version + 2 });
+      }
+    });
+    return disk.undos.length - 1;
+  };
+}
 
 function fire(event: string): void {
   for (const handler of [...(disk.handlers.get(event) ?? [])]) handler();
@@ -124,7 +153,7 @@ vi.mock("@tauri-apps/api/core", () => ({
           .map(([each, its]) => row(each, its));
       case "read_note":
         // eslint-disable-next-line @typescript-eslint/only-throw-error -- as the backend answers
-        if (file === undefined) throw "note-missing";
+        if (file === undefined) throw "not-found";
         return {
           ...row(id, file),
           text: file.text,
@@ -135,6 +164,8 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "write_note":
         // eslint-disable-next-line @typescript-eslint/only-throw-error -- as the backend answers
         if (disk.broken || file === undefined) throw "disk full";
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- as the backend answers
+        if (file.onDesktop === true) throw "on-desktop";
         // eslint-disable-next-line @typescript-eslint/only-throw-error -- as the backend answers
         if (args["expected"] !== String(file.version)) throw "changed";
         file.text = String(args["text"]);
@@ -170,6 +201,43 @@ vi.mock("@tauri-apps/api/core", () => ({
         return { address: ATTACHED, name: "Plan.pdf" };
       case "read_note_file":
         return { name: "Plan.pdf", size: 2048, action: "open" };
+      case "note_titles":
+        return disk.linkHints
+          ? [...disk.files].map(([each, its]) => ({ ...row(each, its), updatedAt: 1 }))
+          : [];
+      case "ignore_link_title":
+        disk.ignored = [...disk.ignored, String(args["title"])];
+        return null;
+      case "split_note": {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- as the backend answers
+        if (file === undefined || args["expected"] !== String(file.version)) throw "changed";
+        const parts = [args["before"], args["moved"], args["after"]].map(String);
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- as the backend answers
+        if (parts.join("") !== file.text) throw "changed";
+        const undo = takeBack([id]);
+        const title = "Teil";
+        disk.files.set(title, { title, text: String(args["moved"]), version: 1 });
+        file.text = `${String(args["before"])}[[${title}]]${String(args["after"])}`;
+        file.version += 1;
+        return { id: title, title, undo: undo(title) };
+      }
+      case "merge_notes": {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- as the backend answers
+        if (disk.mergeRefused !== null) throw disk.mergeRefused;
+        const sources = Array.isArray(args["sources"])
+          ? args["sources"].map((each: unknown) => (has(each, "id") ? String(each.id) : ""))
+          : [];
+        const undo = takeBack(sources);
+        const text = sources.map((each) => disk.files.get(each)?.text ?? "").join("");
+        for (const each of sources) disk.files.delete(each);
+        const title = "Alles";
+        disk.files.set(title, { title, text, version: 1 });
+        const counts = { trashed: sources.length, kept: 0, skipped: 0 };
+        return { path: null, id: title, title, ...counts, undo: undo(title) };
+      }
+      case "undo_restructure":
+        disk.undos[Number(args["undo"])]?.();
+        return 0;
       case "list_snippets":
         return { snippets: disk.snippets, newer: false };
       case "set_note_archived":
@@ -223,6 +291,8 @@ const { forgetSession } = await import("./useNotesArea");
 
 const t = createTranslator("de");
 const NAMES = ["Anna", "Berg", "Chor", "Dorf", "Eule", "Fluss"] as const;
+/** What splitting and merging make. */
+const MADE = ["Teil", "Alles"] as const;
 
 function appWith(look: Look): AppSettings {
   return {
@@ -233,6 +303,8 @@ function appWith(look: Look): AppSettings {
       colorNames: {},
       look,
       autostart: false,
+      linkHints: disk.linkHints,
+      ignoredLinkTitles: disk.ignored,
     },
     ready: true,
     theme: "light",
@@ -350,7 +422,7 @@ const active = () => one(".note-pane[data-active]");
 const activeLabel = () => active().getAttribute("aria-label");
 /** The name of the note a pane shows, `null` for an empty one. */
 const nameIn = (pane: HTMLElement): string | null =>
-  NAMES.find((name) => {
+  [...NAMES, ...MADE].find((name) => {
     // The narrow layout names the note only for a screen reader while its first line does too.
     const title = pane.querySelector(".note-title")?.textContent;
     return (title ?? pane.getAttribute("aria-label")) === name;
@@ -388,6 +460,42 @@ async function choose(target: string, zone: number): Promise<void> {
   const found = all[zone];
   if (found === undefined) throw new Error(`no zone ${String(zone)} of ${target}`);
   await press(found);
+}
+
+/** The labels of the View menu, those marked with `*` checked. */
+async function viewMenu(): Promise<Map<string, HTMLElement>> {
+  await press(one(".nav-head .menu-button"));
+  await pass(40);
+  const group = [...container.querySelectorAll<HTMLElement>(".menu-panel button")].find(
+    (each) => each.querySelector(".menu-label")?.textContent === t("menu.view"),
+  );
+  await press(group ?? container);
+  return new Map(
+    [...container.querySelectorAll<HTMLElement>(".menu-panel:not(.menu-root) .menu-item")].map(
+      (each) => [each.querySelector(".menu-label")?.textContent ?? "", each],
+    ),
+  );
+}
+
+/** Shows the note of the pane in use as task board (ADR 0077), or as text again. */
+async function toggleBoard(): Promise<void> {
+  const item = (await viewMenu()).get(t("board.title"));
+  await press(item ?? container);
+  await pass(50);
+}
+const boardIn = (pane: HTMLElement) => pane.querySelector<HTMLElement>(".task-board");
+
+/** Types a new card on the board in a pane and leaves the field open with it. */
+async function typeCard(pane: HTMLElement, text: string): Promise<void> {
+  if (pane.querySelector(".board-field") === null) await press(one(".board-add", pane));
+  const field = one(".board-field", pane);
+  if (!(field instanceof HTMLInputElement)) throw new Error("no field");
+  act(() => {
+    field.focus();
+    field.value += text;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await pass(0);
 }
 
 const warning = () => container.querySelector(".notes-stuck")?.textContent ?? "";
@@ -432,6 +540,10 @@ beforeEach(() => {
   disk.creates = 0;
   disk.copied = [];
   disk.snippets = [];
+  disk.linkHints = false;
+  disk.ignored = [];
+  disk.undos = [];
+  disk.mergeRefused = null;
   forgetSession();
 });
 
@@ -575,6 +687,19 @@ describe("notes side by side: text is never lost", () => {
     expect(container.textContent).toContain(t("notes.leaveUnsaved"));
   });
 
+  it("keeps what was typed while the open note is opened once more on a slow disk", async () => {
+    await start();
+    await open("Anna");
+    disk.slow = (command) => (command === "write_note" ? 1500 : 0);
+    await type(active(), "eins");
+    await open("Anna");
+    // Its own save is asked for while the first one is still on its way.
+    await type(active(), " zwei");
+    await pass(10_000);
+    expect(textIn(active())).toBe("Anna\neins zwei");
+    expect(textOf("Anna")).toBe("Anna\neins zwei");
+  });
+
   it("tells a change from outside in the pane it is about", async () => {
     await start();
     await open("Anna");
@@ -617,6 +742,10 @@ describe("notes side by side: text is never lost", () => {
       const anyPane = () => panes()[roll(panes().length)] ?? one(".note-pane");
       const anyName = () => NAMES[roll(NAMES.length)] ?? "Anna";
 
+      /** What stands in the open field of a pane's task board. */
+      const typedOn = (pane: HTMLElement) =>
+        pane.querySelector<HTMLInputElement>(".board-field")?.value ?? "";
+
       /** Every typed word is in its own note, on disk or still in its pane, and in no other. */
       const check = (when: string) => {
         const shown = panes().map(nameIn);
@@ -637,6 +766,9 @@ describe("notes side by side: text is never lost", () => {
             ...panes()
               .filter((pane) => nameIn(pane) !== null && textIn(pane).includes(word))
               .map(nameIn),
+            ...panes()
+              .filter((pane) => typedOn(pane).includes(word))
+              .map(nameIn),
           ];
           expect(
             holders.filter((holder) => holder !== name),
@@ -654,14 +786,15 @@ describe("notes side by side: text is never lost", () => {
         // A second try within 10 s leaves without the text on purpose; this person waits.
         const warned = container.querySelector(".notes-stuck") !== null;
         if (warned || disk.broken || roll(6) === 0) await pass(11_000);
-        const what = roll(16);
+        const what = roll(18);
         const name = anyName();
         const pane = anyPane();
         past.push(`${String(what)}:${name}`);
         if (what < 4 && nameIn(pane) !== null) {
           const word = `<${String((count += 1))}>`;
           typed.set(word, nameIn(pane) ?? "");
-          await type(pane, word);
+          if (boardIn(pane) === null) await type(pane, word);
+          else await typeCard(pane, word);
         } else if (what === 4) await open(name);
         else if (what === 5) await beside(name);
         else if (what === 6 && width > NARROW && layout() !== "single") await closeOf(pane);
@@ -685,7 +818,9 @@ describe("notes side by side: text is never lost", () => {
           typed.set(word, name);
           appendOutside(name, word);
         } else if (what === 14) await key({ key: "F11" });
-        else await pass(roll(900));
+        else if (what > 15 && container.querySelector(".nav-head .menu-button") !== null) {
+          await toggleBoard();
+        } else await pass(roll(900));
         check(`seed ${String(seed)}, step ${String(step)} (${past.slice(-6).join(" ")})`);
       }
 
@@ -1474,21 +1609,6 @@ describe("notes side by side: a locked note's page", () => {
 });
 
 describe("notes side by side: in the menu", () => {
-  /** The labels of the View menu, those marked with `*` checked. */
-  async function viewMenu(): Promise<Map<string, HTMLElement>> {
-    await press(one(".nav-head .menu-button"));
-    await pass(40);
-    const group = [...container.querySelectorAll<HTMLElement>(".menu-panel button")].find(
-      (each) => each.querySelector(".menu-label")?.textContent === t("menu.view"),
-    );
-    await press(group ?? container);
-    return new Map(
-      [...container.querySelectorAll<HTMLElement>(".menu-panel:not(.menu-root) .menu-item")].map(
-        (each) => [each.querySelector(".menu-label")?.textContent ?? "", each],
-      ),
-    );
-  }
-
   it("offers the layouts with their pictures, and the keys once there are several", async () => {
     await start();
     await open("Anna");
@@ -1831,5 +1951,353 @@ describe("notes side by side: what acts on the pane in use, and on the others", 
     expect(panes().map(nameIn)).toEqual([null, "Berg"]);
     expect(textOf("Anna")).toBe("Anna\neins");
     expect(textIn(paneOf("Berg"))).toBe("Berg\n");
+  });
+});
+
+describe("notes side by side: the task board of one pane (ADR 0077)", () => {
+  /** Anna as board on the left, Berg as text on the right and in use. */
+  async function boardAndText(): Promise<void> {
+    disk.files.set("Anna", { title: "Anna", text: "- [ ] Milch\n", version: 1 });
+    await start();
+    await open("Anna");
+    await toggleBoard();
+    await beside("Berg");
+    await pass(50);
+  }
+
+  it("shows beside the text of another note, each with its own words", async () => {
+    await start();
+    await open("Anna");
+    await pass(50);
+    await beside("Berg");
+    await pass(50);
+    await toggleBoard();
+    expect(boardIn(paneOf("Berg"))).not.toBeNull();
+    expect(boardIn(paneOf("Anna"))).toBeNull();
+    await typeCard(paneOf("Berg"), "Brot");
+    await type(paneOf("Anna"), "eins");
+    await pass(1000);
+    expect(textOf("Berg")).toBe("Berg\n\n- [ ] Brot\n");
+    expect(textOf("Anna")).toBe("Anna\neins");
+    // Back to the text in one pane leaves the other one alone.
+    await open("Berg");
+    await toggleBoard();
+    expect(boardIn(paneOf("Berg"))).toBeNull();
+    expect(textIn(paneOf("Berg"))).toBe("Berg\n\n- [ ] Brot\n");
+  });
+
+  it("follows what is done to its note from outside, not to the other one", async () => {
+    await boardAndText();
+    changeOutside("Anna", "- [ ] Brot\n");
+    changeOutside("Berg", "- [ ] Käse\n");
+    await pass(100);
+    expect(boardIn(paneOf("Anna"))?.querySelectorAll(".board-card")).toHaveLength(2);
+    expect(boardIn(paneOf("Anna"))?.textContent).not.toContain("Käse");
+  });
+
+  // Each of them by a key or a menu, which moves no focus out of the field by itself.
+  it.each([
+    ["the other pane comes into use", () => open("Berg")],
+    ["another note is opened", () => open("Chor")],
+    ["the pane is closed", () => closeOf(paneOf("Anna"))],
+    ["another layout is chosen", () => choose("single", 0)],
+    ["the window goes narrow", () => resize(NARROW)],
+    ["the focus mode comes", () => key({ key: "F11" })],
+    ["the app quits", quit],
+    ["the text is shown again", toggleBoard],
+    ["the note goes onto the desktop", () => press(one(".hangar-desktop", paneOf("Anna")))],
+  ])("keeps a typed card in its own note when %s", async (_, leave) => {
+    await boardAndText();
+    await open("Anna");
+    await typeCard(paneOf("Anna"), "Brot");
+    await leave();
+    await quit();
+    await pass(1000);
+    expect(textOf("Anna")).toBe("- [ ] Milch\n- [ ] Brot\n");
+    expect(textOf("Berg")).toBe("Berg\n");
+    expect(textOf("Chor")).toBe("Chor\n");
+    expect(disk.flushed.at(-1)).toBe(true);
+    expect(warning()).toBe("");
+  });
+
+  it.each(["archive", "snooze", "delete"] as const)(
+    "takes a typed card along with its note (%s)",
+    async (step) => {
+      await boardAndText();
+      await typeCard(paneOf("Anna"), "Brot");
+      act(() => {
+        rowOf("Anna").dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        );
+      });
+      const label = {
+        archive: "archive.move",
+        snooze: "snooze.menu",
+        delete: "notes.delete",
+      } as const;
+      const item = [...document.querySelectorAll<HTMLElement>(".popup-menu button")].find((each) =>
+        each.textContent.includes(t(label[step])),
+      );
+      await press(item ?? container);
+      if (step === "snooze") await press(one(".snooze-choice", document));
+      await pass(1000);
+      const words = "- [ ] Milch\n- [ ] Brot\n";
+      if (step === "delete") expect(disk.trashed).toEqual([words]);
+      else expect(textOf("Anna")).toBe(words);
+      expect(panes().map(nameIn)).toEqual([null, "Berg"]);
+      expect(textOf("Berg")).toBe("Berg\n");
+    },
+  );
+
+  it("keeps a typed card when the note goes onto the desktop by another way", async () => {
+    await boardAndText();
+    await typeCard(paneOf("Anna"), "Brot");
+    // From the tray or a set of the desk: this page only hears that something changed.
+    Object.assign(disk.files.get("Anna") ?? {}, { onDesktop: true });
+    fire("notes-changed");
+    await pass(1000);
+    // The page may not write the note now: the words stay in its text here, and it says so.
+    expect(textOf("Anna")).toBe("- [ ] Milch\n");
+    expect(textIn(paneOf("Anna"))).toBe("- [ ] Milch\n- [ ] Brot\n");
+    expect(container.querySelector(".notice-slot")?.textContent).toContain(t("error.onDesktop"));
+    Object.assign(disk.files.get("Anna") ?? {}, { onDesktop: false });
+    fire("notes-changed");
+    await quit();
+    await pass(1000);
+    expect(textOf("Anna")).toBe("- [ ] Milch\n- [ ] Brot\n");
+    expect(textOf("Berg")).toBe("Berg\n");
+    expect(disk.flushed.at(-1)).toBe(true);
+  });
+
+  it("keeps a typed card when the note changes outside and goes onto the desktop", async () => {
+    await boardAndText();
+    await typeCard(paneOf("Anna"), "Brot");
+    changeOutside("Anna", "- [ ] Tee\n");
+    Object.assign(disk.files.get("Anna") ?? {}, { onDesktop: true });
+    await pass(1000);
+    expect(textOf("Anna")).toBe("- [ ] Milch\n- [ ] Tee\n");
+    expect(textIn(paneOf("Anna"))).toContain("- [ ] Brot\n");
+    expect(paneOf("Anna").querySelector(".note-unsaved")).not.toBeNull();
+  });
+
+  it.each([
+    [
+      "hears that something changed",
+      () => {
+        fire("notes-changed");
+        return pass(0);
+      },
+    ],
+    ["opens the note once more", () => press(rowOf("Anna"))],
+  ])("keeps a card typed while the note is read from the desktop: it %s", async (_, reads) => {
+    await boardAndText();
+    Object.assign(disk.files.get("Anna") ?? {}, { onDesktop: true });
+    disk.slow = (command) => (command === "read_note" ? 800 : 0);
+    await reads();
+    await pass(100);
+    // The board still shows; the read that takes it away is on its way.
+    await typeCard(paneOf("Anna"), "Brot");
+    await pass(3000);
+    expect(textIn(paneOf("Anna"))).toBe("- [ ] Milch\n- [ ] Brot\n");
+    expect(container.querySelector(".notice-slot")?.textContent).toContain(t("error.onDesktop"));
+    Object.assign(disk.files.get("Anna") ?? {}, { onDesktop: false });
+    await quit();
+    await pass(1000);
+    expect(textOf("Anna")).toBe("- [ ] Milch\n- [ ] Brot\n");
+  });
+
+  it("keeps a typed card when its note, on the desktop unheard, is opened once more", async () => {
+    await boardAndText();
+    await typeCard(paneOf("Anna"), "Brot");
+    Object.assign(disk.files.get("Anna") ?? {}, { onDesktop: true });
+    await open("Anna");
+    await pass(1000);
+    expect(textIn(paneOf("Anna"))).toBe("- [ ] Milch\n- [ ] Brot\n");
+    expect(container.querySelector(".notice-slot")?.textContent).toContain(t("error.onDesktop"));
+  });
+
+  it("leaves the focus with the note in use, also after a restart", async () => {
+    await boardAndText();
+    await restart();
+    await pass(100);
+    expect(activeLabel()).toBe("Berg, rechts");
+    expect(boardIn(paneOf("Anna"))?.contains(document.activeElement) ?? false).toBe(false);
+    expect(boardIn(paneOf("Berg"))).toBeNull();
+  });
+});
+
+describe("notes side by side: splitting, merging, suggested links and callouts", () => {
+  async function pair(): Promise<void> {
+    await start();
+    await open("Anna");
+    await pass(50);
+    await beside("Berg");
+    await pass(50);
+  }
+  const notice = async (label: string) => {
+    const found = [...container.querySelectorAll<HTMLElement>(".notice-slot button")].find(
+      (each) => each.textContent === label,
+    );
+    if (found === undefined) throw new Error(`no button ${label}`);
+    await press(found);
+    await pass(200);
+  };
+  const says = () => container.querySelector(".notice-slot")?.textContent ?? "";
+  /** An entry of the menu of the note in use. */
+  async function inNoteMenu(label: string): Promise<void> {
+    await press(one(`[aria-label="${t("notes.more")}"]`, active()));
+    const found = [...document.querySelectorAll<HTMLElement>(".popup-menu button")].find((each) =>
+      each.textContent.includes(label),
+    );
+    if (found === undefined) throw new Error(`no entry ${label}`);
+    await press(found);
+    await pass(200);
+  }
+  const mark = (pane: HTMLElement, from: number, to: number) => {
+    const view = viewIn(pane);
+    act(() => {
+      view.focus();
+      view.dispatch({ selection: { anchor: from, head: to } });
+    });
+  };
+  /** Merges notes chosen in the list. */
+  async function merge(names: readonly string[]): Promise<void> {
+    for (const name of names) await press(rowOf(name), { ctrlKey: true });
+    await press(one(`[aria-label="${t("restructure.mergeItem")}"]`));
+    await press(one(".merge-dialog button[type=submit]", document));
+    await pass(300);
+  }
+
+  it("moves a part out of the note in use and saves the other one first", async () => {
+    disk.files.set("Berg", { title: "Berg", text: "Berg\n\nTeil eins\n", version: 1 });
+    await pair();
+    await type(paneOf("Anna"), "eins");
+    mark(paneOf("Berg"), 6, 15);
+    await inNoteMenu(t("restructure.splitItem"));
+    expect(textOf("Teil")).toContain("Teil eins");
+    expect(textOf("Berg")).toContain("[[Teil]]");
+    expect(textIn(paneOf("Berg"))).toBe(textOf("Berg"));
+    expect(textIn(paneOf("Anna"))).toBe("Anna\neins");
+    // Both take text again.
+    for (const pane of panes()) expect(viewIn(pane).state.readOnly).toBe(false);
+    await type(paneOf("Anna"), " zwei");
+    await pass(1000);
+    expect(textOf("Anna")).toBe("Anna\neins zwei");
+  });
+
+  it("closes the part again in whatever pane it is open once that is undone", async () => {
+    disk.files.set("Berg", { title: "Berg", text: "Berg\n\nTeil eins\n", version: 1 });
+    await pair();
+    mark(paneOf("Berg"), 6, 15);
+    await inNoteMenu(t("restructure.splitItem"));
+    const label = t("notes.undo");
+    fire("notes-changed");
+    await pass(100);
+    await beside("Teil");
+    expect(panes().map(nameIn)).toContain("Teil");
+    await notice(label);
+    expect(panes().map(nameIn)).not.toContain("Teil");
+    expect(textIn(paneOf("Berg"))).toBe("Berg\n\nTeil eins\n");
+    expect(textIn(paneOf("Anna"))).toBe("Anna\n");
+  });
+
+  it("merges both open notes with their text, and undo leaves none of the made ones open", async () => {
+    await pair();
+    await type(paneOf("Anna"), "eins\n");
+    await type(paneOf("Berg"), "zwei\n");
+    await merge(["Anna", "Berg"]);
+    expect(textOf("Alles")).toBe("Anna\neins\nBerg\nzwei\n");
+    // It opens where the command came from; the notes in the trash are in no pane.
+    expect(panes().map(nameIn)).toEqual([null, "Alles"]);
+    await notice(t("notes.undo"));
+    expect(says()).toContain(t("restructure.undone"));
+    expect(panes().map(nameIn)).toEqual([null, null]);
+    expect(textOf("Anna")).toBe("Anna\neins\n");
+    expect(textOf("Berg")).toBe("Berg\nzwei\n");
+    await pass(2000);
+    expect([...disk.files.keys()]).not.toContain("Alles");
+    expect(warning()).toBe("");
+  });
+
+  it("merges nothing while one of the notes cannot be saved", async () => {
+    await pair();
+    disk.broken = true;
+    await type(paneOf("Anna"), "eins");
+    await merge(["Anna", "Berg"]);
+    expect([...disk.files.keys()]).not.toContain("Alles");
+    expect(textIn(paneOf("Anna"))).toBe("Anna\neins");
+    // And the text can still be typed on.
+    await type(paneOf("Anna"), " zwei");
+    expect(textIn(paneOf("Anna"))).toBe("Anna\neins zwei");
+  });
+
+  it("leaves every note open with its text when merging is refused", async () => {
+    await pair();
+    await type(paneOf("Anna"), "eins");
+    await type(paneOf("Berg"), "zwei");
+    disk.mergeRefused = "leaves-files";
+    await merge(["Anna", "Berg"]);
+    expect(panes().map(nameIn)).toEqual(["Anna", "Berg"]);
+    expect(textIn(paneOf("Anna"))).toBe("Anna\neins");
+    // Both take text again.
+    await type(paneOf("Berg"), " drei");
+    await pass(1000);
+    expect(textOf("Berg")).toBe("Berg\nzwei drei");
+    expect(textOf("Anna")).toBe("Anna\neins");
+  });
+
+  it("takes a card still being typed along into the merged note", async () => {
+    await pair();
+    await toggleBoard();
+    await typeCard(paneOf("Berg"), "Brot");
+    await merge(["Anna", "Berg"]);
+    expect(textOf("Alles")).toBe("Anna\nBerg\n\n- [ ] Brot\n");
+    expect(panes().map(nameIn)).toEqual([null, "Alles"]);
+    expect(warning()).toBe("");
+  });
+
+  const hintsIn = (name: string) =>
+    [...paneOf(name).querySelectorAll(".cm-link-hint")].map((each) => each.textContent);
+
+  it("offers links in every pane, never to its own note, and none a person said no to", async () => {
+    disk.linkHints = true;
+    disk.files.set("Anna", { title: "Anna", text: "Anna\nAnna singt im Chor\n", version: 1 });
+    disk.files.set("Berg", { title: "Berg", text: "Berg\nAnna am Berg, Chor\n", version: 1 });
+    await pair();
+    await pass(500);
+    expect(hintsIn("Anna")).toEqual(["Chor"]);
+    expect(hintsIn("Berg")).toEqual(["Anna", "Chor"]);
+    // Alt+Enter links in the note in use, Alt+Shift+Enter asks.
+    mark(paneOf("Berg"), 7, 7);
+    await key({ key: "Enter", altKey: true }, viewIn(paneOf("Berg")).contentDOM);
+    expect(textIn(paneOf("Berg"))).toBe("Berg\n[[Anna]] am Berg, Chor\n");
+    expect(textIn(paneOf("Anna"))).toBe("Anna\nAnna singt im Chor\n");
+    mark(paneOf("Anna"), 21, 21);
+    await key({ key: "Enter", altKey: true, shiftKey: true }, viewIn(paneOf("Anna")).contentDOM);
+    const no = [...document.querySelectorAll<HTMLElement>(".cm-link-box button")].at(-1);
+    await press(no ?? container);
+    expect(disk.ignored).toEqual(["Chor"]);
+    await draw();
+    await pass(200);
+    expect(hintsIn("Anna")).toEqual([]);
+    expect(hintsIn("Berg")).toEqual([]);
+  });
+
+  it("puts a callout into the note in use", async () => {
+    await pair();
+    mark(paneOf("Berg"), 5, 5);
+    await key({ key: "p", code: "KeyP", ctrlKey: true, shiftKey: true });
+    const label = t("callout.insert.tip");
+    const input = one(".command-field input", document);
+    if (!(input instanceof HTMLInputElement)) throw new Error("no field");
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, label);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await pass(50);
+    await key({ key: "Enter" }, input);
+    await pass(1000);
+    expect(textOf("Berg")).toContain("[!");
+    expect(textOf("Anna")).toBe("Anna\n");
   });
 });

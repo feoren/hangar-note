@@ -521,9 +521,21 @@ mod tests {
 
     #[test]
     fn many_openings_are_read_in_linear_time() {
-        let answer = "[".repeat(2_000_000);
-        let started = std::time::Instant::now();
-        assert_eq!(super::without_citations(&answer).len(), answer.len());
-        assert!(started.elapsed().as_secs() < 3, "{:?}", started.elapsed());
+        // Growth, not a time limit: a loaded machine slows both runs alike.
+        let fastest = |length: usize| {
+            let answer = "[".repeat(length);
+            (0..3)
+                .map(|_| {
+                    let started = std::time::Instant::now();
+                    assert_eq!(super::without_citations(&answer).len(), length);
+                    started.elapsed()
+                })
+                .min()
+                .unwrap_or_default()
+        };
+        let small = fastest(100_000).max(std::time::Duration::from_millis(1));
+        let large = fastest(800_000);
+        // Eight times the text: about eight times the time, quadratic work sixty-four times.
+        assert!(large < small * 24, "{small:?} {large:?}");
     }
 }

@@ -50,6 +50,17 @@
   --note-selection: rgb(90 169 255 / 30%);
   /* How much black the column of line numbers takes on over the note's color. */
   --number-shade: 35%;
+  /* The callouts' line, symbol and word (ADR 0078): 3 : 1 on every note color, callouts.test.ts. */
+  --callout-light-note: #0b5cab;
+  --callout-light-tip: #176429;
+  --callout-light-important: #6e3ab8;
+  --callout-light-warning: #7d4a00;
+  --callout-light-caution: #a8121b;
+  --callout-note: #79bdff;
+  --callout-tip: #6fd58a;
+  --callout-important: #c9a8ff;
+  --callout-warning: #f7b955;
+  --callout-caution: #ff948c;
   /* How much black a note color's edge takes on, for the color sets whose tinted surfaces it would
      not stand out from (appearance.ts). */
   --edge-shade: 0%;
@@ -122,6 +133,11 @@
   --shadow: rgb(31 35 40 / 18%);
   --note-selection: rgb(9 105 218 / 22%);
   --number-shade: 8%;
+  --callout-note: var(--callout-light-note);
+  --callout-tip: var(--callout-light-tip);
+  --callout-important: var(--callout-light-important);
+  --callout-warning: var(--callout-light-warning);
+  --callout-caution: var(--callout-light-caution);
   --swatch-border: #6e7781;
   --brand-n: #d98a14;
   --brand-mark: #8a6420;
@@ -4717,6 +4733,48 @@ button.note-file-card:disabled {
   padding-inline-start: 10px;
   border-inline-start: 3px solid var(--border);
   color: var(--muted);
+}
+
+/* Callouts (ADR 0078): line, symbol and word in the kind's color, the text in the note's own. */
+.note-preview blockquote.md-callout {
+  --callout: var(--callout-note);
+  padding: 6px 10px;
+  border-inline-start-color: var(--callout);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--callout) 9%, transparent);
+  color: inherit;
+}
+
+.note-preview .md-callout-tip.md-callout {
+  --callout: var(--callout-tip);
+}
+
+.note-preview .md-callout-important.md-callout {
+  --callout: var(--callout-important);
+}
+
+.note-preview .md-callout-warning.md-callout {
+  --callout: var(--callout-warning);
+}
+
+.note-preview .md-callout-caution.md-callout {
+  --callout: var(--callout-caution);
+}
+
+.note-preview .md-callout > :first-child {
+  margin-block-start: 0;
+}
+
+.note-preview .md-callout > :last-child {
+  margin-block-end: 0;
+}
+
+.note-preview .md-callout-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--callout);
+  font-weight: 700;
 }
 
 /* Tables (ADR 0060): quiet lines in the note's own tones; a wide one scrolls sideways. */
@@ -9797,6 +9855,12 @@ p.shared-line {
     --note-text: #1f2328;
     --note-muted: #59636e;
     --note-accent: #1f2328;
+    --callout-note: var(--callout-light-note);
+    --callout-tip: var(--callout-light-tip);
+    --callout-important: var(--callout-light-important);
+    --callout-warning: var(--callout-light-warning);
+    --callout-caution: var(--callout-light-caution);
+    print-color-adjust: exact;
     display: block;
     color: #1f2328;
     background: #ffffff;
@@ -11871,4 +11935,234 @@ body.resizing-horizontal * {
   .snap-preview {
     transition: none;
   }
+}
+
+/* Before notes are merged (ADR 0075). */
+.merge-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.merge-order {
+  max-height: min(240px, 40vh);
+  margin: 0;
+  overflow-y: auto;
+  padding-inline-start: 1.8em;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.merge-name {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.merge-box .field-hint {
+  margin: 0;
+}
+
+.merge-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* The task board of a note (ADR 0077). Three columns side by side, one below the other when the
+   pane is narrow. */
+.task-board {
+  container-type: inline-size;
+  width: 100%;
+  padding-bottom: 12px;
+}
+
+/* The focus rests here so the board's keys work; the ring is for the cards and buttons in it. */
+.task-board:focus {
+  outline: none;
+}
+
+.board-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.board-hint {
+  color: var(--note-muted, var(--muted));
+  font-size: 0.85em;
+}
+
+.board-columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+@container (max-width: 560px) {
+  .board-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.board-column {
+  padding: 8px;
+  /* From the text color: the theme's border vanishes on a dark sheet. */
+  border: 1px solid color-mix(in srgb, var(--note-text, var(--text)) 24%, transparent);
+  border-radius: 10px;
+}
+
+.board-column.is-target {
+  border-color: var(--note-accent, var(--accent));
+  box-shadow: inset 0 0 0 1px var(--note-accent, var(--accent));
+}
+
+.board-column h3 {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 4px 8px;
+  font-size: 0.9em;
+}
+
+.board-count {
+  color: var(--note-muted, var(--muted));
+  font-weight: normal;
+}
+
+.board-column ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.board-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-raised);
+  color: var(--text);
+}
+
+.board-card.is-carried {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.board-card-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: grab;
+  user-select: none;
+}
+
+.board-card-main:disabled {
+  cursor: default;
+}
+
+.board-due {
+  color: var(--muted);
+  font-size: 0.82em;
+}
+
+.board-due.is-late {
+  color: var(--error);
+}
+
+.board-card .board-subtasks {
+  gap: 2px;
+  padding: 0 10px 8px;
+  font-size: 0.9em;
+}
+
+.board-subtasks input {
+  accent-color: var(--note-accent, var(--accent));
+}
+
+.board-subtasks label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+/* As large as the card it stands for, so nothing jumps when it opens. */
+.board-field {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-raised);
+  color: var(--text);
+}
+
+.board-card .board-field {
+  margin: 0;
+}
+
+.board-add {
+  width: 100%;
+  margin-top: 8px;
+  padding: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--note-muted, var(--muted));
+  font: inherit;
+  cursor: pointer;
+}
+
+.board-add:hover,
+.board-add:focus-visible {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--note-text, var(--text));
+}
+
+/* The box over words that name another note (ADR 0076). */
+.cm-tooltip.cm-link-box {
+  width: max-content;
+  max-width: min(320px, 90vw);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-raised);
+  box-shadow: 0 8px 24px var(--shadow);
+}
+
+.cm-link-box button {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.cm-link-box button:hover,
+.cm-link-box button:focus-visible {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
 }

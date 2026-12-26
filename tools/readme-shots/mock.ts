@@ -346,7 +346,38 @@ function mockFile(args: Record<string, unknown>): unknown {
   return file;
 }
 
+/** The check scenes of callouts, the task board, merging and link suggestions. */
+const WRITING_SCENE = SCENE.startsWith("write-");
+
 const PRIVATE: MockNote[] = [
+  ...(WRITING_SCENE
+    ? [
+        {
+          id: "c0a1b2c3d4e7",
+          title: "Reise planen",
+          color: "sky" as const,
+          updatedAt: ago(MINUTE),
+          text: lines(
+            "# Reise planen",
+            "",
+            "> [!TIP]",
+            "> Früh buchen lohnt sich, die Züge sind schnell voll.",
+            "",
+            "> [!WARNING]",
+            "> Der Ausweis läuft im März ab.",
+            "",
+            "- [ ] Zimmer reservieren @2027-01-08",
+            "  - [x] Angebote vergleichen",
+            "  - [ ] Anfrage schicken",
+            "- [ ] Zug buchen #doing",
+            "- [ ] Koffer suchen",
+            "- [x] Urlaub eintragen",
+            "",
+            "Packliste in den Shell snippets, Lektüre aus der Reading list",
+          ),
+        },
+      ]
+    : []),
   ...(DAY_SCENE ? dayNotes() : []),
   {
     id: "a1b2c3d4e5f6",
@@ -1139,6 +1170,7 @@ const settings: SettingsView = {
   // A person who never used the app (ADR 0064).
   intro: SCENE.startsWith("intro"),
   lockedMinutes: 5,
+  linkHints: WRITING_SCENE,
   ownColors: [
     { color: RASPBERRY, name: "Raspberry" },
     { color: LAGOON, name: "Lagoon" },

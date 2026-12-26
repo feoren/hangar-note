@@ -473,6 +473,13 @@ pub struct Settings {
     /// it writes the file, and the defaults apply.
     #[serde(default = "open_by_default", deserialize_with = "tolerant_on")]
     pub reminders: bool,
+    /// Words that name another note are offered as links (ADR 0076).
+    #[serde(default = "open_by_default")]
+    pub link_hints: bool,
+    /// Titles the person said not to offer. Changed only through `ignore_link_title` and
+    /// `reset_ignored_links`, kept by [`SettingsStore::set`].
+    #[serde(default)]
+    pub ignored_link_titles: Vec<String>,
     /// When a task without a time reminds, `HH:MM`.
     #[serde(
         default = "default_reminder_time",
@@ -516,6 +523,9 @@ fn tolerant_reminder_time<'de, D: Deserializer<'de>>(deserializer: D) -> Result<
         .filter(|time| valid_time(time))
         .map_or_else(default_reminder_time, str::to_owned))
 }
+
+const MAX_IGNORED_TITLES: usize = 500;
+const MAX_IGNORED_TITLE_CHARS: usize = 200;
 
 fn default_locked_minutes() -> u64 {
     IdleLimit::default().minutes()
@@ -631,6 +641,8 @@ impl Default for Settings {
             note_tint: NoteTint::default(),
             note_font: NoteFont::default(),
             text_size: TEXT_SIZE_DEFAULT,
+            link_hints: true,
+            ignored_link_titles: Vec::new(),
             reminders: true,
             reminder_time: default_reminder_time(),
             locked_minutes: default_locked_minutes(),
@@ -1015,6 +1027,8 @@ impl SettingsStore {
             list_lines,
             note_tint,
             reminders,
+            link_hints,
+            ignored_link_titles: _,
             reminder_time,
             note_font,
             text_size: _,
@@ -1037,6 +1051,7 @@ impl SettingsStore {
             stored.list_lines = list_lines;
             stored.note_tint = note_tint;
             stored.reminders = reminders;
+            stored.link_hints = link_hints;
             stored.reminder_time = reminder_time;
             stored.intro &= intro;
         })
@@ -1282,6 +1297,38 @@ impl SettingsStore {
         self.update(|settings| settings.locked_minutes = minutes)
     }
 
+    /// Stops offering `title` as a link (ADR 0076); the oldest goes once there are too many.
+    pub fn ignore_link_title(&self, title: &str) -> Result<Settings, SettingsError> {
+        let title: String = title.trim().chars().take(MAX_IGNORED_TITLE_CHARS).collect();
+        self.update(|settings| {
+            let ignored = &mut settings.ignored_link_titles;
+            let known = ignored
+                .iter()
+                .any(|each| each.to_lowercase() == title.to_lowercase());
+            if !title.is_empty() && !known {
+                ignored.push(title);
+                let over = ignored.len().saturating_sub(MAX_IGNORED_TITLES);
+                ignored.drain(..over);
+            }
+        })
+    }
+
+    /// Offers one title again, in any case: its note was locked.
+    pub fn unignore_link_title(&self, title: &str) -> Result<Settings, SettingsError> {
+        let title: String = title.trim().chars().take(MAX_IGNORED_TITLE_CHARS).collect();
+        let title = title.to_lowercase();
+        self.update(|settings| {
+            settings
+                .ignored_link_titles
+                .retain(|each| each.to_lowercase() != title);
+        })
+    }
+
+    /// Offers every title again.
+    pub fn reset_ignored_links(&self) -> Result<Settings, SettingsError> {
+        self.update(|settings| settings.ignored_link_titles.clear())
+    }
+
     /// Stores what the notes list is sorted by (ADR 0061).
     pub fn set_list_sort(&self, sort: ListSort) -> Result<Settings, SettingsError> {
         self.update(|settings| settings.list_sort = sort)
@@ -1307,6 +1354,34 @@ mod tests {
     use super::*;
     use crate::test_support::TempDir;
     use std::fs;
+
+    #[test]
+    fn ignored_link_titles_are_kept_once_and_survive_saving_the_settings() {
+        let dir = TempDir::new("settings-ignored-links");
+        let store = SettingsStore::open(dir.path());
+        assert!(store.get().link_hints);
+        store.ignore_link_title(" Budget ").unwrap();
+        store.ignore_link_title("budget").unwrap();
+        store.ignore_link_title("Other").unwrap();
+        store.unignore_link_title("  BUDGET ").unwrap();
+        assert_eq!(store.get().ignored_link_titles, ["Other"]);
+        store.reset_ignored_links().unwrap();
+        store.ignore_link_title("Budget").unwrap();
+        let mut sent = Settings {
+            link_hints: false,
+            ..store.get()
+        };
+        sent.ignored_link_titles.clear();
+        let saved = store.set(sent).unwrap();
+        assert_eq!(saved.ignored_link_titles, ["Budget"]);
+        assert!(!load(store.path()).link_hints);
+        for n in 0..600 {
+            store.ignore_link_title(&format!("title {n}")).unwrap();
+        }
+        assert_eq!(store.get().ignored_link_titles.len(), MAX_IGNORED_TITLES);
+        let reset = store.reset_ignored_links().unwrap();
+        assert!(reset.ignored_link_titles.is_empty());
+    }
 
     #[test]
     fn defaults_without_a_file_and_a_round_trip() {
@@ -1347,6 +1422,8 @@ mod tests {
             list_lines: 3,
             note_tint: NoteTint::Full,
             reminders: false,
+            link_hints: false,
+            ignored_link_titles: Vec::new(),
             reminder_time: "07:30".to_owned(),
             locked_minutes: 5,
             note_font: NoteFont::JetbrainsMono,
@@ -1372,6 +1449,7 @@ mod tests {
                 "updateChecks": true,
                 "lastUpdateCheck": null, "todayTemplate": "day-plan",
                 "keepVersions": true, "cardMode": "free", "listSort": "changed", "openStickies": "window", "listLines": 3, "noteTint": "full", "reminders": false, "reminderTime": "07:30",
+                "linkHints": false, "ignoredLinkTitles": [],
                 "noteFont": "jetbrains-mono", "textSize": 100, "intro": true
             })
         );

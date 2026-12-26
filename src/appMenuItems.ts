@@ -264,6 +264,14 @@ export function appMenuGroups(
       disabled: !focus.offered,
       run: focus.toggle,
     },
+    {
+      type: "action",
+      id: "board",
+      label: t("board.title"),
+      checked: m.taskBoard !== null,
+      disabled: m.openText?.id == null || m.place !== null,
+      run: m.toggleBoard,
+    },
     ...layoutItems(m),
     separator("sep-levels"),
     ...m.levelTabs.map((tab, index): AppMenuItem => ({

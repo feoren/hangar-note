@@ -74,6 +74,8 @@ export const COMMAND_ERROR_TEXTS: Readonly<Record<CommandError, MessageKey>> = {
   "file-changed": "files.changed",
   "file-busy": "files.busy",
   "has-files": "files.notShared",
+  "leaves-files": "restructure.leavesFiles",
+  "too-many-notes": "restructure.tooMany",
 };
 
 /** The sentence (and the helpful button) for `error`; `null` for "read-only". */

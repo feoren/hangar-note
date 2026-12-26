@@ -21,6 +21,7 @@ import {
   createNote,
   createTodayNote,
   deleteEmptyNote,
+  ignoreLinkTitle,
   isChanged,
   isReadOnly,
   MAX_NOTE_BYTES,
@@ -53,6 +54,7 @@ import { errorMessage, type ErrorAction, type ErrorMessage } from "./errors";
 import { rememberSession, session } from "./hubSession";
 import { UNTITLED_TITLES, type Language, type Translate } from "./i18n";
 import { createLeaveAnyway } from "./leaveAnyway";
+import type { LinkIndex } from "./linkSuggest";
 import { AREA_LINE_NUMBERS, readLineNumbers } from "./lineNumbersChoice";
 import { linkable, linkSuggestions, normalizeTitle } from "./links";
 import { fileWords } from "./fileCardView";
@@ -72,6 +74,7 @@ import {
 import { createNoteSaving, type SaveOutcome, type SavePort } from "./noteSaving";
 import {
   checklistProgress,
+  editorText,
   noteExcerpt,
   noteLines,
   toggleTaskAtLine,
@@ -81,6 +84,7 @@ import { clearNotice, type NoticeSlots } from "./notices";
 import type { Notice } from "./NoticeSlot";
 import { createOutlineStore, editorSections } from "./outline";
 import { currentPlatform, type FindAction } from "./shortcuts";
+import type { TaskBoardProps, TypedCards } from "./TaskBoardView";
 import { dictation } from "./useDictation";
 import type { Row, View } from "./useNotesArea";
 
@@ -101,6 +105,8 @@ export const UNTITLED_BASES = UNTITLED_TITLES;
 
 /** The notes shown as preview, remembered while the app runs (hubSession.ts). */
 const previewNotes = session.previews;
+/** The same for those shown as task board (ADR 0077); a note is never in both. */
+const boardNotes = session.boards;
 
 /** The note in the editor. `id === null`: a new quick note that exists only once you type. */
 export interface Current {
@@ -177,6 +183,10 @@ export interface PaneEnv {
   /** Every note's title for links (ADR 0016), as state for rendering and as read now. */
   targets: LinkTarget[] | null;
   targetsRef: RefObject<LinkTarget[] | null>;
+  /** The titles offered as links (ADR 0076), `null` for none. */
+  linkIndex: LinkIndex | null;
+  /** "Move into its own note" from the bar over a selection in a pane (ADR 0075). */
+  splitRef: RefObject<(pane: number) => void>;
   lineNumbers: boolean;
   imagesOf: (folder: NoteFolder) => ImageScope;
   imageWords: EditorImageWords;
@@ -220,6 +230,8 @@ export function useNotePane(index: number, env: PaneEnv) {
     view,
     targets,
     targetsRef,
+    linkIndex,
+    splitRef,
     lineNumbers,
     imagesOf,
     imageWords,
@@ -252,6 +264,8 @@ export function useNotePane(index: number, env: PaneEnv) {
   });
   const [previewHtml, setPreviewHtml] = useState<string | null>(null);
   const [previewTick, setPreviewTick] = useState(0);
+  /** The text the task board shows, with the note it is of (`noteKey`). */
+  const [boardText, setBoardText] = useState<{ key: string; text: string } | null>(null);
   const [renaming, setRenaming] = useState(false);
   /** Typed text waits for its save (the footer says "Saving…" instead of "Saved"). */
   const [dirty, setDirty] = useState(false);
@@ -309,6 +323,10 @@ export function useNotePane(index: number, env: PaneEnv) {
   const leftDraft = useRef<{ draft: Current; text: string } | null>(null);
   /** The note on its way onto the desktop (`noteKey`): it takes no more text here. */
   const frozen = useRef<string | null>(null);
+  /** Notes are being merged, or that is taken back (ADR 0075): no text is taken until it is done. */
+  const heldStill = useRef(false);
+  /** Words typed on the task board that are not in the text yet. */
+  const typedCards = useRef<TypedCards | null>(null);
   /** The translation the editor's link tooltips use, current after a change of language. */
   const tRef = useRef(t);
   /** A line to show once the note opened from the open tasks is in the editor. */
@@ -320,8 +338,11 @@ export function useNotePane(index: number, env: PaneEnv) {
   /** The notice for a note changed outside; filled below. */
   const changedNotice = useRef<() => Notice>(() => ({ message: "" }));
 
-  const preview =
-    note?.id != null && !note.onDesktop && previewNotes.has(noteKey({ ...note, id: note.id }));
+  const viewKey = note?.id == null || note.onDesktop ? null : noteKey({ ...note, id: note.id });
+  const previewShown = viewKey !== null && previewNotes.has(viewKey);
+  const boardShown = viewKey !== null && boardNotes.has(viewKey);
+  /** The editor is out of sight: the preview or the task board (ADR 0077) is shown instead. */
+  const preview = previewShown || boardShown;
 
   /** This pane as the source of a notice, and its note's name while several notes show. */
   const from = useCallback((): Pick<Notice, "pane" | "about"> => {
@@ -618,9 +639,35 @@ export function useNotePane(index: number, env: PaneEnv) {
     ensureCreatedRef.current = ensureCreated;
   });
 
+  /** The text as the editor has it; without one (its pane is out of the page) as it will have it. */
+  const shownText = useCallback(() => editor.current?.text() ?? editorText(textRef.current), []);
+  /** Words typed on a card go into the text; `false`: they could not and are still on the board. */
+  const takeCards = useCallback(
+    () => typedCards.current === null || typedCards.current.take(shownText()),
+    [shownText],
+  );
+
+  /**
+   * `fresh`, just read, is on the desktop, and showing it takes the board away: words still on the
+   * board go into the text, which then wins over what was read. `true`: `fresh` must not show.
+   */
+  const cardsKeep = useCallback(
+    (fresh: OpenedNote): boolean => {
+      if (!fresh.onDesktop || typedCards.current?.waiting() !== true) return false;
+      takeCards();
+      return true;
+    },
+    [takeCards],
+  );
+
   /** Nothing typed here waits or is on its way: the pane can show something else at once. */
   const settled = useCallback(
-    () => creating.current === null && !saving.waits() && !saving.busy() && !draftAtRisk(),
+    () =>
+      creating.current === null &&
+      !saving.waits() &&
+      !saving.busy() &&
+      !draftAtRisk() &&
+      typedCards.current?.waiting() !== true,
     [draftAtRisk, saving],
   );
 
@@ -631,15 +678,17 @@ export function useNotePane(index: number, env: PaneEnv) {
   const settle = useCallback(async (): Promise<boolean> => {
     // Again for what was typed while it ran.
     do {
+      if (!takeCards()) return false;
       await (creating.current ?? Promise.resolve(true));
       // A captured text nobody typed into is only held: it is never made into a note here.
       if (draftAtRisk() && textRef.current !== draftStart.current) await ensureCreated(true);
       if (!(await flush()) || draftAtRisk()) return false;
     } while (!settled());
     return true;
-  }, [draftAtRisk, ensureCreated, flush, settled]);
+  }, [draftAtRisk, ensureCreated, flush, settled, takeCards]);
 
   const leaveOnce = useCallback(async (): Promise<boolean> => {
+    if (!takeCards()) return false;
     // An image on its way into a new or empty note: waited for, or the note would be dropped as
     // empty and the image with it.
     const empty = noteRef.current?.id === null || textRef.current.trim() === "";
@@ -678,7 +727,7 @@ export function useNotePane(index: number, env: PaneEnv) {
       // The note keeps its title; the next leave tries again.
     }
     return true;
-  }, [reloadRef, settle, writableRef]);
+  }, [reloadRef, settle, takeCards, writableRef]);
 
   /**
    * Leaving the open note: save, give a new note its title from the first line, and drop a new
@@ -712,6 +761,7 @@ export function useNotePane(index: number, env: PaneEnv) {
   /** Lets the text go that cannot be saved; only after the person asked twice to leave it. */
   const dropText = useCallback(() => {
     stopSaveTimer();
+    typedCards.current?.drop();
     // Left without the text after a change outside: the row shows the note as its file is now.
     if (saving.conflicted()) void reloadRef.current();
     const open = noteRef.current;
@@ -816,7 +866,15 @@ export function useNotePane(index: number, env: PaneEnv) {
       due: editorDue(t),
       dateHint: dateHintWords(t),
       calc: editorCalc(t),
-      formatBar: formatBarWords(t, PLATFORM),
+      formatBar: {
+        ...formatBarWords(t, PLATFORM),
+        split: {
+          name: t("restructure.splitItem"),
+          run: () => {
+            splitRef.current(index);
+          },
+        },
+      },
       sections: { words: foldWords(t), store: outline },
       files: {
         scope: () => filesOf(noteRef.current?.folder ?? GENERAL_FOLDER),
@@ -863,6 +921,7 @@ export function useNotePane(index: number, env: PaneEnv) {
   }, [
     flush,
     followLinkRef,
+    splitRef,
     index,
     targetsRef,
     t,
@@ -889,11 +948,12 @@ export function useNotePane(index: number, env: PaneEnv) {
     [],
   );
 
-  /** Whether the open note takes no text here: read only, or on its way onto the desktop. */
+  /** Whether the open note takes no text here: read only, held still, or on its way onto the desktop. */
   const lockedNow = useCallback((): boolean => {
     const open = noteRef.current;
     return (
       !writableRef.current ||
+      heldStill.current ||
       (open?.id != null && frozen.current === noteKey({ folder: open.folder, id: open.id }))
     );
   }, [writableRef]);
@@ -906,6 +966,17 @@ export function useNotePane(index: number, env: PaneEnv) {
       editor.current?.setReadOnly(lockedNow());
     },
     [lockedNow],
+  );
+
+  /** Whatever note is here takes no text while notes are merged, until `on` is `false` again. */
+  const holdStill = useCallback(
+    (on: boolean) => {
+      // Words still on the board count as typed before.
+      if (on) takeCards();
+      heldStill.current = on;
+      editor.current?.setReadOnly(lockedNow());
+    },
+    [lockedNow, takeCards],
   );
 
   /** Puts `content` into the editor for `open`. */
@@ -1037,6 +1108,30 @@ export function useNotePane(index: number, env: PaneEnv) {
     revealPending();
   });
 
+  // The words offered as links, for whichever editor shows the note now.
+  const suggested = useRef<readonly unknown[]>([]);
+  useEffect(() => {
+    const now = [editor.current, linkIndex, t] as const;
+    if (now.every((each, at) => each === suggested.current[at])) return;
+    suggested.current = now;
+    editor.current?.suggestLinks(
+      linkIndex === null
+        ? null
+        : {
+            index: linkIndex,
+            own: () => noteRef.current?.title ?? "",
+            words: {
+              link: (title) => tRef.current("linkHints.link", { title }),
+              ignore: tRef.current("linkHints.ignore"),
+              hint: tRef.current("linkHints.hint"),
+            },
+            ignore: (title) => {
+              ignoreLinkTitle(title).catch(fail);
+            },
+          },
+    );
+  });
+
   /** Where a dictation started now would write: the note here, only while it is still that one. */
   const dictationTarget = (): DictationTarget | null => {
     const open = noteRef.current;
@@ -1111,11 +1206,10 @@ export function useNotePane(index: number, env: PaneEnv) {
       // Never over text that waits or was refused: the next list after it settled shows it.
       if (!row || row.onDesktop === open.onDesktop || saving.waits()) return;
       const fresh = await readNote(open.folder, open.id);
-      if (noteRef.current === open && !saving.waits() && saving.running() === run) {
-        showNote(fresh, false);
-      }
+      if (noteRef.current !== open || saving.waits() || saving.running() !== run) return;
+      if (!cardsKeep(fresh)) showNote(fresh, false);
     },
-    [saving, showNote],
+    [cardsKeep, saving, showNote],
   );
 
   /**
@@ -1142,9 +1236,10 @@ export function useNotePane(index: number, env: PaneEnv) {
     if (noteRef.current !== open || saving.waits() || saving.running() !== run) return;
     // Another reading was taken meanwhile: this one may be older.
     if (saving.versionOf(key) !== known || known === fresh.version) return;
+    if (cardsKeep(fresh)) return;
     // The focus stays where it is, as the editor does.
     showNote(fresh, false);
-  }, [saving, showNote]);
+  }, [cardsKeep, saving, showNote]);
 
   useEffect(
     () => () => {
@@ -1156,9 +1251,21 @@ export function useNotePane(index: number, env: PaneEnv) {
     [flush],
   );
 
+  // The task board shows the text as it stands, after every change.
+  useEffect(() => {
+    if (!boardShown) return;
+    let live = true;
+    void Promise.resolve().then(() => {
+      if (live) setBoardText({ key: viewKey, text: shownText() });
+    });
+    return () => {
+      live = false;
+    };
+  }, [boardShown, viewKey, previewTick, note, shownText]);
+
   // Preview: rendered from the text, again after each pause while typing.
   useEffect(() => {
-    if (!preview) return;
+    if (!previewShown) return;
     let live = true;
     import("./markdownPreview")
       .then(({ renderMarkdown }) => {
@@ -1189,7 +1296,7 @@ export function useNotePane(index: number, env: PaneEnv) {
     return () => {
       live = false;
     };
-  }, [preview, previewTick, note, writable, report, t, targets, targetsRef]);
+  }, [previewShown, previewTick, note, writable, report, t, targets, targetsRef]);
 
   // ---- Actions on the open note ----------------------------------------------------------------
 
@@ -1227,15 +1334,68 @@ export function useNotePane(index: number, env: PaneEnv) {
     }
   };
 
-  const togglePreview = () => {
+  /** Shows the open note as `view`; "text" is the editor. One view at a time. */
+  const showAs = (view: "text" | "preview" | "board") => {
     const open = noteRef.current;
     if (open?.id == null) return;
     const key = noteKey({ folder: open.folder, id: open.id });
-    if (previewNotes.has(key)) previewNotes.delete(key);
-    else previewNotes.add(key);
+    previewNotes.delete(key);
+    boardNotes.delete(key);
+    if (view === "preview") previewNotes.add(key);
+    if (view === "board") boardNotes.add(key);
     rememberSession();
     setPreviewTick((tick) => tick + 1);
   };
+  const inView = (set: ReadonlySet<string>) => {
+    const open = noteRef.current;
+    return open?.id != null && set.has(noteKey({ folder: open.folder, id: open.id }));
+  };
+  const togglePreview = () => {
+    showAs(inView(previewNotes) ? "text" : "preview");
+  };
+  const toggleBoard = () => {
+    showAs(inView(boardNotes) ? "text" : "board");
+  };
+
+  /** Whether the pane still shows the note the board was drawn for. */
+  const boardHere = () => {
+    const open = noteRef.current;
+    return (
+      open?.id != null &&
+      !open.onDesktop &&
+      viewKey === noteKey({ folder: open.folder, id: open.id })
+    );
+  };
+  /** What the task board needs, while it is shown; whether it has the focus is the area's to say. */
+  const taskBoard: Omit<TaskBoardProps, "active"> | null = !boardShown
+    ? null
+    : {
+        t,
+        platform: PLATFORM,
+        text: boardText?.key === viewKey ? boardText.text : "",
+        writable,
+        due: editorDue(t).format,
+        typedRef: typedCards,
+        onChange: (text, next) => {
+          // Words of this board never go into the note that took its place.
+          if (!boardHere()) return false;
+          const applied = editor.current?.apply(text, next) === true;
+          if (!applied) inform({ message: t("board.changed"), ...from() });
+          setBoardText({ key: viewKey, text: shownText() });
+          return applied;
+        },
+        onRepeated: (date) => {
+          inform({ message: t("board.repeated", { date: editorDue(t).format(date) }) });
+        },
+        onHistory: (step) => {
+          editor.current?.history(step);
+          setBoardText({ key: viewKey, text: shownText() });
+        },
+        onClose: () => {
+          showAs("text");
+          window.requestAnimationFrame(() => editor.current?.focus());
+        },
+      };
 
   /** A copy button of the preview says "Copied" for a moment, then its label again. */
   const showCopied = (button: HTMLButtonElement, label: string, copied: string) => {
@@ -1408,7 +1568,7 @@ export function useNotePane(index: number, env: PaneEnv) {
       return;
     }
     const open = noteRef.current;
-    togglePreview();
+    showAs("text");
     // Once the editor shows again: a hidden field takes no focus.
     window.requestAnimationFrame(() => {
       if (noteRef.current === open) editor.current?.find(action);
@@ -1473,6 +1633,14 @@ export function useNotePane(index: number, env: PaneEnv) {
       ));
 
   const ownSections = editorSections(outline);
+  /** The board shows no headings: the text comes back first, then the heading is gone to. */
+  const jumpFromBoard = (line: number) => {
+    const open = noteRef.current;
+    showAs("text");
+    window.requestAnimationFrame(() => {
+      if (noteRef.current === open) ownSections.jump(line);
+    });
+  };
 
   return {
     index,
@@ -1482,7 +1650,9 @@ export function useNotePane(index: number, env: PaneEnv) {
     shownTitle,
     titleShown,
     preview,
+    previewShown,
     previewHtml,
+    taskBoard,
     renaming,
     dirty,
     held,
@@ -1491,8 +1661,12 @@ export function useNotePane(index: number, env: PaneEnv) {
     backlinks: shownBacklinks,
     chatOpen,
     cursor,
-    /** The headings and folding; the preview folds nothing. */
-    sections: preview ? { ...ownSections, jump: jumpInPreview, fold: null } : ownSections,
+    /** The headings and folding; the preview and the board fold nothing. */
+    sections: boardShown
+      ? { ...ownSections, jump: jumpFromBoard, fold: null }
+      : previewShown
+        ? { ...ownSections, jump: jumpInPreview, fold: null }
+        : ownSections,
     // Its parts, for the notes area's own steps
     noteRef,
     textRef,
@@ -1510,6 +1684,8 @@ export function useNotePane(index: number, env: PaneEnv) {
     awaitLine,
     startText,
     freeze,
+    holdStill,
+    cardsKeep,
     setRenaming,
     setHeld,
     setChatOpen,
@@ -1531,7 +1707,9 @@ export function useNotePane(index: number, env: PaneEnv) {
     followRows,
     refresh,
     commitRename,
+    showAs,
     togglePreview,
+    toggleBoard,
     onPreviewClick,
     onPreviewKeyDown,
     tickOpenNote,

@@ -46,14 +46,14 @@ interface FieldsEnv {
 export function usePaneFields(env: FieldsEnv) {
   const { t, writable, fail, inform, report, keyOfFolder, hiddenStickies } = env;
   return (pane: NotePane) => {
-    const { note, preview } = pane;
+    const { note, preview, taskBoard } = pane;
     /** The note while it is edited here (not on the desktop): its save state and preview. */
     const openText = note !== null && !note.onDesktop ? note : null;
     /** The note's scope key, `null` before the folders are known. */
     const scopeKey = note === null ? null : (note.folderKey ?? keyOfFolder(note.folder));
     const hidden = note?.onDesktop === true && isHiddenSticky(hiddenStickies, scopeKey, note.id);
     const setChat = (open: boolean) => {
-      if (open && preview) pane.togglePreview();
+      if (open && preview) pane.showAs("text");
       pane.setChatOpen(open);
     };
     return {
@@ -65,7 +65,12 @@ export function usePaneFields(env: FieldsEnv) {
       renaming: pane.renaming,
       setRenaming: pane.setRenaming,
       commitRename: pane.commitRename,
+      /** The editor is out of sight, behind the preview or the task board. */
       preview,
+      previewShown: pane.previewShown,
+      /** What the task board needs (ADR 0077), `null` while it is not shown. */
+      taskBoard: taskBoard === null ? null : { ...taskBoard, active: pane.index === env.focused },
+      toggleBoard: pane.toggleBoard,
       previewHtml: pane.previewHtml,
       /** The note's images and their words, for the preview's image slots (ADR 0038). */
       previewImages: note === null ? null : env.imagesOf(note.folder),

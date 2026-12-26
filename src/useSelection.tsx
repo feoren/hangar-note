@@ -20,7 +20,7 @@ import type { Direction } from "./cardLayout";
 import { swatchVariables, type NoteColor, type Theme } from "./colors";
 import { errorMessage } from "./errors";
 import { pluralKey, type Language, type Translate } from "./i18n";
-import { ArchiveIcon, PinIcon } from "./icons";
+import { ArchiveIcon, MergeIcon, PinIcon } from "./icons";
 import { noteKey, sameNote, type NoteRef } from "./notes";
 import type { Notice } from "./NoticeSlot";
 import type { NoticeKind } from "./notices";
@@ -103,6 +103,8 @@ export interface SelectionEnv {
   holdReloads: () => void;
   afterBulk: () => Promise<void>;
   focusRow: (key: string | null) => void;
+  /** "Merge notes" (ADR 0075): asks before anything is done. */
+  merge: (rows: readonly Row[]) => void;
 }
 
 /** The colors as a group of the menu, `chosen` marked (`null`: the notes differ). */
@@ -477,6 +479,10 @@ export function useSelection(env: SelectionEnv) {
     void perform({ kind: "delete" }, rows);
   };
 
+  const merge = () => {
+    envRef.current.merge(rows);
+  };
+
   /**
    * A selected row dropped on a category files every selected note there. `true` when the drop
    * was the selection's; a row outside the selection is filed alone by the caller.
@@ -548,6 +554,13 @@ export function useSelection(env: SelectionEnv) {
       icon: <PinIcon size={14} />,
       run: pin,
     },
+    {
+      type: "action",
+      key: "bulk-merge",
+      label: t("restructure.mergeItem"),
+      icon: <MergeIcon size={14} />,
+      run: merge,
+    },
     ...(archiveAvailable(rows)
       ? [
           {
@@ -600,6 +613,7 @@ export function useSelection(env: SelectionEnv) {
     toggleCategory,
     archive,
     remove,
+    merge,
     pinned: !pinTarget(rows),
     canArchive: archiveAvailable(rows),
     uniformColor: uniformColor(rows),

@@ -2,6 +2,7 @@
 // list row with its menu, the open note as a page, the note on the desktop, the held draft and
 // the footer's save state. They render what useNotesArea.tsx offers and hold no logic of their own.
 
+import { TaskBoard } from "./TaskBoardView";
 import { ChatButton, NoteChat } from "./NoteChat";
 import { memo, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 
@@ -32,6 +33,7 @@ import {
   DesktopIcon,
   EyeIcon,
   LockIcon,
+  MergeIcon,
   PaletteIcon,
   PinIcon,
   PlusIcon,
@@ -801,6 +803,15 @@ export function SelectionBar({ m }: { m: NotesModel }) {
             >
               <PinIcon />
             </button>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t("restructure.mergeItem")}
+              title={t("restructure.mergeItem")}
+              onClick={selection.merge}
+            >
+              <MergeIcon />
+            </button>
             {selection.canArchive && (
               <button
                 type="button"
@@ -910,7 +921,7 @@ export function NotePage({ m, heading = true }: { m: NotesModel; heading?: boole
     const root = previewRef.current;
     if (root === null || previewHtml === null || previewImages === null) return;
     fillImages(root, previewImages, imageWords);
-  }, [previewHtml, previewImages, imageWords, m.preview]);
+  }, [previewHtml, previewImages, imageWords, m.previewShown]);
   // The same for the attached files (ADR 0065).
   const { previewFiles, fileWords, fail, refuseFile } = m;
   useLayoutEffect(() => {
@@ -921,7 +932,7 @@ export function NotePage({ m, heading = true }: { m: NotesModel; heading?: boole
         openFile(previewFiles, path, refuseFile, fail);
       },
     });
-  }, [previewHtml, previewFiles, fileWords, fail, refuseFile, m.preview]);
+  }, [previewHtml, previewFiles, fileWords, fail, refuseFile, m.previewShown]);
   return (
     <div className="note-page">
       {note !== null && heading && m.renaming && <RenameField m={m} className="note-rename" />}
@@ -940,7 +951,14 @@ export function NotePage({ m, heading = true }: { m: NotesModel; heading?: boole
           </button>
         </h2>
       )}
-      {m.preview && (
+      {/* A board per note and pane: what is typed on one never shows on another (ADR 0077). */}
+      {m.taskBoard !== null && note?.id != null && (
+        <TaskBoard
+          key={`${String(m.paneIndex)}:${noteKey({ folder: note.folder, id: note.id })}`}
+          {...m.taskBoard}
+        />
+      )}
+      {m.previewShown && (
         <div
           ref={previewRef}
           className="note-preview"
@@ -1125,8 +1143,8 @@ export function PreviewToggle({ m }: { m: NotesModel }) {
       {chat.offered && <ChatButton open={chat.open && !chat.hidden} onToggle={chat.toggle} />}
       <button
         type="button"
-        className={m.preview ? "icon-button toggle on" : "icon-button toggle"}
-        aria-pressed={m.preview}
+        className={m.previewShown ? "icon-button toggle on" : "icon-button toggle"}
+        aria-pressed={m.previewShown}
         aria-label={t("notes.preview")}
         title={t("notes.preview")}
         disabled={openText.id === null}

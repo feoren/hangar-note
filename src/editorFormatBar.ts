@@ -22,6 +22,8 @@ export interface EditorFormatBar {
   label: string;
   /** A button's name, and its tooltip with the shortcut. */
   words: (format: Format) => { name: string; title: string };
+  /** "Move into its own note" (ADR 0075), where the window can. */
+  split?: { name: string; run: () => void };
   /** The bar came or went; a sticky note puts its fixed buttons away meanwhile. */
   onShown?: (shown: boolean) => void;
 }
@@ -122,6 +124,11 @@ const ICONS: Partial<Record<Format, readonly IconShape[]>> = {
     ["path", { d: "M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l.9-.9" }],
   ],
 };
+/** As SplitIcon (icons.tsx): a part leaving the page. */
+const SPLIT: readonly IconShape[] = [
+  ["path", { d: "M9 2.5H3.5v11h9V8" }],
+  ["path", { d: "M10 6l3.5-3.5M10.5 2.5h3v3" }],
+];
 const LETTERS: Partial<Record<Format, readonly ["b" | "i" | "s", string]>> = {
   bold: ["b", "B"],
   italic: ["i", "I"],
@@ -192,6 +199,20 @@ class FormatBar {
         run(view, format);
       });
       this.buttons.set(format, button);
+      this.dom.append(button);
+    }
+    const { split } = bar;
+    if (split !== undefined) {
+      const button = doc.createElement("button");
+      button.type = "button";
+      button.tabIndex = -1;
+      button.dataset.action = "split";
+      button.title = split.name;
+      button.setAttribute("aria-label", split.name);
+      button.append(lineIcon(SPLIT, 16));
+      button.addEventListener("click", () => {
+        split.run();
+      });
       this.dom.append(button);
     }
     view.dom.append(this.dom);

@@ -33,6 +33,7 @@ export function focusInto(index: number): void {
     if (pane === null) return;
     const wanted = [
       ".note-preview",
+      ".task-board",
       ".note-editor:not([hidden]) .cm-content",
       ".on-desktop button",
       ".pane-empty button",

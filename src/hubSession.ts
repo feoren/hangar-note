@@ -23,6 +23,8 @@ export interface HubSession {
   categories: ReadonlySet<string>;
   /** Notes shown as preview, by `noteKey`. */
   previews: Set<string>;
+  /** Notes shown as task board (ADR 0077), by `noteKey`; never also in `previews`. */
+  boards: Set<string>;
   /** The note open in the editor, to open again in a new notes area. */
   note: NoteRef | null;
   /** The commands run last from the command search (ADR 0059), by ID, the latest first. */
@@ -41,6 +43,7 @@ export function freshSession(): HubSession {
     colors: new Set(),
     categories: new Set(),
     previews: new Set(),
+    boards: new Set(),
     note: null,
     commands: [],
   };
@@ -51,10 +54,12 @@ export const session: HubSession = freshSession();
 
 /** Takes over `next`; the preview set stays the same object, which the notes area holds. */
 function adopt(next: HubSession): void {
-  const previews = session.previews;
+  const { previews, boards } = session;
   previews.clear();
   for (const key of next.previews) previews.add(key);
-  Object.assign(session, { ...next, previews });
+  boards.clear();
+  for (const key of next.boards) boards.add(key);
+  Object.assign(session, { ...next, previews, boards });
 }
 
 /** Forgets what this run remembered, as a new start does. For tests. */
@@ -69,6 +74,7 @@ export function sessionText(value: HubSession): string {
     colors: [...value.colors],
     categories: [...value.categories],
     previews: [...value.previews].slice(-MAX_ITEMS),
+    boards: [...value.boards].slice(-MAX_ITEMS),
     note: value.note,
     commands: value.commands,
   });
@@ -113,6 +119,7 @@ export function parseSession(raw: string | null): HubSession {
     colors: new Set(texts(field(value, "colors")).filter(isNoteColor)),
     categories: new Set(texts(field(value, "categories"))),
     previews: new Set(texts(field(value, "previews"))),
+    boards: new Set(texts(field(value, "boards"))),
     note: id !== null && hasFolder ? { folder: { path }, id } : null,
     commands: texts(field(value, "commands")),
   };

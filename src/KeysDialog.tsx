@@ -186,6 +186,8 @@ export function keyList(m: KeyListModel, dictation: DictationKey | null = null):
     fixed(t("key.escape"), t("keys.dateHintHide")),
     // The preview of a link with the cursor in it (ADR 0069).
     fixed(previewLinkShortcutLabel(PLATFORM, t), t("keys.previewLink")),
+    // Words that name another note (ADR 0076): the same keys as on a link.
+    fixed(PLATFORM === "mac" ? "⌥↩" : `${t("key.alt")}+${t("key.enter")}`, t("keys.linkWords")),
     // A link `[[Title]]` to another note (ADR 0016).
     fixed(shortcutLabel("link", PLATFORM, t), t("palette.linkKey")),
     // The "/" menu and the bar of a table's rows and columns (ADR 0060).
@@ -209,6 +211,8 @@ export function keyList(m: KeyListModel, dictation: DictationKey | null = null):
     fixed(moveShortcutLabel(PLATFORM, t), t("keys.moveCard")),
     // The calendar (ADR 0062): a task is picked up, moved with the arrows and dropped.
     fixed(t("dictation.keySpace"), t("keys.moveTask")),
+    // The task board of a note (ADR 0077).
+    fixed(t("dictation.keySpace"), t("keys.boardCard")),
   ];
 }
 

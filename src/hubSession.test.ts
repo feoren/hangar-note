@@ -32,6 +32,7 @@ describe("the notes area's session", () => {
       colors: new Set(["sky", "mint"] as const),
       categories: new Set(["c1"]),
       previews: new Set(["general\nabc"]),
+      boards: new Set(["general\ndef"]),
       note: { folder: { path: null }, id: "abc" },
     };
     expect(parseSession(sessionText(value))).toEqual(value);

@@ -16,6 +16,9 @@ import { EditorSelection, type EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 
 import { blockText } from "./blockInsert";
+import { CALLOUT_ICONS } from "./calloutIcons";
+import { INSERTABLE_CALLOUTS, type InsertableCallout } from "./callouts";
+import { calloutInsertion, calloutsIn } from "./editorCallouts";
 import { attachFile } from "./editorFiles";
 import { inCode } from "./editorMarks";
 import { tableInsertion } from "./editorTables";
@@ -32,7 +35,8 @@ import { textStart } from "./noteText";
 import { slashLine, slashRank, slashTrigger, type LineEntry } from "./slashMenu";
 import { localDay, localTime } from "./templates";
 
-export type SlashEntry = LineEntry | "table" | "code" | "rule" | "date" | "time" | "link" | "file";
+export type SlashEntry =
+  LineEntry | InsertableCallout | "table" | "code" | "rule" | "date" | "time" | "link" | "file";
 
 /** Drawn as in icons.tsx and the format bar. */
 const ICONS: Readonly<Record<SlashEntry, readonly IconShape[]>> = {
@@ -53,6 +57,9 @@ const ICONS: Readonly<Record<SlashEntry, readonly IconShape[]>> = {
   ],
   heading: [["path", { d: "M4 3v10M12 3v10M4 8h8" }]],
   table: [["path", { d: "M2 3h12v10H2zM2 6.5h12M6 6.5V13M10 6.5V13" }]],
+  tip: CALLOUT_ICONS.tip,
+  important: CALLOUT_ICONS.important,
+  warning: CALLOUT_ICONS.warning,
   code: [["path", { d: "M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5" }]],
   quote: [["path", { d: "M3 3v10M6.5 5.5h7M6.5 8h7M6.5 10.5h4.5" }]],
   rule: [["path", { d: "M2 8h12M5 4h6M5 12h6" }]],
@@ -106,6 +113,11 @@ const ENTRIES: readonly Entry[] = [
   { id: "code", name: "slash.code", words: "slash.find.code" },
   { id: "quote", name: "slash.quote", words: "slash.find.quote" },
   { id: "rule", name: "slash.rule", words: "slash.find.rule" },
+  ...INSERTABLE_CALLOUTS.map((id) => ({
+    id,
+    name: `callout.${id}` as const,
+    words: "slash.find.callout" as const,
+  })),
   { id: "date", name: "slash.date", words: "slash.find.date", value: localDay, inline: true },
   { id: "time", name: "slash.time", words: "slash.find.time", value: localTime, inline: true },
   { id: "link", name: "slash.link", words: "slash.find.link", inline: true },
@@ -147,6 +159,13 @@ function insert(view: EditorView, entry: SlashEntry, from: number, to: number): 
   };
   if (entry === "table") {
     view.dispatch(tableInsertion(state, from, to));
+    return;
+  }
+  if (entry === "tip" || entry === "important" || entry === "warning") {
+    done({
+      ...calloutInsertion(state, entry, from, to, { from, to }),
+      userEvent: "input.complete",
+    });
     return;
   }
   if (entry === "file") {
@@ -222,11 +241,13 @@ export function slashSource({ links }: SlashOptions): CompletionSource {
     const others: Translate[] = [createTranslator("de"), createTranslator("en")];
     const now = new Date();
     const attaches = state.facet(attachFile) !== null;
+    const boxed = calloutsIn(state, line.from, line.to).length > 0;
     const options = ENTRIES.filter(
       (entry) =>
         (entry.id !== "link" || links) &&
         (entry.id !== "file" || attaches) &&
-        (!table || entry.inline === true),
+        (!table || entry.inline === true) &&
+        (!boxed || !INSERTABLE_CALLOUTS.some((kind) => kind === entry.id)),
     )
       .map((entry, order) => {
         const words = [t, ...others].flatMap((each) => [each(entry.name), each(entry.words)]);

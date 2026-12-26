@@ -77,6 +77,7 @@ import {
 } from "./icons";
 import { AREA_LINE_NUMBERS, useLineNumbers } from "./lineNumbersChoice";
 import { lockedSetMinutes } from "./lockedApi";
+import { LinkHintsSection } from "./LinkHintsSection";
 import { LockedSection } from "./LockedSection";
 import { LOOK_HINTS, LOOK_NAMES, LOOKS, type Look } from "./looks";
 import {
@@ -572,6 +573,20 @@ export function NotesSettings({
                   </div>
                   <p className="field-hint">{t("settings.openStickiesHint")}</p>
                 </fieldset>
+
+                {settings.linkHints !== undefined && (
+                  <LinkHintsSection
+                    t={t}
+                    on={settings.linkHints}
+                    ignored={settings.ignoredLinkTitles?.length ?? 0}
+                    onChange={(linkHints) => {
+                      save({ linkHints });
+                    }}
+                    onFailed={(e: unknown) => {
+                      setFailed(settingsError(e));
+                    }}
+                  />
+                )}
 
                 {settings.lockedMinutes !== undefined && (
                   <LockedSection

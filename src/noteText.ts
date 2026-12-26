@@ -3,6 +3,7 @@
 // them alike. Checklists, excerpt and capture are taken from Hangar's src/noteText.ts
 // (MIT, same owner); the toggles are this app's (ADR 0001).
 
+import { withoutCalloutMark } from "./callouts";
 import { withoutCutImageLinks, withoutImageLinks } from "./noteImages";
 import { isRow, parseTable, splitRow } from "./tables";
 
@@ -42,7 +43,7 @@ export function editorText(text: string): string {
 export function forEachLine(text: string, visit: (line: string, index: number) => void): void {
   let fence: string | null = null;
   text.split(/\r?\n/).forEach((line, index) => {
-    const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    const marker = /^\s*(`{3,}(?![^`]*`)|~{3,})/.exec(line)?.[1];
     if (marker !== undefined) {
       if (fence === null) fence = marker;
       else if (marker[0] === fence[0] && marker.length >= fence.length) fence = null;
@@ -171,7 +172,7 @@ function tableRows(lines: readonly string[]): ReadonlyMap<number, string> {
   let fence: string | null = null;
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index] ?? "";
-    const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    const marker = /^\s*(`{3,}(?![^`]*`)|~{3,})/.exec(line)?.[1];
     if (marker !== undefined) {
       if (fence === null) fence = marker;
       else if (marker.startsWith(fence)) fence = null;
@@ -196,9 +197,9 @@ function plainLines(text: string, title: string): { item: boolean; text: string 
     .map((source, index) => ({ raw: tables.get(index) ?? source, row: tables.has(index) }))
     .map(({ raw, row }) => ({
       item: row || isListLine(raw),
-      text: withoutImageLinks(raw)
+      text: withoutImageLinks(withoutCalloutMark(raw))
         .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)*/, "")
-        .replace(/^(`{3,}|~{3,}).*$/, "")
+        .replace(/^(`{3,}(?![^`]*`)|~{3,}).*$/, "")
         .replace(NOTE_LINK, "$1")
         .replace(/[*`~]+/g, "")
         .replace(/_+/g, keepIntrawordUnderscores)
@@ -472,7 +473,7 @@ export function cardLines(text: string, title: string, max = CARD_LINES): CardLi
   const tables = tableRows(text.split(/\r?\n/));
   forEachLine(text, (raw, line) => {
     const row = tables.get(line);
-    const source = row ?? raw;
+    const source = row ?? withoutCalloutMark(raw);
     if (result.length >= max || source.trim() === "") return;
     const isFirst = first;
     first = false;

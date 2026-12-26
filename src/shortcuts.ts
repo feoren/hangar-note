@@ -1137,3 +1137,14 @@ export function dictationKeyName(key: DictationKey, t: Translate, inline = false
     return `${t("key.ctrl")}+${t("key.shift")}+${t("dictation.keySpace")}`;
   return FUNCTION_KEYS[key] ?? key;
 }
+
+/**
+ * Undo and redo outside a text field, where the editor cannot hear them: on the task board
+ * (ADR 0077). Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y (Cmd on macOS).
+ */
+export function matchHistoryKey(event: KeyInfo, platform: Platform): "undo" | "redo" | null {
+  if (pressed(event, { shift: false, key: "Z" }, platform)) return "undo";
+  if (pressed(event, { shift: true, key: "Z" }, platform)) return "redo";
+  if (platform !== "mac" && pressed(event, { shift: false, key: "Y" }, platform)) return "redo";
+  return null;
+}

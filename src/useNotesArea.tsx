@@ -82,6 +82,7 @@ import {
   setNotePinned,
   setSettings,
   setTaskDone,
+  storageError,
   takeHubRequests,
   toDesktop,
   attachTab,
@@ -134,7 +135,7 @@ import { editorDue, localIso } from "./dueDates";
 import { tickAtLine } from "./recur";
 import { dictation, useDictationTarget } from "./useDictation";
 import { type EditCommand } from "./editor";
-import type { Format } from "./editorFormat";
+import type { TextCommand } from "./editorFormat";
 import { inNote, type PageFind } from "./findKeys";
 import { type NoteSections } from "./outline";
 import { errorActionLabel, errorMessage, type ErrorAction, type ErrorMessage } from "./errors";
@@ -201,6 +202,8 @@ import { useSnooze } from "./useSnooze";
 import { useToday } from "./useToday";
 import { useCardPlaces } from "./useCardPlaces";
 import { useSavedSearches } from "./useSavedSearches";
+import { useLinkIndex } from "./useLinkIndex";
+import { useRestructure } from "./useRestructure";
 import { useSelection } from "./useSelection";
 import { NoticeSlot, type Notice } from "./NoticeSlot";
 import {
@@ -710,6 +713,8 @@ export function useNotesArea(app: AppSettings) {
   const targetsRef = useRef<LinkTarget[] | null>(null);
   /** Follows a link of a pane's note; filled once the actions below exist, read by the editors. */
   const followLinkRef = useRef<(title: string, pane: number) => void>(() => undefined);
+  /** Moves a part of a pane's note into its own note (ADR 0075); filled below, for its bar. */
+  const splitRef = useRef<(pane: number) => void>(() => undefined);
   /** Follows a link from a given folder (a sticky note's request); filled below. */
   const followLinkFromRef = useRef<
     (title: string, from: NoteFolder, byPerson: boolean) => Promise<void>
@@ -1002,6 +1007,9 @@ export function useNotesArea(app: AppSettings) {
       .catch(() => null);
   }, []);
 
+  // Words naming another note are offered as links (ADR 0076), in the editor of every pane.
+  const linkIndex = useLinkIndex(targets, settings);
+
   const foldersSeen = useRef(folders);
   useEffect(() => {
     foldersSeen.current = folders;
@@ -1076,6 +1084,8 @@ export function useNotesArea(app: AppSettings) {
       view,
       targets,
       targetsRef,
+      linkIndex,
+      splitRef,
       lineNumbers,
       imagesOf,
       imageWords,
@@ -1454,7 +1464,9 @@ export function useNotesArea(app: AppSettings) {
         // A tick on a card may still be on its way to this note: read the text with it.
         await taskQueue.current;
         if (mine !== generation.current) return;
+        // A save that began meanwhile lands first: read before it, the file lacks what it brings.
         const run = saving.running();
+        await run;
         const opened = await readNote(ref.folder, ref.id);
         if (mine !== generation.current) return;
         // Typed into the note that goes while the other one was read: that text is saved first.
@@ -1463,7 +1475,10 @@ export function useNotesArea(app: AppSettings) {
         }
         // Typed into the open note while it was read: that text stays and is saved as usual. Asked
         // by the note, not by its object: a new title or color makes a new one.
-        const typedOn = same && pane.holds(ref) && (saving.waits() || saving.running() !== run);
+        const typedOn =
+          same &&
+          pane.holds(ref) &&
+          (saving.waits() || saving.running() !== run || pane.cardsKeep(opened));
         if (!typedOn) showNote(opened, focus);
         focusPane(pane.index);
         setPane("note");
@@ -3084,6 +3099,69 @@ export function useNotesArea(app: AppSettings) {
   const renamable = (color: NoteColor) =>
     !isCustomColor(color) || ownColors.some((own) => own.color === color);
 
+  // ---- Moving a part into its own note, merging notes (ADR 0075) ------------------------------
+
+  /** Saves what was typed in every pane; `false`: a note of `refs` could not be, and says so. */
+  const saveAll = async (refs: readonly NoteRef[]): Promise<boolean> => {
+    await taskQueue.current;
+    let saved = true;
+    for (const pane of panesRef.current) {
+      if ((await pane.settle()) || !refs.some((ref) => pane.holds(ref))) continue;
+      pane.textStays();
+      saved = false;
+    }
+    return saved;
+  };
+  /** Whether a note is no longer where it was; one that cannot be read may still be there. */
+  const isGone = (ref: NoteRef): Promise<boolean> =>
+    readNote(ref.folder, ref.id).then(
+      () => false,
+      (error: unknown) => storageError(error) === "not-found",
+    );
+  const restructure = useRestructure({
+    t,
+    language,
+    writable: () => writableRef.current,
+    pane: () => arrangementRef.current.focus,
+    editor: (index) => paneNow(index).editor.current,
+    open: (index) => {
+      const open = paneNow(index).noteRef.current;
+      return open?.id == null || open.onDesktop ? null : { folder: open.folder, id: open.id };
+    },
+    hold: (on) => {
+      for (const pane of panesRef.current) pane.holdStill(on);
+    },
+    flush: saveAll,
+    version: (ref) => paneWith(ref)?.saving.versionOf(noteKey(ref)) ?? null,
+    reload: async (refs) => {
+      reloadFolders();
+      reloadCategories();
+      setOutsideChanges((n) => n + 1);
+      await reloadRef.current();
+      for (const pane of panesRef.current) {
+        const ref = refs.find((each) => pane.holds(each));
+        if (ref !== undefined && pane.settled() && (await isGone(ref))) {
+          if (pane.holds(ref) && pane.settled()) emptyPane(pane);
+        } else await pane.refresh();
+      }
+    },
+    openNote: async (ref, index) => {
+      // The focus may have gone elsewhere meanwhile, and so may the pane's place have.
+      if (!taken(index)) focusPane(index);
+      await openNote(ref, true);
+    },
+    inform,
+    report,
+    dismiss: (notice) => {
+      setNotices((slots) => clearNotice(slots, "info", notice));
+    },
+    fail,
+    place: projectLabel,
+  });
+  useEffect(() => {
+    splitRef.current = restructure.split;
+  });
+
   // ---- The selection of notes (ADR 0033) -----------------------------------------------------
 
   /**
@@ -3175,6 +3253,7 @@ export function useNotesArea(app: AppSettings) {
       await reloadRef.current();
     },
     focusRow,
+    merge: restructure.askMerge,
   });
 
   /** What the person does with the notes side by side (ADR 0071). */
@@ -3707,7 +3786,7 @@ export function useNotesArea(app: AppSettings) {
                   type: "action" as const,
                   key: "preview",
                   label: t("notes.preview"),
-                  checked: here.preview,
+                  checked: here.previewShown,
                   run: here.togglePreview,
                 },
               ]
@@ -3772,6 +3851,18 @@ export function useNotesArea(app: AppSettings) {
                   label: t("files.attach"),
                   run: () => {
                     editor.current?.attachFile();
+                  },
+                },
+              ]
+            : []),
+          ...(canEdit && !here.preview
+            ? [
+                {
+                  type: "action" as const,
+                  key: "split",
+                  label: t("restructure.splitItem"),
+                  run: () => {
+                    restructure.split(here.index);
                   },
                 },
               ]
@@ -4826,7 +4917,7 @@ export function useNotesArea(app: AppSettings) {
   };
 
   /** Undo, redo or select all in the open note, from the app menu. */
-  const formatOpen = (format: Format) => {
+  const formatOpen = (format: TextCommand) => {
     if (!canEdit) return;
     editor.current?.focus();
     editor.current?.format(format);
@@ -5177,6 +5268,7 @@ export function useNotesArea(app: AppSettings) {
     },
     openImportSticky,
     importDialog,
+    mergeDialog: restructure.dialog,
     rowWaiting,
     // Sticky notes hidden by their project (ADR 0028)
     rowHidden,

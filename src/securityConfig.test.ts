@@ -757,3 +757,24 @@ describe("text snippets, clean up and show again later (ADR 0072 to 0074)", () =
     ]);
   });
 });
+
+/** ADR 0075 and 0076: splitting, merging and the titles turned down. */
+describe("the commands of splitting, merging and link suggestions", () => {
+  it("are granted to the notes area and to no other window", () => {
+    const commands = [
+      "split-note",
+      "merge-notes",
+      "undo-restructure",
+      "ignore-link-title",
+      "reset-ignored-links",
+    ].map((command) => `allow-${command}`);
+    const folder = new URL("../src-tauri/capabilities/", import.meta.url);
+    for (const name of readdirSync(folder)) {
+      const granted = JSON.stringify(field(readConfig(`capabilities/${name}`), "permissions"));
+      for (const command of commands) {
+        if (name === "hub.json") expect(granted, command).toContain(command);
+        else expect(granted, `${name} ${command}`).not.toContain(command);
+      }
+    }
+  });
+});

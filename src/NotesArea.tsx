@@ -286,7 +286,7 @@ export function NotesArea({ app }: { app: AppSettings }) {
     if (active instanceof HTMLElement && active !== document.body && active.offsetParent !== null) {
       return;
     }
-    const inside = ".note-page .note-preview, .note-page .cm-content";
+    const inside = ".note-page .note-preview, .note-page .task-board, .note-page .cm-content";
     // Of several notes side by side the focused one (ADR 0071).
     const page =
       document.querySelector(".note-pane[data-active]")?.querySelector<HTMLElement>(inside) ??
@@ -617,6 +617,7 @@ export function NotesArea({ app }: { app: AppSettings }) {
         )}
         {m.hangarDialog}
         {m.importDialog}
+        {m.mergeDialog}
         {m.sharedDialog}
         {m.popup}
         {m.colorPicker}
