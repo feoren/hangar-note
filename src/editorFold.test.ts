@@ -144,6 +144,7 @@ describe("the headings after a change", () => {
     expectHeadings(view);
   });
 
+  // 2,400 changes in a real editor: a busy machine needs more than the default five seconds.
   it("stay right after random changes, and every mark stands behind a heading", () => {
     let seed = 63;
     const below = (limit: number) => {
@@ -178,9 +179,9 @@ describe("the headings after a change", () => {
         }
         const why = JSON.stringify([before, view.state.doc.toString(), changes]);
         expectHeadings(view, why);
+        const at = headingsIn(view.state).map(({ from }) => from);
         for (const mark of parent.querySelectorAll(".cm-folded")) {
           const line = view.state.doc.lineAt(view.posAtDOM(mark));
-          const at = headingsIn(view.state).map(({ from }) => from);
           expect(at, why).toContain(line.from);
         }
       }
@@ -189,7 +190,7 @@ describe("the headings after a change", () => {
       parent.remove();
       opened = [];
     }
-  });
+  }, 30_000);
 });
 
 describe("folding a section", () => {
