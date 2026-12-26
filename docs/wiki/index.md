@@ -6,6 +6,17 @@ Catalog of all wiki pages. Updated on every ingest.
 - [[overview]]: state of knowledge, open risks and questions (sources: 14, updated: 2026-12-22)
 
 ## Decisions
+- [[0081-spacing-of-list-and-sidebar]]: accepted: three steps for list, cards and sidebar as CSS variables whose fallback is today's value, so "Normal" is unchanged; mouse targets stay at 24 px or more (sources: 0, updated: 2026-12-26)
+- [[0080-pictures-in-the-list]]: accepted: the first image of a note as a small picture in its row, drawn by the backend with limits, one at a time, cached in the app data folder; never for locked and shared notes (sources: 0, updated: 2026-12-26)
+- [[0079-symbol-per-note]]: accepted: one of 24 own drawn signs before the title, kept in `marks.json` so that Hangar sees nothing new; no emoji picker (sources: 0, updated: 2026-12-26)
+- [[0078-callouts]]: accepted: quotes beginning with `[!TIP]` and its siblings as colored boxes with symbol and word in editor and preview, in the syntax GitHub uses (sources: 0, updated: 2026-12-26)
+- [[0077-task-board]]: accepted: the tasks of a note as columns "To do", "In progress" and "Done"; `#doing` in the line marks the middle one, the note stays the only truth (sources: 0, updated: 2026-12-26)
+- [[0076-link-suggestions]]: accepted: titles of other notes are underlined quietly in the lines in sight, one key links them; refused titles are remembered, code and addresses left alone (sources: 0, updated: 2026-12-26)
+- [[0075-split-and-merge]]: accepted: whatever stops in between, text is at most there twice, never missing; undo writes only to notes unchanged since, and locking any note drops all it keeps (sources: 0, updated: 2026-12-26)
+- [[0074-show-again-later]]: accepted: a note put away until a day leaves the list and comes back on top; kept in `marks.json`, no notification (sources: 0, updated: 2026-12-26)
+- [[0073-clean-up-page]]: accepted: empty, equal and for 180 days untouched notes, chosen ones go to the trash; the last copy of equal notes always stays (sources: 0, updated: 2026-12-26)
+- [[0072-text-snippets]]: accepted: `;` and a key, confirmed with Enter or Tab, becomes a stored text; kept in `snippets.json`, offered in shared and locked notes too (sources: 0, updated: 2026-12-26)
+- [[0071-notes-side-by-side]]: accepted: up to four private notes in the snap layouts of Hangar; every pane has its own editor and way to its file, no note is open twice, shared and locked notes stay alone (sources: 0, updated: 2026-12-26)
 - [[0070-ask-all-notes]]: accepted: a question over all private notes; passages are chosen on this computer and shown with their destination before anything leaves it, only what was prepared is sent, locked and shared notes never (sources: 0, updated: 2026-12-26)
 - [[0069-link-preview]]: accepted: resting on a link, or a key in it, shows the start of the linked note; it is never opened, holds no links or pictures of its own, and locked notes count as missing (sources: 0, updated: 2026-12-26)
 - [[0068-inbox-note]]: accepted: one private note takes the clipboard by a key or the tray, never by a command of a window; text typed at the same moment is merged so neither is lost (sources: 0, updated: 2026-12-26)

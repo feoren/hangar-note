@@ -1085,3 +1085,12 @@ Two new scenes, `models` and `find-replace`; the overview no longer shows line n
 
 ## [2026-12-26] ingest | ADR 0067, 0068 and 0069: dates while typing, the inbox note and link previews
 When a typed date is offered and when not, who may read the clipboard and how appended and typed text meet, and what a link preview shows. Pages changed: decisions/0067-date-while-typing.md, decisions/0068-inbox-note.md, decisions/0069-link-preview.md, index.md.
+
+## [2026-12-26] ingest | ADR 0071 to 0074: side by side, snippets, clean-up and show again later
+How several open notes keep their text apart, when a snippet is offered, what counts as an equal note, and how a note put away comes back. Pages changed: decisions/0071-notes-side-by-side.md, decisions/0072-text-snippets.md, decisions/0073-clean-up-page.md, decisions/0074-show-again-later.md, index.md.
+
+## [2026-12-26] ingest | ADR 0075 to 0078: split and merge, link suggestions, task board, callouts
+In which order notes are written so that text is never missing, which titles are suggested, how "in progress" stays plain Markdown, and which boxes are drawn. Pages changed: decisions/0075-split-and-merge.md, decisions/0076-link-suggestions.md, decisions/0077-task-board.md, decisions/0078-callouts.md, decisions/0053-locked-notes.md, index.md.
+
+## [2026-12-26] ingest | ADR 0079 to 0081: symbols, pictures in the list, spacing
+Where a symbol is kept, how untrusted images are drawn with limits, and how the spacing leaves "Normal" as it was. Pages changed: decisions/0079-symbol-per-note.md, decisions/0080-pictures-in-the-list.md, decisions/0081-spacing-of-list-and-sidebar.md, index.md.
