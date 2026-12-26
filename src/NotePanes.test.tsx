@@ -1720,6 +1720,27 @@ describe("notes side by side: what acts on the pane in use, and on the others", 
     expect(textIn(paneOf("Anna"))).toBe("Anna\neins");
   });
 
+  it.each(["archive", "later", "desktop"] as const)(
+    "says again why a note changed outside stays where it is (%s)",
+    async (step) => {
+      await pair();
+      await type(paneOf("Anna"), "eins");
+      changeOutside("Anna", "außen");
+      await pass(2000);
+      const told = () => container.querySelector(".notice-slot")?.textContent ?? "";
+      expect(told()).toContain(t("error.changed"));
+      await press(one(`.notice-slot [aria-label="${t("notes.dismiss")}"]`));
+      expect(told()).toBe("");
+      if (step === "desktop") await press(one(".hangar-desktop", paneOf("Anna")));
+      else await inRowMenu("Anna", t(step === "archive" ? "archive.move" : "snooze.menu"));
+      if (step === "later") await press(one(".snooze-choice", document));
+      await pass(100);
+      expect(told()).toContain(t("error.changed"));
+      expect(textIn(paneOf("Anna"))).toBe("Anna\neins");
+      expect(textOf("Anna")).toBe("Anna\naußen");
+    },
+  );
+
   it("saves and closes both notes that the clean-up takes", async () => {
     await pair();
     await open("Anna");

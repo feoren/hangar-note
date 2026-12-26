@@ -2148,7 +2148,10 @@ export function useNotesArea(app: AppSettings) {
       const how = spoken ? await spoken : "nothing";
       if (how === "failed" || how === "timeout" || shownNotes.current !== shownAt) return;
       // Saved and titled first: the sticky note reads the note from disk.
-      if (!(await leave())) return;
+      if (!(await leave())) {
+        pane.textStays();
+        return;
+      }
       const ref = { folder: open.folder, id };
       // What was typed now would reach neither the sticky note nor the file.
       pane.freeze(ref, true);
@@ -2187,9 +2190,16 @@ export function useNotesArea(app: AppSettings) {
     panesRef.current.find((pane) => pane.holds(ref)) ?? null;
   /** Is `ref` a note open here? */
   const isOpen = (ref: NoteRef) => paneOf(ref) !== null;
-  /** What was typed into `ref` goes to its file, if it is open here; `false`: it could not. */
-  const saveOpen = (ref: NoteRef): Promise<boolean> =>
-    paneOf(ref)?.settle() ?? Promise.resolve(true);
+  /**
+   * What was typed into `ref` goes to its file, if it is open here; `false`: it could not, and a
+   * note changed outside says so again, as its notice may be closed by now.
+   */
+  const saveOpen = async (ref: NoteRef): Promise<boolean> => {
+    const pane = paneOf(ref);
+    if (pane === null || (await pane.settle())) return true;
+    pane.textStays();
+    return false;
+  };
 
   /** A color for any note: the open one from its menu, others from their row. */
   const pickColor = (ref: NoteRef, color: NoteColor) => {
@@ -3089,7 +3099,7 @@ export function useNotesArea(app: AppSettings) {
     await taskQueue.current;
     const panes = panesRef.current.filter((pane) => refs.some((ref) => pane.holds(ref)));
     // All of them first: one that cannot be saved leaves every note as it is.
-    for (const pane of panes) if (!(await pane.settle())) return { ok: false, gone: [] };
+    for (const ref of refs) if (!(await saveOpen(ref))) return { ok: false, gone: [] };
     const gone: NoteRef[] = [];
     for (const pane of panes) {
       const open = pane.noteRef.current;
@@ -3280,7 +3290,10 @@ export function useNotesArea(app: AppSettings) {
       if (archived && pane !== null) {
         // As on leaving: saved, a new note titled from its first line, an empty new note dropped.
         const goes = holdsNothing(pane);
-        if (!(await pane.leave())) return false;
+        if (!(await pane.leave())) {
+          pane.textStays();
+          return false;
+        }
         if (goes) {
           // It held nothing and is gone: nothing to archive.
           if (pane.holds(ref)) emptyPane(pane);
@@ -4471,7 +4484,7 @@ export function useNotesArea(app: AppSettings) {
   const releasePrivate = async (ref: NoteRef): Promise<boolean> => {
     const pane = paneOf(ref);
     if (pane === null) return true;
-    if (!(await pane.settle())) return false;
+    if (!(await saveOpen(ref))) return false;
     if (pane.holds(ref)) emptyPane(pane);
     return true;
   };
