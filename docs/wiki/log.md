@@ -1082,3 +1082,6 @@ How wide a line is, what the focus mode hides and who gets Escape first, which h
 
 ## [2026-12-26] update | release-process: README scenes of 0.13.0
 Two new scenes, `models` and `find-replace`; the overview no longer shows line numbers. Pages changed: syntheses/release-process.md.
+
+## [2026-12-26] ingest | ADR 0067, 0068 and 0069: dates while typing, the inbox note and link previews
+When a typed date is offered and when not, who may read the clipboard and how appended and typed text meet, and what a link preview shows. Pages changed: decisions/0067-date-while-typing.md, decisions/0068-inbox-note.md, decisions/0069-link-preview.md, index.md.

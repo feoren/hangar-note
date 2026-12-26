@@ -7,6 +7,9 @@ Catalog of all wiki pages. Updated on every ingest.
 
 ## Decisions
 - [[0070-ask-all-notes]]: accepted: a question over all private notes; passages are chosen on this computer and shown with their destination before anything leaves it, only what was prepared is sent, locked and shared notes never (sources: 0, updated: 2026-12-26)
+- [[0069-link-preview]]: accepted: resting on a link, or a key in it, shows the start of the linked note; it is never opened, holds no links or pictures of its own, and locked notes count as missing (sources: 0, updated: 2026-12-26)
+- [[0068-inbox-note]]: accepted: one private note takes the clipboard by a key or the tray, never by a command of a window; text typed at the same moment is merged so neither is lost (sources: 0, updated: 2026-12-26)
+- [[0067-date-while-typing]]: accepted: a line with a clear day offers to become a task with its due date on Tab; without a day, or where words are not clear, nothing is offered (sources: 0, updated: 2026-12-26)
 - [[0066-note-from-screen-area]]: accepted: a part of the screen becomes a private note, Windows only, by tray, menu, command search or a key that is off by default; nothing goes to the clipboard (sources: 0, updated: 2026-12-25)
 - [[0065-attached-files]]: accepted: private notes take files as copies in files/<hash>/, linked as Markdown and drawn as cards; only listed types open, a changed file only on request, shared and locked notes take none (sources: 0, updated: 2026-12-25)
 - [[0064-calm-sticky-notes-and-introduction]]: accepted: a sticky note shows only its text at rest, tools come with pointer or keyboard and never take a click unseen; three skippable steps greet new users, the setting "intro" starts only in an unused data folder (sources: 0, updated: 2026-12-25)

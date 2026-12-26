@@ -22,6 +22,7 @@ import {
   setAutostart,
   setClipboardNoteShortcut,
   setScreenClipShortcut,
+  setInboxShortcut,
   setNewNoteShortcut,
   setQuickSearchShortcut,
   setSettings,
@@ -83,10 +84,12 @@ import {
   clipboardNoteShortcutLabel,
   screenClipShortcutLabel,
   SCREEN_CLIP_SHORTCUTS,
+  inboxShortcutLabel,
   currentPlatform,
   NEW_NOTE_SHORTCUTS,
   newNoteShortcutLabel,
   QUICK_SEARCH_SHORTCUTS,
+  INBOX_SHORTCUTS,
   quickSearchShortcutLabel,
   type Platform,
 } from "./shortcuts";
@@ -817,6 +820,27 @@ export function NotesSettings({
                     labelOf={clipboardNoteShortcutLabel}
                     onChoose={(choice) => {
                       setClipboardNoteShortcut(choice)
+                        .then((view) => {
+                          applyShortcut(view);
+                          setFailed(null);
+                        })
+                        .catch((e: unknown) => {
+                          setFailed(settingsError(e));
+                        });
+                    }}
+                  />
+                )}
+
+                {settings.inboxShortcut !== undefined && (
+                  <GlobalShortcutField
+                    title={t("settings.inboxShortcut")}
+                    hint={t("settings.inboxShortcutHint")}
+                    choices={INBOX_SHORTCUTS}
+                    value={settings.inboxShortcut}
+                    state={settings.inboxShortcutState}
+                    labelOf={inboxShortcutLabel}
+                    onChoose={(choice) => {
+                      setInboxShortcut(choice)
                         .then((view) => {
                           applyShortcut(view);
                           setFailed(null);

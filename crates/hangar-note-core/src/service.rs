@@ -31,7 +31,11 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize, Serializer};
 
 mod bulk;
-pub use bulk::{merge_codes, way, BulkChange, NoteTarget, Outcomes, Way, MAX_BULK_NOTES};
+mod inbox;
+pub use bulk::{
+    inbox_deleted, merge_codes, way, BulkChange, NoteTarget, Outcomes, Way, MAX_BULK_NOTES,
+};
+pub use inbox::{appended_text, Appended, NewInbox};
 
 use crate::branch::{branch_title, read_head, valid_branch, Head};
 use crate::capture;
@@ -258,6 +262,8 @@ pub enum Editor {
     Hub,
     /// The note's sticky window: only while the note is on the desktop.
     Sticky,
+    /// An append to the inbox (ADR 0068): wherever the note is; its editors merge it.
+    Backend,
 }
 
 /// One row of the notes list.
@@ -278,6 +284,8 @@ pub struct NoteRow {
     pub pinned: bool,
     /// In the archive (ADR 0032): only the archive's list answers rows that say so.
     pub archived: bool,
+    /// The inbox note (ADR 0068).
+    pub inbox: bool,
     /// The first [`PREVIEW_BYTES`] of the content, an image as its alternative text (ADR 0038).
     pub preview: String,
     /// Where its card lies in the paper look, if it was placed by hand (ADR 0039).
@@ -311,6 +319,8 @@ pub struct HitRow {
     pub pinned: bool,
     /// In the archive (ADR 0032): a search still finds it and says so.
     pub archived: bool,
+    /// As [`NoteRow::inbox`].
+    pub inbox: bool,
     /// As [`NoteRow::card`].
     pub card: Option<CardPlace>,
 }
@@ -597,6 +607,8 @@ pub struct NotesService {
     /// left. One lock for all notes: an editor writes a note in milliseconds, and the windows
     /// write one at a time anyway.
     editors: Mutex<()>,
+    /// One append to the inbox at a time, so two quick ones never make two inboxes.
+    inbox_appends: Mutex<()>,
     /// The links of every note as last read (ADR 0024), so [`Self::backlinks`] reads only the
     /// notes changed since. In memory for this run, at most [`MAX_LINK_CACHE_BYTES`].
     link_cache: Mutex<LinkCache>,
@@ -671,6 +683,7 @@ impl NotesService {
             new_marked: Mutex::default(),
             deleted_templates: Mutex::default(),
             editors: Mutex::default(),
+            inbox_appends: Mutex::default(),
             link_cache: Mutex::default(),
             backlinks_generation: AtomicU64::new(0),
             task_scan_generation: AtomicU64::new(0),
@@ -783,6 +796,7 @@ impl NotesService {
                     categories: self.categories.of(&scope, &info.id),
                     pinned: self.marks.with(|marks| marks.is_pinned(&scope, &info.id)),
                     archived: archive.contains(&info.id),
+                    inbox: self.marks.with(|marks| marks.is_inbox(&scope, &info.id)),
                     folder_key: scope.clone(),
                     path: folder.path.clone(),
                     id: info.id,
@@ -999,6 +1013,9 @@ impl NotesService {
                     archived: self
                         .marks
                         .with(|marks| marks.is_archived(&hit.folder_key, &hit.id)),
+                    inbox: self
+                        .marks
+                        .with(|marks| marks.is_inbox(&hit.folder_key, &hit.id)),
                     hit,
                     color: look.color,
                     on_desktop: look.open,

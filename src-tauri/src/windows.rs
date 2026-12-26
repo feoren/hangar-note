@@ -62,7 +62,8 @@ use hangar_note_core::replies::{
 };
 use hangar_note_core::requests::{HubAtStart, HubRequest, Requests};
 use hangar_note_core::service::{
-    merge_codes, way, BulkChange, NoteKey, NoteTarget, NotesService, OpenedNote, ServiceError, Way,
+    inbox_deleted, merge_codes, way, BulkChange, NoteKey, NoteTarget, NotesService, OpenedNote,
+    ServiceError, Way,
 };
 use hangar_note_core::settings::{SettingsError, SettingsStore, Theme};
 pub use hangar_note_core::ui::building::BuildFlag as HubBuild;
@@ -2004,6 +2005,7 @@ pub fn delete_note<R: Runtime>(
         }
     }
     saver.flush(Some(&label));
+    let was_inbox = service.is_inbox(folder, id);
     sticky_tabs::close_and_hand_on(app, service, &key, || {
         match service.delete(folder, &key.id) {
             Ok(()) => {}
@@ -2014,6 +2016,9 @@ pub fn delete_note<R: Runtime>(
         replies.answer(&label, NoteReply::Deleted);
         Ok(())
     })?;
+    if was_inbox {
+        crate::reminders::forget_inbox(app);
+    }
     notify_hub(app);
     Ok(())
 }
@@ -2038,6 +2043,11 @@ pub fn change_notes<R: Runtime>(
         }
         Some(error.code())
     };
+    // Asked before: a deleted note no longer says so.
+    let inboxes: Vec<bool> = notes
+        .iter()
+        .map(|note| service.is_inbox(&note.folder, &note.id))
+        .collect();
     let mut together = Vec::with_capacity(notes.len());
     for (at, note) in notes.iter().enumerate() {
         let Ok(key) = NotesService::key(&note.folder, &note.id) else {
@@ -2080,6 +2090,9 @@ pub fn change_notes<R: Runtime>(
         .into_iter()
         .map(|outcome| outcome.err().and_then(|error| failed(error.into())));
     merge_codes(&mut codes, &together, answers);
+    if inbox_deleted(change, &inboxes, &codes) {
+        crate::reminders::forget_inbox(app);
+    }
     if matches!(change, BulkChange::Color) {
         for (note, code) in notes.iter().zip(&codes) {
             let key = NotesService::key(&note.folder, &note.id);

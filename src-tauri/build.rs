@@ -34,6 +34,8 @@ const COMMANDS: &[&str] = &[
     "list_trash",
     "restore_note",
     "set_note_color",
+    "set_inbox_shortcut",
+    "set_note_inbox",
     "set_note_cards",
     "change_notes",
     "set_note_on_top",

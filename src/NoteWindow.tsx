@@ -76,6 +76,7 @@ import {
   type OpenedNote,
   type TabRow,
 } from "./api";
+import { APPEND_TRIES, mergeAppend } from "./appendMerge";
 import {
   colorName,
   MAX_OWN_COLORS,
@@ -95,6 +96,7 @@ import { useNoteSynced } from "./driveSync";
 import { DriveSign } from "./DriveSign";
 import { createCursorStore } from "./cursorStats";
 import { editorDue } from "./dueDates";
+import { dateHintWords } from "./editorDateHint";
 import { createNoteEditor, type NoteEditor } from "./editor";
 import { editorCalc } from "./editorCalc";
 import type { Format } from "./editorFormat";
@@ -124,7 +126,7 @@ import { nextAutoTitle } from "./notes";
 import { loadNoteFont } from "./noteTextStyle";
 import { checklistProgress, type ChecklistProgress } from "./noteText";
 import { hasTrouble, isRollGesture, noticeKey, useRollUp } from "./rollUp";
-import { createSaver, type SaveState } from "./saver";
+import { createSaver, type Saver, type SaveState } from "./saver";
 import { useStickyCalm } from "./stickyCalm";
 import { UnsavedMark } from "./UnsavedMark";
 import { fadeVariables, isFaded } from "./stickyFade";
@@ -187,12 +189,22 @@ async function noteFontReady(text: string): Promise<void> {
  */
 function createFileState() {
   let version: string | undefined;
+  /** The text of that version: what an append outside is told apart by (ADR 0068). */
+  let stored = "";
   let conflicted = false;
+  /** Set by the window: takes an append outside into the editor and answers the text of both. */
+  let appended = (): Promise<string | null> => Promise.resolve(null);
   return {
+    takeAppended: () => appended(),
+    onAppended: (handler: () => Promise<string | null>) => {
+      appended = handler;
+    },
     version: () => version,
     conflicted: () => conflicted,
-    read: (next: string) => {
+    text: () => stored,
+    read: (next: string, text: string) => {
       version = next;
+      stored = text;
       conflicted = false;
     },
     refused: () => {
@@ -325,12 +337,25 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
   const textRef = useRef("");
   /** The save state as a ref, for the change outside, which arrives between renders. */
   const [saveNow] = useState<{ state: SaveState }>(() => ({ state: "saved" }));
-  const [saver] = useState(() =>
-    createSaver({
+  const [saver] = useState(() => {
+    const made: Saver = createSaver({
       save: async (text) => {
         // Every save would be refused the same way; the text stays pending, the note says why.
         if (file.conflicted()) throw new Error("The note was changed outside; reload it first");
-        file.read(await writeSticky(text, file.version()));
+        let writing = text;
+        for (let tries = 1; ; tries += 1) {
+          try {
+            file.read(await writeSticky(writing, file.version()), writing);
+            return;
+          } catch (error) {
+            if (!isChanged(error) || tries >= APPEND_TRIES) throw error;
+            // Only appended to outside (the inbox, ADR 0068): the text of both is written.
+            const merged = await file.takeAppended();
+            if (merged === null) throw error;
+            made.replace(merged);
+            writing = merged;
+          }
+        }
       },
       onState: (state, error) => {
         saveNow.state = state;
@@ -346,8 +371,29 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
           setCopyResult(null);
         }
       },
-    }),
-  );
+    });
+    return made;
+  });
+  // The note was appended to outside: the editor takes both and the file's new text is the base.
+  useEffect(() => {
+    file.onAppended(async () => {
+      let fresh: OpenedNote;
+      try {
+        fresh = await getSticky();
+      } catch (error) {
+        // Gone: the refusal stands. A failed reading is a failed save, tried again later.
+        if (storageError(error) === "not-found") return null;
+        throw error;
+      }
+      const merged = mergeAppend(file.text(), textRef.current, fresh.text);
+      if (merged === null) return null;
+      file.read(fresh.version, fresh.text);
+      textRef.current = merged;
+      editor.current?.update(merged);
+      setProgress(checklistProgress(merged));
+      return merged;
+    });
+  }, [file]);
   // The editor gets its callbacks once; they read the current values through this.
   const latest = useRef({ t, language });
   useEffect(() => {
@@ -381,7 +427,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
         const canWrite = status.access.state === "writable";
         noteRef.current = content;
         textRef.current = content.text;
-        file.read(content.version);
+        file.read(content.version, content.text);
         setNote(content);
         setWritable(canWrite);
         setProgress(checklistProgress(content.text));
@@ -431,6 +477,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
           },
           hiddenChar: (code) => latest.current.t("code.hiddenChar", { code }),
           due: editorDue(latest.current.t),
+          dateHint: dateHintWords(latest.current.t),
           calc: editorCalc(latest.current.t),
           formatBar: { ...formatBarWords(latest.current.t, PLATFORM), onShown: setSelecting },
           files: {
@@ -671,7 +718,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
     try {
       const fresh = await getSticky();
       saver.discard();
-      file.read(fresh.version);
+      file.read(fresh.version, fresh.text);
       noteRef.current = fresh;
       textRef.current = fresh.text;
       setNote(fresh);
@@ -697,6 +744,8 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
    * says so, with a way to copy it.
    */
   const followOutside = useCallback(async () => {
+    const known = file.version();
+    const shown = textRef.current;
     let fresh: OpenedNote;
     try {
       fresh = await getSticky();
@@ -705,10 +754,12 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
       return;
     }
     setGone(false);
+    // Saved or typed while it was read: this reading may be older than what the window holds.
+    if (file.version() !== known || textRef.current !== shown) return;
     if (fresh.version === file.version() || file.conflicted()) return;
     // A text over the limit never reached the saver, so its state says nothing about it.
     if (saveNow.state !== "saved" || utf8Bytes(textRef.current) > MAX_NOTE_BYTES) return;
-    file.read(fresh.version);
+    file.read(fresh.version, fresh.text);
     noteRef.current = fresh;
     textRef.current = fresh.text;
     setNote(fresh);

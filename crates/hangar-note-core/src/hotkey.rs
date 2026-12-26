@@ -36,6 +36,8 @@ pub enum GlobalAction {
     ClipboardNote,
     /// A new note from a part of the screen (ADR 0066).
     ScreenClip,
+    /// The clipboard's text appended to the inbox note (ADR 0068).
+    Inbox,
 }
 
 /// The stored choice of `settings.json` for any choice type: an unknown value reads as its
@@ -142,6 +144,26 @@ impl GlobalChoice for ScreenClipShortcut {
             Self::Off => None,
             Self::WinAltS => Some("super+alt+KeyS"),
             Self::WinShiftAltS => Some("super+shift+alt+KeyS"),
+        }
+    }
+}
+
+/// The key combination that appends the clipboard to the inbox (ADR 0068), off by default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum InboxShortcut {
+    #[default]
+    Off,
+    WinAltI,
+    WinShiftAltI,
+}
+
+impl GlobalChoice for InboxShortcut {
+    fn accelerator(self) -> Option<&'static str> {
+        match self {
+            Self::Off => None,
+            Self::WinAltI => Some("super+alt+KeyI"),
+            Self::WinShiftAltI => Some("super+shift+alt+KeyI"),
         }
     }
 }
@@ -343,10 +365,16 @@ mod tests {
             .into_iter()
             .filter_map(GlobalChoice::accelerator),
         );
+        all.extend(
+            [InboxShortcut::WinAltI, InboxShortcut::WinShiftAltI]
+                .into_iter()
+                .filter_map(GlobalChoice::accelerator),
+        );
+        assert_eq!(InboxShortcut::default(), InboxShortcut::Off);
         let mut unique = all.clone();
         unique.sort_unstable();
         unique.dedup();
-        assert_eq!(unique.len(), 6, "{all:?}");
+        assert_eq!(unique.len(), 8, "{all:?}");
         for accelerator in all {
             let parts: Vec<&str> = accelerator.split('+').collect();
             assert!(parts.contains(&"super"), "{accelerator}");

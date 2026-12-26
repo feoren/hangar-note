@@ -70,6 +70,15 @@ pub fn merge_codes(
     }
 }
 
+/// Whether a call deleted the inbox note (`is_inbox` and `codes` in the order of its notes).
+pub fn inbox_deleted(change: &BulkChange, is_inbox: &[bool], codes: &[Option<&str>]) -> bool {
+    matches!(change, BulkChange::Delete)
+        && is_inbox
+            .iter()
+            .zip(codes)
+            .any(|(&inbox, code)| inbox && code.is_none())
+}
+
 /// A note of the call that passed its checks so far: its place in the answer and its key.
 struct Item {
     at: usize,
@@ -495,6 +504,20 @@ mod tests {
             let after = service.list_versions(&folder, &id).unwrap().versions.len();
             assert_eq!(after, before);
         }
+    }
+
+    /// The inbox's notification names it, so a delete of many takes it down too (ADR 0068).
+    #[test]
+    fn a_delete_of_many_tells_whether_the_inbox_went() {
+        let delete = BulkChange::Delete;
+        assert!(inbox_deleted(&delete, &[false, true], &[None, None]));
+        assert!(!inbox_deleted(&delete, &[false, false], &[None, None]));
+        assert!(!inbox_deleted(
+            &delete,
+            &[false, true],
+            &[None, Some("not-saved")]
+        ));
+        assert!(!inbox_deleted(&BulkChange::Color, &[true], &[None]));
     }
 
     #[test]

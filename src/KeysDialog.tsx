@@ -11,6 +11,8 @@ import type { ShortcutState } from "./api";
 import {
   clipboardNoteShortcutLabel,
   screenClipShortcutLabel,
+  inboxShortcutLabel,
+  previewLinkShortcutLabel,
   dictationKeyName,
   followLinkLabels,
   levelShortcutLabel,
@@ -82,6 +84,8 @@ export type KeyListModel = Pick<
   | "clipboardNoteShortcutState"
   | "screenClipShortcut"
   | "screenClipShortcutState"
+  | "inboxShortcut"
+  | "inboxShortcutState"
 >;
 
 /** The keys and what they do, in the order they matter to someone new. */
@@ -126,6 +130,12 @@ export function keyList(m: KeyListModel, dictation: DictationKey | null = null):
       t("keys.screenClip"),
       hints,
     ),
+    ...anywhereEntry(
+      m.inboxShortcut === undefined ? undefined : inboxShortcutLabel(m.inboxShortcut, PLATFORM, t),
+      m.inboxShortcutState,
+      t("keys.inbox"),
+      hints,
+    ),
   ];
   const fixed = (keys: string, label: string): KeyEntry => ({ keys, label });
   const follow = followLinkLabels(PLATFORM, t);
@@ -162,6 +172,11 @@ export function keyList(m: KeyListModel, dictation: DictationKey | null = null):
     fixed(shortcutLabel("heading", PLATFORM, t), t("format.heading")),
     fixed(shortcutLabel("bullet", PLATFORM, t), t("format.bullet")),
     fixed(shortcutLabel("task", PLATFORM, t), t("format.task")),
+    // The hint for a date being typed (ADR 0067).
+    fixed(t("key.tab"), t("keys.dateHint")),
+    fixed(t("key.escape"), t("keys.dateHintHide")),
+    // The preview of a link with the cursor in it (ADR 0069).
+    fixed(previewLinkShortcutLabel(PLATFORM, t), t("keys.previewLink")),
     // A link `[[Title]]` to another note (ADR 0016).
     fixed(shortcutLabel("link", PLATFORM, t), t("palette.linkKey")),
     // The "/" menu and the bar of a table's rows and columns (ADR 0060).

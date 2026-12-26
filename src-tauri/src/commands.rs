@@ -33,8 +33,8 @@ use hangar_note_core::export::{self, ExportError};
 use hangar_note_core::family::{self, FamilyApp, FamilyAppView, FamilyGate};
 use hangar_note_core::history::HistorySummary;
 use hangar_note_core::hotkey::{
-    ClipboardNoteShortcut, GlobalAction, NewNoteShortcut, QuickSearchShortcut, ScreenClipShortcut,
-    ShortcutState,
+    ClipboardNoteShortcut, GlobalAction, InboxShortcut, NewNoteShortcut, QuickSearchShortcut,
+    ScreenClipShortcut, ShortcutState,
 };
 use hangar_note_core::images::{self, ImageData};
 use hangar_note_core::meta::{NoteColor, NoteLook};
@@ -78,6 +78,7 @@ pub struct SettingsView {
     pub quick_search_shortcut_state: ShortcutState,
     pub clipboard_note_shortcut_state: ShortcutState,
     pub screen_clip_shortcut_state: ShortcutState,
+    pub inbox_shortcut_state: ShortcutState,
 }
 
 /// The stored key combination of a part of the screen and whether it is registered.
@@ -102,6 +103,14 @@ pub struct QuickSearchShortcutView {
 pub struct ClipboardNoteShortcutView {
     pub clipboard_note_shortcut: ClipboardNoteShortcut,
     pub clipboard_note_shortcut_state: ShortcutState,
+}
+
+/// What [`set_inbox_shortcut`] answers.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxShortcutView {
+    pub inbox_shortcut: InboxShortcut,
+    pub inbox_shortcut_state: ShortcutState,
 }
 
 /// What the quick search window needs to look right (ADR 0017): language, theme and look, and
@@ -1227,6 +1236,7 @@ pub async fn get_settings(
         quick_search_shortcut_state: status.state(GlobalAction::QuickSearch),
         clipboard_note_shortcut_state: status.state(GlobalAction::ClipboardNote),
         screen_clip_shortcut_state: status.state(GlobalAction::ScreenClip),
+        inbox_shortcut_state: status.state(GlobalAction::Inbox),
     })))
 }
 
@@ -1316,6 +1326,40 @@ pub async fn take_screen_clip(app: AppHandle, window: WebviewWindow) -> Result<(
     hub_only(&window)?;
     screen_clip::take(&app);
     Ok(())
+}
+
+/// Stores the key combination of the inbox and registers it.
+#[tauri::command]
+pub async fn set_inbox_shortcut(
+    app: AppHandle,
+    window: WebviewWindow,
+    settings: State<'_, SettingsStore>,
+    choice: InboxShortcut,
+) -> Result<InboxShortcutView, AppError> {
+    hub_only(&window)?;
+    let saved = settings.set_inbox_shortcut(choice)?;
+    let state = shortcut::apply(&app, GlobalAction::Inbox, saved.inbox_shortcut);
+    Ok(InboxShortcutView {
+        inbox_shortcut: saved.inbox_shortcut,
+        inbox_shortcut_state: state,
+    })
+}
+
+/// Makes a private note the inbox or lets it go (ADR 0068).
+#[tauri::command]
+pub async fn set_note_inbox(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    folder: NoteFolder,
+    id: String,
+    inbox: bool,
+) -> Result<bool, AppError> {
+    hub_only(&window)?;
+    let now = service.set_inbox(&folder, &id, inbox)?;
+    // It named the note that was the inbox until now.
+    reminders::forget_inbox(&app);
+    Ok(now)
 }
 
 #[tauri::command]

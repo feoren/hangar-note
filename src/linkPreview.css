@@ -1,0 +1,81 @@
+/* The preview of a link to another note (ADR 0069), in the colors of the note it was asked in. */
+.link-preview {
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 12px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 10px 12px;
+  background: var(--note-bg, var(--bg));
+  color: var(--note-text, var(--text));
+  border: 1px solid color-mix(in srgb, var(--note-muted, gray) 35%, transparent);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.22);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  animation: link-preview-in 120ms ease-out;
+}
+
+.link-preview[hidden] {
+  display: none;
+}
+
+.link-preview h2 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
+.link-preview .link-preview-body {
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.link-preview-body > :first-child {
+  margin-top: 0;
+}
+
+.link-preview-body > :last-child {
+  margin-bottom: 0;
+}
+
+.link-preview-body h1,
+.link-preview-body h2,
+.link-preview-body h3 {
+  font-size: 13px;
+}
+
+/* It only shows: nothing in it is pressed. */
+.link-preview-body * {
+  pointer-events: none;
+}
+
+.link-preview-body .md-code-copy {
+  display: none;
+}
+
+.link-preview-note,
+.link-preview-progress {
+  margin: 6px 0 0;
+  color: var(--note-muted, var(--text-muted));
+}
+
+@keyframes link-preview-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .link-preview {
+    animation: none;
+  }
+}
+
+@media print {
+  .link-preview {
+    display: none;
+  }
+}

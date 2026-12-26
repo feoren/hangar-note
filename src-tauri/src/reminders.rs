@@ -22,7 +22,7 @@ use hangar_note_core::replies::Replies;
 use hangar_note_core::requests::{HubRequest, Requests};
 use hangar_note_core::service::{Editor, NotesService, ServiceError};
 use hangar_note_core::settings::SettingsStore;
-use tauri::{AppHandle, Manager as _};
+use tauri::{AppHandle, Manager as _, Runtime};
 
 use crate::{tray, windows};
 
@@ -32,6 +32,8 @@ pub const SUPPORTED: bool = cfg!(windows);
 const RETRY_AFTER: Duration = Duration::from_secs(300);
 
 const SUMMARY_TAG: &str = "summary";
+/// The inbox note's notification (ADR 0068); it names that note.
+pub(crate) const INBOX_TAG: &str = "inbox";
 
 /// What a click on a notification asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,14 +73,24 @@ struct Runner {
     toasts: toast::Toasts,
 }
 
-/// Takes down every notification about the tasks `terms` (`Reminder::term`) and the one for several
-/// at once, which may name them: their note is locked (ADR 0053). Also those an earlier run left in
-/// the notification center.
+/// Takes down every notification that may name a note just locked (ADR 0053): those of its tasks
+/// `terms` (`Reminder::term`), the one for several at once and the inbox's. Also those an earlier
+/// run left in the notification center.
 pub fn forget_shown(app: &AppHandle, terms: &[String]) -> std::io::Result<()> {
-    if terms.is_empty() {
-        return Ok(());
+    take_down(app, |tag| is_about(tag, terms))
+}
+
+/// The inbox note is deleted or no longer the inbox: its notification goes (ADR 0068).
+pub(crate) fn forget_inbox<R: Runtime>(app: &AppHandle<R>) {
+    if let Err(error) = take_down(app, |tag| tag == INBOX_TAG) {
+        eprintln!("hangar-note: the inbox's notification stays: {error}");
     }
-    let about = |tag: &str| is_about(tag, terms);
+}
+
+fn take_down<R: Runtime>(
+    app: &AppHandle<R>,
+    about: impl Fn(&str) -> bool + Copy,
+) -> std::io::Result<()> {
     if let Some(toasts) = app.try_state::<toast::Toasts>() {
         toasts.drop_kept(about);
     }
@@ -87,7 +99,7 @@ pub fn forget_shown(app: &AppHandle, terms: &[String]) -> std::io::Result<()> {
 
 fn is_about(tag: &str, terms: &[String]) -> bool {
     let term = tag.split(':').next().unwrap_or(tag);
-    tag == SUMMARY_TAG || terms.iter().any(|gone| gone == term)
+    tag == SUMMARY_TAG || tag == INBOX_TAG || terms.iter().any(|gone| gone == term)
 }
 
 /// Starts the thread; `state` holds what was shown. Does nothing where unsupported.
@@ -249,12 +261,21 @@ impl Runner {
 
 /// Opens the note of a reminder, or brings its sticky note to the front.
 fn open(app: &AppHandle, reminder: &Reminder) {
-    let service = app.state::<Arc<NotesService>>().inner().clone();
     let folder = hangar_note_core::notes::NoteFolder {
         path: reminder.path.clone(),
     };
-    if service.is_on_desktop(&folder, &reminder.id) {
-        if let Err(error) = windows::open_sticky(app, &service, &folder, &reminder.id) {
+    open_note(app, folder, &reminder.id);
+}
+
+/// What a click on a notification that names a note does.
+pub(crate) fn open_note<R: Runtime>(
+    app: &AppHandle<R>,
+    folder: hangar_note_core::notes::NoteFolder,
+    id: &str,
+) {
+    let service = app.state::<Arc<NotesService>>().inner().clone();
+    if service.is_on_desktop(&folder, id) {
+        if let Err(error) = windows::open_sticky(app, &service, &folder, id) {
             eprintln!("hangar-note: note not opened: {error}");
         }
         return;
@@ -264,8 +285,8 @@ fn open(app: &AppHandle, reminder: &Reminder) {
         &app.state::<Requests>(),
         None,
         vec![HubRequest::OpenNote {
-            folder: reminder.path.clone(),
-            id: reminder.id.clone(),
+            folder: folder.path,
+            id: id.to_owned(),
         }],
     );
 }
@@ -327,7 +348,7 @@ fn complete(app: &AppHandle, reminder: &Reminder) -> Result<bool, ServiceError> 
     };
     let window = match editor {
         Editor::Sticky => windows::sticky_label(&key),
-        Editor::Hub => windows::HUB_LABEL.to_owned(),
+        Editor::Hub | Editor::Backend => windows::HUB_LABEL.to_owned(),
     };
     // An editor that cannot save keeps its text; nothing is written over it.
     if windows::flush_window(app, &app.state::<Replies>(), &window).is_err() {
@@ -347,6 +368,18 @@ fn complete(app: &AppHandle, reminder: &Reminder) -> Result<bool, ServiceError> 
     )?;
     windows::notify_outside(app, &service, &std::iter::once(key.scope).collect());
     Ok(true)
+}
+
+/// A notification of the app that is no reminder (the inbox, ADR 0068).
+pub(crate) fn show_toast<R: Runtime>(
+    app: &AppHandle<R>,
+    tag: &str,
+    xml: &str,
+    on_click: impl Fn() + Send + Sync + 'static,
+) -> Result<(), String> {
+    app.try_state::<toast::Toasts>()
+        .ok_or("no notifications")?
+        .show(tag, xml, move |_| on_click())
 }
 
 /// The Windows notification (WinRT toast), as Hangar shows its own.
@@ -503,8 +536,12 @@ mod tests {
     #[test]
     fn a_locked_notes_notifications_are_told_apart() {
         let terms = ["00ff".to_owned()];
-        for tag in ["00ff:1", "00ff:1:2", "summary"] {
+        for tag in ["00ff:1", "00ff:1:2", "summary", "inbox"] {
             assert!(is_about(tag, &terms), "{tag}");
+        }
+        // Without a reminder of its own, a note's title may still stand in one of these.
+        for tag in ["summary", "inbox"] {
+            assert!(is_about(tag, &[]), "{tag}");
         }
         for tag in ["00fe:00ff", "00ffa:1", ""] {
             assert!(!is_about(tag, &terms), "{tag}");

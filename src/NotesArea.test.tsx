@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { seeded, slowDisk, timesIn } from "./appendDisk";
 import { ENDED_BEFORE } from "./compositionTesting";
 import type {
   BulkChange,
@@ -12,6 +13,7 @@ import type {
   NoteRow,
   NoteTarget,
   OpenedNote,
+  InboxAppended,
   OpenTasks,
   Status,
   UpdateView,
@@ -82,6 +84,7 @@ const writable: Status = { access: { state: "writable" }, rootKind: "development
 const api = vi.hoisted(() => ({
   exportNote: vi.fn(),
   handlers: new Map<string, () => void>(),
+  inbox: new Set<(said: InboxAppended) => void>(),
   getStatus: vi.fn(),
   takeHubRequests: vi.fn(),
   rememberHub: vi.fn<(memory: string) => Promise<null>>(() => Promise.resolve(null)),
@@ -132,6 +135,7 @@ const api = vi.hoisted(() => ({
   setUpdateChecks: vi.fn(),
   getThirdPartyNotices: vi.fn<() => Promise<string>>(),
   setNotePinned: vi.fn(),
+  setNoteInbox: vi.fn(() => Promise.resolve(true)),
   setNoteCards:
     vi.fn<
       (
@@ -294,6 +298,10 @@ vi.mock("./api", async (importOriginal) => ({
   revealNotesFolder: vi.fn(),
   noteFlushed: api.noteFlushed,
   onScreenClipFailed: vi.fn(() => Promise.resolve(() => undefined)),
+  onInboxAppended: vi.fn((handler: (said: InboxAppended) => void) => {
+    api.inbox.add(handler);
+    return Promise.resolve(() => undefined);
+  }),
   onNotesChanged: vi.fn((handler: () => void) => {
     api.handlers.set("notes-changed", handler);
     return Promise.resolve(() => undefined);
@@ -336,6 +344,7 @@ vi.mock("./api", async (importOriginal) => ({
   setUpdateChecks: api.setUpdateChecks,
   getThirdPartyNotices: api.getThirdPartyNotices,
   setNotePinned: api.setNotePinned,
+  setNoteInbox: api.setNoteInbox,
   setNoteCards: api.setNoteCards,
   listArchive: api.listArchive,
   setNoteArchived: api.setNoteArchived,
@@ -1297,6 +1306,32 @@ describe("notes area: pins, the note of the day and templates (ADR 0015)", () =>
     expect(api.setNotePinned).toHaveBeenCalledWith(GENERAL, A, true);
     // Both pinned now: the newer one first, at once.
     expect(titles()).toEqual(["Einkaufen", "Projekt"]);
+    // The inbox note (ADR 0068) is chosen in the same menu.
+    const again = rowButton("Einkaufen").closest("li");
+    await act(async () => {
+      again?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    await click(menuItem(t("inbox.use")));
+    expect(api.setNoteInbox).toHaveBeenCalledWith(GENERAL, A, true);
+  });
+
+  it("says which note took the clipboard, and why a new inbox was made (ADR 0068)", async () => {
+    api.inbox.clear();
+    await render();
+    const say = async (said: InboxAppended) => {
+      await act(async () => {
+        for (const handler of api.inbox) handler(said);
+        await Promise.resolve();
+      });
+      return document.body.textContent;
+    };
+    expect(await say({ title: "Sammlung", new: null })).toContain(
+      t("inbox.appended", { title: "Sammlung" }),
+    );
+    expect(await say({ title: "Eingang", new: "full" })).toContain(
+      t("inbox.newFull", { title: "Eingang" }),
+    );
   });
 
   it("starts the note of today as a draft titled with the date and makes it once you type", async () => {
@@ -3777,6 +3812,95 @@ describe("notes area: a note changed outside", () => {
     ]);
   });
 
+  it("has every typed and appended text on disk exactly once, in any order (ADR 0068)", async () => {
+    for (let seed = 1; seed <= 25; seed++) {
+      const random = seeded(seed);
+      const start = opened(A, "Einkaufen");
+      const disk = slowDisk(start.text, start.version);
+      api.readNote.mockResolvedValue(start);
+      await render();
+      await click(rowButton("Einkaufen"));
+      api.readNote.mockImplementation(async () => ({ ...start, ...(await disk.read()) }));
+      api.writeNote.mockImplementation(
+        (_folder: unknown, _id: string, text: string, base: string) => disk.write(text, base),
+      );
+      const step = async (fail = false) => {
+        const next = disk.next();
+        if (next === null) return false;
+        await act(async () => {
+          next(fail);
+          await Promise.resolve();
+        });
+        await settle();
+        return true;
+      };
+      const drain = async () => {
+        for (let round = 0; round < 4; round++) {
+          await flushHub();
+          while (await step());
+        }
+      };
+      const outside = async () => {
+        await act(async () => {
+          api.handlers.get("notes-changed")?.();
+          await Promise.resolve();
+        });
+        await settle();
+      };
+      const written: string[] = [];
+      let appends = 0;
+      for (let move = 0; move < 40; move++) {
+        const what = random(10);
+        if (what < 3) {
+          const token = `t${String(move)}`;
+          written.push(token);
+          const lines = editor.text.split("\n");
+          const at = random(lines.length);
+          editor.text = lines
+            .map((line, index) => (index === at ? `${line} ${token}` : line))
+            .join("\n");
+          await type(editor.text);
+        } else if (what === 3 && appends < 3) {
+          appends += 1;
+          written.push(`a${String(move)}`);
+          disk.append(`a${String(move)}`);
+        } else if (what === 4) {
+          await flushHub();
+        } else if (what === 5) {
+          await outside();
+        } else {
+          await step(random(6) === 0);
+        }
+      }
+      await drain();
+      await outside();
+      await drain();
+      for (const token of written) {
+        expect(timesIn(disk.text(), token), `seed ${String(seed)}: ${token}`).toBe(1);
+      }
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    }
+  }, 120_000);
+
+  it("keeps the typed text and one appended outside without asking (ADR 0068)", async () => {
+    await render();
+    await click(rowButton("Einkaufen"));
+    const shown = editor.text;
+    api.writeNote.mockRejectedValueOnce("changed").mockResolvedValue("v-10");
+    api.readNote.mockResolvedValue(
+      opened(A, "Einkaufen", { text: `${shown}\n\nclip\n`, version: "v-9" }),
+    );
+    await type("Einkaufen\nmeine Fassung");
+    await flushHub();
+    const merged = "Einkaufen\nmeine Fassung\n\nclip\n";
+    expect(api.writeNote).toHaveBeenLastCalledWith(GENERAL, A, merged, "v-9");
+    expect(editor.text).toBe(merged);
+    expect(container.querySelector(".note-unsaved")).toBeNull();
+  });
+
   it("keeps the text, offers reload and copy, and reloads only after asking", async () => {
     await render();
     await click(rowButton("Einkaufen"));
@@ -3797,16 +3921,18 @@ describe("notes area: a note changed outside", () => {
     // "Reload" asks in the notice first; going back changes nothing.
     await click(button(t("notes.reloadNote")));
     expect(alertText()).toContain(t("notes.reloadDiscards"));
-    expect(api.readNote).toHaveBeenCalledTimes(1);
+    // The start, and the look whether the file was only appended to (ADR 0068).
+    expect(api.readNote).toHaveBeenCalledTimes(2);
     await click(button(t("notes.reloadCancel")));
     expect(alertText()).toContain(t("error.changed"));
-    expect(api.readNote).toHaveBeenCalledTimes(1);
+    // The start, and the look whether the file was only appended to (ADR 0068).
+    expect(api.readNote).toHaveBeenCalledTimes(2);
     // Confirmed: the note as its file is now, and saving goes on with that version.
     api.readNote.mockResolvedValue(opened(A, "Einkaufen", { text: "Von außen", version: "v-9" }));
     api.writeNote.mockResolvedValue("v-10");
     await click(button(t("notes.reloadNote")));
     await click(button(t("notes.reloadConfirm")));
-    expect(api.readNote).toHaveBeenCalledTimes(2);
+    expect(api.readNote).toHaveBeenCalledTimes(3);
     expect(editor.text).toBe("Von außen");
     expect(container.querySelector(".notice-float [role='alert']")).toBeNull();
     expect(container.querySelector(".note-unsaved")).toBeNull();

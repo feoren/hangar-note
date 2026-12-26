@@ -14,6 +14,8 @@ const model: KeyListModel = {
   clipboardNoteShortcutState: undefined,
   screenClipShortcut: undefined,
   screenClipShortcutState: undefined,
+  inboxShortcut: undefined,
+  inboxShortcutState: undefined,
 };
 
 const dictationEntries = (entries: ReturnType<typeof keyList>) =>

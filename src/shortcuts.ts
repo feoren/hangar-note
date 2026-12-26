@@ -82,6 +82,7 @@
 
 import type {
   ClipboardNoteShortcut,
+  InboxShortcut,
   NewNoteShortcut,
   QuickSearchShortcut,
   ScreenClipShortcut,
@@ -413,6 +414,18 @@ export function matchFollowLinkShortcut(event: KeyInfo): boolean {
   return (
     event.key === "Enter" && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
   );
+}
+
+/** Alt+Shift+Enter shows the preview of the link at the cursor or with the focus (ADR 0069). */
+export function matchPreviewLinkShortcut(event: KeyInfo): boolean {
+  return (
+    event.key === "Enter" && event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey
+  );
+}
+
+/** "Alt+Umschalt+Eingabe" or "⌥⇧↩", for the keys dialog. */
+export function previewLinkShortcutLabel(platform: Platform, t: Translate): string {
+  return platform === "mac" ? "⌥⇧↩" : `${t("key.alt")}+${t("key.shift")}+${t("key.enter")}`;
 }
 
 /** "Klick" and "Alt+Eingabe" or "⌥↩", for the keys dialog. */
@@ -793,6 +806,9 @@ export const CLIPBOARD_NOTE_SHORTCUTS: readonly ClipboardNoteShortcut[] = [
   "off",
 ];
 
+/** The choices of the inbox note's combination (ADR 0068), in the order the settings offer them. */
+export const INBOX_SHORTCUTS: readonly InboxShortcut[] = ["win-alt-i", "win-shift-alt-i", "off"];
+
 /** "Win+Alt+F" and its forms, `null` for off. */
 export function quickSearchShortcutLabel(
   choice: QuickSearchShortcut,
@@ -827,6 +843,16 @@ export function screenClipShortcutLabel(
 ): string | null {
   if (choice === "off") return null;
   return globalLabel("S", choice === "win-shift-alt-s", platform, t);
+}
+
+/** "Win+Alt+I" and its forms, `null` for off. */
+export function inboxShortcutLabel(
+  choice: InboxShortcut,
+  platform: Platform,
+  t: Translate,
+): string | null {
+  if (choice === "off") return null;
+  return globalLabel("I", choice === "win-shift-alt-i", platform, t);
 }
 
 export type SearchKey = "up" | "down" | "open" | "close";

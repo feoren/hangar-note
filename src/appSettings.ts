@@ -13,6 +13,7 @@ import {
   type SettingsView,
   type ClipboardNoteShortcutView,
   type ScreenClipShortcutView,
+  type InboxShortcutView,
   type QuickSearchShortcutView,
   type ShortcutView,
   type ThemeSetting,
@@ -56,6 +57,7 @@ export function trayLabels(t: Translate): TrayLabels {
     showAll: t("tray.showAll"),
     arrange: t("tray.arrange"),
     deskSets: t("sets.title"),
+    inbox: t("inbox.tray"),
     quit: t("tray.quit"),
     tooltip: t("app.name"),
     untitled: t("notes.untitled"),
@@ -123,7 +125,11 @@ export interface AppSettings<View extends AnySettingsView = SettingsView> {
   /** A key combination for the whole system as the backend stored and registered it. */
   applyShortcut: (
     view:
-      ShortcutView | QuickSearchShortcutView | ClipboardNoteShortcutView | ScreenClipShortcutView,
+      | ShortcutView
+      | QuickSearchShortcutView
+      | ClipboardNoteShortcutView
+      | ScreenClipShortcutView
+      | InboxShortcutView,
   ) => void;
   /** The automatic update check as the backend stored it. */
   applyUpdateChecks: (enabled: boolean) => void;
@@ -233,7 +239,11 @@ export function useAppSettings(): AppSettings<AnySettingsView> {
   const applyShortcut = useCallback(
     (
       view:
-        ShortcutView | QuickSearchShortcutView | ClipboardNoteShortcutView | ScreenClipShortcutView,
+        | ShortcutView
+        | QuickSearchShortcutView
+        | ClipboardNoteShortcutView
+        | ScreenClipShortcutView
+        | InboxShortcutView,
     ) => {
       setSettingsState((current) => (current ? { ...current, ...view } : current));
     },
