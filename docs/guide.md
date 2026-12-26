@@ -597,6 +597,25 @@ Models on a cloud provider can cost money or quota there.
   </tr>
 </table>
 
+### Ask your notes
+
+_Ask your notes_, in the sidebar, the View menu and the command search, answers a question from all
+your private notes. It needs Hangar, like the chat in a note, and uses the same models.
+
+- **The passages are chosen on this computer.** The app looks for the words of your question in the
+  titles and texts and takes the best matching notes, at most eight. A short note goes whole, of a
+  long one the matching parts and what stands around them.
+- **You see what is sent, and where.** For a model on another computer or in the cloud nothing
+  leaves before you press _Send_: every note and passage is listed, you can leave notes out, and
+  the full text is one click away. If a note changes in the meantime, you are shown the new text
+  first. A model on this computer answers at once and shows what it got.
+- **Sources.** The numbers in the answer open the note at that place.
+- **Never searched:** locked notes, the trash and shared or team notes. The archive only if you
+  tick it. Images and the content of attached files never go along.
+- The words have to occur: a note that says the same thing in other words is not found.
+- If a note of an answer is locked or deleted for good afterwards, the page is emptied.
+- Questions and answers are not stored. _Answer as a new note_ keeps one.
+
 ## Keyboard shortcuts
 
 On macOS (planned) `Cmd` takes the place of `Ctrl`. No shortcut takes a `Ctrl+letter` that the

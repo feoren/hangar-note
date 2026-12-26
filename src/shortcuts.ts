@@ -185,6 +185,15 @@ export function tableBarShortcutLabel(platform: Platform, t: Translate): string 
   return platform === "mac" ? "⌥F10" : `${t("key.alt")}+F10`;
 }
 
+/**
+ * This key ends a composition (Japanese, Chinese) and means nothing else. WebKit tells the end of
+ * the composition first and only then the key, and nothing but the old code says so.
+ */
+export function endsComposition(event: Pick<KeyboardEvent, "isComposing" | "keyCode">): boolean {
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
+  return event.isComposing || event.keyCode === 229;
+}
+
 /** Ctrl+Shift+A (Shift+Cmd+A on macOS): open or close the chat of the note. */
 export function matchChatShortcut(event: KeyInfo, platform: Platform): boolean {
   return pressed(event, CHAT, platform);

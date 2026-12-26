@@ -219,6 +219,30 @@
           "markdownDescription": "Enables the arrange_stickies command without any pre-configured scope."
         },
         {
+          "description": "Enables the ask_exclude command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-ask-exclude",
+          "markdownDescription": "Enables the ask_exclude command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the ask_prepare command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-ask-prepare",
+          "markdownDescription": "Enables the ask_prepare command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the ask_reset command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-ask-reset",
+          "markdownDescription": "Enables the ask_reset command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the ask_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-ask-start",
+          "markdownDescription": "Enables the ask_start command without any pre-configured scope."
+        },
+        {
           "description": "Enables the attach_tab command without any pre-configured scope.",
           "type": "string",
           "const": "allow-attach-tab",
@@ -1771,6 +1795,30 @@
           "type": "string",
           "const": "deny-arrange-stickies",
           "markdownDescription": "Denies the arrange_stickies command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the ask_exclude command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-ask-exclude",
+          "markdownDescription": "Denies the ask_exclude command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the ask_prepare command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-ask-prepare",
+          "markdownDescription": "Denies the ask_prepare command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the ask_reset command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-ask-reset",
+          "markdownDescription": "Denies the ask_reset command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the ask_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-ask-start",
+          "markdownDescription": "Denies the ask_start command without any pre-configured scope."
         },
         {
           "description": "Denies the attach_tab command without any pre-configured scope.",

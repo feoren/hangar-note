@@ -144,6 +144,7 @@ const DRESS: Readonly<Partial<Record<string, Dress>>> = {
   "place:day": { icon: <TodayIcon size={SIZE} />, words: "palette.words.today" },
   "place:calendar": { icon: <CalendarIcon size={SIZE} />, words: "palette.words.calendar" },
   "place:tasks": { icon: <TasksIcon size={SIZE} />, words: "palette.words.task" },
+  "place:ask": { icon: <SparkleIcon size={SIZE} />, words: "palette.words.ask" },
   "place:archive": { icon: <ArchiveIcon size={SIZE} />, words: "palette.words.archive" },
   "place:trash": { icon: <TrashIcon size={SIZE} />, words: "palette.words.trash" },
   "place:locked": { icon: <LockIcon size={SIZE} />, words: "palette.words.lock" },
@@ -369,6 +370,7 @@ export function paletteCommands({
       day: "day.today",
       calendar: "calendar.title",
       tasks: "tasks.title",
+      ask: "ask.title",
       archive: "archive.title",
       trash: "notes.trash",
       locked: "locked.title",
@@ -384,7 +386,7 @@ export function paletteCommands({
           },
         }),
       ),
-      ...(["day", "calendar", "tasks", "archive", "trash", "locked"] as const).map((place) =>
+      ...(["day", "calendar", "tasks", "ask", "archive", "trash", "locked"] as const).map((place) =>
         make({
           id: `place:${place}`,
           group: "general",

@@ -301,6 +301,67 @@ function dayScene({ name, place, look = "hangar", width }) {
 }
 
 /**
+ * "Ask your notes" (ADR 0070): the empty page, the passages before they are sent ("review"), the
+ * answer, nothing found and Hangar gone. In a narrow window the sidebar is a drawer.
+ */
+function askScene(state, width) {
+  const drawer = width !== undefined;
+  const name = `ask-${state}${drawer ? `-${width}` : ""}`;
+  const answer = {
+    review: ".ask-card .ask-sources",
+    many: ".ask-card .ask-sources",
+    message: ".ask-card .ask-sources",
+    answer: ".ask-others, .ask-turn > .ask-sources",
+  };
+  const ready = { ...answer, nothing: ".ask-card", error: ".ask-card button" }[state];
+  return {
+    name,
+    file: `hangar-note-${name}`,
+    check: true,
+    ...(drawer ? { width, boot: count(".note-row, .card-open", 7) } : {}),
+    maxBytes: 400 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row, .card-open", 7) },
+      ...(drawer
+        ? [
+            {
+              run: click(`button[aria-label="${uiText("nav.show")}"]`),
+              ready: shows('[data-focus-id="ask"]'),
+            },
+          ]
+        : []),
+      { run: click('[data-focus-id="ask"]'), ready: shows(".ask-page .chat-model-name") },
+      ...(state === "empty"
+        ? []
+        : [
+            {
+              run: `(() => {
+                const input = ${DOC}.querySelector(".ask-page .chat-input");
+                const win = input.ownerDocument.defaultView;
+                const set = Object.getOwnPropertyDescriptor(win.HTMLTextAreaElement.prototype, "value").set;
+                set.call(input, "Bis wann muss das Angebot raus?");
+                input.dispatchEvent(new win.Event("input", { bubbles: true }));
+                return true;
+              })()`,
+              ready: `(!${DOC}.querySelector(".ask-page .chat-send").disabled)`,
+            },
+            { run: click(".ask-page .chat-send"), ready: shows(ready) },
+            ...(state === "message"
+              ? [
+                  {
+                    run: click(".ask-actions .primary-button"),
+                    ready: shows(".ask-actions .ask-problem"),
+                  },
+                ]
+              : []),
+          ]),
+      { run: BLUR, ready: "true" },
+    ],
+  };
+}
+
+/**
  * File > "Import notes ..." (ADR 0029), up to the preview of the folder the mock "chose", or
  * File > "Import from Sticky Notes ..." (ADR 0031), up to the preview of the mock's notes.
  */
@@ -1021,6 +1082,10 @@ function lockedScenes() {
  * `SCENE`).
  */
 const SCENES = [
+  ...["empty", "review", "many", "message", "answer", "nothing", "error"].flatMap((state) => [
+    askScene(state),
+    askScene(state, 420),
+  ]),
   ...["day", "calendar"].flatMap((place) => [
     dayScene({ name: viewName(place), place }),
     dayScene({ name: `${viewName(place)}-narrow`, place, width: 420 }),

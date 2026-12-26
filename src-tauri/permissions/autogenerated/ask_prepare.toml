@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ask-prepare"
+description = "Enables the ask_prepare command without any pre-configured scope."
+commands.allow = ["ask_prepare"]
+
+[[permission]]
+identifier = "deny-ask-prepare"
+description = "Denies the ask_prepare command without any pre-configured scope."
+commands.deny = ["ask_prepare"]

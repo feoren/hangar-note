@@ -6,6 +6,7 @@ Catalog of all wiki pages. Updated on every ingest.
 - [[overview]]: state of knowledge, open risks and questions (sources: 14, updated: 2026-12-22)
 
 ## Decisions
+- [[0070-ask-all-notes]]: accepted: a question over all private notes; passages are chosen on this computer and shown with their destination before anything leaves it, only what was prepared is sent, locked and shared notes never (sources: 0, updated: 2026-12-26)
 - [[0066-note-from-screen-area]]: accepted: a part of the screen becomes a private note, Windows only, by tray, menu, command search or a key that is off by default; nothing goes to the clipboard (sources: 0, updated: 2026-12-25)
 - [[0065-attached-files]]: accepted: private notes take files as copies in files/<hash>/, linked as Markdown and drawn as cards; only listed types open, a changed file only on request, shared and locked notes take none (sources: 0, updated: 2026-12-25)
 - [[0062-today-and-calendar]]: accepted: "Today" and a month calendar over the open tasks; a task moves to another day by drag or keyboard, only the ten characters of its date change, and writes follow only versions our own writes made (sources: 0, updated: 2026-12-25)

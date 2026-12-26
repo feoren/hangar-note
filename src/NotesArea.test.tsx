@@ -486,6 +486,17 @@ const editor = vi.hoisted(
 );
 
 vi.mock("./chatApi", async () => (await import("./chatTesting")).waitingChat);
+// "Ask your notes" (ADR 0070) with a model on this computer.
+const asking = vi.hoisted(() => ({
+  prepare: vi.fn(),
+  exclude: vi.fn(),
+  start: vi.fn(),
+  reset: vi.fn(() => Promise.resolve()),
+  next: vi.fn(),
+  cancel: vi.fn(() => Promise.resolve()),
+  consent: vi.fn(() => Promise.resolve()),
+}));
+vi.mock("./askApi", () => ({ askBackend: asking }));
 vi.mock("./editor", () => ({
   createNoteEditor: (parent: HTMLElement, options: EditorOptions) => {
     if (editor.real !== null) return editor.real(parent, options);
@@ -4498,6 +4509,8 @@ describe.each(ALL_LOOKS)("notes area, the sidebar in the look %s", (look) => {
       [t("calendar.title"), null],
       // The open tasks of what the list shows (ADR 0016), a place without a count.
       [t("tasks.title"), null],
+      // Questions over all notes (ADR 0070).
+      [t("ask.title"), null],
       // The locked notes (ADR 0053), counted once there are any.
       [t("locked.title"), null],
       ["shop", "1"],
@@ -4530,6 +4543,8 @@ describe.each(ALL_LOOKS)("notes area, the sidebar in the look %s", (look) => {
     await press(navItem(t("calendar.title")), "ArrowDown");
     expect(document.activeElement).toBe(navItem(t("tasks.title")));
     await press(navItem(t("tasks.title")), "ArrowDown");
+    expect(document.activeElement).toBe(navItem(t("ask.title")));
+    await press(navItem(t("ask.title")), "ArrowDown");
     expect(document.activeElement).toBe(navItem(t("locked.title")));
     await press(navItem(t("locked.title")), "ArrowDown");
     expect(document.activeElement).toBe(navItem("shop"));
@@ -5667,6 +5682,7 @@ describe("notes area: the sidebar's colors", () => {
       "day",
       "calendar",
       "tasks",
+      "ask",
       "locked",
       "categories-new",
       "color:mint",
@@ -5682,6 +5698,7 @@ describe("notes area: the sidebar's colors", () => {
     await press(navItem(t("calendar.title")), "ArrowDown");
     expect(document.activeElement).toBe(navItem(t("tasks.title")));
     await press(navItem(t("tasks.title")), "ArrowDown");
+    await press(navItem(t("ask.title")), "ArrowDown");
     await press(navItem(t("locked.title")), "ArrowDown");
     const add = container.querySelector<HTMLElement>('[data-nav="categories-new"]');
     expect(document.activeElement).toBe(add);
@@ -11278,5 +11295,144 @@ describe("notes area: groups, order and saved searches (ADR 0061)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("notes area: ask your notes", () => {
+  function askField(): HTMLTextAreaElement {
+    const field = container.querySelector<HTMLTextAreaElement>(".ask-page .chat-input");
+    if (!field) throw new Error("no question field");
+    return field;
+  }
+
+  /** A question answered from note A, its passage being the note's third line. */
+  async function answered() {
+    const { askAnswer, askPreview, askSource } = await import("./askTesting");
+    const { chatBackend } = await import("./chatApi");
+    vi.mocked(chatBackend.models).mockResolvedValue({
+      status: "ok",
+      models: [
+        {
+          id: "here",
+          name: "m",
+          source: "Ollama",
+          provider: "p",
+          place: "local",
+          network: false,
+          target: "t",
+          recommended: true,
+          efforts: [],
+        },
+      ],
+      complete: true,
+      chosen: "here",
+      consents: [],
+      providers: [],
+      efforts: {},
+    });
+    const source = askSource(1, A, { passages: [{ line: 1, text: "Butter" }] });
+    asking.prepare.mockResolvedValue({
+      status: "ready",
+      ...askPreview(1, false),
+      sources: [source],
+    });
+    asking.start.mockResolvedValue({ status: "started" });
+    asking.next.mockResolvedValue(askAnswer("Friday [1]"));
+    api.readNote.mockResolvedValue(opened(A, "Einkaufen", { text: "Milch\n\nButter" }));
+    await render("hangar");
+    await click(navItem(t("ask.title")));
+    await act(async () => {
+      Reflect.set(HTMLTextAreaElement.prototype, "value", "When is it due?", askField());
+      askField().dispatchEvent(new Event("input", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await press(askField(), "Enter");
+    await settle();
+  }
+
+  const askButtons = () => [...container.querySelectorAll<HTMLButtonElement>(".ask-turn button")];
+  const saveButton = () => askButtons().find((each) => each.textContent === t("ask.saveNote"));
+  async function save() {
+    const button = saveButton();
+    if (!button) throw new Error("no button to save the answer");
+    await click(button);
+  }
+
+  it("opens a source at the line its passage stands on now", async () => {
+    await answered();
+    const cite = container.querySelector<HTMLElement>(".ask-cite");
+    if (!cite) throw new Error("no citation");
+    await click(cite);
+    expect(api.readNote).toHaveBeenCalledWith({ path: null }, A);
+    expect(container.querySelector(".ask-page")).toBeNull();
+    expect(editor.revealed).toBe(2);
+    await click(navItem(t("ask.title")));
+    expect(container.querySelector(".ask-reply")?.textContent).toContain("Friday");
+  });
+
+  it("saves an answer as a note named after the question", async () => {
+    await answered();
+    api.createNote.mockResolvedValue(opened(C, "Antwort", { text: "" }));
+    api.writeNote.mockResolvedValue("v2");
+    api.renameNote.mockResolvedValue({ title: "When is it due?", updated: 0, skipped: 0 });
+    await save();
+    expect(api.createNote).toHaveBeenCalledWith({ path: null }, "When is it due?");
+    expect(api.writeNote).toHaveBeenCalledWith(
+      { path: null },
+      C,
+      expect.stringContaining("Friday [1]"),
+    );
+    expect(api.renameNote).toHaveBeenCalledWith({ path: null }, C, "When is it due?", true);
+  });
+
+  it("leaves no empty note when the text cannot be written", async () => {
+    await answered();
+    api.createNote.mockResolvedValue(opened(C, "Antwort", { text: "" }));
+    api.writeNote.mockRejectedValue("io");
+    api.deleteEmptyNote.mockResolvedValue(true);
+    await save();
+    expect(api.deleteEmptyNote).toHaveBeenCalledWith({ path: null }, C);
+    expect(container.querySelector(".ask-reply")).not.toBeNull();
+  });
+
+  it("keeps the answer when no note can be made", async () => {
+    await answered();
+    api.createNote.mockRejectedValue("io");
+    await save();
+    expect(api.writeNote).not.toHaveBeenCalled();
+    expect(container.querySelector(".ask-reply")).not.toBeNull();
+  });
+
+  it("empties the page when a note of it is locked", async () => {
+    await answered();
+    api.readNote.mockRejectedValue("not-found");
+    api.listTrash.mockResolvedValue([]);
+    await click(navItem(t("notes.settings")));
+    await click(navItem(t("ask.title")));
+    await settle();
+    expect(container.querySelector(".ask-turn")).toBeNull();
+    expect(container.textContent).toContain(t("ask.emptied"));
+  });
+
+  it("looks right after a note was locked, before the page is shown again", async () => {
+    const { LockedArea } = await import("./lockedArea");
+    const connect = vi.spyOn(LockedArea.prototype, "connect");
+    await answered();
+    const plain = connect.mock.lastCall?.[0];
+    api.readNote.mockRejectedValue("not-found");
+    api.listTrash.mockResolvedValue([]);
+    await act(async () => {
+      plain?.onPlainChanged();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(container.textContent).toContain(t("ask.emptied"));
+    connect.mockRestore();
+  });
+
+  it("offers no note while nothing can be written", async () => {
+    api.getStatus.mockResolvedValue(readOnly);
+    await answered();
+    expect(saveButton()).toBeUndefined();
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createTranslator } from "./i18n";
 import {
+  endsComposition,
   findShortcutLabel,
   matchFindBarKey,
   matchFindShortcut,
@@ -1079,5 +1080,14 @@ describe("the key of a note from a screen area", () => {
     expect(screenClipShortcutLabel("off", "windows", t)).toBeNull();
     expect(screenClipShortcutLabel("win-alt-s", "windows", t)).toBe("Win+Alt+S");
     expect(screenClipShortcutLabel("win-shift-alt-s", "windows", t)).toBe("Win+Shift+Alt+S");
+  });
+});
+
+/* eslint-disable @typescript-eslint/no-deprecated -- WebKit tells it by the old code only. */
+describe("endsComposition", () => {
+  it("knows the key that ends a composition in both engines", () => {
+    expect(endsComposition({ isComposing: true, keyCode: 13 })).toBe(true);
+    expect(endsComposition({ isComposing: false, keyCode: 229 })).toBe(true);
+    expect(endsComposition({ isComposing: false, keyCode: 13 })).toBe(false);
   });
 });

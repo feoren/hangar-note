@@ -212,6 +212,14 @@ export function appMenuGroups(
       shortcut: paletteShortcutLabels(PLATFORM, t).short,
       run: openPalette,
     },
+    {
+      type: "action",
+      id: "ask",
+      label: t("ask.title"),
+      run: () => {
+        m.openPlace("ask");
+      },
+    },
     separator("sep-palette"),
     {
       type: "action",

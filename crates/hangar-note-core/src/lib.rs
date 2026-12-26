@@ -37,6 +37,7 @@ pub mod locked;
 pub mod marks;
 pub mod meta;
 pub mod naming;
+pub mod note_ask;
 pub mod note_chat;
 pub mod notes;
 pub mod notices;

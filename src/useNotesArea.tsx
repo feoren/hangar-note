@@ -138,6 +138,8 @@ import { editorCalc } from "./editorCalc";
 import { formatBarWords } from "./editorFormatBar";
 import { inNote, type PageFind } from "./findKeys";
 import { errorActionLabel, errorMessage, type ErrorAction, type ErrorMessage } from "./errors";
+import type { Passage, Source } from "./askApi";
+import { findLine } from "./askRules";
 import { captureStamp } from "./format";
 import { pluralKey, UNTITLED_TITLES, useT, type MessageKey } from "./i18n";
 import { HangarSendDialog } from "./HangarSendDialog";
@@ -425,6 +427,7 @@ export type View =
   | "tasks"
   | "day"
   | "calendar"
+  | "ask"
   | "versions"
   | "shared"
   | "sharedVersions"
@@ -474,6 +477,7 @@ export type ReturnFocus =
   | "tasks"
   | "day"
   | "calendar"
+  | "ask"
   | "versions"
   | "shared"
   | "locked";
@@ -504,7 +508,7 @@ export interface LevelTab {
 
 /** The sidebar entry shown as the current place besides the areas. */
 export type Place =
-  "trash" | "archive" | "settings" | "tasks" | "day" | "calendar" | "locked" | null;
+  "trash" | "archive" | "settings" | "tasks" | "day" | "calendar" | "ask" | "locked" | null;
 
 function current(note: OpenedNote): Current {
   return {
@@ -3045,6 +3049,41 @@ export function useNotesArea(app: AppSettings) {
     void openNote(ref, true);
   };
 
+  /** A source of an answer: its note at the passage, where that stands now. */
+  const openSource = async (source: Source, passage: Passage) => {
+    const ref: NoteRef = { folder: { path: source.path }, id: source.id };
+    try {
+      const { text } = await readNote(ref.folder, ref.id);
+      openNoteAt(ref, findLine(text, passage));
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  /** An answer of "Ask your notes" as a new private note, by the person's click (ADR 0070). */
+  const saveAnswer = async (text: string, title: string) => {
+    if (!writable) return;
+    const folder = GENERAL_FOLDER;
+    try {
+      const made = await createNote(folder, title);
+      try {
+        await writeNote(folder, made.id, text);
+      } catch (e) {
+        // The answer stays on its page; no empty note stays behind.
+        await deleteEmptyNote(folder, made.id).catch(() => null);
+        throw e;
+      }
+      await renameNote(folder, made.id, title, true).catch(fail);
+      reloadFolders();
+      setQuery("");
+      setScope(scopeForFolder(folder));
+      await openNote({ folder, id: made.id }, true);
+      void reloadRef.current();
+    } catch (e) {
+      fail(e);
+    }
+  };
+
   /**
    * A tick in the open tasks: written by the backend only while the note is at the version the
    * page read (ADR 0016). A note changed meanwhile says so calmly and the page loads again; the
@@ -5046,6 +5085,8 @@ export function useNotesArea(app: AppSettings) {
     onPlainChanged: () => {
       void reloadRef.current();
       reloadFolders();
+      // A note locked just now: an answer quoting it leaves the screen before it is shown again.
+      setOutsideChanges((n) => n + 1);
     },
     releasePlain: (folder, id) => releasePrivate({ folder, id }),
   });
@@ -5895,6 +5936,8 @@ export function useNotesArea(app: AppSettings) {
     ),
     openBacklink,
     openNoteAt,
+    saveAnswer,
+    openSource,
     tickTask,
     moveTaskDue,
     // Shared project notes (ADR 0021)

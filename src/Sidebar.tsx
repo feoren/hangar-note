@@ -42,6 +42,7 @@ import {
   PlusIcon,
   SunIcon,
   CalendarIcon,
+  SparkleIcon,
   TasksIcon,
   TodayIcon,
   TrashIcon,
@@ -150,6 +151,7 @@ export function Sidebar({
     "day",
     "calendar",
     "tasks",
+    "ask",
     "locked",
     "archive",
     "trash",
@@ -288,6 +290,23 @@ export function Sidebar({
             >
               <TasksIcon size={16} />
               <span className="nav-label">{t("tasks.title")}</span>
+            </button>
+          </li>
+          {/* Questions over all private notes (ADR 0070). */}
+          <li>
+            <button
+              type="button"
+              className="nav-item"
+              data-focus-id="ask"
+              aria-current={m.place === "ask" ? "page" : undefined}
+              {...entryProps("ask")}
+              onClick={() => {
+                m.openPlace("ask");
+                close();
+              }}
+            >
+              <SparkleIcon size={16} />
+              <span className="nav-label">{t("ask.title")}</span>
             </button>
           </li>
           <li>

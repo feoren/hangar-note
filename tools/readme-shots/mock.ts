@@ -2044,7 +2044,17 @@ const handlers: Record<string, (args: Args) => unknown> = {
       ? { status: "consent", key: "cloud:OpenRouter", source: "OpenRouter", network: false }
       : { status: "started" };
   },
-  chat_next: () => chatNext(),
+  chat_next: () => (SCENE.startsWith("ask") ? ASK_ANSWER : chatNext()),
+  // "Ask your notes" (ADR 0070): made-up passages; a scene named "review" goes to a cloud model.
+  ask_prepare: () => {
+    if (SCENE.startsWith("ask-nothing")) return { status: "nothing", partial: false };
+    if (SCENE.startsWith("ask-error")) return { status: "unavailable", reason: "unreachable" };
+    return { status: "ready", ...askPreview([]) };
+  },
+  ask_exclude: (args) => askPreview(Array.isArray(args.excluded) ? args.excluded : []),
+  ask_start: () =>
+    SCENE.startsWith("ask-message") ? { status: "busy", retryMs: null } : { status: "started" },
+  ask_reset: () => null,
   chat_cancel: () => null,
   hangar_sessions: () => ({
     status: "ok",
@@ -2135,6 +2145,112 @@ const handlers: Record<string, (args: Args) => unknown> = {
   ...sharedHandlers,
 };
 
+const askSource = (
+  n: number,
+  title: string,
+  project: string | null,
+  matched: string[],
+  ...passages: string[]
+) => ({
+  n,
+  folderKey: GENERAL_KEY,
+  path: null,
+  id: `ask-${String(n)}`,
+  title,
+  project,
+  archived: false,
+  passages: passages.map((text, index) => ({ line: index * 4, text })),
+  cut: n === 1,
+  matched,
+});
+
+const ASK_FEW = [
+  askSource(
+    1,
+    "Angebot Atlas",
+    "atlas-web",
+    ["angebot", "frist"],
+    "## Angebot\nDie Frist für das Angebot ist Freitag, 12 Uhr. Kim schickt es ab.",
+    "Offen: Preise für die zweite Stufe prüfen.",
+  ),
+  askSource(
+    2,
+    "Wochenplanung",
+    null,
+    ["angebot"],
+    "- [ ] Angebot bis Donnerstag gegenlesen\n- [ ] Raum für Freitag buchen",
+  ),
+  askSource(
+    3,
+    "Gespräch mit Robin",
+    null,
+    ["frist"],
+    "Robin: die Frist lässt sich nicht schieben.",
+  ),
+];
+
+/** "many" scenes: the eight notes a question takes at most. */
+const ASK_SOURCES = SCENE.startsWith("ask-many")
+  ? [
+      ...ASK_FEW,
+      ...[
+        "Protokoll Montag",
+        "Preisliste",
+        "Kontakte Atlas",
+        "Urlaubsplan",
+        "Ideen für Stufe zwei",
+      ].map((title, index) =>
+        askSource(
+          index + 4,
+          title,
+          null,
+          ["angebot"],
+          "Zum Angebot: die zweite Stufe folgt später.",
+        ),
+      ),
+    ]
+  : ASK_FEW;
+
+function askPreview(excluded: unknown[]) {
+  const cloud = /^ask-(review|many|message)/.test(SCENE);
+  const sources = ASK_SOURCES;
+  return {
+    token: 1 + excluded.length,
+    sources,
+    excluded,
+    messages: [
+      { role: "system", content: "You answer a person's question from excerpts of their notes." },
+      {
+        role: "user",
+        content: sources
+          .filter((source) => !excluded.includes(source.n))
+          .map((source) => `${source.title}\n${source.passages.map((p) => p.text).join("\n")}`)
+          .join("\n\n"),
+      },
+    ],
+    turns: 0,
+    more: 2,
+    partial: false,
+    provider: cloud ? "Claude" : "Ollama",
+    cloud,
+    network: false,
+  };
+}
+
+const ASK_ANSWER = {
+  state: "done",
+  end: "finished",
+  code: null,
+  reply:
+    "Die Frist ist am Freitag um 12 Uhr, Kim schickt das Angebot ab [1]. " +
+    "Vorher soll es bis Donnerstag gegengelesen werden [2]. Verschieben lässt sie sich nicht [3].",
+  text: null,
+  incomplete: false,
+  unchanged: false,
+  nothing: null,
+  lost: { images: 0, links: 0, tasks: 0, ticks: 0, code: 0, shrunk: false, added: [], more: 0 },
+};
+
 type ChatRow = Record<string, unknown> & { id: string };
 
 const chatModel = (
@@ -2206,6 +2322,9 @@ const CHAT_CHOSEN: readonly (readonly [string, string])[] = [
   ["chat-consent", "openrouter/OpenAI: GPT Latest"],
   ["chat-network", "ollama/llama3.3:70b"],
   ["chat-selection", "ollama/llama3.3:70b"],
+  ["ask-review", "claude/Claude Sonnet"],
+  ["ask-many", "claude/Claude Sonnet"],
+  ["ask-message", "claude/Claude Sonnet"],
 ];
 
 /** The models by check scene (run.mjs, chatScenes). */

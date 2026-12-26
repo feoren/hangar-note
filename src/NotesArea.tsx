@@ -38,6 +38,11 @@ import {
   SIDEBAR_WIDTH_DEFAULT,
 } from "./columnWidth";
 import { ArchivePage } from "./ArchivePage";
+import { askBackend } from "./askApi";
+import { createAskController, type AskController } from "./askController";
+import { lookAtNote } from "./askNotes";
+import { AskPage } from "./AskPage";
+import { chatBackend } from "./chatApi";
 import { DeskSetsDialog } from "./DeskSetsDialog";
 import { KeysDialog } from "./KeysDialog";
 import { LEVEL_PANEL_ID, levelTabId } from "./LevelBar";
@@ -126,6 +131,12 @@ function useColumnWish<T extends number | null>(stored: T, save: (width: T) => P
 
 export function NotesArea({ app }: { app: AppSettings }) {
   const m = useNotesArea(app);
+  // Held here, so that the answers stay while one of their notes is open.
+  const [ask] = useState(() => createAskController(askBackend, chatBackend));
+  // A note of an answer deleted or locked leaves the page too, wherever that happened.
+  useEffect(() => {
+    void ask.check(lookAtNote);
+  }, [ask, m.view, m.outsideChanges]);
   const windowWidth = useWindowWidth();
   const folded = navFolded(windowWidth);
   const side = useSidebarOpen(app);
@@ -425,6 +436,7 @@ export function NotesArea({ app }: { app: AppSettings }) {
             <View
               m={m}
               app={app}
+              ask={ask}
               layout={layout}
               narrow={narrow}
               listResize={listResize}
@@ -504,6 +516,7 @@ export function NotesArea({ app }: { app: AppSettings }) {
 function View({
   m,
   app,
+  ask,
   layout,
   narrow,
   listResize,
@@ -512,6 +525,7 @@ function View({
 }: {
   m: NotesModel;
   app: AppSettings;
+  ask: AskController;
   layout: Layout;
   narrow: boolean;
   /** The list's edge in hangar's two columns; the other layouts have no such edge. */
@@ -544,6 +558,7 @@ function View({
     m.view === "tasks" ||
     m.view === "day" ||
     m.view === "calendar" ||
+    m.view === "ask" ||
     m.view === "versions" ||
     m.view === "sharedVersions"
   ) {
@@ -631,6 +646,14 @@ ${target.id}`}
               onOpenToday={m.openToday}
               onTick={m.tickTask}
               onMove={m.moveTaskDue}
+              onBack={m.backToNotes}
+            />
+          ) : m.view === "ask" ? (
+            <AskPage
+              controller={ask}
+              canSave={m.writable}
+              onOpen={(source, passage) => void m.openSource(source, passage)}
+              onSave={(text, title) => void m.saveAnswer(text, title)}
               onBack={m.backToNotes}
             />
           ) : m.view === "archive" ? (

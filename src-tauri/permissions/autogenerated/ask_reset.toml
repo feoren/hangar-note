@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ask-reset"
+description = "Enables the ask_reset command without any pre-configured scope."
+commands.allow = ["ask_reset"]
+
+[[permission]]
+identifier = "deny-ask-reset"
+description = "Denies the ask_reset command without any pre-configured scope."
+commands.deny = ["ask_reset"]

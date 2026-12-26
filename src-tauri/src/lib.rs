@@ -1,6 +1,7 @@
 //! Hangar Note: Hangar's notes area as an app of its own, with sticky notes on the desktop
 //! (ADR 0001, ADR 0002 in `docs/wiki/pages/decisions/`).
 
+pub mod ask;
 pub mod attachments;
 pub mod autostart;
 pub mod chat;
@@ -774,6 +775,10 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             chat::chat_consent,
             chat::chat_reset_consents,
             chat::chat_start_hangar,
+            ask::ask_prepare,
+            ask::ask_exclude,
+            ask::ask_start,
+            ask::ask_reset,
             shared::shared_status,
             shared::shared_team_overview,
             shared::shared_team_level,
