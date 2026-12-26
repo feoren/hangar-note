@@ -1068,7 +1068,15 @@ const settings: SettingsView = {
   reminderTime: "09:00",
   hubOnTop: false,
   // The scenes whose subject takes the whole window.
-  sidebarOpen: !["update-button-folded", "paper", "colors", "themes", "chat"].includes(SCENE),
+  sidebarOpen: ![
+    "update-button-folded",
+    "paper",
+    "colors",
+    "themes",
+    "chat",
+    "models",
+    "find-replace",
+  ].includes(SCENE),
   cardMode: SCENE === "paper-snap" ? "snap" : "free",
   // A little wider than the default, so "Project folders" and the version stand whole.
   sidebarWidth: SCENE.endsWith("-slim") ? 180 : 248,
@@ -2410,6 +2418,7 @@ const CHAT_PROVIDERS = [
 
 /** The model in use by check scene; without one the chat takes the first on this computer. */
 const CHAT_CHOSEN: readonly (readonly [string, string])[] = [
+  ["models", "claude/Claude Sonnet"],
   ["chat-levels", "claude/Claude Sonnet"],
   ["chat-cloud", "claude/Claude Sonnet"],
   ["chat-standard", "claude/Claude Opus"],

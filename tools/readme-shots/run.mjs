@@ -639,7 +639,12 @@ function findScenes() {
   const locked = { page: "sticky.html?window=locked-note-0", boot: shows(".cm-content", "Router") };
   return [
     hub("find", "Weekly sync", searchNote("the", { next: 1 })),
-    hub("find-replace", "Shell snippets", searchNote("branch", { replace: "tag", next: 1 })),
+    // In the README and the guide, so without `check`.
+    hub("find-replace", "Release checklist", searchNote("release", { replace: "launch", next: 1 }), {
+      check: false,
+      maxBytes: 300 * KB,
+      zoom: 1.3,
+    }),
     hub("find-marks", "Shell snippets", searchNote("`git")),
     hub("find-phone", "Weekly sync", searchNote("the", { replace: "a" }), {
       width: 420,
@@ -1576,6 +1581,21 @@ const SCENES = [
       { ready: count(".note-row", 7) },
       ...openNote("Weekly sync"),
       ...askChat(shows(".chat-decide")),
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Choosing the chat's model (ADR 0056): the models by provider with their search, and the levels
+    // of the chosen one below them.
+    name: "models",
+    file: "hangar-note-models",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    zoom: 1.3,
+    steps: [
+      { ready: count(".note-row", 7) },
+      ...openNote("Weekly sync"),
+      ...openPicker("Claude Sonnet"),
       { run: BLUR, ready: "true" },
     ],
   },

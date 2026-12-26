@@ -1079,3 +1079,6 @@ How passages are chosen, what is shown and agreed before sending, what earlier q
 
 ## [2026-12-26] ingest | ADR 0063: reading width, focus mode, outline and folding
 How wide a line is, what the focus mode hides and who gets Escape first, which headings count, and how hidden text is guarded. Pages changed: decisions/0063-reading-width-focus-outline.md, index.md.
+
+## [2026-12-26] update | release-process: README scenes of 0.13.0
+Two new scenes, `models` and `find-replace`; the overview no longer shows line numbers. Pages changed: syntheses/release-process.md.

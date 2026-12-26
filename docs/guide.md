@@ -417,7 +417,7 @@ your recovery code or Windows Hello opens it.
     <td valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-locked-light.png">
-        <img alt="The page Locked notes after unlocking: above the list the words Locked notes with a lock, the button Lock now and a menu; in the list Router at home, Present for Mia, Bank appointment and Letter to myself, each with its color and a small lock; Router at home is open in blue with a lock beside its title, line numbers and the footer; in the sidebar Locked notes is chosen, with the number 4" src="images/hangar-note-locked-dark.png">
+        <img alt="The page Locked notes after unlocking: above the list the words Locked notes with a lock, the button Lock now and a menu; in the list Router at home, Present for Mia, Bank appointment and Letter to myself, each with its color and a small lock; Router at home is open in blue with a lock beside its title and the footer; in the sidebar Locked notes is chosen, with the number 4" src="images/hangar-note-locked-dark.png">
       </picture>
       <br><sub>Unlocked, they look like all other notes; the lock tells them apart.</sub>
     </td>
@@ -600,11 +600,16 @@ the model, so it has to be running; if it is not, the chat offers to start it.
   through, new ones marked. The note is locked meanwhile and its file stays as it is until you
   choose _Keep_; one undo brings the old text back. _Stop_ ends it at any time. With text selected,
   only that part is changed.
-- **Where your text goes.** The model menu sorts into _On this computer_, _On another computer_ and
-  _Cloud_ (only the smallest model of each provider). Before a note first leaves your computer,
-  Hangar Note asks. Shared and team notes go to models on this computer only. A server on this
-  computer (`127.0.0.1`) counts as this computer, although it can pass your text on; Hangar Note
-  cannot see that.
+- **Choose the model.** The button at the foot of the chat opens every model Hangar offers, sorted
+  by provider and with a search. A provider you start appears by itself. Where a model can work more
+  or less thoroughly, you choose a level from _Low_ to _Maximum_: higher is more thorough, but slower
+  and more expensive. The full choice and the levels need Hangar 0.25.0 or later; an older Hangar
+  offers a shorter list.
+- **Where your text goes.** The button names the place of every model that is not on this computer.
+  Before a note first goes to a provider, Hangar Note asks. Your consent then covers all models of
+  that provider and lasts until you reset it in the settings. Shared and team notes go to models on
+  this computer only. A server on this computer (`127.0.0.1`) counts as this computer, although it
+  can pass your text on; Hangar Note cannot see that.
 - Your questions and the answers are not stored.
 
 Models on a cloud provider can cost money or quota there.
@@ -617,6 +622,15 @@ Models on a cloud provider can cost money or quota there.
         <img alt="The note Weekly sync in mint with the chat at its foot: under Next steps two bullets struck through and below them the new tasks Send the offer to the team and Book the meeting room for Thursday; in the chat the request Make tasks of the last points, the answer, the buttons Keep and Discard, and the model qwen3:8b on this computer" src="images/hangar-note-chat-dark.png">
       </picture>
       <br><sub>The change stands in the note, and the file stays as it is until you choose Keep.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-models-light.png">
+        <img alt="The window for choosing the model of the AI chat: a search, then the models under their providers Ollama and Claude, each provider with the place your text goes to; Claude Sonnet is chosen, and below it the thoroughness stands on Medium between Low and Maximum" src="images/hangar-note-models-dark.png">
+      </picture>
+      <br><sub>Every model by provider, with a search and the levels of the chosen one.</sub>
     </td>
   </tr>
 </table>
