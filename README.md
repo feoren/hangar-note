@@ -25,7 +25,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-light.png">
-  <img alt="The Hangar Note window: the sidebar with categories and colors, the list of notes, and a release checklist open beside it" src="docs/images/hangar-note-dark.png">
+  <img alt="The Hangar Note window: the sidebar with categories and colors, the list of notes grouped by date, some with a symbol or a small picture, and a release checklist open beside it" src="docs/images/hangar-note-dark.png">
 </picture>
 
 Hangar Note is a notes app for Windows. Write a note, tick off a list, put it on your desktop. There
@@ -40,11 +40,65 @@ agents: both show the same notes, and nothing has to be imported.
   <tr>
     <td width="50%" valign="top">
       <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-side-by-side-light.png">
+        <img alt="Three notes side by side in one window: Trip to the coast large on the left with a map of the route, framed as the note in use, Trip budget with calculated sums at the top right and Packing list with its tasks below it, each head in its own color; the list of notes stands beside them" src="docs/images/hangar-note-side-by-side-dark.png">
+      </picture>
+      <br><strong>Notes side by side</strong><br>
+      Keep up to four notes open at once. Drag a note to the edge, or <code>Alt+click</code> it in the list.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
         <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-sticky-light.png">
         <img alt="Two sticky notes docked to the right edge of the desktop, beside a program window" src="docs/images/hangar-note-sticky-dark.png">
       </picture>
       <br><strong>Sticky notes on your desktop</strong><br>
       Put any note on the desktop with one click. It stays beside your work, docks into place and is still there after a restart.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-ask-light.png">
+        <img alt="The page Ask your notes: the question What do we still have to do before the release, the answer with small numbers, and below it the notes it comes from, Release checklist with the text that was sent, shown at its done and open tasks, Deploy steps and Weekly sync; the model is qwen3:8b on this computer" src="docs/images/hangar-note-ask-dark.png">
+      </picture>
+      <br><strong>Ask all your notes</strong><br>
+      Ask a question and get an answer from your private notes, with the notes it comes from. <a href="docs/guide.md#ask-your-notes">It works through Hangar</a>, also with a model on your own computer.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-chat-light.png">
+        <img alt="The note Weekly sync with the AI chat at its foot: two old lines struck through, two new tasks marked below them, and the buttons Keep and Discard" src="docs/images/hangar-note-chat-dark.png">
+      </picture>
+      <br><strong>An AI that writes in your note</strong><br>
+      Ask for a change and watch it appear in the note. You keep it or discard it. <a href="docs/guide.md#chat-with-an-ai-in-a-note">The chat works through Hangar</a>, also with a model on your own computer.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-models-light.png">
+        <img alt="The window for choosing the model of the AI chat: a search, then the models under their providers Ollama and Claude, each provider with the place your text goes to; Claude Sonnet is chosen, and below it the thoroughness stands on Medium between Low and Maximum" src="docs/images/hangar-note-models-dark.png">
+      </picture>
+      <br><strong>The model you want</strong><br>
+      Choose from every model Hangar offers, by provider or with the search, and how thoroughly it works. The full choice needs Hangar 0.25.0 or later.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-task-board-light.png">
+        <img alt="The note Kitchen renovation as a board with the columns To do, In progress and Done: the cards Order the worktop and Book the electrician carry a date, and Choose the tiles holds two smaller tasks, one of them ticked" src="docs/images/hangar-note-task-board-dark.png">
+      </picture>
+      <br><strong>Your tasks as a board</strong><br>
+      See the tasks of a note as cards and drag them from <em>To do</em> to <em>Done</em>. The note itself stays plain text.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-calendar-light.png">
+        <img alt="The calendar for December 2026 with short tasks on their days, today marked and one overdue task in red; small signs mark the days that have a note, and below the month stand the three tasks of today, one of them weekly" src="docs/images/hangar-note-calendar-dark.png">
+      </picture>
+      <br><strong>Today and the calendar</strong><br>
+      <em>Today</em> gathers what is due, the calendar shows the whole month. Give a task a date, a time or a repeat with <code>@</code>, and drag it to another day when plans change.
     </td>
     <td width="50%" valign="top">
       <picture>
@@ -58,22 +112,12 @@ agents: both show the same notes, and nothing has to be imported.
   <tr>
     <td width="50%" valign="top">
       <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-chat-light.png">
-        <img alt="The note Weekly sync with the AI chat at its foot: two old lines struck through, two new tasks marked below them, and the buttons Keep and Discard" src="docs/images/hangar-note-chat-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-files-light.png">
+        <img alt="The note Kitchen renovation with a box marked Important, four attached files as small cards, two PDFs, a spreadsheet and a picture, each with its type and size, and the tasks below them" src="docs/images/hangar-note-files-dark.png">
       </picture>
-      <br><strong>An AI that writes in your note</strong><br>
-      Ask for a change and watch it appear in the note. You keep it or discard it. <a href="docs/guide.md#chat-with-an-ai-in-a-note">The chat works through Hangar</a>, also with a model on your own computer.
+      <br><strong>Files on your notes</strong><br>
+      Drop a PDF, a table or any other file into a private note. A copy stays with your notes on your computer. Documents and pictures open with one click.
     </td>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-models-light.png">
-        <img alt="The window for choosing the model of the AI chat: a search, then the models under their providers Ollama and Claude, each provider with the place your text goes to; Claude Sonnet is chosen, and below it the thoroughness stands on Medium between Low and Maximum" src="docs/images/hangar-note-models-dark.png">
-      </picture>
-      <br><strong>The model you want</strong><br>
-      Choose from every model Hangar offers, by provider or with the search, and how thoroughly it works. The full choice needs Hangar 0.25.0 or later.
-    </td>
-  </tr>
-  <tr>
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-find-replace-light.png">
@@ -82,53 +126,17 @@ agents: both show the same notes, and nothing has to be imported.
       <br><strong>Find and replace</strong><br>
       <code>Ctrl+F</code> finds every match in the open note, <code>Ctrl+H</code> replaces one or all of them. A single undo takes it all back.
     </td>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-tabs-light.png">
-        <img alt="One sticky note window over a program, with three tabs in the colors of their notes: Trip to the coast, open, Release checklist and API ideas" src="docs/images/hangar-note-tabs-dark.png">
-      </picture>
-      <br><strong>Several notes in one window</strong><br>
-      Put sticky notes together as tabs and switch with <code>Ctrl+Tab</code>. The settings decide whether new ones open as tabs.
-    </td>
   </tr>
   <tr>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-tasks-light.png">
-        <img alt="The list of open tasks, grouped into overdue, today, this week, later and no date; some tasks have a time, and one repeats weekly" src="docs/images/hangar-note-tasks-dark.png">
-      </picture>
-      <br><strong>Every open task in one list</strong><br>
-      Give a task a date, a time or a repeat with <code>@</code>. Tick it off here without opening the note, and a repeating task brings up its next date.
-    </td>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-themes-light.png">
-        <img alt="The settings with their menu on the left and Appearance open: twelve color themes as small previews, the choice for a light and a dark system, and five accent colors" src="docs/images/hangar-note-themes-dark.png">
-      </picture>
-      <br><strong>Twelve color themes</strong><br>
-      From Paper to Ocean to High contrast, with an accent color of your choice. Light and dark can each have a theme of their own.
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-selection-light.png">
-        <img alt="The list with five notes selected, each outlined and with a check mark; the bar below it reads 5 notes selected and has buttons to color, file, pin, archive and delete them; the note Release checklist is open beside it" src="docs/images/hangar-note-selection-dark.png">
-      </picture>
-      <br><strong>Many notes at once</strong><br>
-      Select notes with <code>Ctrl+click</code> or <code>Shift+click</code>, then color, file, pin, archive or delete them together. It stays quick with hundreds of notes, and one <em>Undo</em> takes it back.
-    </td>
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-paper-light.png">
-        <img alt="The Paper look: ten notes as colored cards lying freely on a board, with the choice of Fixed, Snap and Free at the top" src="docs/images/hangar-note-paper-dark.png">
+        <img alt="The Paper look: ten notes as colored cards on a board, some with a symbol before the title and three with a small picture, with the choice of Fixed, Snap and Free at the top" src="docs/images/hangar-note-paper-dark.png">
       </picture>
       <br><strong>Cards where you want them</strong><br>
       The Paper look shows notes as cards on a board. Choose how they move: <em>Fixed</em>, <em>Snap</em> to a grid, or <em>Free</em>.
     </td>
-  </tr>
-  <tr>
-    <td colspan="2" valign="top">
+    <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-shared-light.png">
         <img alt="A project folder with four private notes and, below them, three shared notes in the repository; the private note Bug triage is open" src="docs/images/hangar-note-shared-dark.png">
@@ -141,23 +149,31 @@ agents: both show the same notes, and nothing has to be imported.
 
 **And also:**
 
-- **Reminders.** Windows notifies you of due tasks, with _Done_ and _Later_. Hangar Note has to be
-  running; the notification area is enough.
-- **Sums in your text.** End a sum with `=` and its result appears behind it; `Tab` writes it into the
-  note.
-- **Dictation.** Turn it on in the settings, then hold a key or click the microphone and speak. The
-  recognition runs on your PC only.
-- **Images and the text in them.** Paste a picture into a private note with `Ctrl+V`. The search finds
-  the text in it, and you can copy that text or put it into the note. It is read on your PC.
-- **Sticky notes for what you are doing.** Show one only while a certain program is in front, or save
-  your sticky notes as a desktop set and switch with one click.
-- **One search for everything.** `Win+Alt+F` finds a note from any program.
-- **Formatting where you write.** Select text and a small bar appears above it.
-- **Your own colors.** 16 are there, and you can add up to 24.
+- **Tasks that remind you.** Type "tomorrow 2 pm dentist" and press `Tab`: it becomes a task with a due
+  date. Windows notifies you while Hangar Note runs, and one list holds all open tasks.
+- **Notes from anywhere.** `Win+Alt+F` searches from any program. A part of the screen becomes a note,
+  and a key you choose adds copied text to your inbox note.
+- **Tables, boxes and more with `/`.** Insert a table, a task or a box for a tip or a warning.
+- **Sums in your text.** End a sum with `=` and its result appears behind it.
+- **Images and the text in them.** Paste a picture with `Ctrl+V`. The search finds the text in it,
+  which is read on your PC.
+- **Links between notes.** When the title of another note appears in your text, one key turns it into
+  a link. Point at a link to see how that note begins.
+- **Text snippets.** Type `;` and a short key of your own, and your text is there.
+- **Split and merge.** Move a section into a note of its own, or make one note of several.
+- **Put away and clean up.** Let a note come back tomorrow or on a day you choose. _Clean up_ finds
+  empty, duplicate and long unopened notes.
+- **Long notes.** An outline beside the text, sections that fold, and `F11` for nothing but the note.
+- **Sticky notes for what you are doing.** Put several into one window as tabs, show one only with a
+  certain program, or save them all as a desktop set.
+- **Many notes at once.** Select notes with `Ctrl+click` or `Shift+click`, then color, file, archive or
+  delete them together.
+- **Make it yours.** Twelve color themes, up to 24 colors of your own and a symbol for each note.
+- **Dictation.** Turn it on in the settings, hold a key and speak. The recognition runs on your PC only.
 
-There are also links between notes, code blocks, templates, categories, a note for each day or Git
-branch, earlier versions, an archive, a trash with undo, printing and PDF, import from Markdown and
-Windows Sticky Notes, a choice of fonts and text sizes, and twelve languages. The
+There are also code blocks, templates, categories, saved searches, a note for each day or Git branch,
+earlier versions, an archive, a trash with undo, printing and PDF, import from Markdown and Windows
+Sticky Notes, a choice of fonts and text sizes, and twelve languages. The
 [user guide](docs/guide.md) explains every feature.
 
 ## Get started
@@ -176,21 +192,24 @@ needs a processor with AVX2 (most PCs since 2014).
 
 ## Shortcuts worth knowing
 
-| Press              | To                                   |
-| ------------------ | ------------------------------------ |
-| `Win+Alt+N`        | start a sticky note from any program |
-| `Win+Alt+F`        | search your notes from any program   |
-| `Win+Alt+V`        | turn the copied text into a note     |
-| `Ctrl+Shift+N`     | start a note in Hangar Note          |
-| `Ctrl+F`, `Ctrl+H` | find and replace in the open note    |
-| `Ctrl+B`, `Ctrl+I` | make text bold or italic             |
-| `Ctrl+Shift+9`     | turn a line into a checklist item    |
-| `Ctrl+K`           | find any command by typing           |
-| `Ctrl+Tab`         | go to the next tab of a sticky note  |
-| `Ctrl+Shift+A`     | open the AI chat, with Hangar        |
-| `F2`               | rename a note                        |
-| `Ctrl` and wheel   | make the text larger or smaller      |
-| `Ctrl+P`           | print a note or save it as a PDF     |
+| Press              | To                                    |
+| ------------------ | ------------------------------------- |
+| `Win+Alt+N`        | start a sticky note from any program  |
+| `Win+Alt+F`        | search your notes from any program    |
+| `Win+Alt+V`        | turn the copied text into a note      |
+| `Ctrl+Shift+N`     | start a note in Hangar Note           |
+| `Ctrl+F`, `Ctrl+H` | find and replace in the open note     |
+| `Ctrl+B`, `Ctrl+I` | make text bold or italic              |
+| `Ctrl+Shift+9`     | turn a line into a checklist item     |
+| `Ctrl+K`           | find any command by typing            |
+| `/`                | insert a table, a task, a box or more |
+| `Alt+click`        | open a note of the list beside others |
+| `F11`              | show only the open note               |
+| `Ctrl+Tab`         | go to the next tab of a sticky note   |
+| `Ctrl+Shift+A`     | open the AI chat, with Hangar         |
+| `F2`               | rename a note                         |
+| `Ctrl` and wheel   | make the text larger or smaller       |
+| `Ctrl+P`           | print a note or save it as a PDF      |
 
 You can change or switch off the `Win+Alt` keys in the settings.
 [All shortcuts](docs/guide.md#keyboard-shortcuts)
@@ -211,8 +230,8 @@ You can change or switch off the `Win+Alt` keys in the settings.
 
 ### Do I need Hangar?
 
-No, Hangar Note runs on its own. Only the AI chat needs Hangar. Project folders, team notes and
-sending notes to agents are made for use with it.
+No, Hangar Note runs on its own. Only the AI chat and _Ask your notes_ need Hangar. Project folders,
+team notes and sending notes to agents are made for use with it.
 
 ### Where are my notes?
 
@@ -226,6 +245,13 @@ If you turn on dictation (it needs a processor with AVX2), it downloads a speech
 you agree; your voice never leaves your PC. The AI chat in a note works through Hangar: only if you
 choose a model in the cloud or on another computer, and agree, do the note, your question and the
 earlier chat go there. The chat never does that with a shared note, and locked notes have no chat.
+
+_Ask your notes_ works through Hangar too. It picks the matching passages on your computer. For a model
+in the cloud or on another computer you see every passage first, and nothing goes there before you
+press _Send_; then they go there with your question and the earlier ones of the same conversation.
+Locked notes and shared or team notes never go along, nor do images or the content of attached files.
+The files you attach stay on your computer.
+
 _Send to Hangar_ hands a note to Hangar when you ask. If you use Hangar Drive, that app syncs your
 notes to your own server. [More about security](docs/development.md#security)
 

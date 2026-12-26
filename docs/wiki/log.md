@@ -1097,3 +1097,6 @@ Where a symbol is kept, how untrusted images are drawn with limits, and how the 
 
 ## [2026-12-26] update | ADR 0003: tags and README images carry the build number
 From 0.13.0 on releases are tagged `vX.Y.Z-B` (older tags stay and are still found), and the README images show the build number of the release they belong to; `tools/release.py --version` stops when they do not. Pages changed: decisions/0003-version-scheme.md, decisions/0014-updater.md, syntheses/release-process.md.
+
+## [2026-12-26] update | release-process: README scenes and build number in the images, 0.13.0
+Five new README scenes (`side-by-side`, `ask`, `task-board`, `calendar`, `files`), `tabs`, `tasks`, `themes` and `selection` only in the guide, symbols and small pictures in the list, and `--build` for the build number the images show. Pages changed: syntheses/release-process.md.

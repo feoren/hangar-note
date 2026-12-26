@@ -26,7 +26,8 @@ import type {
   Template,
 } from "../../src/api";
 import type { AppearancePrefs } from "../../src/appearance";
-import { drawRouteMap } from "./routeMap";
+import { drawPicture } from "./pictures";
+import { drawRouteMap, drawRouteThumbnail } from "./routeMap";
 import type { CardPlace } from "../../src/cardLayout";
 import { lineDue, ruleWord } from "../../src/dueDates";
 import { isNoteColor, type CustomColor, type NoteColor } from "../../src/colors";
@@ -175,7 +176,7 @@ const RELEASE_CHECKLIST = lines(
   "- [x] Update the changelog",
   "- [x] Run the full test suite",
   `- [ ] Test the [[Deploy steps]] @2026-12-10${forTasks("16:30")}`,
-  `- [ ] Tag the release @2026-12-11${forTasks("09:00")}`,
+  `- [ ] Tag the release @2026-12-11${TASKS_SCENE ? " 09:00" : ""}`,
   "",
   "## After the release",
   "",
@@ -199,8 +200,12 @@ const MORE_OWN_COLORS: { color: CustomColor; name: string }[] = [
 /** The README's scene of the chat: a weekly sync whose last two lines the answer makes tasks of. */
 const CHAT_SCENE = SCENE === "chat";
 
-/** The user guide's scene of the images: a route map in the note of the trip, which is off the desktop. */
-const ROUTE_SCENE = SCENE === "images";
+/** The README's scene of notes side by side (ADR 0071): the trip, its budget and a packing list. */
+const SIDE_SCENE = SCENE === "side-by-side";
+/** The scenes with the route map open in the note of the trip, which is off the desktop then. */
+const ROUTE_SCENE = SCENE === "images" || SIDE_SCENE;
+/** The README's scenes of the task board and of attached files (ADR 0077, 0065), of one note. */
+const KITCHEN_SCENE = SCENE === "task-board" || SCENE === "files";
 
 /**
  * The check scenes of the list (ADR 0079 to 0081): symbols and small pictures on the rows; the
@@ -217,8 +222,33 @@ const MARK_PICTURES: Readonly<Record<number, string>> = {
   5: `assets/${"1".repeat(64)}.png`,
 };
 
-function marksOf(order: number): Partial<NoteRow> {
-  if (!MARK_SCENE) return {};
+/** The symbols of the notes in every other scene (ADR 0079), by the note's ID. */
+const SYMBOLS: Readonly<Partial<Record<string, string>>> = {
+  a1b2c3d4e5f6: "flag",
+  b2c3d4e5f6a1: "bulb",
+  c3d4e5f6a1b2: "people",
+  d4e5f6a1b2c3: "book",
+  a6b5c4d3e2f1: "gift",
+  c0a1b2c3d4e4: "money",
+  c0a1b2c3d4e8: "tool",
+};
+const symbolFor = (id: string): { symbol?: string } => {
+  const symbol = MARK_SCENE ? undefined : SYMBOLS[id];
+  return symbol === undefined ? {} : { symbol };
+};
+
+/** The pictures in the lists and on the cards of the README's images (ADR 0080), by note. */
+const PICTURES: Readonly<Partial<Record<string, string>>> = {
+  e5f6a1b2c3d4: `assets/${"a".repeat(64)}.png`,
+  d4e5f6a1b2c3: `assets/${"5".repeat(64)}.png`,
+  c0a1b2c3d4e2: `assets/${"6".repeat(64)}.png`,
+};
+
+function marksOf(order: number, id: string): Partial<NoteRow> {
+  if (!MARK_SCENE) {
+    const drawn = PICTURES[id];
+    return { ...symbolFor(id), ...(drawn === undefined ? {} : { picture: drawn }) };
+  }
   const symbol = MARK_SYMBOLS[order % MARK_SYMBOLS.length];
   const picture = MARK_PICTURES[order];
   return {
@@ -305,7 +335,11 @@ const MOTIFS: Readonly<Record<string, readonly [string, number, number, number, 
 
 /** A note's thumbnail, as the backend cuts one; `null` for the broken file. */
 function mockThumbnail(args: Record<string, unknown>): unknown {
-  const motif = MOTIFS[String(args.path).charAt("assets/".length)];
+  const drawn = String(args.path).charAt("assets/".length);
+  if (drawn === "a") return drawRouteThumbnail();
+  if (drawn === "5") return drawPicture("books");
+  if (drawn === "6") return drawPicture("balcony");
+  const motif = MOTIFS[drawn];
   if (motif === undefined) return null;
   const canvas = document.createElement("canvas");
   [canvas.width, canvas.height] = [96, 96];
@@ -363,34 +397,35 @@ function weeklySync(): string[] {
 const dayNotes = (): MockNote[] => [
   {
     id: "d1a2b3c4d5e6",
-    title: "Wochenplan",
+    title: "This month",
     color: "peach",
     updatedAt: ago(20 * MINUTE),
     text: lines(
-      "# Wochenplan",
+      "# This month",
       "",
-      "- [ ] Angebot an die Werkstatt schicken @2026-12-07",
-      "- [ ] Zahnarzt anrufen @2026-12-10 08:00",
-      "- [ ] Protokoll vom Montag verteilen @2026-12-10",
-      "- [ ] Geschenk für Mira besorgen @2026-12-18",
-      "- [ ] Fahrrad zur Inspektion @2026-12-18 10:00",
-      "- [ ] Reisekosten einreichen @2026-12-18",
-      "- [ ] Blumen gießen @2026-12-18 @weekly",
-      "- [ ] Karten fürs Konzert abholen @2026-12-18",
-      "- [ ] Jahresrückblick beginnen @2026-12-28",
+      "- [ ] Pay the rent @2027-01-01 @monthly",
+      "- [ ] Return the drill @2026-12-08",
+      "- [ ] Dentist @2026-12-10 16:00",
+      "- [ ] Water the plants @2026-12-10 @weekly",
+      "- [ ] Dinner @2026-12-12 19:00",
+      "- [ ] Bike check @2026-12-16",
+      "- [ ] Buy the presents @2026-12-18",
+      "- [ ] Send the cards @2026-12-18",
+      "- [ ] Pick up the tree @2026-12-22",
+      "- [ ] Plan next year @2026-12-29",
     ),
   },
-  ...[7, 9].map((day) => ({
+  ...[2, 7, 9].map((day) => ({
     id: `d0000000000${String(day)}`,
     title: todayTitle(new Date(2026, 11, day, 12), LANGUAGE),
     color: "sand" as const,
     updatedAt: ago((10 - day) * DAY),
-    text: lines("Notizen vom Tag."),
+    text: lines("Notes of the day."),
   })),
 ];
 
 /** The check scenes of attached files (ADR 0065): made-up files a note links, one gone. */
-const FILE_SCENE = SCENE.startsWith("files");
+const FILE_SCENE = SCENE.startsWith("files-");
 const FILES: Readonly<Record<string, { name: string; size: number; action: "open" | "show" }>> = {
   [`files/${"1".repeat(32)}/Booking.pdf`]: { name: "Booking.pdf", size: 245_760, action: "open" },
   [`files/${"2".repeat(32)}/Budget%202027.xlsx`]: {
@@ -399,6 +434,21 @@ const FILES: Readonly<Record<string, { name: string; size: number; action: "open
     action: "open",
   },
   [`files/${"3".repeat(32)}/deploy.ps1`]: { name: "deploy.ps1", size: 1_320, action: "show" },
+};
+/** The files of the kitchen's note, in the README's scene. */
+const KITCHEN_FILES: typeof FILES = {
+  [`files/${"4".repeat(32)}/Floor%20plan.pdf`]: {
+    name: "Floor plan.pdf",
+    size: 412_300,
+    action: "open",
+  },
+  [`files/${"5".repeat(32)}/Cabinet%20offer.pdf`]: {
+    name: "Cabinet offer.pdf",
+    size: 184_100,
+    action: "open",
+  },
+  [`files/${"6".repeat(32)}/Costs.xlsx`]: { name: "Costs.xlsx", size: 21_800, action: "open" },
+  [`files/${"7".repeat(32)}/Before.jpg`]: { name: "Before.jpg", size: 2_640_000, action: "open" },
 };
 
 function fileLines(): string[] {
@@ -416,10 +466,39 @@ function fileLines(): string[] {
 }
 
 function mockFile(args: Record<string, unknown>): unknown {
-  const file = FILES[String(args.address)];
+  const file = FILES[String(args.address)] ?? KITCHEN_FILES[String(args.address)];
   if (file === undefined) throw new Error("file-missing");
   return file;
 }
+
+/** The kitchen's note: an important box, its files and the tasks its board shows. */
+const kitchenNote = (): MockNote => ({
+  id: "c0a1b2c3d4e8",
+  title: "Kitchen renovation",
+  color: "sky",
+  updatedAt: ago(MINUTE),
+  text: lines(
+    "# Kitchen renovation",
+    "",
+    "> [!IMPORTANT]",
+    "> The water is off on Monday from 8 to 12.",
+    "",
+    ...Object.entries(KITCHEN_FILES).map(([address, file]) => `[${file.name}](${address})`),
+    "",
+    "## Tasks",
+    "",
+    "- [ ] Order the worktop @2026-12-14",
+    "- [ ] Choose the tiles",
+    "  - [x] Ask for samples",
+    "  - [ ] Compare the prices",
+    "- [ ] Book the electrician @2026-12-17",
+    "- [ ] Paint the walls #doing",
+    "- [ ] Sell the old cabinets #doing",
+    "- [x] Measure the room",
+    "- [x] Compare three offers",
+    "- [x] Empty the cupboards",
+  ),
+});
 
 /** The check scenes of callouts, the task board, merging and link suggestions. */
 const WRITING_SCENE = SCENE.startsWith("write-");
@@ -454,6 +533,7 @@ const PRIVATE: MockNote[] = [
       ]
     : []),
   ...(DAY_SCENE ? dayNotes() : []),
+  ...(KITCHEN_SCENE ? [kitchenNote()] : []),
   {
     id: "a1b2c3d4e5f6",
     title: "Release checklist",
@@ -642,8 +722,8 @@ const PRIVATE: MockNote[] = [
         },
       ]
     : []),
-  // The note that calculates (ADR 0047), only in its scene.
-  ...(SCENE === "sums"
+  // The note that calculates (ADR 0047), only in its scene and beside the trip.
+  ...(SCENE === "sums" || SIDE_SCENE
     ? [
         {
           id: "c0a1b2c3d4e4",
@@ -653,17 +733,33 @@ const PRIVATE: MockNote[] = [
           text: lines(
             "# Trip budget",
             "",
-            "Three nights, four people.",
-            "",
+            ...(SIDE_SCENE ? [] : ["Three nights, four people.", ""]),
             "Train: 4 * 38.50 = 154",
             "House: 3 * 145 =",
             "Bikes: 4 * 12 * 2 =",
             "Food: 4 * 3 * 25 + 10 % =",
             "",
             "Per person: (154 + 435 + 96 + 330) / 4 =",
+            ...(SIDE_SCENE ? [] : ["", "- [x] Book the house", "- [ ] Reserve the bikes"]),
+          ),
+        },
+      ]
+    : []),
+  ...(SIDE_SCENE
+    ? [
+        {
+          id: "c0a1b2c3d4e5",
+          title: "Packing list",
+          color: "sky" as const,
+          updatedAt: ago(5 * MINUTE),
+          text: lines(
+            "# Packing list",
             "",
-            "- [x] Book the house",
-            "- [ ] Reserve the bikes",
+            "- [x] Tickets",
+            "- [x] Sun cream",
+            "- [ ] Rain jacket",
+            "- [ ] Swimwear",
+            "- [ ] Charger",
           ),
         },
       ]
@@ -972,16 +1068,16 @@ function onDesktop(note: MockNote): boolean {
 const CARDS = new Map<string, CardPlace>(
   SCENE === "paper"
     ? [
-        ["a1b2c3d4e5f6", { x: 14, y: 10, z: 1 }],
-        ["e5f6a1b2c3d4", { x: 40, y: 304, z: 2 }],
-        ["f6a1b2c3d4e5", { x: 10, y: 494, z: 3 }],
-        ["b2c3d4e5f6a1", { x: 340, y: 14, z: 4 }],
-        ["d4e5f6a1b2c3", { x: 384, y: 206, z: 5 }],
-        ["c0a1b2c3d4e2", { x: 344, y: 358, z: 6 }],
-        ["c0a1b2c3d4e1", { x: 376, y: 511, z: 7 }],
-        ["a6b5c4d3e2f1", { x: 716, y: 34, z: 8 }],
-        ["c3d4e5f6a1b2", { x: 758, y: 196, z: 9 }],
-        ["c0a1b2c3d4e3", { x: 704, y: 424, z: 10 }],
+        ["a1b2c3d4e5f6", { x: 20, y: 8, z: 1 }],
+        ["e5f6a1b2c3d4", { x: 56, y: 302, z: 2 }],
+        ["f6a1b2c3d4e5", { x: 16, y: 518, z: 3 }],
+        ["b2c3d4e5f6a1", { x: 420, y: 16, z: 4 }],
+        ["d4e5f6a1b2c3", { x: 458, y: 208, z: 5 }],
+        ["c0a1b2c3d4e2", { x: 412, y: 388, z: 6 }],
+        ["a6b5c4d3e2f1", { x: 832, y: 30, z: 7 }],
+        ["c3d4e5f6a1b2", { x: 800, y: 184, z: 8 }],
+        ["c0a1b2c3d4e3", { x: 850, y: 400, z: 9 }],
+        ["c0a1b2c3d4e1", { x: 806, y: 534, z: 10 }],
       ]
     : SCENE.startsWith("paper")
       ? [
@@ -1057,7 +1153,7 @@ function row(path: string | null, note: MockNote, order: number): NoteRow {
     card: CARDS.get(note.id) ?? null,
     snooze: TOOLS_SCENE ? snoozeOf(note.title) : null,
     preview: note.text,
-    ...marksOf(order),
+    ...marksOf(order, note.id),
   };
 }
 
@@ -1072,7 +1168,7 @@ function opened(path: string | null, note: MockNote): OpenedNote {
     onDesktop: onDesktop(note),
     onTop: false,
     // The note's head of the check scenes shows the sign its row has.
-    ...(MARK_SCENE && note.title === "API ideas" ? { symbol: "cart" } : {}),
+    ...(MARK_SCENE && note.title === "API ideas" ? { symbol: "cart" } : symbolFor(note.id)),
     // The check scene of ADR 0018 shows the sticky note see-through.
     seeThrough: SCENE === "see-through" || CALM_STATE === "faded",
     projectOnly: PROJECT_STICKY && note.id === PROJECT_STICKY_ID,
@@ -1167,6 +1263,7 @@ function openTasksOf(paths: (string | null)[]): OpenTasks {
         version: "v1",
         updatedAt: note.updatedAt,
         color: note.color,
+        ...symbolFor(note.id),
         onDesktop: note.onDesktop === true,
         tasks,
       };
@@ -1200,6 +1297,20 @@ function appearanceSettings(): Required<AppearancePrefs> {
   };
 }
 
+/** The README's and the guide's scenes that show the list beside a note. */
+const WIDE_LIST = [
+  "overview",
+  "chat",
+  "models",
+  "task-board",
+  "files",
+  "find-replace",
+  "shared-open",
+  "selection",
+  "search-tasks",
+  "to-hangar",
+];
+
 const settings: SettingsView = {
   ...(SCENE.endsWith("-compact") ? { density: "compact" as const } : {}),
   ...(SCENE.endsWith("-airy") ? { density: "airy" as const } : {}),
@@ -1228,11 +1339,15 @@ const settings: SettingsView = {
     "chat",
     "models",
     "find-replace",
+    "side-by-side",
+    "task-board",
+    "files",
   ].includes(SCENE),
   cardMode: SCENE === "paper-snap" ? "snap" : "free",
   // A little wider than the default, so "Project folders" and the version stand whole.
   sidebarWidth: SCENE.endsWith("-slim") ? 180 : 248,
-  listWidth: null,
+  // Wide enough for whole titles beside their symbol, times and pictures.
+  listWidth: WIDE_LIST.includes(SCENE) ? 344 : null,
   lastProject: null,
   newNoteShortcut: "win-alt-n",
   newNoteShortcutState: "active",
@@ -1382,6 +1497,7 @@ function quickHits(query: string): QuickHit[] {
     excerpt: excerptOf(note.text),
     updatedAt: note.updatedAt,
     color: note.color,
+    ...symbolFor(note.id),
     onDesktop: note.onDesktop === true,
     archived: false,
     // The quick search's scenes show no shared note.
@@ -1992,8 +2108,8 @@ const handlers: Record<string, (args: Args) => unknown> = {
       SCENE.startsWith("tabs") || SCENE === "calm-tabs"
         ? [
             { tab: 1, title: STICKY_NOTE?.title ?? "", color: STICKY_NOTE?.color ?? "lemon" },
-            { tab: 2, title: "Release checklist", color: "lemon" },
-            { tab: 3, title: "API ideas", color: "sky" },
+            { tab: 2, title: "Release checklist", color: "lemon", ...symbolFor("a1b2c3d4e5f6") },
+            { tab: 3, title: "API ideas", color: "sky", ...symbolFor("b2c3d4e5f6a1") },
           ].map((each, at) => ({ ...each, active: at === 0, own: at === 0 }))
         : [],
   }),
@@ -2472,32 +2588,37 @@ const askSource = (
   project,
   archived: false,
   passages: passages.map((text, index) => ({ line: index * 4, text })),
-  cut: n === 1,
+  cut: SCENE !== "ask" && n === 1,
   matched,
 });
 
 const ASK_FEW = [
   askSource(
     1,
-    "Angebot Atlas",
-    "atlas-web",
-    ["angebot", "frist"],
-    "## Angebot\nDie Frist für das Angebot ist Freitag, 12 Uhr. Kim schickt es ab.",
-    "Offen: Preise für die zweite Stufe prüfen.",
+    "Release checklist",
+    null,
+    ["release"],
+    // As the app sends it: a short note whole. The check scenes show one that was shortened.
+    ...(SCENE === "ask"
+      ? [RELEASE_CHECKLIST]
+      : [
+          "Version **2.4.0** of atlas-web, planned for Friday morning.",
+          "- [ ] Test the [[Deploy steps]] @2026-12-10\n- [ ] Tag the release @2026-12-11",
+        ]),
   ),
   askSource(
     2,
-    "Wochenplanung",
-    null,
-    ["angebot"],
-    "- [ ] Angebot bis Donnerstag gegenlesen\n- [ ] Raum für Freitag buchen",
+    "Deploy steps",
+    "atlas-web",
+    ["release"],
+    "- [ ] Error tracking gets the release @2026-12-10",
   ),
   askSource(
     3,
-    "Gespräch mit Robin",
+    "Weekly sync",
     null,
-    ["frist"],
-    "Robin: die Frist lässt sich nicht schieben.",
+    ["release"],
+    "- [ ] Walk the team through the [[Release checklist]]",
   ),
 ];
 
@@ -2506,18 +2627,18 @@ const ASK_SOURCES = SCENE.startsWith("ask-many")
   ? [
       ...ASK_FEW,
       ...[
-        "Protokoll Montag",
-        "Preisliste",
-        "Kontakte Atlas",
-        "Urlaubsplan",
-        "Ideen für Stufe zwei",
+        "Performance budget",
+        "Bug triage",
+        "Design review",
+        "Schema changes",
+        "Load test notes",
       ].map((title, index) =>
         askSource(
           index + 4,
           title,
           null,
-          ["angebot"],
-          "Zum Angebot: die zweite Stufe folgt später.",
+          ["release"],
+          "Has to be checked again before the release.",
         ),
       ),
     ]
@@ -2554,8 +2675,9 @@ const ASK_ANSWER = {
   end: "finished",
   code: null,
   reply:
-    "Die Frist ist am Freitag um 12 Uhr, Kim schickt das Angebot ab [1]. " +
-    "Vorher soll es bis Donnerstag gegengelesen werden [2]. Verschieben lässt sie sich nicht [3].",
+    "Two steps are open: test the deploy steps today and tag the release on Friday [1]. " +
+    "Error tracking still has to get the release [2], and the team wants a walk through the " +
+    "checklist [3].",
   text: null,
   incomplete: false,
   unchanged: false,

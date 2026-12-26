@@ -432,9 +432,10 @@ function dayScene({ name, place, look = "hangar", width }) {
 
 /**
  * "Ask your notes" (ADR 0070): the empty page, the passages before they are sent ("review"), the
- * answer, nothing found and Hangar gone. In a narrow window the sidebar is a drawer.
+ * answer, nothing found and Hangar gone. In a narrow window the sidebar is a drawer. `after` are more
+ * steps at the end.
  */
-function askScene(state, width) {
+function askScene(state, width, after = []) {
   const drawer = width !== undefined;
   const name = `ask-${state}${drawer ? `-${width}` : ""}`;
   const answer = {
@@ -470,7 +471,7 @@ function askScene(state, width) {
                 const input = ${DOC}.querySelector(".ask-page .chat-input");
                 const win = input.ownerDocument.defaultView;
                 const set = Object.getOwnPropertyDescriptor(win.HTMLTextAreaElement.prototype, "value").set;
-                set.call(input, "Bis wann muss das Angebot raus?");
+                set.call(input, "What do we still have to do before the release?");
                 input.dispatchEvent(new win.Event("input", { bubbles: true }));
                 return true;
               })()`,
@@ -486,6 +487,7 @@ function askScene(state, width) {
                 ]
               : []),
           ]),
+      ...after,
       { run: BLUR, ready: "true" },
     ],
   };
@@ -769,17 +771,6 @@ function findScenes() {
   const locked = { page: "sticky.html?window=locked-note-0", boot: shows(".cm-content", "Router") };
   return [
     hub("find", "Weekly sync", searchNote("the", { next: 1 })),
-    // In the README and the guide, so without `check`.
-    hub(
-      "find-replace",
-      "Release checklist",
-      searchNote("release", { replace: "launch", next: 1 }),
-      {
-        check: false,
-        maxBytes: 300 * KB,
-        zoom: 1.3,
-      },
-    ),
     hub("find-marks", "Shell snippets", searchNote("`git")),
     hub("find-phone", "Weekly sync", searchNote("the", { replace: "a" }), {
       width: 420,
@@ -1650,7 +1641,8 @@ function writingScenes() {
     ],
   };
   return Object.entries(kinds).flatMap(([kind, steps]) =>
-    [undefined, 420].map((width) => ({
+    // The board in the wide window is the README's scene task-board.
+    (kind === "board" ? [420] : [undefined, 420]).map((width) => ({
       name: `write-${kind}${width === undefined ? "" : "-narrow"}`,
       file: `hangar-note-write-${kind}${width === undefined ? "" : "-narrow"}`,
       check: true,
@@ -1727,22 +1719,18 @@ function markScenes() {
   ];
 }
 
+/** What the window kept of the notes side by side (ADR 0071): private notes by their IDs. */
+const keptPanes = (layout, ids) => ({
+  "hangar-note.area.panes": JSON.stringify({
+    layout,
+    focus: 0,
+    notes: ids.map((id) => (id === null ? null : { folderKey: "general", id })),
+    ratios: {},
+  }),
+});
+
 const SCENES = [
-  ...writingScenes(),
-  ...markScenes(),
-  ...["empty", "review", "many", "message", "answer", "nothing", "error"].flatMap((state) => [
-    askScene(state),
-    askScene(state, 420),
-  ]),
-  ...toolsScenes(),
-  ...textScenes(),
-  ...calmScenes(),
-  ...introScenes(),
-  ...["day", "calendar"].flatMap((place) => [
-    dayScene({ name: viewName(place), place }),
-    dayScene({ name: `${viewName(place)}-narrow`, place, width: 420 }),
-    dayScene({ name: `${viewName(place)}-paper`, place, look: "paper" }),
-  ]),
+  // The README's, in its order; the guide shows them too, but the hero and "find-replace".
   {
     // The hero: the Hangar look with the sidebar (levels, All notes, the project folders, the
     // colors), the dense list in the "Private" level and the release checklist open beside it in
@@ -1755,6 +1743,23 @@ const SCENES = [
       { ready: count(".note-row", 7) },
       ...openNote("Release checklist"),
       { ready: shows(".note-backlinks .note-backlink", "Weekly sync") },
+    ],
+  },
+  {
+    // Notes side by side (ADR 0071): the trip large with its map, its budget and the packing list
+    // beside it, each in its color; the frame marks the trip as the note in use.
+    name: "side-by-side",
+    file: "hangar-note-side-by-side",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    zoom: 1.15,
+    storage: keptPanes("mainStack", ["e5f6a1b2c3d4", "c0a1b2c3d4e4", "c0a1b2c3d4e5"]),
+    steps: [
+      { ready: shows(".note-pane .cm-content", "Packing list") },
+      {
+        ready: `(${count(".note-pane .cm-calc", 4)} && ${DOC}.querySelector(".cm-note-image img")?.complete === true)`,
+      },
+      { run: BLUR, ready: "true" },
     ],
   },
   {
@@ -1787,101 +1792,30 @@ const SCENES = [
     // At rest its tools are out of sight (ADR 0064).
     hover: { selector: ".note > .note-body", index: 0 },
   },
+  // "Ask your notes": the question, the answer and the notes it comes from, the text of the first one
+  // open.
   {
-    // Check only: the cards of attached files in the editor (ADR 0065).
-    name: "files",
-    file: "hangar-note-files",
-    check: true,
-    maxBytes: 300 * KB,
-    look: "hangar",
-    steps: [
-      { ready: count(".note-row, .card-open", 7) },
-      ...openNote("Release checklist"),
-      { ready: `(${count(".note-file-card[aria-label]", 3)} && ${shows(".note-file-missing")})` },
-    ],
-  },
-  {
-    // Check only: the same in the preview.
-    name: "files-preview",
-    file: "hangar-note-files-preview",
-    check: true,
-    maxBytes: 300 * KB,
-    look: "hangar",
-    steps: [
-      { ready: count(".note-row, .card-open", 7) },
-      ...openNote("Release checklist"),
+    ...askScene("answer", undefined, [
       {
-        run: click(`button[aria-label="${uiText("notes.preview")}"]`),
-        ready: count(".note-preview .note-file-card[aria-label]", 3),
-      },
-      { run: BLUR, ready: "true" },
-    ],
-  },
-  {
-    // Check only: attached files on a sticky note.
-    name: "files-sticky",
-    file: "hangar-note-files-sticky",
-    check: true,
-    maxBytes: 300 * KB,
-    page: "sticky.html",
-    look: "hangar",
-    boot: STICKY_BOOT,
-    steps: [{ ready: count(".note-file-card[aria-label]", 2) }, { run: BLUR, ready: "true" }],
-  },
-  {
-    // Check only: the key of a note from a screen area (ADR 0066).
-    name: "settings-clip",
-    file: "hangar-note-settings-clip",
-    check: true,
-    maxBytes: 300 * KB,
-    look: "hangar",
-    steps: [
-      { ready: count(".note-row, .card-open", 7) },
-      {
-        run: click('.nav-foot-button[data-focus-id="settings"]'),
-        ready: count(".settings-tab", 6),
+        run: click(".ask-source details > summary"),
+        ready: shows(".ask-source details[open]"),
       },
       {
-        run: click('[data-section="shortcuts"]'),
-        ready: count("[data-section='shortcuts'][aria-selected='true']", 1),
-      },
-      {
+        // The note went whole, and its box scrolls: down to the tasks the answer speaks of.
         run: `(() => {
-          const titles = [...${DOC}.querySelectorAll("label")];
-          const field = titles.find((each) => each.textContent.includes(${JSON.stringify(uiText("settings.screenClipShortcut"))}));
-          if (!field) throw new Error("no field");
-          field.scrollIntoView({ block: "center" });
+          const box = ${DOC}.querySelector(".ask-source details[open] .ask-passage");
+          const lines = box.textContent.split("\\n");
+          const task = lines.findIndex((line) => line.startsWith("- ["));
+          box.scrollTop = (box.scrollHeight * task) / lines.length;
           return true;
         })()`,
-        ready: shows("label", uiText("settings.screenClipShortcut")),
+        ready: `(${DOC}.querySelector(".ask-source details[open] .ask-passage").scrollTop > 0)`,
       },
-      { run: BLUR, ready: "true" },
-    ],
-  },
-  {
-    // Locked notes (ADR 0053), unlocked with Windows Hello: the list, the colors, the open note and
-    // its footer as in the normal view, with a lock at every title and "Lock now" above the list.
-    name: "locked",
-    file: "hangar-note-locked",
-    maxBytes: 300 * KB,
-    look: "hangar",
+    ]),
+    name: "ask",
+    file: "hangar-note-ask",
+    check: false,
     zoom: 1.2,
-    steps: [
-      { ready: count(".note-row", 7) },
-      {
-        run: click('[data-focus-id="locked"]'),
-        ready: shows(".locked-card", uiText("locked.closed")),
-      },
-      {
-        run: click("button", uiText("locked.unlockHello")),
-        ready: count(".locked-list .note-row", 4),
-      },
-      {
-        run: click(".locked-list .note-row", "Router"),
-        ready: shows(".locked-note .cm-content", "Guests"),
-      },
-      { run: BLUR, ready: "true" },
-    ],
   },
   {
     // The chat with an AI in a note (ADR 0050): the last two lines of the weekly sync became tasks,
@@ -1915,76 +1849,79 @@ const SCENES = [
     ],
   },
   {
-    // Sticky notes as tabs (ADR 0043): three notes in one window, each tab in its note's color, on
-    // the drawn desktop of the scene "sticky" (sticky.html).
-    name: "tabs",
-    file: "hangar-note-tabs",
-    maxBytes: 300 * KB,
-    page: "sticky.html",
-    look: "hangar",
-    boot: STICKY_BOOT,
-    steps: [{ ready: count(".note-tab", 3) }],
-    // The plus and the crosses show under the pointer (ADR 0064).
-    hover: { selector: ".note > .note-body", index: 0 },
-  },
-  {
-    // Open tasks (ADR 0016) by due date (ADR 0036): the open tasks of "All notes" under Overdue,
-    // Today, This week, Later and No date, each note in its color, each date as a badge (the
-    // overdue one in red with its words). The dates stand in the notes of the mock.
-    name: "tasks",
-    file: "hangar-note-tasks",
+    // The task board (ADR 0077): the kitchen's tasks in three columns, with due dates and subtasks.
+    name: "task-board",
+    file: "hangar-note-task-board",
     maxBytes: 300 * KB,
     look: "hangar",
     zoom: 1.2,
     steps: [
       { ready: count(".note-row", 7) },
-      { run: click('.nav-item[data-nav="all"]'), ready: count(".note-row", 12) },
+      ...openNote("Kitchen renovation"),
       {
-        run: click('[data-focus-id="tasks"]'),
-        ready: `(${count(".due-section", 5)} && ${shows(".due-badge.is-overdue")})`,
+        run: `(() => {
+          ${DOC}.body.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true, bubbles: true, cancelable: true }));
+          return true;
+        })()`,
+        ready: shows(".command-palette[open] .command-row"),
       },
+      { run: click(".command-row", uiText("board.title")), ready: count(".board-card", 7) },
       { run: BLUR, ready: "true" },
     ],
   },
+  // The month with its tasks and notes of days, today's tasks below it.
+  { ...dayScene({ name: "calendar", place: "calendar" }), check: false, maxBytes: 300 * KB },
   {
-    // The color themes (ADR 0045) in the settings with their menu on the left (ADR 0044): Paper chosen for a
-    // light system and Ocean for a dark one (mock.ts), so each image wears its theme.
-    name: "themes",
-    file: "hangar-note-themes",
+    // Locked notes (ADR 0053), unlocked with Windows Hello: the list, the colors, the open note and
+    // its footer as in the normal view, with a lock at every title and "Lock now" above the list.
+    name: "locked",
+    file: "hangar-note-locked",
     maxBytes: 300 * KB,
     look: "hangar",
     zoom: 1.2,
     steps: [
       { ready: count(".note-row", 7) },
       {
-        run: click('.nav-foot-button[data-focus-id="settings"]'),
-        ready: count(".settings-tab", 6),
+        run: click('[data-focus-id="locked"]'),
+        ready: shows(".locked-card", uiText("locked.closed")),
       },
-      { run: click('[data-section="appearance"]'), ready: count("input[name='appearance']", 13) },
+      {
+        run: click("button", uiText("locked.unlockHello")),
+        ready: count(".locked-list .note-row", 4),
+      },
+      {
+        run: click(".locked-list .note-row", "Router"),
+        ready: shows(".locked-note .cm-content", "Guests"),
+      },
       { run: BLUR, ready: "true" },
     ],
   },
   {
-    // Many notes at once (ADR 0033, ADR 0055): beside the open release checklist, five notes chosen
-    // with Ctrl+click and Shift+click, each with its check mark, and the selection's bar at the foot
-    // of the list with their number and its actions. How far a running action is shows only when it
-    // takes longer, which five notes normally do not: that is the check scene selection-progress.
-    name: "selection",
-    file: "hangar-note-selection",
+    // Files attached to a note (ADR 0065): four made-up ones as cards, below a box for an important
+    // line (ADR 0078), enlarged to the open note.
+    name: "files",
+    file: "hangar-note-files",
     maxBytes: 300 * KB,
     look: "hangar",
-    zoom: 1.25,
+    zoom: 1.2,
     steps: [
       { ready: count(".note-row", 7) },
-      // The sidebar folded: the list keeps its titles whole beside the check marks.
-      { run: click(".edge-toggle"), ready: shows(".edge-toggle.collapsed") },
+      ...openNote("Kitchen renovation"),
+      { ready: `(${count(".note-file-card[aria-label]", 4)} && !${shows(".note-file-missing")})` },
+    ],
+  },
+  {
+    // Find and replace (ADR 0058): "release" searched in the checklist, the second of its matches
+    // the current one, and the word for the replacement typed.
+    name: "find-replace",
+    file: "hangar-note-find-replace",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    zoom: 1.3,
+    steps: [
+      { ready: count(".note-row, .card-open", 7) },
       ...openNote("Release checklist"),
-      { run: modClick(".note-row", "API ideas"), ready: count(".note-item.selected", 1) },
-      {
-        run: modClick(".note-row", "Shell snippets", true),
-        ready: `(${count(".note-item.selected", 5)} && ${shows(".selection-bar")})`,
-      },
-      { run: BLUR, ready: "true" },
+      ...searchNote("release", { replace: "launch", next: 1 }),
     ],
   },
   {
@@ -1993,7 +1930,7 @@ const SCENES = [
     file: "hangar-note-paper",
     maxBytes: 300 * KB,
     look: "paper",
-    zoom: 1.2,
+    zoom: 1.1,
     steps: [{ ready: count(".note-row, .paper-card, .card", 7) }, { run: BLUR, ready: "true" }],
   },
   {
@@ -2004,7 +1941,7 @@ const SCENES = [
     file: "hangar-note-shared",
     maxBytes: 300 * KB,
     look: "hangar",
-    zoom: 1.2,
+    zoom: 1.1,
     steps: [
       { ready: count(".note-row", 7) },
       { run: click(".nav-item", "atlas-web"), ready: count(".shared-list .note-row", 3) },
@@ -2214,7 +2151,153 @@ const SCENES = [
       },
     ],
   },
+  {
+    // Sticky notes as tabs (ADR 0043): three notes in one window, each tab in its note's color, on
+    // the drawn desktop of the scene "sticky" (sticky.html).
+    name: "tabs",
+    file: "hangar-note-tabs",
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    look: "hangar",
+    boot: STICKY_BOOT,
+    steps: [{ ready: count(".note-tab", 3) }],
+    // The plus and the crosses show under the pointer (ADR 0064).
+    hover: { selector: ".note > .note-body", index: 0 },
+  },
+  {
+    // Open tasks (ADR 0016) by due date (ADR 0036): the open tasks of "All notes" under Overdue,
+    // Today, This week, Later and No date, each note in its color, each date as a badge (the
+    // overdue one in red with its words). The dates stand in the notes of the mock.
+    name: "tasks",
+    file: "hangar-note-tasks",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    zoom: 1.2,
+    steps: [
+      { ready: count(".note-row", 7) },
+      { run: click('.nav-item[data-nav="all"]'), ready: count(".note-row", 12) },
+      {
+        run: click('[data-focus-id="tasks"]'),
+        ready: `(${count(".due-section", 5)} && ${shows(".due-badge.is-overdue")})`,
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // The color themes (ADR 0045) in the settings with their menu on the left (ADR 0044): Paper chosen for a
+    // light system and Ocean for a dark one (mock.ts), so each image wears its theme.
+    name: "themes",
+    file: "hangar-note-themes",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    zoom: 1.2,
+    steps: [
+      { ready: count(".note-row", 7) },
+      {
+        run: click('.nav-foot-button[data-focus-id="settings"]'),
+        ready: count(".settings-tab", 6),
+      },
+      { run: click('[data-section="appearance"]'), ready: count("input[name='appearance']", 13) },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Many notes at once (ADR 0033, ADR 0055): beside the open release checklist, five notes chosen
+    // with Ctrl+click and Shift+click, each with its check mark, and the selection's bar at the foot
+    // of the list with their number and its actions. How far a running action is shows only when it
+    // takes longer, which five notes normally do not: that is the check scene selection-progress.
+    name: "selection",
+    file: "hangar-note-selection",
+    maxBytes: 300 * KB,
+    look: "hangar",
+    zoom: 1.25,
+    steps: [
+      { ready: count(".note-row", 7) },
+      // The sidebar folded: the list keeps its titles whole beside the check marks.
+      { run: click(".edge-toggle"), ready: shows(".edge-toggle.collapsed") },
+      ...openNote("Release checklist"),
+      { run: modClick(".note-row", "API ideas"), ready: count(".note-item.selected", 1) },
+      {
+        run: modClick(".note-row", "Shell snippets", true),
+        ready: `(${count(".note-item.selected", 5)} && ${shows(".selection-bar")})`,
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
   // From here on check scenes.
+  ...writingScenes(),
+  ...markScenes(),
+  ...["empty", "review", "many", "message", "nothing", "error"].map((state) => askScene(state)),
+  ...["empty", "review", "many", "message", "answer", "nothing", "error"].map((state) =>
+    askScene(state, 420),
+  ),
+  ...toolsScenes(),
+  ...textScenes(),
+  ...calmScenes(),
+  ...introScenes(),
+  dayScene({ name: "today", place: "day" }),
+  ...["day", "calendar"].flatMap((place) => [
+    dayScene({ name: `${viewName(place)}-narrow`, place, width: 420 }),
+    dayScene({ name: `${viewName(place)}-paper`, place, look: "paper" }),
+  ]),
+  {
+    // Check only: attached files in the preview, one of them missing.
+    name: "files-preview",
+    file: "hangar-note-files-preview",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row, .card-open", 7) },
+      ...openNote("Release checklist"),
+      {
+        run: click(`button[aria-label="${uiText("notes.preview")}"]`),
+        ready: count(".note-preview .note-file-card[aria-label]", 3),
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Check only: attached files on a sticky note.
+    name: "files-sticky",
+    file: "hangar-note-files-sticky",
+    check: true,
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    look: "hangar",
+    boot: STICKY_BOOT,
+    steps: [{ ready: count(".note-file-card[aria-label]", 2) }, { run: BLUR, ready: "true" }],
+  },
+  {
+    // Check only: the key of a note from a screen area (ADR 0066).
+    name: "settings-clip",
+    file: "hangar-note-settings-clip",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row, .card-open", 7) },
+      {
+        run: click('.nav-foot-button[data-focus-id="settings"]'),
+        ready: count(".settings-tab", 6),
+      },
+      {
+        run: click('[data-section="shortcuts"]'),
+        ready: count("[data-section='shortcuts'][aria-selected='true']", 1),
+      },
+      {
+        run: `(() => {
+          const titles = [...${DOC}.querySelectorAll("label")];
+          const field = titles.find((each) => each.textContent.includes(${JSON.stringify(uiText("settings.screenClipShortcut"))}));
+          if (!field) throw new Error("no field");
+          field.scrollIntoView({ block: "center" });
+          return true;
+        })()`,
+        ready: shows("label", uiText("settings.screenClipShortcut")),
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
   ...chatScenes(),
   ...findScenes(),
   ...tableScenes(),
@@ -3977,23 +4060,16 @@ function paneScenes() {
     ideas: ["b2c3d4e5f6a1", "API ideas"],
     snippets: ["f6a1b2c3d4e5", "Shell snippets"],
   };
-  const kept = (layout, names, ratios = {}) => ({
-    "hangar-note.area.panes": JSON.stringify({
-      layout,
-      focus: 0,
-      notes: names.map((name) =>
-        name === null ? null : { folderKey: "general", id: NOTES[name][0] },
-      ),
-      ratios,
-    }),
-  });
   const scene = (name, layout, names, more = {}) => ({
     name: `panes-${name}`,
     file: `notizen-nebeneinander-${name}`,
     maxBytes: 900 * KB,
     look: "hangar",
     check: true,
-    storage: kept(layout, names),
+    storage: keptPanes(
+      layout,
+      names.map((each) => (each === null ? null : NOTES[each][0])),
+    ),
     steps: [
       ...names
         .filter((each) => each !== null)
@@ -4020,7 +4096,6 @@ function paneScenes() {
     }),
     scene("zwei", "pair", all.slice(0, 2)),
     scene("drei", "triple", all.slice(0, 3)),
-    scene("gross", "mainStack", all.slice(0, 3)),
     scene("vier", "quad", all),
     scene("untereinander", "rows", all.slice(0, 2)),
     scene("leer", "pair", ["checklist", null]),
@@ -4354,7 +4429,7 @@ const USAGE =
 
 /**
  * The options: scene names from `--scene a --scene b` or `--scene a,b` (every scene without
- * one), `--look`, `--width` and `--out` (see the head of this file).
+ * one), `--look`, `--width`, `--lang`, `--out` and `--build` (see the head of this file).
  */
 function options(argv) {
   const names = [];

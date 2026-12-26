@@ -140,14 +140,33 @@ const SVG =
   `<g transform="translate(28 438)"><path d="M0 -7V0H110V-7" fill="none" stroke="${INK}" stroke-width="2.5"/>` +
   `<text x="120" y="2" font-size="16" fill="${INK}">500 m</text></g></svg>`;
 
-/** The map as the backend answers an image of a note. */
-export async function drawRouteMap(): Promise<{ mime: string; data: string }> {
+interface Drawn {
+  mime: string;
+  data: string;
+}
+
+/** An SVG as the backend answers a picture: a PNG of `size`, the middle of what is wider. */
+export async function drawSvg(
+  svg: string,
+  size: { width: number; height: number },
+): Promise<Drawn> {
   const image = new Image();
-  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(SVG)}`;
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   await image.decode();
   const canvas = document.createElement("canvas");
-  canvas.width = WIDTH * SCALE;
-  canvas.height = HEIGHT * SCALE;
-  canvas.getContext("2d")?.drawImage(image, 0, 0);
+  canvas.width = size.width;
+  canvas.height = size.height;
+  const scale = Math.max(size.width / image.width, size.height / image.height);
+  const [width, height] = [image.width * scale, image.height * scale];
+  const draw = canvas.getContext("2d");
+  if (draw) draw.imageSmoothingQuality = "high";
+  draw?.drawImage(image, (size.width - width) / 2, (size.height - height) / 2, width, height);
   return { mime: "image/png", data: canvas.toDataURL("image/png").split(",")[1] ?? "" };
 }
+
+/** The map as the backend answers an image of a note. */
+export const drawRouteMap = (): Promise<Drawn> =>
+  drawSvg(SVG, { width: WIDTH * SCALE, height: HEIGHT * SCALE });
+
+/** The map's thumbnail for the list and the cards: the 96 px square of its middle (ADR 0080). */
+export const drawRouteThumbnail = (): Promise<Drawn> => drawSvg(SVG, { width: 96, height: 96 });

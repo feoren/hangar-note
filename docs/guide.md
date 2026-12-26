@@ -11,6 +11,8 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 - [Look and comfort](#look-and-comfort)
 - [Dictation](#dictation)
 - [Working with Hangar](#working-with-hangar)
+  - [Chat with an AI in a note](#chat-with-an-ai-in-a-note)
+  - [Ask your notes](#ask-your-notes)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Command line](#command-line)
 - [Where your notes live](#where-your-notes-live)
@@ -42,6 +44,13 @@ opens them again.
   beside it gets no offer. `Ctrl+Z` takes it back in one step, `Escape` hides the hint for that
   line. It understands the language of the interface, only days ahead, and nothing in code, links,
   headings or tables. Shared and locked notes have no hint.
+- **Insert with `/`.** Type `/` at the start of a line or after a space, and a menu offers a task, a
+  list, a heading, a table, a code block, a quote, a divider, the date, the time, a link, a file and
+  boxes. Type on to narrow it down; `Enter` or `Tab` inserts the chosen one.
+- **Tables that look like tables.** While you write, the lines of a Markdown table stand as a grid.
+  `Tab` and `Shift+Tab` go from cell to cell, and `Tab` in the last one adds a row. `Enter` goes down,
+  and on an empty last row it leaves the table. The small bar below the table (`Alt+F10`) adds and
+  deletes rows and columns.
 - **Boxes for tips and warnings.** Type `/` and pick _Tip_, _Important_ or _Warning_, or choose
   one in the command search: a colored box with a symbol and the word. `Enter` goes on in the box,
   `Enter` on an empty line leaves it. In the text it is a quote starting with `> [!TIP]`,
@@ -109,12 +118,17 @@ opens them again.
   search and the quick search find a note by it and mark the hit. Point at an image for _Copy text_
   and _Put text into the note_. The note changes only when you ask. A new image can take a moment
   until it is found. The recognized text is kept in Hangar Note's own data on your computer.
+- **Text snippets.** Save texts you type again and again, such as a greeting, under a short key
+  in the settings under _Notes_. Type `;` and the key, then `Enter` or `Tab`, and the text is there;
+  `Escape` keeps what you typed, and one undo brings it back. `{{date}}`, `{{time}}` and
+  `{{cursor}}` work as placeholders. Snippets stay on this computer.
 - **Code blocks.** Fenced code shows the colors of its language, and a small button copies the
   block without its fences.
 - **A format bar and shortcuts.** Select some text and a small bar appears above it: bold, italic,
-  strikethrough, heading, bulleted list, checklist item and a link to another note. A pressed button
-  shows what the text already has, and a second click takes it away. `Escape` closes the bar. Every
-  button names its key, and a sticky note offers the most used ones at the bottom while you write.
+  strikethrough, heading, bulleted list, checklist item, table, a link to another note and _Move into
+  its own note_. A pressed button shows what the text already has, and a second click takes it away.
+  `Escape` closes the bar. A button that has a key names it, and a sticky note offers the most used
+  ones at the bottom while you write.
 - **Find and replace in the note.** `Ctrl+F` in a note opens a narrow bar at its top: it counts and
   marks every match, `Enter` goes to the next one. `Ctrl+H` adds replacing, one match or all at once;
   a single undo takes all of it back. Also in sticky notes, unlocked and shared notes.
@@ -211,7 +225,7 @@ opens them again.
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-format-bar-light.png">
-        <img alt="The note Weekly sync in mint with the bold words first for our own team selected; above them the format bar with bold, italic, strikethrough, heading, bulleted list, checklist item and link, bold pressed. Only the edited line shows its Markdown marks" src="images/hangar-note-format-bar-dark.png">
+        <img alt="The note Weekly sync in mint with the bold words first for our own team selected; above them the format bar with bold, italic, strikethrough, heading, bulleted list, checklist item, table, link and moving the part into its own note, bold pressed. Only the edited line shows its Markdown marks" src="images/hangar-note-format-bar-dark.png">
       </picture>
       <br><sub>The format bar over a selection; only the edited line shows its marks.</sub>
     </td>
@@ -242,10 +256,36 @@ opens them again.
   </tr>
 </table>
 
-- **Text snippets.** Save texts you type again and again, such as a greeting, under a short key
-  in the settings under _Notes_. Type `;` and the key, then `Enter` or `Tab`, and the text is there;
-  `Escape` keeps what you typed, and one undo brings it back. `{{date}}`, `{{time}}` and
-  `{{cursor}}` work as placeholders. Snippets stay on this computer.
+<table>
+  <tr>
+    <td valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-side-by-side-light.png">
+        <img alt="Three notes side by side in one window: Trip to the coast large on the left with a map of the route, framed as the note in use, Trip budget with calculated sums at the top right and Packing list with its tasks below it, each head in its own color; the list of notes stands beside them" src="images/hangar-note-side-by-side-dark.png">
+      </picture>
+      <br><sub>Up to four notes at once; the frame shows the one you are in.</sub>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-task-board-light.png">
+        <img alt="The note Kitchen renovation as a board with the columns To do, In progress and Done: the cards Order the worktop and Book the electrician carry a date, and Choose the tiles holds two smaller tasks, one of them ticked" src="images/hangar-note-task-board-dark.png">
+      </picture>
+      <br><sub>The tasks of a note as a board; drag a card into another column.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-files-light.png">
+        <img alt="The note Kitchen renovation with a box marked Important, four attached files as small cards, two PDFs, a spreadsheet and a picture, each with its type and size, and the tasks below them" src="images/hangar-note-files-dark.png">
+      </picture>
+      <br><sub>The same note as text, with a box for what matters and four attached files.</sub>
+    </td>
+  </tr>
+</table>
 
 ## Finding and sorting
 
@@ -254,11 +294,20 @@ opens them again.
   one glance; a click opens the note in its project. `Ctrl+1` to `Ctrl+3` switch between them.
 - **One search for all notes.** Search your private notes, the notes of every project and the
   shared notes you have opened at once.
+- **A list in order.** The notes stand under _Today_, _Yesterday_, _This week_ and so on. _Last changed_
+  at the top right of the list changes to sorting by title. A small bar in a row shows how many tasks
+  of the note are done, and a check mark that all of them are.
 - **Search filters.** Narrow a search with `color:mint`, `in:private` or `in:` and the start of a
   project's name, `category:` and the start of a category's name, `is:pinned`, `is:archived`,
   `has:tasks` for notes with open tasks, and `open:` for notes on the desktop, in the notes area
   and in the quick search. While you type, a short list under the field suggests the filters that
   fit. Colors go by their name in your language too, or by a name you gave them.
+- **Saved searches.** The bookmark in the search field keeps a search under a name, up to 30. They stand
+  in the sidebar and in the command search. `F2` renames one, a right click offers to delete it. Only
+  the text of the search is kept, not the colors and categories chosen in the sidebar.
+- **Find any command.** `Ctrl+K` in the main window opens the command search: type what you want to do,
+  such as "print" or "blue", and press `Enter`. It says which note the command is for. With words
+  selected in a note `Ctrl+K` makes a link; `Ctrl+Shift+P` opens the command search there too.
 - **Quick search from anywhere.** `Win+Alt+F` opens a small search field over any program. Type,
   press `Enter`, and the note is open.
 - **All open tasks at a glance.** Every unticked checklist item of your notes in one list, grouped
@@ -272,8 +321,8 @@ opens them again.
   the arrow keys, then `Enter`; `Esc` cancels. Only the date changes, and _Undo_ brings it back. In a
   narrow window the days show dots.
 - **Several notes at once.** `Ctrl+click` adds a note to the selection and `Shift+click` selects a
-  range. A bar at the foot of the list colors, files, pins, archives or deletes them together, and
-  one _Undo_ takes the whole action back. If an action on many notes takes a moment, the bar shows
+  range. A bar at the foot of the list colors, files, pins, merges, archives or deletes them together,
+  and one _Undo_ takes the whole action back. If an action on many notes takes a moment, the bar shows
   how far it is, such as _150 of 500_.
 - **Pinned notes.** Pin a note from its menu and it stays at the top of the list, however long ago
   you last changed it.
@@ -316,7 +365,7 @@ opens them again.
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-selection-light.png">
-        <img alt="The notes area with the sidebar folded and Release checklist open in lemon; in the list API ideas, Weekly sync, Reading list, Trip to the coast and Shell snippets are selected, each outlined and with a check mark, and the bar at the foot of the list reads 5 notes selected, with buttons to color, file, pin, archive and delete them and one to end the selection" src="images/hangar-note-selection-dark.png">
+        <img alt="The notes area with the sidebar folded and Release checklist open in lemon; in the list API ideas, Weekly sync, Reading list, Trip to the coast and Shell snippets are selected, each outlined and with a check mark, and the bar at the foot of the list reads 5 notes selected, with buttons to color, file, pin, merge, archive and delete them and one to end the selection" src="images/hangar-note-selection-dark.png">
       </picture>
       <br><sub>Ctrl+click and Shift+click select several notes; the bar acts on all of them.</sub>
     </td>
@@ -358,6 +407,18 @@ opens them again.
         <img alt="The Archive page with six finished notes from Private, atlas-web and atlas-api, newest change first, each with its color, its place, when it last changed, a Bring back button and a delete button" src="images/hangar-note-archive-dark.png">
       </picture>
       <br><sub>Finished notes leave the list for the archive and come back with one click.</sub>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-calendar-light.png">
+        <img alt="The calendar for December 2026 with short tasks on their days, today marked and one overdue task in red; small signs mark the days that have a note, and below the month stand the three tasks of today, one of them weekly" src="images/hangar-note-calendar-dark.png">
+      </picture>
+      <br><sub>The month with its tasks; drag one to another day, and only its date changes.</sub>
     </td>
   </tr>
 </table>
@@ -582,7 +643,7 @@ Good to know before you lock something:
     <td valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-paper-light.png">
-        <img alt="The Paper look: ten notes as colored cards lying freely on a board, some with checklists to tick right on the card and small dots for their categories; at the top the button Tidy up cards and the choice of Fixed, Snap and Free, set to Free" src="images/hangar-note-paper-dark.png">
+        <img alt="The Paper look: ten notes as colored cards lying freely on a board, some with a symbol before the title, three with a small picture, and some with checklists to tick right on the card; at the top the button Tidy up cards and the choice of Fixed, Snap and Free, set to Free" src="images/hangar-note-paper-dark.png">
       </picture>
       <br><sub>Cards in the Paper look stay where you drag them; the switch at the top chooses Fixed, Snap or Free.</sub>
     </td>
@@ -594,7 +655,7 @@ Good to know before you lock something:
     <td valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-themes-light.png">
-        <img alt="The settings with their menu on the left, from General to Sync and apps, and Appearance open: Same as system chosen, the twelve themes as small previews from Light to High contrast, Paper for a light system and Ocean for a dark one, and five accent colors" src="images/hangar-note-themes-dark.png">
+        <img alt="The settings with their menu on the left, from General to Sync and apps, and Appearance open: Same as system chosen, the twelve themes as small previews from Light to High contrast, Paper for a light system and Ocean for a dark one, and the spacing Compact, Normal or Airy, set to Normal" src="images/hangar-note-themes-dark.png">
       </picture>
       <br><sub>The settings with the color themes: one for a light system, one for a dark one.</sub>
     </td>
@@ -651,7 +712,7 @@ Hangar Note is built to work next to the Hangar desktop app.
     <td valign="top">
       <picture>
         <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-to-hangar-light.png">
-        <img alt="The dialog Send to Hangar over the note Gift ideas, listing four running agent sessions of Hangar with their state, agent and project, the first one chosen; in the list behind it a small mark shows that API ideas already waits in Hangar" src="images/hangar-note-to-hangar-dark.png">
+        <img alt="The dialog Send to Hangar over the note Gift ideas, listing four running agent sessions of Hangar with their state, agent and project, the first one chosen; in the list behind it small marks show that API ideas and Trip to the coast already wait in Hangar" src="images/hangar-note-to-hangar-dark.png">
       </picture>
       <br><sub>Send to Hangar: the note waits at an agent session until you paste it there.</sub>
     </td>
@@ -667,8 +728,9 @@ Hangar Note is built to work next to the Hangar desktop app.
 ### Chat with an AI in a note
 
 While Hangar is installed, the sparkle button of a note (or `Ctrl+Shift+A`) opens a chat at its
-foot. Ask for a change ("make tasks out of this") or ask a question about the note. Hangar runs
-the model, so it has to be running; if it is not, the chat offers to start it.
+foot. Ask for a change ("make tasks out of this"), ask a question about the note or click one of the
+ready suggestions, such as _Summarize_. Hangar runs the model, so it has to be running; if it is not,
+the chat offers to start it.
 
 - **You keep or discard.** The AI writes into the note while you watch: old lines struck
   through, new ones marked. The note is locked meanwhile and its file stays as it is until you
@@ -723,10 +785,25 @@ your private notes. It needs Hangar, like the chat in a note, and uses the same 
   first. A model on this computer answers at once and shows what it got.
 - **Sources.** The numbers in the answer open the note at that place.
 - **Never searched:** locked notes, the trash and shared or team notes. The archive only if you
-  tick it. Images and the content of attached files never go along.
+  tick it. Images and the content of attached files never go along; the name of a file does where it
+  stands in the text.
+- **Asking further.** A further question takes the earlier ones and their answers along, at most six,
+  while they go to the same place. _Start over_ begins without them.
 - The words have to occur: a note that says the same thing in other words is not found.
 - If a note of an answer is locked or deleted for good afterwards, the page is emptied.
 - Questions and answers are not stored. _Answer as a new note_ keeps one.
+
+<table>
+  <tr>
+    <td valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="images/hangar-note-ask-light.png">
+        <img alt="The page Ask your notes: the question What do we still have to do before the release, the answer with small numbers, and below it the notes it comes from, Release checklist with the text that was sent, shown at its done and open tasks, Deploy steps and Weekly sync; the model is qwen3:8b on this computer" src="images/hangar-note-ask-dark.png">
+      </picture>
+      <br><sub>An answer with its sources; each number opens the note at that place.</sub>
+    </td>
+  </tr>
+</table>
 
 ## Keyboard shortcuts
 
@@ -741,6 +818,13 @@ editor needs for typing.
   in the settings; `Win+Shift+Alt+N` is the other choice)
 - `Win+Alt+I` anywhere in Windows, once turned on: add the copied text to the inbox note
   (`Win+Shift+Alt+I` is the other choice)
+- `Win+Alt+S` anywhere in Windows, once turned on: a part of the screen becomes a note
+  (`Win+Shift+Alt+S` is the other choice)
+- `Win+Alt+F` anywhere in Windows: search your notes (`Win+Shift+Alt+F` is the other choice)
+- `Win+Alt+V` anywhere in Windows: turn the copied text into a note (`Win+Shift+Alt+V` is the other
+  choice)
+- `/` in a note: insert a table, a task, a box and more
+- `Tab`, `Shift+Tab` in a table: next or previous cell; `Alt+F10`: to the bar for rows and columns
 - `;` and a key, then `Enter` or `Tab`: insert a text snippet
 - `Tab` on a line with a recognized date: make it a task; `Escape` hides the hint
 - `Alt+Enter` with the cursor in a link: open the note; `Alt+Shift+Enter`: preview it

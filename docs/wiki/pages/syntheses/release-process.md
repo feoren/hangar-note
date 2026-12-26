@@ -4,7 +4,7 @@ type: synthesis
 tags: [release, version, git-server, github, signing, checksums]
 sources: ["[[linux-ci-dry-run]]", "[[updater-code-reading]]"]
 created: 2026-11-27
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Release process
@@ -139,25 +139,27 @@ renders the README images into `docs/images/` from the real frontend with a mock
 scheme, 1296 x 839, at most 300 KB. `--scene <name>` renders single scenes. Temporary files stay
 under `tests/.tmp/readme-shots/` and are removed at the end; a running app is never touched.
 
-Current scenes (files `<file>-dark.png` and `<file>-light.png`, since 0.13.0). The first twelve are
-the README's, in the order it shows them; the guide shows all but the hero and `find-replace`, and the last nine
-appear only there. `SCENES` in `run.mjs` lists them in the same order:
+Current scenes (files `<file>-dark.png` and `<file>-light.png`, since 0.13.0). The first thirteen are
+the README's, the hero and its twelve tiles in the order it shows them; the guide shows all but the
+hero and `find-replace`, and the last thirteen appear only there. `SCENES` in `run.mjs` lists them in
+the same order:
 
 | Scene | File | Shows |
 | --- | --- | --- |
-| `overview` | `hangar-note` | the README hero: main window in the Hangar look, a pinned note, category pills, color dots, the release checklist open (color on head and edge, no line numbers since ADR 0057) and "Links to this note" under it |
+| `overview` | `hangar-note` | the README hero: main window in the Hangar look, a pinned note, symbols and two small pictures in the list (ADR 0079, 0080), category pills, color dots, the release checklist open (color on head and edge, no line numbers since ADR 0057) and "Links to this note" under it |
+| `side-by-side` | `hangar-note-side-by-side` | three notes in the layout "One large, two stacked": the trip with its map and the frame of the active note, its budget and a packing list (ADR 0071); sidebar folded |
 | `sticky` | `hangar-note-sticky` | two sticky notes docked to each other at the edge of a drawn desktop (program window and taskbar in `sticky.html`, only for this scene and `tabs`), one being edited |
-| `locked` | `hangar-note-locked` | the locked notes after unlocking: list, colors, open note and footer as in the normal view, a lock at every title and "Lock now" (ADR 0053); the page while it is locked is the check scene `locked-unlock` |
+| `ask` | `hangar-note-ask` | "Ask your notes" with a question, the answer of a model on this computer and its three sources, the text of the first one open at its tasks (ADR 0070): a note this short goes whole |
 | `chat` | `hangar-note-chat` | the AI chat of a note: two lines struck through, two new tasks below them, "Keep" and "Discard" (ADR 0050); sidebar folded |
 | `models` | `hangar-note-models` | choosing the chat's model: search, providers with the place the text goes to, and the levels (ADR 0056); sidebar folded |
+| `task-board` | `hangar-note-task-board` | the note "Kitchen renovation" as a board, with due dates and a card with subtasks (ADR 0077); sidebar folded |
+| `calendar` | `hangar-note-calendar` | the month with its tasks and notes of days, below it the tasks of today, one of them weekly (ADR 0062); chosen over "Today", which leaves most of the window empty |
+| `locked` | `hangar-note-locked` | the locked notes after unlocking: list, colors, open note and footer as in the normal view, a lock at every title and "Lock now" (ADR 0053); the page while it is locked is the check scene `locked-unlock` |
+| `files` | `hangar-note-files` | the same kitchen note as text: an "Important" box (ADR 0078), four file cards (ADR 0065) and the tasks behind the board; sidebar folded |
 | `find-replace` | `hangar-note-find-replace` | find and replace in the open note, four matches marked (ADR 0058); sidebar folded; README only |
-| `tabs` | `hangar-note-tabs` | one sticky note window with three tabs over the drawn desktop of `sticky` (ADR 0043) |
-| `tasks` | `hangar-note-tasks` | "Open tasks" of All notes, one group per due date, with times and a weekly task (ADR 0036, 0046); the mock dates the tasks relative to the scene's day |
-| `themes` | `hangar-note-themes` | the settings with their menu and the twelve color themes (ADR 0044, 0045); the light image wears Paper, the dark one Ocean; sidebar folded |
-| `selection` | `hangar-note-selection` | five notes selected, their check marks and the selection's bar with their number (ADR 0033, 0055); sidebar folded. The progress of a running action stays the check scene `selection-progress`: the app shows it only from 400 ms on, which five notes do not normally take |
-| `paper` | `hangar-note-paper` | the Paper look with ten cards placed by hand in fixed and own colors, Free chosen beside Fixed and Snap (ADR 0039, 0041) |
+| `paper` | `hangar-note-paper` | the Paper look with ten cards placed by hand in fixed and own colors, with symbols and three small pictures, Free chosen beside Fixed and Snap (ADR 0039, 0041) |
 | `shared-open` | `hangar-note-shared` | a project's encrypted shared notes under its private notes |
-| `images` | `hangar-note-images` | a note with a route map and the handle that changes its size, and with the buttons for the text in it (ADR 0038, 0051); the map is drawn by `routeMap.ts` |
+| `images` | `hangar-note-images` | a note with a route map and the handle that changes its size, and with the buttons for the text in it (ADR 0038, 0051); the map is drawn by `routeMap.ts`, which also draws its small picture in the list; the other two small pictures come from `pictures.ts` |
 | `format-bar` | `hangar-note-format-bar` | bold words selected with the bar above them, the marks shown only in that line (ADR 0040) |
 | `links` | `hangar-note-links` | a project note with `[[Title]]` links and "Links to this note" naming a private and a project note |
 | `sums` | `hangar-note-sums` | a budget whose results stand pale behind their `=`, one already written (ADR 0047) |
@@ -166,20 +168,27 @@ appear only there. `SCENES` in `run.mjs` lists them in the same order:
 | `colors` | `hangar-note-colors` | the color picker over the settings with its preview in light and dark, the row of colors clear above it and the sidebar folded (ADR 0041) |
 | `archive` | `hangar-note-archive` | the archive's page: six finished notes of three places with "Bring back" |
 | `to-hangar` | `hangar-note-to-hangar` | the dialog "Send to Hangar" with Hangar's agent sessions |
+| `tabs` | `hangar-note-tabs` | one sticky note window with three tabs over the drawn desktop of `sticky` (ADR 0043) |
+| `tasks` | `hangar-note-tasks` | "Open tasks" of All notes, one group per due date, with times and a weekly task (ADR 0036, 0046); the mock dates the tasks relative to the scene's day |
+| `themes` | `hangar-note-themes` | the settings with their menu and the twelve color themes (ADR 0044, 0045); the light image wears Paper, the dark one Ocean; sidebar folded |
+| `selection` | `hangar-note-selection` | five notes selected, their check marks and the selection's bar with their number (ADR 0033, 0055); sidebar folded. The progress of a running action stays the check scene `selection-progress`: the app shows it only from 400 ms on, which five notes do not normally take |
 
 The README shows its images at half width, where the full window is hard to read. `closeUp`
 enlarges the open note (`sums`, `images`, `format-bar`), `zoom` renders the whole app in a smaller
-window and enlarges it (`locked`, `chat`, `models`, `find-replace`, `tasks`, `themes`, `selection`, `paper`, `shared-open`,
-`colors`).
+window and enlarges it (`side-by-side`, `ask`, `chat`, `models`, `task-board`, `locked`, `files`,
+`find-replace`, `paper`, `shared-open`, `colors`, `tasks`, `themes`, `selection`). Most scenes
+with the list beside a note make the list 344 px wide (`WIDE_LIST` in `mock.ts`), so no title is cut
+off beside its symbol, progress and time. `side-by-side` and `links` keep the usual width for the
+notes; a row too narrow for all of it puts progress and time on a line of their own.
 
 Every other scene in `run.mjs` is a check scene (`check: true`): it renders only when named and
 only with `--out`, for a look at a change. Since 0.10.0 the check scenes for pasting an image, for
 its size and for the format bar on a list are named `images-paste`, `images-size` and
 `format-bar-list`. The check scene `quick-search` became the README's `search`, and the filter
 search that had this name is `search-tasks`. Since 0.11.0 `images`, `format-bar`, `colors` and
-`search` are the guide's alone, and since 0.12.0 `sums`, while `selection` is in the
-README. The check scenes `locked-...`, `chat-...` and `tabs-...` show the other states of those
-features.
+`search` are the guide's alone, since 0.12.0 `sums` too, and since
+0.13.0 `tabs`, `tasks`, `themes` and `selection`. The check scenes `locked-...`, `chat-...` and
+`tabs-...` show the other states of those features.
 
 The Team level overview (`team`, a check scene) stays out of the README: titles and times alone
 leave most of the window empty. Rolled up sticky notes (`rolled-up`) stay out as well: a 36 px
@@ -201,9 +210,9 @@ of `HEAD` plus one, because the commit with the images is the last one before th
 release commit may change only the version files and the changelog, so they are not rendered
 again afterwards). `--build <number>` names another one. Every image carries that version in a
 PNG text chunk, and `--version` (also with `--dry-run`) stops before changing anything when an
-image in `docs/images/` shows another version than the build or none carries one. After any
-further commit before the build, render again, with `--build` if the new images go into a commit
-of their own after it.
+image in `docs/images/` shows another version than the build or an image of the screenshot tool
+carries none. After any further commit before the build, render again, with `--build` if the new
+images go into a commit of their own after it.
 
 ## Safety rules carried over from Hangar
 
