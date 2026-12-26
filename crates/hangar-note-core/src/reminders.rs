@@ -691,6 +691,14 @@ fn escape_xml(text: &str) -> String {
         .replace('\'', "&apos;")
 }
 
+/// [`toast_xml`] with one line, without buttons and without a sound: it only says that something
+/// was done (the inbox, ADR 0068).
+pub fn quiet_toast_xml(title: &str, line: &str, launch: &str) -> String {
+    let mut xml = toast_xml(title, &[line.to_owned()], launch, &[]);
+    xml.insert_str(xml.len() - "</toast>".len(), "<audio silent=\"true\"/>");
+    xml
+}
+
 /// The XML of a Windows toast: texts and buttons only, nothing that loads or runs anything.
 /// `launch` is what a click on the toast itself hands back, each button its second value.
 pub fn toast_xml(title: &str, lines: &[String], launch: &str, buttons: &[(&str, &str)]) -> String {
@@ -754,6 +762,14 @@ mod tests {
 
     fn store(dir: &TempDir) -> StateStore {
         StateStore::open(&dir.path().join(STATE_FILE), MetaWrites::Allowed)
+    }
+
+    #[test]
+    fn a_quiet_toast_says_so() {
+        let xml = quiet_toast_xml("App", "<b>", "inbox");
+        assert!(xml.ends_with("<audio silent=\"true\"/></toast>"), "{xml}");
+        assert!(xml.contains("&lt;b&gt;"), "{xml}");
+        assert!(!toast_xml("App", &[], "open", &[]).contains("<audio"));
     }
 
     #[test]

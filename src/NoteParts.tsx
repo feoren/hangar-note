@@ -27,6 +27,7 @@ import {
   CloudCheckIcon,
   DesktopHiddenIcon,
   ImageTextIcon,
+  InboxIcon,
   DesktopIcon,
   EyeIcon,
   LockIcon,
@@ -418,6 +419,12 @@ export function RowMeta({
         <span className="note-row-mark note-row-pin" title={t("pin.pinned")}>
           <PinIcon size={14} />
           <span className="sr-only">{t("pin.pinned")}</span>
+        </span>
+      )}
+      {row.inbox === true && (
+        <span className="note-row-mark" title={t("inbox.mark")}>
+          <InboxIcon size={14} />
+          <span className="sr-only">{t("inbox.mark")}</span>
         </span>
       )}
       {row.archived && (

@@ -68,14 +68,8 @@ pub fn take<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-fn make<R: Runtime>(app: &AppHandle<R>, program: Option<String>) -> Made {
-    // The other writer may have ended since the last look.
-    if app
-        .try_state::<AccessGate>()
-        .is_none_or(|gate| gate.refresh() != Access::Writable)
-    {
-        return Made::Failed(hangar_note_core::notes::READ_ONLY_CODE);
-    }
+/// The clipboard's text, only on an explicit press or command, never logged.
+pub(crate) fn read_clipboard<R: Runtime>(app: &AppHandle<R>) -> Result<String, ClipRefusal> {
     // A clipboard a password manager marked is not read at all (security review N2). Any
     // failure to read (no text, an image, files, a clipboard held open) is "no text"; the
     // plugin's message is not logged, it can quote what the clipboard holds. The sequence number
@@ -85,9 +79,20 @@ fn make<R: Runtime>(app: &AppHandle<R>, program: Option<String>) -> Made {
     let privacy = clip_note::clipboard_privacy();
     let read = clip_note::judge(privacy, || app.clipboard().read_text().ok());
     if !clip_note::unchanged(before, clip_note::clipboard_sequence()) {
-        return Made::Refused(ClipRefusal::Changed);
+        return Err(ClipRefusal::Changed);
     }
-    let text = match read {
+    read
+}
+
+fn make<R: Runtime>(app: &AppHandle<R>, program: Option<String>) -> Made {
+    // The other writer may have ended since the last look.
+    if app
+        .try_state::<AccessGate>()
+        .is_none_or(|gate| gate.refresh() != Access::Writable)
+    {
+        return Made::Failed(hangar_note_core::notes::READ_ONLY_CODE);
+    }
+    let text = match read_clipboard(app) {
         Ok(text) => text,
         Err(refusal) => return Made::Refused(refusal),
     };

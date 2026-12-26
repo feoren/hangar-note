@@ -42,6 +42,7 @@ pub const TRAY_ID: &str = "main";
 const HUB_ITEM: &str = "hub";
 const NEW_ITEM: &str = "new";
 const TODAY_ITEM: &str = "today";
+const INBOX_ITEM: &str = "inbox";
 const SHOW_ALL_ITEM: &str = "show-all";
 const ARRANGE_ITEM: &str = "arrange";
 const QUIT_ITEM: &str = "quit";
@@ -60,6 +61,8 @@ pub struct TrayLabels {
     pub new_note: String,
     /// "Note for today" (ADR 0015): the notes area opens the note of the day.
     pub today: String,
+    /// "Append clipboard to inbox" (ADR 0068).
+    pub inbox: String,
     pub show_all: String,
     /// "Arrange sticky notes" (ADR 0018): every sticky note in columns on the primary monitor.
     pub arrange: String,
@@ -79,6 +82,7 @@ impl Default for TrayLabels {
             all_notes: "All notes".into(),
             new_note: "New note".into(),
             today: "Note for today".into(),
+            inbox: "Add clipboard to inbox".into(),
             show_all: "Show all notes".into(),
             arrange: "Arrange sticky notes".into(),
             desk_sets: "Desktop sets".into(),
@@ -112,6 +116,7 @@ impl TrayLabels {
             all_notes: clean(&self.all_notes, fallback.all_notes),
             new_note: clean(&self.new_note, fallback.new_note),
             today: clean(&self.today, fallback.today),
+            inbox: clean(&self.inbox, fallback.inbox),
             show_all: clean(&self.show_all, fallback.show_all),
             arrange: clean(&self.arrange, fallback.arrange),
             desk_sets: clean(&self.desk_sets, fallback.desk_sets),
@@ -341,12 +346,20 @@ fn watch_host<R: Runtime>(app: AppHandle<R>) {
 
 /// The menu's items in order. A left click opens a new note only where the platform sends click
 /// events; on Linux it does not, so "New note" stands first in the menu.
-fn item_order(clicks_open_new_note: bool) -> [&'static str; 5] {
-    if clicks_open_new_note {
-        [HUB_ITEM, NEW_ITEM, TODAY_ITEM, SHOW_ALL_ITEM, ARRANGE_ITEM]
+fn item_order(clicks_open_new_note: bool) -> [&'static str; 6] {
+    let [first, second] = if clicks_open_new_note {
+        [HUB_ITEM, NEW_ITEM]
     } else {
-        [NEW_ITEM, HUB_ITEM, TODAY_ITEM, SHOW_ALL_ITEM, ARRANGE_ITEM]
-    }
+        [NEW_ITEM, HUB_ITEM]
+    };
+    [
+        first,
+        second,
+        TODAY_ITEM,
+        INBOX_ITEM,
+        SHOW_ALL_ITEM,
+        ARRANGE_ITEM,
+    ]
 }
 
 /// Whether a left click on the icon reaches the app (not on Linux).
@@ -363,6 +376,7 @@ fn menu<R: Runtime>(app: &AppHandle<R>, labels: &TrayLabels) -> tauri::Result<Me
     let hub = item(HUB_ITEM, &labels.all_notes)?;
     let new = item(NEW_ITEM, &labels.new_note)?;
     let today = item(TODAY_ITEM, &labels.today)?;
+    let inbox = item(INBOX_ITEM, &labels.inbox)?;
     let show_all = item(SHOW_ALL_ITEM, &labels.show_all)?;
     let arrange = item(ARRANGE_ITEM, &labels.arrange)?;
     let separator = PredefinedMenuItem::separator(app)?;
@@ -372,12 +386,15 @@ fn menu<R: Runtime>(app: &AppHandle<R>, labels: &TrayLabels) -> tauri::Result<Me
             HUB_ITEM => &hub,
             NEW_ITEM => &new,
             TODAY_ITEM => &today,
+            INBOX_ITEM => &inbox,
             SHOW_ALL_ITEM => &show_all,
             _ => &arrange,
         }
     };
     let main_items: Vec<&MenuItem<R>> = item_order(CLICKS_REACH_APP)
         .into_iter()
+        // Without a clipboard that can be checked there is nothing to append (ADR 0035).
+        .filter(|id| *id != INBOX_ITEM || hangar_note_core::clip_note::available())
         .map(ordered)
         .collect();
     let update;
@@ -452,6 +469,10 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, item: &str) {
         }
         SHOW_ALL_ITEM => {
             windows::show_all_stickies(app);
+            Ok(())
+        }
+        INBOX_ITEM => {
+            crate::inbox::take(app);
             Ok(())
         }
         ARRANGE_ITEM => {
@@ -549,6 +570,7 @@ mod tests {
             all_notes: "Alle Notizen".into(),
             new_note: "Neue Notiz\r\n".into(),
             today: "Notiz für heute".into(),
+            inbox: "An den Eingang".into(),
             show_all: "x".repeat(200),
             arrange: "Haftnotizen ordnen".into(),
             desk_sets: "Sets".into(),
@@ -629,7 +651,14 @@ mod tests {
         assert_eq!(item_order(false)[0], NEW_ITEM);
         for clicks in [true, false] {
             let order = item_order(clicks);
-            for id in [HUB_ITEM, NEW_ITEM, TODAY_ITEM, SHOW_ALL_ITEM, ARRANGE_ITEM] {
+            for id in [
+                HUB_ITEM,
+                NEW_ITEM,
+                TODAY_ITEM,
+                INBOX_ITEM,
+                SHOW_ALL_ITEM,
+                ARRANGE_ITEM,
+            ] {
                 assert_eq!(order.iter().filter(|each| **each == id).count(), 1, "{id}");
             }
         }
@@ -641,7 +670,7 @@ mod tests {
         let labels: TrayLabels = serde_json::from_value(serde_json::json!({
             "allNotes": "a", "newNote": "b", "showAll": "c", "quit": "d", "tooltip": "e",
             "untitled": "f", "installUpdate": "g {version}", "today": "h", "arrange": "i",
-            "deskSets": "j"
+            "deskSets": "j", "inbox": "k"
         }))
         .unwrap();
         assert_eq!(labels.show_all, "c");

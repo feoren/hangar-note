@@ -122,6 +122,13 @@ pub struct BranchRecord {
     pub note: String,
 }
 
+/// The inbox note (ADR 0068): a private note in any scope.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct InboxRecord {
+    pub scope: String,
+    pub note: String,
+}
+
 /// Repository key, then branch name, then its note.
 type BranchRecords = BTreeMap<String, BTreeMap<String, BranchRecord>>;
 
@@ -134,6 +141,7 @@ pub struct Marks {
     archived: BTreeMap<String, BTreeSet<String>>,
     today: Option<TodayRecord>,
     branches: BranchRecords,
+    inbox: Option<InboxRecord>,
     /// Fields of a newer build at the top of the file.
     extra: Map<String, Value>,
 }
@@ -149,6 +157,8 @@ struct OnDisk<'a> {
     today: &'a Option<TodayRecord>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     branches: &'a BranchRecords,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    inbox: &'a Option<InboxRecord>,
     #[serde(flatten)]
     extra: &'a Map<String, Value>,
 }
@@ -291,6 +301,7 @@ impl Document for Marks {
             Some(_) => return None,
         };
         let today = top.remove("today");
+        let inbox = top.remove("inbox");
         let branches = match top.remove("branches") {
             None => Map::new(),
             Some(Value::Object(branches)) => branches,
@@ -311,6 +322,14 @@ impl Document for Marks {
                 }
             }
         }
+        if let Some(Value::Object(inbox)) = inbox {
+            let text = |name: &str| inbox.get(name).and_then(Value::as_str).map(str::to_owned);
+            if let (Some(scope), Some(note)) = (text("scope"), text("note")) {
+                if is_folder_key(&scope) && canonical_id(&note) {
+                    marks.inbox = Some(InboxRecord { scope, note });
+                }
+            }
+        }
         Some(marks)
     }
 
@@ -321,6 +340,7 @@ impl Document for Marks {
             archived: &self.archived,
             today: &self.today,
             branches: &self.branches,
+            inbox: &self.inbox,
             extra: &self.extra,
         })
     }
@@ -367,6 +387,33 @@ impl Marks {
     /// The archived notes of a scope.
     pub fn archived_in(&self, scope: &str) -> BTreeSet<String> {
         self.archived.get(scope).cloned().unwrap_or_default()
+    }
+
+    /// The note new clippings are appended to (ADR 0068).
+    pub fn inbox(&self) -> Option<&InboxRecord> {
+        self.inbox.as_ref()
+    }
+
+    pub fn is_inbox(&self, scope: &str, note: &str) -> bool {
+        self.inbox
+            .as_ref()
+            .is_some_and(|record| record.scope == scope && record.note == note)
+    }
+
+    /// Makes `note` of `scope` the inbox, or, with `inbox` false, lets it go if it is.
+    pub fn set_inbox(&mut self, scope: &str, note: &str, inbox: bool) -> Result<bool, MarkError> {
+        if !is_folder_key(scope) || !canonical_id(note) {
+            return Err(MarkError::InvalidId);
+        }
+        if inbox {
+            self.inbox = Some(InboxRecord {
+                scope: scope.to_owned(),
+                note: note.to_owned(),
+            });
+        } else if self.is_inbox(scope, note) {
+            self.inbox = None;
+        }
+        Ok(inbox)
     }
 
     /// The note of `day`, if one was recorded for it.
@@ -447,6 +494,12 @@ impl Marks {
         }
         carry_member(&mut self.pinned, scope, from, to);
         carry_member(&mut self.archived, scope, from, to);
+        if self.is_inbox(scope, from) {
+            self.inbox = Some(InboxRecord {
+                scope: scope.to_owned(),
+                note: to.to_owned(),
+            });
+        }
         if scope == GENERAL_KEY {
             if let Some(record) = self.today.as_mut().filter(|record| record.note == from) {
                 to.clone_into(&mut record.note);
@@ -472,6 +525,9 @@ impl Marks {
         if scope == GENERAL_KEY && self.today.as_ref().is_some_and(|r| r.note == note) {
             self.today = None;
         }
+        if self.is_inbox(scope, note) {
+            self.inbox = None;
+        }
         for records in self.branches.values_mut() {
             records.retain(|_, record| record.scope != scope || record.note != note);
         }
@@ -493,7 +549,11 @@ impl Marks {
             .values()
             .flat_map(BTreeMap::values)
             .any(|record| record.scope == scope && !listed.contains(record.note.as_str()));
-        pinned || today || branches
+        let inbox = self
+            .inbox
+            .as_ref()
+            .is_some_and(|record| record.scope == scope && !listed.contains(record.note.as_str()));
+        pinned || today || branches || inbox
     }
 
     /// Drops the marks of the scope's notes that are not in `keep` (its notes and its trash).
@@ -507,6 +567,13 @@ impl Marks {
                 .is_some_and(|record| !keep.contains(&record.note))
         {
             self.today = None;
+        }
+        if self
+            .inbox
+            .as_ref()
+            .is_some_and(|record| record.scope == scope && !keep.contains(&record.note))
+        {
+            self.inbox = None;
         }
         for records in self.branches.values_mut() {
             records.retain(|_, record| record.scope != scope || keep.contains(&record.note));
@@ -525,6 +592,27 @@ mod tests {
     const N1: &str = "1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5";
     const N2: &str = "2d3e4f5a-6b7c-4d8e-9fa0-b1c2d3e4f5a6";
     const SCOPE: &str = "0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn the_inbox_is_one_note_and_follows_it() {
+        let mut marks = Marks::default();
+        assert!(marks.set_inbox("general", N1, true).unwrap());
+        marks.set_inbox(SCOPE, N2, true).unwrap();
+        assert!(!marks.is_inbox("general", N1));
+        // Letting another note go changes nothing.
+        marks.set_inbox("general", N1, false).unwrap();
+        assert!(marks.is_inbox(SCOPE, N2));
+        marks.carry_over(SCOPE, N2, N1);
+        assert!(marks.is_inbox(SCOPE, N1));
+        let read = Marks::parse(&marks.to_bytes().unwrap()).unwrap();
+        assert_eq!(read, marks);
+        marks.prune(SCOPE, &BTreeSet::new());
+        assert_eq!(marks.inbox(), None);
+        marks.set_inbox("general", N1, true).unwrap();
+        marks.forget_note("general", N1);
+        assert_eq!(marks.inbox(), None);
+        assert!(marks.set_inbox("x", N1, true).is_err());
+    }
 
     #[test]
     fn days_are_days_of_the_calendar() {

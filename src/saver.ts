@@ -21,6 +21,11 @@ export interface Saver {
    * changes are saved as usual.
    */
   discard: () => void;
+  /**
+   * Called by `save` while it runs: it goes on with this text instead, which replaces the one it
+   * was given and the one waiting. A failed write then keeps this text.
+   */
+  replace: (text: string) => void;
 }
 
 export interface SaverOptions {
@@ -35,6 +40,8 @@ export function createSaver(options: SaverOptions): Saver {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running: Promise<void> | null = null;
   let disposed = false;
+  /** The text the running save writes. */
+  let writing = "";
 
   const clearTimer = () => {
     if (timer !== null) clearTimeout(timer);
@@ -49,15 +56,15 @@ export function createSaver(options: SaverOptions): Saver {
     if (running) return running;
     running = (async () => {
       while (pending !== null && !disposed) {
-        const text = pending;
+        writing = pending;
         pending = null;
         options.onState?.("saving");
         try {
-          await options.save(text);
+          await options.save(writing);
           if (!hasPending()) options.onState?.("saved");
         } catch (error) {
           // Keep the text for the next attempt, unless newer text replaced it meanwhile.
-          if (!hasPending()) pending = text;
+          if (!hasPending()) pending = writing;
           options.onState?.("failed", error);
           break;
         }
@@ -89,6 +96,10 @@ export function createSaver(options: SaverOptions): Saver {
     dispose: () => {
       disposed = true;
       clearTimer();
+    },
+    replace: (text) => {
+      writing = text;
+      pending = null;
     },
     discard: () => {
       pending = null;

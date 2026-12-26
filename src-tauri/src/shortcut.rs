@@ -1,5 +1,6 @@
 //! The key combinations for the whole system, registered through the official global shortcut
-//! plugin: a new note (ADR 0012), the quick search and a note from the clipboard (ADR 0017). The
+//! plugin: a new note (ADR 0012), the quick search and a note from the clipboard (ADR 0017) and
+//! the inbox (ADR 0068). The
 //! choices and their states live in the core (`hangar_note_core::hotkey`); this module registers
 //! the chosen ones, each with its own handler, and remembers what the settings show. A
 //! combination another program holds is no error: the settings say so calmly.
@@ -16,7 +17,7 @@ use tauri_plugin_global_shortcut::{
     GlobalShortcutExt as _, Shortcut, ShortcutEvent, ShortcutState as KeyState,
 };
 
-use crate::{clip_note, windows};
+use crate::{clip_note, inbox, windows};
 
 /// Per action the registered accelerator and its state.
 #[derive(Debug, Default)]
@@ -61,6 +62,7 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
 fn pressed<R: Runtime>(app: &AppHandle<R>, action: GlobalAction) {
     match action {
         GlobalAction::ClipboardNote => clip_note::take(app),
+        GlobalAction::Inbox => inbox::take(app),
         GlobalAction::NewNote | GlobalAction::QuickSearch => {
             crate::from_outside(app, crate::Outside::Key(action));
         }
@@ -77,6 +79,7 @@ pub(crate) fn run<R: Runtime>(app: &AppHandle<R>, action: GlobalAction) {
         }
         GlobalAction::QuickSearch => windows::toggle_quick_search(app),
         GlobalAction::ClipboardNote => clip_note::take(app),
+        GlobalAction::Inbox => inbox::take(app),
     }
 }
 
@@ -100,7 +103,9 @@ pub fn apply<R: Runtime>(
     let mut current = lock(&status.0);
     // The note from the clipboard stays off where the clipboard's privacy mark cannot be read
     // (ADR 0035); its key is never registered there.
-    if action == GlobalAction::ClipboardNote && !hangar_note_core::clip_note::available() {
+    if matches!(action, GlobalAction::ClipboardNote | GlobalAction::Inbox)
+        && !hangar_note_core::clip_note::available()
+    {
         current.insert(action, (None, ShortcutState::Unavailable));
         return ShortcutState::Unavailable;
     }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-inbox-shortcut"
+description = "Enables the set_inbox_shortcut command without any pre-configured scope."
+commands.allow = ["set_inbox_shortcut"]
+
+[[permission]]
+identifier = "deny-set-inbox-shortcut"
+description = "Denies the set_inbox_shortcut command without any pre-configured scope."
+commands.deny = ["set_inbox_shortcut"]

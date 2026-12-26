@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { OpenedNote, Status } from "./api";
+import { seeded, slowDisk, timesIn } from "./appendDisk";
 import { noteTone } from "./colors";
 import type { EditorOptions } from "./editor";
 import type { Look } from "./looks";
@@ -778,6 +779,123 @@ async function press(element: HTMLElement) {
   await settle();
 }
 
+describe("note window: text appended outside while typing (ADR 0068)", () => {
+  async function onDisk() {
+    api.getSticky.mockResolvedValue(note);
+    await render();
+    const disk = slowDisk(note.text, note.version);
+    api.getSticky.mockImplementation(async () => ({ ...note, ...(await disk.read()) }));
+    api.writeSticky.mockImplementation(disk.write);
+    let updates = editor.updates.length;
+    let screen = note.text;
+    const shown = () => {
+      if (editor.updates.length > updates) {
+        updates = editor.updates.length;
+        screen = editor.updates.at(-1) ?? screen;
+      }
+      return screen;
+    };
+    const typed = async (change: (text: string) => string) => {
+      screen = change(shown());
+      await type(screen);
+    };
+    const step = async (fail = false) => {
+      const next = disk.next();
+      if (next === null) return false;
+      await act(async () => {
+        next(fail);
+        await Promise.resolve();
+      });
+      await settle();
+      return true;
+    };
+    const drain = async () => {
+      for (let round = 0; round < 4; round++) {
+        await request("flush");
+        while (await step());
+      }
+    };
+    return { disk, shown, typed, step, drain };
+  }
+
+  it("keeps what is typed while the append is being read", async () => {
+    const { disk, typed, step, drain } = await onDisk();
+    disk.append("clip");
+    await typed((text) => `${text} eins`);
+    await request("flush");
+    await step(); // the write is refused
+    await typed((text) => `${text} zwei`);
+    await drain();
+    expect(disk.text()).toBe("Einkaufen eins zwei\n\nclip\n");
+  });
+
+  it("appends once when the write after the merge fails", async () => {
+    const { disk, typed, step, drain } = await onDisk();
+    disk.append("clip");
+    await typed((text) => `${text} eins`);
+    await request("flush");
+    await step(); // refused
+    await step(); // read
+    await step(true); // the merged write fails
+    await drain();
+    expect(disk.text()).toBe("Einkaufen eins\n\nclip\n");
+  });
+
+  it("takes a second append that falls between the read and the write", async () => {
+    const { disk, typed, step, drain } = await onDisk();
+    disk.append("clip");
+    await typed((text) => `${text} eins`);
+    await request("flush");
+    await step();
+    await step();
+    disk.append("more");
+    await drain();
+    expect(disk.text()).toBe("Einkaufen eins\n\nclip\n\nmore\n");
+    expect(container.querySelector(".note-stuck")).toBeNull();
+  });
+
+  it("has every typed and appended text on disk exactly once, in any order", async () => {
+    for (let seed = 1; seed <= 150; seed++) {
+      const random = seeded(seed);
+      const { disk, shown, typed, step, drain } = await onDisk();
+      const written: string[] = [];
+      let appends = 0;
+      for (let move = 0; move < 40; move++) {
+        const what = random(10);
+        if (what < 3) {
+          const token = `t${String(move)}`;
+          written.push(token);
+          const lines = shown().split("\n");
+          const at = random(lines.length);
+          await typed(() =>
+            lines.map((line, index) => (index === at ? `${line} ${token}` : line)).join("\n"),
+          );
+        } else if (what === 3 && appends < 3) {
+          appends += 1;
+          written.push(`a${String(move)}`);
+          disk.append(`a${String(move)}`);
+        } else if (what === 4) {
+          await request("flush");
+        } else if (what === 5) {
+          await request("outside");
+        } else {
+          await step(random(6) === 0);
+        }
+      }
+      await drain();
+      await request("outside");
+      await drain();
+      for (const token of written) {
+        expect(timesIn(disk.text(), token), `seed ${String(seed)}: ${token}`).toBe(1);
+      }
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    }
+  }, 60_000);
+});
+
 describe("note window: changed outside", () => {
   it("saves with the version it was read with and then with the one each save answers", async () => {
     await render();
@@ -789,6 +907,17 @@ describe("note window: changed outside", () => {
       ["Eins", "v1"],
       ["Zwei", "v2"],
     ]);
+  });
+
+  it("keeps the typed text and one appended outside without asking (ADR 0068)", async () => {
+    api.writeSticky.mockRejectedValueOnce("changed").mockResolvedValue("v9");
+    await render();
+    api.getSticky.mockResolvedValue({ ...note, text: `${note.text}\n\nclip\n`, version: "v7" });
+    await type("Meine Fassung");
+    await request("flush");
+    expect(api.writeSticky).toHaveBeenLastCalledWith("Meine Fassung\n\nclip\n", "v7");
+    expect(container.querySelector(".note-stuck")).toBeNull();
+    expect(api.noteFlushed).toHaveBeenLastCalledWith(true);
   });
 
   it("keeps the text, offers reload and copy, and reloads only after asking", async () => {
@@ -809,17 +938,19 @@ describe("note window: changed outside", () => {
     expect(api.writeSticky).toHaveBeenCalledTimes(1);
     // "Reload" asks first; going back keeps everything.
     await press(buttonNamed(t("notes.reloadNote")));
-    expect(api.getSticky).toHaveBeenCalledTimes(1);
+    // The start, and the look whether the file was only appended to (ADR 0068).
+    expect(api.getSticky).toHaveBeenCalledTimes(2);
     expect(container.textContent).toContain(t("notes.reloadDiscards"));
     await press(buttonNamed(t("notes.reloadCancel")));
     expect(container.textContent).toContain(t("error.changed"));
-    expect(api.getSticky).toHaveBeenCalledTimes(1);
+    // The start, and the look whether the file was only appended to (ADR 0068).
+    expect(api.getSticky).toHaveBeenCalledTimes(2);
     // Confirmed: the note as it is now, and saving goes on with its version.
     api.getSticky.mockResolvedValue({ ...note, text: "Von außen", version: "v7" });
     api.writeSticky.mockResolvedValue("v8");
     await press(buttonNamed(t("notes.reloadNote")));
     await press(buttonNamed(t("notes.reloadConfirm")));
-    expect(api.getSticky).toHaveBeenCalledTimes(2);
+    expect(api.getSticky).toHaveBeenCalledTimes(3);
     expect(container.querySelector(".note-stuck")).toBeNull();
     await request("flush");
     expect(api.writeSticky).toHaveBeenCalledTimes(1);

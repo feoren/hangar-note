@@ -1070,3 +1070,6 @@ What both views show, how a task moves to another day, and which version a tick 
 
 ## [2026-12-25] ingest | ADR 0064: calm sticky notes and the introduction
 When the tools of a sticky note show, what always stays in sight, and who sees the introduction. Pages changed: decisions/0064-calm-sticky-notes-and-introduction.md, index.md.
+
+## [2026-12-26] ingest | ADR 0067, 0068 and 0069: dates while typing, the inbox note and link previews
+When a typed date is offered and when not, who may read the clipboard and how appended and typed text meet, and what a link preview shows. Pages changed: decisions/0067-date-while-typing.md, decisions/0068-inbox-note.md, decisions/0069-link-preview.md, index.md.

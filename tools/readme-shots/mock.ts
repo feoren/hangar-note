@@ -802,6 +802,8 @@ function row(path: string | null, note: MockNote, order: number): NoteRow {
     categories: categoriesOf(note.id),
     pinned: PINNED.has(note.id),
     archived: ARCHIVED.has(note.id),
+    // The check scene of the inbox (ADR 0068): the newest of the listed notes is it.
+    inbox: SCENE === "inbox" && note.title === "Weekly sync",
     card: CARDS.get(note.id) ?? null,
     preview: note.text,
   };
@@ -975,6 +977,8 @@ const settings: SettingsView = {
   quickSearchShortcutState: "active",
   clipboardNoteShortcut: "win-alt-v",
   clipboardNoteShortcutState: "active",
+  inboxShortcut: "off",
+  inboxShortcutState: "off",
   updateChecks: true,
   keepVersions: true,
   // A person who never used the app (ADR 0064).
@@ -1784,6 +1788,18 @@ const handlers: Record<string, (args: Args) => unknown> = {
       clipboardNoteShortcutState: settings.clipboardNoteShortcutState ?? "active",
     };
   },
+  set_inbox_shortcut: (args) => {
+    const choice = args.choice;
+    if (choice === "off" || choice === "win-alt-i" || choice === "win-shift-alt-i") {
+      settings.inboxShortcut = choice;
+      settings.inboxShortcutState = choice === "off" ? "off" : "active";
+    }
+    return {
+      inboxShortcut: settings.inboxShortcut ?? "off",
+      inboxShortcutState: settings.inboxShortcutState ?? "off",
+    };
+  },
+  set_note_inbox: (args) => args.inbox === true,
   set_new_note_shortcut: (args) => {
     const choice = args.choice;
     if (choice === "off" || choice === "win-alt-n" || choice === "win-shift-alt-n") {

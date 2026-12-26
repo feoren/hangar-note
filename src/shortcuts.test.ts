@@ -35,6 +35,10 @@ import {
   newNoteShortcutLabel,
   CLIPBOARD_NOTE_SHORTCUTS,
   clipboardNoteShortcutLabel,
+  INBOX_SHORTCUTS,
+  inboxShortcutLabel,
+  matchPreviewLinkShortcut,
+  previewLinkShortcutLabel,
   matchSearchKey,
   matchSelectionShortcut,
   selectionClick,
@@ -639,6 +643,9 @@ describe("the quick search and the note from the clipboard (ADR 0017)", () => {
     expect(clipboardNoteShortcutLabel("win-alt-v", "windows", en)).toBe("Win+Alt+V");
     expect(clipboardNoteShortcutLabel("win-shift-alt-v", "windows", en)).toBe("Win+Shift+Alt+V");
     expect(clipboardNoteShortcutLabel("win-alt-v", "mac", en)).toBe("⌥⌘V");
+    expect(inboxShortcutLabel("win-alt-i", "windows", en)).toBe("Win+Alt+I");
+    expect(inboxShortcutLabel("win-shift-alt-i", "mac", en)).toBe("⌥⇧⌘I");
+    expect(inboxShortcutLabel("off", "windows", en)).toBeNull();
     expect(quickSearchShortcutLabel("off", "windows", en)).toBeNull();
     expect(clipboardNoteShortcutLabel("off", "linux", en)).toBeNull();
   });
@@ -650,9 +657,10 @@ describe("the quick search and the note from the clipboard (ADR 0017)", () => {
       ...CLIPBOARD_NOTE_SHORTCUTS.map((choice) =>
         clipboardNoteShortcutLabel(choice, "windows", en),
       ),
+      ...INBOX_SHORTCUTS.map((choice) => inboxShortcutLabel(choice, "windows", en)),
     ].filter((label): label is string => label !== null);
-    expect(labels).toHaveLength(6);
-    expect(new Set(labels).size).toBe(6);
+    expect(labels).toHaveLength(8);
+    expect(new Set(labels).size).toBe(8);
     for (const label of labels) {
       expect(label).not.toContain("Ctrl");
       expect(label.startsWith("Win+")).toBe(true);
@@ -1067,5 +1075,26 @@ describe("matchTableBarShortcut", () => {
     for (const other of [{ altKey: false }, { ctrlKey: true }, { shiftKey: true }, { key: "F9" }]) {
       expect(matchTableBarShortcut(event(other))).toBe(false);
     }
+  });
+});
+
+describe("the preview of a link (ADR 0069)", () => {
+  const de = createTranslator("de");
+  const en = createTranslator("en");
+  const press = {
+    key: "Enter",
+    code: "Enter",
+    ctrlKey: false,
+    metaKey: false,
+    altKey: true,
+    shiftKey: true,
+  };
+
+  it("is Alt+Shift+Enter, apart from following the link", () => {
+    expect(matchPreviewLinkShortcut(press)).toBe(true);
+    expect(matchPreviewLinkShortcut({ ...press, shiftKey: false })).toBe(false);
+    expect(matchPreviewLinkShortcut({ ...press, ctrlKey: true })).toBe(false);
+    expect(previewLinkShortcutLabel("windows", de)).toBe("Alt+Umschalt+Eingabe");
+    expect(previewLinkShortcutLabel("mac", en)).toBe("⌥⇧↩");
   });
 });

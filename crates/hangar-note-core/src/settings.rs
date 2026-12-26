@@ -25,7 +25,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::fsio::{
     lock, lock_path_beside, read_capped, take_lock, try_set_aside, write_atomic, StorageCode,
 };
-use crate::hotkey::{ClipboardNoteShortcut, NewNoteShortcut, QuickSearchShortcut};
+use crate::hotkey::{ClipboardNoteShortcut, InboxShortcut, NewNoteShortcut, QuickSearchShortcut};
 use crate::locked::IdleLimit;
 use crate::meta::NoteColor;
 use crate::palette::{self, OwnColor, Palette, PaletteRead};
@@ -407,6 +407,10 @@ pub struct Settings {
     /// through `set_clipboard_note_shortcut`, kept by [`SettingsStore::set`].
     #[serde(default, deserialize_with = "crate::hotkey::tolerant_choice")]
     pub clipboard_note_shortcut: ClipboardNoteShortcut,
+    /// The key combination that appends the clipboard to the inbox (ADR 0068), off by default.
+    /// Changed only through `set_inbox_shortcut`, kept by [`SettingsStore::set`].
+    #[serde(default, deserialize_with = "crate::hotkey::tolerant_choice")]
+    pub inbox_shortcut: InboxShortcut,
     /// The app looks for updates by itself, once a day (ADR 0014); on by default, and a file
     /// without the field or with a value that is no switch gives on. Changed only through
     /// `set_update_checks`, kept by [`SettingsStore::set`].
@@ -607,6 +611,7 @@ impl Default for Settings {
             new_note_shortcut: NewNoteShortcut::default(),
             quick_search_shortcut: QuickSearchShortcut::default(),
             clipboard_note_shortcut: ClipboardNoteShortcut::default(),
+            inbox_shortcut: InboxShortcut::default(),
             update_checks: true,
             last_update_check: None,
             today_template: TodayTemplate::Blank,
@@ -989,6 +994,7 @@ impl SettingsStore {
             new_note_shortcut: _,
             quick_search_shortcut: _,
             clipboard_note_shortcut: _,
+            inbox_shortcut: _,
             update_checks: _,
             last_update_check: _,
             today_template,
@@ -1230,6 +1236,11 @@ impl SettingsStore {
         self.update(|settings| settings.quick_search_shortcut = shortcut)
     }
 
+    /// Stores the key combination of the inbox; the caller registers it.
+    pub fn set_inbox_shortcut(&self, shortcut: InboxShortcut) -> Result<Settings, SettingsError> {
+        self.update(|settings| settings.inbox_shortcut = shortcut)
+    }
+
     /// Stores the key combination of a note from the clipboard; the caller registers it.
     pub fn set_clipboard_note_shortcut(
         &self,
@@ -1307,6 +1318,7 @@ mod tests {
             new_note_shortcut: NewNoteShortcut::WinAltN,
             quick_search_shortcut: QuickSearchShortcut::WinAltF,
             clipboard_note_shortcut: ClipboardNoteShortcut::WinAltV,
+            inbox_shortcut: InboxShortcut::Off,
             update_checks: true,
             last_update_check: None,
             today_template: TodayTemplate::DayPlan,
@@ -1337,7 +1349,7 @@ mod tests {
                 "sidebarOpen": true, "sidebarWidth": 248, "lockedMinutes": 5,
                 "listWidth": null,
                 "lastProject": null, "newNoteShortcut": "win-alt-n",
-                "quickSearchShortcut": "win-alt-f", "clipboardNoteShortcut": "win-alt-v",
+                "quickSearchShortcut": "win-alt-f", "clipboardNoteShortcut": "win-alt-v", "inboxShortcut": "off",
                 "updateChecks": true,
                 "lastUpdateCheck": null, "todayTemplate": "day-plan",
                 "keepVersions": true, "cardMode": "free", "listSort": "changed", "openStickies": "window", "listLines": 3, "noteTint": "full", "reminders": false, "reminderTime": "07:30",

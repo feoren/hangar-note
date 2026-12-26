@@ -42,6 +42,9 @@ import {
   noteFlushed,
   onFlushRequested,
   onHubRequests,
+  onInboxAppended,
+  setNoteInbox,
+  storageError,
   onNotesChanged,
   moveCategory,
   noteTitles,
@@ -97,6 +100,8 @@ import {
   type Template,
   type TodayNote,
 } from "./api";
+import { APPEND_TRIES, mergeAppend } from "./appendMerge";
+import { installLinkPreview } from "./linkPreview";
 import { settingsWith, toggledTheme, type AppSettings } from "./appSettings";
 import {
   categoryCounts,
@@ -126,6 +131,7 @@ import { createDeleteGuard } from "./deleteGuard";
 import { editorDue, localIso } from "./dueDates";
 import { tickAtLine } from "./recur";
 import { dictation, useDictationTarget } from "./useDictation";
+import { dateHintWords } from "./editorDateHint";
 import { createNoteEditor, type EditCommand, type NoteEditor } from "./editor";
 import type { Format } from "./editorFormat";
 import { editorCalc } from "./editorCalc";
@@ -144,6 +150,7 @@ import {
   DesktopIcon,
   GearIcon,
   HistoryIcon,
+  InboxIcon,
   LockIcon,
   PinIcon,
   SearchIcon,
@@ -359,6 +366,8 @@ export interface Row extends NoteRef {
   pinned: boolean;
   /** In the archive (ADR 0032): only a search hit or the archive's own list has such rows. */
   archived: boolean;
+  /** The inbox note (ADR 0068). */
+  inbox?: boolean;
   excerpt: string;
   /** The first two lines of the text, for a list with three lines a note. */
   lines: string[];
@@ -386,6 +395,7 @@ function listedRows(listed: readonly NoteRow[]): Row[] {
         categories: row.categories ?? [],
         pinned: row.pinned ?? false,
         archived: row.archived ?? false,
+        inbox: row.inbox ?? false,
         excerpt: noteExcerpt(row.preview, row.title),
         lines: noteLines(row.preview, row.title, 2),
         progress: checklistProgress(row.preview),
@@ -511,6 +521,16 @@ function current(note: OpenedNote): Current {
     color: note.color,
   };
 }
+
+/** The sentence for a new inbox, by why it was made (ADR 0068; `inbox.rs` picks the same). */
+const INBOX_NEW = {
+  nonechosen: "inbox.newNone",
+  archived: "inbox.newArchived",
+  full: "inbox.newFull",
+} as const;
+
+/** Typed text that waits for its save, against the version it was typed on. */
+type PendingSave = { folder: NoteFolder; id: string; text: string; base: string };
 
 /** The color dot of a swatch or the filter as a custom property (styles.css draws the dot). */
 export function dotStyle(color: NoteColor): Record<string, string> {
@@ -700,11 +720,12 @@ export function useNotesArea(app: AppSettings) {
    * `expected`). It carries that version itself: a reading of the note meanwhile, by whatever
    * path, never makes the save pass over a text that came from outside.
    */
-  const pending = useRef<{ folder: NoteFolder; id: string; text: string; base: string } | null>(
-    null,
-  );
-  /** The version the text in the editor rests on: as it was read, or as its last save left it. */
-  const base = useRef<{ key: string; version: string } | null>(null);
+  const pending = useRef<PendingSave | null>(null);
+  /**
+   * The version the text in the editor rests on: as it was read, or as its last save left it.
+   * `text` is that version's text: what an append outside is told apart by (ADR 0068).
+   */
+  const base = useRef<{ key: string; version: string; text: string } | null>(null);
   /**
    * The note whose file was changed outside (`noteKey`): nothing more is written to it until the
    * person reloads it or leaves it, since every save would be refused the same way.
@@ -1116,9 +1137,51 @@ export function useNotesArea(app: AppSettings) {
   const typed = useCallback(() => pending.current, []);
   const hasPending = useCallback(() => pending.current !== null, []);
 
+  /**
+   * The refused save's note was only appended to outside (the inbox, ADR 0068): puts both into
+   * the editor and the pending save. `false` for every other change.
+   */
+  const takeAppended = useCallback(
+    async (job: PendingSave): Promise<boolean> => {
+      const key = noteKey(job);
+      const stored = base.current;
+      // Only the text the refused save was typed on tells an append apart.
+      if (stored?.key !== key || stored.version !== job.base) return false;
+      let fresh: OpenedNote;
+      try {
+        fresh = await readNote(job.folder, job.id);
+      } catch (error) {
+        // Gone: the refusal stands. A failed reading is a failed save, tried again later.
+        if (storageError(error) === "not-found") return false;
+        throw error;
+      }
+      const open = noteRef.current;
+      const shown = open?.id != null && noteKey({ folder: open.folder, id: open.id }) === key;
+      const waiting = typed();
+      const newest = shown
+        ? textRef.current
+        : waiting !== null && noteKey(waiting) === key
+          ? waiting.text
+          : job.text;
+      const merged = mergeAppend(stored.text, newest, fresh.text);
+      if (merged === null) return false;
+      base.current = { key, version: fresh.version, text: fresh.text };
+      pending.current = { ...job, text: merged, base: fresh.version };
+      if (shown) {
+        textRef.current = merged;
+        editor.current?.update(merged);
+        computeStats(merged, open);
+        setPreviewTick((tick) => tick + 1);
+      }
+      return true;
+    },
+    [computeStats, typed],
+  );
+
   const flushNow = useCallback(async (): Promise<boolean> => {
-    const job = pending.current;
-    if (!job) return true;
+    const first = pending.current;
+    if (!first) return true;
+    let job = first;
     const key = noteKey(job);
     // Changed outside: the text stays pending, the notice already says what to do.
     if (conflict.current === key) return false;
@@ -1130,9 +1193,21 @@ export function useNotesArea(app: AppSettings) {
       return false;
     }
     try {
-      const version = await writeNote(job.folder, job.id, job.text, job.base);
+      let version: string;
+      for (let tries = 1; ; tries += 1) {
+        try {
+          version = await writeNote(job.folder, job.id, job.text, job.base);
+          break;
+        } catch (e) {
+          if (!isChanged(e) || tries >= APPEND_TRIES || !(await takeAppended(job))) throw e;
+          const merged = typed();
+          if (merged === null) throw e;
+          job = merged;
+          pending.current = null;
+        }
+      }
       // What was typed meanwhile, and what is typed next, continues the text just saved.
-      if (base.current?.key === key) base.current = { key, version };
+      if (base.current?.key === key) base.current = { key, version, text: job.text };
       const newer = typed();
       if (newer !== null && noteKey(newer) === key) newer.base = version;
       setUnsaved(false);
@@ -1178,7 +1253,7 @@ export function useNotesArea(app: AppSettings) {
       else report(toNotice(message, "save"));
       return false;
     }
-  }, [fail, hasPending, report, toNotice, typed, t]);
+  }, [fail, hasPending, report, takeAppended, toNotice, typed, t]);
 
   const flush = useCallback((): Promise<boolean> => {
     if (saveTimer.current !== null) {
@@ -1243,6 +1318,7 @@ export function useNotesArea(app: AppSettings) {
           base.current = {
             key: noteKey({ folder: created.folder, id: made.id }),
             version: made.version,
+            text: made.text,
           };
           setNote(created);
           setHeld(false);
@@ -1500,6 +1576,7 @@ export function useNotesArea(app: AppSettings) {
       codeCopy: { label: t("code.copy"), copied: t("code.copied"), copy: copyText },
       hiddenChar: (code) => tRef.current("code.hiddenChar", { code }),
       due: editorDue(t),
+      dateHint: dateHintWords(t),
       calc: editorCalc(t),
       formatBar: formatBarWords(t, PLATFORM),
       images: {
@@ -1598,6 +1675,7 @@ export function useNotesArea(app: AppSettings) {
       base.current = {
         key: noteKey({ folder: open.folder, id: fresh.id }),
         version: fresh.version,
+        text: fresh.text,
       };
       show(open, fresh.text, focus);
     },
@@ -1760,6 +1838,7 @@ export function useNotesArea(app: AppSettings) {
     const open = noteRef.current;
     if (open?.id == null || open.onDesktop || creating.current !== null || textWaits()) return;
     const key = noteKey({ folder: open.folder, id: open.id });
+    const known = base.current?.version;
     let fresh: OpenedNote;
     try {
       fresh = await readNote(open.folder, open.id);
@@ -1770,6 +1849,8 @@ export function useNotesArea(app: AppSettings) {
     // A save that started while the note was read has taken its text out of `pending`; the text
     // in the editor is newer than the file read here.
     if (noteRef.current !== open || textWaits() || saving.current !== run) return;
+    // Another reading was taken meanwhile: this one may be older.
+    if (base.current?.version !== known) return;
     if (base.current?.key === key && base.current.version === fresh.version) return;
     // The focus stays where it is, as the editor does.
     showNote(fresh, false);
@@ -1800,6 +1881,10 @@ export function useNotesArea(app: AppSettings) {
       reloadTemplates();
     };
     window.addEventListener("focus", onFocus);
+    const appended = onInboxAppended((said) => {
+      const key = said.new === null ? "inbox.appended" : INBOX_NEW[said.new];
+      inform({ message: tRef.current(key, { title: said.title }) });
+    }).catch(() => null);
     const unlisten = onNotesChanged(() => {
       if (reloadsHeld.current) return;
       reloadFolders();
@@ -1815,8 +1900,9 @@ export function useNotesArea(app: AppSettings) {
       window.removeEventListener("focus", onFocus);
       window.clearInterval(tick);
       void unlisten.then((stop) => stop?.());
+      void appended.then((stop) => stop?.());
     };
-  }, [loadStatus, reloadFolders, reloadCategories, reloadTemplates]);
+  }, [loadStatus, reloadFolders, reloadCategories, reloadTemplates, inform]);
 
   // Search across all notes, shortly after the last keystroke. Filters without a text (ADR 0025)
   // look through every private note, as "All notes" lists them; the rows show filtered.
@@ -2439,6 +2525,40 @@ export function useNotesArea(app: AppSettings) {
       }
     },
     [flush],
+  );
+
+  // The preview of a link to another note (ADR 0069), in the editor and the preview alike.
+  useEffect(
+    () =>
+      installLinkPreview({
+        read: async (title) => {
+          const open = noteRef.current;
+          const known = targetsRef.current;
+          if (open === null || known === null) throw new Error("The titles are not read yet");
+          const found = resolveLink(known, keyOfFolder(open.folder), title);
+          if (found === null) return null;
+          const note = await readNote({ path: found.path }, found.id);
+          return { title: note.title, text: note.text };
+        },
+        render: async (markdown) => {
+          const { renderMarkdown } = await import("./markdownPreview");
+          return renderMarkdown(markdown, true);
+        },
+        words: {
+          label: (title) => tRef.current("preview.label", { title }),
+          get missing() {
+            return tRef.current("preview.missing");
+          },
+          get failed() {
+            return tRef.current("preview.failed");
+          },
+          get empty() {
+            return tRef.current("preview.empty");
+          },
+          progress: (done, total) => tRef.current("notes.progress", { done, total }),
+        },
+      }),
+    [keyOfFolder],
   );
 
   // Preview: rendered from the text, again after each pause while typing.
@@ -3971,6 +4091,24 @@ export function useNotesArea(app: AppSettings) {
           },
         ];
 
+  /** "Use as inbox note" (ADR 0068): one private note that the clipboard is appended to. */
+  const inboxItem = (row: Row | undefined): MenuItem[] =>
+    row === undefined || !writable || row.archived
+      ? []
+      : [
+          {
+            type: "action",
+            key: "inbox",
+            label: t(row.inbox === true ? "inbox.stop" : "inbox.use"),
+            icon: <InboxIcon size={14} />,
+            run: () => {
+              void setNoteInbox(row.folder, row.id, row.inbox !== true)
+                .catch(fail)
+                .finally(() => void reloadRef.current());
+            },
+          },
+        ];
+
   /** "Save as template": the note as it is saved, under its title (ADR 0015). */
   const saveAsTemplate = (ref: NoteRef) => {
     withSaved(ref, async (folder, id) => {
@@ -4255,6 +4393,7 @@ export function useNotesArea(app: AppSettings) {
             },
           },
           ...pinItem(openRow()),
+          ...inboxItem(openRow()),
           ...archiveItem({ folder: note.folder, id: note.id }, note.title, note.archived ?? false),
           ...(writable && !note.onDesktop
             ? [
@@ -4324,6 +4463,7 @@ export function useNotesArea(app: AppSettings) {
       },
     },
     ...pinItem(row),
+    ...inboxItem(row),
     ...archiveItem(row, row.title, row.archived),
     ...(writable && !row.onDesktop
       ? [
@@ -5822,6 +5962,8 @@ export function useNotesArea(app: AppSettings) {
     quickSearchShortcutState: settings?.quickSearchShortcutState,
     clipboardNoteShortcut: settings?.clipboardNoteShortcut,
     clipboardNoteShortcutState: settings?.clipboardNoteShortcutState,
+    inboxShortcut: settings?.inboxShortcut,
+    inboxShortcutState: settings?.inboxShortcutState,
     // Actions
     openNote,
     newNote,

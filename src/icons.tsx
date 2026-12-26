@@ -250,6 +250,15 @@ export function PinIcon(props: IconProps) {
   );
 }
 
+/** A tray with an arrow into it: the inbox note (ADR 0068). */
+export function InboxIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M2.5 9.5v4h11v-4M2.5 9.5H6l1 1.5h2l1-1.5h3.5M8 2.5v5.5M5.5 5.5 8 8l2.5-2.5" />
+    </Svg>
+  );
+}
+
 /** A calendar sheet: the note of the day (ADR 0015). */
 export function CalendarIcon(props: IconProps) {
   return (

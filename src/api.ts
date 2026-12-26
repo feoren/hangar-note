@@ -53,6 +53,8 @@ export interface NoteRow {
   pinned?: boolean;
   /** In the archive (ADR 0032); left out by an older backend. */
   archived?: boolean;
+  /** The inbox note (ADR 0068); left out by an older backend. */
+  inbox?: boolean;
   /** Where its card lies in the paper look (ADR 0039); none for a card in the columns. */
   card?: CardPlace | null;
   /** The start of the content (at most 16 KiB). */
@@ -72,6 +74,7 @@ export interface SearchHit {
   categories?: string[];
   pinned?: boolean;
   archived?: boolean;
+  inbox?: boolean;
   card?: CardPlace | null;
   /** Found only in the text of one of its images (ADR 0051). */
   fromImage?: boolean;
@@ -321,6 +324,8 @@ export interface ShortcutView {
 export type QuickSearchShortcut = "off" | "win-alt-f" | "win-shift-alt-f";
 /** The key combination of a note from the clipboard (ADR 0017). */
 export type ClipboardNoteShortcut = "off" | "win-alt-v" | "win-shift-alt-v";
+/** The key combination that appends the clipboard to the inbox note (ADR 0068). */
+export type InboxShortcut = "off" | "win-alt-i" | "win-shift-alt-i";
 
 /** As `set_quick_search_shortcut` answers. */
 export interface QuickSearchShortcutView {
@@ -332,6 +337,12 @@ export interface QuickSearchShortcutView {
 export interface ClipboardNoteShortcutView {
   clipboardNoteShortcut: ClipboardNoteShortcut;
   clipboardNoteShortcutState: ShortcutState;
+}
+
+/** As `set_inbox_shortcut` answers. */
+export interface InboxShortcutView {
+  inboxShortcut: InboxShortcut;
+  inboxShortcutState: ShortcutState;
 }
 
 /** What the quick search window learns of the settings: its look, nothing else. */
@@ -470,6 +481,9 @@ export interface SettingsView extends Settings {
   quickSearchShortcutState?: ShortcutState;
   clipboardNoteShortcut?: ClipboardNoteShortcut;
   clipboardNoteShortcutState?: ShortcutState;
+  /** The inbox's combination (ADR 0068); left out by an older backend. */
+  inboxShortcut?: InboxShortcut;
+  inboxShortcutState?: ShortcutState;
   /** Whether the app looks for updates by itself (ADR 0014); left out by an older backend. */
   updateChecks?: boolean;
   /** Whether earlier versions of the notes are kept (ADR 0019); left out by an older backend. */
@@ -503,6 +517,8 @@ export interface TrayLabels {
   newNote: string;
   /** "Note for today" (ADR 0015). */
   today: string;
+  /** "Append clipboard to inbox" (ADR 0068). */
+  inbox: string;
   showAll: string;
   /** "Arrange sticky notes" (ADR 0018). */
   arrange: string;
@@ -1304,6 +1320,11 @@ export const setQuickSearchShortcut = (choice: QuickSearchShortcut) =>
 /** The same for a note from the clipboard (ADR 0017). */
 export const setClipboardNoteShortcut = (choice: ClipboardNoteShortcut) =>
   invoke<ClipboardNoteShortcutView>("set_clipboard_note_shortcut", { choice });
+export const setInboxShortcut = (choice: InboxShortcut) =>
+  invoke<InboxShortcutView>("set_inbox_shortcut", { choice });
+/** Makes a private note the inbox or lets it go (ADR 0068). */
+export const setNoteInbox = (folder: NoteFolder, id: string, inbox: boolean) =>
+  invoke<boolean>("set_note_inbox", { folder, id, inbox });
 
 /**
  * The rows of the quick search as the window keeps them: each field checked, a row that lacks
@@ -1555,6 +1576,15 @@ function onSignal(event: string, handler: () => void): Promise<UnlistenFn> {
 
 export const onNotesChanged = (handler: () => void) => onSignal(NOTES_CHANGED_EVENT, handler);
 export const onHubRequests = (handler: () => void) => onSignal(HUB_REQUESTS_EVENT, handler);
+/** Text was appended to the inbox note `title`; `new` says why it was made just now. */
+export interface InboxAppended {
+  title: string;
+  new: "nonechosen" | "archived" | "full" | null;
+}
+export const onInboxAppended = (handler: (said: InboxAppended) => void) =>
+  listen<InboxAppended>("inbox-appended", ({ payload }) => {
+    handler(payload);
+  });
 export const onHangarSessionsChanged = (handler: () => void) =>
   onSignal(HANGAR_SESSIONS_CHANGED_EVENT, handler);
 export const onHangarWaitingChanged = (handler: () => void) =>

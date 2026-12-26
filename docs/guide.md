@@ -34,6 +34,14 @@ opens them again.
 - **Due dates for tasks.** Type `@` in a task and pick _Today_, _Tomorrow_, _Next Monday_ or a day
   of your own. The date stays plain Markdown in the text, such as `@2026-12-01`, and Obsidian's
   calendar dates are read as well.
+- **Dates while you type.** Write "tomorrow 2 pm dentist" and a quiet hint at the end of the line
+  says which task `Tab` would make of it, with its due date and reminder. The date and time stand
+  at the start or the end of the line; where the app is not sure, it offers nothing. A time without
+  a day is never offered. "Friday dentist" and "tomorrow at 9 dentist" work too. So do short forms
+  such as "dentist Mon 2pm" and "Jan 12 at 7pm"; a weekday that does not fit the date written
+  beside it gets no offer. `Ctrl+Z` takes it back in one step, `Escape` hides the hint for that
+  line. It understands the language of the interface, only days ahead, and nothing in code, links,
+  headings or tables. Shared and locked notes have no hint.
 - **Times and repeating tasks.** After a date, `@` also offers a time and _Daily_, _Weekdays_,
   _Weekly_, _Monthly_ or _Yearly_; in the text they read like `@2026-12-01 09:00 @weekly`. Tick a
   repeating task and the next one appears right above it; one _Undo_ takes both back.
@@ -97,10 +105,22 @@ opens them again.
 - **A note from the clipboard.** `Win+Alt+V` turns the copied text into a note at once, with the
   name of the program in front and the time. It shows briefly without taking the focus. Images,
   files and text a password manager marks as private never become a note.
+- **An inbox note.** Copy text in any program, press the key, and it is added at the end of one
+  note, after a blank line. Choose the note with _Use as inbox note_ in its menu; without one, the
+  first time makes a note called _Inbox_. If that note is in the trash, archived, locked or full,
+  a new inbox is made, so nothing is lost, and the message says why. A silent notification names the note and a click on it opens it; with
+  notifications turned off in Windows you see only the note itself, which shows briefly on the
+  desktop or changes where it already lies. The key is off until you choose one in the settings
+  (`Win+Alt+I` or `Win+Shift+Alt+I`); the tray menu does the same. Text a password
+  manager marks as private is never taken, and earlier versions bring back the note as it was.
 - **Links between notes.** `[[Title]]` points to another note and opens it with one click. Typing
   `[[` suggests titles, and renaming a note updates the links to it. In the main window, _Links to
   this note_ under the open note lists the notes that point to it, naming the project of one from
   elsewhere.
+- **A look at a linked note.** Rest the pointer on a `[[link]]`, or press `Alt+Shift+Enter` with
+  the cursor in it, and a small box shows the start of that note and how many tasks are done,
+  without opening it. `Escape` closes it. It works in the main window; web links have none, and a
+  link to a locked note says there is no such note.
 - **Earlier versions.** Hangar Note keeps the last states of each note on this computer, in its own
   folder and never in Hangar's. Text you deleted by mistake comes back with one click, and the text
   you had before restoring is kept as a version too. A switch in the settings turns this off.
@@ -599,6 +619,10 @@ editor needs for typing.
   and `Ctrl+Shift+PageDown` move the focused tab
 - `Win+Alt+N` anywhere in Windows: a new sticky note, ready to type in (change it or switch it off
   in the settings; `Win+Shift+Alt+N` is the other choice)
+- `Win+Alt+I` anywhere in Windows, once turned on: add the copied text to the inbox note
+  (`Win+Shift+Alt+I` is the other choice)
+- `Tab` on a line with a recognized date: make it a task; `Escape` hides the hint
+- `Alt+Enter` with the cursor in a link: open the note; `Alt+Shift+Enter`: preview it
 - `F2`: rename the open note, or a color or category in the sidebar
 - `Delete` on a note in the list: move it to the trash
 - `Ctrl+click`, `Shift+click` on notes in the list: select several, `Ctrl+A` selects every note

@@ -12,6 +12,7 @@ pub mod hello;
 pub mod image_gate;
 pub mod image_text;
 pub mod import;
+mod inbox;
 pub mod jumplist;
 pub mod locked;
 pub mod locked_windows;
@@ -472,6 +473,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             app.manage(windows::SearchLife::default());
             app.manage(windows::Peeks::default());
             app.manage(hangar_note_core::clip_note::ClipGate::default());
+            app.manage(inbox::InboxGate::default());
             shortcut::apply(app.handle(), GlobalAction::NewNote, stored.new_note_shortcut);
             shortcut::apply(
                 app.handle(),
@@ -483,6 +485,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
                 GlobalAction::ClipboardNote,
                 stored.clipboard_note_shortcut,
             );
+            shortcut::apply(app.handle(), GlobalAction::Inbox, stored.inbox_shortcut);
             app.manage(jumplist::JumpList::default());
             app.manage(BoundsSaver::start(service.clone()));
             app.manage(windows::RolledNotes::default());
@@ -721,6 +724,8 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::set_new_note_shortcut,
             commands::set_quick_search_shortcut,
             commands::set_clipboard_note_shortcut,
+            commands::set_inbox_shortcut,
+            commands::set_note_inbox,
             commands::search_settings,
             commands::quick_search,
             commands::open_search_hit,

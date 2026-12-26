@@ -6,6 +6,9 @@ Catalog of all wiki pages. Updated on every ingest.
 - [[overview]]: state of knowledge, open risks and questions (sources: 14, updated: 2026-12-22)
 
 ## Decisions
+- [[0069-link-preview]]: accepted: resting on a link, or a key in it, shows the start of the linked note; it is never opened, holds no links or pictures of its own, and locked notes count as missing (sources: 0, updated: 2026-12-26)
+- [[0068-inbox-note]]: accepted: one private note takes the clipboard by a key or the tray, never by a command of a window; text typed at the same moment is merged so neither is lost (sources: 0, updated: 2026-12-26)
+- [[0067-date-while-typing]]: accepted: a line with a clear day offers to become a task with its due date on Tab; without a day, or where words are not clear, nothing is offered (sources: 0, updated: 2026-12-26)
 - [[0064-calm-sticky-notes-and-introduction]]: accepted: a sticky note shows only its text at rest, tools come with pointer or keyboard and never take a click unseen; three skippable steps greet new users, the setting "intro" starts only in an unused data folder (sources: 0, updated: 2026-12-25)
 - [[0062-today-and-calendar]]: accepted: "Today" and a month calendar over the open tasks; a task moves to another day by drag or keyboard, only the ten characters of its date change, and writes follow only versions our own writes made (sources: 0, updated: 2026-12-25)
 - [[0061-note-list-and-saved-searches]]: accepted: the note list is grouped by calendar date and sorted by last change or title; saved searches live in their own searches.json, hold only the search text and clear the filters when opened (sources: 0, updated: 2026-12-25)

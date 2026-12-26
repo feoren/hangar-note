@@ -82,6 +82,7 @@ import {
 import { roll, setRepeat, setTime, untickOffsets, type LineEdit } from "./recur";
 import { calculations, takeCalculation, type EditorCalc } from "./editorCalc";
 import { codeColors } from "./editorCode";
+import { dateHint, hideDateHint, takeDateHint, type DateHintWords } from "./editorDateHint";
 import { dictationInsert } from "./dictation";
 import {
   chatPreview,
@@ -289,6 +290,11 @@ export interface EditorOptions {
    * suggestions today, tomorrow, next Monday and "Pick a date". Without it, both are off.
    */
   due?: EditorDue;
+  /**
+   * The hint for a day written in words (ADR 0067); only where a task's reminder can come, so
+   * never in shared or locked notes. Needs `due`.
+   */
+  dateHint?: DateHintWords;
   /** Results of calculations behind their `=` (ADR 0047); without it, none show. */
   calc?: EditorCalc;
   /** Images in the text (ADR 0038): shown below their line and taken from a paste. */
@@ -538,7 +544,11 @@ function linkDecorations(view: EditorView, links: EditorLinks): DecorationSet {
         ranges.push(
           Decoration.mark({
             class: classes.join(" "),
-            attributes: { title: links.hint(link.target, exists) },
+            attributes: {
+              title: links.hint(link.target, exists),
+              // Found by the link's preview (ADR 0069).
+              "data-note-link": link.target,
+            },
           }).range(start, end),
         );
         ranges.push(quiet.range(end, end + 2));
@@ -1589,6 +1599,9 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
             ? []
             : [{ key: "Tab", run: takeCalculation(options.calc) }]),
           { key: "Tab", run: tableTab(1), shift: tableTab(-1) },
+          { key: "Tab", run: takeDateHint },
+          // The notes area has no handler of its own for it (ADR 0067).
+          { key: "Escape", run: hideDateHint },
           { key: "Tab", run: indentList(true), shift: indentList(false) },
           ...defaultKeymap,
           ...historyKeymap,
@@ -1606,6 +1619,7 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
         options.due === undefined ? [] : duePlugin(options.due),
         completions(options.links?.suggest, options.due, options.links !== undefined),
         options.calc === undefined ? [] : calculations(options.calc),
+        options.dateHint === undefined ? [] : dateHint(options.dateHint),
         images(),
         quietMarkdown({
           links: options.links !== undefined,
@@ -1742,7 +1756,8 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     closeFormatBar: () =>
       (completionStatus(view.state) === "active" && closeCompletion(view)) ||
       leaveTableBar(view) ||
-      closeFormatBar(view),
+      closeFormatBar(view) ||
+      hideDateHint(view),
     find: (action) => {
       search.run(view, action);
     },

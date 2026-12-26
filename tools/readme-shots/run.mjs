@@ -1229,6 +1229,65 @@ function introScenes() {
 }
 
 /**
+ * Check scenes of the hint for a date (ADR 0067), the inbox note (ADR 0068) and the preview of a
+ * link (ADR 0069).
+ */
+function textScenes() {
+  const type = (selector) => ({
+    run: `(() => {
+      const content = ${DOC}.querySelector(${JSON.stringify(selector)});
+      content.focus();
+      const view = content.ownerDocument.defaultView;
+      content.dispatchEvent(new view.KeyboardEvent("keydown", { key: "End", code: "End", keyCode: 35, ctrlKey: true, bubbles: true, cancelable: true }));
+      return true;
+    })()`,
+    ready: "true",
+  });
+  const write = (text) => ({
+    run: `(() => ${DOC}.execCommand("insertText", false, ${JSON.stringify(text)}))()`,
+    ready: shows(".cm-date-hint"),
+  });
+  const line = [
+    { run: `(() => ${DOC}.execCommand("insertParagraph"))()`, ready: "true" },
+    { run: `(() => ${DOC}.execCommand("insertParagraph"))()`, ready: "true" },
+    write("morgen 14 Uhr Zahnarzt"),
+  ];
+  const app = (name, steps) => ({
+    name,
+    file: `hangar-note-${name}`,
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [{ ready: count(".note-row, .card-open", 7) }, ...steps],
+  });
+  return [
+    app("date-hint", [...openNote("Gift ideas"), type(".note-body .cm-content"), ...line]),
+    {
+      name: "date-hint-sticky",
+      file: "hangar-note-date-hint-sticky",
+      check: true,
+      maxBytes: 300 * KB,
+      page: "sticky.html",
+      look: "hangar",
+      boot: STICKY_BOOT,
+      steps: [type(".note .cm-content"), ...line],
+    },
+    app("inbox", []),
+    app("link-preview", [
+      ...openNote("Release checklist"),
+      {
+        run: `(() => {
+          const link = ${DOC}.querySelector(".note-body [data-note-link]");
+          link.dispatchEvent(new (link.ownerDocument.defaultView.MouseEvent)("mouseover", { bubbles: true }));
+          return true;
+        })()`,
+        ready: shows(".link-preview:not([hidden]) h2"),
+      },
+    ]),
+  ];
+}
+
+/**
  * The scenes: the README's first, in the order its images appear, then the ones only the user
  * guide shows, then the check scenes. `file`:
  * the image name without scheme; `maxBytes`: the size limit of one image; `page`: the harness page to load (default index.html, the main window); `look`:
@@ -1248,6 +1307,7 @@ function introScenes() {
  * `SCENE`).
  */
 const SCENES = [
+  ...textScenes(),
   ...calmScenes(),
   ...introScenes(),
   ...["day", "calendar"].flatMap((place) => [
