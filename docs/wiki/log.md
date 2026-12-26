@@ -1094,3 +1094,6 @@ In which order notes are written so that text is never missing, which titles are
 
 ## [2026-12-26] ingest | ADR 0079 to 0081: symbols, pictures in the list, spacing
 Where a symbol is kept, how untrusted images are drawn with limits, and how the spacing leaves "Normal" as it was. Pages changed: decisions/0079-symbol-per-note.md, decisions/0080-pictures-in-the-list.md, decisions/0081-spacing-of-list-and-sidebar.md, index.md.
+
+## [2026-12-26] update | ADR 0003: tags and README images carry the build number
+From 0.13.0 on releases are tagged `vX.Y.Z-B` (older tags stay and are still found), and the README images show the build number of the release they belong to; `tools/release.py --version` stops when they do not. Pages changed: decisions/0003-version-scheme.md, decisions/0014-updater.md, syntheses/release-process.md.

@@ -22,6 +22,8 @@ too; there is no default. It must be an absolute path to a plain folder (no link
 outside the repository; a missing folder is created by the first build if a folder above it exists.
 
 Version scheme (docs/wiki/pages/decisions/0003-version-scheme.md): Major.Minor.Revision-Build.
+The tag is vX.Y.Z-B; releases published before that keep their tag vX.Y.Z and are still found by
+--release X.Y.Z. --version stops when the README images were rendered for another build number.
 The build number B is `git rev-list --count HEAD` of the built state; Hangar Note has no base, so
 a missing buildNumberBase in package.json counts as 0. Internally the files carry X.Y.Z+B (Tauri
 turns it into the Windows file version X.Y.Z.B); shown and in file names it is X.Y.Z-B.
@@ -81,9 +83,9 @@ undated; it is refused while the current top entry is not released.
      insteadOf or pushInsteadOf rule for the host) or when the repository's own config (its
      .git/config and every file included from there) sets core.sshCommand, core.askPass or
      credential.*,
-  3. refuses when tag vX.Y.Z exists locally, on the server or as a release there, or when the
-     token has no push permission for the repository,
-  4. creates the tag, pushes main and the tag atomically to that fetch URL (never `git push
+  3. refuses when a tag or release of this X.Y.Z exists locally, on the server or as a release
+     there, or when the token has no push permission for the repository,
+  4. creates the tag vX.Y.Z-B, pushes main and the tag atomically to that fetch URL (never `git push
      origin`: origin also pushes to GitHub) and checks that git reports exactly that URL,
   5. creates the release through the Forgejo API as a draft, uploads the installer, its updater
      signature, SHA256SUMS.txt and latest.json (from 0.4.0 on, checked against each other, the
@@ -97,7 +99,7 @@ undated; it is refused while the current top entry is not released.
 
 --publish github (later, after the owner's go):
   Uploads the same files of <release folder>/<X.Y.Z-B>/ without building again: checks them as above,
-  needs the local tag vX.Y.Z from the Forgejo step (its parent must be BUILD_COMMIT), pushes that
+  needs the local tag from the Forgejo step (its parent must be BUILD_COMMIT), pushes that
   commit as main and the tag to the single push URL of the remote github, then runs
   `gh release create` as a draft with the files and publishes it with `gh release edit`. The
   release notes reach gh through standard input, never as a file in the release folder. The
@@ -872,9 +874,78 @@ def display(internal):
     return internal.replace("+", "-")
 
 
-def tag_name(base_version):
-    """0.1.0 -> v0.1.0. The tag names the release, not the build."""
+def tag_name(version):
+    """0.1.0+14 -> v0.1.0-14, the tag of a release (ADR 0003: shown versions carry the build)."""
+    return "v%s" % display(version)
+
+
+def legacy_tag_name(base_version):
+    """0.1.0 -> v0.1.0, the tag of releases published before the tag carried the build number.
+    Those tags stay as they are, so their releases are still found by it."""
     return "v%s" % base_version
+
+
+def is_version_tag(tag, base_version):
+    return re.match(r"^v%s(-\d+)?$" % re.escape(base_version), tag) is not None
+
+
+def version_tags(base_version):
+    """Every local tag of X.Y.Z, in either form."""
+    name = legacy_tag_name(base_version)
+    listed = git("tag", "--list", name, name + "-*").splitlines()
+    return sorted(tag for tag in listed if is_version_tag(tag, base_version))
+
+
+def release_tag(version):
+    """The tag of the built release X.Y.Z+B: the old form when that is how it was published,
+    otherwise the one with the build number, whether it exists yet or not."""
+    tag = tag_name(version)
+    legacy = legacy_tag_name(dotted(parse_version(version)[0]))
+    if local_tag_commit(tag) is None and local_tag_commit(legacy) is not None:
+        return legacy
+    return tag
+
+
+# The README images name the version they were rendered with in a PNG text chunk, written by
+# tools/readme-shots (stampVersion in png.mjs).
+IMAGE_VERSION_KEY = b"hangar-note-version"
+README_IMAGES = ROOT / "docs" / "images"
+# How the screenshot tool names every image it writes into docs/images.
+RENDERED_IMAGE_PREFIX = "hangar-note-"
+
+
+def image_version(data):
+    """The version a README image was rendered with, or None without the text chunk."""
+    offset = 8
+    while offset + 8 <= len(data):
+        length, kind = struct.unpack_from(">I4s", data, offset)
+        if kind == b"tEXt":
+            key, _, value = data[offset + 8 : offset + 8 + length].partition(b"\0")
+            if key == IMAGE_VERSION_KEY:
+                return value.decode("ascii", "replace")
+        offset += 12 + length
+    return None
+
+
+def readme_image_problem(images, version):
+    """Why the README images do not show the build `version` (X.Y.Z+B), or None. Every image of
+    the screenshot tool must carry that version: one without the text chunk is left over from an
+    older release. Other pictures may lie beside them; at least one image must carry the version."""
+    wanted = display(version)
+    found = {path.name: image_version(path.read_bytes()) for path in sorted(Path(images).glob("*.png"))}
+    other = [
+        "%s (%s)" % (name, shown or "no version")
+        for name, shown in found.items()
+        if shown != wanted and (shown is not None or name.startswith(RENDERED_IMAGE_PREFIX))
+    ]
+    if wanted in found.values() and not other:
+        return None
+    detail = "others show: %s" % ", ".join(other) if other else "none carries a version"
+    return (
+        "the README images must show %s; %s. Run `pnpm readme:shots`, delete images it no longer "
+        "writes and commit them as the last commit before the build (after more commits: "
+        "`pnpm readme:shots --build <number>`)" % (wanted, detail)
+    )
 
 
 def installer_name(version):
@@ -1510,9 +1581,9 @@ def github_repository():
     return urls[0], "%s/%s" % (remote.owner, remote.repo)
 
 
-def download_url(repo, base_version, installer):
+def download_url(repo, tag, installer):
     """Where the installer of a release lies on GitHub; latest.json names it for the updater."""
-    return "https://%s/%s/releases/download/%s/%s" % (GITHUB_HOST, repo, tag_name(base_version), installer)
+    return "https://%s/%s/releases/download/%s/%s" % (GITHUB_HOST, repo, tag, installer)
 
 
 def utc_timestamp(moment):
@@ -1791,7 +1862,9 @@ def read_release_manifest(target, version, repo):
         fail("%s does not belong to version %s; run --version first" % (path, version))
     setup_name = url.rsplit("/", 1)[1]
     parsed = parse_version(version)
-    if parsed is None or url != download_url(repo, dotted(parsed[0]), setup_name):
+    # Either tag form: publishing compares the URL with the tag that really exists.
+    tags = [] if parsed is None else [tag_name(version), legacy_tag_name(dotted(parsed[0]))]
+    if url not in [download_url(repo, tag, setup_name) for tag in tags]:
         fail("%s names another download than the one of %s on %s" % (LATEST_NAME, version, GITHUB_HOST))
     if not (Path(target) / setup_name).is_file():
         fail("%s is missing; run --version first" % (Path(target) / setup_name))
@@ -1831,7 +1904,8 @@ def collect_linux(bundles, signature, version, target, verifier, repo):
     write_checksums(target, [setup_name, appimage_name, deb_name])
     manifest["platforms"][LINUX_PLATFORM] = {
         "signature": signature,
-        "url": download_url(repo, dotted(parse_version(version)[0]), appimage_name),
+        # Beside the installer: the same release, so the same tag.
+        "url": manifest["platforms"][UPDATER_PLATFORM]["url"].rsplit("/", 1)[0] + "/" + appimage_name,
     }
     (target / LATEST_NAME).write_bytes(latest_json_bytes(manifest))
     return setup_name, [appimage_name, deb_name]
@@ -1844,7 +1918,7 @@ def add_linux(base_version, bundles_dir, dry_run, prerelease=False, allow_unsign
     `prerelease` and `allow_unsigned` only shape the follow-up command it prints, which must carry
     the flags of the publication; an unsigned installer is refused without --allow-unsigned."""
     rel = resolve_release(base_version)
-    tag = tag_name(rel.base)
+    tag = release_tag(rel.full)
     commit = local_tag_commit(tag)
     if commit is None:
         fail("tag %s is missing; publish on Forgejo first (--publish forgejo)" % tag)
@@ -2191,8 +2265,9 @@ def release(version, allow_unsigned, dry_run):
     entry = find_entry(entries, version)
     if entry is None or changelog_notes(entry) is None:
         fail("changelog entry %s is missing or has no English items" % version)
-    if git_run("rev-parse", "-q", "--verify", "refs/tags/" + tag_name(version), allowed=(0, 1)).returncode == 0:
-        fail("tag %s exists already; a released version is never built again" % tag_name(version))
+    existing = version_tags(version)
+    if existing:
+        fail("tag %s exists already; a released version is never built again" % existing[0])
     if working_tree_dirty():
         fail("the working tree is not clean; commit first, so the build number names the built source")
     check_build_inputs()
@@ -2207,7 +2282,10 @@ def release(version, allow_unsigned, dry_run):
     full = "%s+%d" % (version, build_number())
     built_commit = git("rev-parse", "HEAD")
     _, repo = github_repository()
-    url = download_url(repo, version, installer_name(full))
+    url = download_url(repo, tag_name(full), installer_name(full))
+    problem = readme_image_problem(README_IMAGES, full)
+    if problem:
+        fail(problem)
     if dry_run:
         print("Dry run, nothing changed. A release would:")
         print("  date the changelog entry %s and set the version files to %s" % (version, full))
@@ -2334,8 +2412,8 @@ def push_command(destination, commit, tag):
         raise ValueError("push destination must be a URL, never a remote name such as origin") from None
     if not re.match(r"^[0-9a-f]{40}([0-9a-f]{24})?$", commit or ""):
         raise ValueError("push needs a full commit id")
-    if not re.match(r"^v\d+\.\d+\.\d+$", tag or ""):
-        raise ValueError("push needs a tag vX.Y.Z")
+    if not re.match(r"^v\d+\.\d+\.\d+(-\d+)?$", tag or ""):
+        raise ValueError("push needs a tag vX.Y.Z-B (or vX.Y.Z of an older release)")
     return [
         "push",
         "--atomic",
@@ -2369,6 +2447,14 @@ def contains_commit(ancestor, commit):
 def remote_tag_exists(url, tag):
     listed = git_run("ls-remote", "--tags", url, "refs/tags/" + tag, network=True).stdout
     return bool(listed.strip())
+
+
+def remote_version_tags(url, base_version):
+    """Every tag of X.Y.Z at `url`, in either form."""
+    pattern = "refs/tags/" + legacy_tag_name(base_version)
+    listed = git_run("ls-remote", "--tags", url, pattern, pattern + "-*", network=True).stdout
+    names = [line.partition("refs/tags/")[2] for line in listed.splitlines()]
+    return sorted(name for name in names if is_version_tag(name, base_version))
 
 
 def local_tag_commit(tag):
@@ -2744,14 +2830,15 @@ def checked_files(rel):
     assets, problems = read_release_files(rel.target, installer, RELEASE_DIR, extras)
     if not problems and needs_updater_files(rel.base):
         _, repo = github_repository()
+        tag = release_tag(rel.full)
         linux = None
         if linux_names is not None:
-            linux = (linux_names[0], download_url(repo, rel.base, linux_names[0]))
+            linux = (linux_names[0], download_url(repo, tag, linux_names[0]))
         updater_assets, problems = read_updater_files(
             rel.target,
             installer,
             rel.full,
-            download_url(repo, rel.base, installer),
+            download_url(repo, tag, installer),
             updater_pubkey(),
             changelog_notes(released_entry(rel.base)),
             linux,
@@ -2863,9 +2950,10 @@ def publish_forgejo(rel, prerelease, draft, allow_unsigned, dry_run):
     files = checked_files(rel)
     signed = signed_and_unchanged(rel, files, allow_unsigned)
     notes = release_notes(entry, signed)
-    tag = tag_name(rel.base)
-    if local_tag_commit(tag) is not None:
-        fail("tag %s exists locally already; a release is never overwritten" % tag)
+    tag = tag_name(rel.full)
+    existing = version_tags(rel.base)
+    if existing:
+        fail("tag %s exists locally already; a release is never overwritten" % existing[0])
     commit = git("rev-parse", "HEAD")
     check_push_config(remote.host, origin)
 
@@ -2888,12 +2976,14 @@ def publish_forgejo(rel, prerelease, draft, allow_unsigned, dry_run):
         problem = repository_push_problem(client.repository())
         if problem:
             fail(problem)
-        if client.release_by_tag(tag) is not None:
-            fail("Forgejo already has a release %s; a release is never overwritten" % tag)
+        for name in (tag, legacy_tag_name(rel.base)):
+            if client.release_by_tag(name) is not None:
+                fail("Forgejo already has a release %s; a release is never overwritten" % name)
     except ForgejoError as error:
         fail(str(error))
-    if remote_tag_exists(origin, tag):
-        fail("Forgejo already has the tag %s; a release is never overwritten" % tag)
+    existing = remote_version_tags(origin, rel.base)
+    if existing:
+        fail("Forgejo already has the tag %s; a release is never overwritten" % existing[0])
 
     git("tag", tag, commit)
     push(
@@ -3028,7 +3118,7 @@ def publish_github(rel, prerelease, draft, allow_unsigned, dry_run, complete=Fal
         )
     signed = signed_and_unchanged(rel, files, allow_unsigned)
     notes = release_notes(released_entry(rel.base), signed)
-    tag = tag_name(rel.base)
+    tag = release_tag(rel.full)
     commit = local_tag_commit(tag)
     if commit is None:
         fail("tag %s is missing; publish on Forgejo first (--publish forgejo)" % tag)
@@ -3064,13 +3154,15 @@ def publish_github(rel, prerelease, draft, allow_unsigned, dry_run, complete=Fal
             print("  %s" % quoted(argv))
         return
 
-    if remote_tag_exists(urls[0], tag):
-        fail("GitHub already has the tag %s; a release is never overwritten" % tag)
-    view = gh_run([gh, "release", "view", tag, "--repo", repo, "--json", "tagName"], allowed=(0, 1))
-    if view.returncode == 0:
-        fail("GitHub already has a release %s; a release is never overwritten" % tag)
-    if "not found" not in view.stderr.lower():
-        fail("gh release view failed: %s" % view.stderr.strip())
+    existing = remote_version_tags(urls[0], rel.base)
+    if existing:
+        fail("GitHub already has the tag %s; a release is never overwritten" % existing[0])
+    for name in (tag_name(rel.full), legacy_tag_name(rel.base)):
+        view = gh_run([gh, "release", "view", name, "--repo", repo, "--json", "tagName"], allowed=(0, 1))
+        if view.returncode == 0:
+            fail("GitHub already has a release %s; a release is never overwritten" % name)
+        if "not found" not in view.stderr.lower():
+            fail("gh release view failed: %s" % view.stderr.strip())
 
     push(urls[0], commit, tag, "GitHub")
     # gh reads the files from disk itself, so their hashes are checked right before and after.
@@ -3105,10 +3197,14 @@ def push_main(where, dry_run):
     commit = git("rev-parse", "HEAD")
     entries = json.loads(git("show", "HEAD:src/changelog.json"))
     released = last_published(entries, RELEASE_DIR)
-    tag = tag_name(dotted(released)) if released else None
+    tags = version_tags(dotted(released)) if released else []
+    if len(tags) > 1:
+        fail("several tags for the newest release (%s); a release has exactly one" % ", ".join(tags))
+    tag = tags[0] if tags else None
     tagged = local_tag_commit(tag) if tag else None
     if tagged is None or not contains_commit(tagged, commit):
-        fail("main does not contain the newest release (%s); publish it first" % (tag or "none yet"))
+        newest = tag or (legacy_tag_name(dotted(released)) if released else "none yet")
+        fail("main does not contain the newest release (%s); publish it first" % newest)
     if where == "forgejo":
         url, remote, _ = forgejo_repository()
         host, name = remote.host, "Forgejo"

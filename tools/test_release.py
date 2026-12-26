@@ -7,6 +7,7 @@ import io
 import json
 import shutil
 import struct
+import subprocess
 import unittest
 import urllib.error
 import urllib.request
@@ -250,6 +251,14 @@ class PushCommandTest(unittest.TestCase):
             release.push_command(self.URL, "HEAD", "v0.1.0")
         with self.assertRaises(ValueError):
             release.push_command(self.URL, COMMIT, "main")
+        for tag in ("v0.1", "v0.1.0-", "v0.1.0+14", "v0.1.0-rc1"):
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                release.push_command(self.URL, COMMIT, tag)
+
+    def test_takes_a_tag_with_the_build_number(self):
+        self.assertEqual(
+            release.push_command(self.URL, COMMIT, "v0.1.0-14")[-1], "refs/tags/v0.1.0-14:refs/tags/v0.1.0-14"
+        )
 
 
 class PushMainTest(unittest.TestCase):
@@ -258,7 +267,7 @@ class PushMainTest(unittest.TestCase):
 
     def push(
         self, where="github", branch="main", dirty=False, there=OLD, unknown=(), unrelated=(), tags=True, runs="[]",
-        config=None, dry_run=False,
+        config=None, dry_run=False, tag="v0.11.0",
     ):
         """Runs push_main with a git that knows every commit but `unknown` and takes all but
         `unrelated` for ancestors; returns the pushes and what fail() printed."""
@@ -293,10 +302,10 @@ class PushMainTest(unittest.TestCase):
 
         fakes = {
             "git_run": fake_git_run,
-            "git": lambda *args: COMMIT if args[0] == "rev-parse" else "[]",
+            "git": lambda *args: COMMIT if args[0] == "rev-parse" else tag if args[0] == "tag" else "[]",
             "working_tree_dirty": lambda: dirty,
             "last_published": lambda entries, folder: (0, 11, 0),
-            "local_tag_commit": lambda tag: "a" * 40 if tag == "v0.11.0" else None,
+            "local_tag_commit": lambda name: "a" * 40 if name == tag else None,
             "github_repository": lambda: (self.URL, "owner/repo"),
             "forgejo_repository": lambda: (PushCommandTest.URL, mock.Mock(host="forge.example.invalid"), None),
             "check_push_config": fake_check,
@@ -318,6 +327,11 @@ class PushMainTest(unittest.TestCase):
                 self.assertEqual(error, "")
                 self.assertEqual(pushed, [("push", "--atomic", "--porcelain", url, COMMIT + ":refs/heads/main")])
                 self.assertEqual(self.checked, [(host, url)])
+
+    def test_finds_the_newest_release_by_a_tag_with_the_build_number(self):
+        pushed, error = self.push(tag="v0.11.0-300")
+        self.assertEqual((len(pushed), error), (1, ""))
+        self.assertIn("does not have the release v0.11.0-300 yet", self.push(tag="v0.11.0-300", tags=False)[1])
 
     def test_asks_for_every_run_on_main_of_the_repository(self):
         self.push()
@@ -597,7 +611,8 @@ class VersionRulesTest(unittest.TestCase):
 
     def test_display_and_names(self):
         self.assertEqual(release.display("0.1.0+14"), "0.1.0-14")
-        self.assertEqual(release.tag_name("0.1.0"), "v0.1.0")
+        self.assertEqual(release.tag_name("0.1.0+14"), "v0.1.0-14")
+        self.assertEqual(release.legacy_tag_name("0.1.0"), "v0.1.0")
         self.assertEqual(release.installer_name("0.1.0+14"), "Hangar-Note_0.1.0-14_x64-setup.exe")
         self.assertEqual(release.parse_version("0.1.0+14"), ((0, 1, 0), 14))
         self.assertEqual(release.parse_version("0.1.0"), ((0, 1, 0), None))
@@ -674,6 +689,106 @@ class VersionRulesTest(unittest.TestCase):
         entry = {"version": "0.1.0", "items": [{"en": " One. ", "de": "Eins."}, {"en": "Two."}]}
         self.assertEqual(release.changelog_notes(entry), "- One.\n- Two.")
         self.assertIsNone(release.changelog_notes({"version": "0.2.0", "items": []}))
+
+
+class ReleaseTagTest(unittest.TestCase):
+    """The tag carries the build number; releases published before that keep their vX.Y.Z tag."""
+
+    def tags(self, *local):
+        def fake_git(*args):
+            self.assertEqual(args[:2], ("tag", "--list"))
+            return "\n".join(local)
+
+        return mock.patch.multiple(
+            release, git=fake_git, local_tag_commit=lambda tag: COMMIT if tag in local else None
+        )
+
+    def test_a_new_release_is_tagged_with_its_build_number(self):
+        with self.tags():
+            self.assertEqual(release.release_tag("0.13.0+400"), "v0.13.0-400")
+
+    def test_an_older_release_keeps_its_tag(self):
+        with self.tags("v0.12.0"):
+            self.assertEqual(release.release_tag("0.12.0+372"), "v0.12.0")
+
+    def test_the_tag_with_the_build_number_wins(self):
+        with self.tags("v0.13.0-400"):
+            self.assertEqual(release.release_tag("0.13.0+400"), "v0.13.0-400")
+
+    def test_every_tag_of_a_version_counts_and_no_other(self):
+        with self.tags("v0.1.0", "v0.1.0-14", "v0.1.0-rc1", "v0.1.01", "v0.1.0-14-x"):
+            self.assertEqual(release.version_tags("0.1.0"), ["v0.1.0", "v0.1.0-14"])
+
+    def test_the_server_is_asked_for_both_forms(self):
+        calls = []
+
+        def fake_git_run(*args, allowed=(0,), network=False):
+            calls.append((args, network))
+            return mock.Mock(stdout="%s\trefs/tags/v0.1.0-14\n%s\trefs/tags/v0.1.0-rc1\n" % (COMMIT, COMMIT))
+
+        with mock.patch.object(release, "git_run", fake_git_run):
+            self.assertEqual(release.remote_version_tags("push-url", "0.1.0"), ["v0.1.0-14"])
+        self.assertEqual(calls, [(("ls-remote", "--tags", "push-url", "refs/tags/v0.1.0", "refs/tags/v0.1.0-*"), True)])
+
+
+class ReadmeImageVersionTest(unittest.TestCase):
+    """The README images carry the version they were rendered with; a build of another one stops."""
+
+    # Signature, IHDR and IEND are all the reader and the writer look at.
+    PNG = (
+        b"\x89PNG\r\n\x1a\n"
+        + struct.pack(">I4s13sI", 13, b"IHDR", b"\0" * 13, 0)
+        + struct.pack(">I4sI", 0, b"IEND", 0xAE426082)
+    )
+
+    def setUp(self):
+        self.folder = fresh_folder("readme-images")
+
+    def image(self, name, shown):
+        data = self.PNG
+        if shown is not None:
+            text = release.IMAGE_VERSION_KEY + b"\0" + shown.encode("ascii")
+            data = data[:-12] + struct.pack(">I4s", len(text), b"tEXt") + text + b"\0\0\0\0" + data[-12:]
+        (self.folder / name).write_bytes(data)
+
+    def test_images_of_the_build_pass(self):
+        self.image("a.png", "0.13.0-400")
+        self.image("own.png", None)
+        self.assertIsNone(release.readme_image_problem(self.folder, "0.13.0+400"))
+
+    def test_another_build_number_is_named(self):
+        self.image("a.png", "0.13.0-400")
+        self.image("b.png", "0.13.0-399")
+        problem = release.readme_image_problem(self.folder, "0.13.0+400")
+        self.assertIn("b.png (0.13.0-399)", problem)
+        self.assertNotIn("a.png", problem)
+        self.assertIn("pnpm readme:shots", problem)
+
+    def test_an_image_left_over_from_an_older_release_stops(self):
+        self.image("hangar-note-dark.png", "0.13.0-400")
+        self.image("hangar-note-old-dark.png", None)
+        problem = release.readme_image_problem(self.folder, "0.13.0+400")
+        self.assertIn("hangar-note-old-dark.png (no version)", problem)
+        self.assertNotIn("hangar-note-dark.png", problem)
+
+    def test_images_without_any_version_stop(self):
+        self.image("old.png", None)
+        self.assertIn("pnpm readme:shots", release.readme_image_problem(self.folder, "0.13.0+400"))
+
+    def test_reads_what_the_screenshot_tool_writes(self):
+        source = self.folder / "plain.png"
+        source.write_bytes(self.PNG)
+        script = (
+            "import { readFileSync, writeFileSync } from 'node:fs';"
+            "const { stampVersion } = await import(process.argv[1]);"
+            "writeFileSync(process.argv[3], stampVersion(readFileSync(process.argv[2]), '0.13.0-400'));"
+        )
+        subprocess.run(
+            [shutil.which("node"), "--input-type=module", "-e", script,
+             (release.ROOT / "tools" / "readme-shots" / "png.mjs").as_uri(), str(source), str(self.folder / "a.png")],
+            check=True,
+        )
+        self.assertEqual(release.image_version((self.folder / "a.png").read_bytes()), "0.13.0-400")
 
 
 class ChecksumTest(unittest.TestCase):
@@ -1400,7 +1515,7 @@ class LatestJsonTest(unittest.TestCase):
 
     def setUp(self):
         self.folder = fresh_folder("latest-json")
-        self.url = release.download_url(self.REPO, "0.4.0", self.INSTALLER)
+        self.url = release.download_url(self.REPO, "v0.4.0-60", self.INSTALLER)
         self.feed = release.latest_json("0.4.0+60", "- Updates in one click.", "2026-11-29T14:00:00Z", THROWAWAY_SIGNATURE, self.url)
         (self.folder / (self.INSTALLER + ".sig")).write_bytes(THROWAWAY_SIGNATURE.encode("ascii"))
         (self.folder / "latest.json").write_bytes(release.latest_json_bytes(self.feed))
@@ -1412,7 +1527,7 @@ class LatestJsonTest(unittest.TestCase):
 
     def test_the_feed_has_tauris_static_form(self):
         self.assertEqual(
-            self.url, "https://github.com/owner-x/hangar-note/releases/download/v0.4.0/Hangar-Note_0.4.0-60_x64-setup.exe"
+            self.url, "https://github.com/owner-x/hangar-note/releases/download/v0.4.0-60/Hangar-Note_0.4.0-60_x64-setup.exe"
         )
         self.assertEqual(
             json.loads(release.latest_json_bytes(self.feed)),
@@ -1437,7 +1552,7 @@ class LatestJsonTest(unittest.TestCase):
         _, problems = self.read("0.4.0+61")
         self.assertTrue(any("does not announce" in problem for problem in problems), problems)
         for change, expected in [
-            (lambda feed: feed["platforms"]["windows-x86_64"].update(url=self.url.replace("v0.4.0", "v0.3.0")), "another download"),
+            (lambda feed: feed["platforms"]["windows-x86_64"].update(url=self.url.replace("v0.4.0-60", "v0.3.0-50")), "another download"),
             (lambda feed: feed["platforms"]["windows-x86_64"].update(signature="x"), "another signature"),
             (lambda feed: feed["platforms"].update({"linux-x86_64": {}}), "exactly the platform"),
             # The notes reach every installed copy's update dialog: only the changelog's items.
@@ -1545,7 +1660,7 @@ class LinuxFilesTest(unittest.TestCase):
         self.folder = self.root / "0.9.0-231"
         self.folder.mkdir()
         (self.folder / self.INSTALLER).write_bytes(b"installer")
-        self.url = release.download_url(self.REPO, "0.9.0", self.INSTALLER)
+        self.url = release.download_url(self.REPO, "v0.9.0", self.INSTALLER)
         feed = release.latest_json("0.9.0+231", self.NOTES, "2026-12-20T10:00:00Z", THROWAWAY_SIGNATURE, self.url)
         (self.folder / "latest.json").write_bytes(release.latest_json_bytes(feed))
         (self.folder / (self.INSTALLER + ".sig")).write_bytes(THROWAWAY_SIGNATURE.encode("ascii"))
@@ -1558,6 +1673,22 @@ class LinuxFilesTest(unittest.TestCase):
         (download / "appimage" / (name + ".AppImage")).write_bytes(b"appimage-bytes")
         (download / "deb" / (name + ".deb")).write_bytes(b"deb-bytes")
         return download
+
+    def test_the_feed_may_name_the_tag_with_or_without_the_build_number(self):
+        for tag in ("v0.9.0", "v0.9.0-231"):
+            with self.subTest(tag=tag):
+                url = release.download_url(self.REPO, tag, self.INSTALLER)
+                feed = release.latest_json(self.VERSION, self.NOTES, "2026-12-20T10:00:00Z", THROWAWAY_SIGNATURE, url)
+                (self.folder / "latest.json").write_bytes(release.latest_json_bytes(feed))
+                _, setup = release.read_release_manifest(self.folder, self.VERSION, self.REPO)
+                self.assertEqual(setup, self.INSTALLER)
+        foreign = release.download_url(self.REPO, "v0.9.0-230", self.INSTALLER)
+        feed["platforms"]["windows-x86_64"]["url"] = foreign
+        (self.folder / "latest.json").write_bytes(release.latest_json_bytes(feed))
+        self.assertIn(
+            "another download",
+            quiet_fail(self, release.read_release_manifest, self.folder, self.VERSION, self.REPO),
+        )
 
     def test_the_names_carry_the_shown_version(self):
         self.assertEqual(release.linux_bundle_names(self.VERSION), (self.APPIMAGE, self.DEB))
@@ -1739,7 +1870,7 @@ class LinuxFilesTest(unittest.TestCase):
         self.assertEqual(list(feed["platforms"]), ["windows-x86_64", "linux-x86_64-appimage"])
         self.assertEqual(
             feed["platforms"]["linux-x86_64-appimage"],
-            {"signature": THROWAWAY_SIGNATURE, "url": release.download_url(self.REPO, "0.9.0", self.APPIMAGE)},
+            {"signature": THROWAWAY_SIGNATURE, "url": release.download_url(self.REPO, "v0.9.0", self.APPIMAGE)},
         )
         # The Windows entry stays as the Windows run wrote it.
         self.assertEqual(feed["platforms"]["windows-x86_64"]["url"], self.url)
@@ -1768,7 +1899,7 @@ class LinuxFilesTest(unittest.TestCase):
         assets, problems = release.read_release_files(self.folder, self.INSTALLER, self.root, (self.APPIMAGE, self.DEB))
         self.assertEqual(problems, [])
         self.assertEqual([asset.name for asset in assets], [self.INSTALLER, "SHA256SUMS.txt", self.APPIMAGE, self.DEB])
-        linux = (self.APPIMAGE, release.download_url(self.REPO, "0.9.0", self.APPIMAGE))
+        linux = (self.APPIMAGE, release.download_url(self.REPO, "v0.9.0", self.APPIMAGE))
         # The throwaway signature belongs to another version; its binding is tested elsewhere.
         with mock.patch.object(release, "update_signature_problem", return_value=None):
             updater, problems = release.read_updater_files(
@@ -1787,7 +1918,7 @@ class LinuxFilesTest(unittest.TestCase):
 
     def test_the_linux_entry_must_match_the_files_beside_it(self):
         self.collect()
-        linux_url = release.download_url(self.REPO, "0.9.0", self.APPIMAGE)
+        linux_url = release.download_url(self.REPO, "v0.9.0", self.APPIMAGE)
         data = (self.folder / "latest.json").read_bytes()
         ok = release.latest_json_problem(data, self.VERSION, THROWAWAY_SIGNATURE, self.url, self.NOTES, (THROWAWAY_SIGNATURE, linux_url))
         self.assertIsNone(ok)

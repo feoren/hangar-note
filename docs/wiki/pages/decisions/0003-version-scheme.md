@@ -6,7 +6,7 @@ superseded_by:
 tags: [release, version, changelog, updater, windows]
 sources: ["[[version-number-wikipedia]]", "[[updater-code-reading]]"]
 created: 2026-11-26
-updated: 2026-11-29
+updated: 2026-12-25
 ---
 
 # ADR 0003: Version scheme Major.Minor.Revision-Build
@@ -182,6 +182,22 @@ rest of this decision stands.
   Windows" above is not met yet. Updates are protected by the updater signature alone; a first
   download by hand still meets SmartScreen's warning without a publisher, and the release notes
   keep the `SHA256SUMS.txt` hint.
+
+## Addendum 2026-12-25: every shown version carries the build number
+The owner decided that all products of the family share one version scheme, `N.N.N-BUILD`, and
+that a shown version always carries the build number. Installer, release title and app did
+already; from 0.13.0 on the rest follows:
+- **Tag.** `vX.Y.Z-B` (before: `vX.Y.Z`), so the release pages and the README's release badge
+  show the build. Existing tags are never changed; `tools/release.py --release X.Y.Z` finds a
+  release published before by its old tag. "Every release raises X, Y or Z" still holds: a
+  second tag of one `X.Y.Z`, in either form, is refused.
+- **Installed copies are not affected.** They read the fixed address
+  `releases/latest/download/latest.json`, take the download address from that feed (required to
+  be `https`, `update::download_allowed`) and check the signature against the version in the feed
+  (`requireSignedVersion`); none of the three depends on the form of the tag (read in the code at
+  tag `v0.12.0`, 2026-12-25).
+- **README images** show `X.Y.Z-B` with the number of the build that follows
+  ([[release-process]]).
 
 ## Evidence
 - [[version-number-wikipedia]] (parts, build number from version control, never reset, major 0).

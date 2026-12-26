@@ -6,7 +6,7 @@ superseded_by:
 tags: [updater, release, version, signing, windows, security]
 sources: ["[[updater-code-reading]]"]
 created: 2026-11-29
-updated: 2026-12-03
+updated: 2026-12-25
 ---
 
 # ADR 0014: Updates of the app itself
@@ -44,7 +44,8 @@ Authenticode signature for now and to keep the updater key in the release machin
   anything with a pre-release part or unreadable is never an update. A rebuild of the same `X.Y.Z`
   with a higher `B` is offered. This matches the plugin's own default, which uses `semver`'s
   `Ord` including the build metadata ([[updater-code-reading]]). Every release still raises
-  `X.Y.Z` ([[0003-version-scheme]]: tags and releases are named `vX.Y.Z`).
+  `X.Y.Z` ([[0003-version-scheme]]; tags are `vX.Y.Z-B` since 0.13.0, before `vX.Y.Z`, which no
+  installed copy depends on).
 - **When it checks.** In the background 10 s after the start, then at most once a day (the time
   of the last check that went through is `lastUpdateCheck` in `settings.json`; a failed one is
   tried again after an hour), only while "Look for updates automatically" is on (`updateChecks`,

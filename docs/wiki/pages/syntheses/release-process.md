@@ -20,8 +20,8 @@ Credential Manager instead of a prompt.
 Three separate steps; the script never commits and prints the files to commit.
 
 1. `py -3 tools/release.py --version X.Y.Z [--allow-unsigned] [--dry-run]` (Windows): checks the
-   version rules of [[0003-version-scheme]], a clean working tree and build inputs Git does not
-   see, dates the changelog entry, writes `X.Y.Z+B` (B = `git rev-list --count HEAD`, no base)
+   version rules of [[0003-version-scheme]], a clean working tree, build inputs Git does not
+   see and the version the README images were rendered with (see "README screenshots"), dates the changelog entry, writes `X.Y.Z+B` (B = `git rev-list --count HEAD`, no base)
    into the four version files and runs `tauri build --bundles nsis`. Then it signs the installer
    for the updater (see "Updater signing" below). The result goes to `release/X.Y.Z-B/`:
    `Hangar-Note_X.Y.Z-B_x64-setup.exe`, its `.sig`, `SHA256SUMS.txt` (the installer only),
@@ -32,7 +32,7 @@ Three separate steps; the script never commits and prints the files to commit.
    script stops if the program lacks a file of the frontend or a file carries a conflict name.
 2. Commit the release state as one commit that changes only the version files and the changelog.
 3. `py -3 tools/release.py --publish forgejo [--prerelease] [--draft] [--allow-unsigned]`: tags
-   `vX.Y.Z`, pushes main and the tag to the project's own Git server and creates the release
+   `vX.Y.Z-B`, pushes main and the tag to the project's own Git server and creates the release
    there through its API, as a draft until the installer and `SHA256SUMS.txt` are
    attached. The first release, 0.1.0, is planned as an unsigned pre-release:
    `--prerelease --allow-unsigned` (the owner's decision); `--draft` keeps it unpublished until
@@ -56,6 +56,10 @@ Three separate steps; the script never commits and prints the files to commit.
    `drop` of a type without `Drop`) show up locally by running clippy and the tests in a Linux
    container before the release.
 
+Releases published before 0.13.0 are tagged `vX.Y.Z`. Those tags stay; every later step
+(`--publish github`, `--linux`, `--complete`, `--push-main`) takes the tag that exists for the
+version, so it finds both forms.
+
 ## Updater signing
 
 - **Before anything changes**, `--version` (also with `--dry-run`) needs the updater key file in
@@ -78,8 +82,8 @@ Three separate steps; the script never commits and prints the files to commit.
   its environment. `--publish` builds and runs it again before uploading.
 - `latest.json`: `version` `X.Y.Z+B`, `notes` the English changelog items, `pub_date` in UTC,
   `platforms.windows-x86_64` with the signature and
-  `https://github.com/<owner>/<repo>/releases/download/vX.Y.Z/<installer>` (owner and repository
-  from the remote `github`).
+  `https://github.com/<owner>/<repo>/releases/download/vX.Y.Z-B/<installer>` (owner and
+  repository from the remote `github`).
 - **Publishing** (both targets) uploads installer, `.sig`, `SHA256SUMS.txt` and `latest.json`,
   read once and checked against each other and the public key; releases before 0.4.0 have
   neither file. Installed copies read only GitHub's latest regular release, so a pre-release is
@@ -192,8 +196,14 @@ notices stops short of the heading.
 > [!question] Unverified
 > Whether the smooth scroll of a license reference also stops short in the app's WebView2.
 
-The images show the upcoming version without a build number: the release commit may change only
-the version files and the changelog, so they are not rendered again after the build.
+The images show `X.Y.Z-B` with the number of the build that follows them: by default the commits
+of `HEAD` plus one, because the commit with the images is the last one before the build (the
+release commit may change only the version files and the changelog, so they are not rendered
+again afterwards). `--build <number>` names another one. Every image carries that version in a
+PNG text chunk, and `--version` (also with `--dry-run`) stops before changing anything when an
+image in `docs/images/` shows another version than the build or none carries one. After any
+further commit before the build, render again, with `--build` if the new images go into a commit
+of their own after it.
 
 ## Safety rules carried over from Hangar
 
@@ -220,7 +230,8 @@ the version files and the changelog, so they are not rendered again after the bu
   expected URL.
 - **Own Git server first.** `--publish github` needs the local tag the step for the own Git
   server created and checks that the tagged `tauri.conf.json` carries the built version.
-- **Never overwrite.** An existing tag (local or remote) or release with the same version aborts.
+- **Never overwrite.** An existing tag (local or remote) or release of the same `X.Y.Z`, with or
+  without build number, aborts.
   If the push fails, the script names the local tag to delete before the next try.
   The token must have push permission (`permissions.push` of the repository) before the tag is
   pushed.

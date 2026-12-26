@@ -3,10 +3,13 @@
 // hangar-note-dark.png (the overview) and hangar-note-sticky-light.png. Modeled on Hangar's
 // tools/readme-shots (MIT, same owner).
 //
-// Usage: pnpm readme:shots [--scene <name>]... [--look hangar|paper] [--width <px>]
-//                          [--lang <code>] [--out <dir>]
+// Usage: pnpm readme:shots [--scene <name>]... [--build <number>] [--look hangar|paper]
+//                          [--width <px>] [--lang <code>] [--out <dir>]
 //   --scene  only these scenes (default: every scene of the README and the user guide; the check
 //            scenes, such as drive, settings and projects, run only when named and only with --out)
+//   --build  the build number the images show (X.Y.Z-B). Default: the commits of HEAD plus one,
+//            the number of the release built right after the commit with these images. Each image
+//            carries the version in a text chunk, which tools/release.py compares before a build.
 //   --look   every chosen scene in this look instead of its own
 //   --width  the window's width in px, 760 to 2560 (default 1296; the height stays). Below 760
 //            the sidebar opens over the notes and is folded at the start (src/looks.ts
@@ -25,13 +28,14 @@
 // the end. A scene that gets stuck leaves the page as it stood in
 // tests/.tmp/readme-shots-failed-<scene>.png.
 import react from "@vitejs/plugin-react";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
 import path from "node:path";
 import { createServer } from "vite";
 
 import { findBrowser, launchBrowser, sleep, waitFor } from "./browser.mjs";
-import { optimizePng, pngSize } from "./png.mjs";
+import { optimizePng, pngSize, stampVersion } from "./png.mjs";
 
 const HERE = import.meta.dirname;
 const REPO = path.resolve(HERE, "../..");
@@ -4075,12 +4079,25 @@ function readLocalExcludes() {
   }
 }
 
-async function startVite() {
+/** The app's own version comes from package.json; the harness serves it with the build number. */
+function shownVersion(version) {
+  const manifest = path.join(REPO, "package.json");
+  return {
+    name: "readme-shots-version",
+    enforce: "pre",
+    transform(code, id) {
+      if (path.resolve(id.split("?")[0]) !== manifest) return null;
+      return { code: JSON.stringify({ ...JSON.parse(code), version }), map: null };
+    },
+  };
+}
+
+async function startVite(version) {
   const port = await freePort();
   const server = await createServer({
     configFile: false,
     root: HERE,
-    plugins: [react()],
+    plugins: [shownVersion(version), react()],
     cacheDir: path.join(WORK, "vite-cache"),
     clearScreen: false,
     logLevel: "warn",
@@ -4333,7 +4350,7 @@ async function render(page, url, scene, scheme, { look, lang }) {
 }
 
 const USAGE =
-  "Usage: run.mjs [--scene <name>]... [--look hangar|paper] [--width <px>] [--lang <code>] [--out <dir>]";
+  "Usage: run.mjs [--scene <name>]... [--build <number>] [--look hangar|paper] [--width <px>] [--lang <code>] [--out <dir>]";
 
 /**
  * The options: scene names from `--scene a --scene b` or `--scene a,b` (every scene without
@@ -4345,16 +4362,21 @@ function options(argv) {
   let width = README_WIDTH;
   let out = null;
   let lang = null;
+  let build = null;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     const [flag, inline] = arg.includes("=") ? arg.split(/=(.*)/s) : [arg, undefined];
     const value = () => inline ?? argv[(i += 1)] ?? "";
     if (flag === "--scene") names.push(...value().split(","));
     else if (flag === "--look") look = value();
+    else if (flag === "--build") build = value();
     else if (flag === "--width") width = Number(value());
     else if (flag === "--out") out = path.resolve(REPO, value());
     else if (flag === "--lang") lang = value();
     else throw new Error(`Unknown argument ${arg}. ${USAGE}`);
+  }
+  if (build !== null && !/^[1-9]\d*$/.test(build)) {
+    throw new Error(`--build must be a whole number from 1. ${USAGE}`);
   }
   if (look !== null && look !== "hangar" && look !== "paper") {
     throw new Error(`Unknown look ${look}. ${USAGE}`);
@@ -4391,7 +4413,7 @@ function options(argv) {
   if (out === null && scenes.some((scene) => scene.check === true)) {
     throw new Error(`The check scenes only together with --out. ${USAGE}`);
   }
-  return { scenes, look, width, lang, out };
+  return { scenes, look, width, lang, out, build };
 }
 
 function removeWork() {
@@ -4403,10 +4425,18 @@ function removeWork() {
 }
 
 async function main() {
-  const { scenes, look, width, lang, out } = options(process.argv.slice(2));
+  const { scenes, look, width, lang, out, build } = options(process.argv.slice(2));
   WIDTH = width;
   const OUT_DIR = out ?? DOCS_IMAGES;
-  const { version } = JSON.parse(readFileSync(path.join(REPO, "package.json"), "utf8"));
+  const manifest = JSON.parse(readFileSync(path.join(REPO, "package.json"), "utf8"));
+  // The release commit's files carry their build number already; before that it is the number of
+  // the commit that will hold these images, the last one before the build (ADR 0003).
+  const [base, built] = manifest.version.split("+");
+  const commits = () =>
+    Number(execFileSync("git", ["rev-list", "--count", "HEAD"], { cwd: REPO, encoding: "utf8" }));
+  const number = build ?? built ?? String(commits() + 1);
+  const version = `${base}+${number}`;
+  const shown = `${base}-${number}`;
   const browserPath = findBrowser();
   rmSync(WORK, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   mkdirSync(WORK, { recursive: true });
@@ -4415,8 +4445,8 @@ async function main() {
   let vite = null;
   let page = null;
   try {
-    vite = await startVite();
-    console.log(`Vite ${vite.url}, browser ${browserPath}, version ${version}`);
+    vite = await startVite(version);
+    console.log(`Vite ${vite.url}, browser ${browserPath}, version ${shown}`);
     page = await launchBrowser(browserPath, path.join(WORK, "profile"));
     for (const scene of scenes) {
       // A check scene may ask for a phone-sized window of its own (`width`), below --width's range.
@@ -4434,7 +4464,7 @@ async function main() {
             throw error;
           },
         );
-        const optimized = optimizePng(raw);
+        const optimized = stampVersion(optimizePng(raw), shown);
         const { width, height } = pngSize(optimized);
         const name =
           out === null

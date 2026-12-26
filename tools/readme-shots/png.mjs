@@ -165,6 +165,16 @@ export function optimizePng(png) {
   return result.length < png.length ? result : png;
 }
 
+/**
+ * The image with the version it was rendered with in a tEXt chunk before IEND; tools/release.py
+ * reads it (IMAGE_VERSION_KEY) and stops a build whose README images show another one.
+ */
+export function stampVersion(png, version) {
+  const end = png.length - 12;
+  const text = chunk("tEXt", Buffer.from(`hangar-note-version\0${version}`, "latin1"));
+  return Buffer.concat([png.subarray(0, end), text, png.subarray(end)]);
+}
+
 /** Width and height from the IHDR chunk. */
 export function pngSize(png) {
   return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
