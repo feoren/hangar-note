@@ -95,7 +95,14 @@ import {
 } from "./shortcuts";
 import { SettingsTabs } from "./SettingsTabs";
 import { ReminderSettings } from "./ReminderSettings";
-import { SECTION_NAMES, settingsSections, type SettingsSection } from "./settingsSections";
+import {
+  askedSection,
+  forgetAskedSection,
+  SECTION_NAMES,
+  settingsSections,
+  type SettingsSection,
+} from "./settingsSections";
+import { SnippetsSection } from "./SnippetsSection";
 import { TemplatesSection } from "./TemplatesSection";
 import { UpdateSection } from "./UpdateSection";
 import { VersionsSection } from "./VersionsSection";
@@ -222,7 +229,8 @@ export function NotesSettings({
   const [failed, setFailed] = useState<MessageKey | null>(null);
   const id = useId();
   const hintId = useId();
-  const [chosen, setChosen] = useState<SettingsSection>("general");
+  const [chosen, setChosen] = useState<SettingsSection>(askedSection);
+  useEffect(forgetAskedSection, []);
   /** The picker: a new color (`null`), or the own color being changed. */
   const [picking, setPicking] = useState<{ color: CustomColor | null } | null>(null);
   /** Where the focus goes when the picker closes: an own color's swatch, `null` the plus. */
@@ -589,6 +597,8 @@ export function NotesSettings({
                     save({ todayTemplate });
                   }}
                 />
+
+                <SnippetsSection />
 
                 <VersionsSection
                   keepVersions={settings.keepVersions}

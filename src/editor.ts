@@ -116,6 +116,7 @@ import { inCode, quietMarkdown, touchedLines } from "./editorMarks";
 import { markdownWhileLight } from "./editorPlain";
 import { SECRET_ATTRIBUTES, secretText, type EditorSecret } from "./editorSecret";
 import { acceptSlash, slashIcon, slashSource } from "./editorSlash";
+import { snippetSource } from "./editorSnippets";
 import { leaveTableBar, tables, tableTab } from "./editorTables";
 import {
   codePointName,
@@ -1088,7 +1089,8 @@ function dueSource(due: EditorDue): CompletionSource {
 }
 
 /**
- * The suggestions: titles after `[[`, days after `@` in a task line and the "/" menu. One
+ * The suggestions: titles after `[[`, days after `@` in a task line, the "/" menu and the text
+ * snippets after `;` (ADR 0072). One
  * `autocompletion` serves them all, since a state takes only one configuration.
  */
 function completions(
@@ -1096,7 +1098,7 @@ function completions(
   due: EditorDue | undefined,
   links: boolean,
 ): Extension {
-  const sources: CompletionSource[] = [slashSource({ links })];
+  const sources: CompletionSource[] = [slashSource({ links }), snippetSource()];
   if (suggestTitles !== undefined) sources.push(linkSource(suggestTitles));
   if (due !== undefined) sources.push(dueSource(due));
   return [
@@ -1104,7 +1106,8 @@ function completions(
       override: sources,
       icons: false,
       activateOnTyping: true,
-      optionClass: (option) => (option.type === "slash" ? "cm-slash-option" : ""),
+      optionClass: (option) =>
+        option.type === "slash" || option.type === "snippet-text" ? "cm-slash-option" : "",
       addToOptions: [{ render: slashIcon, position: 20 }],
     }),
     completionTheme,

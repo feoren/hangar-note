@@ -303,6 +303,24 @@
           "markdownDescription": "Enables the check_update command without any pre-configured scope."
         },
         {
+          "description": "Enables the cleanup_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cleanup-cancel",
+          "markdownDescription": "Enables the cleanup_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the cleanup_delete command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cleanup-delete",
+          "markdownDescription": "Enables the cleanup_delete command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the cleanup_scan command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cleanup-scan",
+          "markdownDescription": "Enables the cleanup_scan command without any pre-configured scope."
+        },
+        {
           "description": "Enables the close_note command without any pre-configured scope.",
           "type": "string",
           "const": "allow-close-note",
@@ -369,6 +387,12 @@
           "markdownDescription": "Enables the create_saved_search command without any pre-configured scope."
         },
         {
+          "description": "Enables the create_snippet command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-create-snippet",
+          "markdownDescription": "Enables the create_snippet command without any pre-configured scope."
+        },
+        {
           "description": "Enables the create_today_note command without any pre-configured scope.",
           "type": "string",
           "const": "allow-create-today-note",
@@ -397,6 +421,12 @@
           "type": "string",
           "const": "allow-delete-saved-search",
           "markdownDescription": "Enables the delete_saved_search command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the delete_snippet command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-snippet",
+          "markdownDescription": "Enables the delete_snippet command without any pre-configured scope."
         },
         {
           "description": "Enables the delete_template command without any pre-configured scope.",
@@ -625,6 +655,12 @@
           "type": "string",
           "const": "allow-list-saved-searches",
           "markdownDescription": "Enables the list_saved_searches command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_snippets command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-snippets",
+          "markdownDescription": "Enables the list_snippets command without any pre-configured scope."
         },
         {
           "description": "Enables the list_templates command without any pre-configured scope.",
@@ -1215,6 +1251,12 @@
           "markdownDescription": "Enables the restore_saved_search command without any pre-configured scope."
         },
         {
+          "description": "Enables the restore_snippet command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-restore-snippet",
+          "markdownDescription": "Enables the restore_snippet command without any pre-configured scope."
+        },
+        {
           "description": "Enables the restore_template command without any pre-configured scope.",
           "type": "string",
           "const": "allow-restore-template",
@@ -1261,6 +1303,12 @@
           "type": "string",
           "const": "allow-search-settings",
           "markdownDescription": "Enables the search_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the see_note_snooze command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-see-note-snooze",
+          "markdownDescription": "Enables the see_note_snooze command without any pre-configured scope."
         },
         {
           "description": "Enables the send_note_to_hangar command without any pre-configured scope.",
@@ -1417,6 +1465,12 @@
           "type": "string",
           "const": "allow-set-note-see-through",
           "markdownDescription": "Enables the set_note_see_through command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_note_snooze command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-note-snooze",
+          "markdownDescription": "Enables the set_note_snooze command without any pre-configured scope."
         },
         {
           "description": "Enables the set_note_text_size command without any pre-configured scope.",
@@ -1737,6 +1791,12 @@
           "markdownDescription": "Enables the update_own_color command without any pre-configured scope."
         },
         {
+          "description": "Enables the update_snippet command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-update-snippet",
+          "markdownDescription": "Enables the update_snippet command without any pre-configured scope."
+        },
+        {
           "description": "Enables the update_status command without any pre-configured scope.",
           "type": "string",
           "const": "allow-update-status",
@@ -1893,6 +1953,24 @@
           "markdownDescription": "Denies the check_update command without any pre-configured scope."
         },
         {
+          "description": "Denies the cleanup_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cleanup-cancel",
+          "markdownDescription": "Denies the cleanup_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cleanup_delete command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cleanup-delete",
+          "markdownDescription": "Denies the cleanup_delete command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cleanup_scan command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cleanup-scan",
+          "markdownDescription": "Denies the cleanup_scan command without any pre-configured scope."
+        },
+        {
           "description": "Denies the close_note command without any pre-configured scope.",
           "type": "string",
           "const": "deny-close-note",
@@ -1959,6 +2037,12 @@
           "markdownDescription": "Denies the create_saved_search command without any pre-configured scope."
         },
         {
+          "description": "Denies the create_snippet command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-create-snippet",
+          "markdownDescription": "Denies the create_snippet command without any pre-configured scope."
+        },
+        {
           "description": "Denies the create_today_note command without any pre-configured scope.",
           "type": "string",
           "const": "deny-create-today-note",
@@ -1987,6 +2071,12 @@
           "type": "string",
           "const": "deny-delete-saved-search",
           "markdownDescription": "Denies the delete_saved_search command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the delete_snippet command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-snippet",
+          "markdownDescription": "Denies the delete_snippet command without any pre-configured scope."
         },
         {
           "description": "Denies the delete_template command without any pre-configured scope.",
@@ -2215,6 +2305,12 @@
           "type": "string",
           "const": "deny-list-saved-searches",
           "markdownDescription": "Denies the list_saved_searches command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_snippets command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-snippets",
+          "markdownDescription": "Denies the list_snippets command without any pre-configured scope."
         },
         {
           "description": "Denies the list_templates command without any pre-configured scope.",
@@ -2805,6 +2901,12 @@
           "markdownDescription": "Denies the restore_saved_search command without any pre-configured scope."
         },
         {
+          "description": "Denies the restore_snippet command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-restore-snippet",
+          "markdownDescription": "Denies the restore_snippet command without any pre-configured scope."
+        },
+        {
           "description": "Denies the restore_template command without any pre-configured scope.",
           "type": "string",
           "const": "deny-restore-template",
@@ -2851,6 +2953,12 @@
           "type": "string",
           "const": "deny-search-settings",
           "markdownDescription": "Denies the search_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the see_note_snooze command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-see-note-snooze",
+          "markdownDescription": "Denies the see_note_snooze command without any pre-configured scope."
         },
         {
           "description": "Denies the send_note_to_hangar command without any pre-configured scope.",
@@ -3007,6 +3115,12 @@
           "type": "string",
           "const": "deny-set-note-see-through",
           "markdownDescription": "Denies the set_note_see_through command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_note_snooze command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-note-snooze",
+          "markdownDescription": "Denies the set_note_snooze command without any pre-configured scope."
         },
         {
           "description": "Denies the set_note_text_size command without any pre-configured scope.",
@@ -3325,6 +3439,12 @@
           "type": "string",
           "const": "deny-update-own-color",
           "markdownDescription": "Denies the update_own_color command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the update_snippet command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-update-snippet",
+          "markdownDescription": "Denies the update_snippet command without any pre-configured scope."
         },
         {
           "description": "Denies the update_status command without any pre-configured scope.",

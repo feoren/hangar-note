@@ -181,6 +181,8 @@ export function keyList(m: KeyListModel, dictation: DictationKey | null = null):
     fixed(shortcutLabel("link", PLATFORM, t), t("palette.linkKey")),
     // The "/" menu and the bar of a table's rows and columns (ADR 0060).
     fixed("/", t("slash.keys")),
+    // Text snippets (ADR 0072): `;`, then Tab or Enter.
+    fixed(";", t("keys.snippet")),
     fixed(tableBarShortcutLabel(PLATFORM, t), t("table.bar")),
     fixed(chatShortcutLabel(PLATFORM, t), t("chat.title")),
     fixed(t("links.keys", follow), t("keys.followLink")),

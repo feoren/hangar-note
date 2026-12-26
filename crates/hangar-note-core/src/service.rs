@@ -31,10 +31,13 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize, Serializer};
 
 mod bulk;
+mod cleanup;
 mod inbox;
+mod snooze;
 pub use bulk::{
     inbox_deleted, merge_codes, way, BulkChange, NoteTarget, Outcomes, Way, MAX_BULK_NOTES,
 };
+pub use cleanup::{CleanupNote, CleanupScan, CleanupTarget, STALE_DAYS};
 pub use inbox::{appended_text, Appended, NewInbox};
 
 use crate::branch::{branch_title, read_head, valid_branch, Head};
@@ -46,13 +49,14 @@ use crate::images::without_images_cut;
 use crate::links::{self, Candidate};
 use crate::locked::moves::under_way;
 use crate::locked::steps::io_step;
-use crate::marks::{valid_day, MarkError, MarkStore, Marks};
+use crate::marks::{valid_day, MarkError, MarkStore, Marks, Snooze};
 use crate::meta::{CardPlace, MetaError, MetaStore, NoteColor, NoteLook};
 use crate::notes::away::{Gone, PlainFile};
 use crate::notes::{
     check_id, excerpt, folder_key, validate_title, FolderInfo, NoteFolder, NotesError, NotesStore,
     ScanRead, SearchHit, GENERAL_KEY, MAX_NOTE_BYTES, MAX_SCOPES, MAX_SCOPE_NOTES,
 };
+use crate::opened::{self, OpenedStore};
 use crate::program::ProgramName;
 use crate::recur;
 use crate::saved_searches::{DeletedSearch, SavedSearch, SearchError, SearchStore, MAX_UNDO};
@@ -286,6 +290,8 @@ pub struct NoteRow {
     pub archived: bool,
     /// The inbox note (ADR 0068).
     pub inbox: bool,
+    /// Put away until a day, or back from that (ADR 0074).
+    pub snooze: Option<Snooze>,
     /// The first [`PREVIEW_BYTES`] of the content, an image as its alternative text (ADR 0038).
     pub preview: String,
     /// Where its card lies in the paper look, if it was placed by hand (ADR 0039).
@@ -323,6 +329,8 @@ pub struct HitRow {
     pub inbox: bool,
     /// As [`NoteRow::card`].
     pub card: Option<CardPlace>,
+    /// As in [`NoteRow`].
+    pub snooze: Option<Snooze>,
 }
 
 /// One note's card place to set, or to forget with `null` (ADR 0039).
@@ -407,6 +415,8 @@ pub struct OpenedNote {
     pub on_desktop: bool,
     /// In the archive (ADR 0032).
     pub archived: bool,
+    /// Put away until a day, or back from that (ADR 0074).
+    pub snooze: Option<Snooze>,
     pub on_top: bool,
     /// The sticky note turns see-through while not in use (ADR 0018).
     pub see_through: bool,
@@ -586,6 +596,11 @@ pub struct NotesService {
     searches: Option<SearchStore>,
     /// Deleted saved searches, for "Undo": a window names one by its ID.
     deleted_searches: Mutex<Vec<DeletedSearch>>,
+    /// The day each note was last opened (ADR 0073); `None` unless [`Self::with_opened`] gives a
+    /// file.
+    opened: Option<OpenedStore>,
+    /// The number of the latest [`Self::cleanup_scan`]; an older one stops.
+    cleanup_generation: AtomicU64,
     /// Earlier versions of the notes (ADR 0019); off unless [`Self::with_history`] gives a folder.
     /// Shared with the shared notes, whose versions live in the same tree (ADR 0023).
     history: Arc<HistoryStore>,
@@ -677,6 +692,8 @@ impl NotesService {
             templates,
             searches: None,
             deleted_searches: Mutex::default(),
+            opened: None,
+            cleanup_generation: AtomicU64::new(0),
             history: Arc::new(HistoryStore::off()),
             auto_titled: Mutex::default(),
             blank: Mutex::default(),
@@ -708,6 +725,23 @@ impl NotesService {
     pub fn with_saved_searches(mut self, searches: SearchStore) -> Self {
         self.searches = Some(searches);
         self
+    }
+
+    /// The service keeping the days notes were opened in `opened` (ADR 0073).
+    #[must_use]
+    pub fn with_opened(mut self, opened: OpenedStore) -> Self {
+        self.opened = Some(opened);
+        self
+    }
+
+    /// A window opened the note on `day` (the local day).
+    pub fn note_opened(&self, folder: &NoteFolder, id: &str, day: &str) {
+        let Some(store) = self.opened.as_ref().filter(|_| self.store.writable()) else {
+            return;
+        };
+        if let Ok(key) = Self::key(folder, id) {
+            opened::record(store, &key.scope, &key.id, day);
+        }
     }
 
     pub fn store(&self) -> &NotesStore {
@@ -797,6 +831,9 @@ impl NotesService {
                     pinned: self.marks.with(|marks| marks.is_pinned(&scope, &info.id)),
                     archived: archive.contains(&info.id),
                     inbox: self.marks.with(|marks| marks.is_inbox(&scope, &info.id)),
+                    snooze: self
+                        .marks
+                        .with(|marks| marks.snooze(&scope, &info.id).cloned()),
                     folder_key: scope.clone(),
                     path: folder.path.clone(),
                     id: info.id,
@@ -877,7 +914,11 @@ impl NotesService {
         let history = self
             .history
             .has_others(scope, &shown, std::time::Instant::now());
-        if !categories && !marks && !history {
+        let opened = self
+            .opened
+            .as_ref()
+            .is_some_and(|store| store.with(|opened| opened.has_others(scope, &shown)));
+        if !categories && !marks && !history && !opened {
             return;
         }
         let kept = match self.kept_ids(folder, scope) {
@@ -900,6 +941,15 @@ impl NotesService {
             });
             if let Err(error) = pruned {
                 eprintln!("hangar-note: marks not cleaned up: {error}");
+            }
+        }
+        if let Some(store) = self.opened.as_ref().filter(|_| opened) {
+            let pruned = store.change(|data| {
+                data.prune(scope, &kept);
+                Ok::<_, crate::docfile::DocIo>(())
+            });
+            if let Err(error) = pruned {
+                eprintln!("hangar-note: opening days not cleaned up: {error}");
             }
         }
         if history {
@@ -1016,6 +1066,9 @@ impl NotesService {
                     inbox: self
                         .marks
                         .with(|marks| marks.is_inbox(&hit.folder_key, &hit.id)),
+                    snooze: self
+                        .marks
+                        .with(|marks| marks.snooze(&hit.folder_key, &hit.id).cloned()),
                     hit,
                     color: look.color,
                     on_desktop: look.open,
@@ -1034,6 +1087,9 @@ impl NotesService {
         let archived = self
             .marks
             .with(|marks| marks.is_archived(&key.scope, &key.id));
+        let snooze = self
+            .marks
+            .with(|marks| marks.snooze(&key.scope, &key.id).cloned());
         Ok(OpenedNote {
             auto_titled: lock(&self.auto_titled).contains(&key),
             folder_key: key.scope,
@@ -1045,6 +1101,7 @@ impl NotesService {
             color: look.color,
             on_desktop: look.open,
             archived,
+            snooze,
             on_top: look.on_top,
             see_through: look.see_through,
             project_only: look.project_only && folder.path.is_some(),
@@ -1423,7 +1480,22 @@ impl NotesService {
         })?;
         between("looks-categories")?;
         self.categories.forget_note(&key.scope, &key.id)?;
+        self.change_opened(|opened| opened.forget(&key.scope, &key.id));
         Ok(())
+    }
+
+    /// Changes the opening days; a failure is logged, as nothing else depends on them.
+    fn change_opened(&self, change: impl FnOnce(&mut crate::opened::Opened)) {
+        let Some(store) = &self.opened else {
+            return;
+        };
+        let changed = store.change(|data| {
+            change(data);
+            Ok::<_, crate::docfile::DocIo>(())
+        });
+        if let Err(error) = changed {
+            eprintln!("hangar-note: opening days not changed: {error}");
+        }
     }
 
     /// [`Self::delete`] for a caller that holds the editor lock.
@@ -1645,6 +1717,7 @@ impl NotesService {
                 Ok::<_, MarkError>(())
             })?;
             self.history.carry_over(&key.scope, &key.id, restored)?;
+            self.change_opened(|opened| opened.carry_over(&key.scope, &key.id, restored));
         }
         Ok(())
     }
@@ -2658,6 +2731,29 @@ impl NotesService {
                 updated_at: row.updated_at,
             })
             .collect())
+    }
+}
+
+/// A service over folders of a test's own.
+#[cfg(test)]
+pub(crate) mod tests_support {
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::meta::MetaWrites;
+    use crate::test_support::TempDir;
+
+    pub fn service(dir: &TempDir) -> NotesService {
+        let store = NotesStore::new(&dir.path().join("notes"), Arc::new(AtomicBool::new(true)));
+        let meta = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Allowed);
+        let categories =
+            CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Allowed);
+        let (marks, templates) = crate::test_support::own_stores(dir.path());
+        NotesService::new(store, meta, categories, marks, templates).with_opened(OpenedStore::open(
+            &dir.path().join(opened::OPENED_FILE),
+            MetaWrites::Allowed,
+        ))
     }
 }
 

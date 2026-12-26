@@ -332,7 +332,7 @@ function isRows(text: string): boolean {
  * blanks and its bars as `\|`, unless it is rows itself. Typed bars split as ever.
  */
 const oneLineCells = EditorState.transactionFilter.of((transaction) => {
-  const put = ["input.paste", "input.drop", "input.dictation"];
+  const put = ["input.paste", "input.drop", "input.dictation", "input.complete.snippet"];
   if (!put.some((event) => transaction.isUserEvent(event))) return transaction;
   const changes: { from: number; to: number; insert: string }[] = [];
   transaction.changes.iterChanges((fromA, toA, fromB, _toB, inserted) => {

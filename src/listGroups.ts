@@ -16,6 +16,8 @@ export interface Sortable {
   title: string;
   updatedAt: number | null;
   pinned: boolean;
+  /** Back from having been put away (ADR 0074). */
+  back?: boolean;
 }
 
 /** Pinned notes first, then by the last change or by title ("2" before "10", case ignored). */
@@ -24,13 +26,18 @@ export function sortRows<T extends Sortable>(
   sort: ListSort,
   language: Language,
 ): T[] {
-  if (sort === "changed") return pinnedFirst(byLastChange(rows));
   const collator = new Intl.Collator(language, { numeric: true, sensitivity: "base" });
-  return pinnedFirst([...rows].sort((a, b) => collator.compare(a.title, b.title)));
+  const sorted =
+    sort === "changed"
+      ? byLastChange(rows)
+      : [...rows].sort((a, b) => collator.compare(a.title, b.title));
+  // Pinned first, then what is back, then the rest.
+  return pinnedFirst([...sorted.filter((row) => row.back), ...sorted.filter((row) => !row.back)]);
 }
 
 export type GroupKey =
   | "pinned"
+  | "back"
   | "today"
   | "yesterday"
   | "week"
@@ -43,6 +50,7 @@ export type GroupKey =
 /** The group of a row in the list sorted by the last change. */
 export function dateGroup(row: Sortable, now: number, language: Language): GroupKey {
   if (row.pinned) return "pinned";
+  if (row.back === true) return "back";
   if (row.updatedAt === null) return "undated";
   const today = new Date(now);
   const changed = new Date(row.updatedAt);
@@ -74,7 +82,7 @@ export function groupRows(
   now: number,
   language: Language,
 ): Group[] {
-  const anyPinned = rows.some((row) => row.pinned);
+  const anyApart = rows.some((row) => row.pinned || row.back === true);
   const groups: Group[] = [];
   rows.forEach((row, start) => {
     const key: GroupKey =
@@ -82,9 +90,11 @@ export function groupRows(
         ? dateGroup(row, now, language)
         : row.pinned
           ? "pinned"
-          : anyPinned
-            ? "others"
-            : "titles";
+          : row.back === true
+            ? "back"
+            : anyApart
+              ? "others"
+              : "titles";
     if (groups.at(-1)?.key !== key) groups.push({ key, start });
   });
   return groups;
@@ -92,6 +102,7 @@ export function groupRows(
 
 const FIXED_HEADINGS = {
   pinned: "list.pinned",
+  back: "list.back",
   today: "list.today",
   yesterday: "list.yesterday",
   week: "list.week",

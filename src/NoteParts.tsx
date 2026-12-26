@@ -49,6 +49,7 @@ import { MAX_SEARCH_CHARS } from "./quickSearch";
 import { SaveSearchButton, SaveSearchForm } from "./SaveSearch";
 import { SharedGroup } from "./SharedGroup";
 import { useFilterSuggestions } from "./useFilterSuggestions";
+import { SnoozeMark } from "./SnoozeMark";
 import { PLATFORM, type NotesModel, type Row } from "./useNotesArea";
 
 /** The note's color as a thin edge (a row, the top of the open note, a card's strip). */
@@ -167,7 +168,7 @@ export function ListMessages({ m }: { m: NotesModel }) {
       {/* An empty area while others hold notes: one sentence and the way to start one here. */}
       {!searching && !listFailed && list !== null && allRows.length === 0 && (
         <div className="notes-empty">
-          <p>{emptyAreaText(m)}</p>
+          <p>{m.allAway ? t("later.allAway") : emptyAreaText(m)}</p>
           {m.canCreate && (
             <button type="button" className="secondary-button" onClick={m.newNote}>
               <PlusIcon size={14} />
@@ -436,6 +437,7 @@ export function RowMeta({
           <span className="sr-only">{t("archive.mark")}</span>
         </span>
       )}
+      <SnoozeMark t={t} language={m.language} now={m.now} snooze={row.snooze} />
       {row.fromImage === true && (
         <span className="note-row-mark" title={t("imageText.found")}>
           <ImageTextIcon size={14} />

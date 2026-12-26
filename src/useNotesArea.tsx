@@ -76,6 +76,7 @@ import {
   setLastProject,
   setListSort,
   setNoteArchived,
+  setNoteSnooze,
   setNoteCategory,
   setNoteColor,
   addOwnColor,
@@ -98,6 +99,7 @@ import {
   type LinkTarget,
   type NoteFolder,
   type NoteRow,
+  type Snooze,
   type ListLines,
   type NoteTint,
   type OpenedNote,
@@ -210,6 +212,9 @@ import {
 import { clearNotice, noNotices, putNotice, shownNotice, type NoticeSlots } from "./notices";
 import { contextKey } from "./selection";
 import { sortRows, type ListSort } from "./listGroups";
+import { withoutAway } from "./snooze";
+import { useSnooze } from "./useSnooze";
+import { useToday } from "./useToday";
 import { useCardPlaces } from "./useCardPlaces";
 import { useSavedSearches } from "./useSavedSearches";
 import { useSelection } from "./useSelection";
@@ -334,6 +339,8 @@ export interface Current {
   onDesktop: boolean;
   /** In the archive (ADR 0032); absent for a note that is not. */
   archived?: boolean;
+  /** Put away until a day, as it was when opened or changed here (ADR 0074). */
+  snooze?: Snooze | null;
   color: NoteColor;
   /**
    * The note of this day (`YYYY-MM-DD`, ADR 0015): as a draft it is made as that day's note once
@@ -380,6 +387,8 @@ export interface Row extends NoteRef {
   archived: boolean;
   /** The inbox note (ADR 0068). */
   inbox?: boolean;
+  /** Put away until a day, or back from that (ADR 0074). */
+  snooze?: Snooze | null;
   excerpt: string;
   /** The first two lines of the text, for a list with three lines a note. */
   lines: string[];
@@ -408,6 +417,7 @@ function listedRows(listed: readonly NoteRow[]): Row[] {
         pinned: row.pinned ?? false,
         archived: row.archived ?? false,
         inbox: row.inbox ?? false,
+        snooze: row.snooze ?? null,
         excerpt: noteExcerpt(row.preview, row.title),
         lines: noteLines(row.preview, row.title, 2),
         progress: checklistProgress(row.preview),
@@ -441,6 +451,8 @@ export type View =
   | "day"
   | "calendar"
   | "ask"
+  | "later"
+  | "cleanup"
   | "versions"
   | "shared"
   | "sharedVersions"
@@ -491,6 +503,8 @@ export type ReturnFocus =
   | "day"
   | "calendar"
   | "ask"
+  | "later"
+  | "cleanup"
   | "versions"
   | "shared"
   | "locked";
@@ -521,7 +535,17 @@ export interface LevelTab {
 
 /** The sidebar entry shown as the current place besides the areas. */
 export type Place =
-  "trash" | "archive" | "settings" | "tasks" | "day" | "calendar" | "ask" | "locked" | null;
+  | "trash"
+  | "archive"
+  | "settings"
+  | "tasks"
+  | "day"
+  | "calendar"
+  | "ask"
+  | "later"
+  | "cleanup"
+  | "locked"
+  | null;
 
 function current(note: OpenedNote): Current {
   return {
@@ -532,6 +556,7 @@ function current(note: OpenedNote): Current {
     autoTitled: note.autoTitled,
     onDesktop: note.onDesktop,
     ...(note.archived === true ? { archived: true } : {}),
+    ...(note.snooze == null ? {} : { snooze: note.snooze }),
     color: note.color,
   };
 }
@@ -2062,6 +2087,7 @@ export function useNotesArea(app: AppSettings) {
                 categories: hit.categories ?? [],
                 pinned: hit.pinned ?? false,
                 archived: hit.archived ?? false,
+                snooze: hit.snooze ?? null,
                 fromImage: hit.fromImage ?? false,
                 excerpt: plainExcerpt(hit.excerpt, hit.title),
                 // A hit comes as one line, cut around what was found.
@@ -3533,9 +3559,11 @@ export function useNotesArea(app: AppSettings) {
 
   // ---- What the list shows ---------------------------------------------------------------------
 
+  const today = useToday();
+  // Notes put away until a later day are not listed; the search still finds them (ADR 0074).
   const sortedList = useMemo(
-    () => (list === null ? null : sortRows(list, listSort, language)),
-    [list, listSort, language],
+    () => (list === null ? null : sortRows(withoutAway(list, today), listSort, language)),
+    [list, listSort, language, today],
   );
   const sortedHits = useMemo(
     () => (hits === null ? null : sortRows(hits.rows, listSort, language)),
@@ -3598,6 +3626,8 @@ export function useNotesArea(app: AppSettings) {
    * search, no filter, no second "New note"). An empty area while other areas hold notes is not
    * this; its list says so and offers "New note" there.
    */
+  /** Every note of the shown area is put away until later. */
+  const allAway = list !== null && list.length > 0 && sortedList?.length === 0;
   const emptyMode =
     view === "browse" &&
     !searching &&
@@ -4149,6 +4179,19 @@ export function useNotesArea(app: AppSettings) {
   };
 
   /**
+   * What a note is put away until: as the list or the search holds it, else (opened from another
+   * area) as the open note does.
+   */
+  const snoozeOf = (ref: NoteRef): Snooze | null => {
+    const row =
+      list?.find((each) => sameNote(each, ref)) ?? hits?.rows.find((each) => sameNote(each, ref));
+    if (row !== undefined) return row.snooze ?? null;
+    const open =
+      note?.id != null && sameNote({ folder: note.folder, id: note.id }, ref) ? note : null;
+    return open?.snooze ?? null;
+  };
+
+  /**
    * Moves a note into the archive or brings it back (ADR 0032), then the notice with "Undo" for
    * the opposite step. The open note is saved first and closed when it goes: a note the list does
    * not show is not left in the editor. Answers whether the state changed.
@@ -4160,6 +4203,8 @@ export function useNotesArea(app: AppSettings) {
     undoable = true,
   ): Promise<boolean> => {
     if (!writableRef.current) return false;
+    // The archive ends the day a note was put away until; its "Undo" gives it back (ADR 0074).
+    const held = archived ? snoozeOf(ref) : null;
     try {
       let shownTitle = title;
       if (archived && isOpen(ref)) {
@@ -4210,11 +4255,18 @@ export function useNotesArea(app: AppSettings) {
                 label: t("notes.undo"),
                 run: () => {
                   setNotices((slots) => clearNotice(slots, "info", notice));
-                  void changeArchive(ref, shownTitle, !archived, false).then(() => {
-                    requestAnimationFrame(() => {
-                      focusRow(noteKey(ref));
-                    });
-                  });
+                  void changeArchive(ref, shownTitle, !archived, false)
+                    .then(async (done) => {
+                      if (done && held !== null) {
+                        await setNoteSnooze(ref.folder, ref.id, held);
+                        await reloadRef.current();
+                        setOutsideChanges((n) => n + 1);
+                      }
+                      requestAnimationFrame(() => {
+                        focusRow(noteKey(ref));
+                      });
+                    })
+                    .catch(fail);
                 },
               },
             }
@@ -4281,6 +4333,41 @@ export function useNotesArea(app: AppSettings) {
             },
           },
         ];
+
+  /** "Show again later" (ADR 0074). */
+  const snooze = useSnooze({
+    t,
+    language,
+    today,
+    writable,
+    open: note?.id == null ? null : { folder: note.folder, id: note.id },
+    snoozeOf,
+    changed: (ref, snooze) => {
+      const open = noteRef.current;
+      if (open?.id == null || !isOpen(ref)) return;
+      const next = { ...open, snooze };
+      noteRef.current = next;
+      setNote(next);
+    },
+    release: async (ref) => {
+      const released = await releaseOpen([ref], "archive");
+      return { ok: released.ok, gone: released.gone.length > 0 };
+    },
+    close: (ref) => closeOpen([ref]),
+    reload: async () => {
+      await reloadRef.current();
+      setOutsideChanges((n) => n + 1);
+    },
+    inform,
+    dismiss: (notice) => {
+      setNotices((slots) => clearNotice(slots, "info", notice));
+    },
+    fail,
+    focusRow: (key) => {
+      focusRow(key);
+    },
+    neighbourKey: (ref) => neighbourKey(ref),
+  });
 
   /** "Save as template": the note as it is saved, under its title (ADR 0015). */
   const saveAsTemplate = (ref: NoteRef) => {
@@ -4567,6 +4654,11 @@ export function useNotesArea(app: AppSettings) {
           },
           ...pinItem(openRow()),
           ...inboxItem(openRow()),
+          ...snooze.menuItems(
+            { folder: note.folder, id: note.id },
+            note.title,
+            note.archived ?? false,
+          ),
           ...archiveItem({ folder: note.folder, id: note.id }, note.title, note.archived ?? false),
           ...(writable && !note.onDesktop
             ? [
@@ -4649,6 +4741,7 @@ export function useNotesArea(app: AppSettings) {
     },
     ...pinItem(row),
     ...inboxItem(row),
+    ...snooze.menuItems(row, row.title, row.archived),
     ...archiveItem(row, row.title, row.archived),
     ...(writable && !row.onDesktop
       ? [
@@ -5975,6 +6068,21 @@ export function useNotesArea(app: AppSettings) {
   };
 
   return {
+    /** Every scope with notes, for the clean-up page. */
+    allFolders: scopeFolders({ kind: "all" }, project, withArchived(folders)),
+    snooze,
+    allAway,
+    /** For the clean-up page (ADR 0073): saves and closes the open note if it is among them. */
+    releaseNotes: async (refs: readonly NoteRef[], mode: "archive" | "delete") => {
+      const released = await releaseOpen(refs, mode);
+      if (released.ok && mode === "archive") await closeOpen(refs);
+      return released.ok;
+    },
+    notesLeftOrCameBack: () => {
+      reloadFolders();
+      setOutsideChanges((n) => n + 1);
+      void reloadRef.current();
+    },
     chat,
     locked,
     folderOfScope,

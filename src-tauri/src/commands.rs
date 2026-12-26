@@ -170,7 +170,7 @@ fn status_view(
     }
 }
 
-fn hub_only(window: &WebviewWindow) -> Result<(), AppError> {
+pub(crate) fn hub_only(window: &WebviewWindow) -> Result<(), AppError> {
     if window.label() == HUB_LABEL {
         Ok(())
     } else {
@@ -367,7 +367,9 @@ pub async fn read_note(
     id: String,
 ) -> Result<OpenedNote, AppError> {
     checked_key(window.label(), &folder, &id)?;
-    Ok(service.open_note(&folder, &id)?)
+    let note = service.open_note(&folder, &id)?;
+    service.note_opened(&folder, &id, &hangar_note_core::capture::local_now().date());
+    Ok(note)
 }
 
 /// The note of the calling sticky window.
@@ -376,7 +378,17 @@ pub async fn get_sticky(
     window: WebviewWindow,
     service: Service<'_>,
 ) -> Result<OpenedNote, AppError> {
-    windows::sticky_note(&service, window.label())
+    let note = windows::sticky_note(&service, window.label())?;
+    let folder = NoteFolder {
+        path: note.path.clone(),
+    };
+    // Also at the start and after outside changes, so no snooze counts as seen here (ADR 0074).
+    service.note_opened(
+        &folder,
+        &note.id,
+        &hangar_note_core::capture::local_now().date(),
+    );
+    Ok(note)
 }
 
 /// Saves a note; returns the file's new version. `expected`: the version the editor read (or last

@@ -178,6 +178,9 @@ pub enum AppError {
     /// The locked private notes (ADR 0053).
     #[error(transparent)]
     Locked(#[from] hangar_note_core::locked::views::SessionError),
+    /// A text snippet (ADR 0072).
+    #[error(transparent)]
+    Snippets(#[from] hangar_note_core::snippets::SnippetError),
     /// The shared project notes (ADR 0021).
     #[error(transparent)]
     Vault(#[from] hangar_note_core::vault::VaultError),
@@ -285,6 +288,7 @@ impl AppError {
             Self::Vault(error) => error.code(),
             Self::Locked(error) => error.code(),
             Self::Sets(error) => error.code(),
+            Self::Snippets(error) => error.code(),
             Self::Move(error) => error.code(),
             Self::Update(code) => code.as_str(),
             Self::Autostart(_) => AUTOSTART_CODE,
@@ -1496,7 +1500,14 @@ pub fn open_sticky<R: Runtime>(
     folder: &NoteFolder,
     id: &str,
 ) -> Result<(), AppError> {
-    open_sticky_with(app, service, folder, id, true)
+    open_sticky_with(app, service, folder, id, true)?;
+    opened_by_person(service, folder, id);
+    Ok(())
+}
+
+/// The person brought a note up in a sticky window, so one that is back was seen (ADR 0074).
+pub fn opened_by_person(service: &NotesService, folder: &NoteFolder, id: &str) {
+    service.sticky_opened(folder, id, &hangar_note_core::capture::local_now().date());
 }
 
 /// [`open_sticky`]; `focus` false builds a window that never asks for the focus (a peek).
@@ -2673,6 +2684,29 @@ mod tests {
         assert_eq!(built, 3);
     }
 
+    /// ADR 0074: a note that is back counts as seen only when the person opens it. A sticky window
+    /// loads its note at the start and after outside changes too. Read from the source, as the
+    /// crate has no Tauri mock runtime.
+    #[test]
+    fn only_the_person_opening_a_sticky_note_counts_as_opening_it() {
+        fn body<'a>(source: &'a str, name: &str) -> &'a str {
+            let start = source.find(&format!("fn {name}")).expect(name);
+            source[start..].split("\n}").next().expect(name)
+        }
+        let windows = include_str!("windows.rs");
+        let tabs = include_str!("sticky_tabs.rs");
+        let commands = include_str!("commands.rs");
+        assert!(!body(commands, "get_sticky(").contains("sticky_opened"));
+        assert!(body(commands, "get_sticky(").contains("note_opened"));
+        for name in ["restore<", "peek_sticky<", "open_sticky_with<"] {
+            assert!(!body(windows, name).contains("opened_by_person"), "{name}");
+        }
+        assert!(body(windows, "open_sticky<").contains("opened_by_person("));
+        assert!(body(tabs, "activate<").contains("opened_by_person("));
+        assert!(body(tabs, "attach_by_hand<").contains("opened_by_person("));
+        assert!(body(windows, "opened_by_person(").contains("sticky_opened("));
+    }
+
     /// ADR 0041: a window gets the exact color, not the classic base the file keeps in `color`.
     #[test]
     fn a_sticky_note_is_told_its_exact_color() {
@@ -2927,6 +2961,7 @@ mod tests {
     use hangar_note_core::locked::views::SessionError;
     use hangar_note_core::locked::{LockedError, MoveError as LockedMoveError, SlotError};
     use hangar_note_core::saved_searches::SearchError;
+    use hangar_note_core::snippets::SnippetError;
     use hangar_note_core::to_hangar::team::{Refusal, TeamCode, TeamError};
     use hangar_note_core::vault::moves::MoveError;
     use hangar_note_core::vault::NotesCryptoError;
@@ -3116,6 +3151,13 @@ mod tests {
             AppError::ImportSession(ImportCommandError::Busy),
             AppError::ImportSession(ImportCommandError::Unknown),
             AppError::Sets(hangar_note_core::sets::SetError::Exists),
+            AppError::Snippets(SnippetError::InvalidKey),
+            AppError::Snippets(SnippetError::InvalidText),
+            AppError::Snippets(SnippetError::Exists),
+            AppError::Snippets(SnippetError::Limit),
+            AppError::Snippets(SnippetError::Newer),
+            AppError::Snippets(SnippetError::Unknown),
+            AppError::Snippets(SnippetError::InvalidId),
             AppError::Locked(SessionError::Busy),
             AppError::Locked(SessionError::NotWatched),
             AppError::Locked(SessionError::NoSetUp),
@@ -3172,6 +3214,7 @@ mod tests {
             )
             | AppError::Autostart(_)
             | AppError::Sets(_)
+            | AppError::Snippets(_)
             // Their own codes are the core's to test.
             | AppError::Attach(_)
             | AppError::Locked(
@@ -3441,6 +3484,13 @@ mod tests {
             "busy",
             "unknown-import",
             "set-exists",
+            "snippet-key-invalid",
+            "snippet-text-invalid",
+            "snippet-exists",
+            "snippet-limit",
+            "snippet-newer",
+            "not-found",
+            "invalid-id",
             "busy",
             "session-not-watched",
             "no-set-up",

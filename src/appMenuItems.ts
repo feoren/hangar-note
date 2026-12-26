@@ -163,6 +163,15 @@ export function appMenuGroups(
         ]
       : []),
     { type: "action", id: "folder", label: t("notes.openFolder"), run: m.revealFolder },
+    // Empty, equal and long unused notes (ADR 0073).
+    {
+      type: "action",
+      id: "cleanup",
+      label: t("cleanup.menu"),
+      run: () => {
+        m.openPlace("cleanup");
+      },
+    },
     separator("sep-settings"),
     {
       type: "action",

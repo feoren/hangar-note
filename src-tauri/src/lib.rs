@@ -29,7 +29,9 @@ pub mod shared;
 pub mod shared_desk;
 pub mod shortcut;
 pub mod snap;
+mod snippets;
 pub mod sticky_tabs;
+mod tidy;
 pub mod tray;
 pub mod updates;
 pub mod windows;
@@ -406,6 +408,10 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             );
             let (gate, service) = hangar_note_core::open_notes(&root, &data_dir);
             let writable = gate.current() == access::Access::Writable;
+            app.manage(snippets::Snippets::open(
+                &hangar_note_core::snippets_path(&root, &data_dir),
+                MetaWrites::for_access(writable),
+            ));
             let service = Arc::new(service);
             // What a delete cut off by a crash left in a trash goes, on a thread of its own so
             // that no window waits for it (ADR 0055).
@@ -711,6 +717,16 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::rename_saved_search,
             commands::delete_saved_search,
             commands::restore_saved_search,
+            snippets::list_snippets,
+            snippets::create_snippet,
+            snippets::update_snippet,
+            snippets::delete_snippet,
+            snippets::restore_snippet,
+            tidy::set_note_snooze,
+            tidy::see_note_snooze,
+            tidy::cleanup_scan,
+            tidy::cleanup_cancel,
+            tidy::cleanup_delete,
             commands::list_categories,
             commands::create_category,
             commands::update_category,

@@ -25,6 +25,19 @@ const ALL: readonly SettingsSection[] = [
   "connections",
 ];
 
+let asked: SettingsSection | null = null;
+
+/** The section the settings open with next (the command search asks for one). */
+export function askSection(section: SettingsSection): void {
+  asked = section;
+}
+
+export const askedSection = (): SettingsSection => asked ?? "general";
+
+export function forgetAskedSection(): void {
+  asked = null;
+}
+
 /** The sections with something in them: an older backend knows no key combinations. */
 export function settingsSections(hasShortcuts: boolean): readonly SettingsSection[] {
   return hasShortcuts ? ALL : ALL.filter((section) => section !== "shortcuts");

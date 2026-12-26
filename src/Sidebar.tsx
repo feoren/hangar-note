@@ -43,6 +43,7 @@ import {
   SunIcon,
   CalendarIcon,
   SparkleIcon,
+  LaterIcon,
   TasksIcon,
   TodayIcon,
   TrashIcon,
@@ -153,6 +154,7 @@ export function Sidebar({
     "tasks",
     "ask",
     "locked",
+    "later",
     "archive",
     "trash",
     "settings",
@@ -340,6 +342,23 @@ export function Sidebar({
 
       {/* Outside the scrolling list: it stays at the bottom and its line runs edge to edge. */}
       <ul className="nav-foot">
+        <li>
+          <button
+            type="button"
+            className="icon-button nav-foot-button"
+            data-focus-id="later"
+            aria-current={m.place === "later" ? "page" : undefined}
+            aria-label={t("later.title")}
+            title={t("later.title")}
+            {...entryProps("later")}
+            onClick={() => {
+              m.openPlace("later");
+              close();
+            }}
+          >
+            <LaterIcon size={16} />
+          </button>
+        </li>
         <li>
           <button
             type="button"

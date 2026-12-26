@@ -209,6 +209,11 @@ opens them again.
   </tr>
 </table>
 
+- **Text snippets.** Save texts you type again and again, such as a greeting, under a short key
+  in the settings under _Notes_. Type `;` and the key, then `Enter` or `Tab`, and the text is there;
+  `Escape` keeps what you typed, and one undo brings it back. `{{date}}`, `{{time}}` and
+  `{{cursor}}` work as placeholders. Snippets stay on this computer.
+
 ## Finding and sorting
 
 - **Three levels.** _Private_ holds notes that belong to no project, _Project_ the notes of a
@@ -242,6 +247,15 @@ opens them again.
 - **An archive for finished notes.** _Move to archive_ takes a note out of the list without
   deleting it. Search still finds it, marked as archived, and the archive button at the bottom of
   the sidebar lists every archived note with _Bring back_.
+- **Show again later.** Put a note away until tomorrow, next week, in a month or a day you choose,
+  from its menu or the command search. It waits under _For later_ at the bottom of the sidebar,
+  where you can bring it back or change the day, and search still finds it. On its day it is back
+  at the top of the list and in _Today_. There is no notification; for an hour of the day give a
+  task a due date.
+- **Clean up.** _Clean up_ in the app menu or the command search shows empty notes, notes with the
+  same text and notes that were not changed for half a year and, as far as known, not opened. Nothing is selected for you;
+  what you select goes into the archive or the trash, with _Undo_. Locked, shared and team notes
+  never appear there.
 - **Categories of your own.** Create them with the plus in the sidebar, each in one of the colors,
   and drag a note onto one to file it there. A click on a category filters the list. A note can be
   in several, and small dots in its row show which. Rename a category with `F2` or a double click.
@@ -687,6 +701,7 @@ editor needs for typing.
   in the settings; `Win+Shift+Alt+N` is the other choice)
 - `Win+Alt+I` anywhere in Windows, once turned on: add the copied text to the inbox note
   (`Win+Shift+Alt+I` is the other choice)
+- `;` and a key, then `Enter` or `Tab`: insert a text snippet
 - `Tab` on a line with a recognized date: make it a task; `Escape` hides the hint
 - `Alt+Enter` with the cursor in a link: open the note; `Alt+Shift+Enter`: preview it
 - `F2`: rename the open note, or a color or category in the sidebar
@@ -762,8 +777,8 @@ and keeps the text.
   Hangar keeps them.
 - **Locked notes:** encrypted, in the folder `locked` inside the notes folder. Back it up like your
   notes; without your code a copy opens nothing.
-- **Hangar Note's own data:** colors, color names, categories, saved searches, sticky note places,
-  settings, the
+- **Hangar Note's own data:** colors, color names, categories, saved searches, text snippets, the
+  days notes were opened, sticky note places, settings, the
   earlier versions of your notes and the trash of shared notes, on Windows under `%LOCALAPPDATA%\com.feoren.hangar-note`.
 
 If another Hangar Note already writes the notes, or the folder cannot be locked, the notes open

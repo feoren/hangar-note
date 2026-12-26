@@ -13,6 +13,7 @@ import type {
   DriveSyncView,
   FolderInfo,
   LinkTarget,
+  CleanupNote,
   NoteRow,
   OpenedNote,
   OpenTasks,
@@ -72,6 +73,8 @@ const LOOK = stored("readmeShots.look") === "paper" ? "paper" : "hangar";
 const LANGUAGE = LANGUAGES.find((code) => code === stored("readmeShots.language")) ?? "en";
 /** The scenes that show Hangar Drive at work; in the others there is no Hangar Drive. */
 const DRIVE = SCENE === "drive" || SCENE === "settings";
+/** The scenes of text snippets, clean up and "show again later" (ADR 0072 to 0074). */
+const TOOLS_SCENE = SCENE.startsWith("tools-");
 /** The scenes of "Send to Hangar"; in the others no note waits there. */
 const TO_HANGAR = SCENE === "to-hangar" || SCENE === "to-hangar-sticky";
 /**
@@ -895,6 +898,41 @@ function isCardPlace(value: unknown): value is CardPlace {
   );
 }
 
+/** Put away or back (ADR 0074); the harness's clock stands on 10 December 2026. */
+function snoozeOf(title: string) {
+  const until: Partial<Record<string, string>> = {
+    "Weekly sync": "2026-12-10",
+    "Reading list": "2026-12-16",
+    "API ideas": "2027-01-07",
+  };
+  const day = until[title];
+  return day === undefined ? null : { until: day };
+}
+
+/** One row of the clean-up page (ADR 0073). */
+function cleanupNote(id: string, title: string, more: Partial<CleanupNote> = {}): CleanupNote {
+  return {
+    folderKey: GENERAL_KEY,
+    path: null,
+    id,
+    title,
+    updatedAt: ago(30 * DAY),
+    opened: null,
+    version: id,
+    color: "amber",
+    preview: "Milch, Brot und Kaffee für das Büro",
+    pinned: false,
+    onDesktop: false,
+    inbox: false,
+    snooze: null,
+    tasks: false,
+    reminder: false,
+    files: false,
+    linked: false,
+    ...more,
+  };
+}
+
 function row(path: string | null, note: MockNote, order: number): NoteRow {
   return {
     folderKey: folderKeyOf(path),
@@ -911,6 +949,7 @@ function row(path: string | null, note: MockNote, order: number): NoteRow {
     // The check scene of the inbox (ADR 0068): the newest of the listed notes is it.
     inbox: SCENE === "inbox" && note.title === "Weekly sync",
     card: CARDS.get(note.id) ?? null,
+    snooze: TOOLS_SCENE ? snoozeOf(note.title) : null,
     preview: note.text,
   };
 }
@@ -1933,6 +1972,48 @@ const handlers: Record<string, (args: Args) => unknown> = {
   },
   hub_memory: () => null,
   remember_hub: () => null,
+  // Text snippets, clean up and "show again later" (ADR 0072 to 0074), for their check scenes.
+  list_snippets: () => ({
+    newer: false,
+    snippets: TOOLS_SCENE
+      ? [
+          { id: "s1", key: "gruss", text: "Viele Grüße\nAlex" },
+          { id: "s2", key: "gruesse-lang", text: "Mit freundlichen Grüßen und bis bald" },
+          { id: "s3", key: "termin", text: "Termin am {{date}} um {{time}}: {{cursor}}" },
+        ]
+      : [],
+  }),
+  see_note_snooze: () => null,
+  set_note_snooze: () => null,
+  cleanup_cancel: () => null,
+  cleanup_scan: () => ({
+    cut: false,
+    cancelled: false,
+    empty: [
+      cleanupNote("e1", "Neue Notiz", { preview: "" }),
+      cleanupNote("e2", "Ideen", { preview: "", color: "mint", pinned: true }),
+    ],
+    duplicates: [
+      [
+        cleanupNote("d1", "Einkauf", { updatedAt: ago(2 * DAY), color: "sky" }),
+        cleanupNote("d2", "Einkauf (Kopie)", { updatedAt: ago(40 * DAY), tasks: true }),
+      ],
+    ],
+    old: [
+      cleanupNote("o1", "Umzug 2025", {
+        updatedAt: ago(400 * DAY),
+        color: "lilac",
+        files: true,
+        linked: true,
+      }),
+      cleanupNote("o2", "Steuerunterlagen und was noch fehlt, Stand Frühjahr", {
+        updatedAt: ago(300 * DAY),
+        opened: "2026-02-03",
+        color: "coral",
+        reminder: true,
+      }),
+    ],
+  }),
   // Saved searches (ADR 0061), only in their own scenes, so the README's images stay as they are.
   list_saved_searches: () =>
     SCENE.startsWith("list-")
