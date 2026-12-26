@@ -592,6 +592,7 @@ export function NotesArea({ app }: { app: AppSettings }) {
         )}
         {m.hangarDialog}
         {m.importDialog}
+        {m.mergeDialog}
         {m.sharedDialog}
         {m.popup}
         {m.colorPicker}

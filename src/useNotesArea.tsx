@@ -53,6 +53,7 @@ import {
   onNotesChanged,
   onScreenClipFailed,
   moveCategory,
+  ignoreLinkTitle,
   noteTitles,
   noteBacklinks,
   projectBranch,
@@ -139,7 +140,7 @@ import { tickAtLine } from "./recur";
 import { dictation, useDictationTarget } from "./useDictation";
 import { dateHintWords } from "./editorDateHint";
 import { createNoteEditor, type EditCommand, type NoteEditor } from "./editor";
-import type { Format } from "./editorFormat";
+import type { TextCommand } from "./editorFormat";
 import { editorCalc } from "./editorCalc";
 import { formatBarWords } from "./editorFormatBar";
 import { foldWords } from "./editorFold";
@@ -212,6 +213,9 @@ import { contextKey } from "./selection";
 import { sortRows, type ListSort } from "./listGroups";
 import { useCardPlaces } from "./useCardPlaces";
 import { useSavedSearches } from "./useSavedSearches";
+import { useLinkIndex } from "./useLinkIndex";
+import type { TaskBoardProps } from "./TaskBoardView";
+import { useRestructure } from "./useRestructure";
 import { useSelection } from "./useSelection";
 import { NoticeSlot, type Notice } from "./NoticeSlot";
 import {
@@ -314,6 +318,7 @@ const UNTITLED_BASES = UNTITLED_TITLES;
 // The level, project, filters, previews and open note are remembered while the app runs, also
 // across a notes area that closed for real after a while hidden (hubSession.ts).
 const previewNotes = session.previews;
+const boardNotes = session.boards;
 
 /**
  * Forgets what this run remembered (the level, the chosen project, the colors, the previews), as
@@ -870,8 +875,12 @@ export function useNotesArea(app: AppSettings) {
   const mixed = mixesScopes(shownScope);
   const level = levelOf(shownScope);
   const general = t("notes.general");
-  const preview =
-    note?.id != null && !note.onDesktop && previewNotes.has(noteKey({ ...note, id: note.id }));
+  const viewKey = note?.id == null || note.onDesktop ? null : noteKey({ ...note, id: note.id });
+  const previewShown = viewKey !== null && previewNotes.has(viewKey);
+  const boardShown = viewKey !== null && boardNotes.has(viewKey);
+  /** The editor is out of sight: the preview or the task board (ADR 0077) is shown instead. */
+  const preview = previewShown || boardShown;
+  const [boardText, setBoardText] = useState("");
 
   const openFolder = note?.id == null ? undefined : note.folder.path;
   const openId = note?.id ?? null;
@@ -1141,6 +1150,9 @@ export function useNotesArea(app: AppSettings) {
     tRef.current = t;
     editor.current?.refreshLinks();
   }, [t, targets]);
+
+  // Words naming another note are offered as links (ADR 0076).
+  const linkIndex = useLinkIndex(targets, settings);
 
   // "Links to this note" (ADR 0024): asked a moment after another note opens and with every list
   // load (the titles are read anew then), never while typing; the backend reads only changed notes.
@@ -1421,6 +1433,9 @@ export function useNotesArea(app: AppSettings) {
    * note that ended up empty. `false` when the text could not be saved.
    */
   const leave = useCallback(async (): Promise<boolean> => {
+    // Words typed on a card are written when their field is left; a shortcut leaves it open.
+    const typed = document.activeElement;
+    if (typed instanceof HTMLElement && typed.matches(".board-field")) typed.blur();
     // An image on its way into a new or empty note: waited for, or the note would be dropped as
     // empty and the image with it.
     const empty = noteRef.current?.id === null || textRef.current.trim() === "";
@@ -1597,6 +1612,8 @@ export function useNotesArea(app: AppSettings) {
     setLineNumbers(!lineNumbers);
   };
 
+  /** "Move into its own note" for the bar over a selection, set once the notes area has it. */
+  const splitRef = useRef<() => void>(() => undefined);
   const onEditorChangeRef = useRef(onEditorChange);
   useEffect(() => {
     onEditorChangeRef.current = onEditorChange;
@@ -1647,7 +1664,15 @@ export function useNotesArea(app: AppSettings) {
       due: editorDue(t),
       dateHint: dateHintWords(t),
       calc: editorCalc(t),
-      formatBar: formatBarWords(t, PLATFORM),
+      formatBar: {
+        ...formatBarWords(t, PLATFORM),
+        split: {
+          name: t("restructure.splitItem"),
+          run: () => {
+            splitRef.current();
+          },
+        },
+      },
       files: {
         scope: () => filesOf(noteRef.current?.folder ?? GENERAL_FOLDER),
         words: fileWords(t, languageRef.current),
@@ -1820,6 +1845,30 @@ export function useNotesArea(app: AppSettings) {
     fresh?.setReadOnly(!writableRef.current);
     if (focused) fresh?.focus();
     revealPending();
+  });
+
+  // The words offered as links, for whichever editor shows the note now.
+  const suggested = useRef<readonly unknown[]>([]);
+  useEffect(() => {
+    const now = [editor.current, linkIndex, t] as const;
+    if (now.every((each, at) => each === suggested.current[at])) return;
+    suggested.current = now;
+    editor.current?.suggestLinks(
+      linkIndex === null
+        ? null
+        : {
+            index: linkIndex,
+            own: () => noteRef.current?.title ?? "",
+            words: {
+              link: (title) => tRef.current("linkHints.link", { title }),
+              ignore: tRef.current("linkHints.ignore"),
+              hint: tRef.current("linkHints.hint"),
+            },
+            ignore: (title) => {
+              ignoreLinkTitle(title).catch(fail);
+            },
+          },
+    );
   });
 
   // Dictation writes into the note open here, and only while it is still that one (ADR 0049).
@@ -2664,9 +2713,21 @@ export function useNotesArea(app: AppSettings) {
     [keyOfFolder],
   );
 
+  // The task board shows the text as it stands, after every change.
+  useEffect(() => {
+    if (!boardShown) return;
+    let live = true;
+    void Promise.resolve().then(() => {
+      if (live) setBoardText(editor.current?.text() ?? "");
+    });
+    return () => {
+      live = false;
+    };
+  }, [boardShown, previewTick, note]);
+
   // Preview: rendered from the text, again after each pause while typing.
   useEffect(() => {
-    if (!preview) return;
+    if (!previewShown) return;
     let live = true;
     import("./markdownPreview")
       .then(({ renderMarkdown }) => {
@@ -2697,7 +2758,7 @@ export function useNotesArea(app: AppSettings) {
     return () => {
       live = false;
     };
-  }, [preview, previewTick, note, writable, report, t, targets]);
+  }, [previewShown, previewTick, note, writable, report, t, targets]);
 
   // ---- Actions on the open note ----------------------------------------------------------------
 
@@ -2921,15 +2982,57 @@ export function useNotesArea(app: AppSettings) {
     else report({ message: t("notes.copyFailed") });
   };
 
-  const togglePreview = () => {
+  /** Shows the open note as `view`; "text" is the editor. One view at a time. */
+  const showAs = (view: "text" | "preview" | "board") => {
     const open = noteRef.current;
     if (open?.id == null) return;
     const key = noteKey({ folder: open.folder, id: open.id });
-    if (previewNotes.has(key)) previewNotes.delete(key);
-    else previewNotes.add(key);
+    previewNotes.delete(key);
+    boardNotes.delete(key);
+    if (view === "preview") previewNotes.add(key);
+    if (view === "board") boardNotes.add(key);
     rememberSession();
     setPreviewTick((tick) => tick + 1);
   };
+
+  const inView = (set: ReadonlySet<string>) => {
+    const open = noteRef.current;
+    return open?.id != null && set.has(noteKey({ folder: open.folder, id: open.id }));
+  };
+  const togglePreview = () => {
+    showAs(inView(previewNotes) ? "text" : "preview");
+  };
+  const toggleBoard = () => {
+    showAs(inView(boardNotes) ? "text" : "board");
+  };
+
+  /** What the task board needs, while it is shown. */
+  const taskBoard: TaskBoardProps | null = !boardShown
+    ? null
+    : {
+        t,
+        platform: PLATFORM,
+        text: boardText,
+        writable,
+        due: editorDue(t).format,
+        onChange: (text, next) => {
+          const applied = editor.current?.apply(text, next) === true;
+          if (!applied) inform({ message: t("board.changed") });
+          setBoardText(editor.current?.text() ?? "");
+          return applied;
+        },
+        onRepeated: (date) => {
+          inform({ message: t("board.repeated", { date: editorDue(t).format(date) }) });
+        },
+        onHistory: (step) => {
+          editor.current?.history(step);
+          setBoardText(editor.current?.text() ?? "");
+        },
+        onClose: () => {
+          showAs("text");
+          window.requestAnimationFrame(() => editor.current?.focus());
+        },
+      };
 
   /** A copy button of the preview says "Copied" for a moment, then its label again. */
   const showCopied = (button: HTMLButtonElement, label: string, copied: string) => {
@@ -3977,6 +4080,42 @@ export function useNotesArea(app: AppSettings) {
   const renamable = (color: NoteColor) =>
     !isCustomColor(color) || ownColors.some((own) => own.color === color);
 
+  // ---- Moving a part into its own note, merging notes (ADR 0075) ------------------------------
+
+  const restructure = useRestructure({
+    t,
+    language,
+    writable: () => writableRef.current,
+    editor: () => editor.current,
+    open: () => {
+      const open = noteRef.current;
+      return open?.id == null || open.onDesktop ? null : { folder: open.folder, id: open.id };
+    },
+    flush,
+    version: (ref) => (base.current?.key === noteKey(ref) ? base.current.version : null),
+    release: async (refs) => (await releaseOpen(refs, "delete")).ok,
+    reload: async () => {
+      reloadFolders();
+      reloadCategories();
+      setOutsideChanges((n) => n + 1);
+      await reloadRef.current();
+      await refreshRef.current();
+    },
+    openNote: async (ref) => {
+      await openNote(ref, true);
+    },
+    inform,
+    report,
+    dismiss: (notice) => {
+      setNotices((slots) => clearNotice(slots, "info", notice));
+    },
+    fail,
+    place: projectLabel,
+  });
+  useEffect(() => {
+    splitRef.current = restructure.split;
+  });
+
   // ---- The selection of notes (ADR 0033) -----------------------------------------------------
 
   /**
@@ -4066,6 +4205,7 @@ export function useNotesArea(app: AppSettings) {
       await reloadRef.current();
     },
     focusRow,
+    merge: restructure.askMerge,
   });
 
   /** A click on a row: with Ctrl or Shift it chooses the note, else it opens it. */
@@ -4575,6 +4715,16 @@ export function useNotesArea(app: AppSettings) {
                   run: () => {
                     editor.current?.attachFile();
                   },
+                },
+              ]
+            : []),
+          ...(canEdit && !preview
+            ? [
+                {
+                  type: "action" as const,
+                  key: "split",
+                  label: t("restructure.splitItem"),
+                  run: restructure.split,
                 },
               ]
             : []),
@@ -5596,7 +5746,7 @@ export function useNotesArea(app: AppSettings) {
   };
 
   /** Undo, redo or select all in the open note, from the app menu. */
-  const formatOpen = (format: Format) => {
+  const formatOpen = (format: TextCommand) => {
     if (!canEdit) return;
     editor.current?.focus();
     editor.current?.format(format);
@@ -5626,7 +5776,7 @@ export function useNotesArea(app: AppSettings) {
       return;
     }
     const open = noteRef.current;
-    togglePreview();
+    showAs("text");
     // Once the editor shows again: a hidden field takes no focus.
     window.requestAnimationFrame(() => {
       if (noteRef.current === open) editor.current?.find(action);
@@ -5652,12 +5802,22 @@ export function useNotesArea(app: AppSettings) {
     else pageFind?.run(action);
   };
   const ownSections = editorSections(outline);
+  /** The board shows no headings: the text comes back first, then the heading is gone to. */
+  const jumpFromBoard = (line: number) => {
+    const open = noteRef.current;
+    showAs("text");
+    window.requestAnimationFrame(() => {
+      if (noteRef.current === open) ownSections.jump(line);
+    });
+  };
   /** The headings of the note in sight and folding its sections; the preview folds nothing. */
   const sections: NoteSections | null = !searchable
     ? (pageFind?.sections ?? null)
-    : preview
-      ? { ...ownSections, jump: jumpInPreview, fold: null }
-      : ownSections;
+    : boardShown
+      ? { ...ownSections, jump: jumpFromBoard, fold: null }
+      : previewShown
+        ? { ...ownSections, jump: jumpInPreview, fold: null }
+        : ownSections;
   const canFind = searchable || pageFind !== null;
   const canReplace = searchable ? canEdit : pageFind?.writable === true;
 
@@ -5917,7 +6077,7 @@ export function useNotesArea(app: AppSettings) {
   const [chatOpen, setChatOpen] = useState(false);
   const chatOffered = hangar.installed && writable && openText !== null && openText.id !== null;
   const setChat = (open: boolean) => {
-    if (open && preview) togglePreview();
+    if (open && preview) showAs("text");
     setChatOpen(open);
   };
   const chat = {
@@ -5984,6 +6144,7 @@ export function useNotesArea(app: AppSettings) {
     },
     openImportSticky,
     importDialog,
+    mergeDialog: restructure.dialog,
     rowWaiting,
     openWaiting,
     // Sticky notes hidden by their project (ADR 0028)
@@ -6130,6 +6291,10 @@ export function useNotesArea(app: AppSettings) {
     onPreviewClick,
     onPreviewKeyDown,
     togglePreview,
+    toggleBoard,
+    taskBoard,
+    /** The preview itself; `preview` also covers the task board. */
+    previewShown,
     attachEditorHost,
     focusEditor,
     restoreFocus,

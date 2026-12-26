@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { EditorView } from "@codemirror/view";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -547,6 +548,7 @@ vi.mock("./editor", () => ({
         return true;
       },
       refreshLinks: vi.fn(),
+      suggestLinks: vi.fn(),
       revealLine: (line: number) => {
         editor.revealed = line;
       },
@@ -11998,6 +12000,39 @@ describe("notes area: focus mode, outline and folding (ADR 0063)", () => {
     await render("hangar");
     await click(rowButton("Einkaufen"));
     expect(outline()).toBeNull();
+  });
+
+  it("goes from the task board to the text at the chosen heading", async () => {
+    await openLong();
+    await openAppMenu(t("menu.view"));
+    await click(appMenuItem(t("board.title")));
+    await frames();
+    expect(container.querySelector(".task-board")).not.toBeNull();
+    const last = items().at(-1);
+    if (last) await click(last);
+    await frames();
+    expect(container.querySelector(".task-board")).toBeNull();
+    expect(document.activeElement).toBe(content());
+    const view = EditorView.findFromDOM(content());
+    const head = view?.state.doc.lineAt(view.state.selection.main.head);
+    expect(head?.text).toBe("## Brot");
+  });
+
+  it("saves what is typed on a card when another note is opened without leaving it", async () => {
+    api.readNote.mockResolvedValueOnce(opened(A, "Einkaufen", { text: "- [ ] Milch" }));
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    await openAppMenu(t("menu.view"));
+    await click(appMenuItem(t("board.title")));
+    await frames();
+    await click(container.querySelector<HTMLElement>(".board-card-main") ?? container);
+    const field = container.querySelector<HTMLInputElement>(".board-field");
+    if (!field) throw new Error("no field");
+    field.value = "Milch und Brot";
+    // A click sent by a script moves no focus, as a shortcut or a reminder does not.
+    await click(rowButton("Projekt"));
+    await frames();
+    expect(api.writeNote).toHaveBeenCalledWith(GENERAL, A, "- [ ] Milch und Brot", `v-${A}`);
   });
 
   it("goes to a heading of the preview, which folds nothing", async () => {

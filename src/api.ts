@@ -411,6 +411,8 @@ export interface Settings {
   openStickies?: StickyOpen;
   /** The lines of a note in the list; left out by an older backend: 2. */
   listLines?: ListLines;
+  /** Words naming another note are offered as links (ADR 0076); left out by an older backend. */
+  linkHints?: boolean;
   /** How much of an open note shows its color (ADR 0057); left out by an older backend: calm. */
   noteTint?: NoteTint;
   /** The font of the notes' text (ADR 0042); left out, the system's. */
@@ -469,6 +471,8 @@ export interface SettingsView extends Settings {
    * Optional for the same reason: a backend without it leaves it out, and the sidebar is open.
    */
   sidebarOpen?: boolean;
+  /** Titles never offered. Changed through `ignoreLinkTitle` and `resetIgnoredLinks`. */
+  ignoredLinkTitles?: string[];
   /** How the paper look's cards behave when moved (ADR 0039); left out by an older backend. */
   cardMode?: CardMode;
   /** What the list is sorted by (ADR 0061); left out by an older backend. */
@@ -1034,6 +1038,8 @@ export const COMMAND_ERRORS = [
   "file-changed",
   "file-busy",
   "has-files",
+  "leaves-files",
+  "too-many-notes",
 ] as const;
 export type CommandError = (typeof COMMAND_ERRORS)[number];
 
@@ -1771,3 +1777,64 @@ export const removeDictationModel = (model: DictationModel) =>
 export const onDictationPrefs = (handler: () => void) =>
   onSignal("dictation-prefs-changed", handler);
 export const onDictationStatus = (handler: () => void) => onSignal("dictation-status", handler);
+
+// ---- Splitting and merging notes (ADR 0075) ----------------------------------------------------
+
+export interface SplitResult {
+  /** The new note, beside the old one. */
+  id: string;
+  title: string;
+  /** Names this split for `undoRestructure`. */
+  undo: number;
+}
+
+export interface MergeResult {
+  path: string | null;
+  id: string;
+  title: string;
+  /** Sources that went into the trash. */
+  trashed: number;
+  /** Sources that stayed as they were: their text is there twice now. */
+  kept: number;
+  /** Notes whose links to a source could not be rewritten. */
+  skipped: number;
+  undo: number;
+}
+
+/**
+ * Moves `moved` out of a note into a new note with a link in its place. `before`, `moved` and
+ * `after` are the whole text at version `expected`, else the answer is `changed`.
+ */
+export function splitNote(request: {
+  folder: NoteFolder;
+  id: string;
+  expected: string;
+  before: string;
+  moved: string;
+  after: string;
+  title: string;
+  fallback: string;
+}): Promise<SplitResult> {
+  return invoke("split_note", request);
+}
+
+export function mergeNotes(
+  sources: readonly { folder: NoteFolder; id: string }[],
+  title: string,
+  fallback: string,
+): Promise<MergeResult> {
+  return invoke("merge_notes", { sources, title, fallback });
+}
+
+/** Takes a split or a merge back; `changed` when a note was written since, then nothing is. */
+export function undoRestructure(undo: number): Promise<number> {
+  return invoke("undo_restructure", { undo });
+}
+
+export function ignoreLinkTitle(title: string): Promise<void> {
+  return invoke("ignore_link_title", { title });
+}
+
+export function resetIgnoredLinks(): Promise<void> {
+  return invoke("reset_ignored_links");
+}

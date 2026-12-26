@@ -1480,7 +1480,61 @@ function sectionScenes() {
   ];
 }
 
+/**
+ * Check scenes of callouts, the preview, the task board, merging and link suggestions, in the
+ * window as it is and 420 px wide.
+ */
+function writingScenes() {
+  const key = (name, code, more) => `(() => {
+    const target = ${DOC}.querySelector(".note-body .cm-content");
+    target.focus();
+    target.dispatchEvent(new KeyboardEvent("keydown", { key: "${name}", code: "${code}", ${more}, bubbles: true, cancelable: true }));
+    return true;
+  })()`;
+  const palette = (text, ready) => [
+    { run: key("k", "KeyK", "ctrlKey: true"), ready: shows(".command-palette[open] .command-row") },
+    { run: click(".command-row", uiText(text)), ready },
+  ];
+  const open = openNote("Reise planen");
+  const kinds = {
+    callouts: open,
+    preview: [...open, ...palette("notes.preview", shows(".note-preview .md-callout"))],
+    board: [...open, ...palette("board.title", shows(".task-board .board-card"))],
+    merge: [
+      { run: modClick(".note-row, .card-open", "Reading list"), ready: "true" },
+      {
+        run: modClick(".note-row, .card-open", "Gift ideas"),
+        ready: shows(`[aria-label="${uiText("restructure.mergeItem")}"]`),
+      },
+      {
+        run: click(`[aria-label="${uiText("restructure.mergeItem")}"]`),
+        ready: shows(".merge-dialog[open]"),
+      },
+    ],
+    links: [
+      ...open,
+      {
+        run: key("Enter", "Enter", "altKey: true, shiftKey: true"),
+        ready: shows(".cm-link-box button"),
+      },
+    ],
+  };
+  return Object.entries(kinds).flatMap(([kind, steps]) =>
+    [undefined, 420].map((width) => ({
+      name: `write-${kind}${width === undefined ? "" : "-narrow"}`,
+      file: `hangar-note-write-${kind}${width === undefined ? "" : "-narrow"}`,
+      check: true,
+      ...(width === undefined ? {} : { width }),
+      boot: count(".note-row, .card-open", 7),
+      maxBytes: 400 * KB,
+      look: "hangar",
+      steps: [{ ready: count(".note-row, .card-open", 7) }, ...steps],
+    })),
+  );
+}
+
 const SCENES = [
+  ...writingScenes(),
   ...["empty", "review", "many", "message", "answer", "nothing", "error"].flatMap((state) => [
     askScene(state),
     askScene(state, 420),

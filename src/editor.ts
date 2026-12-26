@@ -81,6 +81,7 @@ import {
 } from "./dueDates";
 import { roll, setRepeat, setTime, untickOffsets, type LineEdit } from "./recur";
 import { calculations, takeCalculation, type EditorCalc } from "./editorCalc";
+import { callouts } from "./editorCallouts";
 import { codeColors } from "./editorCode";
 import { dateHint, hideDateHint, takeDateHint, type DateHintWords } from "./editorDateHint";
 import { dictationInsert } from "./dictation";
@@ -92,7 +93,7 @@ import {
   watchScrolling,
   type ChatLabels,
 } from "./editorChat";
-import { formatChange, type Format } from "./editorFormat";
+import { formatChange, type TextCommand } from "./editorFormat";
 import { closeFormatBar, formatBar, type EditorFormatBar } from "./editorFormatBar";
 import { foundIn, foundMoved, noteFind } from "./editorFind";
 import {
@@ -112,6 +113,7 @@ import {
   type EditorImages,
 } from "./editorImages";
 import { attachFile, fileAttach, type EditorFiles } from "./editorFiles";
+import { linkSuggestionMarks, setSuggestions, type LinkSuggestions } from "./editorLinkSuggest";
 import { inCode, quietMarkdown, touchedLines } from "./editorMarks";
 import { markdownWhileLight } from "./editorPlain";
 import { SECRET_ATTRIBUTES, secretText, type EditorSecret } from "./editorSecret";
@@ -159,8 +161,12 @@ export function styleNonce(doc: Document = document): string | null {
 
 export interface NoteEditor {
   focus: () => void;
-  /** Applies a formatting toggle to the selection or the current lines. */
-  format: (format: Format) => void;
+  /** Applies a formatting toggle to the selection or the current lines, or puts a box around. */
+  format: (format: TextCommand) => void;
+  /** The text as it stands, with LF line ends. */
+  text: () => string;
+  /** The main selection as places in `text()`. */
+  selectionRange: () => { from: number; to: number };
   /** New content with an empty undo history (another note); cursor at the end. */
   load: (text: string) => void;
   /**
@@ -189,6 +195,8 @@ export interface NoteEditor {
   attachFile: () => void;
   /** Draws the links again, after the notes they can name changed (ADR 0016). */
   refreshLinks: () => void;
+  /** Which words to offer as links (ADR 0076); `null` offers none, as at the start. */
+  suggestLinks: (config: LinkSuggestions | null) => void;
   /** Puts the cursor on line `index` (0-based; after a task's box) and scrolls it into view. */
   revealLine: (index: number) => void;
   /** Goes to the heading on line `index` (0-based), with its section below it (ADR 0063). */
@@ -205,6 +213,13 @@ export interface NoteEditor {
    * blocks stay as they are. Answers how many were unticked: 0 while read only or with none.
    */
   untickAll: () => number;
+  /**
+   * Writes `next` over `expected` as one step of the history (the task board, ADR 0077); `false`
+   * while read only or when the text is no longer `expected`.
+   */
+  apply: (expected: string, next: string) => boolean;
+  /** Undo and redo for views that hide the editor. */
+  history: (step: "undo" | "redo") => void;
   /** Pasted images still on their way into this note (ADR 0038), `null` without one. */
   pendingImages: () => Promise<void> | null;
   /**
@@ -1462,7 +1477,7 @@ function indentList(more: boolean) {
 /** Runs a command of editorFormat.ts; a link then offers the titles that fit what was selected. */
 function applyFormat(
   view: EditorView,
-  format: Format,
+  format: TextCommand,
   suggest?: (typed: string) => string[],
 ): void {
   const change = formatChange(view.state, format);
@@ -1624,7 +1639,7 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     chatDropped = null;
     tell?.();
   };
-  const format = (view: EditorView, wanted: Format) => {
+  const format = (view: EditorView, wanted: TextCommand) => {
     // In the search bar, a key is not one for the text.
     if (view.state.readOnly || search.focused(view)) return;
     // Without links, brackets are plain text here: nothing to put around the words.
@@ -1632,6 +1647,8 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     applyFormat(view, wanted, options.links?.suggest);
     view.focus();
   };
+  /** Kept beside the state, which is built anew for another note. */
+  let linkConfig: LinkSuggestions | null = null;
   const state = (raw: string) => {
     const text = editorText(raw);
     const doc = Text.of(text.split("\n"));
@@ -1646,6 +1663,8 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
         past.of(history()),
         // Before the Markdown language, whose Enter would come first otherwise.
         tables(),
+        callouts(),
+        linkSuggestionMarks(linkConfig),
         keymap.of([
           { key: "Tab", run: acceptSlash },
           ...(options.calc === undefined
@@ -1718,6 +1737,11 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     format: (wanted) => {
       format(view, wanted);
     },
+    text: () => view.state.doc.toString(),
+    selectionRange: () => {
+      const { from, to } = view.state.selection.main;
+      return { from, to };
+    },
     load: (text) => {
       dropChat();
       // The search bar goes with the note it searched. The focus is not put into the text: what is
@@ -1766,6 +1790,10 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     },
     attachFile: () => {
       view.state.facet(attachFile)?.(view);
+    },
+    suggestLinks: (config) => {
+      linkConfig = config;
+      view.dispatch({ effects: setSuggestions.of(config) });
     },
     refreshLinks: () => {
       view.dispatch({ effects: linksChanged.of(null) });
@@ -1820,6 +1848,27 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
         annotations: isolateHistory.of("full"),
       });
       return offsets.length;
+    },
+    apply: (expected, next) => {
+      if (view.state.readOnly || view.state.doc.toString() !== expected) return false;
+      // Only what differs, so the cursor and the marks elsewhere stay where they are.
+      let from = 0;
+      while (from < expected.length && expected[from] === next[from]) from += 1;
+      let to = expected.length;
+      let end = next.length;
+      while (to > from && end > from && expected[to - 1] === next[end - 1]) {
+        to -= 1;
+        end -= 1;
+      }
+      view.dispatch({
+        changes: { from, to, insert: next.slice(from, end) },
+        userEvent: "input.board",
+        annotations: isolateHistory.of("full"),
+      });
+      return true;
+    },
+    history: (step) => {
+      (step === "undo" ? undo : redo)(view);
     },
     pendingImages: () => pendingImages(view),
     dictate: (text) => {

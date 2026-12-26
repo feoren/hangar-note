@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-reset-ignored-links"
+description = "Enables the reset_ignored_links command without any pre-configured scope."
+commands.allow = ["reset_ignored_links"]
+
+[[permission]]
+identifier = "deny-reset-ignored-links"
+description = "Denies the reset_ignored_links command without any pre-configured scope."
+commands.deny = ["reset_ignored_links"]

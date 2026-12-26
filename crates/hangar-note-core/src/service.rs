@@ -26,16 +26,18 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use serde::{Deserialize, Serialize, Serializer};
 
 mod bulk;
 mod inbox;
+mod restructure;
 pub use bulk::{
     inbox_deleted, merge_codes, way, BulkChange, NoteTarget, Outcomes, Way, MAX_BULK_NOTES,
 };
 pub use inbox::{appended_text, Appended, NewInbox};
+pub use restructure::{MergeSource, Merged, Split, LEAVES_FILES_CODE, TOO_MANY_CODE};
 
 use crate::branch::{branch_title, read_head, valid_branch, Head};
 use crate::capture;
@@ -55,6 +57,7 @@ use crate::notes::{
 };
 use crate::program::ProgramName;
 use crate::recur;
+use crate::reminders::StateStore;
 use crate::saved_searches::{DeletedSearch, SavedSearch, SearchError, SearchStore, MAX_UNDO};
 use crate::sets::{self, Applied, SetNote};
 use crate::tasks;
@@ -609,6 +612,13 @@ pub struct NotesService {
     editors: Mutex<()>,
     /// One append to the inbox at a time, so two quick ones never make two inboxes.
     inbox_appends: Mutex<()>,
+    /// What "Undo" of the last splits and merges needs (ADR 0075); a window names one by number.
+    receipts: Mutex<restructure::Receipts>,
+    /// Splitting, merging and locking a note never run at once. Taken before every other lock of
+    /// this service.
+    restructuring: Mutex<()>,
+    /// What `reminders.json` keeps, told when tasks move into another note.
+    reminded: OnceLock<Arc<StateStore>>,
     /// The links of every note as last read (ADR 0024), so [`Self::backlinks`] reads only the
     /// notes changed since. In memory for this run, at most [`MAX_LINK_CACHE_BYTES`].
     link_cache: Mutex<LinkCache>,
@@ -684,6 +694,9 @@ impl NotesService {
             deleted_templates: Mutex::default(),
             editors: Mutex::default(),
             inbox_appends: Mutex::default(),
+            receipts: Mutex::default(),
+            restructuring: Mutex::default(),
+            reminded: OnceLock::new(),
             link_cache: Mutex::default(),
             backlinks_generation: AtomicU64::new(0),
             task_scan_generation: AtomicU64::new(0),
@@ -1397,6 +1410,16 @@ impl NotesService {
         Ok(self.store.remove_plain(note, hidden)?)
     }
 
+    /// Holds off splits, merges and their undo while a note is locked, and the other way round.
+    pub(crate) fn restructure_guard(&self) -> MutexGuard<'_, ()> {
+        lock(&self.restructuring)
+    }
+
+    /// Tasks that a split or a merge moves keep what was shown and put off under `store`.
+    pub fn follow_reminders(&self, store: Arc<StateStore>) {
+        let _ = self.reminded.set(store);
+    }
+
     /// Forgets everything Hangar Note keeps about a note that is locked now: its look, marks and
     /// categories, and what this run remembers of its text.
     pub(crate) fn forget_locked(&self, key: &NoteKey) -> Result<(), ServiceError> {
@@ -1406,6 +1429,7 @@ impl NotesService {
         // A look at the links that is under way would put the note's back.
         self.backlinks_generation.fetch_add(1, Ordering::Relaxed);
         lock(&self.link_cache).remove(&(key.scope.clone(), key.id.clone()));
+        lock(&self.receipts).clear();
         let between = |name| {
             let path = std::path::Path::new(&key.id);
             io_step(name, path).map_err(|source| NotesError::Io {

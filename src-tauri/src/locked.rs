@@ -83,6 +83,15 @@ impl Places for AppShell {
         }
         crate::reminders::forget_shown(app, reminders)
     }
+
+    fn forget_title(&self, title: &str) -> io::Result<()> {
+        if let Some(settings) = self.app.try_state::<SettingsStore>() {
+            settings
+                .unignore_link_title(title)
+                .map_err(io::Error::other)?;
+        }
+        Ok(())
+    }
 }
 
 impl Shell for AppShell {

@@ -731,3 +731,22 @@ export function KeyboardIcon(props: IconProps) {
     </Svg>
   );
 }
+
+/** A part leaving the page: "Move into its own note" (ADR 0075). */
+export function SplitIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M9 2.5H3.5v11h9V8" />
+      <path d="M10 6l3.5-3.5M10.5 2.5h3v3" />
+    </Svg>
+  );
+}
+
+/** Two lines of work becoming one: "Merge notes" (ADR 0075). */
+export function MergeIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M3 2.5l5 5.5 5-5.5M8 8v5.5" />
+    </Svg>
+  );
+}

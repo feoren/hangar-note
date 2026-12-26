@@ -29,7 +29,9 @@ import {
   type ViewUpdate,
 } from "@codemirror/view";
 
+import { calloutLine, quotePrefix, type CalloutKind, CALLOUT_KINDS } from "./callouts";
 import { codeTint } from "./codeColors";
+import { CalloutTitle } from "./editorCallouts";
 import { fileCards, FileWidget } from "./editorFiles";
 import { fileLinks } from "./noteFiles";
 import { foundIn, foundSpan } from "./editorFind";
@@ -44,8 +46,8 @@ export interface Span {
 
 /** What the editor draws in place of a stretch of Markdown, or how it draws it. */
 export interface QuietMark extends Span {
-  kind: "mark" | "bullet" | "image" | "code" | "file";
-  /** The name an image's address folds into; empty for every other kind. */
+  kind: "mark" | "bullet" | "image" | "code" | "file" | "callout";
+  /** The name an image's address folds into, or a callout's kind; empty for every other. */
   text: string;
 }
 
@@ -127,6 +129,21 @@ export function quietMarks(
       to,
       enter: (node) => {
         if (CODE_BLOCKS.has(node.name)) return false;
+        // A callout's `>` go, and its first line reads as a symbol and a word (ADR 0078).
+        if (node.name === "Blockquote" && node.node.parent?.name === "Document") {
+          const first = doc.lineAt(node.from);
+          const kind = calloutLine(first.text);
+          if (kind === null) return;
+          const end = Math.min(node.to, to);
+          for (let pos = Math.max(node.from, from); pos <= end;) {
+            const line = doc.lineAt(pos);
+            pos = line.to + 1;
+            if (touches(shown, line.from, line.to)) continue;
+            if (line.number === first.number) add("callout", line.from, line.to, kind);
+            else add("mark", line.from, line.from + (quotePrefix(line.text) ?? 0));
+          }
+          return;
+        }
         if (node.name === "InlineCode") {
           add("code", node.from, node.to);
           return;
@@ -236,6 +253,10 @@ function drawn(state: EditorState, mark: QuietMark): Range<Decoration> {
     return Decoration.replace({ widget: new FileWidget(text, alone, cards) }).range(from, to);
   }
   if (kind === "code") return inlineCode.range(from, to);
+  if (kind === "callout") {
+    const box: CalloutKind = CALLOUT_KINDS.find((each) => each === text) ?? "note";
+    return Decoration.replace({ widget: new CalloutTitle(box) }).range(from, to);
+  }
   if (kind === "bullet") return bullet.range(from, to);
   if (kind === "image") {
     return Decoration.replace({ widget: new ImageNameWidget(text) }).range(from, to);

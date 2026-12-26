@@ -561,6 +561,12 @@
           "markdownDescription": "Enables the hub_memory command without any pre-configured scope."
         },
         {
+          "description": "Enables the ignore_link_title command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-ignore-link-title",
+          "markdownDescription": "Enables the ignore_link_title command without any pre-configured scope."
+        },
+        {
           "description": "Enables the image_text_status command without any pre-configured scope.",
           "type": "string",
           "const": "allow-image-text-status",
@@ -975,6 +981,12 @@
           "markdownDescription": "Enables the locked_versions command without any pre-configured scope."
         },
         {
+          "description": "Enables the merge_notes command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-merge-notes",
+          "markdownDescription": "Enables the merge_notes command without any pre-configured scope."
+        },
+        {
           "description": "Enables the move_category command without any pre-configured scope.",
           "type": "string",
           "const": "allow-move-category",
@@ -1189,6 +1201,12 @@
           "type": "string",
           "const": "allow-rename-template",
           "markdownDescription": "Enables the rename_template command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the reset_ignored_links command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-reset-ignored-links",
+          "markdownDescription": "Enables the reset_ignored_links command without any pre-configured scope."
         },
         {
           "description": "Enables the restore_category command without any pre-configured scope.",
@@ -1689,6 +1707,12 @@
           "markdownDescription": "Enables the show_versions command without any pre-configured scope."
         },
         {
+          "description": "Enables the split_note command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-split-note",
+          "markdownDescription": "Enables the split_note command without any pre-configured scope."
+        },
+        {
           "description": "Enables the switch_desk_set command without any pre-configured scope.",
           "type": "string",
           "const": "allow-switch-desk-set",
@@ -1717,6 +1741,12 @@
           "type": "string",
           "const": "allow-to-desktop",
           "markdownDescription": "Enables the to_desktop command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the undo_restructure command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-undo-restructure",
+          "markdownDescription": "Enables the undo_restructure command without any pre-configured scope."
         },
         {
           "description": "Enables the update_category command without any pre-configured scope.",
@@ -2151,6 +2181,12 @@
           "markdownDescription": "Denies the hub_memory command without any pre-configured scope."
         },
         {
+          "description": "Denies the ignore_link_title command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-ignore-link-title",
+          "markdownDescription": "Denies the ignore_link_title command without any pre-configured scope."
+        },
+        {
           "description": "Denies the image_text_status command without any pre-configured scope.",
           "type": "string",
           "const": "deny-image-text-status",
@@ -2565,6 +2601,12 @@
           "markdownDescription": "Denies the locked_versions command without any pre-configured scope."
         },
         {
+          "description": "Denies the merge_notes command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-merge-notes",
+          "markdownDescription": "Denies the merge_notes command without any pre-configured scope."
+        },
+        {
           "description": "Denies the move_category command without any pre-configured scope.",
           "type": "string",
           "const": "deny-move-category",
@@ -2779,6 +2821,12 @@
           "type": "string",
           "const": "deny-rename-template",
           "markdownDescription": "Denies the rename_template command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the reset_ignored_links command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-reset-ignored-links",
+          "markdownDescription": "Denies the reset_ignored_links command without any pre-configured scope."
         },
         {
           "description": "Denies the restore_category command without any pre-configured scope.",
@@ -3279,6 +3327,12 @@
           "markdownDescription": "Denies the show_versions command without any pre-configured scope."
         },
         {
+          "description": "Denies the split_note command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-split-note",
+          "markdownDescription": "Denies the split_note command without any pre-configured scope."
+        },
+        {
           "description": "Denies the switch_desk_set command without any pre-configured scope.",
           "type": "string",
           "const": "deny-switch-desk-set",
@@ -3307,6 +3361,12 @@
           "type": "string",
           "const": "deny-to-desktop",
           "markdownDescription": "Denies the to_desktop command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the undo_restructure command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-undo-restructure",
+          "markdownDescription": "Denies the undo_restructure command without any pre-configured scope."
         },
         {
           "description": "Denies the update_category command without any pre-configured scope.",

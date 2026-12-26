@@ -114,7 +114,7 @@ export function lineLinks(line: string): LinkSpan[] {
 
 /** The fence a line opens or closes: its character and length, `null` for any other line. */
 function fenceOf(line: string): [string, number] | null {
-  const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+  const marker = /^\s*(`{3,}(?![^`]*`)|~{3,})/.exec(line)?.[1];
   return marker === undefined ? null : [marker[0] ?? "`", marker.length];
 }
 

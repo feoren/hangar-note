@@ -6,6 +6,7 @@ import {
   findShortcutLabel,
   matchFindBarKey,
   matchFindShortcut,
+  matchHistoryKey,
   arrowDirection,
   editShortcutLabel,
   followLinkLabels,
@@ -1161,5 +1162,26 @@ describe("endsComposition", () => {
     expect(endsComposition({ isComposing: true, keyCode: 13 })).toBe(true);
     expect(endsComposition({ isComposing: false, keyCode: 229 })).toBe(true);
     expect(endsComposition({ isComposing: false, keyCode: 13 })).toBe(false);
+  });
+});
+
+describe("undo on the task board", () => {
+  const press = (key: string, mods: Partial<KeyInfo>): KeyInfo => ({
+    key,
+    code: `Key${key.toUpperCase()}`,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    metaKey: false,
+    ...mods,
+  });
+
+  it("is the editor's keys and never AltGr", () => {
+    expect(matchHistoryKey(press("z", { ctrlKey: true }), "windows")).toBe("undo");
+    expect(matchHistoryKey(press("Z", { ctrlKey: true, shiftKey: true }), "linux")).toBe("redo");
+    expect(matchHistoryKey(press("y", { ctrlKey: true }), "windows")).toBe("redo");
+    expect(matchHistoryKey(press("z", { metaKey: true }), "mac")).toBe("undo");
+    expect(matchHistoryKey(press("z", {}), "windows")).toBeNull();
+    expect(matchHistoryKey(press("z", { ctrlKey: true, altKey: true }), "windows")).toBeNull();
   });
 });

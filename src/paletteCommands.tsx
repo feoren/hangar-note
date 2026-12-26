@@ -9,9 +9,11 @@
 import type { ReactNode } from "react";
 
 import type { AppMenuGroup } from "./AppMenu";
+import { INSERTABLE_CALLOUTS } from "./callouts";
+import { CalloutSymbol } from "./CalloutSymbol";
 import { colorName, defaultColorName, isCustomColor, paletteColors } from "./colors";
 import type { CommandText } from "./commandSearch";
-import type { Format } from "./editorFormat";
+import type { Format, TextCommand } from "./editorFormat";
 import type { MessageKey } from "./i18n";
 import {
   ArchiveIcon,
@@ -39,6 +41,7 @@ import {
   LineNumbersIcon,
   LinkIcon,
   LockIcon,
+  MergeIcon,
   MoonIcon,
   NoteIcon,
   NotesIcon,
@@ -55,6 +58,7 @@ import {
   SendIcon,
   SidebarIcon,
   SparkleIcon,
+  SplitIcon,
   StrikeIcon,
   SunIcon,
   TableIcon,
@@ -93,6 +97,8 @@ const SIZE = 16;
 const DRESS: Readonly<Partial<Record<string, Dress>>> = {
   screenClip: { words: "palette.words.screenClip" },
   // The open note
+  split: { icon: <SplitIcon size={SIZE} />, words: "palette.words.split" },
+  merge: { icon: <MergeIcon size={SIZE} />, words: "palette.words.merge" },
   attachFile: { icon: <ClipIcon size={SIZE} />, words: "palette.words.file" },
   desktop: { icon: <DesktopIcon size={SIZE} />, words: "palette.words.desktop" },
   attach: { icon: <DesktopIcon size={SIZE} />, words: "palette.words.attach" },
@@ -163,7 +169,7 @@ const DRESS: Readonly<Partial<Record<string, Dress>>> = {
 
 /** The text's formats with their icons; "link" shows no key, Ctrl+K needs selected text for it, and
  * a table has none. */
-const FORMATS: readonly { format: Format; name: MessageKey; icon: ReactNode }[] = [
+const FORMATS: readonly { format: TextCommand; name: MessageKey; icon: ReactNode }[] = [
   { format: "bold", name: "format.bold", icon: <BoldIcon size={SIZE} /> },
   { format: "italic", name: "format.italic", icon: <ItalicIcon size={SIZE} /> },
   { format: "strike", name: "format.strike", icon: <StrikeIcon size={SIZE} /> },
@@ -171,8 +177,18 @@ const FORMATS: readonly { format: Format; name: MessageKey; icon: ReactNode }[] 
   { format: "bullet", name: "format.bullet", icon: <BulletIcon size={SIZE} /> },
   { format: "task", name: "format.task", icon: <TaskIcon size={SIZE} /> },
   { format: "table", name: "table.insert", icon: <TableIcon size={SIZE} /> },
+  ...INSERTABLE_CALLOUTS.map((kind) => ({
+    format: kind,
+    name: `callout.insert.${kind}` as const,
+    icon: <CalloutSymbol kind={kind} size={SIZE} />,
+  })),
   { format: "link", name: "format.link", icon: <LinkIcon size={SIZE} /> },
 ];
+
+/** The formats with a key of their own (shortcuts.ts). */
+function hasKey(format: TextCommand): format is Exclude<Format, "link" | "table"> {
+  return ["bold", "italic", "strike", "heading", "bullet", "task"].includes(format);
+}
 
 /** The Edit menu's entries that act on the open note; its search of the notes list does not. */
 const NOTE_EDITS: ReadonlySet<string> = new Set(["undo", "redo", "selectAll", "find", "replace"]);
@@ -248,6 +264,16 @@ export function paletteCommands({
     ...(noteShown ? openNoteCommands() : []),
     ...sectionCommands(),
     ...menuCommands,
+    ...(m.writable && m.selection.count >= 2
+      ? [
+          make({
+            id: "merge",
+            group: "general",
+            label: t("restructure.mergeItem"),
+            run: m.selection.merge,
+          }),
+        ]
+      : []),
     ...(m.canCreate
       ? m
           .newFromItems()
@@ -307,7 +333,7 @@ export function paletteCommands({
               id: "preview",
               group: "note",
               label: t("notes.preview"),
-              checked: m.preview,
+              checked: m.previewShown,
               run: m.togglePreview,
             }),
           ]),
@@ -343,10 +369,7 @@ export function paletteCommands({
               label: t(name),
               icon,
               keywords: t("palette.words.format").split(","),
-              shortcut:
-                format === "link" || format === "table"
-                  ? undefined
-                  : shortcutLabel(format, PLATFORM, t),
+              shortcut: hasKey(format) ? shortcutLabel(format, PLATFORM, t) : undefined,
               run: () => {
                 m.formatOpen(format);
               },

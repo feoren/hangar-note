@@ -34,6 +34,7 @@ const COLOR: NoteColor = NoteColor::Own([1, 2, 3]);
 struct AppPlaces {
     refuse: AtomicBool,
     asked: AtomicUsize,
+    titles: std::sync::Mutex<Vec<String>>,
 }
 
 impl Places for AppPlaces {
@@ -42,6 +43,11 @@ impl Places for AppPlaces {
         if self.refuse.load(Ordering::SeqCst) {
             return Err(std::io::Error::other("refused"));
         }
+        Ok(())
+    }
+
+    fn forget_title(&self, title: &str) -> std::io::Result<()> {
+        self.titles.lock().unwrap().push(title.to_owned());
         Ok(())
     }
 }
@@ -1557,6 +1563,7 @@ fn giving_a_move_up_says_what_stays() {
     );
     assert_eq!(w.journals(), 0);
     assert_eq!(app.versions(&w), 1);
+    assert_eq!(*app.places.titles.lock().unwrap(), [TITLE]);
 
     let (w, app) = crashed_before("plain-delete", "moves-give-up-early");
     let open = journal_files(&w).remove(0);
@@ -2153,4 +2160,27 @@ fn a_long_title_of_wide_characters_comes_back_whole() {
         assert_eq!(text, TEXT);
         assert!(app.locked_notes(&w).is_empty());
     }
+}
+
+#[test]
+fn locking_tells_the_title_to_forget_also_after_a_restart() {
+    let (w, app) = World::new("moves-title");
+    app.places.refuse.store(true, Ordering::SeqCst);
+    app.lock(&w).unwrap();
+    let again = App::open(w.dir.path());
+    again.moves().resume(None).unwrap();
+    assert_eq!(*again.places.titles.lock().unwrap(), [TITLE]);
+}
+
+#[test]
+fn locking_waits_while_a_note_is_split_or_merged() {
+    let (w, app) = World::new("moves-waits");
+    std::thread::scope(|scope| {
+        let held = app.service.restructure_guard();
+        let work = scope.spawn(|| app.lock(&w).map(drop));
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!work.is_finished());
+        drop(held);
+        work.join().unwrap().unwrap();
+    });
 }

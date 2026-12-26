@@ -170,7 +170,7 @@ fn status_view(
     }
 }
 
-fn hub_only(window: &WebviewWindow) -> Result<(), AppError> {
+pub(crate) fn hub_only(window: &WebviewWindow) -> Result<(), AppError> {
     if window.label() == HUB_LABEL {
         Ok(())
     } else {
@@ -1439,6 +1439,33 @@ pub async fn set_hub_on_top(
     window.set_always_on_top(saved.hub_on_top)?;
     announce_settings(&app);
     Ok(saved.hub_on_top)
+}
+
+/// Stops offering one title as a link (ADR 0076).
+#[tauri::command]
+pub async fn ignore_link_title(
+    app: AppHandle,
+    window: WebviewWindow,
+    settings: State<'_, SettingsStore>,
+    title: String,
+) -> Result<(), AppError> {
+    hub_only(&window)?;
+    settings.ignore_link_title(&title)?;
+    announce_settings(&app);
+    Ok(())
+}
+
+/// Offers every ignored title again (ADR 0076).
+#[tauri::command]
+pub async fn reset_ignored_links(
+    app: AppHandle,
+    window: WebviewWindow,
+    settings: State<'_, SettingsStore>,
+) -> Result<(), AppError> {
+    hub_only(&window)?;
+    settings.reset_ignored_links()?;
+    announce_settings(&app);
+    Ok(())
 }
 
 /// The notes area's sidebar shown or folded away, stored in `settings.json` for the next start.

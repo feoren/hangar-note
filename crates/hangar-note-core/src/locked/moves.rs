@@ -240,6 +240,10 @@ struct Journal {
     /// What `reminders.json` knows the note's dates by.
     #[serde(default)]
     reminders: Vec<String>,
+    /// The title, which the list of link titles turned down may hold. Kept here, as `entry` is
+    /// gone before the traces are.
+    #[serde(default)]
+    title: Option<String>,
     #[serde(default)]
     links: usize,
     #[serde(default)]
@@ -318,6 +322,9 @@ pub trait Places {
     /// Forgets the note; called without the vault's lock, possibly more than once. The move is
     /// finished only when this answers `Ok`. `reminders` are its keys in `reminders.json`.
     fn forget(&self, note: &NoteKey, reminders: &[String]) -> io::Result<()>;
+
+    /// Offers a locked note's title as a link again: the list of titles turned down is plain.
+    fn forget_title(&self, title: &str) -> io::Result<()>;
 }
 
 /// Every journal that can be read, and how many cannot.
@@ -532,6 +539,7 @@ impl Moves<'_> {
         id: &str,
     ) -> Result<Moved, MoveError> {
         let _run = self.run()?;
+        let _restructuring = self.service.restructure_guard();
         let key = NotesService::key(folder, id)?;
         self.check_idle(vault, |other| {
             other.scope == key.scope && other.note == key.id
@@ -584,6 +592,7 @@ impl Moves<'_> {
                 entry: Some(note.entry.clone()),
                 trash: traces.trash.clone(),
                 reminders: traces.reminders.clone(),
+                title: Some(note.title.clone()),
                 links: traces.links,
                 images: traces.images,
                 versions: 0,
@@ -790,7 +799,13 @@ impl Moves<'_> {
             Err(error) => return Err(error),
         };
         step("places", &self.dir())?;
-        let places = self.places.forget(&key, &journal.reminders);
+        let places =
+            self.places
+                .forget(&key, &journal.reminders)
+                .and_then(|()| match &journal.title {
+                    Some(title) => self.places.forget_title(title),
+                    None => Ok(()),
+                });
         if first {
             // Again: an older Hangar Note running beside this one does not know the marks.
             journal.versions = forget_versions()?;
@@ -862,6 +877,7 @@ impl Moves<'_> {
             entry: None,
             trash: Vec::new(),
             reminders: Vec::new(),
+            title: None,
             links: 0,
             images: 0,
             versions: 0,
@@ -952,6 +968,7 @@ impl Moves<'_> {
     /// that need to open a note wait; so do they when the notes are locked in the middle. One that fails does not keep the others.
     pub fn resume(&self, keys: Option<&dyn RingAccess>) -> Result<Resumed, MoveError> {
         let _run = self.run()?;
+        let _restructuring = self.service.restructure_guard();
         let (journals, damaged) = self.journals()?;
         let mut stranded: Vec<Stranded> = Vec::new();
         // Not worth stopping the moves for.
@@ -1105,7 +1122,7 @@ impl Moves<'_> {
     /// Gives a move up that cannot go on, at the person's word: nothing more is deleted, a file
     /// with a hidden name gets its own back, and every copy that is left stays. Returns what is left
     /// of a note whose plaintext was deleted already; what `Places`, the reminders and the marks
-    /// still know of it holds no text.
+    /// still know of it holds no text, and its title is forgotten.
     pub fn discard(&self, journal: &str) -> Result<Remains, MoveError> {
         let _run = self.run()?;
         let journal = self
@@ -1121,6 +1138,12 @@ impl Moves<'_> {
                     .service
                     .store()
                     .left_in_scope(journal.plain(), &journal.trash)?;
+                // The settings may name it still. A failure must not hold the giving up.
+                if let Some(title) = &journal.title {
+                    if let Err(error) = self.places.forget_title(title) {
+                        eprintln!("hangar-note: a title was not forgotten: {}", error.kind());
+                    }
+                }
                 let versions = self
                     .service
                     .history()

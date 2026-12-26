@@ -28,8 +28,12 @@
 
 import MarkdownIt, { type StateCore, type Token } from "markdown-it";
 
+import { calloutSvg } from "./calloutIcons";
+import { calloutKind } from "./callouts";
+
 import { lineDue, parseRule, ruleWord, type Rule } from "./dueDates";
 import { markHiddenChars } from "./hiddenChars";
+import { createTranslator, detectLanguage } from "./i18n";
 import { lineLinks } from "./links";
 import { FILE_SLOT } from "./fileCardView";
 import { splitWidth } from "./imageWidth";
@@ -212,6 +216,46 @@ function createRenderer(editableTasks: boolean) {
     }
     return false;
   });
+
+  // A quote of the top level that starts with `[!TIP]` alone is a box (ADR 0078): the mark goes,
+  // a symbol and a word take its place.
+  md.core.ruler.push("callouts", (state) => {
+    const tokens = state.tokens;
+    for (let index = 0; index + 2 < tokens.length; index += 1) {
+      const open = tokens[index];
+      const inline = tokens[index + 2];
+      if (open?.type !== "blockquote_open" || open.level !== 0) continue;
+      if (tokens[index + 1]?.type !== "paragraph_open" || inline?.type !== "inline") continue;
+      const children = inline.children ?? [];
+      let end = children.findIndex(
+        (child) => child.type === "softbreak" || child.type === "hardbreak",
+      );
+      if (end < 0) end = children.length;
+      const kind = calloutKind(inline.content.split("\n", 1)[0] ?? "");
+      if (kind === null) continue;
+      open.attrJoin("class", `md-callout md-callout-${kind}`);
+      const title = new state.Token("callout_title", "p", 0);
+      title.meta = { kind };
+      title.block = true;
+      children.splice(0, end + 1);
+      tokens.splice(index + 1, 0, title);
+      index += 1;
+      // The paragraph held the mark alone: it goes whole.
+      if (children.length === 0) tokens.splice(index + 1, 3);
+    }
+    return false;
+  });
+
+  md.renderer.rules["callout_title"] = (tokens, index) => {
+    const meta: unknown = tokens[index]?.meta;
+    const kind = calloutKind(
+      typeof meta === "object" && meta !== null && "kind" in meta ? `[!${String(meta.kind)}]` : "",
+    );
+    if (kind === null) return "";
+    const lang = typeof document === "undefined" ? "" : document.documentElement.lang;
+    const word = createTranslator(detectLanguage(lang))(`callout.${kind}`);
+    return `<p class="md-callout-title">${calloutSvg(kind)}<span>${escape(word)}</span></p>\n`;
+  };
 
   // Last, once the text is joined: a text token holding `[[Title]]` is split into text and links.
   md.core.ruler.push("note_links", (state) => {

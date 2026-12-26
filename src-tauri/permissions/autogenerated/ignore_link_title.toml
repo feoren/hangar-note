@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ignore-link-title"
+description = "Enables the ignore_link_title command without any pre-configured scope."
+commands.allow = ["ignore_link_title"]
+
+[[permission]]
+identifier = "deny-ignore-link-title"
+description = "Denies the ignore_link_title command without any pre-configured scope."
+commands.deny = ["ignore_link_title"]
