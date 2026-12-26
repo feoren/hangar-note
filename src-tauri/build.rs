@@ -119,6 +119,8 @@ const COMMANDS: &[&str] = &[
     "restore_category",
     "set_note_category",
     "set_note_pinned",
+    "set_note_symbol",
+    "read_note_thumbnail",
     "list_archive",
     "set_note_archived",
     "find_today_note",

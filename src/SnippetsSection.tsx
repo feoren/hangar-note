@@ -16,6 +16,7 @@ import { createDeleteGuard } from "./deleteGuard";
 import { errorMessage } from "./errors";
 import { useT, type MessageKey } from "./i18n";
 import { PencilIcon, TrashIcon } from "./icons";
+import { endsComposition } from "./shortcuts";
 import { cleanKey, MAX_SNIPPET_KEY, MAX_SNIPPET_TEXT, validKey, validText } from "./snippets";
 
 interface Draft {
@@ -133,7 +134,7 @@ export function SnippetsSection() {
         save(current);
       }}
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+        if (event.key !== "Escape" || endsComposition(event.nativeEvent)) return;
         event.preventDefault();
         event.stopPropagation();
         edit(null);

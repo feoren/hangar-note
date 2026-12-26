@@ -20,6 +20,7 @@ interface File {
   onDesktop?: boolean;
   archived?: boolean;
   snooze?: { until: string } | null;
+  symbol?: string | undefined;
 }
 
 interface Disk {
@@ -99,6 +100,7 @@ function row(id: string, file: File) {
     onDesktop: file.onDesktop === true,
     archived: file.archived === true,
     snooze: file.snooze ?? null,
+    ...(file.symbol === undefined ? {} : { symbol: file.symbol }),
     preview: file.text,
   };
 }
@@ -247,6 +249,11 @@ vi.mock("@tauri-apps/api/core", () => ({
           file.snooze = null;
         }
         return args["archived"];
+      case "set_note_symbol": {
+        const { symbol } = args;
+        if (file !== undefined) file.symbol = typeof symbol === "string" ? symbol : undefined;
+        return symbol;
+      }
       case "set_note_snooze": {
         const before = file?.snooze ?? null;
         if (file !== undefined) file.snooze = isSnooze(args["snooze"]) ? args["snooze"] : null;
@@ -2299,5 +2306,67 @@ describe("notes side by side: splitting, merging, suggested links and callouts",
     await pass(1000);
     expect(textOf("Berg")).toContain("[!");
     expect(textOf("Anna")).toBe("Anna\n");
+  });
+});
+
+describe("notes side by side: the symbol of each note (ADR 0079)", () => {
+  const signIn = (name: string) =>
+    paneOf(name).querySelector(".note-title .note-symbol")?.getAttribute("aria-label") ?? null;
+  async function pair(): Promise<void> {
+    await start();
+    await open("Anna");
+    await pass(50);
+    await beside("Berg");
+    // Its text has the focus now.
+    await pass(50);
+  }
+  /** Opens the symbols from the menu of a row and takes one. */
+  async function pick(name: string, symbol: string): Promise<void> {
+    act(() => {
+      rowOf(name).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    await pass(0);
+    const entry = [...document.querySelectorAll<HTMLElement>(".popup-menu button")].find((each) =>
+      each.textContent.includes(t("symbol.menu")),
+    );
+    await press(entry ?? container);
+    await press(one(`.popup-menu [data-symbol="${symbol}"]`, document));
+    await pass(50);
+  }
+
+  it("shows in the pane that has the note, whichever is in use", async () => {
+    await pair();
+    await type(paneOf("Anna"), "eins");
+    await press(one(".note-title", paneOf("Anna")));
+    await pick("Berg", "star");
+    expect(signIn("Berg")).toBe(t("symbol.star"));
+    expect(signIn("Anna")).toBeNull();
+    await pick("Anna", "home");
+    expect(signIn("Anna")).toBe(t("symbol.home"));
+    expect(signIn("Berg")).toBe(t("symbol.star"));
+    await pass(1000);
+    expect(textOf("Anna")).toBe("Anna\neins");
+    expect(textOf("Berg")).toBe("Berg\n");
+  });
+
+  it("gives the symbol found by its name to the note in use", async () => {
+    await pair();
+    await key({ key: "p", code: "KeyP", ctrlKey: true, shiftKey: true });
+    const input = one(".command-field input", document);
+    if (!(input instanceof HTMLInputElement)) throw new Error("no field");
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+        input,
+        t("palette.symbol", { name: t("symbol.star") }),
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await pass(50);
+    await key({ key: "Enter" }, input);
+    await pass(1000);
+    expect(disk.files.get("Berg")?.symbol).toBe("star");
+    expect(disk.files.get("Anna")?.symbol).toBeUndefined();
+    expect(signIn("Berg")).toBe(t("symbol.star"));
+    expect(signIn("Anna")).toBeNull();
   });
 });

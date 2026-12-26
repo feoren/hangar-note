@@ -122,6 +122,8 @@ export interface Current {
   /** Put away until a day, as it was when opened or changed here (ADR 0074). */
   snooze?: Snooze | null;
   color: NoteColor;
+  /** The sign before its title (ADR 0079). */
+  symbol?: string | undefined;
   /**
    * The note of this day (`YYYY-MM-DD`, ADR 0015): as a draft it is made as that day's note once
    * you type; left empty it goes, as a quick note does. Absent for every other note.
@@ -152,6 +154,7 @@ export function current(note: OpenedNote): Current {
     onDesktop: note.onDesktop,
     ...(note.archived === true ? { archived: true } : {}),
     ...(note.snooze == null ? {} : { snooze: note.snooze }),
+    symbol: note.symbol,
     color: note.color,
   };
 }

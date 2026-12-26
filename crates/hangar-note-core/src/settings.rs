@@ -253,6 +253,28 @@ impl<'de> Deserialize<'de> for NoteTint {
     }
 }
 
+/// The room the notes list and the sidebar give their entries (ADR 0081). An unknown value reads
+/// as [`Density::Normal`], so it never throws away the other settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Density {
+    Compact,
+    #[default]
+    Normal,
+    Airy,
+}
+
+impl<'de> Deserialize<'de> for Density {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            Some("compact") => Self::Compact,
+            Some("airy") => Self::Airy,
+            _ => Self::Normal,
+        })
+    }
+}
+
 /// The lines of a note in the list when none were chosen: the title and one line of text.
 pub const LIST_LINES_DEFAULT: u8 = 2;
 
@@ -457,10 +479,18 @@ pub struct Settings {
         deserialize_with = "tolerant_list_lines"
     )]
     pub list_lines: u8,
+    /// Whether the list shows a small picture of a note's first image (ADR 0080). An older build
+    /// drops it when it writes the file, and the default applies.
+    #[serde(default = "open_by_default", deserialize_with = "tolerant_on")]
+    pub list_pictures: bool,
     /// How much of an open note shows its color; set by the settings page. An older build drops it
     /// when it writes the file, and the default applies.
     #[serde(default)]
     pub note_tint: NoteTint,
+    /// The spacing of list and sidebar; set by the settings page. An older build drops it when it
+    /// writes the file, and the default applies.
+    #[serde(default)]
+    pub density: Density,
     /// The font of the notes' text; set by the settings page like the color of new notes. An
     /// older build drops it when it writes the file, and the default applies.
     #[serde(default)]
@@ -638,7 +668,9 @@ impl Default for Settings {
             list_sort: ListSort::default(),
             open_stickies: StickyOpen::default(),
             list_lines: LIST_LINES_DEFAULT,
+            list_pictures: true,
             note_tint: NoteTint::default(),
+            density: Density::default(),
             note_font: NoteFont::default(),
             text_size: TEXT_SIZE_DEFAULT,
             link_hints: true,
@@ -1025,7 +1057,9 @@ impl SettingsStore {
             locked_minutes: _,
             open_stickies,
             list_lines,
+            list_pictures,
             note_tint,
+            density,
             reminders,
             link_hints,
             ignored_link_titles: _,
@@ -1049,7 +1083,9 @@ impl SettingsStore {
             stored.note_font = note_font;
             stored.open_stickies = open_stickies;
             stored.list_lines = list_lines;
+            stored.list_pictures = list_pictures;
             stored.note_tint = note_tint;
+            stored.density = density;
             stored.reminders = reminders;
             stored.link_hints = link_hints;
             stored.reminder_time = reminder_time;
@@ -1420,7 +1456,9 @@ mod tests {
             list_sort: ListSort::Changed,
             open_stickies: StickyOpen::Window,
             list_lines: 3,
+            list_pictures: false,
             note_tint: NoteTint::Full,
+            density: Density::Airy,
             reminders: false,
             link_hints: false,
             ignored_link_titles: Vec::new(),
@@ -1448,7 +1486,7 @@ mod tests {
                 "screenClipShortcut": "off", "inboxShortcut": "off",
                 "updateChecks": true,
                 "lastUpdateCheck": null, "todayTemplate": "day-plan",
-                "keepVersions": true, "cardMode": "free", "listSort": "changed", "openStickies": "window", "listLines": 3, "noteTint": "full", "reminders": false, "reminderTime": "07:30",
+                "keepVersions": true, "cardMode": "free", "listSort": "changed", "openStickies": "window", "listLines": 3, "listPictures": false, "noteTint": "full", "density": "airy", "reminders": false, "reminderTime": "07:30",
                 "linkHints": false, "ignoredLinkTitles": [],
                 "noteFont": "jetbrains-mono", "textSize": 100, "intro": true
             })
@@ -1724,6 +1762,30 @@ mod tests {
             fs::write(store.path(), text).unwrap();
             let loaded = load(store.path());
             assert_eq!(loaded.note_tint, NoteTint::Calm, "{text}");
+            assert_eq!(loaded.theme, Theme::Dark, "{text}");
+        }
+    }
+
+    /// ADR 0081: normal unless chosen; a file of an older build and an unknown value read so.
+    #[test]
+    fn the_spacing_is_normal_unless_another_is_chosen() {
+        let dir = TempDir::new("settings-density");
+        let store = SettingsStore::open(dir.path());
+        assert_eq!(store.get().density, Density::Normal);
+        for density in [Density::Compact, Density::Airy] {
+            let mut sent = store.get();
+            sent.density = density;
+            assert_eq!(store.set(sent).unwrap().density, density);
+            assert_eq!(load(store.path()).density, density);
+        }
+        for text in [
+            r#"{"version":1,"theme":"dark"}"#,
+            r#"{"version":1,"theme":"dark","density":"tiny"}"#,
+            r#"{"version":1,"theme":"dark","density":7}"#,
+        ] {
+            fs::write(store.path(), text).unwrap();
+            let loaded = load(store.path());
+            assert_eq!(loaded.density, Density::Normal, "{text}");
             assert_eq!(loaded.theme, Theme::Dark, "{text}");
         }
     }

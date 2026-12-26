@@ -19,6 +19,7 @@ import {
   type Appearance,
 } from "./appearance";
 import { noteTone, type Theme } from "./colors";
+import { DENSITIES, DENSITY_NAMES, densityOf } from "./density";
 import { useT, type MessageKey } from "./i18n";
 import { CheckIcon } from "./icons";
 
@@ -115,6 +116,29 @@ export function AppearanceFields({
             </select>
           </label>
         ))}
+      <fieldset className="field">
+        <legend>{t("settings.density")}</legend>
+        <div className="segmented">
+          {DENSITIES.map((density) => (
+            <label
+              key={density}
+              className={densityOf(settings.density) === density ? "selected" : ""}
+            >
+              <input
+                type="radio"
+                name="density"
+                value={density}
+                checked={densityOf(settings.density) === density}
+                onChange={() => {
+                  onChange({ density });
+                }}
+              />
+              {t(DENSITY_NAMES[density])}
+            </label>
+          ))}
+        </div>
+        <p className="field-hint">{t("settings.densityHint")}</p>
+      </fieldset>
       <fieldset className="field">
         <legend>{t("settings.accent")}</legend>
         <div className="accent-choices">

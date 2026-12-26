@@ -22,7 +22,7 @@ import type { Translate } from "./i18n";
 import { CheckIcon, SearchIcon } from "./icons";
 import type { Look } from "./looks";
 import type { PaletteCommand } from "./paletteCommands";
-import { currentPlatform, matchPaletteKey } from "./shortcuts";
+import { currentPlatform, endsComposition, matchPaletteKey } from "./shortcuts";
 
 /** Longer than any command's name; keeps a pasted text from being compared word by word. */
 const MAX_TYPED = 80;
@@ -114,8 +114,12 @@ export function CommandPalette({
   const onKeyDown = (event: React.KeyboardEvent) => {
     // The window's keys (levels, sidebar) are not for the notes behind the search.
     event.stopPropagation();
-    // While a word is being composed (Japanese, Chinese) Enter and the arrows belong to it.
-    if (event.nativeEvent.isComposing) return;
+    // While a word is being composed (Japanese, Chinese) every key belongs to it.
+    if (endsComposition(event.nativeEvent)) {
+      // The dialog would close by itself on this Escape.
+      if (event.key === "Escape") event.preventDefault();
+      return;
+    }
     if (event.key === "Tab") {
       event.preventDefault();
       return;

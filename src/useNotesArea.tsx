@@ -80,6 +80,7 @@ import {
   addOwnColor,
   updateOwnColor,
   setNotePinned,
+  setNoteSymbol,
   setSettings,
   setTaskDone,
   storageError,
@@ -107,6 +108,9 @@ import {
 } from "./api";
 import { installLinkPreview } from "./linkPreview";
 import { settingsWith, toggledTheme, type AppSettings } from "./appSettings";
+import { densityOf, type Density } from "./density";
+import { SymbolMark } from "./symbolIcons";
+import { SymbolPicker } from "./SymbolPicker";
 import {
   categoryCounts,
   filterByCategories,
@@ -336,6 +340,10 @@ export interface Row extends NoteRef {
   inbox?: boolean;
   /** Put away until a day, or back from that (ADR 0074). */
   snooze?: Snooze | null;
+  /** The sign before its title (ADR 0079). */
+  symbol?: string | undefined;
+  /** The first image of the note (ADR 0080). */
+  picture?: string | undefined;
   excerpt: string;
   /** The first two lines of the text, for a list with three lines a note. */
   lines: string[];
@@ -375,6 +383,8 @@ function listedRows(listed: readonly NoteRow[]): Row[] {
         archived: row.archived ?? false,
         inbox: row.inbox ?? false,
         snooze: row.snooze ?? null,
+        symbol: row.symbol,
+        picture: row.picture,
         excerpt: noteExcerpt(row.preview, row.title),
         lines: noteLines(row.preview, row.title, 2),
         progress: checklistProgress(row.preview),
@@ -437,6 +447,14 @@ export type MenuState =
       anchor: HTMLElement;
     }
   | { kind: "row" | "rowColor"; anchor: HTMLElement; row: Row; at?: { x: number; y: number } }
+  /** The symbols of a note (ADR 0079), from its menu. */
+  | {
+      kind: "symbol";
+      anchor: HTMLElement;
+      ref: NoteRef;
+      chosen: string | undefined;
+      at?: { x: number; y: number };
+    }
   | { kind: "navColor"; anchor: HTMLElement; color: NoteColor; at?: { x: number; y: number } }
   /** The colors of a shared note (ADR 0021), from its row or its page. */
   | {
@@ -1352,6 +1370,7 @@ export function useNotesArea(app: AppSettings) {
                 archived: hit.archived ?? false,
                 snooze: hit.snooze ?? null,
                 fromImage: hit.fromImage ?? false,
+                symbol: hit.symbol,
                 excerpt: plainExcerpt(hit.excerpt, hit.title),
                 // A hit comes as one line, cut around what was found.
                 lines: [plainExcerpt(hit.excerpt, hit.title)].filter((line) => line !== ""),
@@ -2232,6 +2251,43 @@ export function useNotesArea(app: AppSettings) {
     if (open?.id != null) pickColor({ folder: open.folder, id: open.id }, color);
   };
 
+  /** Gives a note the sign before its title, or takes it away (ADR 0079): shown at once. */
+  const pickSymbol = (ref: NoteRef, symbol: string | null) => {
+    const shown = (row: Row) =>
+      sameNote(row, ref) ? { ...row, symbol: symbol ?? undefined } : row;
+    setList((old) => old?.map(shown) ?? old);
+    setHits((old) => (old === null ? old : { ...old, rows: old.rows.map(shown) }));
+    void setNoteSymbol(ref.folder, ref.id, symbol)
+      .then((saved) => {
+        paneOf(ref)?.patch({ symbol: saved ?? undefined });
+      })
+      .catch(fail)
+      .finally(() => void reloadRef.current());
+  };
+
+  /** "Symbol …" of a note's menu: the choice takes the menu's place. */
+  const symbolItem = (ref: NoteRef, chosen: string | undefined): MenuItem[] =>
+    writable && menu !== null
+      ? [
+          {
+            type: "action",
+            key: "symbol",
+            label: t("symbol.menu"),
+            leading: chosen === undefined ? undefined : <SymbolMark symbol={chosen} />,
+            run: () => {
+              const at = "at" in menu ? menu.at : undefined;
+              setMenu({
+                kind: "symbol",
+                anchor: menu.anchor,
+                ref: { folder: ref.folder, id: ref.id },
+                chosen,
+                ...(at === undefined ? {} : { at }),
+              });
+            },
+          },
+        ]
+      : [];
+
   /** An action on a note's file; the open note is saved first, so the file has every word. */
   const withSaved = (ref: NoteRef, action: (folder: NoteFolder, id: string) => Promise<void>) => {
     void (isOpen(ref) ? saveOpen(ref) : taskQueue.current)
@@ -2681,6 +2737,14 @@ export function useNotesArea(app: AppSettings) {
   /** Rows name their project only where notes of several projects meet: All, and the search. */
   const listLines: ListLines = settings?.listLines ?? 2;
   const noteTint: NoteTint = settings?.noteTint ?? "calm";
+  const density = densityOf(settings?.density);
+  const listPictures = settings?.listPictures ?? true;
+  const toggleListPictures = () => {
+    if (settings === null) return;
+    void setSettings(settingsWith(settings, look, { listPictures: !listPictures }))
+      .then(app.applySaved)
+      .catch(fail);
+  };
   const showProject = shownScope.kind === "all" || searching;
 
   /** How many notes a scope holds, once the folders are known. */
@@ -2965,7 +3029,7 @@ export function useNotesArea(app: AppSettings) {
   const toggleMenu = (
     kind: Exclude<
       MenuKind,
-      "row" | "rowColor" | "navColor" | "navCategory" | "navSearch" | "sharedColor"
+      "row" | "rowColor" | "symbol" | "navColor" | "navCategory" | "navSearch" | "sharedColor"
     >,
     event: React.MouseEvent<HTMLElement>,
   ) => {
@@ -2977,7 +3041,7 @@ export function useNotesArea(app: AppSettings) {
   const openMenu = (
     kind: Exclude<
       MenuKind,
-      "row" | "rowColor" | "navColor" | "navCategory" | "navSearch" | "sharedColor"
+      "row" | "rowColor" | "symbol" | "navColor" | "navCategory" | "navSearch" | "sharedColor"
     >,
     anchor: HTMLElement,
   ) => {
@@ -3803,6 +3867,7 @@ export function useNotesArea(app: AppSettings) {
             },
           },
           ...pinItem(openRow()),
+          ...symbolItem({ folder: note.folder, id: note.id }, note.symbol),
           ...inboxItem(openRow()),
           ...snooze.menuItems(
             { folder: note.folder, id: note.id },
@@ -3903,6 +3968,7 @@ export function useNotesArea(app: AppSettings) {
       },
     },
     ...pinItem(row),
+    ...symbolItem(row, row.symbol),
     ...inboxItem(row),
     ...snooze.menuItems(row, row.title, row.archived),
     ...archiveItem(row, row.title, row.archived),
@@ -4916,6 +4982,13 @@ export function useNotesArea(app: AppSettings) {
       .catch(fail);
   };
 
+  const chooseDensity = (next: Density) => {
+    if (!settings) return;
+    setSettings(settingsWith(settings, app.look, { density: next }))
+      .then(app.applySaved)
+      .catch(fail);
+  };
+
   /** Undo, redo or select all in the open note, from the app menu. */
   const formatOpen = (format: TextCommand) => {
     if (!canEdit) return;
@@ -5017,6 +5090,22 @@ export function useNotesArea(app: AppSettings) {
         // On one of several selected notes the menu acts on all of them (ADR 0033).
         return selection.covers(shown) ? selection.menu(swatchGroup) : rowMenu(shown);
       }
+      case "symbol":
+        return [
+          {
+            type: "custom",
+            key: "symbols",
+            content: (
+              <SymbolPicker
+                chosen={open.chosen}
+                onPick={(symbol) => {
+                  closeMenu("done");
+                  pickSymbol(open.ref, symbol);
+                }}
+              />
+            ),
+          },
+        ];
       case "selectionColor":
         return selection.colorItems(swatchGroup);
       case "selectionCategories":
@@ -5058,6 +5147,8 @@ export function useNotesArea(app: AppSettings) {
         return t("notes.color");
       case "selectionCategories":
         return t("categories.heading");
+      case "symbol":
+        return t("symbol.menu");
       case "row":
         return selection.covers(open.row)
           ? t("selection.bar")
@@ -5199,6 +5290,7 @@ export function useNotesArea(app: AppSettings) {
     putOnDesktop,
     backFromDesktop,
     pickColor,
+    pickSymbol,
   });
 
   return {
@@ -5297,7 +5389,11 @@ export function useNotesArea(app: AppSettings) {
     changeArchive,
     showProject,
     listLines,
+    listPictures,
+    toggleListPictures,
     noteTint,
+    density,
+    chooseDensity,
     lineNumbers,
     toggleLineNumbers,
     projectLabel,

@@ -32,6 +32,7 @@ import {
   type VersionRow,
   type VersionText,
 } from "./versions";
+import { leavesPage } from "./shortcuts";
 
 /** Unchanged lines kept on each side of a change. */
 const CONTEXT_LINES = 3;
@@ -92,7 +93,7 @@ export function VersionsPage(props: VersionsPageProps) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (!leavesPage(event)) return;
       event.preventDefault();
       onBack();
     };

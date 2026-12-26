@@ -300,7 +300,7 @@ export function NotesArea({ app }: { app: AppSettings }) {
   // have the keys while they are open.
   const paletteKey = (event: KeyboardEvent) => {
     const key = matchPaletteShortcut(event, PLATFORM);
-    if (key === null || event.isComposing) return;
+    if (key === null || endsComposition(event)) return;
     // `defaultPrevented`: the key has just made a link. Not asked for Ctrl+Shift+P, which the
     // browser guard marks as well (browserGuard.ts).
     if (key === "unlessLink" && (event.defaultPrevented || m.takesLinkKey(event.target))) return;

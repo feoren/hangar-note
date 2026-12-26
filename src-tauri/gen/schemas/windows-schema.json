@@ -1179,6 +1179,12 @@
           "markdownDescription": "Enables the read_note_image_text command without any pre-configured scope."
         },
         {
+          "description": "Enables the read_note_thumbnail command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-read-note-thumbnail",
+          "markdownDescription": "Enables the read_note_thumbnail command without any pre-configured scope."
+        },
+        {
           "description": "Enables the read_sticky_file command without any pre-configured scope.",
           "type": "string",
           "const": "allow-read-sticky-file",
@@ -1489,6 +1495,12 @@
           "type": "string",
           "const": "allow-set-note-snooze",
           "markdownDescription": "Enables the set_note_snooze command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_note_symbol command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-note-symbol",
+          "markdownDescription": "Enables the set_note_symbol command without any pre-configured scope."
         },
         {
           "description": "Enables the set_note_text_size command without any pre-configured scope.",
@@ -2859,6 +2871,12 @@
           "markdownDescription": "Denies the read_note_image_text command without any pre-configured scope."
         },
         {
+          "description": "Denies the read_note_thumbnail command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-read-note-thumbnail",
+          "markdownDescription": "Denies the read_note_thumbnail command without any pre-configured scope."
+        },
+        {
           "description": "Denies the read_sticky_file command without any pre-configured scope.",
           "type": "string",
           "const": "deny-read-sticky-file",
@@ -3169,6 +3187,12 @@
           "type": "string",
           "const": "deny-set-note-snooze",
           "markdownDescription": "Denies the set_note_snooze command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_note_symbol command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-note-symbol",
+          "markdownDescription": "Denies the set_note_symbol command without any pre-configured scope."
         },
         {
           "description": "Denies the set_note_text_size command without any pre-configured scope.",

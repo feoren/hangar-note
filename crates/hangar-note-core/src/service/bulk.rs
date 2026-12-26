@@ -232,6 +232,7 @@ impl NotesService {
                 Ok(results) => {
                     for (item, result) in group.iter().zip(results) {
                         if result.is_ok() {
+                            self.drop_thumbnail(&item.key);
                             lock(&self.auto_titled).remove(&item.key);
                             lock(&self.new_marked).remove(&item.key);
                         }

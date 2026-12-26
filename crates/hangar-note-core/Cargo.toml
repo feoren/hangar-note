@@ -60,6 +60,12 @@ hangar-team-crypto = { path = "../../vendor/hangar-team-crypto" }
 # crate, so they add no code; MIT/Apache-2.0, RustCrypto. hkdf needs the hash traits of sha2 0.11,
 # not of the 0.10 above. The alternative, HKDF written by hand, would be own cryptography.
 hkdf = "0.13"
+# Decodes a note's image for its thumbnail in the list and writes it as PNG (ADR 0080): untrusted
+# files, so in safe Rust with limits, the same on every platform. Already in the tree at this
+# version through the clipboard plugin (MIT OR Apache-2.0, image-rs); the formats of a note add
+# image-webp and gif, a few hundred KB in the binary. The alternative, Windows' own codecs as for
+# the text in images (ocr.rs), would leave macOS and Linux without thumbnails.
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 # `zeroize` wipes the hash states; without it another crate of the tree decides that.
 sha2-for-hkdf = { package = "sha2", version = "0.11", features = ["zeroize"] }
 # base64url without padding for the bytes of Hangar's team routes (`to_hangar::team`, ADR 0022):

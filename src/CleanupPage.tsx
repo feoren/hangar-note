@@ -21,6 +21,7 @@ import { errorMessage } from "./errors";
 import { pluralKey, useT, type Language, type PluralKey } from "./i18n";
 import { BackIcon } from "./icons";
 import type { NoteRef } from "./notes";
+import { leavesPage } from "./shortcuts";
 import { useToday } from "./useToday";
 
 /** Rows of a group shown at once; thousands would slow the page down. */
@@ -86,7 +87,7 @@ export function CleanupPage(props: CleanupPageProps) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // A dialog in front takes Escape for itself.
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (!leavesPage(event)) return;
       if (document.querySelector("dialog[open]") !== null) return;
       event.preventDefault();
       onBack();

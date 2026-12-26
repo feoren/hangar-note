@@ -3026,6 +3026,7 @@ mod tests {
             }),
             AppError::Service(ServiceError::Marks(MarkError::InvalidId)),
             AppError::Service(ServiceError::Marks(MarkError::InvalidDay)),
+            AppError::Service(ServiceError::Marks(MarkError::InvalidSymbol)),
             AppError::Service(ServiceError::Marks(MarkError::InvalidBranch)),
             AppError::Service(ServiceError::Marks(MarkError::TooManyBranches)),
             AppError::Service(ServiceError::Marks(MarkError::Io(DocIo {
@@ -3231,7 +3232,11 @@ mod tests {
             | AppError::Clipboard(_)
             | AppError::Task(_)
             | AppError::Tauri(_)
-            | AppError::Move(MoveError::Vault(_) | MoveError::Service(_) | MoveError::HasFiles)
+            | AppError::Move(MoveError::Vault(_)
+                | MoveError::Service(_)
+                | MoveError::HasFiles
+                | MoveError::HasImages,
+            )
             | AppError::Import(
                 ImportError::NotLocal
                 | ImportError::NotAFolder
@@ -3294,6 +3299,7 @@ mod tests {
                 | ServiceError::Marks(
                     MarkError::InvalidId
                     | MarkError::InvalidDay
+                    | MarkError::InvalidSymbol
                     | MarkError::InvalidBranch
                     | MarkError::TooManyBranches
                     | MarkError::Io(_),
@@ -3385,6 +3391,7 @@ mod tests {
             "invalid-id",
             "io",
             "invalid-id",
+            "invalid",
             "invalid",
             "invalid",
             "too-large",

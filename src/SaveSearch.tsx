@@ -8,6 +8,7 @@ import { BookmarkIcon } from "./icons";
 import { MAX_CATEGORY_NAME_LENGTH } from "./categories";
 import { suggestedSearchName } from "./savedSearch";
 import type { NotesModel } from "./useNotesArea";
+import { endsComposition } from "./shortcuts";
 
 export function SaveSearchButton({ m }: { m: NotesModel }) {
   const { t, savedSearches } = m;
@@ -59,7 +60,7 @@ export function SaveSearchForm({ m }: { m: NotesModel }) {
         m.focusSearch();
       }}
       onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
+        if (event.key !== "Escape" || endsComposition(event.nativeEvent)) return;
         event.preventDefault();
         event.stopPropagation();
         close();

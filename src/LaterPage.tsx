@@ -9,7 +9,9 @@ import { noteTone } from "./colors";
 import { useT, type Language } from "./i18n";
 import { BackIcon } from "./icons";
 import type { NoteRef } from "./notes";
+import { leavesPage } from "./shortcuts";
 import { isAway, snoozeDate } from "./snooze";
+import { SymbolMark } from "./symbolIcons";
 import { useToday } from "./useToday";
 
 export interface LaterPageProps {
@@ -40,7 +42,7 @@ export function LaterPage(props: LaterPageProps) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // A dialog in front takes Escape for itself.
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (!leavesPage(event)) return;
       if (document.querySelector("dialog[open]") !== null) return;
       event.preventDefault();
       onBack();
@@ -131,7 +133,10 @@ export function LaterPage(props: LaterPageProps) {
                     onOpen(ref);
                   }}
                 >
-                  <span className="note-row-title">{row.title}</span>
+                  <span className="note-row-title">
+                    <SymbolMark symbol={row.symbol} />
+                    {row.title}
+                  </span>
                   <span className="note-row-meta">
                     {mixed && (
                       <span className="note-row-project">{projectLabel({ path: row.path })}</span>

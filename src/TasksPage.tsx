@@ -23,6 +23,8 @@ import type { NoteRef } from "./notes";
 import { dueSections, groupKey, openCount, taskLabel, type TaskGroup } from "./openTasks";
 import { useTaskList, type TickTask } from "./useTaskList";
 import { useToday } from "./useToday";
+import { SymbolMark } from "./symbolIcons";
+import { leavesPage } from "./shortcuts";
 
 export interface TasksPageProps {
   folders: readonly NoteFolder[];
@@ -53,7 +55,7 @@ export function TasksPage(props: TasksPageProps) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (!leavesPage(event)) return;
       event.preventDefault();
       onBack();
     };
@@ -98,6 +100,7 @@ export function TasksPage(props: TasksPageProps) {
               onOpen(ref, group.tasks[0]?.line ?? 0);
             }}
           >
+            <SymbolMark symbol={group.symbol} />
             {group.title}
           </button>
           <span className="note-row-meta">

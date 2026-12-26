@@ -806,13 +806,15 @@ impl Moves<'_> {
                     Some(title) => self.places.forget_title(title),
                     None => Ok(()),
                 });
+        // Every time: another program may hold the file for a while.
+        let thumbnail = self.service.forget_thumbnail(&key);
         if first {
             // Again: an older Hangar Note running beside this one does not know the marks.
             journal.versions = forget_versions()?;
             journal.phase = Phase::Cleaned;
             self.record(&journal)?;
         }
-        if places.is_err() || rest.young_temps > 0 {
+        if places.is_err() || thumbnail.is_err() || rest.young_temps > 0 {
             return Ok(journal.moved(Outcome::NotFinished));
         }
         self.drop_record(&journal)?;

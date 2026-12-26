@@ -54,6 +54,9 @@ import { SharedGroup } from "./SharedGroup";
 import { useFilterSuggestions } from "./useFilterSuggestions";
 import { SnoozeMark } from "./SnoozeMark";
 import { PLATFORM, type NotesModel, type Row } from "./useNotesArea";
+import { endsComposition } from "./shortcuts";
+import { SymbolMark } from "./symbolIcons";
+import { NotePicture } from "./NotePicture";
 
 /** The note's color as a thin edge (a row, the top of the open note, a card's strip). */
 export function edgeStyle(color: NoteColor, theme: Theme): Record<string, string> {
@@ -90,6 +93,7 @@ export function SearchField({ m, placeholder }: { m: NotesModel; placeholder?: s
             m.setQuery(event.currentTarget.value.replace(/[\p{Cc}\u2028\u2029]/gu, " "));
           }}
           onKeyDown={(event) => {
+            if (endsComposition(event.nativeEvent)) return;
             if (suggestions.onKeyDown(event)) return;
             if (event.key === "Escape" && query !== "") {
               event.preventDefault();
@@ -582,6 +586,7 @@ export function NoteRowItem(props: RowProps) {
     m.theme,
     m.writable,
     m.listLines,
+    m.listPictures,
     m.showProject,
     m.categories,
     m.showProject ? m.projectLabel(row.folder) : "",
@@ -623,6 +628,7 @@ const RowView = memo(
     // Two lines run the text on in one; three show its first two lines as they are.
     const [first = "", second = ""] = row.lines;
     const below = m.listLines === 3 ? first : row.excerpt;
+    const pictured = m.listPictures && row.picture !== undefined;
     return (
       <li
         className={[
@@ -644,6 +650,7 @@ const RowView = memo(
             "note-row",
             ...(active ? ["active"] : []),
             ...(m.listLines === 1 ? ["one-line"] : []),
+            ...(pictured ? ["has-picture"] : []),
           ].join(" ")}
           aria-current={active ? "true" : undefined}
           aria-describedby={describedBy}
@@ -664,7 +671,10 @@ const RowView = memo(
           }}
         >
           <span className="note-row-head">
-            <span className="note-row-title">{row.title}</span>
+            <span className="note-row-title">
+              <SymbolMark symbol={row.symbol} />
+              {row.title}
+            </span>
             <span className="note-row-meta">
               <RowMeta m={m} row={row} project={false} />
             </span>
@@ -684,6 +694,7 @@ const RowView = memo(
             </span>
           )}
           {m.listLines === 3 && second !== "" && <span className="note-row-excerpt">{second}</span>}
+          {pictured && <NotePicture note={row} className="note-picture" />}
         </button>
         {tools && (
           <div className="row-tools">
@@ -891,6 +902,7 @@ export function RenameField({ m, className }: { m: NotesModel; className: string
         event.currentTarget.select();
       }}
       onKeyDown={(event) => {
+        if (endsComposition(event.nativeEvent)) return;
         if (event.key === "Enter") {
           event.preventDefault();
           void m.commitRename(event.currentTarget.value).then(m.focusEditor);
@@ -947,7 +959,10 @@ export function NotePage({ m, heading = true }: { m: NotesModel; heading?: boole
               m.setRenaming(true);
             }}
           >
-            <span>{m.shownTitle}</span>
+            <span>
+              <SymbolMark symbol={note.symbol} size={18} />
+              {m.shownTitle}
+            </span>
           </button>
         </h2>
       )}

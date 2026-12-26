@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter as _, Manager as _, State, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt as _;
 
 use crate::autostart;
-use crate::image_gate::ImageGate;
+use crate::image_gate::{ImageGate, ThumbGate};
 use crate::image_text;
 use crate::project_sticky::{self, HiddenSticky, ProjectStickies};
 use crate::reminders;
@@ -462,6 +462,25 @@ pub async fn read_note_image(
 ) -> Result<ImageData, AppError> {
     hub_only(&window)?;
     read_image(&gate, service.inner(), folder, path).await
+}
+
+/// The small picture of a private note's image in the list (ADR 0080); `path` is the address its row
+/// named, checked like every image address.
+#[tauri::command]
+pub async fn read_note_thumbnail(
+    window: WebviewWindow,
+    service: Service<'_>,
+    gate: State<'_, ThumbGate>,
+    folder: NoteFolder,
+    id: String,
+    path: String,
+) -> Result<Option<ImageData>, AppError> {
+    hub_only(&window)?;
+    let service = Arc::clone(service.inner());
+    Ok(gate
+        .0
+        .run(move || service.thumbnail(&folder, &id, &path))
+        .await??)
 }
 
 /// `add_note_image` for a sticky note; the scope is the one of its window.
@@ -1383,6 +1402,9 @@ pub async fn set_settings(
 ) -> Result<Settings, AppError> {
     hub_only(&window)?;
     let saved = settings.set(value)?;
+    // Pictures switched off leave no thumbnails behind.
+    app.state::<Arc<NotesService>>()
+        .keep_thumbnails(saved.list_pictures);
     windows::apply_theme(&app, saved.theme);
     reminders::wake(&app);
     announce_settings(&app);
@@ -1826,6 +1848,24 @@ pub async fn set_note_pinned(
     let pinned = service.set_pinned(&folder, &id, pinned)?;
     notify_hub(&app);
     Ok(pinned)
+}
+
+/// Gives a note the sign before its title, or takes it away with `null` (ADR 0079); answers what
+/// it has now. Its sticky note and its tabs show it too.
+#[tauri::command]
+pub async fn set_note_symbol(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    folder: NoteFolder,
+    id: String,
+    symbol: Option<String>,
+) -> Result<Option<&'static str>, AppError> {
+    hub_only(&window)?;
+    let now = service.set_symbol(&folder, &id, symbol.as_deref())?;
+    sticky_tabs::notify(&app, &service, &NotesService::key(&folder, &id)?);
+    notify_hub(&app);
+    Ok(now)
 }
 
 /// The archived notes of a scope (ADR 0032), as rows of the archive's list.

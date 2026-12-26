@@ -16,7 +16,13 @@ import {
 import { dropOf, IDLE, pickUp, pointerAt, press, type CalendarMove } from "./calendarMove";
 import { localIso, type EditorDue } from "./dueDates";
 import type { Translate } from "./i18n";
-import { matchCarryKey, matchHistoryKey, matchPickUpKey, type Platform } from "./shortcuts";
+import {
+  endsComposition,
+  matchCarryKey,
+  matchHistoryKey,
+  matchPickUpKey,
+  type Platform,
+} from "./shortcuts";
 import {
   addCard,
   cardsOf,
@@ -320,6 +326,7 @@ export function TaskBoard(props: TaskBoardProps) {
         setTyping(now && { ...now, value });
       }}
       onKeyDown={(event) => {
+        if (endsComposition(event.nativeEvent)) return;
         if (event.key === "Enter") {
           event.preventDefault();
           finish(event.currentTarget.value);

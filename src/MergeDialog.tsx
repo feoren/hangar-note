@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import type { Translate } from "./i18n";
 import { CloseIcon } from "./icons";
+import { endsComposition } from "./shortcuts";
 
 interface Props {
   t: Translate;
@@ -40,6 +41,10 @@ export function MergeDialog({ t, titles, place, onMerge, onClose }: Props) {
       onCancel={(event) => {
         event.preventDefault();
         onClose();
+      }}
+      onKeyDown={(event) => {
+        // Escape that ends a composition belongs to the input method; the dialog stays.
+        if (event.key === "Escape" && endsComposition(event.nativeEvent)) event.preventDefault();
       }}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();

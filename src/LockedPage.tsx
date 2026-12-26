@@ -36,6 +36,7 @@ import type { Layout } from "./looks";
 import { PopupMenu, type MenuItem } from "./PopupMenu";
 import type { NotesModel } from "./useNotesArea";
 import { VersionsPage } from "./VersionsPage";
+import { leavesPage } from "./shortcuts";
 
 export const useLockedView = (area: LockedArea): LockedView =>
   useSyncExternalStore(area.subscribe, area.get);
@@ -169,7 +170,7 @@ function Single({
     <div
       className="shared-page"
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || event.defaultPrevented) return;
+        if (!leavesPage(event.nativeEvent)) return;
         event.preventDefault();
         leave();
       }}

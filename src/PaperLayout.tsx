@@ -37,6 +37,8 @@ import { cardLines } from "./noteText";
 import { keepTabIn } from "./sheetFocus";
 import { type NotesModel } from "./useNotesArea";
 import { endsComposition } from "./shortcuts";
+import { SymbolMark } from "./symbolIcons";
+import { NotePicture } from "./NotePicture";
 
 /** Where a cut card body starts to fade out, in px from its top (`.card-body.is-cut`). */
 const CARD_FADE_START = 156;
@@ -289,13 +291,19 @@ function Card({ m, row, index, seat }: CardProps) {
           }}
           onKeyUp={m.selection.onKeyUp}
         >
-          <span className="note-row-title">{row.title}</span>
+          <span className="note-row-title">
+            <SymbolMark symbol={row.symbol} />
+            {row.title}
+          </span>
           {/* The check mark shows in the card's marks below; the button's name carries the state. */}
           {m.selection.isSelected(row) && (
             <span className="sr-only">{t("selection.selected")}</span>
           )}
         </button>
       </h2>
+      {m.listPictures && row.picture !== undefined && (
+        <NotePicture note={row} className="card-picture" />
+      )}
       {lines.length > 0 ? (
         <div ref={body} className={bodyClass}>
           {lines.map((line, at) =>

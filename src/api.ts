@@ -2,6 +2,7 @@
 // file system access: every note goes through these. Each window may only call the commands its
 // capability grants (src-tauri/capabilities), and a sticky note only for its own note.
 
+import type { Density } from "./density";
 import type { Accent, Appearance } from "./appearance";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -40,6 +41,8 @@ export interface FolderInfo {
 
 /** One row of the notes list (`NoteRow` in service.rs). */
 export interface NoteRow {
+  /** The sign before its title (ADR 0079), a name of `symbols.json`. */
+  symbol?: string | undefined;
   folderKey: string;
   path: string | null;
   id: string;
@@ -60,6 +63,8 @@ export interface NoteRow {
   snooze?: Snooze | null;
   /** Where its card lies in the paper look (ADR 0039); none for a card in the columns. */
   card?: CardPlace | null;
+  /** The first image of the note (ADR 0080); none without one. */
+  picture?: string | undefined;
   /** The start of the content (at most 16 KiB). */
   preview: string;
 }
@@ -125,6 +130,7 @@ export interface SearchHit {
   color: NoteColor;
   onDesktop: boolean;
   /** As in `NoteRow`. */
+  symbol?: string | undefined;
   categories?: string[];
   pinned?: boolean;
   archived?: boolean;
@@ -137,6 +143,8 @@ export interface SearchHit {
 
 /** A note with everything an editor needs (`OpenedNote` in service.rs). */
 export interface OpenedNote {
+  /** The sign before its title (ADR 0079), a name of `symbols.json`. */
+  symbol?: string | undefined;
   folderKey: string;
   path: string | null;
   id: string;
@@ -190,6 +198,8 @@ export interface TaskWritten {
 
 /** A note with its open tasks (`TaskNote`). */
 export interface TaskNote {
+  /** The sign before its title (ADR 0079), a name of `symbols.json`. */
+  symbol?: string | undefined;
   folderKey: string;
   path: string | null;
   id: string;
@@ -423,6 +433,8 @@ export interface SearchLook {
 
 /** One row of the quick search (`QuickHit` in quick_search.rs); it carries no path. */
 export interface QuickHit {
+  /** The sign before its title (ADR 0079), a name of `symbols.json`. */
+  symbol?: string | undefined;
   folderKey: string;
   id: string;
   title: string;
@@ -469,8 +481,12 @@ export interface Settings {
   listLines?: ListLines;
   /** Words naming another note are offered as links (ADR 0076); left out by an older backend. */
   linkHints?: boolean;
+  /** Small pictures in the list (ADR 0080). */
+  listPictures?: boolean;
   /** How much of an open note shows its color (ADR 0057); left out by an older backend: calm. */
   noteTint?: NoteTint;
+  /** The spacing of list and sidebar (ADR 0081); left out by an older backend: normal. */
+  density?: Density;
   /** The font of the notes' text (ADR 0042); left out, the system's. */
   noteFont?: NoteFont;
   /** Whether due tasks remind (ADR 0046) and when one without a time does, `HH:MM`. */
@@ -1101,6 +1117,7 @@ export const COMMAND_ERRORS = [
   "has-files",
   "leaves-files",
   "too-many-notes",
+  "has-images",
 ] as const;
 export type CommandError = (typeof COMMAND_ERRORS)[number];
 
@@ -1184,6 +1201,9 @@ export const addNoteImage = (folder: NoteFolder, data: string) =>
 /** An image of the notes of `folder` as `{ mime, data }`, read by `noteImages.ts`. */
 export const readNoteImage = (folder: NoteFolder, path: string) =>
   invoke<unknown>("read_note_image", { folder, path });
+/** The small picture of a note for the list (ADR 0080), `{ mime, data }` or `null`. */
+export const readNoteThumbnail = (folder: NoteFolder, id: string, path: string) =>
+  invoke<unknown>("read_note_thumbnail", { folder, id, path });
 /** The same for a sticky note; the backend knows its scope by the window. */
 export const addStickyImage = (data: string) => invoke<string>("add_sticky_image", { data });
 export const readStickyImage = (path: string) => invoke<unknown>("read_sticky_image", { path });
@@ -1346,6 +1366,8 @@ export const closeNote = () => invoke<null>("close_note");
 
 /** One tab of the calling sticky window (ADR 0043): never which note it is. */
 export interface TabRow {
+  /** The sign before its title (ADR 0079), a name of `symbols.json`. */
+  symbol?: string | undefined;
   /** The number the window names the tab by. */
   tab: number;
   title: string;
@@ -1357,6 +1379,8 @@ export interface TabRow {
 
 /** The tabs of the calling window; none for an ordinary sticky note. */
 export interface TabsView {
+  /** The symbol of the window's own note (ADR 0079). */
+  symbol?: string | undefined;
   tabs: TabRow[];
   onTop: boolean;
 }
@@ -1490,6 +1514,7 @@ export function parseQuickHits(value: unknown): QuickHit[] {
       archived: archived === true,
       shared: shared === true,
       ...(item.fromImage === true && { fromImage: true }),
+      ...(typeof item.symbol === "string" && { symbol: item.symbol }),
     });
   }
   return rows;
@@ -1599,6 +1624,9 @@ export const setNoteCategory = (
   category: string,
   member: boolean,
 ) => invoke<string[]>("set_note_category", { folder, id, category, member });
+/** Gives a note its symbol, or takes it away with `null` (ADR 0079); answers what it has now. */
+export const setNoteSymbol = (folder: NoteFolder, id: string, symbol: string | null) =>
+  invoke<string | null>("set_note_symbol", { folder, id, symbol });
 /** Pins a note to the top of the list or lets it go; answers whether it is pinned. */
 export const setNotePinned = (folder: NoteFolder, id: string, pinned: boolean) =>
   invoke<boolean>("set_note_pinned", { folder, id, pinned });

@@ -90,6 +90,8 @@
     "allow-restore-category",
     "allow-set-note-category",
     "allow-set-note-pinned",
+    "allow-set-note-symbol",
+    "allow-read-note-thumbnail",
     "allow-list-archive",
     "allow-set-note-archived",
     "allow-find-today-note",

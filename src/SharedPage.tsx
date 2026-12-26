@@ -49,7 +49,12 @@ import {
   type SharedEditing,
   type SharedSession,
 } from "./sharedNotes";
-import { findShortcutLabel, matchHubShortcut, matchNoteShortcut } from "./shortcuts";
+import {
+  findShortcutLabel,
+  matchHubShortcut,
+  matchNoteShortcut,
+  endsComposition,
+} from "./shortcuts";
 import { ChatButton, NoteChat } from "./NoteChat";
 import { useHangarInstalled } from "./useHangar";
 import { PLATFORM } from "./useNotesArea";
@@ -469,6 +474,7 @@ export function SharedPage({ m }: { m: NotesModel }) {
                     event.currentTarget.select();
                   }}
                   onKeyDown={(event) => {
+                    if (endsComposition(event.nativeEvent)) return;
                     if (event.key === "Enter") {
                       event.preventDefault();
                       commitRename(event.currentTarget.value);

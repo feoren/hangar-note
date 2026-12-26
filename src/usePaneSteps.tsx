@@ -18,7 +18,7 @@ import type { NoteRef } from "./notes";
 import type { Notice } from "./NoticeSlot";
 import type { PanesShown } from "./paneAim";
 import type { PanePlacement } from "./paneGlyph";
-import { currentPlatform, matchPaneShortcut } from "./shortcuts";
+import { currentPlatform, endsComposition, matchPaneShortcut } from "./shortcuts";
 import type { LayoutId, SnapTarget } from "./snapLayouts";
 import type { NotePane } from "./useNotePane";
 import type { useNotePanes } from "./useNotePanes";
@@ -200,7 +200,7 @@ export function usePaneSteps({ t, view, side, openNote, emptyPane, inform }: Ste
     if (!usable) return;
     const onKey = (event: KeyboardEvent) => {
       const key = matchPaneShortcut(event, PLATFORM);
-      if (key === null || event.isComposing) return;
+      if (key === null || endsComposition(event)) return;
       if (document.querySelector("dialog[open], .menu-panel, .popup-menu") !== null) return;
       event.preventDefault();
       event.stopPropagation();

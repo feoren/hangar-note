@@ -6,7 +6,7 @@
 import "./linkPreview.css";
 
 import { checklistProgress } from "./noteText";
-import { matchPreviewLinkShortcut } from "./shortcuts";
+import { endsComposition, matchPreviewLinkShortcut } from "./shortcuts";
 
 export const HOVER_DELAY_MS = 400;
 export const LEAVE_DELAY_MS = 200;
@@ -194,7 +194,7 @@ export function installLinkPreview(source: LinkPreviewSource): () => void {
   };
 
   const onKey = (event: KeyboardEvent) => {
-    if (event.isComposing) return;
+    if (endsComposition(event)) return;
     if (matchPreviewLinkShortcut(event)) {
       const focused = document.activeElement;
       // The link with the focus (preview), else the one the cursor stands in (editor).
@@ -210,7 +210,7 @@ export function installLinkPreview(source: LinkPreviewSource): () => void {
       return;
     }
     if (anchor === null || ["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
-    if (event.key === "Escape" && !box.hidden) {
+    if (event.key === "Escape" && !box.hidden && !endsComposition(event)) {
       event.preventDefault();
       event.stopPropagation();
     }

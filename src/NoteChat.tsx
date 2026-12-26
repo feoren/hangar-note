@@ -29,7 +29,12 @@ import { visible } from "./hiddenChars";
 import { useT, type MessageKey } from "./i18n";
 import { AlertIcon, CheckIcon, CloseIcon, SendIcon, SparkleIcon, StopIcon } from "./icons";
 import { Named } from "./Named";
-import { chatShortcutLabel, currentPlatform, matchChatShortcut } from "./shortcuts";
+import {
+  chatShortcutLabel,
+  currentPlatform,
+  endsComposition,
+  matchChatShortcut,
+} from "./shortcuts";
 
 const PLATFORM = currentPlatform();
 
@@ -346,6 +351,7 @@ export function NoteChat(props: NoteChatProps) {
         aria-label={t("chat.title")}
         onKeyDown={(event) => {
           if (event.key !== "Escape" || event.defaultPrevented) return;
+          if (endsComposition(event.nativeEvent)) return;
           event.preventDefault();
           event.stopPropagation();
           // One step each: the run, then the panel. A proposal is not thrown away by a key.
@@ -578,7 +584,11 @@ export function NoteChat(props: NoteChatProps) {
                   setQuestion(event.target.value);
                 }}
                 onKeyDown={(event) => {
-                  if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) {
+                  if (
+                    event.key !== "Enter" ||
+                    event.shiftKey ||
+                    endsComposition(event.nativeEvent)
+                  ) {
                     return;
                   }
                   event.preventDefault();

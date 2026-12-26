@@ -443,6 +443,9 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             // Earlier versions (ADR 0019): the person's switch, then the start's clean up on a
             // thread of its own, so a large tree never holds up the first window.
             service.history().set_enabled(stored.keep_versions);
+            service.keep_thumbnails(stored.list_pictures);
+            let swept = Arc::clone(&service);
+            std::thread::spawn(move || swept.sweep_thumbnails());
             // Locked notes (ADR 0053): moves under way go on before anything reads the notes, their
             // earlier versions or their windows.
             let sets = Arc::new(SetStore::open(
@@ -525,6 +528,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             app.manage(desk_sets::SwitchGate::default());
             app.manage(import::Imports::default());
             app.manage(image_gate::ImageGate::default());
+            app.manage(image_gate::ThumbGate::default());
             app.manage(tray::CurrentLabels::default());
             app.manage(updates::Updates::new(updates::enabled(), updates::manual()));
             app.manage(windows::NewNoteGate::default());
@@ -742,6 +746,8 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::restore_category,
             commands::set_note_category,
             commands::set_note_pinned,
+            commands::set_note_symbol,
+            commands::read_note_thumbnail,
             commands::list_archive,
             commands::set_note_archived,
             commands::find_today_note,

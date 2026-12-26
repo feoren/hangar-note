@@ -471,6 +471,11 @@ export function AskPage({ controller, canSave, onOpen, onSave, onBack }: AskPage
   useLayoutEffect(() => {
     pending.current?.scrollIntoView({ block: "nearest" });
   }, [phase.kind, nothing, problem]);
+  // After the question and its line, so that the button to start Hangar is what stays in sight.
+  const hangar = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    hangar.current?.scrollIntoView({ block: "nearest" });
+  }, [phase.kind, problem, needsHangar]);
   const submit = () => {
     void controller.ask(draft);
   };
@@ -553,7 +558,7 @@ export function AskPage({ controller, canSave, onOpen, onSave, onBack }: AskPage
             )}
             {shown !== null && <Review preview={shown} controller={controller} state={state} />}
             {(missing !== null || needsHangar) && (
-              <div className="ask-card">
+              <div className="ask-card ask-hangar" ref={hangar}>
                 <p>
                   {t(
                     needsHangar || missing === null ? "ask.needsHangar" : unavailableText(missing),

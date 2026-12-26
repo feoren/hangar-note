@@ -32,7 +32,7 @@ describe("the page of the notes put away", () => {
     api.listNotes.mockResolvedValue([
       row("1", "2027-02-01"),
       row("2", null),
-      row("3", "2027-01-01"),
+      { ...row("3", "2027-01-01"), symbol: "star" },
       row("4", "2026-12-26"),
     ]);
     const onBringBack = vi.fn();
@@ -53,6 +53,11 @@ describe("the page of the notes put away", () => {
     );
     const titles = [...host.querySelectorAll(".note-row-title")].map((each) => each.textContent);
     expect(titles).toEqual(["Note 3", "Note 1"]);
+    // The sign before the title (ADR 0079), as in the list and the archive.
+    const signs = [...host.querySelectorAll(".note-row-title")].map(
+      (each) => each.querySelector(".note-symbol")?.getAttribute("aria-label") ?? null,
+    );
+    expect(signs).toEqual(["Star", null]);
     await press("Bring back now: Note 3");
     expect(onBringBack).toHaveBeenCalledWith({ folder: { path: null }, id: "3" }, "Note 3");
   });

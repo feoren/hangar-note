@@ -93,6 +93,7 @@ import {
   INBOX_SHORTCUTS,
   quickSearchShortcutLabel,
   type Platform,
+  endsComposition,
 } from "./shortcuts";
 import { SettingsTabs } from "./SettingsTabs";
 import { ReminderSettings } from "./ReminderSettings";
@@ -468,6 +469,21 @@ export function NotesSettings({
                   </fieldset>
                 )}
 
+                <div className="field">
+                  <label className="check-field">
+                    <input
+                      type="checkbox"
+                      name="listPictures"
+                      checked={settings.listPictures ?? true}
+                      onChange={(event) => {
+                        save({ listPictures: event.target.checked });
+                      }}
+                    />
+                    {t("settings.listPictures")}
+                  </label>
+                  <p className="field-hint">{t("settings.listPicturesHint")}</p>
+                </div>
+
                 {/* The paper look and the sticky notes are always in full color (ADR 0057). */}
                 {app.look === "hangar" && (
                   <fieldset className="field">
@@ -703,6 +719,7 @@ export function NotesSettings({
                                 saveOwnName(color, name, event.currentTarget.value);
                               }}
                               onKeyDown={(event) => {
+                                if (endsComposition(event.nativeEvent)) return;
                                 if (event.key === "Enter") event.currentTarget.blur();
                               }}
                             />
@@ -758,6 +775,7 @@ export function NotesSettings({
                             saveName(color, event.currentTarget.value);
                           }}
                           onKeyDown={(event) => {
+                            if (endsComposition(event.nativeEvent)) return;
                             if (event.key === "Enter") {
                               event.preventDefault();
                               saveName(color, event.currentTarget.value);

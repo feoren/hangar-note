@@ -220,6 +220,16 @@ export function endsComposition(event: Pick<KeyboardEvent, "isComposing" | "keyC
   return event.isComposing || event.keyCode === 229;
 }
 
+/**
+ * Whether the key leaves a page (trash, archive, tasks and the like): an Escape nothing else used,
+ * and not the one that ends a composition in a field.
+ */
+export function leavesPage(
+  event: Pick<KeyboardEvent, "key" | "defaultPrevented" | "isComposing" | "keyCode">,
+): boolean {
+  return event.key === "Escape" && !event.defaultPrevented && !endsComposition(event);
+}
+
 /** F11 (Shift+Cmd+F on macOS): the focus mode of the open note, on and off (ADR 0063). */
 export function matchFocusShortcut(event: KeyInfo, platform: Platform): boolean {
   if (platform === "mac") return pressed(event, FOCUS_MAC, platform);

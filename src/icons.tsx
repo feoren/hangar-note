@@ -687,6 +687,16 @@ export function LinkIcon(props: IconProps) {
   );
 }
 
+/** Rows with room between them: the spacing of list and sidebar (ADR 0081). */
+export function ListDensityIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M6 3h7.5M6 8h7.5M6 13h7.5" />
+      <path d="M2.5 3h.5M2.5 8h.5M2.5 13h.5" />
+    </Svg>
+  );
+}
+
 export function SidebarIcon(props: IconProps) {
   return (
     <Svg {...props}>

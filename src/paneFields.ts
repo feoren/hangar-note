@@ -40,6 +40,7 @@ interface FieldsEnv {
   putOnDesktop: (place: typeof toDesktop, pane: NotePane) => Promise<void>;
   backFromDesktop: (pane: NotePane) => Promise<void>;
   pickColor: (ref: NoteRef, color: NoteColor) => void;
+  pickSymbol: (ref: NoteRef, symbol: string | null) => void;
 }
 
 /** Named as a hook because what it answers acts on the panes' refs, always from an event. */
@@ -109,6 +110,10 @@ export function usePaneFields(env: FieldsEnv) {
       pickOpenColor: (color: NoteColor) => {
         const open = pane.noteRef.current;
         if (open?.id != null) env.pickColor({ folder: open.folder, id: open.id }, color);
+      },
+      pickOpenSymbol: (symbol: string | null) => {
+        const open = pane.noteRef.current;
+        if (open?.id != null) env.pickSymbol({ folder: open.folder, id: open.id }, symbol);
       },
       // A note from another project or level names it, so two notes of one title stay apart.
       backlinks: backlinkPlaces(

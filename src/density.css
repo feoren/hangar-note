@@ -1,0 +1,61 @@
+/* Spacing of the notes list and the sidebar (ADR 0081). styles.css reads each size with its own
+   value as the fallback, which is what "normal" shows. */
+
+:root[data-density="compact"] {
+  --row-gap: 0px;
+  --d-nav-item: 28px;
+  --d-nav-section: 24px;
+  --d-nav-section-gap: 8px;
+  --d-pill: 24px;
+  --d-color: 26px;
+  --d-row: 40px;
+  --d-row-pad: 4px;
+  --d-row-gap: 0px;
+  --d-row-hangar: 36px;
+  --d-row-hangar-pad: 3px;
+  --d-row-hangar-gap: 0px;
+  --d-row-one: 28px;
+  --d-row-shared: 32px;
+  --d-edge: 6px;
+  --d-edge-hangar: 5px;
+  --d-group-pad: 4px;
+  --d-head: 24px;
+  --d-card-pad-y: 10px;
+  --d-card-pad-x: 12px;
+  --d-card-pad-end: 6px;
+  --d-card-gap: 3px;
+  --d-card-task: 24px;
+  --d-grid-gap: 6px;
+}
+
+:root[data-density="airy"] {
+  --row-gap: 4px;
+  --d-nav-item: 42px;
+  --d-nav-section: 32px;
+  --d-nav-section-gap: 24px;
+  --d-pill: 32px;
+  --d-color: 34px;
+  --d-row: 68px;
+  --d-row-pad: 14px;
+  --d-row-gap: 4px;
+  --d-row-hangar: 64px;
+  --d-row-hangar-pad: 12px;
+  --d-row-hangar-gap: 3px;
+  --d-row-one: 42px;
+  --d-row-shared: 56px;
+  --d-edge: 15px;
+  --d-edge-hangar: 13px;
+  --d-group-pad: 18px;
+  --d-head: 32px;
+  --d-card-pad-y: 22px;
+  --d-card-pad-x: 22px;
+  --d-card-pad-end: 14px;
+  --d-card-gap: 10px;
+  --d-card-task: 36px;
+  --d-grid-gap: 16px;
+}
+
+/* A picture is taller than a compact row of one note line: it keeps clear of its neighbors. */
+:root[data-density="compact"] .note-row.has-picture:not(.one-line) {
+  min-height: 48px;
+}

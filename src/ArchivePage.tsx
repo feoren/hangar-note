@@ -14,6 +14,8 @@ import { relativeTime } from "./format";
 import { useT } from "./i18n";
 import { BackIcon, TrashIcon } from "./icons";
 import type { NoteRef } from "./notes";
+import { SymbolMark } from "./symbolIcons";
+import { leavesPage } from "./shortcuts";
 
 export interface ArchivePageProps {
   folders: readonly NoteFolder[];
@@ -52,7 +54,7 @@ export function ArchivePage(props: ArchivePageProps) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (!leavesPage(event)) return;
       event.preventDefault();
       onBack();
     };
@@ -165,7 +167,10 @@ export function ArchivePage(props: ArchivePageProps) {
                     onOpen(ref);
                   }}
                 >
-                  <span className="note-row-title">{row.title}</span>
+                  <span className="note-row-title">
+                    <SymbolMark symbol={row.symbol} />
+                    {row.title}
+                  </span>
                   <span className="note-row-meta">
                     {mixed && (
                       <span className="note-row-project">{projectLabel({ path: row.path })}</span>

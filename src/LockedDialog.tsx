@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useT, type MessageKey } from "./i18n";
 import type { LockedAsk } from "./lockedArea";
 import { SECRET_FIELD } from "./secretField";
+import { endsComposition } from "./shortcuts";
 
 interface Question {
   title: string;
@@ -152,6 +153,10 @@ export function LockedDialog({ ask, onYes, onClose }: Props) {
         onClose();
       }}
       onKeyDown={(event) => {
+        if (endsComposition(event.nativeEvent)) {
+          if (event.key === "Escape") event.preventDefault();
+          return;
+        }
         if (event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();

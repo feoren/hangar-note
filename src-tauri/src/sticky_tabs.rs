@@ -128,6 +128,9 @@ pub fn set_loading<R: Runtime>(app: &AppHandle<R>, label: &str, loading: bool) {
 /// One tab as its window's view learns it: never which note it is.
 #[derive(Debug, Clone, Serialize)]
 pub struct TabRow {
+    /// The sign before its title (ADR 0079).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<&'static str>,
     pub tab: u32,
     pub title: String,
     pub color: NoteColor,
@@ -140,6 +143,9 @@ pub struct TabRow {
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TabsView {
+    /// The symbol of the calling window's own note (ADR 0079).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<&'static str>,
     pub tabs: Vec<TabRow>,
     pub on_top: bool,
 }
@@ -147,10 +153,14 @@ pub struct TabsView {
 pub fn view(service: &NotesService, key: &NoteKey) -> TabsView {
     let meta = service.meta();
     let on_top = meta.get(&key.scope, &key.id).on_top;
+    let symbol = service
+        .marks()
+        .with(|marks| marks.symbol(&key.scope, &key.id));
     let Some(group) = tabs::group_of(meta, key) else {
         return TabsView {
             tabs: Vec::new(),
             on_top,
+            symbol,
         };
     };
     // Each scope's index is read once, however many of its notes are tabs.
@@ -167,6 +177,9 @@ pub fn view(service: &NotesService, key: &NoteKey) -> TabsView {
         .tabs()
         .iter()
         .map(|member| TabRow {
+            symbol: service
+                .marks()
+                .with(|marks| marks.symbol(&member.key.scope, &member.key.id)),
             tab: member.tab,
             title: titles
                 .get(member.key.scope.as_str())
@@ -178,7 +191,11 @@ pub fn view(service: &NotesService, key: &NoteKey) -> TabsView {
             own: member.key == *key,
         })
         .collect();
-    TabsView { tabs: rows, on_top }
+    TabsView {
+        tabs: rows,
+        on_top,
+        symbol,
+    }
 }
 
 /// Tells the windows of `key` and of the other tabs of its group.

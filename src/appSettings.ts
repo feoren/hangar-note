@@ -21,6 +21,7 @@ import {
 } from "./api";
 import { accentOf, appearancePair, applyAppearance } from "./appearance";
 import type { Theme } from "./colors";
+import { applyDensity, densityOf } from "./density";
 import { DEFAULT_LOOK, lookOf, type Look } from "./looks";
 import {
   createTranslator,
@@ -83,7 +84,9 @@ export function settingsWith(view: Settings, look: Look, change: Partial<Setting
     ...(view.openStickies === undefined ? {} : { openStickies: view.openStickies }),
     ...(view.listLines === undefined ? {} : { listLines: view.listLines }),
     ...(view.linkHints === undefined ? {} : { linkHints: view.linkHints }),
+    ...(view.listPictures === undefined ? {} : { listPictures: view.listPictures }),
     ...(view.noteTint === undefined ? {} : { noteTint: view.noteTint }),
+    ...(view.density === undefined ? {} : { density: view.density }),
     ...(view.reminders === undefined ? {} : { reminders: view.reminders }),
     ...(view.reminderTime === undefined ? {} : { reminderTime: view.reminderTime }),
     ...(view.lightAppearance === undefined ? {} : { lightAppearance: view.lightAppearance }),
@@ -222,6 +225,12 @@ export function useAppSettings(): AppSettings<AnySettingsView> {
   useLayoutEffect(() => {
     applyAppearance(appearance, accent);
   }, [appearance, accent]);
+
+  // Only the notes area has the list and the sidebar, and only its view holds the choice.
+  const density = densityOf(settings && "density" in settings ? settings.density : undefined);
+  useLayoutEffect(() => {
+    applyDensity(density);
+  }, [density]);
 
   useEffect(() => {
     document.documentElement.lang = language;

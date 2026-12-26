@@ -268,6 +268,7 @@ function ListHead({
                 area.search(event.currentTarget.value);
               }}
               onKeyDown={(event) => {
+                if (endsComposition(event.nativeEvent)) return;
                 if (event.key === "Escape" && query !== "") {
                   event.preventDefault();
                   area.search("");
@@ -923,6 +924,7 @@ function Rename(props: {
         else event.currentTarget.setSelectionRange(value.length, value.length);
       }}
       onKeyDown={(event) => {
+        if (endsComposition(event.nativeEvent)) return;
         if (event.key !== "Enter" && event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();

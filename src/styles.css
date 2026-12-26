@@ -2296,7 +2296,7 @@ button.note-file-card:disabled {
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 36px;
+  min-height: var(--d-nav-item, 36px);
   padding: 0 10px;
   border: 0;
   border-radius: var(--row-radius);
@@ -2352,14 +2352,14 @@ button.note-file-card:disabled {
 /* Every section heading alike: the same size, tone, height and room above it. */
 .nav-section,
 .nav-section-row {
-  margin: 18px 0 4px;
+  margin: var(--d-nav-section-gap, 18px) 0 4px;
 }
 
 .nav-section {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 28px;
+  min-height: var(--d-nav-section, 28px);
   padding: 0 10px;
   color: var(--muted);
   font-size: 12px;
@@ -2377,7 +2377,7 @@ button.note-file-card:disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 28px;
+  min-height: var(--d-nav-section, 28px);
 }
 
 .nav-section-row .nav-section {
@@ -2429,7 +2429,7 @@ button.note-file-card:disabled {
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: 30px;
+  height: var(--d-color, 30px);
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -2546,7 +2546,7 @@ button.note-file-card:disabled {
   align-items: center;
   gap: 6px;
   max-width: 100%;
-  height: 28px;
+  height: var(--d-pill, 28px);
   padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -3983,8 +3983,8 @@ button.note-file-card:disabled {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 28px;
-  padding: 10px 6px 0 16px;
+  min-height: var(--d-head, 28px);
+  padding: var(--d-group-pad, 10px) 6px 0 16px;
 }
 
 .note-group:first-child {
@@ -4007,7 +4007,7 @@ button.note-file-card:disabled {
   flex: none;
   align-items: center;
   gap: 4px;
-  min-height: 28px;
+  min-height: var(--d-head, 28px);
   padding: 2px 6px;
   color: var(--muted);
   font-size: 12px;
@@ -4026,8 +4026,8 @@ button.note-file-card:disabled {
 /* The note's color as a thin edge (colors.ts keeps it at 3 : 1 on every surface). */
 .note-item::before {
   position: absolute;
-  top: 12px;
-  bottom: 12px;
+  top: var(--d-edge, 12px);
+  bottom: var(--d-edge, 12px);
   left: 6px;
   width: 3px;
   border-radius: 2px;
@@ -4039,10 +4039,10 @@ button.note-file-card:disabled {
 .note-row {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--d-row-gap, 2px);
   width: 100%;
-  min-height: 56px;
-  padding: 9px 10px 9px 16px;
+  min-height: var(--d-row, 56px);
+  padding: var(--d-row-pad, 9px) 10px var(--d-row-pad, 9px) 16px;
   border: 0;
   border-radius: var(--row-radius);
   background: transparent;
@@ -4052,7 +4052,7 @@ button.note-file-card:disabled {
 
 .note-row.one-line,
 .layout-hangar .note-row.one-line {
-  min-height: 34px;
+  min-height: var(--d-row-one, 34px);
 }
 
 .note-row:focus-visible {
@@ -7339,7 +7339,7 @@ pre.versions-text {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
-  gap: var(--row-inset);
+  gap: var(--d-grid-gap, var(--row-inset));
   margin: 0;
   padding: 0;
   list-style: none;
@@ -7453,8 +7453,8 @@ pre.versions-text {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 16px 16px 10px;
+  gap: var(--d-card-gap, 6px);
+  padding: var(--d-card-pad-y, 16px) var(--d-card-pad-x, 16px) var(--d-card-pad-end, 10px);
   overflow: hidden;
   border-radius: 14px;
   background: var(--note-bg);
@@ -7583,7 +7583,7 @@ pre.versions-text {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 32px;
+  min-height: var(--d-card-task, 32px);
   cursor: pointer;
   pointer-events: auto;
 }
@@ -7886,9 +7886,9 @@ pre.versions-text {
 }
 
 .layout-hangar .note-row {
-  min-height: 52px;
-  padding: 7px 10px 7px 16px;
-  gap: 1px;
+  min-height: var(--d-row-hangar, 52px);
+  padding: var(--d-row-hangar-pad, 7px) 10px var(--d-row-hangar-pad, 7px) 16px;
+  gap: var(--d-row-hangar-gap, 1px);
   transition: background-color 100ms var(--ease-out);
 }
 
@@ -7897,8 +7897,8 @@ pre.versions-text {
 }
 
 .layout-hangar .note-item::before {
-  top: 9px;
-  bottom: 9px;
+  top: var(--d-edge-hangar, 9px);
+  bottom: var(--d-edge-hangar, 9px);
   left: 5px;
 }
 
@@ -8918,7 +8918,7 @@ p.shared-line {
 }
 
 .shared-list .note-row {
-  min-height: 44px;
+  min-height: var(--d-row-shared, 44px);
 }
 
 /* A team note still sealed with an old key: a quiet second line under its title. */
@@ -9801,6 +9801,96 @@ p.shared-line {
   min-width: 6ch;
   text-align: center;
   font-variant-numeric: tabular-nums;
+}
+
+/* ---- The small picture of a note (ADR 0080) ------------------------------------------------- */
+
+.note-row.has-picture {
+  position: relative;
+  padding-inline-end: 56px;
+}
+
+/* The title has the room first: where the time does not fit beside it, it takes its own line.
+   A progress keeps its count and gives up its bar, so it does not cost such a line. */
+.note-row.has-picture:not(.one-line) .note-row-head {
+  flex-wrap: wrap;
+  column-gap: 8px;
+  row-gap: 0;
+}
+
+.note-row.has-picture:not(.one-line) .note-row-title {
+  flex: 1 1 8em;
+}
+
+.note-row.has-picture .note-progress-bar {
+  display: none;
+}
+
+/* Where it takes its own line after all, the three lines stay within a plain row's height. */
+.note-row.has-picture:not(.one-line) {
+  justify-content: center;
+  gap: 0;
+  padding-block: 2px;
+}
+
+.note-row.has-picture:not(.one-line) .note-row-meta {
+  height: 14px;
+}
+
+.note-picture,
+.card-picture {
+  display: block;
+  overflow: hidden;
+  border-radius: var(--row-radius);
+}
+
+/* A light ground in both schemes, so a dark drawing with nothing behind it can be seen; a photo
+   covers it. A file that cannot be read leaves its place empty. */
+.note-picture:has(> img),
+.card-picture:has(> img) {
+  background: #f4f3ef;
+}
+
+.note-picture > img,
+.card-picture > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.note-picture {
+  position: absolute;
+  inset-inline-end: 8px;
+  top: calc(50% - 20px);
+  width: 40px;
+  height: 40px;
+}
+
+.note-row.one-line.has-picture {
+  padding-inline-end: 40px;
+}
+
+.note-row.one-line .note-picture {
+  top: calc(50% - 12px);
+  width: 24px;
+  height: 24px;
+}
+
+.card-picture {
+  position: absolute;
+  inset-inline-end: var(--d-card-pad-x, 16px);
+  top: calc(var(--d-card-pad-y, 16px) - 2px);
+  width: 48px;
+  height: 48px;
+  /* The title's hit area lies above the whole card; the picture is part of it. */
+  pointer-events: none;
+}
+
+/* The title keeps beside the picture, and the text starts below it. */
+.card h2:has(+ .card-picture) {
+  min-height: 46px;
+  padding-inline-end: 58px;
 }
 
 /* The percentage after a change of the text size; empty, it takes no room. */
@@ -12165,4 +12255,71 @@ body.resizing-horizontal * {
 .cm-link-box button:hover,
 .cm-link-box button:focus-visible {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+/* ---- The symbol of a note (ADR 0079) -------------------------------------------------------- */
+
+/* Inline with the title, so ellipsis and line clamps go on working. */
+.note-symbol {
+  display: inline-flex;
+  margin-inline-end: 6px;
+  color: var(--muted);
+  vertical-align: -0.125em;
+}
+
+.note-item.active .note-symbol {
+  color: var(--row-muted, var(--muted));
+}
+
+.card .note-symbol,
+.note-tab .note-symbol,
+.note-head .note-symbol,
+.note-title .note-symbol {
+  color: inherit;
+  opacity: 0.8;
+}
+
+.symbol-picker {
+  display: flex;
+  flex-direction: column;
+}
+
+.symbol-row {
+  display: grid;
+  grid-template-columns: repeat(6, 32px);
+  padding: 0 4px;
+}
+
+.symbol-choice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--row-radius);
+  background: transparent;
+  color: var(--text);
+}
+
+.symbol-choice:hover,
+.symbol-choice:focus-visible {
+  background: var(--hover);
+}
+
+.symbol-choice:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The chosen one is ringed, so it never rests on color alone. */
+.symbol-choice[aria-checked="true"],
+.symbol-none[aria-checked="true"] {
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.symbol-none {
+  justify-content: center;
+  margin-top: 4px;
 }

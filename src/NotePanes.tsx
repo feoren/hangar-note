@@ -43,6 +43,7 @@ import { PaneSplitters } from "./PaneSplitters";
 import { paneShortcutLabel } from "./shortcuts";
 import { SnapBar } from "./SnapBar";
 import { placeName, sameTarget, zoneRect, type LayoutId, type SnapTarget } from "./snapLayouts";
+import { SymbolMark } from "./symbolIcons";
 import type { NotePane } from "./useNotePane";
 import { PLATFORM, type NotesModel } from "./useNotesArea";
 
@@ -455,6 +456,7 @@ function PaneHead({
               className="note-title"
               title={side.alone ? m.shownTitle : `${m.shownTitle}\n${t("panes.largeHint")}`}
             >
+              <SymbolMark symbol={note.symbol} size={16} />
               {m.shownTitle}
             </span>
           ) : (
@@ -467,7 +469,10 @@ function PaneHead({
                 m.setRenaming(true);
               }}
             >
-              <span>{m.shownTitle}</span>
+              <span>
+                <SymbolMark symbol={note.symbol} size={16} />
+                {m.shownTitle}
+              </span>
             </button>
           )}
         </h2>
